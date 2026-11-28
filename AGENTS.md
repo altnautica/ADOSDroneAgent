@@ -20,7 +20,8 @@ apply through the normal install or upgrade path.
 - Inspect nearby service, CLI, API, config, HAL, or plugin patterns before
   adding new structure.
 - Use the `ados` CLI before raw shell operations when an agent command exists.
-- Keep the hidden no-hardware demo path working for local verification.
+- Keep hardware-free operation working: services start and degrade cleanly
+  when devices are absent.
 - Put fixes in repository source, installer code, config templates, or service
   definitions. Do not treat installed runtime edits as the fix.
 - Bump `src/ados/__init__.py` when a shipped behavior change is intended.
@@ -28,8 +29,8 @@ apply through the normal install or upgrade path.
 ## Stack and Commands
 
 - Rust, stable toolchain, MSRV 1.93. The workspace manifest is
-  `crates/Cargo.toml` with 45 members; `cargo` must be run from `crates/`,
-  there is no manifest at the repository root.
+  `crates/Cargo.toml` (its `members` list is the crate set); `cargo` must be
+  run from `crates/`, there is no manifest at the repository root.
 - Python 3.11+, Click, Pydantic, Rich, structlog, and systemd-oriented
   services. FastAPI is the residual HTTP surface that runs behind the native
   front, not the primary API layer.
@@ -77,8 +78,9 @@ you touched and do not treat the full run as a gate.
 
 ## Architecture Map
 
-Rust, under `crates/`, 45 workspace members; 18 of them are publishable
-library crates (see "Published crates" below). The flight-critical path:
+Rust, under `crates/` (members listed in `crates/Cargo.toml`); the publishable
+library crates are listed in `crates/README.md` (see "Published crates"
+below). The flight-critical path:
 
 - Service supervision: `crates/ados-supervisor/`
 - MAVLink routing: `crates/ados-mavlink-router/`
@@ -98,6 +100,15 @@ library crates (see "Published crates" below). The flight-critical path:
   compute node and offload sessions) and Navigation
   (`com.altnautica.navigation`: pose, LiDAR, live map) are extensions, not core.
 - Swarm: `crates/ados-swarm/` (published control laws), `crates/ados-swarmbus/`; the onboard control loop lives in `crates/ados-mavlink-router/src/connection/swarm_setpoint/`
+- On-board command authority: `crates/ados-pilot/` (operator sticks, skills,
+  gotos, swarm goals and guided setpoints to the flight controller);
+  obstacle-aware motion planning and trajectory optimisation in
+  `crates/ados-planning/`
+- Service time: `crates/ados-time/` (a service's clock from the node config and
+  the simulation clock feed)
+- Process and terminal primitives: `crates/ados-proc/` (process-group child
+  ownership and the bounded command runner every subprocess wrapper uses),
+  `crates/ados-term/` (terminal UI toolkit for the installer)
 - Peripherals: `crates/ados-crsf/` (codec in `crates/ados-crsf-codec/`),
   `crates/ados-display/` (OLED and framebuffer output in
   `crates/ados-display-driver/`), `crates/ados-hid/` (touch, buttons and
@@ -131,8 +142,8 @@ Python, under `src/ados/`:
 - HAL and board profiles: `src/ados/hal/`
 - Built-in plugins and runner: `src/ados/plugins/`
 - SDK and test helpers: `src/ados/sdk/`
-- Dashboard SPA: `src/ados/dashboard/`
-- Cockpit SPA: `src/ados/cockpit/`
+- Dashboard and cockpit SPAs: source in `dashboard/`, `cockpit/` and
+  `web-shared/`; committed bundles in `src/ados/{dashboard,cockpit}/static/`
 - Bootstrap and profile detection: `src/ados/bootstrap/`
 - Data files (plugin catalog, param metadata): `src/ados/data/`
 - Setup facade and terminal status data: `src/ados/setup/`
@@ -162,10 +173,12 @@ review, except generated files, fixtures, data tables, and vendored code.
   manual follow-up command, fix the installer or agent code.
 - Prefer explicit errors and structured logs that help operators diagnose state
   without exposing environment-specific details.
-- Operator-visible state, settings, and actions have three surfaces: the web
-  dashboard (`dashboard/src/`), the terminal UI (`crates/ados-tui/`), and Mission
-  Control's node settings. A change that adds, renames, or removes one updates
-  every surface that shows it in the same change.
+- Operator-visible state, settings, and actions have five surfaces: the web
+  dashboard (`dashboard/src/`), the cockpit and HDMI kiosk (`cockpit/src/`),
+  the terminal UI (`crates/ados-tui/`), Mission Control's node settings, and
+  the Android GCS. A change that adds, renames, or removes one updates every
+  surface that shows it in the same change, or states why a surface is left
+  out.
 
 ## Runtime and Deployment Discipline
 
@@ -249,7 +262,7 @@ published on crates.io. The list, with one line per crate, is
 ## Verification
 
 - CLI behavior: add or update Click tests, then run the focused pytest target
-  and a bounded `ados ... --help` or demo smoke when practical.
+  and a bounded `ados ... --help` smoke when practical.
 - API routes: test request and response models plus failure paths.
 - Services, config migration, installer, HAL, and plugin permissions: add or
   update deterministic tests around the touched behavior.
@@ -262,8 +275,7 @@ published on crates.io. The list, with one line per crate, is
   to a wire contract or a capability also needs `cargo test -p ados-protocol`
   and the codegen drift check, because the generated Rust, Python and
   TypeScript types are asserted against `crates/ados-protocol/contracts.toml`.
-- Hardware-adjacent changes: verify no-hardware fallback behavior in tests or
-  demo mode.
+- Hardware-adjacent changes: verify no-hardware fallback behavior in tests.
 
 Before finalizing, run `git diff --check` and report any skipped checks.
 
