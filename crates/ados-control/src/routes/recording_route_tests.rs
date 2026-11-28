@@ -62,10 +62,15 @@ async fn body_text(resp: axum::response::Response) -> String {
 /// Send one request through a freshly built router.
 async fn send(method: &str, uri: &str) -> (StatusCode, String) {
     // A drone-profile node: every recordings route answers the profile gate's
-    // `404 E_PROFILE_MISMATCH`, which is a body only the HANDLER produces. A
-    // router miss answers an EMPTY 404 and a wrong-method match answers 405,
-    // so the body is what tells "the request arrived" from "it did not".
-    let (_dir, state) = state_for_profile("drone");
+    // `404 E_PROFILE_MISMATCH`, which only a MATCHED route produces (the gate is
+    // a route layer). A router miss answers an EMPTY 404, so the body is what
+    // tells "the request arrived" from "it did not".
+    send_as("drone", method, uri).await
+}
+
+/// [`send`] on a node of `profile`.
+async fn send_as(profile: &str, method: &str, uri: &str) -> (StatusCode, String) {
+    let (_dir, state) = state_for_profile(profile);
     let router = build_router(state, false);
     let request = Request::builder()
         .method(method)
@@ -124,11 +129,22 @@ async fn the_delete_param_route_does_not_shadow_its_literal_siblings() {
     // matchit resolves a literal segment ahead of a parameter, so
     // `/recording/list` stays the listing route. The consequence, pinned here
     // so it is a decision rather than a surprise: a `DELETE` of a file
-    // literally named `list` is a 405, not a delete.
-    let (status, _) = send("DELETE", "/api/v1/ground-station/recording/list").await;
+    // literally named `list` is a 405, not a delete. On a ground station, so
+    // the profile gate passes and the method router answers.
+    let (status, _) = send_as(
+        "ground_station",
+        "DELETE",
+        "/api/v1/ground-station/recording/list",
+    )
+    .await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
     // And the start/stop writes keep their own methods.
-    let (status, _) = send("DELETE", "/api/v1/ground-station/recording/start").await;
+    let (status, _) = send_as(
+        "ground_station",
+        "DELETE",
+        "/api/v1/ground-station/recording/start",
+    )
+    .await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 }
 

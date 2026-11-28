@@ -10,18 +10,16 @@
 //!   (`{devices, primary_id}`). `devices` is the live evdev enumeration of
 //!   `/dev/input/event*` filtered to gamepads (two analog axes + a healthy
 //!   button set), each rendered as the same `{device_id, name, path, vendor,
-//!   product, type, connected}` record the Python `list_gamepads` returns;
+//!   product, type, connected}` record;
 //!   `primary_id` is the `primary` field of the `ground-station-input.json`
 //!   sidecar (the input service's persisted primary selection), null when unset
 //!   or unreadable. When evdev is unavailable (a non-Linux dev host, or a host
-//!   without the input extra) the list is empty — the exact shape the Python
-//!   route returns when its evdev import fails.
+//!   without the input extra) the list is empty.
 //! - **`GET /api/v1/ground-station/bluetooth/paired`** — the paired Bluetooth
 //!   devices (`{devices}`). Sourced by running `bluetoothctl paired-devices` and
 //!   parsing its `Device <MAC> <Name>` lines into the same `{device_id, mac,
-//!   name, type, connected}` records the Python `paired_bluetooth` returns. A
-//!   non-zero exit / a missing `bluetoothctl` degrades to an empty list, matching
-//!   the Python `if rc != 0: return []` and its spawn-failure path.
+//!   name, type, connected}` records. A
+//!   non-zero exit / a missing `bluetoothctl` degrades to an empty list.
 //!
 //! Both device lists are volatile (they depend on what is physically attached /
 //! paired); the contract is the envelope shape + the profile gate, so the
@@ -42,28 +40,6 @@ use crate::state::AppState;
 // Profile gate: ground-station profile only.
 // ---------------------------------------------------------------------------
 
-/// True when the node resolves to the ground-station profile. Resolves through
-/// `current_profile_and_role` (the same source of truth the node advertises on
-/// the wire), so a `profile: auto` node that resolves to a ground station via
-/// `profile.conf` passes the gate, matching the Python `_require_ground_profile`.
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-/// The `404` profile-mismatch response, byte-identical to the FastAPI
-/// `HTTPException(status_code=404, detail={"error": {"code":
-/// "E_PROFILE_MISMATCH"}})` (FastAPI wraps the `detail` dict under a top-level
-/// `"detail"` key).
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
 // ---------------------------------------------------------------------------
 // GET /api/v1/ground-station/gamepads
 // ---------------------------------------------------------------------------
@@ -73,7 +49,7 @@ fn profile_mismatch() -> Response {
 ///
 /// `404` `E_PROFILE_MISMATCH` off a ground-station node. Otherwise `{devices,
 /// primary_id}`: `devices` is the live evdev enumeration (empty when evdev is
-/// unavailable, the same fault-tolerant shape the Python route falls back to),
+/// unavailable),
 /// `primary_id` is the persisted primary device id or null.
 ///
 /// The enumeration opens and ioctls every `/dev/input/event*` node and the
@@ -81,9 +57,6 @@ fn profile_mismatch() -> Response {
 /// `ENUMERATION_TIMEOUT`; a wedged input node answers `503` instead of parking
 /// an async worker.
 pub async fn get_gamepads(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let sidecar = gs_input_json_path(&state);
     let work = tokio::task::spawn_blocking(move || {
         (enumerate_gamepad_records(), primary_device_id(&sidecar))
@@ -109,14 +82,13 @@ pub async fn get_gamepads(State(state): State<AppState>) -> Response {
 /// Upper bound on one evdev enumeration + sidecar read.
 const ENUMERATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// The live evdev enumeration rendered as the Python `list_gamepads` record set.
+/// The live evdev enumeration rendered as the gamepad record set.
 ///
 /// Reuses the shared gamepad enumeration (the same evdev seam + gamepad predicate
 /// the input service uses) and maps each device to the seven-field dict the REST
 /// layer returns: `device_id`, `name`, `path`, `vendor`, `product`, the static
 /// `type: "usb"`, and `connected: true`. On a host where evdev cannot list
-/// devices the underlying enumeration is empty, so this returns `[]` — the exact
-/// shape the Python route returns when its evdev import / list fails.
+/// devices the underlying enumeration is empty, so this returns `[]`.
 fn enumerate_gamepad_records() -> Vec<Value> {
     enumerate_gamepads_snapshot()
         .into_iter()
@@ -143,16 +115,14 @@ fn enumerate_gamepads_snapshot() -> Vec<ados_hid::input::Gamepad> {
         .collect()
 }
 
-/// The non-Linux fallback: no evdev, so no controllers. Matches the Python route,
-/// whose evdev import fails off a Linux host and yields `[]`.
+/// The non-Linux fallback: no evdev, so no controllers (`[]`).
 #[cfg(not(target_os = "linux"))]
 fn enumerate_gamepads_snapshot() -> Vec<ados_hid::input::Gamepad> {
     Vec::new()
 }
 
 /// The persisted primary device id from the `ground-station-input.json` sidecar,
-/// or null when the file is absent / unreadable / carries no `primary`. Mirrors
-/// the Python `get_primary()` over the same `{primary}` file.
+/// or null when the file is absent / unreadable / carries no `primary`.
 fn primary_device_id(path: &Path) -> Value {
     match ados_hid::sidecar::GroundStationInput::load(path).and_then(|g| g.primary) {
         Some(id) => Value::String(id),
@@ -162,8 +132,7 @@ fn primary_device_id(path: &Path) -> Value {
 
 /// The `ground-station-input.json` sidecar path. Honours `ADOS_GS_INPUT` (a test
 /// override), else sits beside the agent config (`<config-dir>/ground-station-input.json`),
-/// which on a real install is `/etc/ados/ground-station-input.json` — the same
-/// path the Python input service persists the primary selection to.
+/// which on a real install is `/etc/ados/ground-station-input.json`.
 pub(crate) fn gs_input_json_path(state: &AppState) -> PathBuf {
     if let Ok(p) = std::env::var("ADOS_GS_INPUT") {
         if !p.is_empty() {
@@ -188,18 +157,14 @@ pub(crate) fn gs_input_json_path(state: &AppState) -> PathBuf {
 /// `bluetoothctl paired-devices` output parsed into one `{device_id, mac, name, type,
 /// connected}` record per device. A non-zero exit / a missing `bluetoothctl` degrades
 /// to an empty list rather than an error.
-pub async fn get_bluetooth_paired(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
+pub async fn get_bluetooth_paired(State(_state): State<AppState>) -> Response {
     let devices = paired_bluetooth_records().await;
     Json(json!({ "devices": devices })).into_response()
 }
 
-/// Run `bluetoothctl paired-devices` and render its output as the Python
-/// `paired_bluetooth` record set. A non-zero exit, a missing `bluetoothctl`, a
-/// spawn failure, or a probe timeout all yield the empty list (the Python route
-/// returns `[]` on `rc != 0` and treats a spawn failure as `rc=127`).
+/// Run `bluetoothctl paired-devices` and render its output as the paired
+/// record set. A non-zero exit, a missing `bluetoothctl`, a
+/// spawn failure, or a probe timeout all yield the empty list.
 async fn paired_bluetooth_records() -> Vec<Value> {
     let stdout = match bluetoothctl_paired_devices().await {
         Some(out) => out,
@@ -242,8 +207,8 @@ fn bt_info_connected(info: &str) -> Option<bool> {
 
 /// The stdout of `bluetoothctl paired-devices`, or `None` when the command could
 /// not be spawned, exited non-zero, or did not answer inside
-/// [`crate::probe::SLOW_PROBE_TIMEOUT`]. Lossy-decodes the stdout the same way
-/// the Python `_btctl` does (`decode(errors="replace")`).
+/// [`crate::probe::SLOW_PROBE_TIMEOUT`]. Lossy-decodes the stdout (invalid
+/// UTF-8 becomes the replacement character).
 ///
 /// Bounded via `probe::capture` rather than spawned inline: `bluetoothctl` talks
 /// to `bluetoothd` over D-Bus and never returns when `bluetoothd` is wedged, so
@@ -263,7 +228,7 @@ async fn bluetoothctl_paired_devices() -> Option<String> {
 }
 
 /// Parse `Device <MAC> <Name>` lines from `bluetoothctl` output into `(mac,
-/// name)` pairs. Byte-faithful to the Python `_parse_bt_device_lines`: each line
+/// name)` pairs: each line
 /// is stripped, only `Device `-prefixed lines are kept, the line is split into at
 /// most three whitespace-delimited fields, the MAC is the second field, and the
 /// name is the third field (falling back to the MAC when the name is absent).
@@ -274,7 +239,7 @@ fn parse_bt_device_lines(text: &str) -> Vec<(String, String)> {
         if !line.starts_with("Device ") {
             continue;
         }
-        // `split(None, 2)` in Python: at most three fields, splitting on runs of
+        // At most three fields, splitting on runs of
         // whitespace, with the remainder (incl. internal spaces) kept in the last
         // field. `splitn(3, whitespace)` here would not collapse runs, so split
         // the head off explicitly and keep the rest verbatim.
@@ -295,7 +260,7 @@ fn parse_bt_device_lines(text: &str) -> Vec<(String, String)> {
 
 /// Split `line` into at most three fields on runs of ASCII whitespace, keeping
 /// the remainder (including its own internal whitespace) verbatim in the third
-/// field. Reproduces Python `str.split(None, 2)`: leading whitespace is skipped,
+/// field: leading whitespace is skipped,
 /// runs of whitespace collapse, and the third field is the untrimmed rest.
 fn split_whitespace_max3(line: &str) -> Vec<&str> {
     let mut out: Vec<&str> = Vec::new();
@@ -322,8 +287,7 @@ fn split_whitespace_max3(line: &str) -> Vec<&str> {
     out
 }
 
-/// The stable Bluetooth device id `bt:<lowercase-mac>`. Byte-identical to the
-/// Python `_device_id_for_bt`.
+/// The stable Bluetooth device id `bt:<lowercase-mac>`.
 fn device_id_for_bt(mac: &str) -> String {
     format!("bt:{}", mac.to_lowercase())
 }

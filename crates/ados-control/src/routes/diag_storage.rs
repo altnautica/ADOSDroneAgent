@@ -83,7 +83,7 @@ pub async fn get_storage_diagnostics(State(state): State<AppState>) -> Response 
         if let Some(obj) = body.as_object_mut() {
             obj.insert(
                 "janitor".to_string(),
-                janitor_facts(&janitor_sidecar_path(), now_unix()),
+                janitor_facts(&ados_protocol::paths::janitor_json(), now_unix()),
             );
         }
         body

@@ -67,7 +67,9 @@ pub(super) fn offered_ticket(headers: &http::HeaderMap) -> Option<String> {
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .collect();
-    let pos = offered.iter().position(|p| p == "ados-ws-ticket")?;
+    let pos = offered
+        .iter()
+        .position(|p| p == ados_protocol::ws_ticket::WS_TICKET_SUBPROTOCOL)?;
     offered.get(pos + 1).cloned()
 }
 

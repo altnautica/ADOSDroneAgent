@@ -39,12 +39,12 @@ use crate::routes::detail;
 const STALE_AFTER: Duration = Duration::from_millis(ados_protocol::paths::PLUGIN_STATE_MAX_AGE_MS);
 
 /// The per-plugin socket directory the plugin-host daemon binds its sockets and
-/// writes its state sidecars in. Defaults to `/run/ados/plugins`, overridable via
-/// `ADOS_PLUGIN_SOCKET_DIR` (the same env the daemon reads) so both agree.
+/// writes its state sidecars in: `plugins` under the run directory, overridable
+/// via `ADOS_PLUGIN_SOCKET_DIR` (the same env the daemon reads) so both agree.
 pub(crate) fn plugin_socket_dir() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_PLUGIN_SOCKET_DIR").unwrap_or_else(|_| "/run/ados/plugins".to_string()),
-    )
+    std::env::var("ADOS_PLUGIN_SOCKET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| ados_protocol::paths::run_path("plugins"))
 }
 
 /// `GET /api/plugins/{plugin_id}/state` → the plugin's latest published state.
@@ -97,8 +97,7 @@ pub(crate) fn read_plugin_sidecar(
     }
 }
 
-/// The `404` body, FastAPI-shaped (`{"detail": "..."}`), matching the rest of the
-/// native surface.
+/// The `404` body (`{"detail": "..."}`), matching the rest of the native surface.
 fn not_found(plugin_id: &str) -> Response {
     detail(
         StatusCode::NOT_FOUND,

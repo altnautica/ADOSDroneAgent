@@ -164,6 +164,9 @@ pub struct VisionEngine {
     camera_mounts: std::sync::Mutex<HashMap<String, CameraMount>>,
     /// Results paced on the simulator's clock ([`crate::sim_pacing`]).
     sim_pacing: std::sync::OnceLock<Arc<crate::sim_pacing::SimPacing>>,
+    /// ADOS time for the engine's logic: demand leases, model timing and the
+    /// voxel map's freshness. Wall from construction unless set at start.
+    clock: std::sync::OnceLock<ados_time::Clock>,
     /// The designated subject's world estimate per camera, and its broadcast.
     subject: std::sync::Mutex<subject::SubjectRuntime>,
     /// The voxel map the subject's predictions read, behind its own lock so
@@ -279,6 +282,7 @@ impl VisionEngine {
             capture_ids: std::sync::Mutex::new(Vec::new()),
             camera_mounts: std::sync::Mutex::new(HashMap::new()),
             sim_pacing: std::sync::OnceLock::new(),
+            clock: std::sync::OnceLock::new(),
             subject: std::sync::Mutex::new(subject::SubjectRuntime::default()),
             voxmap: voxmap_space::VoxSpace::default(),
         })

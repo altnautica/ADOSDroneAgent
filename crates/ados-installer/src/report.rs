@@ -182,7 +182,7 @@ fn kernel_release() -> String {
 /// The WFB module source sentinel the driver step / driver script wrote
 /// (`prebuilt` | `dkms`), or empty when no RTL adapter / driver is present.
 fn wfb_module_source() -> String {
-    std::fs::read_to_string("/run/ados/wfb-module-source")
+    std::fs::read_to_string(ados_protocol::paths::run_path("wfb-module-source"))
         .map(|s| s.trim().trim_matches('\0').trim().to_string())
         .unwrap_or_default()
 }

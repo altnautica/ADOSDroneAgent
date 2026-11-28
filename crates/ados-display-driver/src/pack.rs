@@ -76,7 +76,7 @@ mod tests {
     }
 
     #[test]
-    fn rgb565_truncation_matches_python_masks() {
+    fn rgb565_truncation_masks() {
         // r=0xFF, g=0xFF, b=0xFF after masking: (0xF8<<8)|(0xFC<<3)|(0xFF>>3)
         // = 0xF800 | 0x07E0 | 0x1F = 0xFFFF.
         assert_eq!(pack_rgb565(&[0xFF, 0xFF, 0xFF]), vec![0xFF, 0xFF]);

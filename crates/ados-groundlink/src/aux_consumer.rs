@@ -205,6 +205,9 @@ struct AuxCountersInner {
     /// Pilot-channel datagrams dropped for want of a relay. Sub-tally of
     /// `pilot_state`.
     pilot_state_undelivered: AtomicU64,
+    /// Pilot state messages a slow local subscriber of the pilot relay did not
+    /// take. Counted per subscriber, so not a sub-tally of `pilot_state`.
+    pilot_state_subscriber_dropped: AtomicU64,
     /// Datagrams on the provisional lane of a channel it never delivers
     /// (MAVLink, pilot, application, config tunnel): see [`AuxLane`].
     provisional_dropped: AtomicU64,
@@ -317,6 +320,10 @@ pub struct AuxCountersSnapshot {
     /// Pilot-channel datagrams dropped for want of a relay. Sub-tally of
     /// `pilot_state`.
     pub pilot_state_undelivered: u64,
+    /// Pilot state messages a slow local subscriber of the pilot relay did not
+    /// take (the socket's `drop_frame` slow-client policy). Counted per
+    /// subscriber, so not a sub-tally of `pilot_state`.
+    pub pilot_state_subscriber_dropped: u64,
     /// Datagrams on the provisional lane (a drone this ground paired but has
     /// not yet addressed) of a channel that lane never delivers: its MAVLink,
     /// pilot state, application stream and config tunnel are dropped, so a

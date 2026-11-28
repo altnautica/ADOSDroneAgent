@@ -23,29 +23,19 @@ from typing import Any
 
 import click
 
+from ados.cli import _agent_http, _radio_pair, _radio_test
 from ados.cli._radio_base import (
     _format_int_or_dash,
     _format_rssi,
-    _request,
     _rssi_color,
     radio_group,
 )
-from ados.cli._radio_pair import (  # noqa: F401 - re-exported at the old path
-    _print_pair_status,
-    pair_auto_group,
-    pair_auto_off,
-    pair_auto_on,
-    pair_failover_status,
-    pair_group,
-    pair_local,
-    pair_status,
-    pair_unpair,
-)
-from ados.cli._radio_test import (  # noqa: F401 - re-exported at the old path
-    _read_kernel_log_tail,
-    radio_adapters,
-    radio_test,
-)
+
+# ``pair`` and ``test``/``adapters`` live in these sibling modules; importing
+# them registers each subcommand on ``radio_group``.
+_SUBCOMMAND_MODULES = (_radio_pair, _radio_test)
+
+__all__ = ["radio_group"]
 
 # The RTL8812EU (WFB) kernel module name and the vendored DKMS installer that the
 # agent installer persists under the source tree (edge channel clones with
@@ -201,13 +191,13 @@ def _print_status_table(data: dict[str, Any], bind: dict[str, Any] | None = None
 @radio_group.command("status", help="Show the current WFB-ng link status.")
 @click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
 def radio_status(as_json: bool) -> None:
-    _, data = _request("GET", "/api/wfb")
+    _, data = _agent_http.request("GET", "/api/wfb")
     # Also pull the bind-session snapshot so a transient 'no injection radio'
     # verdict during an active bind is not rendered as a red error. Best-effort:
     # any failure leaves bind empty and the data-plane view is shown as before.
     bind: dict[str, Any] = {}
     try:
-        _, bind = _request("GET", "/api/wfb/pair/local-bind")
+        _, bind = _agent_http.request("GET", "/api/wfb/pair/local-bind")
     except Exception:
         bind = {}
     if not isinstance(bind, dict):
@@ -228,11 +218,11 @@ def radio_status(as_json: bool) -> None:
 )
 @click.argument("dbm", type=int)
 def radio_set_tx_power(dbm: int) -> None:
-    status, body = _request(
+    status, body = _agent_http.request(
         "PUT",
         "/api/wfb/tx-power",
-        json={"tx_power_dbm": dbm},
-        raise_for_status=False,
+        json_body={"tx_power_dbm": dbm},
+        check=False,
     )
     if status == 400:
         detail = body.get("detail") if isinstance(body, dict) else None
@@ -291,11 +281,11 @@ def radio_hop(channel: int) -> None:
     it. A refused hop (not paired / no peer / mid-bind / invalid channel)
     reports the reason and exits non-zero.
     """
-    status, body = _request(
+    status, body = _agent_http.request(
         "POST",
         "/api/wfb/channel",
-        json={"channel": channel},
-        raise_for_status=False,
+        json_body={"channel": channel},
+        check=False,
     )
     if status == 400:
         detail = body.get("detail") if isinstance(body, dict) else None

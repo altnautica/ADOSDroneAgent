@@ -13,6 +13,13 @@
 //! because the interface legitimately does not exist yet: the radio manager selects
 //! and monitor-modes an adapter on its own schedule, and a swarm bus that gave up on
 //! first failure would need a manual restart after every cold boot.
+//!
+//! The beacon and publish timers, the receipt stamps and the neighbour prune
+//! run on ADOS time ([`InstantClock`]): wall time on a real node, the
+//! simulator's time on a node configured for `simulation.clock: sim`, so a
+//! simulation at N× beacons and ages neighbours at N×. Reconnect and retry
+//! pacing, the registry and key re-reads and the replay-window writes stay on
+//! wall time.
 
 mod state_reader;
 
@@ -32,6 +39,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_protocol::ipc::IpcBroadcast;
+use ados_time::InstantClock;
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -71,7 +79,8 @@ const REGISTRY_REFRESH: Duration = Duration::from_secs(10);
 /// inside the last tick before a crash are the only ones a restart forgets.
 const REPLAY_PERSIST_PERIOD: Duration = Duration::from_secs(1);
 
-/// The latest vehicle-state snapshot, with the instant it was RECEIVED.
+/// The latest vehicle-state snapshot, with the instant (ADOS time) it was
+/// RECEIVED.
 ///
 /// The timestamp is what makes the snapshot's *arrival* age measurable. It is
 /// NOT the age of the position in it: the MAVLink router publishes on an
@@ -100,8 +109,8 @@ async fn cancelled(cancel: &watch::Receiver<bool>) {
     let _ = rx.wait_for(|stop| *stop).await;
 }
 
-/// Run the service until `cancel` is set to `true`.
-pub async fn run(cfg: SwarmBusConfig, cancel: watch::Receiver<bool>) {
+/// Run the service on `clock` until `cancel` is set to `true`.
+pub async fn run(cfg: SwarmBusConfig, clock: InstantClock, cancel: watch::Receiver<bool>) {
     // The replay window from the previous run is restored before the radio half
     // starts, so the first frame this run hears is judged against it.
     let replay_path = std::path::PathBuf::from(&cfg.replay_state_path);
@@ -125,13 +134,15 @@ pub async fn run(cfg: SwarmBusConfig, cancel: watch::Receiver<bool>) {
 
     // The own-beacon source. Started on a ground station too, harmlessly: it simply
     // never connects, and the transmit loop that would read it does not run.
-    let (state, state_reader) = spawn_state_reader(cfg.state_socket_path(), cancel.clone());
+    let (state, state_reader) =
+        spawn_state_reader(cfg.state_socket_path(), cancel.clone(), clock.clone());
 
     let publish = tokio::spawn(publish_loop(
         cfg.clone(),
         table.clone(),
         publisher,
         cancel.clone(),
+        clock.clone(),
     ));
 
     // Radio-bound work, restarted whenever the radio goes away (an adapter reset, a
@@ -143,6 +154,7 @@ pub async fn run(cfg: SwarmBusConfig, cancel: watch::Receiver<bool>) {
         table.clone(),
         state,
         cancel.clone(),
+        clock,
     ));
 
     let persist = tokio::spawn(replay_persist_loop(
@@ -176,5 +188,7 @@ struct TxFailures {
     consecutive: u32,
 }
 
+#[cfg(test)]
+mod sim_clock_tests;
 #[cfg(test)]
 mod tests;

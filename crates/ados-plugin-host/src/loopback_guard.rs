@@ -226,32 +226,27 @@ fn load(_ruleset: &str) -> GuardState {
 
 #[cfg(target_os = "linux")]
 fn load(ruleset: &str) -> GuardState {
-    use std::io::Write as _;
-    use std::process::{Command, Stdio};
-    let mut child = match Command::new("nft")
+    /// `nft -f -` on a ruleset this size answers in milliseconds; a netlink
+    /// call that wedges must not hold the plugin host's start.
+    const NFT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+    match ados_proc::Cmd::new("nft")
         .args(["-f", "-"])
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stdin(ruleset)
+        .run_blocking(NFT_TIMEOUT)
     {
-        Ok(c) => c,
-        Err(e) => return GuardState::unavailable(format!("nft: {e}")),
-    };
-    if let Some(mut stdin) = child.stdin.take() {
-        if let Err(e) = stdin.write_all(ruleset.as_bytes()) {
-            return GuardState::unavailable(format!("nft stdin: {e}"));
-        }
-    }
-    match child.wait_with_output() {
-        Ok(out) if out.status.success() => GuardState {
+        ados_proc::RunOutcome::Exited { code: Some(0), .. } => GuardState {
             active: true,
             reason: String::new(),
         },
-        Ok(out) => GuardState::unavailable(format!(
-            "nft rejected the ruleset: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )),
-        Err(e) => GuardState::unavailable(format!("nft: {e}")),
+        ados_proc::RunOutcome::Exited { stderr, .. } => {
+            GuardState::unavailable(format!("nft rejected the ruleset: {}", stderr.trim()))
+        }
+        ados_proc::RunOutcome::TimedOut => {
+            GuardState::unavailable(format!("nft: timed out after {}s", NFT_TIMEOUT.as_secs()))
+        }
+        ados_proc::RunOutcome::SpawnFailed(e) | ados_proc::RunOutcome::WaitFailed(e) => {
+            GuardState::unavailable(format!("nft: {e}"))
+        }
     }
 }
 

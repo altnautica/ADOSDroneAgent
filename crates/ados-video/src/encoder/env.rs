@@ -138,11 +138,12 @@ impl EncoderEnv {
 
 #[cfg(target_os = "linux")]
 pub(super) fn gst_element_present(element: &str) -> bool {
-    std::process::Command::new("gst-inspect-1.0")
+    // A registry scan on a cold cache takes seconds; a wedged plugin must not
+    // hold the encoder decision forever.
+    ados_proc::Cmd::new("gst-inspect-1.0")
         .arg(element)
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+        .run_blocking(std::time::Duration::from_secs(15))
+        .success()
 }
 
 /// Usable CPU parallelism, or 1 when the kernel will not say.

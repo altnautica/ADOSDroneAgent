@@ -19,15 +19,12 @@ pub struct SegmentsQuery {
 /// verbatim — it is the authority on what it has recorded, and reshaping its
 /// answer here would be a second inventory to drift from the first.
 pub async fn get_recording_segments(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     Query(query): Query<SegmentsQuery>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let path = query.path.as_deref().unwrap_or_default();
     if !is_valid_stream_path(path) {
-        return error_body(
+        return crate::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_INVALID_PATH",
             "path must be a stream name of letters, digits, '.', '_' or '-'",
@@ -114,15 +111,18 @@ pub(super) fn validated_clip(query: &ClipQuery) -> Result<(String, String, f64),
 /// that does not validate; `503` `E_PLAYBACK_UNAVAILABLE` when mediamtx will not
 /// answer.
 pub async fn get_recording_clip(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     Query(query): Query<ClipQuery>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let (path, start, duration) = match validated_clip(&query) {
         Ok(triple) => triple,
-        Err(reject) => return error_body(StatusCode::BAD_REQUEST, reject.code, reject.message),
+        Err(reject) => {
+            return crate::routes::error::coded(
+                StatusCode::BAD_REQUEST,
+                reject.code,
+                reject.message,
+            )
+        }
     };
     let target = format!(
         "/get?path={}&start={}&duration={}",

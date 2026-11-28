@@ -206,28 +206,27 @@ fn measured_dbm(iface: &str, applied: i8, live: f32) -> i8 {
 /// changed) and a hung `iw` both record `false` instead of a false success, so
 /// the caller's hop / return-home outcome reflects reality.
 pub(crate) async fn set_channel(iface: &str, channel: u8) -> bool {
-    // `kill_on_drop` is what makes the timeout a real bound: dropping the
-    // future at the deadline otherwise leaves the wedged `iw` running, one per
-    // timed-out hop, on the board that is already in trouble.
-    let status = tokio::time::timeout(
+    // The runner kills a wedged `iw` at the deadline rather than leaving one
+    // running per timed-out hop on the board that is already in trouble.
+    let channel_arg = channel.to_string();
+    match ados_proc::run::run(
+        "iw",
+        &[iface, "set", "channel", &channel_arg],
+        &[],
         SET_CHANNEL_TIMEOUT,
-        tokio::process::Command::new("iw")
-            .args([iface, "set", "channel", &channel.to_string()])
-            .kill_on_drop(true)
-            .status(),
     )
-    .await;
-    match status {
-        Ok(Ok(s)) if s.success() => {}
-        Ok(Ok(s)) => {
-            tracing::warn!(iface, channel, exit = s.code(), "iw_set_channel_failed");
+    .await
+    {
+        ados_proc::RunOutcome::Exited { code: Some(0), .. } => {}
+        ados_proc::RunOutcome::Exited { code, stderr, .. } => {
+            tracing::warn!(iface, channel, exit = code, stderr = %stderr.trim(), "iw_set_channel_failed");
             return false;
         }
-        Ok(Err(e)) => {
+        ados_proc::RunOutcome::SpawnFailed(e) | ados_proc::RunOutcome::WaitFailed(e) => {
             tracing::warn!(iface, channel, error = %e, "iw_set_channel_error");
             return false;
         }
-        Err(_) => {
+        ados_proc::RunOutcome::TimedOut => {
             tracing::warn!(iface, channel, "iw_set_channel_timeout");
             return false;
         }
@@ -249,17 +248,12 @@ pub(crate) async fn set_channel(iface: &str, channel: u8) -> bool {
 /// Read the interface's current channel from `iw <iface> info`, or `None` when
 /// `iw` cannot be run or its output carries no channel.
 pub(crate) async fn channel_from_iface(iface: &str) -> Option<u8> {
-    let out = tokio::time::timeout(
-        SET_CHANNEL_TIMEOUT,
-        tokio::process::Command::new("iw")
-            .args([iface, "info"])
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    crate::adapter::parse_iface_channel(&String::from_utf8_lossy(&out.stdout))
+    match ados_proc::run::run("iw", &[iface, "info"], &[], SET_CHANNEL_TIMEOUT).await {
+        ados_proc::RunOutcome::Exited { stdout, .. } => {
+            crate::adapter::parse_iface_channel(&stdout)
+        }
+        _ => None,
+    }
 }
 
 #[cfg(test)]

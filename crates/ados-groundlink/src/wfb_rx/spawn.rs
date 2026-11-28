@@ -107,20 +107,20 @@ impl GroundTx {
             "wfb_tx",
             &self.control_args,
             StdoutMode::Piped,
-            Some("/run/ados/wfb-gs-tx-control.log"),
+            Some("wfb-gs-tx-control.log"),
         )?;
         let mut aux = spawn_wfb(
             "wfb_tx",
             &self.aux_args,
             StdoutMode::Piped,
-            Some("/run/ados/wfb-gs-aux-tx.log"),
+            Some("wfb-gs-aux-tx.log"),
         )?;
         let provisional_aux = match &self.provisional_aux_args {
             Some(args) => Some(spawn_wfb(
                 "wfb_tx",
                 args,
                 StdoutMode::Null,
-                Some("/run/ados/wfb-gs-provisional-aux-tx.log"),
+                Some("wfb-gs-provisional-aux-tx.log"),
             )?),
             None => None,
         };
@@ -187,8 +187,9 @@ pub struct ProvisionalReceivers {
     pub control: GroupChild,
 }
 
-/// Spawn one wfb child as its own process group; `log` receives its stderr
-/// (emptied at spawn), otherwise stderr is discarded.
+/// Spawn one wfb child as its own process group; `log` names the file under the
+/// run directory that receives its stderr (emptied at spawn), otherwise stderr
+/// is discarded.
 pub(crate) fn spawn_wfb(
     program: &str,
     args: &[String],
@@ -196,7 +197,7 @@ pub(crate) fn spawn_wfb(
     log: Option<&str>,
 ) -> std::io::Result<GroupChild> {
     let stderr = match log {
-        Some(path) => StderrMode::AppendLog(path.into()),
+        Some(name) => StderrMode::AppendLog(ados_protocol::paths::run_path(name)),
         None => StderrMode::Null,
     };
     GroupChild::spawn(
@@ -255,7 +256,7 @@ impl WfbRxManager {
             "wfb_rx",
             &gs_rx_control_args(rx, &rx_key, control_rx_port(primary_slot), drone),
             StdoutMode::Null,
-            Some("/run/ados/wfb-gs-rx-control.log"),
+            Some("wfb-gs-rx-control.log"),
         )?;
         // Aux application lane. The drone half has always been complete
         // (`wfb_tx -p 2` behind the radio-aux socket) but this receiver was
@@ -269,7 +270,7 @@ impl WfbRxManager {
             "wfb_rx",
             &gs_aux_rx_args(rx, &rx_key, aux_rx_port(primary_slot), drone),
             StdoutMode::Null,
-            Some("/run/ados/wfb-gs-aux-rx.log"),
+            Some("wfb-gs-aux-rx.log"),
         )?;
         // Aux UPLINK (`aux_tx`): the counterpart to the receiver above, and
         // the half that made the lane one-directional before it existed: the
@@ -322,7 +323,7 @@ impl WfbRxManager {
                 ground,
             ),
             StdoutMode::Null,
-            Some("/run/ados/wfb-gs-uplink-watch.log"),
+            Some("wfb-gs-uplink-watch.log"),
         )
     }
 
@@ -359,7 +360,7 @@ impl WfbRxManager {
                 "wfb_rx",
                 &data_rx_args(rx, &rx_key, video_rx_port(slot), drone),
                 StdoutMode::Null,
-                Some(&format!("/run/ados/wfb-gs-video-rx-{slot}.log")),
+                Some(&format!("wfb-gs-video-rx-{slot}.log")),
             )?)
         } else {
             None
@@ -368,13 +369,13 @@ impl WfbRxManager {
             "wfb_rx",
             &gs_aux_rx_args(rx, &rx_key, aux_rx_port(slot), drone),
             StdoutMode::Null,
-            Some(&format!("/run/ados/wfb-gs-aux-rx-{slot}.log")),
+            Some(&format!("wfb-gs-aux-rx-{slot}.log")),
         )?;
         let control = spawn_wfb(
             "wfb_rx",
             &gs_rx_control_args(rx, &rx_key, control_rx_port(slot), drone),
             StdoutMode::Null,
-            Some(&format!("/run/ados/wfb-gs-rx-control-{slot}.log")),
+            Some(&format!("wfb-gs-rx-control-{slot}.log")),
         )?;
         Ok(SlotReceivers {
             slot,
@@ -417,7 +418,7 @@ impl WfbRxManager {
                 links.drone,
             ),
             StdoutMode::Null,
-            Some("/run/ados/wfb-gs-provisional-aux-rx.log"),
+            Some("wfb-gs-provisional-aux-rx.log"),
         )?;
         let control = spawn_wfb(
             "wfb_rx",
@@ -428,7 +429,7 @@ impl WfbRxManager {
                 links.drone,
             ),
             StdoutMode::Null,
-            Some("/run/ados/wfb-gs-provisional-rx-control.log"),
+            Some("wfb-gs-provisional-rx-control.log"),
         )?;
         Ok(Some(ProvisionalReceivers { aux, control }))
     }
@@ -445,7 +446,7 @@ impl WfbRxManager {
             "wfb_rx",
             &data_rx_args(&self.rx_ifaces, &rx_key, video_rx_port(slot), drone),
             StdoutMode::Null,
-            Some(&format!("/run/ados/wfb-gs-video-rx-{slot}.log")),
+            Some(&format!("wfb-gs-video-rx-{slot}.log")),
         )
     }
 }

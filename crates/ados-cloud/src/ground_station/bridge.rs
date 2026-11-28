@@ -24,21 +24,10 @@ use run::*;
 mod state_reader;
 pub use state_reader::StateIpcReader;
 
-/// The active-uplink sidecar the `ados-net` uplink router writes. Presence ==
-/// an active uplink; the body carries the live uplink + reachability + data-cap
-/// level. The bridge reads this each tick as the cross-process replacement for
-/// the old in-process uplink event bus.
-pub const UPLINK_ACTIVE_FLAG: &str = "/run/ados/uplink-active";
-
-/// The MAVLink IPC socket the relay bridges FC frames over.
-pub const MAVLINK_SOCK: &str = "/run/ados/mavlink.sock";
-
-/// The MSP IPC socket the relay bridges raw MSP bytes over. The byte plane for an
-/// MSP FC (Betaflight/iNav), sibling to the MAVLink frame plane above.
-pub const MSP_SOCK: &str = "/run/ados/msp.sock";
-
-/// The vehicle-state IPC socket the GS heartbeat enriches from.
-pub const STATE_SOCK: &str = "/run/ados/state.sock";
+// The uplink-active sentinel (`ados-net` writes it: presence == an active
+// uplink, body = live uplink + reachability + data-cap level), the MAVLink and
+// MSP IPC sockets the relay bridges, and the vehicle-state socket all resolve
+// through `ados_protocol::paths`.
 
 // ── Reconnect tunables ───────────────────────────────────────────────────
 /// Fixed delay before a relay that exited fast is respawned.
@@ -273,9 +262,9 @@ impl CloudRelayBridge {
             device_id: device_id.into(),
             drone_id,
             relay_transport,
-            flag_path: PathBuf::from(UPLINK_ACTIVE_FLAG),
-            mavlink_sock: PathBuf::from(MAVLINK_SOCK),
-            msp_sock: PathBuf::from(MSP_SOCK),
+            flag_path: ados_protocol::paths::run_path("uplink-active"),
+            mavlink_sock: ados_protocol::paths::mavlink_sock(),
+            msp_sock: ados_protocol::paths::msp_sock(),
             state_source: None,
             relay_state_sink: None,
             current_uplink: None,

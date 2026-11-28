@@ -28,8 +28,8 @@
 
 use std::time::Duration;
 
+use ados_proc::RunOutcome;
 use serde::Deserialize;
-use tokio::process::Command;
 
 use crate::camera_state::CameraStateSnapshot;
 use crate::encoder::{CameraInfo, CameraType};
@@ -261,30 +261,25 @@ pub fn python_executable() -> String {
 /// [`DiscoveryResult::empty`] (a logged `warn`, never an error) so the
 /// orchestrator's no-primary path takes over.
 pub async fn discover(python_exe: &str, timeout: Duration) -> DiscoveryResult {
-    let mut cmd = Command::new(python_exe);
-    cmd.args(["-m", "ados.hal.camera", "--json"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-
-    let child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
+    let stdout = match ados_proc::run::run(
+        python_exe,
+        &["-m", "ados.hal.camera", "--json"],
+        &[],
+        timeout,
+    )
+    .await
+    {
+        RunOutcome::Exited { stdout, .. } => stdout,
+        RunOutcome::SpawnFailed(e) => {
             tracing::warn!(error = %e, python = python_exe, "camera_discovery_spawn_failed");
             return DiscoveryResult::empty();
         }
-    };
-
-    let output = match tokio::time::timeout(timeout, child.wait_with_output()).await {
-        Ok(Ok(out)) => out,
-        Ok(Err(e)) => {
+        RunOutcome::WaitFailed(e) => {
             tracing::warn!(error = %e, "camera_discovery_wait_failed");
             return DiscoveryResult::empty();
         }
-        Err(_) => {
-            // The hard timeout elapsed. kill_on_drop reaps the straggler when
-            // `child` is dropped at the end of this scope.
+        RunOutcome::TimedOut => {
+            // The hard timeout elapsed; the runner killed the straggler.
             tracing::warn!(
                 timeout_s = timeout.as_secs(),
                 "camera_discovery_timed_out; treating as no primary"
@@ -293,7 +288,6 @@ pub async fn discover(python_exe: &str, timeout: Duration) -> DiscoveryResult {
         }
     };
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
     match parse_discovery_stdout(&stdout) {
         Some(result) => result,
         None => {

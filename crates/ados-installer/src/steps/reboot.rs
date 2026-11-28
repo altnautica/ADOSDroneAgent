@@ -30,9 +30,12 @@ use std::path::Path;
 use crate::ctx::Ctx;
 use crate::graph::{Step, StepKind, StepOutcome};
 
-/// Where the provisioners signal that their change needs a boot to take effect.
-/// On tmpfs, so it is per-boot by construction: a reboot clears it.
-pub const REBOOT_REQUIRED: &str = "/run/ados/reboot-required";
+/// Where the provisioners signal that their change needs a boot to take effect:
+/// `reboot-required` in the run dir. On tmpfs, so it is per-boot by
+/// construction: a reboot clears it.
+pub fn reboot_required_path() -> std::path::PathBuf {
+    ados_protocol::paths::run_path("reboot-required")
+}
 
 /// The reasons recorded in a `reboot-required` body, in file order, de-duplicated
 /// and trimmed. Pure so the parse is testable without the run dir.
@@ -59,13 +62,14 @@ pub fn read_reasons(path: &Path) -> Vec<String> {
 }
 
 /// Record that `reason` needs a reboot to take effect, appending one line to
-/// [`REBOOT_REQUIRED`] (de-duplicated, so a re-run does not say it twice).
+/// [`reboot_required_path`] (de-duplicated, so a re-run does not say it twice).
 ///
 /// The same signal the camera/display overlay provisioners write from bash, so
 /// every producer lands in one file with one reader. Best-effort: a run dir that
 /// is not writable must not fail the step that was doing the real provisioning.
 pub fn signal_required(reason: &str) {
-    let path = Path::new(REBOOT_REQUIRED);
+    let path_buf = reboot_required_path();
+    let path = path_buf.as_path();
     if read_reasons(path).iter().any(|r| r == reason) {
         return;
     }
@@ -79,7 +83,7 @@ pub fn signal_required(reason: &str) {
     body.push_str(reason);
     body.push('\n');
     if let Err(e) = std::fs::write(path, body) {
-        tracing::warn!(error = %e, path = REBOOT_REQUIRED, reason, "could not signal the pending reboot");
+        tracing::warn!(error = %e, path = %path.display(), reason, "could not signal the pending reboot");
     }
 }
 
@@ -123,7 +127,7 @@ impl Step for Reboot {
         StepKind::Optional
     }
     fn run(&self, ctx: &mut Ctx) -> StepOutcome {
-        let reasons = read_reasons(Path::new(REBOOT_REQUIRED));
+        let reasons = read_reasons(&reboot_required_path());
         if reasons.is_empty() {
             return StepOutcome::Ok;
         }

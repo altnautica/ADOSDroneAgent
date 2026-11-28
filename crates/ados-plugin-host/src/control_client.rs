@@ -48,7 +48,7 @@ const TIMEOUT: Duration = Duration::from_secs(3);
 ///
 /// Call this *before* `systemctl start` of a plugin unit: the socket and the
 /// token env file must exist before the runner looks for them. `control_dir` is
-/// the daemon's control dir ([`crate::control::DEFAULT_CONTROL_DIR`]).
+/// the daemon's control dir ([`crate::control::default_control_dir`]).
 pub fn reconcile(control_dir: &Path) -> Result<(), String> {
     request(control_dir, METHOD_PLUGIN_RECONCILE, Value::Map(vec![])).map(|_| ())
 }

@@ -58,13 +58,6 @@ pub(super) const INJECTOR_CLIENT_ID: &str = "plugin-host";
 /// so a slow bench setup never expires it mid-arm.
 pub(super) const INJECTOR_TICKET_TTL_SECS: i64 = 3600;
 
-/// The agent config path, `ADOS_CONFIG`-overridable like every other surface.
-pub(super) fn config_yaml_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| "/etc/ados/config.yaml".to_string()),
-    )
-}
-
 /// The pairing file, respecting the same `ADOS_PAIRING_JSON` override the router
 /// and the CRSF injector read.
 pub(super) fn pairing_json_path() -> PathBuf {
@@ -81,7 +74,7 @@ pub(super) fn pairing_json_path() -> PathBuf {
 /// autonomous guided/MSP commands to the operator's manual-control claim. A
 /// missing/unreadable config reads as off.
 pub(super) fn injector_arbitration_armed() -> bool {
-    match std::fs::read_to_string(config_yaml_path()) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => parse_injector_arbitration(&t),
         Err(_) => false,
     }
@@ -397,7 +390,7 @@ pub(super) async fn wire(
 /// local destination dropped for the plugin group, with each installed
 /// plugin's own declared listeners excepted for its uid only.
 pub(super) fn guard_ruleset(supervisor: &PluginSupervisor) -> String {
-    let ws_port = std::fs::read_to_string(config_yaml_path())
+    let ws_port = std::fs::read_to_string(ados_protocol::paths::config_path())
         .map(|y| loopback_guard::configured_ws_port(&y))
         .unwrap_or(loopback_guard::DEFAULT_MAVLINK_WS_PORT);
     loopback_guard::render_ruleset(

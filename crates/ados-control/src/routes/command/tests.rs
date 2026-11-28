@@ -69,7 +69,7 @@ fn takeoff_reads_the_altitude_arg_numeric_and_string() {
     let (d, body) = build_command("takeoff", &[json!(25.0)], COPTER).unwrap();
     assert_eq!(d.param7, 25.0);
     assert_eq!(body["altitude"], json!(25.0));
-    // A stringly-typed numeric arg parses, matching Python float().
+    // A stringly-typed numeric arg parses as a number.
     let (d2, _b) = build_command("takeoff", &[json!("30")], COPTER).unwrap();
     assert_eq!(d2.param7, 30.0);
 }

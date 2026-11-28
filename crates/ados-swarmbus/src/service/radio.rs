@@ -9,12 +9,14 @@ use super::*;
 /// it under a running service, and a bus left on the old key would count every
 /// re-keyed peer as a bad tag while they counted it the same way. On a change the
 /// cipher is rebuilt with [`SwarmCipher::rekeyed`], which keeps this node's nonce
-/// prefix and counter, and the bus is reopened on it.
+/// prefix and counter, and the bus is reopened on it. The beacon and receive
+/// loops run on `clock`; the reopen and key re-read pacing is wall time.
 pub(super) async fn radio_supervisor(
     cfg: SwarmBusConfig,
     table: Arc<Mutex<NeighborTable>>,
     state: SharedState,
     cancel: watch::Receiver<bool>,
+    clock: InstantClock,
 ) {
     // A key file that exists but cannot be read refuses the bus: it is not
     // started on the cold-start constant. Re-checked until it reads cleanly.
@@ -35,7 +37,7 @@ pub(super) async fn radio_supervisor(
         // A key that changed while the radio was down is picked up before reopening.
         if let Some(key) = keys.poll() {
             cipher = Arc::new(cipher.rekeyed(&key));
-            forget_neighbors_on_rekey(&mut table.lock(), Instant::now());
+            forget_neighbors_on_rekey(&mut table.lock(), clock.now());
         }
         let bus = match open_bus(&cfg, &cipher, &cancel).await {
             Some(b) => Arc::new(b),
@@ -55,7 +57,7 @@ pub(super) async fn radio_supervisor(
             t.set_fleet_key_bound(keys.bound());
         }
 
-        let mut rx = tokio::spawn(recv_loop(bus.clone(), table.clone()));
+        let mut rx = tokio::spawn(recv_loop(bus.clone(), table.clone(), clock.clone()));
         // A ground station receives only. Slot 0 is not an aircraft, so it has no
         // position to broadcast and must never appear in a neighbour table.
         let mut tx = (!cfg.is_ground_station()).then(|| {
@@ -64,6 +66,7 @@ pub(super) async fn radio_supervisor(
                 cfg.fleet_slot,
                 table.clone(),
                 state.clone(),
+                clock.clone(),
             ))
         });
 
@@ -99,7 +102,7 @@ pub(super) async fn radio_supervisor(
         match outcome {
             Reopen::Stop => return,
             Reopen::Rekeyed => {
-                let dropped = forget_neighbors_on_rekey(&mut table.lock(), Instant::now());
+                let dropped = forget_neighbors_on_rekey(&mut table.lock(), clock.now());
                 tracing::info!(dropped, "swarm fleet key changed; reopening the bus");
             }
             Reopen::RadioLost | Reopen::TxFailed => {

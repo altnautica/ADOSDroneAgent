@@ -78,24 +78,21 @@ pub(super) async fn resolve_segment(dir: &Path, segment: &str) -> Result<PathBuf
 /// recordings directory (a traversal attempt lands here), `404`
 /// `E_SEGMENT_NOT_FOUND` when it names nothing removable.
 pub async fn delete_recording_segment(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     AxumPath(segment): AxumPath<String>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let resolved = match resolve_segment(&recordings_dir(), &segment).await {
         Ok(path) => path,
         Err(SegmentReject::Invalid) => {
             tracing::warn!(segment = %segment, "recording delete refused: not a plain segment name");
-            return error_body(
+            return crate::routes::error::coded(
                 StatusCode::BAD_REQUEST,
                 "E_INVALID_SEGMENT",
                 "segment must name one file inside the recordings directory",
             );
         }
         Err(SegmentReject::Absent) => {
-            return error_body(
+            return crate::routes::error::coded(
                 StatusCode::NOT_FOUND,
                 "E_SEGMENT_NOT_FOUND",
                 "no such recording segment",
@@ -106,7 +103,7 @@ pub async fn delete_recording_segment(
         Ok(()) => json_ok(json!({"filename": segment, "deleted": true})),
         Err(err) => {
             tracing::warn!(segment = %segment, error = %err, "recording delete failed");
-            error_body(
+            crate::routes::error::coded(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "E_SEGMENT_DELETE_FAILED",
                 "the recording segment could not be removed",

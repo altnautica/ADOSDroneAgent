@@ -21,12 +21,12 @@ pub async fn ws_uplink(
 /// closes 1008 the way the residual handler did), then poll the sentinel and emit
 /// on change, with the keepalive beat, until the client disconnects.
 pub(super) async fn uplink_loop(mut socket: WebSocket, state: AppState, _auth: WsAuth) {
-    if !is_ground_station(&state) {
+    if !crate::routes::gate::is_ground_station(&state) {
         close_profile_mismatch(&mut socket).await;
         return;
     }
 
-    let mut source = UplinkSource::new(state.run_dir.join("uplink-active"));
+    let mut source = UplinkSource::new(state.paths.run_dir.join("uplink-active"));
     let mut last_sent: Option<Value> = None;
     let mut poll = tokio::time::interval(UPLINK_POLL_INTERVAL);
     poll.set_missed_tick_behavior(MissedTickBehavior::Delay);

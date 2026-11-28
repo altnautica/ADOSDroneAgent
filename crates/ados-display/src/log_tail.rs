@@ -14,9 +14,6 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-/// The logging store's query socket.
-pub const LOGD_QUERY_SOCKET: &str = "/run/ados/logd-query.sock";
-
 /// How many log lines the tail keeps.
 pub const TAIL_LINES: usize = 32;
 

@@ -82,23 +82,7 @@ pub(super) async fn control_interface() -> Option<String> {
 pub(crate) const ADAPTER_CMD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub(super) async fn run_cmd(cmd: &str, args: &[&str]) -> Result<(), ()> {
-    // `kill_on_drop` makes the timeout a real bound: dropping the future at the
-    // deadline would otherwise leave the wedged tool running.
-    let fut = tokio::process::Command::new(cmd)
-        .args(args)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .status();
-    let status = match tokio::time::timeout(ADAPTER_CMD_TIMEOUT, fut).await {
-        Ok(Ok(status)) => status,
-        Ok(Err(_)) => return Err(()),
-        Err(_) => {
-            tracing::warn!(cmd, ?args, "adapter_cmd_timeout");
-            return Err(());
-        }
-    };
-    if status.success() {
+    if run_bounded(cmd, args).await?.success() {
         Ok(())
     } else {
         Err(())
@@ -106,19 +90,23 @@ pub(super) async fn run_cmd(cmd: &str, args: &[&str]) -> Result<(), ()> {
 }
 
 pub(super) async fn run_cmd_output(cmd: &str, args: &[&str]) -> Result<String, ()> {
-    let fut = tokio::process::Command::new(cmd)
-        .args(args)
-        .kill_on_drop(true)
-        .output();
-    let out = match tokio::time::timeout(ADAPTER_CMD_TIMEOUT, fut).await {
-        Ok(Ok(out)) => out,
-        Ok(Err(_)) => return Err(()),
-        Err(_) => {
+    match run_bounded(cmd, args).await? {
+        ados_proc::RunOutcome::Exited { stdout, .. } => Ok(stdout),
+        _ => Err(()),
+    }
+}
+
+/// `cmd args` under [`ADAPTER_CMD_TIMEOUT`]; the runner kills a wedged tool at
+/// the deadline. `Err` when it could not be run or did not exit in time.
+async fn run_bounded(cmd: &str, args: &[&str]) -> Result<ados_proc::RunOutcome, ()> {
+    match ados_proc::run::run(cmd, args, &[], ADAPTER_CMD_TIMEOUT).await {
+        out @ ados_proc::RunOutcome::Exited { .. } => Ok(out),
+        ados_proc::RunOutcome::TimedOut => {
             tracing::warn!(cmd, ?args, "adapter_cmd_timeout");
-            return Err(());
+            Err(())
         }
-    };
-    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+        ados_proc::RunOutcome::SpawnFailed(_) | ados_proc::RunOutcome::WaitFailed(_) => Err(()),
+    }
 }
 
 #[cfg(test)]

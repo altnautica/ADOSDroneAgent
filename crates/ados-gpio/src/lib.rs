@@ -11,12 +11,6 @@ mod linux_output;
 #[cfg(target_os = "linux")]
 pub use linux_output::GpioOutput;
 
-/// Operator command socket the service serves and the plugin host forwards to
-/// (`/run/ados/gpio-cmd.sock`). Mirrors the radio's `radio-cmd.sock` and the
-/// net manager's `wifi-cmd.sock` pattern: one newline-JSON request, one
-/// newline-JSON response per connection.
-pub const GPIO_CMD_SOCK: &str = "/run/ados/gpio-cmd.sock";
-
 // ---------------------------------------------------------------------------
 // Bounds. A command is always clamped into these before it can reach hardware,
 // so a malformed or hostile request can never hold a line high indefinitely.

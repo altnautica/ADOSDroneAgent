@@ -188,16 +188,13 @@ mod linux {
     use ados_protocol::sidecar::write_atomic;
     use std::path::Path;
 
-    /// The canonical agent config path the operating-region posture is read from.
-    const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-
     /// Read `network.regulatory` from the canonical config and write/reconcile the
     /// driver options file for the resolved posture. Best-effort: a missing config
     /// reads as unrestricted (the permissive default), and any write/reload failure
     /// is logged but never aborts the supervisor. `reload_allowed` is forwarded to
     /// [`apply`] so the caller can defer the live reload during a bind window.
     pub fn reconcile_from_config(reload_allowed: bool) {
-        let mode = std::fs::read_to_string(CONFIG_YAML)
+        let mode = std::fs::read_to_string(ados_protocol::paths::config_path())
             .map(|t| super::mode_from_config(&t))
             .unwrap_or(ModprobeMode::Unrestricted {
                 tx_pwr_by_rate: DEFAULT_TX_PWR_BY_RATE,
@@ -261,9 +258,10 @@ mod linux {
     /// Run `modprobe args`, bounded by [`MODPROBE_TIMEOUT`]. Logs a failure
     /// under `event` and returns whether it exited 0.
     fn modprobe(args: &[&str], event: &'static str) -> bool {
-        let mut cmd = std::process::Command::new("modprobe");
-        cmd.args(args);
-        match ados_proc::run::run_blocking(cmd, MODPROBE_TIMEOUT) {
+        match ados_proc::Cmd::new("modprobe")
+            .args(args)
+            .run_blocking(MODPROBE_TIMEOUT)
+        {
             ados_proc::run::RunOutcome::Exited { code: Some(0), .. } => true,
             ados_proc::run::RunOutcome::Exited { code, .. } => {
                 tracing::warn!(event, ?code, "rtl_modprobe_failed");
@@ -314,7 +312,7 @@ mod linux {
     /// is a check-only. Returns whether the live driver matches the config after
     /// any reload.
     pub fn reconcile_live_driver(reload_allowed: bool) -> bool {
-        let mode = std::fs::read_to_string(CONFIG_YAML)
+        let mode = std::fs::read_to_string(ados_protocol::paths::config_path())
             .map(|t| super::mode_from_config(&t))
             .unwrap_or(ModprobeMode::Unrestricted {
                 tx_pwr_by_rate: DEFAULT_TX_PWR_BY_RATE,

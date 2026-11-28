@@ -55,15 +55,6 @@ use crate::state::AppState;
 // Runtime-dir seam: the sidecar files the radio writes.
 // ---------------------------------------------------------------------------
 
-/// The config path the status base block seeds from (`ADOS_CONFIG`, default
-/// `/etc/ados/config.yaml`). The shared loader takes a path because the cloud
-/// relay resolves the same config differently.
-fn status_config_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string()),
-    )
-}
-
 /// The live wfb stats sidecar (`<run dir>/wfb-stats.json`), written ~once per
 /// second by whichever manager owns the radio.
 fn wfb_stats_path(run_dir: &Path) -> PathBuf {
@@ -89,12 +80,12 @@ fn wfb_failover_path(run_dir: &Path) -> PathBuf {
 /// it, the live `regulatory_domain` re-asserted, the frequency/bandwidth
 /// re-derived from the channel, and the `bitrate_mbps` shim. Guaranteed 200.
 pub async fn get_wfb_status(State(state): State<AppState>) -> Json<Value> {
-    let cfg = WfbStatusConfig::load(&status_config_path());
+    let cfg = WfbStatusConfig::load(&state.paths.config);
     let store = latest_wfb_status(&state).await;
     let mut body = choose_wfb_status(
         store,
         &cfg,
-        &wfb_stats_path(&state.run_dir),
+        &wfb_stats_path(&state.paths.run_dir),
         now_unix_micros(),
     );
     // Why the rig is re-pairing, if it is (`crate::wfb_pair_state::rearm_view`).
@@ -160,8 +151,8 @@ async fn latest_wfb_status(state: &AppState) -> Option<(Map<String, Value>, i64)
 // GET /api/wfb/history — link-quality history.
 // ---------------------------------------------------------------------------
 
-/// The `?seconds=` query for the history route. Defaults to 60 when absent,
-/// matching the Python default; the value is clamped to `[1, 300]` in the handler.
+/// The `?seconds=` query for the history route. Defaults to 60 when absent;
+/// the value is clamped to `[1, 300]` in the handler.
 #[derive(Debug, Deserialize)]
 pub struct HistoryQuery {
     #[serde(default = "default_history_seconds")]
@@ -221,8 +212,7 @@ async fn latest_wfb_history(state: &AppState, seconds: i64) -> Option<Value> {
     let buckets = parsed.get("data")?.as_array()?;
 
     // Group the per-metric buckets into one sample per bucket instant. A BTreeMap
-    // keeps the samples sorted by the bucket timestamp, matching the Python
-    // `sorted(by_ts.items())`.
+    // keeps the samples sorted by the bucket timestamp.
     let mut by_ts: std::collections::BTreeMap<i64, Map<String, Value>> =
         std::collections::BTreeMap::new();
     for b in buckets {
@@ -248,10 +238,9 @@ async fn latest_wfb_history(state: &AppState, seconds: i64) -> Option<Value> {
     let samples: Vec<Value> = by_ts
         .into_iter()
         .map(|(ts, mut vals)| {
-            // `timestamp` is the first key in the Python dict literal
-            // (`{"timestamp": ..., **vals}`); serde_json preserves insertion order
-            // with the `preserve_order` feature off — both ends emit a JSON object,
-            // and the harness compares by key, so the order is not load-bearing.
+            // `timestamp` is the first key of each sample; serde_json does not
+            // preserve insertion order (the `preserve_order` feature is off), and
+            // clients read the object by key, so the order is not load-bearing.
             let mut obj = Map::new();
             obj.insert("timestamp".to_string(), json!(iso_from_us(ts)));
             obj.append(&mut vals);
@@ -332,7 +321,7 @@ pub async fn get_failover_status(State(state): State<AppState>) -> Json<Value> {
         return Json(failover_body(Some(&s)));
     }
 
-    let path = wfb_failover_path(&state.run_dir);
+    let path = wfb_failover_path(&state.paths.run_dir);
     let Some(map) = fresh_failover_sidecar(&path, SystemTime::now()) else {
         return Json(failover_body(None));
     };
@@ -405,10 +394,9 @@ async fn latest_wfb_failover(state: &AppState) -> Option<String> {
 // Small shared helpers.
 // ---------------------------------------------------------------------------
 
-/// Render a microsecond-epoch timestamp as an ISO-8601 UTC string ending in `Z`,
-/// matching the Python `_iso_from_us` (`datetime.fromtimestamp(...).isoformat()`
-/// with `+00:00` replaced by `Z`). Microsecond precision is preserved when the
-/// timestamp carries a sub-second remainder, matching `isoformat()`.
+/// Render a microsecond-epoch timestamp as an ISO-8601 UTC string ending in `Z`.
+/// Microsecond precision is preserved when the timestamp carries a sub-second
+/// remainder.
 pub(crate) fn iso_from_us(ts_us: i64) -> String {
     let secs = ts_us.div_euclid(1_000_000);
     let micros = ts_us.rem_euclid(1_000_000);

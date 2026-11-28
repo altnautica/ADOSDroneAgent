@@ -93,7 +93,7 @@ pub(super) fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> std::io::
 /// survives reboot. Idempotent.
 pub(super) fn install_run_dir_tmpfiles() {
     const DEST: &str = "/etc/tmpfiles.d/ados.conf";
-    let _ = std::fs::create_dir_all("/run/ados");
+    let _ = std::fs::create_dir_all(ados_protocol::paths::run_dir());
     if std::fs::write(DEST, run_dir_tmpfiles_body()).is_ok() {
         let _ = exec::run("systemd-tmpfiles", &["--create", DEST]);
     }
@@ -121,7 +121,7 @@ pub(super) fn run_dir_tmpfiles_body() -> String {
          d /run/ados/sensing 0755 root root -\nd /run/ados/capture-storage 0755 root root -\n\
          d {} - - - -\n",
         ados_protocol::ipc::CAPTURE_GROUP,
-        ados_protocol::voxmap::VOXMAP_DIR
+        ados_protocol::voxmap::voxmap_dir().display()
     )
 }
 
@@ -204,7 +204,7 @@ pub(super) fn install_plugin_slice(source: Option<&Path>) {
     let _ = std::fs::create_dir_all("/var/log/ados/plugins");
     let _ = std::fs::create_dir_all("/var/ados/plugin-data");
     let _ = std::fs::create_dir_all("/var/ados/plugins");
-    let _ = std::fs::create_dir_all("/run/ados/plugins");
+    let _ = std::fs::create_dir_all(ados_protocol::paths::run_path("plugins"));
     let _ = std::fs::create_dir_all("/etc/ados/plugin-keys");
     set_mode(Path::new("/etc/ados/plugin-keys"), 0o700);
     let slice = "[Unit]\n\

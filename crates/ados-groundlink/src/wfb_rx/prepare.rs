@@ -50,7 +50,7 @@ impl WfbRxManager {
         let iface = tx_iface.as_str();
         // 1. Regulatory domain set + verify, before anything touches monitor
         // mode. A global per-phy call; needs no interface.
-        let posture = Posture::load(std::path::Path::new(crate::paths::CONFIG_YAML));
+        let posture = Posture::load(&ados_protocol::paths::config_path());
         self.posture = Some(posture.clone());
         let strict = posture.strict;
         let unrestricted = posture.is_unrestricted();

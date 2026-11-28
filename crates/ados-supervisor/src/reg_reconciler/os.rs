@@ -10,9 +10,6 @@ use ados_protocol::logd::emitter::EventEmitter;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 
-#[cfg(target_os = "linux")]
-use crate::config::CONFIG_YAML;
-
 // The `iw reg` shells below run inside the monitor pass, so they route through
 // the crate-wide bounded helpers: an unbounded regulatory call would wedge
 // service reconciliation for the whole process.
@@ -133,7 +130,7 @@ pub(super) fn reg_reassert_detail(
 /// tick so a config edit takes effect without restarting the supervisor.
 #[cfg(target_os = "linux")]
 pub(super) fn read_config() -> RegReconcilerConfig {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => read_config_from(&t),
         Err(_) => RegReconcilerConfig::default(),
     }
@@ -143,7 +140,7 @@ pub(super) fn read_config() -> RegReconcilerConfig {
 /// config path (the same `video.wfb` block the radio uses).
 #[cfg(target_os = "linux")]
 fn read_wanted() -> WantedReg {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => read_wanted_from(&t),
         Err(_) => WantedReg {
             domain: DEFAULT_REG_DOMAIN.to_string(),

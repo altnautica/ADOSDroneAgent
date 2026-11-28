@@ -40,21 +40,6 @@ pub fn ubx_checksum(bytes: &[u8]) -> [u8; 2] {
     [a, b]
 }
 
-/// CRC-24Q (the RTCM3 / Qualcomm polynomial 0x1864CFB).
-pub fn crc24q(bytes: &[u8]) -> u32 {
-    let mut crc: u32 = 0;
-    for &b in bytes {
-        crc ^= (b as u32) << 16;
-        for _ in 0..8 {
-            crc <<= 1;
-            if crc & 0x0100_0000 != 0 {
-                crc ^= 0x0186_4CFB;
-            }
-        }
-    }
-    crc & 0x00FF_FFFF
-}
-
 enum Step {
     Emit(Frame, usize),
     Skip,
@@ -94,7 +79,7 @@ impl Splitter {
                     // Jump to the next byte that can start a frame.
                     let next = self.buf[pos + 1..]
                         .iter()
-                        .position(|&b| matches!(b, 0xB5 | b'$' | 0xD3))
+                        .position(|&b| matches!(b, 0xB5 | b'$' | ados_rtcm::PREAMBLE))
                         .map_or(self.buf.len(), |i| pos + 1 + i);
                     self.garbage += (next - pos) as u64;
                     pos = next;
@@ -115,7 +100,7 @@ fn scan(b: &[u8]) -> Step {
     match b[0] {
         0xB5 => scan_ubx(b),
         b'$' => scan_nmea(b),
-        0xD3 => scan_rtcm(b),
+        ados_rtcm::PREAMBLE => scan_rtcm(b),
         _ => Step::Skip,
     }
 }
@@ -187,23 +172,16 @@ fn nmea_valid(line: &[u8]) -> Option<String> {
 }
 
 fn scan_rtcm(b: &[u8]) -> Step {
-    if b.len() < 3 {
-        return Step::Wait;
-    }
-    if b[1] & 0xFC != 0 {
+    // The six reserved bits after the preamble are zero in every real frame;
+    // a preamble byte followed by anything else is payload noise.
+    if b.len() >= 2 && b[1] & 0xFC != 0 {
         return Step::Skip;
     }
-    let len = (((b[1] & 0x03) as usize) << 8) | b[2] as usize;
-    let total = 3 + len + 3;
-    if b.len() < total {
-        return Step::Wait;
+    match ados_rtcm::frame_at(b) {
+        ados_rtcm::Head::Frame(total) => Step::Emit(Frame::Rtcm(b[..total].to_vec()), total),
+        ados_rtcm::Head::Short => Step::Wait,
+        ados_rtcm::Head::Invalid => Step::Skip,
     }
-    let crc = crc24q(&b[..3 + len]);
-    let got = ((b[3 + len] as u32) << 16) | ((b[4 + len] as u32) << 8) | b[5 + len] as u32;
-    if crc != got {
-        return Step::Skip;
-    }
-    Step::Emit(Frame::Rtcm(b[..total].to_vec()), total)
 }
 
 /// Build a UBX frame with a correct checksum.

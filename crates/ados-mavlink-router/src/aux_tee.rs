@@ -66,13 +66,8 @@ mod lane;
 mod shaper;
 mod tee;
 
-pub use shaper::{frame_priority, mavlink_message_id};
+pub use shaper::frame_priority;
 pub use tee::run;
-
-/// MAVLink v2 start-of-frame magic.
-const STX_V2: u8 = 0xFD;
-/// MAVLink v1 start-of-frame magic.
-const STX_V1: u8 = 0xFE;
 
 /// Sustained ceiling on what the tee may put on the aux lane, in payload bytes
 /// per second.

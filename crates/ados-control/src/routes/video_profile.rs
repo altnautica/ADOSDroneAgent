@@ -74,8 +74,8 @@ pub(crate) enum ProfileRequest {
 
 /// `GET /api/video/profile` — this drone's current attention state.
 pub async fn get_video_profile(State(state): State<AppState>) -> Response {
-    if is_ground_station(&state) {
-        return profile_mismatch();
+    if crate::routes::gate::is_ground_station(&state) {
+        return crate::routes::error::profile_mismatch();
     }
     respond(
         ados_video::profile::state().await,
@@ -91,8 +91,8 @@ pub async fn post_video_profile(
 ) -> Response {
     // A ground station has no air-side encoder to retarget; the same
     // profile-mismatch shape every profile-gated route uses.
-    if is_ground_station(&state) {
-        return profile_mismatch();
+    if crate::routes::gate::is_ground_station(&state) {
+        return crate::routes::error::profile_mismatch();
     }
 
     let body = body.map(|Json(v)| v).unwrap_or(Value::Null);
@@ -119,8 +119,8 @@ pub async fn delete_video_profile(
     State(state): State<AppState>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if is_ground_station(&state) {
-        return profile_mismatch();
+    if crate::routes::gate::is_ground_station(&state) {
+        return crate::routes::error::profile_mismatch();
     }
     let holder = match parse_release_query(&query) {
         Ok(holder) => holder,
@@ -189,14 +189,6 @@ fn respond<E: Display>(result: Result<EncoderState, E>, unavailable: &str) -> Re
     }
 }
 
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
 /// The applied encoder state, as the route reports it.
 pub(crate) fn applied_body(applied: &EncoderState) -> Value {
     json!({
@@ -226,12 +218,6 @@ pub(crate) fn applied_body(applied: &EncoderState) -> Value {
         // lease, which has no expiry.
         "leases": applied.leases,
     })
-}
-
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
 }
 
 #[cfg(test)]

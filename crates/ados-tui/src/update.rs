@@ -13,7 +13,6 @@
 //! loop, or input, and degrades silently when offline (a failed re-check keeps
 //! the last-good value). Set `ADOS_NO_UPDATE_CHECK` to skip it entirely.
 
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -104,7 +103,7 @@ fn store_result(slot: &LatestSlot, fetched: Option<String>) {
 /// `curl` a URL to a string. `None` on any error (offline, curl missing,
 /// non-2xx).
 fn curl(url: &str) -> Option<String> {
-    let output = Command::new("curl")
+    let out = ados_proc::Cmd::new("curl")
         .args([
             "-fsSL",
             "--connect-timeout",
@@ -115,12 +114,16 @@ fn curl(url: &str) -> Option<String> {
             "User-Agent: ados-tui",
             url,
         ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+        // Above curl's own --max-time, so curl reports its own timeout first.
+        .run_blocking(Duration::from_secs(10));
+    match out {
+        ados_proc::RunOutcome::Exited {
+            code: Some(0),
+            stdout,
+            ..
+        } => Some(stdout),
+        _ => None,
     }
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// Fetch the latest `__version__` on `channel`. `None` on any error so the

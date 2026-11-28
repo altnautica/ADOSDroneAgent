@@ -9,10 +9,9 @@
 
 use std::time::Duration;
 
+use ados_proc::RunOutcome;
 use ados_protocol::launchd::{current_uid, unit_to_label};
 use async_trait::async_trait;
-use tokio::process::Command;
-use tokio::time::timeout;
 
 use super::ProcessManager;
 
@@ -27,20 +26,15 @@ fn service_target(unit: &str) -> String {
     format!("gui/{}/{}", current_uid(), unit_to_label(unit))
 }
 
-async fn run(args: &[&str], dur: Duration) -> Option<std::process::Output> {
-    let child = Command::new("launchctl")
-        .args(args)
-        .kill_on_drop(true)
-        .output();
-    match timeout(dur, child).await {
-        Ok(Ok(out)) => Some(out),
-        Ok(Err(_)) => None, // spawn error (launchctl missing)
-        Err(_) => None,     // timed out
-    }
+/// `launchctl args`, or `None` when it could not be run or did not exit in
+/// time (it is killed on the timeout path).
+async fn run(args: &[&str], dur: Duration) -> Option<RunOutcome> {
+    let out = ados_proc::run::run("launchctl", args, &[], dur).await;
+    matches!(out, RunOutcome::Exited { .. }).then_some(out)
 }
 
-fn ok(out: &Option<std::process::Output>) -> bool {
-    out.as_ref().map(|o| o.status.success()).unwrap_or(false)
+fn ok(out: &Option<RunOutcome>) -> bool {
+    out.as_ref().is_some_and(RunOutcome::success)
 }
 
 #[async_trait]
@@ -86,12 +80,7 @@ impl ProcessManager for LaunchdManager {
     async fn is_active(&self, unit: &str) -> Option<bool> {
         let target = service_target(unit);
         let out = run(&["print", &target], PROBE_TIMEOUT).await?;
-        Some(
-            out.status.success()
-                && String::from_utf8_lossy(&out.stdout)
-                    .lines()
-                    .any(|l| l.trim() == "state = running"),
-        )
+        Some(out.success() && out.stdout().lines().any(|l| l.trim() == "state = running"))
     }
 
     /// `launchctl disable gui/<uid>/<label>` (idempotent).

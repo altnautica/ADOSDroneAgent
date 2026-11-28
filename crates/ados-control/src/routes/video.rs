@@ -60,8 +60,7 @@ fn lcd_latency_path() -> PathBuf {
 ///
 /// The live half is sourced from `wfb-stats.json`, which the radio rewrites on
 /// every tick. It used to be read from `bitrate-controller.json` -- a file with
-/// NO writer, because its only producer was a Python `BitrateController` that is
-/// never instantiated anywhere. The merge could therefore never fire and this
+/// NO writer. The merge could therefore never fire and this
 /// block was permanently `{available}` alone. The on-box dashboard reads
 /// `adaptive.adaptive_bitrate_enabled` and rendered blank forever as a result,
 /// which looked like a stale key name and was really a reader pointed at a dead
@@ -168,8 +167,10 @@ pub async fn get_video_latency(State(state): State<AppState>) -> Json<Value> {
 /// come from the controller sidecar files; an absent sidecar degrades each to
 /// the config-seeded stub. A malformed config is reported as `configError` with
 /// the config-derived values omitted, never as defaults. Guaranteed 200.
-pub async fn get_video_config() -> Json<Value> {
-    Json(video_config_body(&VideoConfig::load()))
+pub async fn get_video_config(State(state): State<AppState>) -> Json<Value> {
+    Json(video_config_body(&VideoConfig::load_from(
+        &state.paths.config,
+    )))
 }
 
 /// The `GET /api/video/config` body for a config load result. The config write

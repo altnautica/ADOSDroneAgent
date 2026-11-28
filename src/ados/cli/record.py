@@ -30,8 +30,7 @@ import httpx
 from ados.cli import _agent_http, _ansi
 
 # Recording payloads are a whole video file, so the clip read gets a long
-# deadline while the JSON reads keep the snappy one the sibling verbs use.
-_JSON_TIMEOUT = 10.0
+# deadline while the JSON reads keep the shared default the sibling verbs use.
 _CLIP_TIMEOUT = 300.0
 
 _RECORDING_BASE = "/api/v1/ground-station/recording"
@@ -84,21 +83,11 @@ def _as_dict(body: Any) -> dict[str, Any]:
     return body if isinstance(body, dict) else {"data": body}
 
 
-def _request(
-    method: str,
-    path: str,
-    *,
-    timeout: float = _JSON_TIMEOUT,
-    **kwargs: Any,
-) -> tuple[int, dict[str, Any]]:
-    """One control-surface request: ``(status, body)``; an error status raises."""
-    response = _agent_http.call(
-        method, path, json_body=kwargs.get("json"), params=kwargs.get("params"), timeout=timeout
-    )
-    body = _as_dict(response.body)
-    if not response.ok:
-        _raise_api_error(response.status, body)
-    return response.status, body
+def _ok_body(status: int, body: dict[str, Any]) -> dict[str, Any]:
+    """The body of a 2xx recording answer; any other status raises the mapped error."""
+    if not 200 <= status < 300:
+        _raise_api_error(status, body)
+    return body
 
 
 def _download(path: str, dest: Path) -> int:
@@ -151,7 +140,9 @@ def record_start(hint: str | None, as_json: bool) -> None:
     payload: dict[str, Any] = {}
     if hint:
         payload["filename_hint"] = hint
-    _, body = _request("POST", f"{_RECORDING_BASE}/start", json=payload)
+    body = _ok_body(
+        *_agent_http.request("POST", f"{_RECORDING_BASE}/start", json_body=payload, check=False)
+    )
     if as_json:
         click.echo(json.dumps(body, indent=2, sort_keys=True))
         return
@@ -166,7 +157,9 @@ def record_start(hint: str | None, as_json: bool) -> None:
 @record_group.command("stop", help="End the in-flight capture.")
 @click.option("--json", "as_json", is_flag=True, help="Output JSON for scripts.")
 def record_stop(as_json: bool) -> None:
-    _, body = _request("POST", f"{_RECORDING_BASE}/stop", json={})
+    body = _ok_body(
+        *_agent_http.request("POST", f"{_RECORDING_BASE}/stop", json_body={}, check=False)
+    )
     if as_json:
         click.echo(json.dumps(body, indent=2, sort_keys=True))
         return
@@ -198,8 +191,10 @@ def record_stop(as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Output JSON for scripts.")
 def record_list(stream_path: str | None, as_json: bool) -> None:
     if stream_path:
-        _, body = _request(
-            "GET", f"{_RECORDING_BASE}/segments", params={"path": stream_path}
+        body = _ok_body(
+            *_agent_http.request(
+                "GET", f"{_RECORDING_BASE}/segments", params={"path": stream_path}, check=False
+            )
         )
         if as_json:
             click.echo(json.dumps(body, indent=2, sort_keys=True))
@@ -207,7 +202,7 @@ def record_list(stream_path: str | None, as_json: bool) -> None:
         _print_segments(stream_path, body)
         return
 
-    _, body = _request("GET", f"{_RECORDING_BASE}/list")
+    body = _ok_body(*_agent_http.request("GET", f"{_RECORDING_BASE}/list", check=False))
     if as_json:
         click.echo(json.dumps(body, indent=2, sort_keys=True))
         return

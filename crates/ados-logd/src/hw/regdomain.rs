@@ -29,12 +29,9 @@
 //! interface; `iw reg get` is a read-only query.
 
 use std::collections::BTreeMap;
-use std::process::Stdio;
 use std::time::Duration;
 
 use rmpv::Value as MpVal;
-use tokio::process::Command;
-use tokio::time::timeout;
 
 /// How long `iw reg get` is allowed to run before it is killed. The call is
 /// cheap; the bound guards against a hung netlink query.
@@ -145,22 +142,14 @@ pub async fn read_regdomain() -> BTreeMap<String, MpVal> {
 /// Spawn `iw reg get` with a bounded timeout and a kill on overrun, returning its
 /// stdout. Any spawn / exit / timeout failure is a graceful `None`.
 async fn run_iw_reg_get() -> Option<String> {
-    let child = Command::new("iw")
-        .args(["reg", "get"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
-
-    let wait = child.wait_with_output();
-    match timeout(IW_REG_TIMEOUT, wait).await {
-        Ok(Ok(output)) if output.status.success() => {
-            Some(String::from_utf8_lossy(&output.stdout).into_owned())
-        }
-        // Non-zero exit, spawn-side IO error, or the timeout elapsed (the child
-        // is killed on drop): record no regulatory signals for this tick.
+    // A non-zero exit, a spawn failure or the timeout elapsing (the command is
+    // killed) all record no regulatory signals for this tick.
+    match ados_proc::run::run("iw", &["reg", "get"], &[], IW_REG_TIMEOUT).await {
+        ados_proc::RunOutcome::Exited {
+            code: Some(0),
+            stdout,
+            ..
+        } => Some(stdout),
         _ => None,
     }
 }

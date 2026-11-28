@@ -99,7 +99,11 @@ async fn the_service_publishes_the_contract_without_a_working_radio() {
 
     let (cancel, cancel_rx) = watch::channel(false);
     let cfg = ground_station_config(dir.path());
-    let service = tokio::spawn(ados_swarmbus::run(cfg, cancel_rx));
+    let service = tokio::spawn(ados_swarmbus::run(
+        cfg,
+        ados_time::InstantClock::wall(),
+        cancel_rx,
+    ));
 
     let swarm_sock = dir.path().join("swarm.sock");
     let first = read_one_line(&swarm_sock).await;

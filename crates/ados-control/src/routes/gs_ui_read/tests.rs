@@ -1,4 +1,5 @@
 use super::*;
+use axum::http::StatusCode;
 use serde_json::json;
 
 const GS_SCREENS: [&str; 9] = [
@@ -91,25 +92,6 @@ async fn drone_ui_read_is_a_profile_mismatch() {
     );
 }
 
-#[tokio::test]
-async fn visor_kiosk_display_read_is_a_profile_mismatch() {
-    let dir = tempfile::tempdir().unwrap();
-    let resp = get_display(State(state_with_profile(dir.path(), "visor"))).await;
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-}
-
-#[test]
-fn profile_mismatch_is_the_fastapi_404_shape() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    // The body shape is the contract; build it independently and compare.
-    let want = json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}});
-    assert_eq!(
-        want,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
-
 #[test]
 fn ui_config_of_an_absent_side_file_is_the_all_defaults_shape() {
     // With no ground-station-ui.json the blob is empty, so every section is the
@@ -160,8 +142,8 @@ fn ui_config_merges_a_stored_section_over_the_defaults() {
 #[test]
 fn ui_config_replaces_screen_lists_wholesale() {
     // A stored screens section replaces the order/enabled lists wholesale (a
-    // dict spread overwrites the whole value at a key, it does not deep-merge
-    // lists), matching the Python `{**_DEFAULT_SCREENS, **stored}`.
+    // shallow merge overwrites the whole value at a key, it does not deep-merge
+    // lists).
     let mut blob = Map::new();
     blob.insert(
         "screens".to_string(),

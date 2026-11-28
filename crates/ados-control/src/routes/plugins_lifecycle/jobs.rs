@@ -26,8 +26,7 @@ use serde_json::{json, Map, Value};
 use super::{now_ms, Refusal};
 use crate::state::AppState;
 
-/// The subprotocol marker a browser offers its ticket under.
-const WS_TICKET_SUBPROTOCOL: &str = "ados-ws-ticket";
+use ados_protocol::ws_ticket::WS_TICKET_SUBPROTOCOL;
 
 /// How long the stream waits for a new stage before giving up.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(600);

@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn drone_server_args_match_python() {
+fn drone_server_args_layout() {
     assert_eq!(
         drone_server_args(),
         vec![

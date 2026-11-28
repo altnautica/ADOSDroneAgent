@@ -9,10 +9,9 @@
 //! would eventually notice.
 
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::process::Command;
+use ados_proc::RunOutcome;
 
 /// Ceiling for the CSI camera probe.
 ///
@@ -65,24 +64,27 @@ pub fn video_node_ids() -> std::collections::BTreeSet<String> {
 }
 
 async fn csi_camera_present() -> bool {
-    // `kill_on_drop` matters as much as the timeout: without it the timeout
-    // path leaks the wedged probe, which keeps holding the camera stack the
-    // video service is about to want.
-    let child = Command::new("rpicam-hello")
-        .arg("--list-cameras")
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    match tokio::time::timeout(CAMERA_PROBE_TIMEOUT, child).await {
-        Ok(Ok(out)) => String::from_utf8_lossy(&out.stdout).contains("Available cameras"),
-        Ok(Err(_)) => false, // spawn error (binary absent off a Pi)
-        Err(_) => {
+    // Killing the probe on the timeout path matters as much as the timeout:
+    // a leaked wedged probe keeps holding the camera stack the video service
+    // is about to want.
+    match ados_proc::run::run(
+        "rpicam-hello",
+        &["--list-cameras"],
+        &[],
+        CAMERA_PROBE_TIMEOUT,
+    )
+    .await
+    {
+        RunOutcome::Exited { stdout, .. } => stdout.contains("Available cameras"),
+        RunOutcome::TimedOut => {
             tracing::warn!(
                 timeout_s = CAMERA_PROBE_TIMEOUT.as_secs(),
                 "csi_camera_probe_timeout"
             );
             false
         }
+        // Spawn error (binary absent off a Pi).
+        RunOutcome::SpawnFailed(_) | RunOutcome::WaitFailed(_) => false,
     }
 }
 

@@ -18,8 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ados.core.logging import get_logger
-from ados.setup._hw_probes import (  # noqa: F401 - re-exported at the old path
-    _FIRMWARE_NAMES,
+from ados.setup._hw_probes import (
     _check_4g,
     _check_board,
     _check_buttons,
@@ -32,9 +31,6 @@ from ados.setup._hw_probes import (  # noqa: F401 - re-exported at the old path
     _check_oled,
     _check_radio_wfb,
     _check_uplink,
-    _fc_firmware_name,
-    _fc_label,
-    _radio_devices,
 )
 from ados.setup.models import HardwareCheckItem, HardwareCheckStatus
 

@@ -5,7 +5,7 @@
 //! process, but they are triggered from the REST front, the Python
 //! ground-station role manager and the cloud auto-pair supervisor, which run in
 //! OTHER processes. They reach it
-//! over a Unix socket at [`SUPERVISOR_SOCK_NAME`] under the run dir, speaking one newline-JSON request →
+//! over the Unix socket `ados_protocol::paths::SUPERVISOR_SOCK` under the run dir, speaking one newline-JSON request →
 //! newline-JSON response per connection:
 //!   - `{"op":"start_bind","role":"drone","peer_device_id":null,"source":"operator",
 //!      "fleet_id":1,"fleet_slot":3}`
@@ -39,10 +39,6 @@ use super::keys::FleetIdentity;
 use super::orchestrator::{BindOrchestrator, BindStartError};
 use super::BindRole;
 use crate::role::RoleRequest;
-
-/// The supervisor control socket's file name under the run dir (sibling to
-/// mavlink.sock / state.sock): `/run/ados/supervisor.sock` on a root install.
-pub const SUPERVISOR_SOCK_NAME: &str = "supervisor.sock";
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;

@@ -154,13 +154,6 @@ pub enum MaterialError {
     HopKeyUnavailable,
 }
 
-/// The ground station's agent config path.
-fn config_yaml_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string()),
-    )
-}
-
 /// The GS rx-side key file, honouring `ADOS_WFB_KEY_DIR` like the pair routes.
 fn rx_key_path() -> PathBuf {
     std::env::var("ADOS_WFB_KEY_DIR")
@@ -182,7 +175,7 @@ fn load_material(
     }
     let shared = ados_radio::paths::load_shared_key();
     let hop_key = ados_radio::hop::pair_key_for(&shared).ok_or(MaterialError::HopKeyUnavailable)?;
-    let cfg = ados_radio::config::WfbConfig::load_from(&config_yaml_path());
+    let cfg = ados_radio::config::WfbConfig::load_from(&ados_protocol::paths::config_path());
     let registry = crate::routes::gs_wfb_pair::load_registry();
     let slots = registry
         .slots()
@@ -218,65 +211,49 @@ fn load_material(
 // HTTP mapping.
 // ---------------------------------------------------------------------------
 
-fn nested_detail(status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        Json(json!({ "detail": { "error": { "code": code, "message": message } } })),
-    )
-        .into_response()
-}
-
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({ "detail": { "error": { "code": "E_PROFILE_MISMATCH" } } })),
-    )
-        .into_response()
-}
-
 fn error_response(err: InviteError) -> Response {
     match err {
-        InviteError::PhonePubInvalid => nested_detail(
+        InviteError::PhonePubInvalid => crate::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_PHONE_PUB_INVALID",
             "phone_pub_b64 must be a base64 32-byte X25519 public key",
         ),
-        InviteError::TooManyPending => nested_detail(
+        InviteError::TooManyPending => crate::routes::error::coded(
             StatusCode::TOO_MANY_REQUESTS,
             "E_INVITE_LIMIT",
             "too many invites are already waiting for approval",
         ),
-        InviteError::NotFound => nested_detail(
+        InviteError::NotFound => crate::routes::error::coded(
             StatusCode::NOT_FOUND,
             "E_INVITE_NOT_FOUND",
             "no such invite",
         ),
-        InviteError::NotPending => nested_detail(
+        InviteError::NotPending => crate::routes::error::coded(
             StatusCode::CONFLICT,
             "E_INVITE_NOT_PENDING",
             "the invite has already been decided",
         ),
-        InviteError::Expired => nested_detail(
+        InviteError::Expired => crate::routes::error::coded(
             StatusCode::GONE,
             "E_INVITE_EXPIRED",
             "the invite has expired",
         ),
-        InviteError::Material(MaterialError::NotPaired) => nested_detail(
+        InviteError::Material(MaterialError::NotPaired) => crate::routes::error::coded(
             StatusCode::CONFLICT,
             "E_GS_NOT_PAIRED",
             "this ground station holds no fleet receive key",
         ),
-        InviteError::Material(MaterialError::HopKeyUnavailable) => nested_detail(
+        InviteError::Material(MaterialError::HopKeyUnavailable) => crate::routes::error::coded(
             StatusCode::SERVICE_UNAVAILABLE,
             "E_HOP_KEY_UNAVAILABLE",
             "the shared key file is unreadable",
         ),
-        InviteError::SealFailed => nested_detail(
+        InviteError::SealFailed => crate::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_PHONE_PUB_INVALID",
             "the bundle cannot be sealed to this phone key",
         ),
-        InviteError::UplinkKeyStore => nested_detail(
+        InviteError::UplinkKeyStore => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_UPLINK_KEY_STORE",
             "the phone's uplink key could not be stored",
@@ -309,12 +286,6 @@ fn fetch_response(outcome: FetchOutcome) -> Response {
     }
 }
 
-fn is_ground_station() -> bool {
-    let cfg = crate::config::PairingConfig::load();
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
 fn new_invite_id() -> String {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes).expect("OS RNG for invite id");
@@ -337,16 +308,12 @@ pub struct CreateInviteRequest {
 // gate and the store are testable without the process config or the global.
 
 fn create_with(
-    gs: bool,
     store: &mut InviteStore,
     req: &CreateInviteRequest,
     invite_id: String,
     rx_key_present: bool,
     now_ms: i64,
 ) -> Response {
-    if !gs {
-        return profile_mismatch();
-    }
     if !rx_key_present {
         return error_response(InviteError::Material(MaterialError::NotPaired));
     }
@@ -356,24 +323,17 @@ fn create_with(
     }
 }
 
-fn list_with(gs: bool, store: &mut InviteStore, now_ms: i64) -> Response {
-    if !gs {
-        return profile_mismatch();
-    }
+fn list_with(store: &mut InviteStore, now_ms: i64) -> Response {
     Json(store.list_pending(now_ms)).into_response()
 }
 
 fn approve_with(
-    gs: bool,
     store: &mut InviteStore,
     id: &str,
     material: impl FnOnce() -> Result<InviteMaterial, MaterialError>,
     issue: impl FnOnce(&PendingPhone) -> std::io::Result<()>,
     now_ms: i64,
 ) -> Response {
-    if !gs {
-        return profile_mismatch();
-    }
     match store.approve(id, material(), issue, now_ms) {
         Ok(()) => Json(json!({"invite_id": id, "state": "approved"})).into_response(),
         Err(e) => error_response(e),
@@ -403,20 +363,14 @@ fn keep_uplink_key(
     }
 }
 
-fn reject_with(gs: bool, store: &mut InviteStore, id: &str, now_ms: i64) -> Response {
-    if !gs {
-        return profile_mismatch();
-    }
+fn reject_with(store: &mut InviteStore, id: &str, now_ms: i64) -> Response {
     match store.reject(id, now_ms) {
         Ok(()) => Json(json!({"invite_id": id, "state": "rejected"})).into_response(),
         Err(e) => error_response(e),
     }
 }
 
-fn fetch_with(gs: bool, store: &mut InviteStore, id: &str, now_ms: i64) -> Response {
-    if !gs {
-        return profile_mismatch();
-    }
+fn fetch_with(store: &mut InviteStore, id: &str, now_ms: i64) -> Response {
     match store.fetch(id, now_ms) {
         Ok(outcome) => fetch_response(outcome),
         Err(e) => error_response(e),
@@ -430,14 +384,12 @@ pub async fn post_invite(
     local: Option<axum::Extension<crate::serve::LocalAddr>>,
     Json(req): Json<CreateInviteRequest>,
 ) -> Response {
-    let gs = is_ground_station();
     let rx_key_present = std::fs::metadata(rx_key_path())
         .map(|m| m.len() == 64)
         .unwrap_or(false);
     let invite_id = new_invite_id();
     let mut store = STORE.lock();
     let resp = create_with(
-        gs,
         &mut store,
         &req,
         invite_id.clone(),
@@ -452,7 +404,7 @@ pub async fn post_invite(
 
 /// `GET /api/v1/ground-station/wfb/invite` → `{pending:[…]}`.
 pub async fn list_invites() -> Response {
-    list_with(is_ground_station(), &mut STORE.lock(), now_ms())
+    list_with(&mut STORE.lock(), now_ms())
 }
 
 /// `POST /api/v1/ground-station/wfb/invite/{id}/approve`.
@@ -465,9 +417,6 @@ pub async fn list_invites() -> Response {
 /// it decided and stores nothing.
 pub async fn approve_invite(Path(id): Path<String>) -> Response {
     use crate::routes::ground_station_uplink::phones;
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     let phone = match STORE.lock().pending_phone(&id, now_ms()) {
         Ok(p) => p,
         Err(e) => return error_response(e),
@@ -477,7 +426,6 @@ pub async fn approve_invite(Path(id): Path<String>) -> Response {
     let phones_path = phones::phones_path();
     let now = now_ms();
     approve_with(
-        true,
         &mut STORE.lock(),
         &id,
         || material,
@@ -488,13 +436,13 @@ pub async fn approve_invite(Path(id): Path<String>) -> Response {
 
 /// `POST /api/v1/ground-station/wfb/invite/{id}/reject`.
 pub async fn reject_invite(Path(id): Path<String>) -> Response {
-    reject_with(is_ground_station(), &mut STORE.lock(), &id, now_ms())
+    reject_with(&mut STORE.lock(), &id, now_ms())
 }
 
 /// `GET /api/v1/ground-station/wfb/invite/{id}` → 202 pending | 200 sealed
 /// bundle (once) | 403 rejected | 410 expired.
 pub async fn get_invite(Path(id): Path<String>) -> Response {
-    fetch_with(is_ground_station(), &mut STORE.lock(), &id, now_ms())
+    fetch_with(&mut STORE.lock(), &id, now_ms())
 }
 
 #[cfg(test)]

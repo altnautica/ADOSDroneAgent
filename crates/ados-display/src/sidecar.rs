@@ -16,24 +16,20 @@ use serde::{Deserialize, Serialize};
 
 use ados_display_driver::fb_writer::WriterStats;
 
-/// Canonical sidecar paths (`core/paths.py`).
-pub const LCD_STATE_PATH: &str = "/run/ados/lcd-state.json";
-pub const LCD_PAGE_REQUEST_PATH: &str = "/run/ados/lcd-page-request.json";
-pub const LCD_FB_STATS_PATH: &str = "/run/ados/lcd-fb-stats.json";
-/// Data-driven content for the reserved `plugin` page. A plugin contributes its
-/// page (title, label/value rows, optional touch zones) by writing this file;
-/// the `plugin` page reads it each render so a plugin can present a status
-/// surface without recompiling the display service. Absent file = an empty
-/// placeholder page with no zones.
-pub const LCD_PLUGIN_PAGE_PATH: &str = "/run/ados/lcd-plugin-page.json";
-/// PNG of the most recently rendered panel frame. The native page UI writes it
-/// after each render so the REST snapshot endpoint can serve exactly what the
-/// LCD shows without re-reading the framebuffer or depending on PIL.
-pub const LCD_SNAPSHOT_PATH: &str = "/run/ados/lcd-snapshot.png";
-/// A plugin-defined display action fired by a touch zone or button. The plugin
-/// host watches this file and pushes the tap to the plugin that owns the
-/// reserved `plugin` page. Absent file = no pending tap.
-pub const LCD_PLUGIN_TAP_PATH: &str = "/run/ados/lcd-plugin-tap.json";
+// The sidecars (`lcd-state`, `lcd-page-request`, `lcd-fb-stats`,
+// `lcd-plugin-page`, `lcd-plugin-tap`) resolve through the typed accessors in
+// `ados_protocol::paths` under the run directory. The `lcd-plugin-page` file
+// carries data-driven content for the reserved `plugin` page: a plugin writes
+// it (title, label/value rows, optional touch zones) and the page reads it each
+// render. The `lcd-plugin-tap` file is a plugin-defined display action fired by
+// a touch zone or button, which the plugin host watches and delivers.
+
+/// PNG of the most recently rendered panel frame, under the run directory. The
+/// native page UI writes it after each render so the REST snapshot endpoint can
+/// serve exactly what the LCD shows without re-reading the framebuffer.
+pub fn lcd_snapshot_path() -> std::path::PathBuf {
+    ados_protocol::paths::run_path("lcd-snapshot.png")
+}
 
 /// Encode an RGB888 panel frame to PNG and atomically write it to `path`.
 ///
@@ -251,14 +247,18 @@ impl LcdFbStats {
 }
 
 /// Atomically write a plugin-defined display tap (`{key, ts_ms}`) to the
-/// canonical [`LCD_PLUGIN_TAP_PATH`], mirroring the other sidecar writers. The
+/// `lcd-plugin-tap` sidecar, mirroring the other sidecar writers. The
 /// plugin-host watcher reads this to deliver `display.zone.tapped` to the
 /// plugin that owns the reserved `plugin` page. Best-effort: an I/O error is
 /// returned for the caller to log and discard.
 pub fn write_plugin_tap(key: &str, ts_ms: i64) -> std::io::Result<()> {
     let body = serde_json::to_vec(&serde_json::json!({ "key": key, "ts_ms": ts_ms }))
         .map_err(std::io::Error::other)?;
-    write_atomic(Path::new(LCD_PLUGIN_TAP_PATH), &body, SIDECAR_MODE)
+    write_atomic(
+        &ados_protocol::paths::lcd_plugin_tap_json(),
+        &body,
+        SIDECAR_MODE,
+    )
 }
 
 /// File mode of every LCD sidecar: world-readable state, owner-written.

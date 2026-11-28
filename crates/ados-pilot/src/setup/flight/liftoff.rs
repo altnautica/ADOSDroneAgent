@@ -1,8 +1,7 @@
 //! The air wizard's take-off on an ArduPilot multirotor: the supervised
 //! lift-off ([`crate::liftoff`]) instead of the FC's own NAV_TAKEOFF, with
-//! the FC set up the way the pilot's launch sets it up (`GUID_OPTIONS`
-//! bit 3, `GCS_PID_MASK` roll and pitch, PID_TUNING and SERVO_OUTPUT_RAW at
-//! 25 Hz).
+//! the FC set up the way the pilot's launch sets it up
+//! ([`crate::liftoff::prep::Prep`]).
 //!
 //! The lift-off ramps against the pilot's hover estimate: the airframe's
 //! learned hover, else `MOT_THST_HOVER`. On the `first_hover` step of a new
@@ -11,33 +10,14 @@
 //! lift-off found goes to the pilot's airframe health as an effect.
 
 use crate::fc::{Attitude, LocalPos};
-use crate::liftoff::{Cmd, Inputs, Liftoff, Motors, Stop, GCS_PID_ROLL_PITCH, GUID_OPTIONS_THRUST};
+use crate::liftoff::prep::{self, Prep, PrepCmd, Prepared, FRESH_MS, SPINDOWN_MS};
+use crate::liftoff::{Cmd, Inputs, Liftoff, Stop};
 use crate::setup::adapters::Mode;
 use crate::setup::fcstate::{Class, Fw};
 use crate::setup::out::Effect;
 use crate::setup::step::Cx;
 
 use super::in_mode;
-
-/// The FC setup is re-sent this often until the FC reports it…
-const PREP_RESEND_MS: u64 = 1000;
-/// …and the hop fails without it after this long.
-const PREP_TIMEOUT_MS: u64 = 6000;
-/// The rate-loop and motor streams the lift-off reads: PID_TUNING and
-/// SERVO_OUTPUT_RAW, at this rate.
-const STREAMS: [u32; 2] = [194, 36];
-const STREAM_HZ: f32 = 25.0;
-/// FC data older than this is not used.
-const FRESH_MS: u64 = 500;
-/// A stopped lift-off holds thrust at zero this long before the disarm.
-const SPINDOWN_MS: u64 = 300;
-/// Ground contact: no higher than at rest by more than this (m), and not
-/// climbing faster than this (m/s).
-const GROUND_RISE_M: f32 = 0.05;
-const GROUND_VZ_MPS: f32 = 0.2;
-/// The take-off gives up after this long: the lift-off's own ground limit
-/// plus the climb.
-pub const TAKEOFF_TIMEOUT_MS: u64 = 120_000;
 
 /// This vehicle's take-off is the supervised lift-off.
 pub fn applies(cx: &Cx) -> bool {
@@ -59,52 +39,27 @@ pub enum Lift {
 /// A supervised take-off in progress.
 #[derive(Debug, Clone, Default)]
 pub struct Supervised {
-    /// When the FC setup began, and when it was last sent.
-    prep_since: Option<u64>,
-    prep_sent: u64,
+    prep: Prep,
     lo: Option<Liftoff>,
     stopped_ms: Option<u64>,
     disarm_sent: bool,
 }
 
 impl Supervised {
-    /// Before arming: `Ok(true)` once the FC reports both bits and its
-    /// `MOT_THST_HOVER`. The bits are ORed into the FC's own values.
+    /// Before arming: `Ok(true)` once the FC reports the setup.
     pub fn prepared(&mut self, cx: &mut Cx) -> Result<bool, &'static str> {
-        let has = |n: &str, bits: u32| cx.params.get(n).is_some_and(|v| (v as u32) & bits == bits);
-        if has("GUID_OPTIONS", GUID_OPTIONS_THRUST)
-            && has("GCS_PID_MASK", GCS_PID_ROLL_PITCH)
-            && cx.params.has("MOT_THST_HOVER")
-        {
-            return Ok(true);
-        }
-        let since = *self.prep_since.get_or_insert(cx.now);
-        if cx.now.saturating_sub(since) > PREP_TIMEOUT_MS {
-            return Err("liftoff_fc_params");
-        }
-        if self.prep_sent != 0 && cx.now.saturating_sub(self.prep_sent) < PREP_RESEND_MS {
-            return Ok(false);
-        }
-        self.prep_sent = cx.now.max(1);
-        for (name, bits) in [
-            ("GUID_OPTIONS", GUID_OPTIONS_THRUST),
-            ("GCS_PID_MASK", GCS_PID_ROLL_PITCH),
-        ] {
-            match cx.params.get(name) {
-                Some(v) => cx.params.set(name, ((v as u32) | bits) as f32),
-                None => cx.params.read(name),
+        match self.prep.step(cx.now, |n| cx.params.get(n))? {
+            Prepared::Ready => Ok(true),
+            Prepared::Pending(cmds) => {
+                send(cx, &cmds);
+                Ok(false)
             }
         }
-        if !cx.params.has("MOT_THST_HOVER") {
-            cx.params.read("MOT_THST_HOVER");
-        }
-        streams(cx);
-        Ok(false)
     }
 
     /// Armed and set up: the lift-off to `alt_m` begins.
     pub fn begin(&mut self, cx: &mut Cx, alt_m: f32) {
-        streams(cx);
+        send(cx, &prep::streams());
         self.lo = Some(Liftoff::new(
             cx.inputs.liftoff_trim,
             cx.inputs.liftoff_hover,
@@ -156,7 +111,7 @@ impl Supervised {
     /// confirmed ground contact, else the FC's Land. Done once the FC has
     /// disarmed or left GUIDED.
     fn spindown(&mut self, cx: &mut Cx, stop: Stop, inp: &Inputs) -> Lift {
-        let ground = self.ground_contact(inp);
+        let ground = self.lo.as_ref().is_some_and(|lo| lo.ground_contact(inp));
         let since = *self.stopped_ms.get_or_insert(cx.now);
         if self.disarm_sent {
             return if cx.fc.armed && in_mode(cx, Mode::Guided) {
@@ -180,30 +135,15 @@ impl Supervised {
         }
         Lift::Lifting
     }
-
-    /// Never lifted, no higher than at rest and not climbing, and the
-    /// rangefinder (when fitted) reading no more than at rest.
-    fn ground_contact(&self, inp: &Inputs) -> bool {
-        let Some(lo) = self.lo.as_ref() else {
-            return false;
-        };
-        let (Some(rest), Some(now)) = (lo.start(), inp.local) else {
-            return false;
-        };
-        let range_ok = match (lo.rest_agl(), inp.agl) {
-            (Some(r0), Some(r)) => r - r0 <= GROUND_RISE_M,
-            _ => true,
-        };
-        !lo.lifted_ever()
-            && rest.d - now.d <= GROUND_RISE_M
-            && now.vd.abs() <= GROUND_VZ_MPS
-            && range_ok
-    }
 }
 
-fn streams(cx: &mut Cx) {
-    for id in STREAMS {
-        cx.out.message_interval(id, STREAM_HZ);
+fn send(cx: &mut Cx, cmds: &[PrepCmd]) {
+    for c in cmds {
+        match *c {
+            PrepCmd::ParamSet(name, v) => cx.params.set(name, v),
+            PrepCmd::ParamRequest(name) => cx.params.read(name),
+            PrepCmd::MessageInterval(id, hz) => cx.out.message_interval(id, hz),
+        }
     }
 }
 
@@ -211,29 +151,6 @@ fn streams(cx: &mut Cx) {
 fn inputs(cx: &Cx) -> Inputs {
     let now = cx.now;
     let fresh = |t: u64| now.saturating_sub(t) < FRESH_MS;
-    let n = match cx.params.get("FRAME_CLASS").map(|v| v as u32) {
-        Some(2 | 5) => 6,
-        Some(3 | 4 | 12 | 14) => 8,
-        Some(7) => 3,
-        _ => 4,
-    };
-    let pwm = |k: &str, d: f32| cx.params.get(k).filter(|v| *v > 0.0).unwrap_or(d);
-    let (lo, hi) = (pwm("MOT_PWM_MIN", 1000.0), pwm("MOT_PWM_MAX", 2000.0));
-    let motors = cx
-        .fc
-        .loop_rates
-        .fresh_motors(n, now, FRESH_MS)
-        .filter(|o| !o.is_empty() && hi > lo)
-        .map(|o| {
-            let max = *o.iter().max().unwrap_or(&0);
-            let min = *o.iter().min().unwrap_or(&0);
-            let frac = |v: u16| ((f32::from(v) - lo) / (hi - lo)).clamp(0.0, 1.0);
-            Motors {
-                max: frac(max),
-                min: frac(min),
-                spread_us: max - min,
-            }
-        });
     Inputs {
         now_ms: now,
         att: cx
@@ -259,7 +176,7 @@ fn inputs(cx: &Cx) -> Inputs {
                 vd: l[5],
             }),
         i: cx.fc.loop_rates.fresh_i(now, FRESH_MS),
-        motors,
+        motors: prep::motors(&cx.fc.loop_rates, |n| cx.params.get(n), now),
         agl: cx.fc.rangefinder_agl(now),
     }
 }

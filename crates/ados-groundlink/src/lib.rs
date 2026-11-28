@@ -56,7 +56,7 @@ pub use fleet::{
     is_valid_device_id, FleetRegistry, FleetSlot, FLEET_MAX_SLOTS, FLEET_RECONCILE_INTERVAL,
     FLEET_REGISTRY_PATH,
 };
-pub use fleet_hero::{hero_path, read_hero_from, write_hero_to, FleetHero, FLEET_HERO_JSON};
+pub use fleet_hero::{hero_path, read_hero_from, write_hero_to, FleetHero};
 pub use gs_config::GroundStationConfig;
 pub use mesh::{get_current_role, MeshSnapshot};
 pub use pairing::{decrypt_invite, encrypt_invite, InviteBundle};

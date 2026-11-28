@@ -1,10 +1,15 @@
-//! The ground-station surface. Every handler gates on the resolved profile and
-//! answers `404 E_PROFILE_MISMATCH` off a ground station.
+//! The ground-station surface. Every route here except the ungated set below
+//! sits behind one profile gate ([`crate::routes::gate::require_ground_station`])
+//! that answers `404 E_PROFILE_MISMATCH` off a ground station. The ungated
+//! routes gate themselves: the panel config serves a visor too, the uplink
+//! refusal carries its own message, and the WebSocket relays authenticate the
+//! upgrade before they check the profile and refuse with a close frame.
 
 use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, patch, post, put};
 use http::Method;
 
+use crate::routes::gate;
 use crate::routes::table::Routes;
 use crate::routes::{
     ground_station_uplink, gs_camera_write, gs_crsf, gs_factory_reset, gs_fleet_hero,
@@ -19,11 +24,15 @@ use crate::state::AppState;
 const RELAY_PROXY: &str = "/api/v1/ground-station/relay-proxy/{peer_device_id}/{*path}";
 
 pub(super) fn register(r: Routes<AppState>) -> Routes<AppState> {
-    let r = radio_and_mesh(r);
-    let r = network(r);
-    let r = pairing_and_media(r);
-    let r = ui_and_input(r);
-    relay(r)
+    let gate = axum::middleware::from_fn(gate::require_ground_station);
+    let r = r.scoped(gate, |r| {
+        let r = radio_and_mesh(r);
+        let r = network(r);
+        let r = pairing_and_media(r);
+        let r = ui_and_input(r);
+        relay(r)
+    });
+    self_gated(r)
 }
 
 /// Status, the stored radio config, distributed receive, mesh and WFB pairing.
@@ -109,15 +118,6 @@ fn radio_and_mesh(r: Routes<AppState>) -> Routes<AppState> {
             "/api/v1/ground-station/wfb/invite/{id}/reject",
             gs_wfb_invite::reject_invite,
         )
-        // The uplink handover with a phone: take, give back, take back.
-        .get(
-            "/api/v1/ground-station/uplink",
-            ground_station_uplink::get_uplink,
-        )
-        .post(
-            "/api/v1/ground-station/uplink",
-            ground_station_uplink::post_uplink,
-        )
         // Fleet attention: promote one drone, demote every other slot.
         .post(
             "/api/v1/ground-station/fleet/hero",
@@ -185,6 +185,37 @@ fn network(r: Routes<AppState>) -> Routes<AppState> {
         "/api/v1/ground-station/network/client",
         gs_network_write::delete_gs_network_client,
     )
+}
+
+/// The routes that gate on the profile themselves (see the module doc).
+fn self_gated(r: Routes<AppState>) -> Routes<AppState> {
+    // The front-panel config: served on every profile with a panel.
+    r.get("/api/v1/ground-station/ui", gs_ui_read::get_ui)
+        .put("/api/v1/ground-station/ui/oled", gs_ui_write::put_ui_oled)
+        .put(
+            "/api/v1/ground-station/ui/buttons",
+            gs_ui_write::put_ui_buttons,
+        )
+        .put(
+            "/api/v1/ground-station/ui/screens",
+            gs_ui_write::put_ui_screens,
+        )
+        // The uplink handover with a phone: take, give back, take back.
+        .get(
+            "/api/v1/ground-station/uplink",
+            ground_station_uplink::get_uplink,
+        )
+        .post(
+            "/api/v1/ground-station/uplink",
+            ground_station_uplink::post_uplink,
+        )
+        // WebSocket relays. Each handler enforces the WebSocket auth contract
+        // itself (header key or a scoped ticket), because the upgrade bypasses
+        // the HTTP auth edge.
+        .ws("/api/v1/ground-station/ws/uplink", gs_ws::ws_uplink)
+        .ws("/api/v1/ground-station/pic/events", gs_ws::ws_pic_events)
+        .ws("/api/v1/ground-station/ws/mesh", gs_ws::ws_mesh)
+        .ws("/api/v1/ground-station/ws/buttons", gs_ws::ws_buttons)
 }
 
 /// Mesh pairing, the PIC read, recordings, the camera switch and the field
@@ -257,20 +288,9 @@ fn pairing_and_media(r: Routes<AppState>) -> Routes<AppState> {
     )
 }
 
-/// The persisted UI and kiosk config, input reads, CRSF, the WebSocket relays
-/// and the relayed-node reads.
+/// The kiosk config, input reads, CRSF and the relayed-node reads.
 fn ui_and_input(r: Routes<AppState>) -> Routes<AppState> {
-    r.get("/api/v1/ground-station/ui", gs_ui_read::get_ui)
-        .put("/api/v1/ground-station/ui/oled", gs_ui_write::put_ui_oled)
-        .put(
-            "/api/v1/ground-station/ui/buttons",
-            gs_ui_write::put_ui_buttons,
-        )
-        .put(
-            "/api/v1/ground-station/ui/screens",
-            gs_ui_write::put_ui_screens,
-        )
-        .get("/api/v1/ground-station/display", gs_ui_read::get_display)
+    r.get("/api/v1/ground-station/display", gs_ui_read::get_display)
         .put("/api/v1/ground-station/display", gs_ui_write::put_display)
         .get(
             "/api/v1/ground-station/gamepads",
@@ -295,13 +315,6 @@ fn ui_and_input(r: Routes<AppState>) -> Routes<AppState> {
             "/api/v1/ground-station/crsf/params",
             gs_crsf::post_crsf_param_write,
         )
-        // WebSocket relays. Each handler enforces the WebSocket auth contract
-        // itself (header key or a scoped ticket), because the upgrade bypasses
-        // the HTTP auth edge.
-        .ws("/api/v1/ground-station/ws/uplink", gs_ws::ws_uplink)
-        .ws("/api/v1/ground-station/pic/events", gs_ws::ws_pic_events)
-        .ws("/api/v1/ground-station/ws/mesh", gs_ws::ws_mesh)
-        .ws("/api/v1/ground-station/ws/buttons", gs_ws::ws_buttons)
         // Config over the radio: the channel state read and the forward of a
         // config request to a radio-linked drone; and what this station knows
         // about the nodes it relays.

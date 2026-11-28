@@ -4,8 +4,7 @@
 //! version + capability flag list the GCS reads on first connect to decide which
 //! features it can rely on. `/api/time` reports the wall-clock + monotonic
 //! timestamps the GCS uses to estimate the drone↔browser clock offset for
-//! glass-to-glass latency. The native surface must answer all three
-//! byte-identically to the FastAPI surface so the same GCS works against either.
+//! glass-to-glass latency, in the wire shapes the GCS parses.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -117,8 +116,8 @@ fn wall_clock_ms() -> u128 {
         .unwrap_or(0)
 }
 
-/// Wall-clock time in nanoseconds since the Unix epoch, matching Python
-/// `time.time_ns()`. A clock before the epoch (never expected on a sane host)
+/// Wall-clock time in nanoseconds since the Unix epoch. A clock before the epoch
+/// (never expected on a sane host)
 /// clamps to zero rather than panicking.
 fn wall_clock_ns() -> u128 {
     SystemTime::now()
@@ -127,9 +126,8 @@ fn wall_clock_ns() -> u128 {
         .unwrap_or(0)
 }
 
-/// A monotonic nanosecond counter, matching Python `time.monotonic_ns()`
-/// semantics: never goes backwards, used only for delta/offset estimation. On
-/// Linux this reads `CLOCK_MONOTONIC` for parity with the Python source; on a
+/// A monotonic nanosecond counter: never goes backwards, used only for
+/// delta/offset estimation. On Linux this reads `CLOCK_MONOTONIC`; on a
 /// non-Linux dev host it derives a monotonic count from a process-static base
 /// `Instant`, which is monotonic and non-negative (the absolute value is not part
 /// of the contract — the GCS uses only deltas).

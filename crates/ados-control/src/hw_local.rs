@@ -282,15 +282,10 @@ fn host_vendor(soc: Option<&str>) -> Option<String> {
 /// empty output.
 #[cfg(target_os = "macos")]
 fn sysctl_string(key: &str) -> Option<String> {
-    let out = std::process::Command::new("sysctl")
-        .arg("-n")
-        .arg(key)
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let out = ados_proc::Cmd::new("sysctl")
+        .args(["-n", key])
+        .run_blocking(std::time::Duration::from_secs(2));
+    let s = out.stdout_if_ok()?.trim().to_string();
     if s.is_empty() {
         None
     } else {

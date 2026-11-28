@@ -20,7 +20,7 @@ pub(crate) async fn wfb_status_view(state: &AppState) -> Option<Map<String, Valu
     match crate::routes::wfb::choose_wfb_status(
         store,
         &cfg,
-        &state.run_dir.join(paths::WFB_STATS_JSON),
+        &state.paths.run_dir.join(paths::WFB_STATS_JSON),
         ados_protocol::wfb_status::now_unix_micros(),
     ) {
         Value::Object(map) if !map.is_empty() => Some(map),
@@ -79,7 +79,7 @@ pub(crate) fn snake_to_camel(key: &str) -> String {
     out
 }
 
-/// Title-case a single segment, matching Python `str.title()` for an ASCII word:
+/// Title-case a single ASCII segment:
 /// first char upper, the rest lower. An empty segment stays empty.
 pub(crate) fn title_case(segment: &str) -> String {
     let mut chars = segment.chars();

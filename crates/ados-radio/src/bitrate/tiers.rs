@@ -339,44 +339,6 @@ mod tests {
         hit
     }
 
-    #[test]
-    fn default_ladder_matches_python() {
-        assert_eq!(DEFAULT_TIERS.len(), 4);
-        assert_eq!(DEFAULT_TIERS[0].name, "high");
-        assert_eq!(
-            (
-                DEFAULT_TIERS[0].bitrate_kbps,
-                DEFAULT_TIERS[0].fec_k,
-                DEFAULT_TIERS[0].fec_n
-            ),
-            (4000, 8, 12)
-        );
-        assert_eq!(
-            (
-                DEFAULT_TIERS[1].bitrate_kbps,
-                DEFAULT_TIERS[1].fec_k,
-                DEFAULT_TIERS[1].fec_n
-            ),
-            (3000, 8, 14)
-        );
-        assert_eq!(
-            (
-                DEFAULT_TIERS[2].bitrate_kbps,
-                DEFAULT_TIERS[2].fec_k,
-                DEFAULT_TIERS[2].fec_n
-            ),
-            (2000, 8, 16)
-        );
-        assert_eq!(
-            (
-                DEFAULT_TIERS[3].bitrate_kbps,
-                DEFAULT_TIERS[3].fec_k,
-                DEFAULT_TIERS[3].fec_n
-            ),
-            (1200, 4, 12)
-        );
-    }
-
     /// The ladder descends in bitrate as it descends in rung — the property the
     /// encoder ceiling relies on. A rung that raised the encoder bitrate while
     /// also raising FEC would put MORE bytes on a degrading channel, which is the

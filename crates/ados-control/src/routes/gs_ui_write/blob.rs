@@ -24,7 +24,7 @@ pub(super) fn default_oled() -> Map<String, Value> {
     }))
 }
 
-/// The default HDMI kiosk display config (the Python `_DEFAULT_DISPLAY`).
+/// The default HDMI kiosk display config.
 pub(super) fn default_display() -> Map<String, Value> {
     json_object(json!({
         "resolution": "auto",
@@ -43,7 +43,7 @@ pub(super) fn json_object(value: Value) -> Map<String, Value> {
 }
 
 /// The defaults-merged UI config blob `{oled, buttons, screens}` from a persisted
-/// blob, byte-identical to the Python `_load_ui_config`, with the button and
+/// blob, with the button and
 /// screen defaults of `profile` (plus the encoder keys when the board has an
 /// encoder). The base for the in-memory section overlay the response body
 /// returns.

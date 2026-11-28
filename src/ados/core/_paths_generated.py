@@ -34,6 +34,7 @@ WFB_FAILOVER_JSON = "wfb_failover.json"
 WFB_FAILOVER_MAX_AGE_MS = 10000
 WFB_PAIR_PROOF_JSON = "wfb-pair-proof.json"
 BIND_STATE_JSON = "bind-state.json"
+WFB_ADAPTERS_JSON = "wfb-adapters.json"
 CRSF_STATS_JSON = "crsf-stats.json"
 CRSF_STATS_MAX_AGE_MS = 10000
 LORA_JSON = "lora.json"
@@ -138,6 +139,7 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "wfb_failover": {"path": "/run/ados/wfb_failover.json", "max_age_ms": 10000, "writer": "ados-supervisor"},
     "wfb-pair-proof": {"path": "/var/lib/ados/wfb-pair-proof.json", "max_age_ms": None, "writer": "ados-radio, ados-groundlink"},
     "bind-state": {"path": "/run/ados/bind-state.json", "max_age_ms": None, "writer": "ados-radio"},
+    "wfb-adapters": {"path": "/run/ados/wfb-adapters.json", "max_age_ms": None, "writer": "ados-radio"},
     "crsf-stats": {"path": "/run/ados/crsf-stats.json", "max_age_ms": 10000, "writer": "ados-crsf"},
     "lora": {"path": "/run/ados/lora.json", "max_age_ms": 10000, "writer": "ados-lora"},
     "lora-beacons": {"path": "/run/ados/lora-beacons.json", "max_age_ms": 10000, "writer": "ados-lora"},

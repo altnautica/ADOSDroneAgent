@@ -16,12 +16,9 @@ pub struct PicConfirmTokenRequest {
 /// `ttl_seconds: 2`. An unreachable
 /// socket → `500 E_PIC_TOKEN_FAILED`.
 pub async fn post_pic_confirm_token(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     Json(req): Json<PicConfirmTokenRequest>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let request = json!({"op": "confirm_token", "client_id": req.client_id});
     match pic_request(&request).await {
         PicReply::Obj(reply) => match reply.get("token").and_then(Value::as_str) {
@@ -30,13 +27,13 @@ pub async fn post_pic_confirm_token(
                 Json(json!({"token": token, "ttl_seconds": 2})).into_response()
             }
             // No token was minted: an empty token would read as a usable one.
-            _ => pic_error(
+            _ => crate::routes::error::coded(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "E_PIC_TOKEN_FAILED",
                 "the PIC arbiter did not mint a token",
             ),
         },
-        PicReply::Unavailable => pic_error(
+        PicReply::Unavailable => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_PIC_TOKEN_FAILED",
             "PIC control socket unavailable",
@@ -68,9 +65,6 @@ pub async fn post_pic_heartbeat(
     State(state): State<AppState>,
     Json(req): Json<PicHeartbeatRequest>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let request = json!({"op": "heartbeat", "client_id": req.client_id});
     match pic_request(&request).await {
         PicReply::Obj(reply) if heartbeat_ok(&reply) => {
@@ -79,7 +73,7 @@ pub async fn post_pic_heartbeat(
             Json(body).into_response()
         }
         PicReply::Obj(reply) => heartbeat_response(&reply),
-        PicReply::Unavailable => pic_error(
+        PicReply::Unavailable => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_PIC_HEARTBEAT_FAILED",
             "PIC control socket unavailable",

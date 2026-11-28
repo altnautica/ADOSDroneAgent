@@ -247,7 +247,9 @@ pub struct Pilot {
     /// The setup-strings key of the air wizard's last non-operator abort,
     /// published while the setup engine still shows it.
     pub setup_abort: Option<String>,
-    /// Wall-clock epoch ms at monotonic 0, for published absolute times.
+    /// Unix time, ms, at ADOS time 0 (`ados_time::unix_epoch_ms`; the run's
+    /// epoch on sim), added to an ADOS time for a published absolute time.
+    /// 0 until the clock has a time.
     pub epoch_offset_ms: u64,
     /// The simulator's pacing speed while the pilot runs on its clock
     /// (`None` on wall time). Operator sticks are refused at any speed but

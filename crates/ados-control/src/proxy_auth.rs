@@ -61,12 +61,11 @@ pub const DEFAULT_SETUP_TOKEN_PATH: &str = "/etc/ados/secrets/setup-token";
 /// URLs, the backend and the MAVLink WebSocket URL, which is reconnaissance
 /// against a paired aircraft. While unpaired the general posture below opens
 /// it to the setup wizard; once paired it needs a credential like any route.
-const EXEMPT_PATHS: &[&str] = &[
-    "/",
-    "/api/pairing/info",
-    "/api/pairing/code",
-    "/api/pairing/claim",
-];
+///
+/// The pairing handshake (`/api/pairing/info`, `/code`, `/claim`) is not here
+/// either: those routes are native, so the edge admits them as public routes
+/// and this proxied-lane decision never sees them.
+const EXEMPT_PATHS: &[&str] = &["/"];
 
 /// Cosmetic setup-wizard mutations. Open on an unpaired node, or with the
 /// setup token when `security.setup_token_required` is set.

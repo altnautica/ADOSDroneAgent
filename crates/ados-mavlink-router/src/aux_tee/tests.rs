@@ -2,6 +2,7 @@ use super::*;
 use ados_protocol::aux_egress::AuxEgress;
 use ados_protocol::aux_mux;
 use ados_protocol::aux_mux::{AuxChannel, AUX_HEADER_LEN, AUX_MAX_PAYLOAD};
+use ados_protocol::mavlink::STX_V2;
 use ados_protocol::shutdown::Shutdown;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,27 +61,13 @@ async fn await_socket(path: &Path) {
     panic!("fake radio never bound its socket");
 }
 
-// ---- message id and shed classification ----
+// ---- shed classification ----
 
 #[test]
-fn reads_the_message_id_from_both_frame_versions() {
-    assert_eq!(mavlink_message_id(&v2_frame(0, 4)), Some(0));
-    assert_eq!(mavlink_message_id(&v2_frame(33, 8)), Some(33));
-    // A three-byte id exercises all of the little-endian span.
-    assert_eq!(mavlink_message_id(&v2_frame(0x0A_BC_DE, 2)), Some(0x0ABCDE));
-    // v1: magic, length, sequence, system, component, id.
-    let v1 = vec![STX_V1, 1, 0, 1, 1, 30, 0xAB, 0, 0];
-    assert_eq!(mavlink_message_id(&v1), Some(30));
-}
-
-#[test]
-fn an_unreadable_header_has_no_message_id_and_is_shed_first() {
-    assert_eq!(mavlink_message_id(&[]), None);
-    assert_eq!(mavlink_message_id(b"not a frame"), None);
-    // Truncated below the header: refuse rather than read past the end.
-    assert_eq!(mavlink_message_id(&[STX_V2, 1, 0]), None);
-    assert_eq!(mavlink_message_id(&[STX_V1, 1]), None);
+fn an_unreadable_header_is_shed_first() {
     assert_eq!(frame_priority(b"not a frame"), Priority::Bulk);
+    // Truncated below the header: refuse rather than read past the end.
+    assert_eq!(frame_priority(&[STX_V2, 1, 0]), Priority::Bulk);
 }
 
 #[test]

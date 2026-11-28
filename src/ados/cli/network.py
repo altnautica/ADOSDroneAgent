@@ -26,7 +26,7 @@ from typing import Any
 
 import click
 
-from ados.cli.radio import _request
+from ados.cli import _agent_http
 from ados.core.paths import AP_PASSPHRASE_PATH, CONFIG_YAML, MAC_PINS_STATE_PATH
 
 
@@ -83,7 +83,7 @@ def mac_status(as_json: bool) -> None:
 )
 def mac_pin(iface: str, mac: str | None, apply_now: bool) -> None:
     payload: dict = {"iface": iface, "mac": mac, "apply_now": apply_now}
-    _code, body = _request("POST", "/api/v1/network/mac/pin", json=payload)
+    _, body = _agent_http.request("POST", "/api/v1/network/mac/pin", json_body=payload)
     click.echo(
         f"iface={body.get('iface')} mac={body.get('mac')} "
         f"appliedLive={body.get('appliedLive')}"
@@ -95,7 +95,7 @@ def mac_pin(iface: str, mac: str | None, apply_now: bool) -> None:
 @mac_group.command("unpin", help="Remove an adapter's pin / override.")
 @click.argument("iface")
 def mac_unpin(iface: str) -> None:
-    _code, body = _request("DELETE", f"/api/v1/network/mac/{iface}")
+    _, body = _agent_http.request("DELETE", f"/api/v1/network/mac/{iface}")
     click.echo(
         f"removedOverride={body.get('removedOverride')} "
         f"removedLinkFile={body.get('removedLinkFile')}"

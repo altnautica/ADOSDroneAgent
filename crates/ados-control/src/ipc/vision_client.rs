@@ -25,9 +25,6 @@ use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
-/// The vision socket file name under the runtime dir.
-pub const VISION_SOCKET_NAME: &str = "vision.sock";
-
 /// Wall bound on one vision request, covering connect, write and both reads.
 ///
 /// The engine answers off a local socket, so a healthy reply lands in well
@@ -41,11 +38,10 @@ pub const VISION_SOCKET_NAME: &str = "vision.sock";
 /// map to a 503.
 const VISION_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The default vision socket path, honouring `ADOS_RUN_DIR` like the other IPC
-/// clients so a test points it at a tempdir. Defaults to `/run/ados/vision.sock`.
+/// The default vision socket path under the run directory, so a test points it
+/// at a tempdir.
 pub fn default_vision_socket() -> PathBuf {
-    let run_dir = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string());
-    Path::new(&run_dir).join(VISION_SOCKET_NAME)
+    ados_protocol::paths::vision_sock()
 }
 
 /// A vision request-path error.

@@ -121,7 +121,7 @@ async fn run_async() {
         tokio::spawn(async move {
             crate::profile::serve(
                 control,
-                Path::new(crate::profile::VIDEO_ENCODER_SOCK),
+                &ados_protocol::paths::video_encoder_sock(),
                 shutdown,
             )
             .await;

@@ -7,10 +7,9 @@
 //! a route cannot be served without being native, nor listed without being
 //! served. Every other path goes to the fallback dispatch.
 //!
-//! Error bodies use FastAPI's `{"detail": "..."}` shape on 4xx/5xx, NOT the
-//! logd read-API's `{"error": {...}}` envelope, because the GCS already parses
-//! the agent's `{"detail"}` errors. The proxy fallback and the [`detail`] helper
-//! enforce that one shape everywhere on this surface.
+//! Error bodies use the `{"detail": ...}` shapes clients parse on 4xx/5xx
+//! ([`error`]), NOT the logd read-API's `{"error": {...}}` envelope. The proxy
+//! fallback and the [`detail`] helper enforce that everywhere on this surface.
 
 pub mod battery;
 pub mod camera_config;
@@ -24,9 +23,11 @@ pub mod dashboard;
 pub mod dashboard_pin;
 pub mod diag_storage;
 pub mod diagnostics;
+pub mod error;
 pub mod fc_identity;
 pub mod fc_setup;
 pub mod fleet;
+pub mod gate;
 pub mod gimbal_rate;
 pub mod ground_station_uplink;
 pub mod gs_bluetooth;
@@ -119,18 +120,17 @@ mod register;
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::{Json, Router};
-use serde_json::json;
+use axum::Router;
 
 use crate::proxy::non_native_fallback;
 use crate::state::AppState;
 use table::{NativeRoute, Routes};
 
-/// Build a FastAPI-shaped error response: `(status, {"detail": message})`. Every
+/// Build the plain error response: `(status, {"detail": message})`. Every
 /// 4xx/5xx on this surface goes through this so the body shape never drifts to
 /// the logd `{"error":{...}}` envelope.
 pub fn detail(status: StatusCode, message: impl Into<String>) -> Response {
-    (status, Json(json!({ "detail": message.into() }))).into_response()
+    error::ApiError::detail(status, message).into_response()
 }
 
 /// Every native route: the router (state not yet applied, no fallback) and the
@@ -155,7 +155,7 @@ pub fn describe(include_hid: bool) -> Vec<NativeRoute> {
 /// [`crate::routing::classify`]: only the permanent-Python prefixes are
 /// forwarded to the residual app over its internal Unix socket; `/hls/*` is
 /// relayed to mediamtx, the operator UI is served from its bundles, and any
-/// other `/api` path is a FastAPI-shaped 404.
+/// other `/api` path is a `{"detail"}` 404.
 pub fn build_router(state: AppState, hid_native: bool) -> Router {
     let (router, table) = build(hid_native);
     crate::routing::install(table);
@@ -172,6 +172,9 @@ pub fn build_router(state: AppState, hid_native: bool) -> Router {
             state.clone(),
             crate::vehicle_guard::vehicle_guard,
         ))
+        // The ground-station gate (`gate::require_ground_station`) reads the
+        // state from here: the route builder runs before the state exists.
+        .layer(axum::Extension(state.clone()))
         .with_state(state)
 }
 

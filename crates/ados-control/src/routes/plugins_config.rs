@@ -8,11 +8,8 @@
 //! This route is that reach: it forwards `{key, value, scope?}` to the daemon's
 //! on-box control socket via [`PluginControlClient`].
 //!
-//! This is the RUST-FIRST home for the write (a native `ados-control` route, not
-//! a residual-Python plugin route): config writes are a control-plane operation,
-//! so they stay off the FastAPI surface. The plugin *read* routes (`GET
-//! /api/plugins/{id}`, `GET /api/plugins/{id}/gcs/...`) remain Python for now (a
-//! later route-ledger wave).
+//! The write is a native `ados-control` route: config writes are a
+//! control-plane operation.
 //!
 //! The `GET` reads the same live store back (global keys with this drone's own
 //! keys over them, exactly what the plugin reads), so the GCS can hand a

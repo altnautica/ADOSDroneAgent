@@ -51,8 +51,7 @@ pub(crate) static BUILTIN_MANIFESTS: [(&str, &str); 3] = [
 ];
 
 /// One install-dialog permission row: the id, whether it is required, and the
-/// catalog copy when the capability is known. Field order is the Python
-/// route's.
+/// catalog copy when the capability is known, in the field order clients parse.
 #[derive(Debug, Serialize)]
 pub(crate) struct PermissionDto {
     id: String,
@@ -162,7 +161,7 @@ fn check_capabilities_known(
     }
 }
 
-/// The parse preview, in the Python route's field order.
+/// The parse preview, in the field order clients parse.
 #[derive(Serialize)]
 struct ParseSummary {
     ok: bool,
@@ -183,7 +182,7 @@ struct ParseSummary {
 
 /// Parse archive bytes into the preview. Every structural, manifest and
 /// unknown-capability fault is `12 manifest_invalid`; a malformed signature is
-/// `10 signature_<kind>`, as the Python preview mapped them.
+/// `10 signature_<kind>`.
 fn summarize(raw: Vec<u8>, sup: &PluginSupervisor) -> Result<ParseSummary, Refusal> {
     let contents = parse_archive_bytes(raw).map_err(|e| match Refusal::from_install(e) {
         r if r.code == 10 => r,
@@ -299,7 +298,7 @@ pub async fn parse_plugin(
     respond(result.map(|summary| json_response(StatusCode::OK, &summary)))
 }
 
-/// A refused download, in the Python route's taxonomy.
+/// A refused download, in the refusal taxonomy clients parse.
 fn download_refusal(e: DownloadError) -> Refusal {
     match e {
         DownloadError::TooLarge(cap) => too_large(cap),
@@ -356,7 +355,7 @@ async fn download_archive(
     .map_err(|e| Refusal::host_io(format!("download task failed: {e}")))?
 }
 
-/// A request body that did not parse: answered with FastAPI's `422`
+/// A request body that did not parse: answered with the `422`
 /// `{"detail": ...}` shape.
 pub(crate) struct BadBody(String);
 

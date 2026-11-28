@@ -1,7 +1,7 @@
 //! The `ados-gnss` process: receiver sources, PPS reader, command socket and
 //! the 1 Hz sidecar.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -16,7 +16,6 @@ use crate::service::{Service, Shared};
 use crate::sources::{self, Ingest};
 use crate::{cmdsock, status};
 
-const DEFAULT_CONFIG: &str = "/etc/ados/config.yaml";
 const TICK: Duration = Duration::from_secs(1);
 const PPS_FETCH_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -65,9 +64,7 @@ fn sd_watchdog() {}
 /// The `ados-gnss` binary's entry point.
 pub fn run() -> ExitCode {
     init_logging();
-    let config = std::env::var_os("ADOS_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG));
+    let config = ados_protocol::paths::config_path();
     let cfg = GnssConfig::load_from(&config);
     if cfg.receivers.is_empty() {
         tracing::info!("gnss_no_receivers_configured");

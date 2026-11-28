@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_protocol::mavlink::ardupilotmega::MavMessage;
-use ados_protocol::mavlink::{self, Message};
+use ados_protocol::mavlink::{self, sys_comp, Frames, Message};
 use serde_json::{json, Map, Value};
 
 /// How long a learned `(sysid, compid) -> endpoint` route stays valid without
@@ -66,29 +66,6 @@ struct PendingParam {
     at: Instant,
 }
 
-/// The source ids of one frame: `(sysid, compid)`.
-pub fn frame_source(frame: &[u8]) -> Option<(u8, u8)> {
-    match frame.first() {
-        Some(&0xFD) if frame.len() >= 10 => Some((frame[5], frame[6])),
-        Some(&0xFE) if frame.len() >= 6 => Some((frame[3], frame[4])),
-        _ => None,
-    }
-}
-
-/// Total on-wire length of the frame at the start of `buf`, signature
-/// included, or `None` when `buf` does not start with a whole frame.
-pub fn frame_len(buf: &[u8]) -> Option<usize> {
-    let len = match buf.first() {
-        Some(&0xFD) if buf.len() >= 3 => {
-            let signed = buf[2] & 0x01 != 0;
-            12 + buf[1] as usize + if signed { 13 } else { 0 }
-        }
-        Some(&0xFE) if buf.len() >= 2 => 8 + buf[1] as usize,
-        _ => return None,
-    };
-    (buf.len() >= len).then_some(len)
-}
-
 /// The route table. One instance per router, behind the hub's mutex.
 #[derive(Debug, Default)]
 pub struct RouteTable {
@@ -129,10 +106,8 @@ impl RouteTable {
     /// concatenated frames) as owned by `ep`, and note any parameter read it
     /// asks for so the reply can go back to it alone.
     pub fn learn(&mut self, ep: EndpointId, data: &[u8], now: Instant) {
-        let mut rest = data;
-        while let Some(len) = frame_len(rest) {
-            let frame = &rest[..len];
-            if let Some((sys, comp)) = frame_source(frame) {
+        for frame in Frames::new(data) {
+            if let Some((sys, comp)) = sys_comp(frame) {
                 self.routes.insert((sys, comp, ep), now);
             }
             if let Ok((_, MavMessage::PARAM_REQUEST_READ(d))) = mavlink::parse_any(frame) {
@@ -143,7 +118,6 @@ impl RouteTable {
                 };
                 self.pending.push(PendingParam { key, ep, at: now });
             }
-            rest = &rest[len..];
         }
     }
 
@@ -157,7 +131,7 @@ impl RouteTable {
     /// owns are broadcast.
     pub fn classify(&mut self, fc_ep: EndpointId, frame: &[u8], now: Instant) -> Audience {
         self.prune(now);
-        if let Some((sys, comp)) = frame_source(frame) {
+        if let Some((sys, comp)) = sys_comp(frame) {
             self.routes.insert((sys, comp, fc_ep), now);
         }
         let Ok((_, msg)) = mavlink::parse_any(frame) else {
@@ -269,17 +243,6 @@ pub(crate) mod tests {
 
     pub(crate) fn heartbeat(sys: u8, comp: u8) -> Vec<u8> {
         frame(sys, comp, &MavMessage::HEARTBEAT(HEARTBEAT_DATA::default()))
-    }
-
-    #[test]
-    fn frame_len_covers_v1_v2_and_signature() {
-        let hb = heartbeat(255, 190);
-        assert_eq!(frame_len(&hb), Some(hb.len()));
-        assert_eq!(frame_len(&hb[..hb.len() - 1]), None);
-        let mut signed = hb.clone();
-        signed[2] |= 1;
-        signed.extend_from_slice(&[0u8; 13]);
-        assert_eq!(frame_len(&signed), Some(hb.len() + 13));
     }
 
     #[test]

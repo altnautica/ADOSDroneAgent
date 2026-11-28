@@ -8,7 +8,8 @@ import time
 
 import click
 
-from ados.cli._radio_base import _format_rssi, _request, radio_group
+from ados.cli import _agent_http
+from ados.cli._radio_base import _format_rssi, radio_group
 
 
 def _read_kernel_log_tail() -> list[str]:
@@ -32,7 +33,7 @@ def _read_kernel_log_tail() -> list[str]:
     help="Bench bring-up sweep: walk through 1, 5, 10 dBm and report effect.",
 )
 def radio_test() -> None:
-    _, status_data = _request("GET", "/api/wfb")
+    _, status_data = _agent_http.request("GET", "/api/wfb")
     state = status_data.get("state")
     if state == "absent" or state == "disabled":
         click.echo(
@@ -74,11 +75,11 @@ def radio_test() -> None:
         for dbm in (1, 5, 10):
             click.echo("")
             click.echo(click.style(f"→ Setting TX power to {dbm} dBm", fg="cyan"))
-            code, body = _request(
+            code, body = _agent_http.request(
                 "PUT",
                 "/api/wfb/tx-power",
-                json={"tx_power_dbm": dbm},
-                raise_for_status=False,
+                json_body={"tx_power_dbm": dbm},
+                check=False,
             )
             if code >= 400:
                 click.echo(
@@ -89,7 +90,7 @@ def radio_test() -> None:
             time.sleep(3.0)
 
             if rssi_measured:
-                _, post_status = _request("GET", "/api/wfb")
+                _, post_status = _agent_http.request("GET", "/api/wfb")
                 rssi = post_status.get("rssi_dbm")
                 if rssi == -100.0:
                     rssi = None
@@ -109,11 +110,11 @@ def radio_test() -> None:
         # leave a test power level persisted on the node.
         click.echo("")
         click.echo(click.style(f"Restoring TX power to {original_tx} dBm", fg="cyan"))
-        code, body = _request(
+        code, body = _agent_http.request(
             "PUT",
             "/api/wfb/tx-power",
-            json={"tx_power_dbm": original_tx},
-            raise_for_status=False,
+            json_body={"tx_power_dbm": original_tx},
+            check=False,
         )
         if code >= 400:
             click.echo(

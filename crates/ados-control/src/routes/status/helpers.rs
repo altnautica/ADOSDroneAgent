@@ -65,9 +65,9 @@ pub(super) fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
-/// The current UTC time as an ISO-8601 string (`YYYY-MM-DDTHH:MM:SS+00:00`),
-/// type-matching the Python `datetime.now(timezone.utc).isoformat()` the health
-/// block carries. Second precision (the value is not byte-compared; it is a
+/// The current UTC time as an ISO-8601 string (`YYYY-MM-DDTHH:MM:SS+00:00`), the
+/// timestamp the health block carries. Second precision (the value is not
+/// byte-compared; it is a
 /// freshness marker), `+00:00` offset.
 pub(super) fn iso8601_utc_now() -> String {
     let secs = SystemTime::now()
@@ -135,8 +135,7 @@ pub(super) fn is_executable_file(path: &std::path::Path) -> bool {
 }
 
 /// Process uptime: seconds since this daemon started, the fallback the status
-/// route uses when the snapshot carries no `service_uptime`. The Python route
-/// falls back to the runtime's process uptime in the same way.
+/// route uses when the snapshot carries no `service_uptime`.
 pub fn process_uptime_seconds(started: Instant) -> f64 {
     started.elapsed().as_secs_f64()
 }

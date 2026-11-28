@@ -19,8 +19,8 @@
 //! On a visor a tool whose declared `safety_class` is a flight action is
 //! refused for every caller ([`crate::vehicle_guard`]).
 //!
-//! RUST-FIRST: like the plugin-config write, a tool invocation is a control-plane
-//! operation, so it is a native `ados-control` route, not a residual-Python one.
+//! A tool invocation is a control-plane operation, so it is a native
+//! `ados-control` route.
 //!
 //! Auth: a native write route — the LAN edge requires the pairing key when paired
 //! (or a verified MCP token, whose scope this route then checks against the

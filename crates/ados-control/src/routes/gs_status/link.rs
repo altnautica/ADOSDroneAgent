@@ -6,7 +6,7 @@ use super::*;
 /// `/run/ados/wfb-stats.json`.
 ///
 /// The ground-station config object has no root `wfb` section (the radio config lives
-/// at `video.wfb`), so the Python `getattr(app.config, "wfb", None)` is `None` and the
+/// at `video.wfb`), so the
 /// config-channel / tx-power seeds are `None` — this view starts from the same zero
 /// base and merges the live snapshot over it. An absent / unparseable / non-object file
 /// degrades to the base; a snapshot older than 10 s flips `state` to `"stale"`.
@@ -64,8 +64,7 @@ pub(super) fn link_view_from(path: &Path) -> Value {
     let payload = match std::fs::read_to_string(path) {
         Ok(text) => match serde_json::from_str::<Value>(&text) {
             Ok(Value::Object(map)) => map,
-            // A well-formed-but-non-object body returns the base, matching the
-            // Python `if not isinstance(payload, dict): return base`.
+            // A well-formed-but-non-object body returns the base.
             Ok(_) => return Value::Object(base),
             Err(_) => return Value::Object(base),
         },

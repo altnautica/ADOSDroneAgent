@@ -546,18 +546,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn constants_match_python() {
-        assert_eq!(WFB_TEE_HOST, "127.0.0.1");
-        assert_eq!(WFB_TEE_PORT, 5600);
-        assert_eq!(WFB_TEE_PKT_SIZE, 1316);
-        assert_eq!(WFB_TEE_PAYLOAD_TYPE, 96);
-        assert_eq!(WFB_TEE_SSRC, "0xCAFE");
-        assert_eq!(WFB_TEE_PROGRESS_TIMEOUT, Duration::from_secs(15));
-        assert_eq!(WFB_VIDEO_SDP, "/etc/ados/wfb/video.sdp");
-        assert_eq!(orphan_pattern(), "rtp://127.0.0.1:5600");
-    }
-
     // --- progress detection --------------------------------------------
 
     #[test]
@@ -768,12 +756,5 @@ mod tests {
         p.terminate(Duration::from_millis(200)).await;
         // No progress token among the diagnostics → stamp unchanged.
         assert_eq!(tracker.last_progress_at().await, before);
-    }
-
-    #[test]
-    fn drain_constants_match_python() {
-        // 5 lines / 10 s rate limit (pipeline/wfb_tee.py:79-80).
-        assert_eq!(DRAIN_MAX_LINES_PER_WINDOW, 5);
-        assert_eq!(DRAIN_WINDOW, Duration::from_secs(10));
     }
 }

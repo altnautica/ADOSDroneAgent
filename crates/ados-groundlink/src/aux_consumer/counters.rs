@@ -10,6 +10,13 @@ impl AuxCounters {
         field.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Count pilot state messages a slow pilot-relay subscriber did not take.
+    pub(crate) fn note_pilot_state_subscriber_dropped(&self, n: u64) {
+        self.0
+            .pilot_state_subscriber_dropped
+            .fetch_add(n, Ordering::Relaxed);
+    }
+
     /// A point-in-time copy for the sidecar and the periodic log line.
     pub fn snapshot(&self) -> AuxCountersSnapshot {
         let c = &self.0;
@@ -49,6 +56,9 @@ impl AuxCounters {
             app_command_unexpected: c.app_command_unexpected.load(Ordering::Relaxed),
             pilot_state: c.pilot_state.load(Ordering::Relaxed),
             pilot_state_undelivered: c.pilot_state_undelivered.load(Ordering::Relaxed),
+            pilot_state_subscriber_dropped: c
+                .pilot_state_subscriber_dropped
+                .load(Ordering::Relaxed),
             provisional_dropped: c.provisional_dropped.load(Ordering::Relaxed),
             recv_errors: c.recv_errors.load(Ordering::Relaxed),
             bind_failures: c.bind_failures.load(Ordering::Relaxed),

@@ -180,7 +180,7 @@ fn plane_and_rover_tables_select_correctly() {
 }
 
 #[test]
-fn global_position_scaling_matches_python() {
+fn global_position_scaling() {
     let mut s = VehicleState::default();
     s.update_from_message(
         &MavMessage::GLOBAL_POSITION_INT(GLOBAL_POSITION_INT_DATA {

@@ -103,7 +103,7 @@ pub fn fragment_count(bytes: &[u8]) -> Result<usize, TooLong> {
 }
 
 /// RTCM3 preamble byte.
-const PREAMBLE: u8 = 0xD3;
+pub const PREAMBLE: u8 = 0xD3;
 
 /// CRC-24Q (polynomial 0x1864CFB, initial value 0), the RTCM3 frame check.
 pub fn crc24q(bytes: &[u8]) -> u32 {
@@ -132,47 +132,96 @@ pub fn encode_rtcm3(payload: &[u8]) -> Vec<u8> {
     v
 }
 
+/// What the bytes at the head of a buffer hold, read as one RTCM3 frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Head {
+    /// A whole CRC-valid frame of this many bytes, header to CRC inclusive.
+    Frame(usize),
+    /// A preamble whose frame runs past the end of the buffer; more bytes
+    /// may complete it.
+    Short,
+    /// Not a frame: no preamble, reserved bits set, or a frame that fails its
+    /// CRC.
+    Invalid,
+}
+
+/// Read the head of `bytes` as one RTCM3 frame (`0xD3`, 6 reserved bits,
+/// 10-bit length, payload, 24-bit CRC-24Q over everything before it). The
+/// reserved bits are zero in every RTCM 3 frame, so a preamble byte followed
+/// by set reserved bits is payload noise, not a frame start.
+pub fn frame_at(bytes: &[u8]) -> Head {
+    if bytes.first() != Some(&PREAMBLE) {
+        return Head::Invalid;
+    }
+    if bytes.get(1).is_some_and(|b| b & 0xFC != 0) {
+        return Head::Invalid;
+    }
+    if bytes.len() < 3 {
+        return Head::Short;
+    }
+    let len = (((bytes[1] & 0x03) as usize) << 8) | bytes[2] as usize;
+    let body_end = 3 + len;
+    let end = body_end + 3;
+    if end > bytes.len() {
+        return Head::Short;
+    }
+    let want = u32::from_be_bytes([0, bytes[body_end], bytes[body_end + 1], bytes[body_end + 2]]);
+    if crc24q(&bytes[..body_end]) == want {
+        Head::Frame(end)
+    } else {
+        Head::Invalid
+    }
+}
+
 /// Scan `bytes` for whole CRC-valid RTCM3 frames (`0xD3`, 6 reserved bits,
 /// 10-bit length, payload, 24-bit CRC-24Q), calling `frame` with the range of
 /// each in order. Bytes before a preamble are skipped; a preamble whose frame
 /// fails its CRC is skipped by one byte so the scan resyncs on the next one.
-/// Returns where the incomplete tail starts: the earliest preamble whose frame
-/// runs past the end of `bytes` and that no later valid frame overlaps (it may
+///
+/// A preamble whose claimed span holds the start of another whole CRC-valid
+/// frame is abandoned as a stray, whether or not its own frame is complete,
+/// and the scan moves on one byte, so the inner frame comes out at once
+/// instead of waiting behind a truncated candidate. The one case this
+/// resolves differently from the wire is an RTCM3 frame whose payload
+/// carries a whole valid RTCM3 frame: the inner frame comes out, not the
+/// outer one. Because the rule depends only on bytes already present, a
+/// stream cut anywhere yields the frames of the one-shot scan.
+///
+/// Returns where the incomplete tail starts: the first preamble whose frame
+/// runs past the end of `bytes` and whose span holds no whole frame (it may
 /// complete with more bytes), else `bytes.len()`. The tail is shorter than
 /// one maximum frame (1029 bytes).
 fn scan(bytes: &[u8], mut frame: impl FnMut(std::ops::Range<usize>)) -> usize {
-    let mut tail: Option<usize> = None;
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] != PREAMBLE {
+        let head = frame_at(&bytes[i..]);
+        if head != Head::Invalid && embeds_frame(&bytes[i..]) {
             i += 1;
             continue;
         }
-        if i + 3 > bytes.len() {
-            tail.get_or_insert(i);
-            break;
-        }
-        let len = (((bytes[i + 1] & 0x03) as usize) << 8) | bytes[i + 2] as usize;
-        let body_end = i + 3 + len;
-        let end = body_end + 3;
-        if end > bytes.len() {
-            tail.get_or_insert(i);
-            i += 1;
-            continue;
-        }
-        let want =
-            u32::from_be_bytes([0, bytes[body_end], bytes[body_end + 1], bytes[body_end + 2]]);
-        if crc24q(&bytes[i..body_end]) == want {
-            // A valid frame inside a pending candidate's span proves the
-            // candidate was a stray preamble.
-            tail = None;
-            frame(i..end);
-            i = end;
-        } else {
-            i += 1;
+        match head {
+            Head::Frame(len) => {
+                frame(i..i + len);
+                i += len;
+            }
+            Head::Short => return i,
+            Head::Invalid => i += 1,
         }
     }
-    tail.unwrap_or(bytes.len())
+    bytes.len()
+}
+
+/// Whether a whole CRC-valid frame starts inside the claimed span of the
+/// candidate frame at `candidate[0]` (or anywhere after its preamble, when
+/// the length bytes have not arrived yet).
+fn embeds_frame(candidate: &[u8]) -> bool {
+    let span = match candidate {
+        [_, hi, lo, ..] => 6 + ((((hi & 0x03) as usize) << 8) | *lo as usize),
+        _ => candidate.len(),
+    };
+    let end = span.min(candidate.len());
+    (1..end)
+        .any(|j| candidate[j] == PREAMBLE && matches!(frame_at(&candidate[j..]), Head::Frame(_)))
 }
 
 /// Split one byte buffer into its whole CRC-valid RTCM3 frames (see

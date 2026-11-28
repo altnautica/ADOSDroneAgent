@@ -22,16 +22,14 @@ pub async fn put_ui_oled(
     State(state): State<AppState>,
     Json(update): Json<OledUpdate>,
 ) -> Response {
-    // FastAPI validates the request body (the Pydantic `OledUpdate` bounds) during
-    // request parsing, BEFORE the handler runs its `_require_ground_profile()`
-    // gate. So an out-of-range bound is a `422` even on a wrong-profile node; the
-    // bound checks therefore precede the profile gate here to match that order.
+    // The body bounds are checked before the panel-profile gate, so an
+    // out-of-range bound is a `422` even on a wrong-profile node.
     if let Some(resp) = check_brightness(update.brightness) {
         return resp;
     }
     // `deny_unknown_fields` already rejected any retired key during extraction.
     let Some(profile) = panel_profile(&state) else {
-        return profile_mismatch();
+        return crate::routes::error::profile_mismatch();
     };
     let encoder = board_has_encoder(&state.board_path);
     let resp = put_ui_oled_at(&config_yaml_path(&state), &profile, encoder, &update);
@@ -66,7 +64,11 @@ pub(super) fn put_ui_oled_at(
     data.insert("oled".to_string(), oled_value.clone());
 
     if let Err(e) = persist_gs_ui_section(config_path, "oled", &oled_value) {
-        return error_message(StatusCode::INTERNAL_SERVER_ERROR, "E_UI_SAVE_FAILED", e);
+        return crate::routes::error::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "E_UI_SAVE_FAILED",
+            e,
+        );
     }
     Json(Value::Object(data)).into_response()
 }
@@ -75,7 +77,7 @@ pub(super) fn put_ui_oled_at(
 // PUT /api/v1/ground-station/ui/buttons
 // ---------------------------------------------------------------------------
 
-/// The `PUT .../ui/buttons` request body (the FastAPI `ButtonsUpdate`): an optional
+/// The `PUT .../ui/buttons` request body: an optional
 /// opaque mapping of action bindings.
 #[derive(Debug, Default, Deserialize)]
 pub struct ButtonsUpdate {
@@ -95,7 +97,7 @@ pub async fn put_ui_buttons(
     Json(update): Json<ButtonsUpdate>,
 ) -> Response {
     let Some(profile) = panel_profile(&state) else {
-        return profile_mismatch();
+        return crate::routes::error::profile_mismatch();
     };
     let encoder = board_has_encoder(&state.board_path);
     let resp = put_ui_buttons_at(&config_yaml_path(&state), &profile, encoder, &update);
@@ -131,7 +133,11 @@ pub(super) fn put_ui_buttons_at(
     let buttons_value = data.get("buttons").cloned().unwrap_or(Value::Null);
 
     if let Err(e) = persist_gs_ui_section(config_path, "buttons", &buttons_value) {
-        return error_message(StatusCode::INTERNAL_SERVER_ERROR, "E_UI_SAVE_FAILED", e);
+        return crate::routes::error::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "E_UI_SAVE_FAILED",
+            e,
+        );
     }
     Json(Value::Object(data)).into_response()
 }
@@ -140,7 +146,7 @@ pub(super) fn put_ui_buttons_at(
 // PUT /api/v1/ground-station/ui/screens
 // ---------------------------------------------------------------------------
 
-/// The `PUT .../ui/screens` request body (the FastAPI `ScreensUpdate`): an optional
+/// The `PUT .../ui/screens` request body: an optional
 /// screen `order` and an optional `enabled` set.
 #[derive(Debug, Default, Deserialize)]
 pub struct ScreensUpdate {
@@ -161,7 +167,7 @@ pub async fn put_ui_screens(
     Json(update): Json<ScreensUpdate>,
 ) -> Response {
     let Some(profile) = panel_profile(&state) else {
-        return profile_mismatch();
+        return crate::routes::error::profile_mismatch();
     };
     let encoder = board_has_encoder(&state.board_path);
     let resp = put_ui_screens_at(&config_yaml_path(&state), &profile, encoder, &update);
@@ -199,7 +205,11 @@ pub(super) fn put_ui_screens_at(
     data.insert("screens".to_string(), screens_value.clone());
 
     if let Err(e) = persist_gs_ui_section(config_path, "screens", &screens_value) {
-        return error_message(StatusCode::INTERNAL_SERVER_ERROR, "E_UI_SAVE_FAILED", e);
+        return crate::routes::error::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "E_UI_SAVE_FAILED",
+            e,
+        );
     }
     Json(Value::Object(data)).into_response()
 }

@@ -21,13 +21,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_protocol::frame::HEADER_SIZE;
 use ados_protocol::ipc::{OperatorListener, PeerClass};
+use bytes::{Bytes, BytesMut};
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, RwLock};
 
-use crate::client::read_frame;
-use crate::frame::{BusFrame, Kind};
+use crate::client::read_raw;
+use crate::frame::{decode_body, BusFrame, Kind};
 
 const SUB_QUEUE: usize = 1024;
 /// Pause after a failed `accept()` (fd exhaustion, ...) before the next try.
@@ -35,7 +37,7 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 struct Sub {
     kinds: Vec<Kind>,
-    tx: mpsc::Sender<Arc<Vec<u8>>>,
+    tx: mpsc::Sender<Bytes>,
 }
 
 /// Broker counters.
@@ -102,7 +104,7 @@ async fn client(
 ) {
     stats.clients.fetch_add(1, Ordering::Relaxed);
     let (mut rd, mut wr) = stream.into_split();
-    let (tx, mut rx) = mpsc::channel::<Arc<Vec<u8>>>(SUB_QUEUE);
+    let (tx, mut rx) = mpsc::channel::<Bytes>(SUB_QUEUE);
     let writer = tokio::spawn(async move {
         while let Some(bytes) = rx.recv().await {
             if wr.write_all(&bytes).await.is_err() {
@@ -110,15 +112,15 @@ async fn client(
             }
         }
     });
-    let mut buf = Vec::new();
+    let mut buf = BytesMut::new();
     loop {
-        let frame = match read_frame(&mut rd, &mut buf).await {
-            Ok(f) => f,
-            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
-                stats.bad_frames.fetch_add(1, Ordering::Relaxed);
-                continue;
-            }
-            Err(_) => break,
+        let Ok(raw) = read_raw(&mut rd, &mut buf).await else {
+            break;
+        };
+        let Ok(frame) = decode_body(&raw[HEADER_SIZE..]) else {
+            // Undecodable, but the stream is still aligned on the next frame.
+            stats.bad_frames.fetch_add(1, Ordering::Relaxed);
+            continue;
         };
         if frame.kind == Kind::Subscribe {
             let kinds: Vec<Kind> = frame.decode_msgpack().unwrap_or_default();
@@ -142,17 +144,13 @@ async fn client(
             continue;
         }
         stats.frames_in.fetch_add(1, Ordering::Relaxed);
-        // Forward the bytes as read (length prefix + the body still in `buf`)
-        // rather than re-encoding the decoded frame.
-        let mut raw = Vec::with_capacity(4 + buf.len());
-        raw.extend_from_slice(&(buf.len() as u32).to_be_bytes());
-        raw.extend_from_slice(&buf);
-        let bytes = Arc::new(raw);
+        // Forward the bytes as read rather than re-encoding the decoded
+        // frame; every subscriber shares the one buffer.
         for (sid, sub) in subs.read().await.iter() {
             if *sid == id || !sub.kinds.contains(&frame.kind) {
                 continue;
             }
-            if sub.tx.try_send(bytes.clone()).is_ok() {
+            if sub.tx.try_send(raw.clone()).is_ok() {
                 stats.frames_out.fetch_add(1, Ordering::Relaxed);
             } else {
                 stats.dropped.fetch_add(1, Ordering::Relaxed);
@@ -173,6 +171,7 @@ async fn client(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::read_frame;
     use crate::frame::encode;
     use crate::{v1, Origin, Publisher, Subscriber, SyncObs, SyncSource};
     use ados_protocol::ipc::{bind_reader_socket, classify_peer, SENSORS_GROUP};

@@ -52,29 +52,12 @@ const SIDECAR_FILE: &str = paths::TUNNEL_CONFIG_JSON;
 /// for `tunnel-config` (the service rewrites it ~1 Hz running / ~5 s idling).
 const STALE_AFTER: Duration = Duration::from_millis(paths::TUNNEL_CONFIG_MAX_AGE_MS);
 
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
 // ---------------------------------------------------------------------------
 // GET /api/v1/ground-station/relayed/config
 // ---------------------------------------------------------------------------
 
 pub async fn get_relayed_config_status(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
-    read_status(&state.run_dir.join(SIDECAR_FILE), SystemTime::now())
+    read_status(&state.paths.run_dir.join(SIDECAR_FILE), SystemTime::now())
 }
 
 /// Absent, stale, future-dated (an unprovable age), unreadable, malformed, or
@@ -117,12 +100,9 @@ pub struct RelayedConfigRequest {
 }
 
 pub async fn post_relayed_config(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     Json(body): Json<RelayedConfigRequest>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     if !body.request.is_object() {
         return detail(
             StatusCode::BAD_REQUEST,

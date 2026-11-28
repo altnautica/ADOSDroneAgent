@@ -1,7 +1,7 @@
 //! Render-time host lookups a plugin unit depends on: the flight-controller
 //! serial port to mask and the capture root to bind.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::sandbox::configured_fc_serial_port;
 
@@ -14,24 +14,18 @@ pub const FC_DEVICE_SIDECAR: &str = "plugin-fc-device";
 /// The flight-controller serial port to mask, resolved at render time from the
 /// run dir (`ADOS_RUN_DIR`) and the agent config (`ADOS_CONFIG`).
 pub(crate) fn fc_serial_port() -> Option<String> {
-    let run_dir = std::env::var_os("ADOS_RUN_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(crate::supervisor::DEFAULT_RUN_DIR));
-    let config = std::env::var("ADOS_CONFIG").unwrap_or_else(|_| "/etc/ados/config.yaml".into());
-    fc_serial_port_in(&run_dir, Path::new(&config))
+    fc_serial_port_in(
+        &ados_protocol::paths::run_dir(),
+        &ados_protocol::paths::config_path(),
+    )
 }
 
 /// The host capture root to bind into a capture plugin, resolved at render
 /// time: the janitor's sidecar (`capture-storage` in the path registry, under
 /// the run dir), else the persisted `auto` choice, else the fallback root.
 pub(crate) fn capture_root() -> Option<String> {
-    let run_dir = std::env::var_os("ADOS_RUN_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(crate::supervisor::DEFAULT_RUN_DIR));
     Some(capture_root_in(
-        &run_dir,
+        &ados_protocol::paths::run_dir(),
         Path::new(ados_config::capture_storage::STICKY_ROOT_FILE),
     ))
 }

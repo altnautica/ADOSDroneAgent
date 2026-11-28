@@ -198,33 +198,6 @@ pub fn decode(frame: &[u8]) -> Result<(AuxChannel, &[u8]), AuxDecodeError> {
     Ok((channel, &frame[AUX_HEADER_LEN..]))
 }
 
-// MAVLink frame boundaries live here rather than in the dialect-backed
-// `mavlink` module because splitting a batch needs only the header, and the
-// ground station must not pull an entire dialect crate in to receive frames
-// it merely forwards.
-
-/// Total on-wire byte length of the MAVLink frame starting at `bytes[0]`, or
-/// `None` when the slice does not yet hold a whole frame.
-///
-/// Reads only the header, never the dialect, so a message id this build does
-/// not know still yields a correct boundary. That matters wherever frames are
-/// concatenated: a dialect-dependent split would desynchronise the whole batch
-/// on the first unknown message.
-///
-/// v2: 10 header bytes + payload + 2 checksum, plus a 13-byte signature when
-/// the incompat flag bit 0 is set. v1: 6 header bytes + payload + 2 checksum.
-pub fn frame_len(bytes: &[u8]) -> Option<usize> {
-    match bytes.first()? {
-        0xFD => {
-            let payload = *bytes.get(1)? as usize;
-            let signed = (*bytes.get(2)? & 0x01) != 0;
-            Some(12 + payload + if signed { 13 } else { 0 })
-        }
-        0xFE => Some(8 + *bytes.get(1)? as usize),
-        _ => None,
-    }
-}
-
 /// Split a buffer of back-to-back MAVLink frames into whole frames.
 ///
 /// Several frames are batched into one radio datagram, because the auxiliary
@@ -235,21 +208,11 @@ pub fn frame_len(bytes: &[u8]) -> Option<usize> {
 ///
 /// Stops at the first byte that does not begin a complete, recognisable frame
 /// and returns what was whole, so a truncated tail is dropped rather than
-/// mis-split into garbage.
+/// mis-split into garbage. Boundaries come from the header alone
+/// ([`crate::mavlink::Frames`]), so a message id this build's dialect does not
+/// know still splits correctly.
 pub fn split_frames(buf: &[u8]) -> Vec<&[u8]> {
-    let mut out = Vec::new();
-    let mut at = 0usize;
-    while at < buf.len() {
-        let Some(len) = frame_len(&buf[at..]) else {
-            break;
-        };
-        if len == 0 || at + len > buf.len() {
-            break;
-        }
-        out.push(&buf[at..at + len]);
-        at += len;
-    }
-    out
+    crate::mavlink::Frames::new(buf).collect()
 }
 
 #[cfg(test)]
@@ -357,15 +320,6 @@ mod tests {
         f.extend(std::iter::repeat_n(0xCD, payload_len as usize));
         f.extend_from_slice(&[0, 0]);
         f
-    }
-
-    #[test]
-    fn frame_len_reads_v1_v2_and_the_signature_block() {
-        assert_eq!(frame_len(&v2(10, false)), Some(22));
-        assert_eq!(frame_len(&v2(10, true)), Some(35));
-        assert_eq!(frame_len(&v1(10)), Some(18));
-        assert_eq!(frame_len(b"\x00junk"), None);
-        assert_eq!(frame_len(&[]), None);
     }
 
     #[test]

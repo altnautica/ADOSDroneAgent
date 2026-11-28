@@ -138,13 +138,10 @@ impl BindHost for SystemHost {
         for path in [UPSTREAM_GS_KEY, UPSTREAM_DRONE_KEY] {
             let _ = std::fs::remove_file(path);
         }
-        let mut cmd = std::process::Command::new("wfb_keygen");
-        cmd.current_dir("/etc");
-        let outcome = tokio::task::spawn_blocking(move || {
-            ados_proc::run::run_blocking(cmd, WFB_KEYGEN_TIMEOUT)
-        })
-        .await
-        .map_err(|e| format!("wfb_keygen task failed: {e}"))?;
+        let outcome = ados_proc::Cmd::new("wfb_keygen")
+            .cwd("/etc")
+            .run(WFB_KEYGEN_TIMEOUT)
+            .await;
         match outcome {
             ados_proc::run::RunOutcome::Exited { code: Some(0), .. } => {}
             ados_proc::run::RunOutcome::Exited { code, stderr, .. } => {
@@ -248,8 +245,8 @@ impl BindHost for SystemHost {
         fleet: Option<FleetIdentity>,
     ) -> bool {
         keys::persist_pair_state(
-            Path::new(crate::bind::CONFIG_YAML),
-            Path::new(crate::bind::CONFIG_LOCK_PATH),
+            &ados_protocol::paths::config_path(),
+            &ados_config::config_lock_path(),
             role,
             peer_device_id,
             paired_at,
@@ -260,8 +257,8 @@ impl BindHost for SystemHost {
 
     fn persist_fleet(&self, fleet: FleetIdentity) -> bool {
         keys::persist_fleet(
-            Path::new(crate::bind::CONFIG_YAML),
-            Path::new(crate::bind::CONFIG_LOCK_PATH),
+            &ados_protocol::paths::config_path(),
+            &ados_config::config_lock_path(),
             fleet,
         )
     }
@@ -272,13 +269,14 @@ impl BindHost for SystemHost {
     }
 
     fn write_sentinel(&self, body: &[u8]) {
-        let sentinel = Path::new(crate::bind::BIND_STATE_SENTINEL);
+        let sentinel = ados_protocol::paths::bind_state_json();
+        let sentinel = sentinel.as_path();
         if let Err(e) = write_atomic(sentinel, body, 0o644) {
             tracing::debug!(error = %e, "bind_sentinel_write_failed");
         }
     }
 
     fn read_sentinel(&self) -> Option<Vec<u8>> {
-        std::fs::read(crate::bind::BIND_STATE_SENTINEL).ok()
+        std::fs::read(ados_protocol::paths::bind_state_json()).ok()
     }
 }

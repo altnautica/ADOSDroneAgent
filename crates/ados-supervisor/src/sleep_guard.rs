@@ -19,12 +19,10 @@
 //! whose owner shuts the lid mid-flight stays up. Everything else (a manual
 //! suspend, a logout) is still theirs to do.
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
+use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
 use ados_protocol::logd::emitter::EventEmitter;
-use ados_protocol::netif::WFB_STATS_PATH;
-use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
 use crate::pair_proof::STATS_FRESH_CEILING;
@@ -116,8 +114,8 @@ pub fn next(state: &mut State, live: bool, now: Instant) -> Action {
 /// `None` reads a sidecar that is absent, stale, unparseable or from another
 /// profile — all of which mean "no evidence of a link", never "maybe".
 async fn link_live(previous: Option<u64>) -> (bool, Option<u64>) {
-    let path = Path::new(WFB_STATS_PATH);
-    let age = tokio::fs::metadata(path)
+    let path = ados_protocol::paths::wfb_stats_json();
+    let age = tokio::fs::metadata(&path)
         .await
         .ok()
         .and_then(|m| m.modified().ok())
@@ -146,22 +144,27 @@ async fn link_live(previous: Option<u64>) -> (bool, Option<u64>) {
 }
 
 /// Spawn the inhibitor. `sleep infinity` is what keeps the command alive for the
-/// life of the lock; `kill_on_drop` guarantees the lock dies with this process
-/// or the child handle, so a crashed supervisor cannot pin a laptop awake
-/// forever.
-fn spawn_inhibitor() -> std::io::Result<Child> {
-    Command::new("systemd-inhibit")
-        .arg("--what=sleep:idle:handle-lid-switch")
-        .arg(format!("--who={WHO}"))
-        .arg(format!("--why={WHY}"))
-        .arg("--mode=block")
-        .arg("sleep")
-        .arg("infinity")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
+/// life of the lock; the group child's kill-on-drop guarantees the lock dies
+/// with this process or the child handle, so a crashed supervisor cannot pin a
+/// laptop awake forever.
+fn spawn_inhibitor() -> std::io::Result<GroupChild> {
+    let args = [
+        "--what=sleep:idle:handle-lid-switch".to_string(),
+        format!("--who={WHO}"),
+        format!("--why={WHY}"),
+        "--mode=block".to_string(),
+        "sleep".to_string(),
+        "infinity".to_string(),
+    ];
+    GroupChild::spawn(
+        "systemd-inhibit",
+        Spec {
+            program: "systemd-inhibit",
+            args: &args,
+            stdout: StdoutMode::Null,
+            stderr: StderrMode::Null,
+        },
+    )
 }
 
 /// The supervisor task: sample the link every [`TICK`] and hold or drop the
@@ -170,7 +173,7 @@ pub async fn run(mut shutdown: watch::Receiver<bool>) {
     tracing::info!("sleep_guard_started");
     let events = EventEmitter::new("ados-supervisor");
     let mut state = State::new();
-    let mut child: Option<Child> = None;
+    let mut child: Option<GroupChild> = None;
     let mut packets: Option<u64> = None;
 
     loop {
@@ -179,11 +182,11 @@ pub async fn run(mut shutdown: watch::Receiver<bool>) {
         match next(&mut state, live, Instant::now()) {
             Action::Hold => match spawn_inhibitor() {
                 Ok(mut spawned) => {
-                    if let Ok(Some(status)) = spawned.try_wait() {
+                    if !spawned.is_running() {
                         // systemd-inhibit refuses (no logind, a policy denial) and
                         // exits at once. Warn and retry on the next live tick
                         // rather than pretending the machine is held awake.
-                        tracing::warn!(?status, "sleep_guard_spawn_failed");
+                        tracing::warn!("sleep_guard_spawn_failed: systemd-inhibit exited");
                     } else {
                         child = Some(spawned);
                         state.held = true;
@@ -199,7 +202,7 @@ pub async fn run(mut shutdown: watch::Receiver<bool>) {
             },
             Action::Release => {
                 if let Some(mut held) = child.take() {
-                    let _ = held.start_kill();
+                    held.kill().await;
                 }
                 state.held = false;
                 tracing::info!("drone link quiet; releasing the sleep lock");
@@ -216,7 +219,7 @@ pub async fn run(mut shutdown: watch::Receiver<bool>) {
             _ = tokio::time::sleep(TICK) => {}
             _ = shutdown.changed() => {
                 if let Some(mut held) = child.take() {
-                    let _ = held.start_kill();
+                    held.kill().await;
                 }
                 tracing::info!("sleep_guard_stopped");
                 return;

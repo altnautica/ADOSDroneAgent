@@ -19,22 +19,12 @@ async fn body_bytes(resp: Response) -> Vec<u8> {
         .to_vec()
 }
 
-#[tokio::test]
-async fn profile_mismatch_body_is_the_fastapi_404_shape() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(
-        body_json(resp).await,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
-
 // --- the listing --------------------------------------------------------
 
 #[tokio::test]
 async fn list_of_an_absent_dir_is_empty() {
     // A fresh ground station that has never recorded has no recordings dir;
-    // the list is empty (never an error), matching the Python `is_dir()` guard.
+    // the list is empty (never an error).
     let dir = tempfile::tempdir().unwrap();
     let absent = dir.path().join("never-created");
     assert_eq!(list_recordings(&absent).await, Vec::<Value>::new());

@@ -1,17 +1,6 @@
 use super::*;
 
-/// The system id in a MAVLink frame's header.
-///
-/// The two versions put it in different places: v2 (`0xFD`) has STX, LEN,
-/// INCOMPAT, COMPAT, SEQ, SYSID at byte 5; v1 (`0xFE`) has STX, LEN, SEQ, SYSID
-/// at byte 3, and byte 5 is its message id. `None` for anything else or a runt.
-pub(super) fn mavlink_system_id(frame: &[u8]) -> Option<u8> {
-    match frame.first()? {
-        0xFD => frame.get(5).copied(),
-        0xFE => frame.get(3).copied(),
-        _ => None,
-    }
-}
+use ados_protocol::mavlink;
 
 /// `MAV_TYPE_GCS`: a ground station's own HEARTBEAT, never a vehicle.
 pub(super) const MAV_TYPE_GCS: u8 = 6;
@@ -27,19 +16,10 @@ pub(super) const MAV_AUTOPILOT_INVALID: u8 = 8;
 /// slot's identity flicker and report two healthy drones that each carry a
 /// local ground station on id 255 as a collision.
 pub(super) fn autopilot_heartbeat_system_id(frame: &[u8]) -> Option<u8> {
-    let (payload_at, msg_id) = match frame.first()? {
-        0xFD => (
-            10usize,
-            u32::from_le_bytes([*frame.get(7)?, *frame.get(8)?, *frame.get(9)?, 0]),
-        ),
-        0xFE => (6usize, u32::from(*frame.get(5)?)),
-        _ => return None,
-    };
-    if msg_id != 0 {
+    if mavlink::msg_id(frame)? != 0 {
         return None;
     }
-    let len = usize::from(*frame.get(1)?);
-    let payload = frame.get(payload_at..payload_at + len)?;
+    let payload = mavlink::payload(frame)?;
     // A v2 sender trims trailing zero bytes from the payload, so a field past
     // the end reads as zero rather than as a runt.
     let byte = |i: usize| payload.get(i).copied().unwrap_or(0);
@@ -47,7 +27,7 @@ pub(super) fn autopilot_heartbeat_system_id(frame: &[u8]) -> Option<u8> {
     if byte(4) == MAV_TYPE_GCS || byte(5) == MAV_AUTOPILOT_INVALID {
         return None;
     }
-    mavlink_system_id(frame)
+    mavlink::sys_comp(frame).map(|(sys, _)| sys)
 }
 
 impl<'a> AuxSinks<'a> {

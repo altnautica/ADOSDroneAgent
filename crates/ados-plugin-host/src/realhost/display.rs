@@ -199,7 +199,7 @@ impl DisplayTapWatcher {
     pub(super) fn spawn() -> Self {
         let (tx, _rx) = broadcast::channel(DISPLAY_TAP_BROADCAST_DEPTH);
         let task_tx = tx.clone();
-        let path = PathBuf::from(LCD_PLUGIN_TAP_PATH);
+        let path = ados_protocol::paths::lcd_plugin_tap_json();
         // Seed with the record already on disk, read before the first
         // subscriber exists, so a tap left over from before this host started
         // is never delivered as a new one.
@@ -257,19 +257,6 @@ pub(super) async fn display_tap_poll_loop(
         tokio::time::sleep(DISPLAY_TAP_POLL_INTERVAL).await;
     }
 }
-
-/// Canonical sidecar the reserved data-driven display page reads. Kept in sync
-/// with `ados_display::sidecar::LCD_PLUGIN_PAGE_PATH` by the cross-crate JSON
-/// shape, not a build dependency (the display crate is not on the host's
-/// dependency path).
-pub(super) const LCD_PLUGIN_PAGE_PATH: &str = "/run/ados/lcd-plugin-page.json";
-
-/// Canonical sidecar the display writes each touch-zone tap on the reserved
-/// plugin page to. Kept in sync with
-/// `ados_display::sidecar::LCD_PLUGIN_TAP_PATH` by the cross-crate JSON shape,
-/// not a build dependency (the display crate is not on the host's dependency
-/// path).
-pub(super) const LCD_PLUGIN_TAP_PATH: &str = "/run/ados/lcd-plugin-tap.json";
 
 /// Broadcast depth of the display-tap watcher. Taps are human-rate; a subscriber
 /// this far behind is wedged, and dropping the oldest beats growing without

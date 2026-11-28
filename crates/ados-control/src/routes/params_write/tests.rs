@@ -449,7 +449,7 @@ async fn non_finite_value_is_a_400() {
     let dir = tempfile::tempdir().unwrap();
     let state = test_state(dir.path());
     // A non-finite value is rejected by the first guard (the body model holds an
-    // f64; the route checks finiteness, matching the FastAPI math.isfinite gate).
+    // f64; the route checks finiteness).
     let resp = set_param(
         Path("WPNAV_SPEED".to_string()),
         State(state),
@@ -460,7 +460,7 @@ async fn non_finite_value_is_a_400() {
     assert_eq!(body_detail(resp).await, "value must be a finite number");
 }
 
-/// A param absent from the snapshot's `params` blob is a 404 with the FastAPI
+/// A param absent from the snapshot's `params` blob is a 404 with the not-found
 /// message, before the FC-connected check.
 #[tokio::test]
 async fn unknown_param_is_a_404() {

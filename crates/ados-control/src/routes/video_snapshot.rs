@@ -26,11 +26,11 @@
 //! {"error":"E_NO_FRAME","message":...}` rather than an old picture.
 
 use std::path::Path;
-use std::process::Stdio;
 use std::time::Duration;
 
+use ados_proc::{Cmd, Outcome};
 use ados_video::mediamtx::DEFAULT_RTSP_PORT;
-use ados_video::profile::{EncoderState, VIDEO_PROFILE_SIDECAR};
+use ados_video::profile::EncoderState;
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -63,7 +63,7 @@ const FFMPEG: &str = "ffmpeg";
 /// E_NO_FRAME`.
 pub async fn get_video_snapshot() -> Response {
     let url = format!("rtsp://127.0.0.1:{DEFAULT_RTSP_PORT}/main");
-    let fps = live_stream_fps(Path::new(VIDEO_PROFILE_SIDECAR)).await;
+    let fps = live_stream_fps(&ados_protocol::paths::video_profile_json()).await;
     capture_snapshot(Path::new(FFMPEG), &url, fps, snapshot_deadline(fps)).await
 }
 
@@ -117,8 +117,7 @@ async fn capture_snapshot(
     fps: u32,
     deadline: Duration,
 ) -> Response {
-    let mut cmd = tokio::process::Command::new(program);
-    cmd.args([
+    let cmd = Cmd::new(program).args([
         "-hide_banner",
         "-loglevel",
         "error",
@@ -143,29 +142,25 @@ async fn capture_snapshot(
         "-f",
         "image2",
         "-",
-    ])
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null())
-    // A grab that overruns the deadline is dropped with its future; this kills
-    // the child with it instead of leaving it attached to the stream.
-    .kill_on_drop(true);
+    ]);
 
     let requested = OffsetDateTime::now_utc();
-    let output = match tokio::time::timeout(deadline, cmd.output()).await {
-        Ok(Ok(output)) => output,
-        Ok(Err(e)) => {
+    // A grab that overruns the deadline is killed instead of being left
+    // attached to the stream.
+    let (code, stdout) = match cmd.output(deadline).await {
+        Outcome::Exited { code, stdout, .. } => (code, stdout),
+        Outcome::SpawnFailed(e) | Outcome::WaitFailed(e) => {
             return no_frame(&format!("the frame grabber could not run: {e}"));
         }
-        Err(_) => return no_frame("no frame arrived from the primary stream in time"),
+        Outcome::TimedOut => return no_frame("no frame arrived from the primary stream in time"),
     };
     let captured_at = capture_time(requested, OffsetDateTime::now_utc(), fps);
 
-    if !output.status.success() {
+    if code != Some(0) {
         return no_frame("the primary stream did not deliver a frame");
     }
     // A JPEG starts with the SOI marker; anything else is not a still.
-    if !output.stdout.starts_with(&[0xFF, 0xD8]) {
+    if !stdout.starts_with(&[0xFF, 0xD8]) {
         return no_frame("the frame grabber returned no image");
     }
 
@@ -173,7 +168,7 @@ async fn capture_snapshot(
         .format(&Rfc3339)
         .ok()
         .and_then(|s| HeaderValue::from_str(&s).ok());
-    let mut resp = (StatusCode::OK, output.stdout).into_response();
+    let mut resp = (StatusCode::OK, stdout).into_response();
     let headers = resp.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

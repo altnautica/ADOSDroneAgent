@@ -2,7 +2,7 @@
 //! pilot through one shared-memory file.
 //!
 //! The map is a robot-centred window of voxels in Navigation's map frame
-//! (north, east, down, metres). The file at [`VOXMAP_PATH`] holds a fixed
+//! (north, east, down, metres). The file at [`voxmap_path`] holds a fixed
 //! [`HEADER_LEN`]-byte header followed by two byte planes of `nx * ny * nz`
 //! entries each, x fastest (`index = x + nx * (y + ny * z)`, window-relative):
 //!
@@ -46,7 +46,7 @@
 //!
 //! # Who may write
 //!
-//! The map lives in [`VOXMAP_DIR`], a directory on the agent's run tmpfs that
+//! The map lives in [`voxmap_dir`], a directory on the agent's run tmpfs that
 //! only root can create entries beside (its parent is root's and writable by
 //! root alone). The plugin host (root) hands that directory to exactly one
 //! writer: the single installed plugin holding the `shm.voxmap` capability,
@@ -66,12 +66,14 @@
 //! The writer hands the file to [`VOXMAP_GROUP`] too, so a reader outside
 //! root can be let in by group; trust never rests on the group.
 
+mod follower;
 mod reader;
 mod writer;
 
 #[cfg(test)]
 mod tests;
 
+pub use follower::{Follower, Planes, REOPEN_MS, STALE_MS};
 pub use reader::{ReadStatus, VoxmapReader, READ_ATTEMPTS};
 pub use writer::VoxmapWriter;
 
@@ -81,11 +83,16 @@ pub const VOXMAP_V1_VERSION: u16 = match crate::contracts::contract_version("nav
     None => panic!("nav.voxmap.v1 is registered in contracts.toml"),
 };
 
-/// The directory the map lives in; its owner is the map's single writer.
-pub const VOXMAP_DIR: &str = "/run/ados/voxmap";
+/// The directory the map lives in (`voxmap` under [`crate::paths::run_dir`]);
+/// its owner is the map's single writer.
+pub fn voxmap_dir() -> std::path::PathBuf {
+    crate::paths::run_dir().join("voxmap")
+}
 
-/// Where Navigation publishes the map: `map-v1` in [`VOXMAP_DIR`].
-pub const VOXMAP_PATH: &str = "/run/ados/voxmap/map-v1";
+/// Where Navigation publishes the map: `map-v1` in [`voxmap_dir`].
+pub fn voxmap_path() -> std::path::PathBuf {
+    voxmap_dir().join("map-v1")
+}
 
 /// The group a writer hands the file to; a plugin joins it only while it holds
 /// the `shm.voxmap` capability.

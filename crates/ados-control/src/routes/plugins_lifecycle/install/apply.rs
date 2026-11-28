@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The install response, in the Python route's field order.
+/// The install response, in the field order clients parse.
 #[derive(Serialize)]
 pub(super) struct InstallResponse {
     pub(super) ok: bool,

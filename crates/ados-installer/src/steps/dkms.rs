@@ -13,8 +13,6 @@
 //! (`modinfo -F vermagic 8812eu` names `uname -r`), so a failed rebuild that
 //! leaves an older module on disk is reported as the failure it is.
 
-use std::path::Path;
-
 use crate::ctx::Ctx;
 use crate::env;
 use crate::graph::{Step, StepKind, StepOutcome};
@@ -24,9 +22,11 @@ use ados_term::exec;
 /// The RTL8812EU module name the driver build exposes.
 const MODULE_NAME: &str = "8812eu";
 
-/// The path the driver script writes the source sentinel to on success
-/// (`prebuilt` | `dkms`). The result builder reads this back.
-const WFB_MODULE_SOURCE_FILE: &str = "/run/ados/wfb-module-source";
+/// The run-dir sentinel the driver script writes on success (`prebuilt` |
+/// `dkms`). The result builder reads this back.
+fn wfb_module_source_file() -> std::path::PathBuf {
+    ados_protocol::paths::run_path("wfb-module-source")
+}
 
 /// Whether a module `vermagic` string was built for `kernel_release` (its
 /// first field is the release, e.g. `6.6.31+rpt-rpi-v8 SMP preempt ...`).
@@ -125,7 +125,7 @@ impl Step for Dkms {
             );
             // Drop a stale/optimistic sentinel so the result reports the radio
             // as absent (wfbModuleSource empty) rather than a phantom value.
-            let _ = std::fs::remove_file(WFB_MODULE_SOURCE_FILE);
+            let _ = std::fs::remove_file(wfb_module_source_file());
             let why = if res.code == Some(0) {
                 "RTL8812EU kernel module for the running kernel not present after install"
                     .to_string()
@@ -137,11 +137,12 @@ impl Step for Dkms {
     }
 }
 
-/// Ensure `/run/ados/wfb-module-source` exists when the module is present.
+/// Ensure the `wfb-module-source` run-dir sentinel exists when the module is present.
 /// The driver script normally writes it; this only backfills `dkms` when it is
 /// missing so the result's `wfbModuleSource` field is never blank on a built rig.
 fn ensure_module_source_sentinel() {
-    let path = Path::new(WFB_MODULE_SOURCE_FILE);
+    let path_buf = wfb_module_source_file();
+    let path = path_buf.as_path();
     if path.exists() {
         return;
     }

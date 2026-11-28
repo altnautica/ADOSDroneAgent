@@ -135,7 +135,7 @@ pub async fn run(
 
     // Advertise on the mesh fabric so relays can resolve us. Held for the loop
     // lifetime; dropped (unregister + shutdown) on exit.
-    let advert = crate::mdns::advertise_receiver(&service_type, &mesh_iface, listen_port);
+    let advert = crate::mdns::advertise_receiver(&service_type, &mesh_iface, listen_port).await;
 
     let churn_task = tokio::spawn(watch_relay_churn(state.clone(), mesh_iface.clone()));
     let writer_task = {

@@ -475,12 +475,6 @@ impl Future for ProfileCall {
     }
 }
 
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
 /// Fixtures shared by this module's tests and its submodules'.
 #[cfg(test)]
 pub(super) mod tests_support {

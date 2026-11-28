@@ -362,6 +362,22 @@ jobs:
       - name: Rust sizes are within the ratchet
         run: python scripts/check-rust-size.py
 
+  raw-spawn:
+    name: Every process is started through ados-proc
+    runs-on: ubuntu-latest
+    steps:
+      # crates/ados-proc is the one subprocess runner: a Command::new anywhere
+      # else in production Rust (test code and the published crates listed in
+      # scripts/raw-spawn-allow.txt aside) is a child without a timeout or a
+      # process-group kill.
+      - uses: actions/checkout@v4
+
+      - name: Check catches a planted raw spawn
+        run: bash scripts/check-raw-spawn.sh --self-test
+
+      - name: No raw spawn outside ados-proc
+        run: bash scripts/check-raw-spawn.sh
+
   clock-seam:
     name: Code on ADOS time keeps off the wall clock
     runs-on: ubuntu-latest

@@ -81,8 +81,8 @@ pub async fn get_diagnostics(State(state): State<AppState>) -> Json<Value> {
 /// CPU + RSS.
 ///
 /// The process metrics come from `/proc/self`: RSS from `/proc/self/statm`,
-/// reported in MB rounded to one decimal like the Python `memory_info().rss / MiB`
-/// read. `process_cpu_percent` is `null`: a single-shot read has no prior sample
+/// reported in MB rounded to one decimal. `process_cpu_percent` is `null`: a
+/// single-shot read has no prior sample
 /// to diff, and a fixed `0.0` would read as an idle process. A read miss degrades
 /// the memory metric to `null`.
 fn collect_agent(state: &AppState) -> Value {
@@ -97,8 +97,8 @@ fn collect_agent(state: &AppState) -> Value {
 
 /// This daemon's `(process_cpu_percent, process_memory_mb)`. RSS is read from
 /// `/proc/self/statm` (the resident set in pages × the page size, converted to MB
-/// and rounded to one decimal), matching the Python `proc.memory_info().rss`
-/// conversion. CPU is `null`: a utilisation needs two samples over an interval
+/// and rounded to one decimal). CPU is `null`: a utilisation needs two samples
+/// over an interval
 /// and this one-shot read takes none, so a fixed `0.0` would be a fabricated
 /// reading. A `statm` read miss degrades the memory metric to `null`.
 fn process_metrics() -> (Value, Value) {
@@ -194,11 +194,11 @@ fn collect_board(board_path: &Path) -> Value {
 /// degrades to the all-null shape, the same contract `/api/system` and
 /// `/api/status/full` follow.
 ///
-/// `memory_used_mb` / `memory_total_mb` are ints (the Python `int(r[...])` cast on
+/// `memory_used_mb` / `memory_total_mb` are ints (cast on
 /// the rounded MB), `disk_used_gb` / `disk_total_gb` are one-decimal floats, and
 /// `temp_c` is the primary thermal zone (`thermal.primary_c`); when that signal is
 /// absent the native reads `/sys/class/thermal/thermal_zone0/temp` directly, the
-/// same sysfs fallback the Python `_read_cpu_temp` lands on. `load_avg` is the
+/// thermal-zone0 sysfs fallback. `load_avg` is the
 /// 1/5/15 average read straight from `/proc/loadavg` (the value
 /// `os.getloadavg()` reports), each rounded to two decimals, or null when the
 /// host has no load average to read.
@@ -222,8 +222,8 @@ fn derive_system(signals: &Map<String, Value>) -> Option<Value> {
 
     let used = (total - avail).max(0.0);
 
-    // The primary thermal zone, falling back to the thermal-zone0 sysfs read the
-    // Python `_read_cpu_temp` lands on when the store has not sampled a temp.
+    // The primary thermal zone, falling back to the thermal-zone0 sysfs read
+    // when the store has not sampled a temp.
     let temp_c = signal_num(signals, "thermal.primary_c")
         .map(round1)
         .map(Value::from)
@@ -286,8 +286,8 @@ fn read_loadavg() -> Option<[f64; 3]> {
 }
 
 /// The SoC temperature from `/sys/class/thermal/thermal_zone0/temp` (milli-degrees
-/// Celsius), divided by 1000 and rounded to one decimal — the final fallback the
-/// Python `_read_cpu_temp` lands on. `None` when the file is absent / unreadable /
+/// Celsius), divided by 1000 and rounded to one decimal: the last fallback.
+/// `None` when the file is absent / unreadable /
 /// malformed.
 fn read_cpu_temp_sysfs() -> Option<f64> {
     let raw = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp").ok()?;
@@ -310,8 +310,8 @@ fn collect_network() -> Value {
     })
 }
 
-/// The MAC address of `iface` from `/sys/class/net/<iface>/address`, trimmed. The
-/// same `/sys` read the Python `_read_mac` does. `None` when the file is absent
+/// The MAC address of `iface` from `/sys/class/net/<iface>/address`, trimmed.
+/// `None` when the file is absent
 /// (the interface is missing) / unreadable / empty.
 fn read_mac(iface: &str) -> Option<String> {
     let path = format!("/sys/class/net/{iface}/address");
@@ -324,8 +324,8 @@ fn read_mac(iface: &str) -> Option<String> {
     }
 }
 
-/// The first non-loopback IPv4 host address, the same value the Python
-/// `_read_primary_ipv4` extracts from `ip -4 -o addr show`. The native reads the
+/// The first non-loopback IPv4 host address, as `ip -4 -o addr show` lists it.
+/// The native reads the
 /// kernel routing-table dump at `/proc/net/fib_trie` instead of shelling out: it
 /// scans for `/32` host entries tagged `LOCAL` (a locally-assigned address) and
 /// returns the first that is not loopback (`127.0.0.0/8`). `None` when the file is
@@ -425,11 +425,11 @@ fn log_lines(rows: &[Value]) -> Vec<Value> {
 
 // ---------------------------------------------------------------------------
 // Per-file helpers (copied verbatim from the sibling resource routes so the
-// arithmetic byte-matches Python's round()).
+// rounding matches the wire values clients parse).
 // ---------------------------------------------------------------------------
 
 /// A numeric signal value, or `None` if absent / non-numeric (a JSON `bool` is not
-/// a `Number`, so it is excluded, matching the Python `_num` bool guard).
+/// a `Number`, so it is excluded).
 fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64> {
     match signals.get(key) {
         Some(Value::Number(n)) => n.as_f64(),
@@ -437,19 +437,19 @@ fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64> {
     }
 }
 
-/// Round to one decimal place, matching the Python `round(x, 1)`.
+/// Round to one decimal place.
 fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
-/// Round to two decimal places, matching the Python `round(x, 2)` the load
+/// Round to two decimal places, the precision the load
 /// average carries.
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
 /// Round to the nearest integer with round-half-to-even (banker's rounding),
-/// byte-matching the Python built-in `round(x)` the MB conversions use.
+/// the rounding the MB conversions use on the wire.
 fn round_int(v: f64) -> i64 {
     let floor = v.floor();
     let diff = v - floor;

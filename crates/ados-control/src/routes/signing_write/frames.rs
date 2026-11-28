@@ -63,8 +63,8 @@ pub(super) fn disable_target(
     Ok((system, component))
 }
 
-/// Parse a 64-char lowercase-hex string into a 32-byte key, mirroring the Python
-/// `parse_key_hex` error messages verbatim so the 400 body is byte-identical:
+/// Parse a 64-char lowercase-hex string into a 32-byte key, with the fixed
+/// error messages the 400 body carries:
 /// a non-64-length input is `key_hex must be 64 hex chars, got <n>`; a non-hex
 /// input is `key_hex is not valid hex: <reason>`.
 pub(super) fn parse_key_hex(key_hex: &str) -> Result<Vec<u8>, String> {
@@ -78,7 +78,7 @@ pub(super) fn parse_key_hex(key_hex: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Decode a hex string (even length, only `0-9a-fA-F`) into bytes. Returns a
-/// short reason string on a bad char or an odd length, used to build the Python
+/// short reason string on a bad char or an odd length, used to build the
 /// `key_hex is not valid hex:` message. (The length is already checked to 64 by
 /// the caller, so the odd-length arm is defensive.)
 pub(super) fn decode_hex(s: &str) -> Result<Vec<u8>, String> {
@@ -109,8 +109,8 @@ pub(super) fn hex_nibble(b: u8) -> Result<u8, String> {
 }
 
 /// Coerce a JSON-parsed integer into a `u8` within `[lo, hi]`, returning `Err`
-/// when out of range — the Rust equivalent of the Pydantic `ge`/`le` field
-/// validators. An in-range value is the byte; anything outside is a 400 at the
+/// when out of range (the body's field bounds). An in-range value is the byte;
+/// anything outside is a 400 at the
 /// call site.
 pub(super) fn bounded_u8(value: i64, lo: i64, hi: i64) -> Result<u8, ()> {
     if (lo..=hi).contains(&value) {
@@ -121,15 +121,14 @@ pub(super) fn bounded_u8(value: i64, lo: i64, hi: i64) -> Result<u8, ()> {
 }
 
 /// The first 8 hex chars of sha256 over the key — a fingerprint safe to display
-/// and log, mirroring the Python `_fingerprint`.
+/// and log.
 pub(super) fn fingerprint(key: &[u8]) -> String {
     let digest = Sha256::digest(key);
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     hex[..8].to_string()
 }
 
-/// Seconds since 2015-01-01 UTC, in 10-microsecond units, mirroring the Python
-/// `_initial_timestamp_10us` (`int((time.time() - EPOCH_2015) * 100_000)`).
+/// Seconds since 2015-01-01 UTC, in 10-microsecond units.
 pub(super) fn initial_timestamp_10us(now: OffsetDateTime) -> u64 {
     let seconds_since_2015 = now.unix_timestamp() as f64 + now.nanosecond() as f64 / 1e9
         - EPOCH_2015_UNIX_SECONDS as f64;
@@ -173,7 +172,7 @@ pub(super) fn serialize_signing(msg: &MavMessage) -> Result<Vec<u8>, ()> {
     })
 }
 
-/// Overwrite a key buffer with zeros, mirroring the Python in-place zeroize so a
+/// Overwrite a key buffer with zeros so a
 /// raw key never lingers in memory after the route returns.
 pub(super) fn zeroize(buf: &mut [u8]) {
     for b in buf.iter_mut() {
@@ -181,10 +180,9 @@ pub(super) fn zeroize(buf: &mut [u8]) {
     }
 }
 
-/// Render a UTC `OffsetDateTime` as `YYYY-MM-DDTHH:MM:SS+00:00`, byte-for-byte
-/// what the Python `datetime.now(tz=timezone.utc).isoformat(timespec="seconds")`
-/// produces: a zero-padded date + time at seconds precision and the explicit
-/// `+00:00` UTC offset (Python uses the numeric offset, never `Z`). Built from the
+/// Render a UTC `OffsetDateTime` as `YYYY-MM-DDTHH:MM:SS+00:00`: a zero-padded
+/// date + time at seconds precision and the explicit
+/// `+00:00` UTC offset (the numeric offset, never `Z`). Built from the
 /// date/time fields directly so no format-description machinery is needed.
 pub(super) fn iso8601_seconds_utc(dt: OffsetDateTime) -> String {
     let date = dt.date();

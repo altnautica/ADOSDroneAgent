@@ -92,7 +92,7 @@ impl Paths {
             control_dir: self.run.join("plugin-host"),
             loopback_guard_state: self
                 .run
-                .join(ados_protocol::plugin_loopback_guard::SIDECAR_NAME),
+                .join(ados_protocol::paths::PLUGIN_LOOPBACK_GUARD_JSON),
             socket_dir: self.run.join("plugins"),
             token_secret: self.secrets_dir().join("plugin-token-secret"),
             runner: runner.to_path_buf(),

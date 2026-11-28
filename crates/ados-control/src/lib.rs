@@ -1,17 +1,18 @@
-//! Native HTTP control surface for the agent.
+//! The agent's HTTP front (`ados-control`): the one server every client talks
+//! to, on the trusted local Unix socket and the LAN TCP port `:8080`.
 //!
-//! The same status/pairing/command API the GCS speaks, served on the trusted
-//! local Unix socket and the LAN TCP port with no Python runtime. It answers the
-//! agent's `/api/*` (+ `/healthz`) routes byte-identically to the FastAPI
-//! surface, so the same GCS works against either. On the full agent it binds an
-//! alternate socket + port and is inert (the GCS still uses FastAPI on `:8080`);
-//! on the headless profile it binds `:8080` itself.
+//! It serves the agent's `/api/*` surface natively: status, pairing, commands,
+//! configuration, the ground-station, video, radio, plugin and pilot routes, all
+//! registered once in the native route table ([`routes`], [`routing`]). Five
+//! prefixes stay with the residual Python app ([`routing::PERMANENT_PYTHON_PREFIXES`]:
+//! vision, setup, both peripherals prefixes and display), which the front
+//! authenticates and then forwards over the app's internal socket ([`proxy`]).
+//! It also relays `/hls/*` to mediamtx and serves the operator UI bundles.
 //!
-//! This crate carries the dual-listener serve loop ([`serve`]), the LAN-edge
-//! auth ([`auth`]), the shared app state ([`state`]), the route Router
-//! ([`routes`]), and the daemon lifecycle ([`run_with_paths`]). The binary is
-//! functional but ships dark — no supervisor registration and no systemd unit
-//! enable it yet — until the install layer wires it.
+//! This crate carries the dual-listener serve loop and its auth edge
+//! ([`serve`], [`auth`], [`proxy_auth`]), the shared app state ([`state`]), the
+//! routes, and the daemon lifecycle ([`run_with_paths`]) that runs under the
+//! `ados-control` systemd unit.
 
 pub mod ar;
 pub mod armed_guard;
@@ -48,8 +49,13 @@ pub use daemon::{run_daemon, run_with_paths, DaemonPaths, WATCHDOG_PING_INTERVAL
 /// the pairing-state file lives under `/etc/ados` (persistent). The TCP port is
 /// the LAN front the GCS reaches the agent on.
 pub mod paths {
-    /// Control socket: the trusted local plane (the on-box CLI).
-    pub const CONTROL_SOCKET: &str = "/run/ados/control.sock";
+    use std::path::PathBuf;
+
+    /// Control socket: the trusted local plane (the on-box CLI), under the run
+    /// directory.
+    pub fn control_socket() -> PathBuf {
+        ados_protocol::paths::run_path("control.sock")
+    }
     /// The LAN TCP port the native front owns. `ADOS_CONTROL_PORT` overrides it.
     pub const FRONT_TCP_PORT: u16 = 8080;
 }

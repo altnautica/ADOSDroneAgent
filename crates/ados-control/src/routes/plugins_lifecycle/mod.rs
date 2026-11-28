@@ -9,7 +9,7 @@
 //! relay and the plugin-host daemon use; the plugin state file and its flock
 //! are the cross-process consistency point.
 //!
-//! Errors keep the envelope the Python routes answered with,
+//! Errors use the envelope clients parse,
 //! `{"ok": false, "code": N, "kind": "...", "detail": "..."}`, with the same
 //! codes and statuses:
 //!
@@ -26,8 +26,8 @@
 //! | 19 | `refused` (a first-party-only or revocation gate) / `revocation_list_unreadable` | 403 |
 //! | 20 | `host_io_error` (500) / `download_failed` (502) | |
 //!
-//! Codes 18 and 19 are new: the Python supervisor had neither the profile gate
-//! nor the first-party-only gates, and folded every other supervisor refusal
+//! Codes 18 and 19 are the profile gate and the first-party-only gates; every
+//! other supervisor refusal folds
 //! into `20 host_io_error`, which these routes still do for the refusals it
 //! shared (tier, downgrade).
 //!
@@ -225,7 +225,7 @@ pub(crate) struct Refusal {
     pub status: StatusCode,
 }
 
-/// The wire form. Field order is the Python dict's, so the body is byte-equal.
+/// The wire form, in the field order clients parse.
 #[derive(Serialize)]
 struct Envelope<'a> {
     ok: bool,
@@ -273,7 +273,7 @@ impl Refusal {
     /// A supervisor refusal on a lifecycle operation (enable, disable, grant,
     /// remove...): a missing plugin is `14 not_found`, a revocation or board
     /// refusal its own kind, any other `refused:` gate `19 refused`, anything
-    /// else `20 host_io_error`, as the Python routes mapped them.
+    /// else `20 host_io_error`.
     pub(crate) fn from_operation(err: &LifecycleError) -> Self {
         let msg = err.to_string();
         if let Some(r) = Self::from_reason(&msg) {
@@ -386,7 +386,8 @@ pub(crate) fn is_plugin_id(id: &str) -> bool {
     id.len() <= 128 && crate::routes::plugins_state::is_state_id(id)
 }
 
-/// Parse a query flag the way FastAPI's `bool` parameter does.
+/// Parse a query flag (case-insensitive `1`/`true`/`t`/`yes`/`y`/`on` or their
+/// false forms); anything else is `None`.
 pub(crate) fn query_bool(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "t" | "yes" | "y" | "on" => Some(true),

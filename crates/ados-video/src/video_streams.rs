@@ -17,9 +17,6 @@ use serde::Serialize;
 
 use crate::config::ResolvedLeg;
 
-/// Canonical sidecar path.
-pub const VIDEO_STREAMS_JSON: &str = "/run/ados/video-streams.json";
-
 /// Schema version of the `video-streams.json` sidecar. Kept in step with the
 /// registry in `contracts.toml`; readers compare best-effort and read anyway.
 pub const VIDEO_STREAMS_SIDECAR_VERSION: u16 = 2;

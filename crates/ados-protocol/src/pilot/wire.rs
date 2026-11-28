@@ -133,7 +133,7 @@ struct GoalReq {
     lease_id: u64,
     goal: Goal,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct GotoReq {
     n: f32,
     e: f32,
@@ -141,7 +141,7 @@ struct GotoReq {
     #[serde(default)]
     yaw: Option<f32>,
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct SwarmReq {
     vn: f32,
     ve: f32,
@@ -228,6 +228,83 @@ pub fn decode_request(body: &[u8]) -> Result<Request, PilotWireError> {
         _ => Request::Other { op, body: value },
     };
     Ok(req)
+}
+
+/// Encode a client request as the `pilot.v1` body [`decode_request`] reads
+/// back to the same request.
+pub fn encode_request(req: &Request) -> Result<Vec<u8>, PilotWireError> {
+    #[derive(Serialize)]
+    struct SrcSessionRef<'a> {
+        src: &'a str,
+        session: u32,
+    }
+    #[derive(Serialize)]
+    struct SrcRef<'a> {
+        src: &'a str,
+    }
+    #[derive(Serialize)]
+    struct LeaseAcqRef<'a> {
+        holder: &'a Holder,
+        kind: &'a str,
+    }
+    #[derive(Serialize)]
+    struct LeaseRelRef {
+        lease_id: u64,
+    }
+    #[derive(Serialize)]
+    struct GoalRef<'a> {
+        lease_id: u64,
+        goal: &'a Goal,
+    }
+    #[derive(Serialize)]
+    struct FeedRef<'a> {
+        topic: &'a str,
+        payload: &'a rmpv::Value,
+    }
+    match req {
+        Request::Input(i) => encode_op("input", i),
+        Request::Release { src, session } => encode_op(
+            "release",
+            &SrcSessionRef {
+                src,
+                session: *session,
+            },
+        ),
+        Request::SessionTake { src, session } => encode_op(
+            "session.take",
+            &SrcSessionRef {
+                src,
+                session: *session,
+            },
+        ),
+        Request::Hb { src } => encode_op("hb", &SrcRef { src }),
+        Request::Bye { src } => encode_op("bye", &SrcRef { src }),
+        Request::Action(a) => encode_op("action", a),
+        Request::LeaseAcquire { holder, kind } => {
+            encode_op("lease.acquire", &LeaseAcqRef { holder, kind })
+        }
+        Request::LeaseRelease { lease_id } => encode_op(
+            "lease.release",
+            &LeaseRelRef {
+                lease_id: *lease_id,
+            },
+        ),
+        Request::Goal { lease_id, goal } => encode_op(
+            "goal",
+            &GoalRef {
+                lease_id: *lease_id,
+                goal,
+            },
+        ),
+        &Request::Goto { n, e, d, yaw } => encode_op("goto", &GotoReq { n, e, d, yaw }),
+        &Request::SwarmGoal { vn, ve, vd, yaw } => {
+            encode_op("swarm.goal", &SwarmReq { vn, ve, vd, yaw })
+        }
+        Request::Subscribe => encode_op("subscribe", &()),
+        Request::ViewDemand(v) => encode_op("view_demand", v),
+        Request::Feed { topic, payload } => encode_op("feed", &FeedRef { topic, payload }),
+        Request::Other { op, body } => encode_op(op, body),
+    }
 }
 
 /// Re-encode a JSON client frame (as a surface sends it over the pilot

@@ -445,7 +445,7 @@ pub async fn run(
     convex_url: String,
     shutdown: watch::Receiver<bool>,
 ) {
-    let path = wire::socket_path();
+    let path = ados_protocol::paths::cloud_publish_sock();
     let listener = match bind_command_socket(&path, wire::SOCKET_MODE) {
         Ok(listener) => listener,
         Err(e) => {

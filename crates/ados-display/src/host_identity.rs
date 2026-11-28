@@ -9,9 +9,6 @@
 
 use std::path::{Path, PathBuf};
 
-/// The HAL board sidecar the board detector persists.
-pub const BOARD_SIDECAR_PATH: &str = "/run/ados/board.json";
-
 /// The sysfs directory holding one entry per network interface.
 pub const SYS_CLASS_NET: &str = "/sys/class/net";
 
@@ -40,7 +37,7 @@ pub struct HostPaths {
 impl Default for HostPaths {
     fn default() -> Self {
         Self {
-            board_sidecar: PathBuf::from(BOARD_SIDECAR_PATH),
+            board_sidecar: ados_protocol::paths::board_json(),
             sys_class_net: PathBuf::from(SYS_CLASS_NET),
             proc_net_route: PathBuf::from(PROC_NET_ROUTE),
         }

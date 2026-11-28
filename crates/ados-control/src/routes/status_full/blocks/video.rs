@@ -27,12 +27,12 @@ pub(crate) async fn build_video_block(
     )
 }
 
-/// Read the video-streams sidecar (`/run/ados/video-streams.json`, written by
-/// ados-video on pipeline start) and resolve each leg to the agent's own
-/// same-origin WHEP + HLS proxy paths, so the status surface advertises every leg
-/// stream switcher. Best-effort: any read/parse failure yields an empty list.
+/// Read the video-streams sidecar (written by ados-video on pipeline start) and
+/// resolve each leg to the agent's own same-origin WHEP + HLS proxy paths, so the
+/// status surface advertises every leg stream switcher. Best-effort: any
+/// read/parse failure yields an empty list.
 pub(crate) fn read_video_streams() -> Vec<Value> {
-    let Ok(body) = std::fs::read("/run/ados/video-streams.json") else {
+    let Ok(body) = std::fs::read(ados_protocol::paths::video_streams_json()) else {
         return Vec::new();
     };
     let Ok(doc) = serde_json::from_slice::<Value>(&body) else {

@@ -9,9 +9,6 @@
 
 use super::*;
 
-/// Canonical path of the MAVLink service's vehicle-state socket.
-pub(super) const VEHICLE_STATE_SOCK: &str = "/run/ados/state.sock";
-
 /// Fanout depth. The producer publishes at ~10 Hz and a subscriber only ever
 /// wants the newest snapshot, so a subscriber this far behind lags and resumes
 /// at the tail rather than draining stale state.

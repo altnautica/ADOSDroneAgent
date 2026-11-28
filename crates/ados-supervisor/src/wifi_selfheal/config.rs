@@ -5,9 +5,6 @@
 
 use std::time::Duration;
 
-#[cfg(target_os = "linux")]
-use crate::config::CONFIG_YAML;
-
 /// Default consecutive-failure count before a heal fires. A single failing tick
 /// can be a momentarily-busy gateway; two in a row is a sustained dead path.
 pub(super) const DEFAULT_FAIL_THRESHOLD: u32 = 2;
@@ -87,7 +84,7 @@ pub fn read_config_from(text: &str) -> WifiSelfHealConfig {
 /// only — the tick that reads it is a no-op on a non-Linux dev host.
 #[cfg(target_os = "linux")]
 pub(super) fn read_config() -> WifiSelfHealConfig {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => read_config_from(&t),
         Err(_) => WifiSelfHealConfig::default(),
     }

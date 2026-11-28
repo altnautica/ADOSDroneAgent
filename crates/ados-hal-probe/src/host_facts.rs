@@ -22,13 +22,10 @@ pub fn probe_host_facts() -> HostFacts {
     }
 }
 
-/// The path of the board-override file, honouring `ADOS_ETC_DIR` like the
-/// Python `ados.setup.advanced` writer and the install scripts.
+/// The path of the board-override file under [`ados_protocol::paths::etc_dir`],
+/// like the Python `ados.setup.advanced` writer and the install scripts.
 pub fn board_override_path() -> std::path::PathBuf {
-    match std::env::var_os("ADOS_ETC_DIR") {
-        Some(dir) => std::path::PathBuf::from(dir).join("board_override"),
-        None => std::path::PathBuf::from("/etc/ados/board_override"),
-    }
+    ados_protocol::paths::etc_dir().join("board_override")
 }
 
 /// The operator's forced board — a board-profile YAML filename STEM — or `""`.

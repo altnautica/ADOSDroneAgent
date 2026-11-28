@@ -20,7 +20,7 @@ from ados.cli.record import record_group
 
 
 def _invoke(args: list[str], responses: dict[str, tuple[int, dict]]):
-    """Run `ados record <args>` with `_request` answering from `responses`.
+    """Run `ados record <args>` with the agent request answering from `responses`.
 
     Keyed on the request path so a test states which route it expects the verb to
     drive; an unexpected path fails loudly instead of falling through to a
@@ -34,7 +34,7 @@ def _invoke(args: list[str], responses: dict[str, tuple[int, dict]]):
             raise AssertionError(f"unexpected route {method} {path}")
         return responses[path]
 
-    with patch("ados.cli.record._request", side_effect=fake_request):
+    with patch("ados.cli._agent_http.request", side_effect=fake_request):
         result = CliRunner().invoke(record_group, args)
     return result, seen
 
@@ -56,7 +56,7 @@ def test_record_start_posts_the_start_route_and_reports_the_filename():
     assert result.exit_code == 0, result.output
     method, path, kwargs = seen[0]
     assert (method, path) == ("POST", "/api/v1/ground-station/recording/start")
-    assert kwargs["json"] == {"filename_hint": "pipe-run"}
+    assert kwargs["json_body"] == {"filename_hint": "pipe-run"}
     assert "2026-09-03T12-00-00_pipe-run.mp4" in result.output
 
 
@@ -67,7 +67,7 @@ def test_record_start_without_a_hint_sends_an_empty_body():
         ["start"],
         {"/api/v1/ground-station/recording/start": (200, {"filename": "a.mp4"})},
     )
-    assert seen[0][2]["json"] == {}
+    assert seen[0][2]["json_body"] == {}
 
 
 def test_record_stop_reports_the_duration_and_size():

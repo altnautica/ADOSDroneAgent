@@ -1,4 +1,4 @@
-"""Ground-station mesh role: the sentinel reader and the transition request.
+"""Ground-station mesh role: the sentinel reader.
 
 A ground-station node runs one of three roles:
 
@@ -9,33 +9,15 @@ A ground-station node runs one of three roles:
 
 The supervisor owns every role transition: it stops and starts the role's
 systemd units, flips the `/etc/ados/mesh/role` sentinel and publishes the
-`role_changed` mesh event. It is the one process no transition stops, so a
-transition cannot kill the code running it. `apply_role` forwards the request
-to the supervisor control socket and returns its result.
+`role_changed` mesh event. This module only reads the sentinel.
 """
 
 from __future__ import annotations
 
-import asyncio
-import json
-
-from ados.core.logging import get_logger
-from ados.core.paths import MESH_ROLE_PATH, SUPERVISOR_SOCK
-
-log = get_logger("ground_station.role_manager")
+from ados.core.paths import MESH_ROLE_PATH
 
 ROLE_FILE = MESH_ROLE_PATH
 VALID_ROLES: tuple[str, ...] = ("direct", "relay", "receiver")
-
-# Connecting to a live local socket is near-instant.
-_CONNECT_TIMEOUT_S = 2.0
-# The transition stops and starts up to four units, each bounded by the
-# supervisor's own systemctl ceiling, and waits behind an in-flight monitor pass.
-_TRANSITION_TIMEOUT_S = 60.0
-
-
-class RoleUnavailableError(RuntimeError):
-    """The supervisor control socket did not answer, so no transition ran."""
 
 
 def get_current_role() -> str:
@@ -53,54 +35,3 @@ def get_current_role() -> str:
     except OSError:
         pass
     return "direct"
-
-
-async def apply_role(target: str, *, reason: str = "operator") -> dict:
-    """Ask the supervisor to move this node to `target` and wait for the result.
-
-    Returns the transition metadata:
-        {"role": "relay", "previous": "direct", "units_started": [...],
-         "units_stopped": [...], "ts_ms": 1700000000000, "noop": False}
-
-    Raises `ValueError` for an unknown role, `RoleUnavailableError` when the
-    supervisor cannot be reached or does not answer, and `RuntimeError` when
-    it refuses the transition (a bind owns the radio, not a ground station).
-    """
-    if target not in VALID_ROLES:
-        raise ValueError(f"role must be one of {VALID_ROLES!r}, got {target!r}")
-
-    try:
-        reader, writer = await asyncio.wait_for(
-            asyncio.open_unix_connection(SUPERVISOR_SOCK),
-            timeout=_CONNECT_TIMEOUT_S,
-        )
-    except (TimeoutError, OSError) as exc:
-        log.warning("role_socket_unreachable", error=str(exc))
-        raise RoleUnavailableError(
-            f"supervisor control socket unavailable at {SUPERVISOR_SOCK}"
-        ) from exc
-
-    try:
-        request = {"op": "set_role", "role": target, "reason": reason}
-        writer.write((json.dumps(request) + "\n").encode("utf-8"))
-        await writer.drain()
-        try:
-            line = await asyncio.wait_for(reader.readline(), timeout=_TRANSITION_TIMEOUT_S)
-        except (TimeoutError, OSError) as exc:
-            raise RoleUnavailableError("supervisor did not answer the role change") from exc
-    finally:
-        writer.close()
-        try:
-            await writer.wait_closed()
-        except (OSError, ConnectionError):
-            pass
-
-    if not line:
-        raise RoleUnavailableError("supervisor closed the connection without a reply")
-    reply = json.loads(line.decode("utf-8"))
-    if not reply.pop("ok", False):
-        code = reply.get("error", "E_COMMAND_FAILED")
-        if code == "E_INVALID_ROLE":
-            raise ValueError(reply.get("message", code))
-        raise RuntimeError(code)
-    return reply

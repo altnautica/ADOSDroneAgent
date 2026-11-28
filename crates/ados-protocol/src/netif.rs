@@ -218,10 +218,6 @@ pub fn list_wireless() -> Vec<WirelessIface> {
     list_wireless_in(&PathBuf::from(NET_DIR))
 }
 
-/// The `wfb-stats` sidecar (contract id `wfb-stats`), where the radio publishes
-/// the interface it actually selected.
-pub const WFB_STATS_PATH: &str = "/run/ados/wfb-stats.json";
-
 /// The interface the radio reports it took, if it has published one.
 ///
 /// Consuming the radio's own verdict rather than re-deriving it is the pattern
@@ -235,9 +231,10 @@ pub fn radio_interface_from(path: &Path) -> Option<String> {
     (!iface.is_empty()).then_some(iface)
 }
 
-/// [`radio_interface_from`] against the live sidecar.
+/// [`radio_interface_from`] against the live `wfb-stats` sidecar, where the
+/// radio publishes the interface it actually selected.
 pub fn radio_interface() -> Option<String> {
-    radio_interface_from(Path::new(WFB_STATS_PATH))
+    radio_interface_from(&crate::paths::wfb_stats_json())
 }
 
 /// Resolve the access-point interface on this box.

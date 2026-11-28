@@ -87,7 +87,7 @@ fn resolve_camera_index_rejects_zero_negative_and_non_numeric() {
 #[tokio::test]
 async fn the_501_body_is_a_bare_string_detail() {
     // The live single-camera path: the 501 carries a BARE-STRING detail (not
-    // an error object), the exact FastAPI plain-string detail. Built directly
+    // an error object), the plain-string detail clients parse. Built directly
     // here so the contract is pinned without a ground-station profile.
     let resp = (
         StatusCode::NOT_IMPLEMENTED,
@@ -129,17 +129,6 @@ async fn the_503_body_is_the_ipc_unavailable_error_object() {
     assert_eq!(
         body["detail"]["error"]["message"],
         json!("connect failed: no such file or directory")
-    );
-}
-
-#[tokio::test]
-async fn profile_mismatch_body_is_the_fastapi_404_shape() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    let body = body_json(resp).await;
-    assert_eq!(
-        body,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
     );
 }
 

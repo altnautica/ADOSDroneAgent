@@ -26,7 +26,7 @@ dst = []
 ados-protocol = { workspace = true, features = ["mavlink", "tracing-layer"] }
 ados-planning = { path = "../ados-planning" }
 ados-config = { path = "../ados-config" }
-ados-time = { path = "../ados-time" }
+ados-time = { workspace = true }
 base64 = { workspace = true }
 libm = "0.2"
 png = { workspace = true }

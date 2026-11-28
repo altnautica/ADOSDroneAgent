@@ -59,14 +59,6 @@ const VISION_UNIT: &str = "ados-vision";
 /// Model file extensions a vision backend runs.
 const MODEL_SUFFIXES: [&str; 4] = ["rknn", "onnx", "tflite", "hef"];
 
-/// The agent config path (`ADOS_CONFIG`, default `/etc/ados/config.yaml`), the
-/// same resolution the sibling write routes use.
-fn config_yaml_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string()),
-    )
-}
-
 /// The `PUT /api/vision/detector` body: the model to make active, plus an
 /// optional explicit path for a sideloaded model the engine cannot resolve from
 /// the registry id alone.
@@ -79,7 +71,7 @@ pub struct DetectorBody {
 
 /// `PUT /api/vision/detector` → write the active detector + restart the engine.
 pub async fn put_detector(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     Json(req): Json<DetectorBody>,
 ) -> Response {
     let model_id = req.model_id.trim().to_string();
@@ -106,7 +98,7 @@ pub async fn put_detector(
         return detail(StatusCode::CONFLICT, msg);
     };
 
-    if let Err(msg) = write_detector_block(&config_yaml_path(), &model_id, &model_path) {
+    if let Err(msg) = write_detector_block(&state.paths.config, &model_id, &model_path) {
         return detail(StatusCode::INTERNAL_SERVER_ERROR, msg);
     }
 
@@ -194,8 +186,8 @@ fn restart_reply(mut body: Value, restart: Value) -> Response {
 }
 
 /// `DELETE /api/vision/detector` → remove the active detector + restart the engine.
-pub async fn delete_detector(State(_state): State<AppState>) -> Response {
-    if let Err(msg) = remove_detector_block(&config_yaml_path()) {
+pub async fn delete_detector(State(state): State<AppState>) -> Response {
+    if let Err(msg) = remove_detector_block(&state.paths.config) {
         return detail(StatusCode::INTERNAL_SERVER_ERROR, msg);
     }
 

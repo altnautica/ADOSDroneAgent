@@ -40,10 +40,9 @@
 
 use std::time::{Duration, Instant};
 
-use ados_protocol::mavlink::parse_any;
+use ados_protocol::mavlink::{msg_id, parse_any};
 use serde_json::{json, Value};
 
-use crate::aux_tee::mavlink_message_id;
 use crate::state::{VehicleSource, VehicleState};
 
 /// How long a relayed snapshot stays usable after the last frame that fed it.
@@ -85,7 +84,7 @@ const STATE_MESSAGE_IDS: &[u32] = &[
 
 /// Whether a frame carries a message this projection reads.
 fn feeds_vehicle_state(frame: &[u8]) -> bool {
-    mavlink_message_id(frame).is_some_and(|id| STATE_MESSAGE_IDS.contains(&id))
+    msg_id(frame).is_some_and(|id| STATE_MESSAGE_IDS.contains(&id))
 }
 
 /// The decoded state of a vehicle reached over the radio.

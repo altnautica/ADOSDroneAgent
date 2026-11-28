@@ -28,7 +28,6 @@ use setup::Built;
 
 pub use lane::{AnyTransport, Lane};
 
-const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 const SIDECAR_INTERVAL: Duration = Duration::from_secs(1);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 const COMPACT_INTERVAL: Duration = Duration::from_secs(3600);
@@ -80,7 +79,7 @@ async fn serve() -> std::process::ExitCode {
             .with(LogdLayer::new("ados-lora"))
             .try_init();
     }
-    let config = std::env::var("ADOS_CONFIG").unwrap_or_else(|_| CONFIG_YAML.into());
+    let config = ados_protocol::paths::config_path();
     let reload = Arc::new(Notify::new());
     {
         let reload = reload.clone();

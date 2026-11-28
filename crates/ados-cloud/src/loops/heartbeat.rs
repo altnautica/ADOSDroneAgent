@@ -116,10 +116,11 @@ pub async fn video_verdict(profile: &str) -> VideoVerdict {
     let wfb = if profile == "drone" {
         None
     } else {
-        let cfg = ados_protocol::wfb_status::WfbStatusConfig::load(&crate::config::config_path());
+        let cfg =
+            ados_protocol::wfb_status::WfbStatusConfig::load(&ados_protocol::paths::config_path());
         ados_protocol::wfb_status::build_status_from_stats_file_at(
             &cfg,
-            std::path::Path::new(WFB_STATS_SIDECAR),
+            &ados_protocol::paths::wfb_stats_json(),
         )
         .as_object()
         .cloned()

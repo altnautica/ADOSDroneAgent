@@ -84,7 +84,7 @@ async fn a_designation_holds_detection_on_its_camera() {
         designate_hold_ms: 30_000,
         ..DetectionPolicy::default()
     });
-    let now = ados_protocol::framebus::mono_ns() / 1_000_000;
+    let now = e.now_ms();
     assert!(!e.detection_wanted("main", now));
     e.designate("main", &the_box(10.0, 10.0, 20.0, 40.0)).await;
     assert!(e.detection_wanted("main", now + 1));
@@ -93,6 +93,31 @@ async fn a_designation_holds_detection_on_its_camera() {
     assert_eq!(leases.len(), 1);
     assert_eq!(leases[0].owner, DESIGNATE_OWNER);
     assert!(!e.detection_wanted("main", now + 31_000));
+}
+
+/// On the simulator's clock a designation's hold runs on sim time: granted at
+/// the sim time of the designation, expiring 30 sim seconds later, whatever
+/// the host clock reads.
+#[tokio::test]
+async fn a_designation_holds_for_sim_time_on_the_sim_clock() {
+    let e = engine_with(DetectionPolicy {
+        designate_hold_ms: 30_000,
+        ..DetectionPolicy::default()
+    });
+    let feed = ados_time::SimFeed::new();
+    e.set_clock(ados_time::Clock::Sim(feed.clone()));
+    let tick = ados_time::wire::Tick {
+        flags: 0,
+        seq: 1,
+        sim_ns: 120_000_000_000,
+        grant_ns: 120_000_000_000,
+        speed: 4.0,
+    };
+    feed.ingest(&tick, std::time::Instant::now());
+    assert_eq!(e.now_ms(), 120_000);
+    e.designate("main", &the_box(10.0, 10.0, 20.0, 40.0)).await;
+    assert!(e.detection_wanted("main", 149_999));
+    assert!(!e.detection_wanted("main", 150_000));
 }
 
 #[test]

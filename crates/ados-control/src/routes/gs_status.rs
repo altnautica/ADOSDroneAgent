@@ -68,45 +68,23 @@ use system::*;
 // Profile gate.
 // ---------------------------------------------------------------------------
 
-/// The resolved-profile gate. Returns `Some(role)` (the ground-station mesh role:
-/// `"direct" | "relay" | "receiver"`) when the node resolves to a ground station,
-/// else `None` (the caller answers the FastAPI `404` profile-mismatch body).
-/// Resolves through `current_profile_and_role` (the same source of truth the node
-/// advertises on the wire), so a `profile: auto` node that resolves to a ground
-/// station via `profile.conf` passes the gate, matching the Python
-/// `_require_ground_profile`.
-fn ground_station_role(state: &AppState) -> Option<String> {
+/// The ground-station mesh role (`"direct" | "relay" | "receiver"`), resolved
+/// through `current_profile_and_role` (the source of truth the node advertises
+/// on the wire). The profile gate on the route layer has already refused a
+/// non-ground-station node, so a ground station always carries a role; the
+/// `"direct"` fallback keeps the resolution total.
+fn ground_station_role(state: &AppState) -> String {
     let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    if profile == "ground-station" {
-        // A ground station always carries Some(role); the `unwrap_or` keeps the
-        // resolution total without a panic, defaulting to the Python `"direct"`.
-        Some(role.unwrap_or_else(|| "direct".to_string()))
-    } else {
-        None
-    }
+    let (_profile, role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
+    role.unwrap_or_else(|| "direct".to_string())
 }
 
-/// The `404` profile-mismatch response, byte-identical to the FastAPI
-/// `HTTPException(status_code=404, detail={"error": {"code": "E_PROFILE_MISMATCH"}})`
-/// (FastAPI wraps the `detail` dict under a top-level `"detail"` key).
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
-/// The `404` wrong-role response, byte-identical to the FastAPI
-/// `HTTPException(status_code=404, detail={"error": {"code": "E_WRONG_ROLE",
-/// "required": <role>}})`. Used by the relay/receiver routes when the node's role
-/// is not the one they serve.
+/// The `404` wrong-role response
+/// (`{"detail": {"error": {"code": "E_WRONG_ROLE", "required": <role>}}}`). Used
+/// by the relay/receiver routes when the node's role is not the one they serve.
 fn wrong_role(required: &str) -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_WRONG_ROLE", "required": required}}})),
-    )
+    crate::routes::error::ApiError::coded(StatusCode::NOT_FOUND, "E_WRONG_ROLE")
+        .with("required", required)
         .into_response()
 }
 
@@ -197,17 +175,14 @@ fn file_age_s(path: &Path, now: SystemTime) -> Option<f64> {
 /// `GET /api/v1/ground-station/status` → the full ground-station snapshot.
 ///
 /// Composes the OLED-aligned blocks the GS UI + the GCS Hardware tab poll at 1 Hz.
-/// Each leg is fault-tolerant and degrades to the FastAPI fallback shape rather
+/// Each leg is fault-tolerant and degrades to its fallback shape rather
 /// than failing: the pair read defaults to no peer, the link view to the
 /// disconnected base, the AP view to the not-running shape (resolved SSID,
 /// `ap_ip` null) when the hostapd unit is down, the system snapshot to the zero
 /// default, the recorder to inactive, and the mesh block to `{}`. Guaranteed 200
 /// on a ground-station node, `404` on a drone.
 pub async fn get_status(State(state): State<AppState>) -> Response {
-    let role = match ground_station_role(&state) {
-        Some(r) => r,
-        None => return profile_mismatch(),
-    };
+    let role = ground_station_role(&state);
 
     // Paired-drone identity. `paired_drone_id` is surfaced only when the pair read
     // reports paired; `key_fingerprint` is always the pair read's fingerprint
@@ -238,7 +213,9 @@ pub async fn get_status(State(state): State<AppState>) -> Response {
     let mesh_block: Value = if role == "relay" || role == "receiver" {
         match latest_status_mesh_block(&state).await {
             Some(stored) => stored,
-            None => mesh_block_from_sidecar(&mesh_state_path(&state.run_dir), SystemTime::now()),
+            None => {
+                mesh_block_from_sidecar(&mesh_state_path(&state.paths.run_dir), SystemTime::now())
+            }
         }
     } else {
         json!({})
@@ -259,7 +236,7 @@ pub async fn get_status(State(state): State<AppState>) -> Response {
     // The radio link view, with why the ground station is re-pairing, if it is
     // (`crate::wfb_pair_state::rearm_view`), beside the `link_diag` that names
     // the fault the re-pair answers.
-    let mut link = link_view(&state.run_dir);
+    let mut link = link_view(&state.paths.run_dir);
     if let Some(obj) = link.as_object_mut() {
         obj.insert(
             "pair_rearm".to_string(),
@@ -294,7 +271,7 @@ pub async fn get_status(State(state): State<AppState>) -> Response {
         "link": link,
         // Whether this box transmits for its fleet or stands by while a phone
         // holds the uplink; null while the radio service is not reporting.
-        "uplink": crate::routes::ground_station_uplink::uplink_view(&state.run_dir),
+        "uplink": crate::routes::ground_station_uplink::uplink_view(&state.paths.run_dir),
         "gcs": {"clients": [], "pic_id": Value::Null},
         "network": network_view(&state).await,
         "system": system_snapshot(&state).await,
@@ -321,8 +298,7 @@ pub async fn get_status(State(state): State<AppState>) -> Response {
 /// Reads the GS pair state off the `rx.key` file the same way the WFB pair read
 /// does: paired := the file exists AND is exactly 64 bytes AND its fingerprint is
 /// readable. `key_fingerprint` is the file's blake2b-8 public-key fingerprint (or
-/// `null`); `device_id` is the config peer, surfaced ONLY when paired (matching the
-/// Python `if pair_status.get("paired"): paired_drone_id = ...`). Either read
+/// `null`); `device_id` is the config peer, surfaced ONLY when paired. Either read
 /// failing degrades to `(null, null)`.
 fn pair_identity(state: &AppState) -> (Value, Value) {
     let key_path = state.pairing_paths.wfb_key_dir.join("rx.key");
@@ -398,8 +374,8 @@ fn config_gs_peer(config_path: &Path) -> Value {
 }
 
 /// The configured ground-station role (`ground_station.role`), defaulting to
-/// `"direct"` when the section / field is absent or non-string (the Python
-/// `GroundStationConfig.role` default).
+/// `"direct"` when the section / field is absent or non-string (the config
+/// schema's `GroundStationConfig.role` default).
 fn ground_station_config_role(config_path: &Path) -> String {
     crate::config::load_config_object(config_path)
         .get("ground_station")
@@ -460,7 +436,7 @@ fn json_to_i64(v: &Value) -> Option<i64> {
     }
 }
 
-/// Python `bool(x)` truthiness over a JSON value: `null`/`false`/`0`/`0.0`/`""`/
+/// JSON truthiness over a value: `null`/`false`/`0`/`0.0`/`""`/
 /// `[]`/`{}` are falsey, everything else truthy.
 fn json_truthy(v: &Value) -> bool {
     match v {
@@ -473,8 +449,8 @@ fn json_truthy(v: &Value) -> bool {
     }
 }
 
-/// Round to two decimal places, matching the Python `round(x, 2)` the
-/// `bitrate_mbps` derivation in `_link_view` uses.
+/// Round to two decimal places, the precision the `bitrate_mbps` derivation
+/// carries.
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }

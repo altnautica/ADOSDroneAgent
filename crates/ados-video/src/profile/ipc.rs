@@ -48,18 +48,13 @@ use std::time::Duration;
 
 use ados_protocol::ipc::bind_command_socket;
 use ados_protocol::ipc::supervise::serve_supervised;
+use ados_protocol::paths;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 use super::lease::{check_lease_holder, lease_seconds_in_range};
 use super::{EncoderControl, EncoderState, VideoProfile};
-
-/// The command socket `ados-video` serves and every other process dials.
-pub const VIDEO_ENCODER_SOCK: &str = "/run/ados/video-encoder.sock";
-
-/// The attention-state sidecar `ados-video` stamps on every apply.
-pub const VIDEO_PROFILE_SIDECAR: &str = "/run/ados/video-profile.json";
 
 /// How long a set waits for the orchestrator's acknowledgement. Comfortably
 /// over an encoder respawn (a terminate with a 5 s grace plus a spawn) so a
@@ -230,7 +225,7 @@ fn err(code: &str, detail: &str) -> Value {
 
 /// Select the drone's base attention profile. The canonical socket path.
 pub async fn set_profile(profile: VideoProfile) -> anyhow::Result<EncoderState> {
-    set_profile_at(Path::new(VIDEO_ENCODER_SOCK), profile).await
+    set_profile_at(&paths::video_encoder_sock(), profile).await
 }
 
 /// [`set_profile`] against an explicit socket path (tests, alternate run dirs).
@@ -245,7 +240,7 @@ pub async fn set_profile_at(sock: &Path, profile: VideoProfile) -> anyhow::Resul
 /// Create or renew `holder`'s hero lease for `lease_secs` seconds. The
 /// canonical socket path.
 pub async fn set_lease(holder: &str, lease_secs: u64) -> anyhow::Result<EncoderState> {
-    set_lease_at(Path::new(VIDEO_ENCODER_SOCK), holder, lease_secs).await
+    set_lease_at(&paths::video_encoder_sock(), holder, lease_secs).await
 }
 
 /// [`set_lease`] against an explicit socket path.
@@ -264,7 +259,7 @@ pub async fn set_lease_at(
 /// Release `holder`'s hero lease (a no-op for an unknown holder). The
 /// canonical socket path.
 pub async fn release_lease(holder: &str) -> anyhow::Result<EncoderState> {
-    release_lease_at(Path::new(VIDEO_ENCODER_SOCK), holder).await
+    release_lease_at(&paths::video_encoder_sock(), holder).await
 }
 
 /// [`release_lease`] against an explicit socket path.
@@ -279,7 +274,7 @@ pub async fn release_lease_at(sock: &Path, holder: &str) -> anyhow::Result<Encod
 /// Apply the adaptive ladder's bitrate clamp (`None` clears it). This only ever
 /// reduces the bitrate below the active profile's nominal value.
 pub async fn set_bitrate_ceiling(kbps: Option<u32>) -> anyhow::Result<EncoderState> {
-    set_bitrate_ceiling_at(Path::new(VIDEO_ENCODER_SOCK), kbps).await
+    set_bitrate_ceiling_at(&paths::video_encoder_sock(), kbps).await
 }
 
 /// [`set_bitrate_ceiling`] against an explicit socket path.
@@ -298,7 +293,7 @@ pub async fn set_bitrate_ceiling_at(
 /// costs a connection and exists for callers that need a same-process-as-truth
 /// read rather than the sidecar's up-to-one-apply lag.
 pub async fn state() -> anyhow::Result<EncoderState> {
-    state_at(Path::new(VIDEO_ENCODER_SOCK)).await
+    state_at(&paths::video_encoder_sock()).await
 }
 
 /// [`state`] against an explicit socket path.
@@ -344,7 +339,7 @@ async fn roundtrip(sock: &Path, body: &Value) -> anyhow::Result<Value> {
 /// path for the adaptive ladder's self-heal check and for the state-snapshot
 /// builder that feeds the swarm beacon's hero bit.
 pub fn read_state() -> Option<EncoderState> {
-    read_state_from(Path::new(VIDEO_PROFILE_SIDECAR))
+    read_state_from(&paths::video_profile_json())
 }
 
 /// [`read_state`] against an explicit sidecar path.

@@ -34,19 +34,16 @@ const METHOD_TOOL_INVOKE: &str = "tool.invoke";
 
 /// Read a plugin's effective config (mirrors `ados_plugin_host::control`).
 const METHOD_CONFIG_GET: &str = "config.get";
-/// The default plugin-host control directory (matches `DEFAULT_CONTROL_DIR` in
-/// the plugin host). Overridable via `ADOS_PLUGIN_HOST_DIR` so a test / SITL run
-/// points both the daemon and this client at a tempdir.
-const PLUGIN_HOST_DIR_DEFAULT: &str = "/run/ados/plugin-host";
 /// The control socket file name under the control directory.
 const CONTROL_SOCKET_NAME: &str = "_control.sock";
 
-/// The plugin-host control directory (`ADOS_PLUGIN_HOST_DIR`-aware). The
-/// control socket and the event-export socket both live in it.
+/// The plugin-host control directory (`ADOS_PLUGIN_HOST_DIR`, else
+/// `plugin-host` under the run directory), matching the plugin host's own
+/// resolution. The control socket and the event-export socket both live in it.
 pub(crate) fn plugin_host_dir() -> PathBuf {
     std::env::var("ADOS_PLUGIN_HOST_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(PLUGIN_HOST_DIR_DEFAULT))
+        .unwrap_or_else(|_| ados_protocol::paths::run_path("plugin-host"))
 }
 
 /// The default control socket path (`ADOS_PLUGIN_HOST_DIR`-aware).

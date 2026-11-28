@@ -14,7 +14,7 @@ fn one(iface: &str) -> Vec<String> {
 }
 
 #[test]
-fn data_rx_args_match_python() {
+fn data_rx_args_layout() {
     // wfb_rx -p 0 -i <drone link> -c 127.0.0.1 -u <slot port> -K <rx.key> -l 1000 <iface>
     let a = data_rx_args(
         &one("wlan1"),

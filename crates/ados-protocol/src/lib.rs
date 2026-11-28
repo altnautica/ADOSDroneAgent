@@ -25,6 +25,7 @@ pub mod flight_modes;
 pub mod follow_beacon;
 pub mod frame;
 pub mod framebus;
+pub mod geo;
 pub mod host_kind;
 pub mod hwcaps;
 pub mod identity;
@@ -32,7 +33,6 @@ pub mod ipc;
 pub mod launchd;
 pub mod link_feedback;
 pub mod logd;
-#[cfg(feature = "mavlink")]
 pub mod mavlink;
 pub mod mavlink_ingest;
 pub mod mavlink_socket;

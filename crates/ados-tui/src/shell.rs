@@ -124,9 +124,9 @@ pub fn run_argv(
     restore_terminal();
     // The terminal is now in cooked mode (Ctrl-C raises SIGINT). Ignore SIGINT +
     // SIGQUIT in this process for the duration of the action so a Ctrl-C used to
-    // stop a streaming child exits the child, not the whole UI. `spawn_action`
-    // resets them to default in the child so it still receives them. Restored
-    // on return (RAII).
+    // stop a streaming child exits the child, not the whole UI. The child runs
+    // through `Cmd::run_foreground`, which resets them to default in the child
+    // so it still receives them. Restored on return (RAII).
     #[cfg(unix)]
     let _signals = SignalGuard::ignore();
 
@@ -139,7 +139,7 @@ pub fn run_argv(
     }
 
     println!("\n$ {program} {}\n", args.join(" "));
-    match spawn_action(program, args) {
+    match ados_proc::Cmd::new(program).args(args).run_foreground() {
         Ok(status) if !status.success() => {
             println!("\n[exited with status {}]", status.code().unwrap_or(-1));
         }
@@ -147,26 +147,6 @@ pub fn run_argv(
         _ => {}
     }
     pause_then_restore(terminal, mouse)
-}
-
-/// Spawn a child inheriting this terminal, resetting SIGINT/SIGQUIT to their
-/// default disposition in the child (they are ignored in the parent for the
-/// child's duration) so a Ctrl-C reaches the child but not this UI.
-fn spawn_action(program: &str, args: &[String]) -> std::io::Result<std::process::ExitStatus> {
-    let mut cmd = std::process::Command::new(program);
-    cmd.args(args);
-    #[cfg(unix)]
-    // SAFETY: the pre_exec closure runs in the forked child before exec and only
-    // calls the async-signal-safe `signal(2)` to restore default dispositions.
-    unsafe {
-        use std::os::unix::process::CommandExt;
-        cmd.pre_exec(|| {
-            nix::libc::signal(nix::libc::SIGINT, nix::libc::SIG_DFL);
-            nix::libc::signal(nix::libc::SIGQUIT, nix::libc::SIG_DFL);
-            Ok(())
-        });
-    }
-    cmd.status()
 }
 
 /// Ignores SIGINT + SIGQUIT in this process for its lifetime and restores the

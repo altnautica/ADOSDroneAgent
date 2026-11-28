@@ -150,7 +150,7 @@ pub async fn put_auto_pair(
         &paths.config,
         &paths.wfb_key_dir,
         Path::new(ados_protocol::pair_proof::PAIR_PROOF_PATH),
-        Path::new(ados_protocol::pair_proof::AUTO_PAIR_RETRY_PATH),
+        &ados_protocol::pair_proof::auto_pair_retry_path(),
         crate::wfb_pair_state::bind_role(paths),
         req.enabled,
         req.force,

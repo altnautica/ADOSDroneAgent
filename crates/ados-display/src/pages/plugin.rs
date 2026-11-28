@@ -25,7 +25,7 @@ use crate::graphics::fonts::{FontFace, LoadedFont};
 use crate::graphics::palette::Palette;
 use crate::graphics::primitives::{fill_rect_outline, text, Canvas};
 use crate::pages::{blank_panel, Chrome, HitAction, HitZone, Page, PageContext};
-use crate::sidecar::{LcdPluginPage, LcdPluginZone, LCD_PLUGIN_PAGE_PATH};
+use crate::sidecar::{LcdPluginPage, LcdPluginZone};
 use crate::widgets::{detail_back_zone, draw_detail_header, DETAIL_HEADER_H};
 
 /// The stable route id every navigator keys this page on.
@@ -75,7 +75,7 @@ impl PluginPage {
     /// Build the page reading the canonical `/run/ados/lcd-plugin-page.json`.
     pub fn new() -> Self {
         Self {
-            sidecar_path: PathBuf::from(LCD_PLUGIN_PAGE_PATH),
+            sidecar_path: ados_protocol::paths::lcd_plugin_page_json(),
         }
     }
 

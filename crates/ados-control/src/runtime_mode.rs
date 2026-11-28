@@ -9,9 +9,8 @@
 //!   its native binary;
 //! * `"hybrid"`: some native, some not.
 //!
-//! A port of the Python `ados.core.runtime_mode` (`compute_runtime_mode` and
-//! `is_service_native`) with the same per-profile binary lists, so the native
-//! front reports the same string with no Python process running. The sweep
+//! Each profile has its own list of native binaries, so the front reports the
+//! badge with no other process running. The sweep
 //! only stats files; [`current_in`] caches it for [`RUNTIME_MODE_TTL`].
 
 use std::collections::HashMap;

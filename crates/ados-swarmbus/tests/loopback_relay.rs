@@ -23,6 +23,7 @@ use ados_swarmbus::ingest::Ingest;
 use ados_swarmbus::radio::loopback::{LoopbackConfig, LOOPBACK_CHANNEL};
 use ados_swarmbus::radio::{Radio, Transport};
 use ados_swarmbus::{NeighborTable, SwarmBeacon, SwarmBus};
+use ados_time::InstantClock;
 use serde_json::Value;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -160,7 +161,7 @@ async fn two_buses_exchange_beacons_through_the_relay() {
 
     a.broadcast(&beacon(1)).await.unwrap();
     let table_b = Mutex::new(NeighborTable::new(2));
-    let got = tokio::time::timeout(WAIT, b.recv_into(&table_b))
+    let got = tokio::time::timeout(WAIT, b.recv_into(&table_b, &InstantClock::wall()))
         .await
         .expect("b hears a")
         .unwrap();
@@ -169,7 +170,7 @@ async fn two_buses_exchange_beacons_through_the_relay() {
 
     b.broadcast(&beacon(2)).await.unwrap();
     let table_a = Mutex::new(NeighborTable::new(1));
-    let got = tokio::time::timeout(WAIT, a.recv_into(&table_a))
+    let got = tokio::time::timeout(WAIT, a.recv_into(&table_a, &InstantClock::wall()))
         .await
         .expect("a hears b")
         .unwrap();

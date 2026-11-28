@@ -77,8 +77,12 @@ impl ChannelSetter for IwChannelSetter {
     ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         let iface = interface.to_string();
         Box::pin(async move {
-            let mut cmd = tokio::process::Command::new("iw");
-            cmd.args([&iface, "set", "channel", &channel.to_string()]);
+            let cmd = ados_proc::Cmd::new("iw").args([
+                iface.as_str(),
+                "set",
+                "channel",
+                channel.to_string().as_str(),
+            ]);
             run_retune_bounded(cmd, channel, SET_CHANNEL_TIMEOUT).await
         })
     }
@@ -154,30 +158,24 @@ impl ChannelSetter for GroupChannelSetter {
 /// exercisable: a test hands it a command that never exits and asserts the false
 /// verdict, which is the whole point of the seam — `iw` is absent on a dev host
 /// and a real driver wedge cannot be staged on demand.
-async fn run_retune_bounded(
-    mut cmd: tokio::process::Command,
-    channel: u8,
-    budget: std::time::Duration,
-) -> bool {
-    // `kill_on_drop` is what makes the timeout an actual bound: dropping the
-    // `output()` future at the deadline otherwise leaves the wedged `iw`
-    // running, and one leaks per sweep step until the process table fills.
-    let out = tokio::time::timeout(budget, cmd.kill_on_drop(true).output()).await;
-    match out {
-        Ok(Ok(o)) if o.status.success() => true,
-        Ok(Ok(o)) => {
+async fn run_retune_bounded(cmd: ados_proc::Cmd, channel: u8, budget: std::time::Duration) -> bool {
+    // The runner kills the command at the deadline: a wedged `iw` left running
+    // would leak one per sweep step until the process table fills.
+    match cmd.run(budget).await {
+        ados_proc::RunOutcome::Exited { code: Some(0), .. } => true,
+        ados_proc::RunOutcome::Exited { stderr, .. } => {
             tracing::warn!(
                 channel,
-                stderr = %String::from_utf8_lossy(&o.stderr).trim(),
+                stderr = %stderr.trim(),
                 "acquire_set_channel_failed"
             );
             false
         }
-        Ok(Err(e)) => {
+        ados_proc::RunOutcome::SpawnFailed(e) | ados_proc::RunOutcome::WaitFailed(e) => {
             tracing::warn!(channel, error = %e, "acquire_set_channel_error");
             false
         }
-        Err(_) => {
+        ados_proc::RunOutcome::TimedOut => {
             tracing::warn!(
                 channel,
                 timeout_s = budget.as_secs(),
@@ -197,20 +195,14 @@ const LIVE_CHANNEL_READ_TIMEOUT: std::time::Duration = std::time::Duration::from
 /// the netdev on a different channel than the configured/operating one, so the
 /// sidecar reads the live value rather than reporting the configured channel.
 pub(super) async fn live_channel(iface: &str) -> Option<u8> {
-    // `kill_on_drop` reaps the child the timeout abandons. Without it a wedged
+    // The runner kills the command the timeout abandons. Without that a wedged
     // driver leaks one `iw` per stats tick, which on a 1 Hz loop is thousands
     // per hour on a node whose radio is already in trouble.
-    let out = tokio::time::timeout(
-        LIVE_CHANNEL_READ_TIMEOUT,
-        tokio::process::Command::new("iw")
-            .args([iface, "info"])
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    parse_iface_channel(&String::from_utf8_lossy(&out.stdout))
+    let out = ados_proc::run::run("iw", &[iface, "info"], &[], LIVE_CHANNEL_READ_TIMEOUT).await;
+    match out {
+        ados_proc::RunOutcome::Exited { stdout, .. } => parse_iface_channel(&stdout),
+        _ => None,
+    }
 }
 
 /// Parse the `channel <N>` token out of an `iw <iface> info` body. The line
@@ -300,10 +292,8 @@ mod tests {
     /// A retune command that never exits, standing in for the wedged RTL driver
     /// `rtl_modprobe` exists to recover from. `sleep` is on every host `iw` is
     /// not, so the bound is asserted on a dev machine and on the SBC alike.
-    fn never_exits() -> tokio::process::Command {
-        let mut cmd = tokio::process::Command::new("sleep");
-        cmd.arg("600");
-        cmd
+    fn never_exits() -> ados_proc::Cmd {
+        ados_proc::Cmd::new("sleep").arg("600")
     }
 
     /// Records every `(iface, channel)` call; fails on `fail_on`.

@@ -40,7 +40,7 @@
 //! identifiers: see [`validate_stream_name`], [`validate_collection`],
 //! [`validate_record_key`] and [`validate_plugin_id`].
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -53,12 +53,6 @@ use crate::frame::{encode_frame, FrameError};
 /// The contract's wire version, stamped on every request and checked on decode.
 /// Mirrors the `cloud-publish` entry in the contract registry.
 pub const CLOUD_PUBLISH_VERSION: u16 = 1;
-
-/// Socket file name under the agent run directory.
-pub const CLOUD_PUBLISH_SOCK_NAME: &str = "cloud-publish.sock";
-
-/// Default agent run directory, overridden by `ADOS_RUN_DIR`.
-const DEFAULT_RUN_DIR: &str = "/run/ados";
 
 /// The socket's file mode: owner (root) only. Only the plugin host, which runs
 /// as root and has already applied the capability gate, may publish.
@@ -91,15 +85,6 @@ pub const STREAM_REPLY_TIMEOUT: Duration = Duration::from_secs(2);
 /// Bound on a record exchange. The relay answers only once the cloud has
 /// answered the write, and its own HTTP client gives up after 10 s.
 pub const RECORD_REPLY_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// The socket path, honouring the `ADOS_RUN_DIR` override so a test or a
-/// development host does not collide with the running service.
-pub fn socket_path() -> PathBuf {
-    match std::env::var("ADOS_RUN_DIR") {
-        Ok(dir) if !dir.trim().is_empty() => Path::new(&dir).join(CLOUD_PUBLISH_SOCK_NAME),
-        _ => Path::new(DEFAULT_RUN_DIR).join(CLOUD_PUBLISH_SOCK_NAME),
-    }
-}
 
 /// What a request asks the relay to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -677,7 +662,7 @@ mod tests {
     #[tokio::test]
     async fn send_writes_one_frame_and_returns_the_relays_reply() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(CLOUD_PUBLISH_SOCK_NAME);
+        let path = dir.path().join(crate::paths::CLOUD_PUBLISH_SOCK);
         let listener = UnixListener::bind(&path).unwrap();
         let server = tokio::spawn(async move {
             let (mut s, _) = listener.accept().await.unwrap();

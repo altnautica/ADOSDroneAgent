@@ -20,11 +20,12 @@ use crate::cmdsock;
 use crate::config::{resolve_profile, TunnelChannelConfig};
 use crate::config_client::HttpConfigClient;
 use crate::injector::Injector;
-use crate::paths::{run_path, write_sidecar, LOCAL_CONFIG_BASE_URL};
+use crate::paths::{write_sidecar, LOCAL_CONFIG_BASE_URL};
 use crate::sidecar::{build_sidecar, ChannelState, SidecarInputs};
 use crate::stats::Counters;
 use crate::terminator::{run_terminator, TunnelAuth};
 use crate::transport::AuxTunnelTransport;
+use ados_protocol::paths;
 
 const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 const PROFILE_CONF: &str = "/etc/ados/profile.conf";
@@ -201,7 +202,7 @@ async fn run_drone(
     // The drone's egress goes through the radio service's aux command socket:
     // that service owns the transmit/receive pair's lifecycle here and brings it
     // up on demand, so nothing radiates until the first config frame is sent.
-    let aux_cmd_sock = run_path("radio-aux.sock");
+    let aux_cmd_sock = paths::radio_aux_sock();
     let transport = match AuxTunnelTransport::on_drone(&aux_cmd_sock, cfg.rx_port).await {
         Ok(t) => Arc::new(t),
         Err(e) => {
@@ -301,7 +302,7 @@ async fn run_ground_station(
         command_enabled: cfg.command_enabled,
         latest_status,
     };
-    let sock = run_path("tunnel-config-cmd.sock");
+    let sock = paths::tunnel_config_cmd_sock();
 
     let exit = tokio::select! {
         biased;
@@ -309,7 +310,7 @@ async fn run_ground_station(
             if *shutdown.borrow() { RunExit::Shutdown } else { RunExit::Reload }
         }
         _ = reload.notified() => RunExit::Reload,
-        r = cmdsock::serve(cmd_state, Path::new(&sock)) => {
+        r = cmdsock::serve(cmd_state, &sock) => {
             if let Err(e) = r {
                 tracing::warn!(error = %e, "tunnel_config_cmdsock_ended");
             }
@@ -356,7 +357,7 @@ fn spawn_heartbeat(
                     if let Some(status) = &latest_status {
                         *status.lock().await = body.clone();
                     }
-                    if let Err(e) = write_sidecar(&run_path("tunnel-config.json"), &body) {
+                    if let Err(e) = write_sidecar(&paths::tunnel_config_json(), &body) {
                         tracing::debug!(error = %e, "tunnel_config_sidecar_write_failed");
                     }
                 }
@@ -367,9 +368,7 @@ fn spawn_heartbeat(
 
 fn write_current_sidecar(inputs: &SidecarInputs) {
     let body = build_sidecar(inputs);
-    // `run_path` resolves TUNNEL_CONFIG_STATS_JSON's basename under the
-    // (env-overridable) run dir.
-    if let Err(e) = write_sidecar(&run_path("tunnel-config.json"), &body) {
+    if let Err(e) = write_sidecar(&paths::tunnel_config_json(), &body) {
         tracing::debug!(error = %e, "tunnel_config_sidecar_write_failed");
     }
 }

@@ -298,7 +298,7 @@ async fn a_record_the_cloud_refuses_carries_the_clouds_reason_back() {
 #[tokio::test]
 async fn the_socket_answers_each_request_on_one_connection_and_refuses_an_oversize_frame() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(wire::CLOUD_PUBLISH_SOCK_NAME);
+    let path = dir.path().join(ados_protocol::paths::CLOUD_PUBLISH_SOCK);
     let listener = bind_command_socket(&path, wire::SOCKET_MODE).unwrap();
     let r = Arc::new(relay(true, "", paired));
     let (_stop_tx, stop_rx) = watch::channel(false);

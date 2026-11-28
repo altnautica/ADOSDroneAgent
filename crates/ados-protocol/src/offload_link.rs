@@ -16,9 +16,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-/// The offload-link sidecar path (tmpfs, cleared on boot).
-pub const OFFLOAD_LINK_SIDECAR: &str = "/run/ados/offload-link.json";
-
 /// The sidecar schema version, stamped on write and checked (warn-only) on read.
 pub const OFFLOAD_LINK_SIDECAR_VERSION: u16 = 1;
 
@@ -120,7 +117,7 @@ pub fn read_offload_link_from(path: &Path, now_ms: i64) -> Option<OffloadLink> {
 /// Read the offload-link sidecar from the default path, staleness-gated at
 /// `now_ms`.
 pub fn read_offload_link(now_ms: i64) -> Option<OffloadLink> {
-    read_offload_link_from(Path::new(OFFLOAD_LINK_SIDECAR), now_ms)
+    read_offload_link_from(&crate::paths::offload_link_json(), now_ms)
 }
 
 /// Atomically write `link` to `path` (tmp + rename), creating the parent dir if
@@ -138,7 +135,7 @@ pub fn write_offload_link_to(path: &Path, link: &OffloadLink) -> std::io::Result
 
 /// Atomically write `link` to the default sidecar path.
 pub fn write_offload_link(link: &OffloadLink) -> std::io::Result<()> {
-    write_offload_link_to(Path::new(OFFLOAD_LINK_SIDECAR), link)
+    write_offload_link_to(&crate::paths::offload_link_json(), link)
 }
 
 #[cfg(test)]

@@ -33,17 +33,13 @@ pub async fn put_network_ethernet(
     State(_state): State<AppState>,
     Json(update): Json<EthernetConfigUpdate>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-
     let is_static = update.mode == "static";
     if is_static {
         // The in-handler guard: static requires ip + gateway.
         let ip_present = update.ip.as_deref().is_some_and(|s| !s.is_empty());
         let gw_present = update.gateway.as_deref().is_some_and(|s| !s.is_empty());
         if !ip_present || !gw_present {
-            return error_body(
+            return crate::routes::error::coded(
                 StatusCode::BAD_REQUEST,
                 "E_ETHERNET_STATIC_MISSING_FIELDS",
                 "ip and gateway are required when mode=static",
@@ -74,7 +70,11 @@ pub async fn put_network_ethernet(
     let reply = match net_cmd(&request).await {
         NetCmd::Reply(r) => r,
         NetCmd::Error(msg) => {
-            return error_body(StatusCode::INTERNAL_SERVER_ERROR, transport_code, &msg)
+            return crate::routes::error::coded(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                transport_code,
+                &msg,
+            )
         }
         NetCmd::Unavailable | NetCmd::TimedOut => return socket_unavailable(transport_code),
     };
@@ -135,15 +135,11 @@ pub async fn put_network_modem(
     State(state): State<AppState>,
     Json(update): Json<ModemConfigUpdate>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-
     // The APN is spliced into an AT command line on the modem's fallback path,
     // so only the APN charset is ever forwarded.
     if let Some(apn) = update.apn.as_deref() {
         if let Err(msg) = ados_net::managers::validate_apn(apn) {
-            return error_body(StatusCode::BAD_REQUEST, "E_INVALID_APN", &msg);
+            return crate::routes::error::coded(StatusCode::BAD_REQUEST, "E_INVALID_APN", &msg);
         }
     }
 
@@ -161,7 +157,7 @@ pub async fn put_network_modem(
     match net_cmd(&Value::Object(request)).await {
         NetCmd::Reply(_) => {}
         NetCmd::Error(msg) => {
-            return error_body(
+            return crate::routes::error::coded(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "E_MODEM_CONFIGURE_FAILED",
                 &msg,

@@ -53,7 +53,7 @@ use crate::pages::power::{POWER_OFF_KEY, POWER_PAGE_ID};
 use crate::pages::{
     tab_width, HitAction, Page, PageContext, PanelAction, BOTTOM_BAR_H, MAX_TABS, PANEL_H,
 };
-use crate::sidecar::{self, LcdState, LCD_PAGE_REQUEST_PATH, LCD_STATE_PATH};
+use crate::sidecar::{self, LcdState};
 use crate::widgets::{draw_bottom_bar, draw_tab_pulse};
 
 /// How long the inverse-fill pulse on a tapped tab lingers, in milliseconds.
@@ -113,7 +113,7 @@ impl PageNavigator {
     /// Build a navigator over `pages` with the bottom-bar `tabs`, restoring
     /// the persisted active id from the default `/run/ados/lcd-state.json`.
     pub fn new(pages: Vec<Box<dyn Page>>, tabs: &[&'static str]) -> Self {
-        Self::with_state_path(pages, tabs, PathBuf::from(LCD_STATE_PATH))
+        Self::with_state_path(pages, tabs, ados_protocol::paths::lcd_state_json())
     }
 
     /// Build a navigator with an explicit state-file path (used by tests so the
@@ -327,7 +327,7 @@ impl PageNavigator {
     /// target it pops every open modal and switches to it. Returns the applied
     /// route id, or `None` when there was no valid request.
     pub fn drain_page_request(&mut self) -> Option<String> {
-        self.drain_page_request_from(Path::new(LCD_PAGE_REQUEST_PATH))
+        self.drain_page_request_from(&ados_protocol::paths::lcd_page_request_json())
     }
 
     /// [`PageNavigator::drain_page_request`] against an explicit path (tests).

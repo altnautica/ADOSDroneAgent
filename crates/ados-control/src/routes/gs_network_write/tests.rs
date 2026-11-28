@@ -74,7 +74,7 @@ fn save_creates_the_parent_dir() {
 
 #[tokio::test]
 async fn error_body_is_the_error_object_detail_shape() {
-    let resp = error_body(
+    let resp = crate::routes::error::coded(
         StatusCode::BAD_REQUEST,
         "E_UPLINK_PRIORITY_INVALID",
         "priority must be a non-empty list of strings",
@@ -316,16 +316,6 @@ async fn share_uplink_with_no_daemon_is_not_reported_applied() {
 
 // ── profile gate ─────────────────────────────────────────────────────────
 
-#[tokio::test]
-async fn profile_mismatch_golden_body() {
-    let resp = profile_mismatch();
-    let body = body_json(resp).await;
-    assert_eq!(
-        body,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
-
 // ── the success envelopes (pinned without a live profile) ────────────────
 
 #[test]
@@ -477,8 +467,7 @@ async fn an_absent_socket_is_the_503_no_link_posture() {
 
 #[tokio::test]
 async fn an_empty_ssid_is_rejected_before_the_socket_round_trip() {
-    // Pydantic rejected this with a 422 before the Python handler ran; the
-    // native front has no pre-validation, so the guard is the handler's.
+    // The handler guards an empty ssid before any socket round trip.
     let dir = tempfile::tempdir().unwrap();
     let missing = dir.path().join("never-connected.sock");
     let resp = put_gs_network_client_join_at(&missing, join("   ", None)).await;

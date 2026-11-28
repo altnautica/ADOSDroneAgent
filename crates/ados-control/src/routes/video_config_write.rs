@@ -40,7 +40,7 @@ use crate::config_store::{section_path, update_config};
 use crate::ipc::cmd;
 use crate::routes::detail;
 use crate::routes::video::{video_config_body, VideoConfig};
-use crate::routes::wfb_write::{config_yaml_path, wfb_cmd_sock};
+use crate::routes::wfb_write::wfb_cmd_sock;
 
 /// How long one tuning op may take. An FEC / MCS / manual-tier change can respawn
 /// the transmitter before the radio replies, so this is longer than a pure read.
@@ -91,7 +91,7 @@ impl VideoConfigBody {
 /// `POST /api/video/config` → the config snapshot plus `warnings`; `422` on an
 /// out-of-range field.
 pub async fn post_video_config(Json(body): Json<VideoConfigBody>) -> Response {
-    apply_video_config(&wfb_cmd_sock(), &config_yaml_path(), &body).await
+    apply_video_config(&wfb_cmd_sock(), &ados_protocol::paths::config_path(), &body).await
 }
 
 /// The write against an explicit radio socket and config path, so a test can

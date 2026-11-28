@@ -50,18 +50,13 @@ impl NodeInfoSources {
     /// The production sources, honouring the overrides every daemon honours:
     /// `ADOS_CONFIG`, `ADOS_PROFILE_CONF`, `ADOS_MESH_ROLE` and `ADOS_RUN_DIR`.
     pub fn from_env() -> Self {
-        let config_yaml = std::env::var_os("ADOS_CONFIG")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(ados_config::log_store::CONFIG_YAML));
-        let run_dir = std::env::var_os("ADOS_RUN_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/run/ados"));
+        let config_yaml = ados_protocol::paths::config_path();
         Self {
             config_yaml,
             profile_conf: ados_config::profile_conf_path(),
             mesh_role: ados_config::mesh_role_path(),
             board_sidecar: ados_hal_probe::board_sidecar::sidecar_path(),
-            camera_state: run_dir.join("camera-state.json"),
+            camera_state: ados_protocol::paths::camera_state_json(),
         }
     }
 

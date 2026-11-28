@@ -34,16 +34,10 @@ use std::sync::Arc;
 
 use ados_protocol::plugin::{CapabilityToken, TokenIssuer, TOKEN_TTL_SECONDS};
 
-use crate::server::DEFAULT_SOCKET_DIR;
-
 /// The persisted HMAC issuer secret, 0600 owner-only. Hex-encoded 32 bytes.
 /// Both the daemon and the unit-generation path load this so a token minted
 /// when a unit is (re)written verifies in the daemon that serves the socket.
 pub const PLUGIN_TOKEN_SECRET_PATH: &str = "/etc/ados/secrets/plugin-token-secret";
-
-/// The directory per-plugin token credentials are written to. On tmpfs so the
-/// token (and its file) never survive a reboot and rotate on each start.
-pub const PLUGIN_TOKEN_CREDENTIAL_DIR: &str = DEFAULT_SOCKET_DIR;
 
 /// The systemd credential id a plugin unit loads its token file under; the
 /// file appears as `$CREDENTIALS_DIRECTORY/<this>` inside the plugin process.
@@ -81,11 +75,12 @@ pub fn plugin_data_dir(data_root: &Path, plugin_id: &str, agent_id: &str) -> Pat
 
 /// The absolute path of the token credential a plugin's unit loads through
 /// `LoadCredential=`. One file per plugin so a unit restart rewrites only that
-/// plugin's token.
+/// plugin's token. Credentials default to the plugin socket dir: on tmpfs, so
+/// the token (and its file) never survive a reboot and rotate on each start.
 pub fn token_credential_path(plugin_id: &str, credential_dir: Option<&Path>) -> PathBuf {
     let dir = credential_dir
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from(PLUGIN_TOKEN_CREDENTIAL_DIR));
+        .unwrap_or_else(crate::server::default_socket_dir);
     dir.join(format!("{plugin_id}.token"))
 }
 

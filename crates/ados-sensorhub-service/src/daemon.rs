@@ -12,7 +12,7 @@ use std::sync::Arc;
 use ados_protocol::shutdown::Shutdown;
 use tokio::sync::Notify;
 
-use crate::config::{config_path, HubConfig};
+use crate::config::HubConfig;
 use crate::link::{has_target, run_link, LinkParams};
 use crate::rig::{rig_path, Extrinsics};
 use crate::session::Stop;
@@ -54,7 +54,7 @@ async fn serve() {
     spawn_signals(shutdown.clone(), reload.clone());
     let tty_root = PathBuf::from(ados_hal_probe::sensor_hub::TTY_CLASS_DIR);
     loop {
-        let cfg = HubConfig::load_from(&config_path());
+        let cfg = HubConfig::load_from(&ados_protocol::paths::config_path());
         if !has_target(&cfg.transport, &tty_root) {
             tracing::info!("no sensor hub attached and no transport configured; idle");
             return;

@@ -1184,7 +1184,7 @@ fn gop_floors_at_one() {
 }
 
 #[test]
-fn detect_encoder_matches_python_matrix() {
+fn detect_encoder_matrix() {
     // CSI → rpicam, fallback ffmpeg.
     assert_eq!(
         detect_encoder_for_camera(CameraType::Csi, true, true, true),
@@ -1318,7 +1318,7 @@ fn select_input_format_priority() {
 }
 
 #[test]
-fn shell_quote_matches_python_minimal_quote() {
+fn shell_quote_minimal_quote() {
     assert_eq!(shell_quote("plain"), "plain");
     assert_eq!(shell_quote("/dev/video0"), "/dev/video0");
     assert_eq!(shell_quote(""), "''");

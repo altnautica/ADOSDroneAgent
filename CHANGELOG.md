@@ -6,6 +6,29 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.124.33] - 2026-11-28
+
+### Changed
+- Every agent subprocess outside the published crates starts through one runner (`ados-proc` `Cmd`): its own process group, a timeout that kills the group, stdin fed while output is read. A guard fails the build on a raw spawn elsewhere.
+- Every runtime path comes from one resolver (`ados_protocol::paths`); services that ignored `ADOS_RUN_DIR` or `ADOS_CONFIG` now honour them.
+- One MAVLink frame walker (`ados_protocol::mavlink::frames`) replaces seven copies; RTCM3 scanning and CRC live in `ados-rtcm` only; the sensor bus forwards frames without copying them. Fan-out sockets declare their slow-client policy, and the ground pilot relay counts the frames it drops.
+- The swarm bus and the vision engine run on the ADOS clock, so simulation speed reaches them; published absolute times use the simulation epoch on a simulated run. The clock guard covers the pilot, swarm and vision engine and also catches `SystemTime::now`, `thread::sleep`, `tokio::time::timeout` and `mono_ns`.
+- One earth model (ArduPilot's radius) for goto, the beacon fix, the reposition filter, the home distance and AR waypoints; home distance reads about 0.15% higher, matching the flight controller. One voxel-map follower and one lift-off preparation serve the pilot and the setup wizard.
+- Ground-station routes share one profile gate: on another profile they answer 404 before the body is parsed. Error bodies are unchanged on the wire.
+- The plugin host writes unit files durably and rewrites a changed slice.
+- The router sends swarm goals, gotos and the mode feed as typed pilot requests.
+
+### Fixed
+- The RTCM3 stream splitter keeps an outer frame that contains another valid frame and rejects frames with reserved bits set.
+- A CRSF flight-mode string always re-encodes after decoding.
+- LoRa beacons with an out-of-range battery, a non-printable mode or trailing bytes are rejected.
+
+### Removed
+- Dead Python modules (runtime mode, interface roles, the WFB key manager, unused MAVLink encoders), re-export shims and the stale video-binary-missing check; one CLI HTTP helper replaces six wrappers.
+
+### Added
+- Fuzz targets for the MAVLink frame walker, CRSF, RTCM3, MAVLink tunnel reassembly, the positioning splitter, LoRa frames and the MSP sniffer, with property tests in each codec crate.
+
 ## [0.124.32] - 2026-11-28
 
 ### Added

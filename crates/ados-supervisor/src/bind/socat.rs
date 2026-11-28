@@ -7,11 +7,8 @@
 //! process-group leader, whose `Drop` kills the whole group, so a dropped
 //! future (timeout / operator abort) can never leak the socat tree.
 
-use std::process::Stdio;
-
 use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
 use tokio::io::AsyncReadExt;
-use tokio::process::Command;
 
 use super::{
     BIND_TCP_PORT, DRONE_BIND_PEER_IP, KEY_TRANSFER_TIMEOUT, WFB_BIND_CLIENT_SH, WFB_BIND_SERVER_SH,
@@ -117,12 +114,13 @@ pub async fn kill_stale_bind_socats() {
         format!("socat.*TCP4:{DRONE_BIND_PEER_IP}:{BIND_TCP_PORT}"),
     ];
     for pattern in patterns {
-        let fut = Command::new("pkill")
-            .args(["-9", "-f", &pattern])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), fut).await;
+        let _ = ados_proc::run::run(
+            "pkill",
+            &["-9", "-f", &pattern],
+            &[],
+            std::time::Duration::from_secs(5),
+        )
+        .await;
     }
 }
 

@@ -12,11 +12,10 @@
 //! [`kill_orphans`] is the pre-spawn `pgrep` sweep for a straggler left by a
 //! previously crashed run (which would otherwise hold the publisher slot).
 
-use std::process::Stdio;
 use std::time::Duration;
 
 use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
-use tokio::process::{ChildStderr, ChildStdout, Command};
+use tokio::process::{ChildStderr, ChildStdout};
 use tokio::task::JoinHandle;
 
 /// A media subprocess (encoder bash pipeline, wfb_tee ffmpeg, cloud-push
@@ -175,17 +174,12 @@ impl Drop for ManagedProcess {
 /// before every (re)spawn so a stale publisher can't fight the fresh one for
 /// the mediamtx `/main` slot or the UDP 5600 wfb ingress.
 pub async fn kill_orphans(pattern: &str) {
-    let output = match Command::new("pgrep")
-        .args(["-f", "--", pattern])
-        .stderr(Stdio::null())
-        .output()
-        .await
-    {
-        Ok(o) => o,
-        Err(_) => return, // pgrep missing → nothing to do
+    // pgrep missing or wedged → nothing to do.
+    let Some(output) = pgrep(pattern).await else {
+        return;
     };
     let me = std::process::id();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
+    for line in output.lines() {
         let Ok(pid) = line.trim().parse::<i32>() else {
             continue;
         };
@@ -193,6 +187,17 @@ pub async fn kill_orphans(pattern: &str) {
             continue;
         }
         kill_pid(pid);
+    }
+}
+
+/// `pgrep -f -- <pattern>`'s stdout (PIDs, one per line), or `None` when pgrep
+/// could not run or did not answer in time. A no-match exit (1) is an empty
+/// list, not a failure.
+async fn pgrep(pattern: &str) -> Option<String> {
+    const PGREP_TIMEOUT: Duration = Duration::from_secs(5);
+    match ados_proc::run::run("pgrep", &["-f", "--", pattern], &[], PGREP_TIMEOUT).await {
+        ados_proc::RunOutcome::Exited { stdout, .. } => Some(stdout),
+        _ => None,
     }
 }
 
@@ -212,17 +217,11 @@ pub async fn kill_orphans(pattern: &str) {
 /// `/proc/<pid>/cmdline`, and it fails CLOSED: a command line that cannot be
 /// read or cannot be positively identified as a publisher is never signalled.
 pub async fn kill_publisher_orphans(uri: &str) {
-    let output = match Command::new("pgrep")
-        .args(["-f", "--", uri])
-        .stderr(Stdio::null())
-        .output()
-        .await
-    {
-        Ok(o) => o,
-        Err(_) => return, // pgrep missing → nothing to do
+    let Some(output) = pgrep(uri).await else {
+        return;
     };
     let me = std::process::id();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
+    for line in output.lines() {
         let Ok(pid) = line.trim().parse::<i32>() else {
             continue;
         };

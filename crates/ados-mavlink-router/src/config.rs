@@ -10,10 +10,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-/// Canonical config location (overridable via the `ADOS_CONFIG` env var, which
-/// the systemd unit sets).
-pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-
 /// On-disk profile marker the installer writes, and the fallback when the
 /// config's `agent.profile` is absent or left on `auto` (overridable via the
 /// `ADOS_PROFILE_CONF` env var).

@@ -3,12 +3,10 @@
 //! A browser cannot set `X-ADOS-Key` on a WebSocket handshake, so the GCS first
 //! exchanges its pairing key (enforced by this surface's LAN-edge auth, since the
 //! route is NOT in the public-exempt set) for a short-lived ticket and hands it to
-//! `new WebSocket(url, ["ados-ws-ticket", <ticket>])`. Unlike the prior Python
-//! design (a random string in an in-process store), the ticket is a self-contained
-//! HMAC token keyed off the same `pairing.json` both daemons read, so the native
-//! MAVLink-router WS proxy validates it with no shared state — see
-//! [`ados_protocol::ws_ticket`]. This route replaces the Python `ws_tickets.py`
-//! mint; registering it natively shadows that proxied route.
+//! `new WebSocket(url, ["ados-ws-ticket", <ticket>])`. The ticket is a
+//! self-contained HMAC token keyed off the same `pairing.json` both daemons
+//! read, so the native MAVLink-router WS proxy validates it with no shared
+//! state — see [`ados_protocol::ws_ticket`].
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -158,10 +156,9 @@ pub struct TicketRequest {
 /// Mint a short-lived ticket for the named WebSocket scope. Authenticated by the
 /// LAN-edge auth (`X-ADOS-Key` when paired); a scoped MCP token additionally
 /// needs the ticket's scope class (see `credential_allows`), else `403`.
-/// Returns the FastAPI-compatible `{ok, ticket, scope, expires_at}` shape; an
-/// unknown scope is a 400 carrying the same
-/// `{"detail": {"error": {"code": "E_UNKNOWN_SCOPE", ...}}}` body the Python
-/// route emitted.
+/// Returns the `{ok, ticket, scope, expires_at}` shape clients parse; an
+/// unknown scope is a 400 carrying
+/// `{"detail": {"error": {"code": "E_UNKNOWN_SCOPE", ...}}}`.
 pub async fn mint_ws_ticket(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -202,8 +199,7 @@ pub async fn mint_ws_ticket(
         );
     }
 
-    // Default 30 s, capped at 120 s, floored at 1 s (the Python field was
-    // `ge=1, le=120` with a 30 s default).
+    // Default 30 s, capped at 120 s, floored at 1 s.
     let ttl = req
         .ttl_seconds
         .unwrap_or(DEFAULT_TTL_SECONDS)

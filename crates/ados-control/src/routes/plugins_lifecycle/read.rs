@@ -30,8 +30,7 @@ use assets::*;
 const BUNDLED_CATALOG: &str = include_str!("../../../../../src/ados/data/plugin-catalog.json");
 
 /// The bundled catalog, parsed. A catalog that does not parse (a broken build)
-/// reads as the empty catalog with the parse error, the shape the Python route
-/// answered with when its bundled file was unreadable.
+/// reads as the empty catalog with the parse error.
 pub(crate) fn bundled_catalog() -> Value {
     serde_json::from_str(BUNDLED_CATALOG).unwrap_or_else(|e| {
         serde_json::json!({
@@ -56,7 +55,7 @@ struct GrantDto {
     granted_at: Option<i64>,
 }
 
-/// One install record on the wire, in the Python route's field order.
+/// One install record on the wire, in the field order clients parse.
 #[derive(Serialize)]
 pub(crate) struct InstallDto {
     plugin_id: String,

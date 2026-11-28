@@ -162,9 +162,7 @@ impl Default for CrsfClaim {
 }
 
 fn crsf_claim() -> CrsfClaim {
-    let path =
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
-    read_crsf_claim(Path::new(&path))
+    read_crsf_claim(&ados_protocol::paths::config_path())
 }
 
 fn read_crsf_claim(path: &Path) -> CrsfClaim {

@@ -20,8 +20,12 @@ use thiserror::Error;
 
 use crate::frame::{self, PLUGIN_MAX_FRAME};
 
-/// Protocol version carried in every envelope (`PROTOCOL_VERSION`).
-pub const PROTOCOL_VERSION: i64 = 1;
+/// Protocol version carried in every envelope: the `plugin.rpc` row of the
+/// contract registry.
+pub const PROTOCOL_VERSION: i64 = match crate::contracts::contract_version("plugin.rpc") {
+    Some(v) => v as i64,
+    None => panic!("plugin.rpc is missing from the contract registry"),
+};
 
 /// Default capability-token lifetime in seconds (`TOKEN_TTL_SECONDS`).
 pub const TOKEN_TTL_SECONDS: i64 = 600;
@@ -345,16 +349,6 @@ mod tests {
 
     fn caps(items: &[&str]) -> BTreeSet<String> {
         items.iter().map(|s| s.to_string()).collect()
-    }
-
-    /// The hand-written protocol version must match the contract registry entry
-    /// so a future drift is a build-time test failure, not a silent mis-parse.
-    #[test]
-    fn version_matches_registry() {
-        assert_eq!(
-            PROTOCOL_VERSION as u16,
-            crate::contracts::contract_version("plugin.rpc").unwrap()
-        );
     }
 
     #[test]

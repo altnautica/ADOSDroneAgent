@@ -228,11 +228,13 @@ impl Daemon {
             self.fc_link.version_frames.clone(),
         ));
         let mut pilot = Pilot::new(self.settings);
-        pilot.epoch_offset_ms = epoch_ms();
+        // Published absolute times are ADOS time plus the Unix time of ADOS
+        // time 0: on sim the run's epoch, read at the first tick (see `Core::run`).
+        pilot.epoch_offset_ms = ados_time::unix_epoch_ms(&self.clock).unwrap_or(0);
         // Scans are stamped on the host's CLOCK_MONOTONIC: FC attitudes are
         // logged on it to level each scan at its capture.
         pilot.mono_ns = ados_protocol::framebus::mono_ns;
-        let vox = crate::world::VoxFeed::spawn(crate::world::VoxSource::default())?;
+        let vox = crate::world::VoxFeed::spawn(crate::world::navigation_map())?;
         let core = Core {
             clock: self.clock,
             lockstep,
@@ -296,6 +298,10 @@ impl Core {
                     ticked = true;
                     let t = now();
                     self.pilot.sim_speed = clock.speed();
+                    // On sim the epoch is unknown until the first tick.
+                    if self.pilot.epoch_offset_ms == 0 {
+                        self.pilot.epoch_offset_ms = ados_time::unix_epoch_ms(&clock).unwrap_or(0);
+                    }
                     if let Some(mut snap) = self.vox.take() {
                         self.pilot.on_voxmap(&mut snap, t);
                         self.vox.recycle(snap);
@@ -441,11 +447,4 @@ impl Core {
 /// The state frame's clock stamp: `wall`, or the sim time, lag and speed.
 fn clock_stamp(c: &ados_time::Clock) -> ados_protocol::pilot::ClockStamp {
     ados_protocol::pilot::ClockStamp::new(c.source(), c.sim_ns(), c.lag_ms(), c.speed())
-}
-
-fn epoch_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }

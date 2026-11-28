@@ -1,6 +1,7 @@
 use super::*;
 use axum::body::to_bytes;
 use std::io::Write;
+use std::path::PathBuf;
 
 /// Write a config.yaml carrying an explicit `agent.profile` into a tempdir and
 /// return its path. An explicit value resolves straight to the wire profile
@@ -17,59 +18,6 @@ async fn body_json(resp: Response) -> (StatusCode, Value) {
     let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
     let value: Value = serde_json::from_slice(&bytes).unwrap();
     (status, value)
-}
-
-// -------------------------------------------------------------------
-// Profile gate: drone resolves to not-ground-station, ground_station
-// resolves to ground-station. Path-injectable, no env mutation.
-// -------------------------------------------------------------------
-
-#[test]
-fn drone_profile_is_not_a_ground_station() {
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = config_with_profile(dir.path(), "drone");
-    assert!(!is_ground_station_at(
-        &cfg,
-        &dir.path().join("absent.conf"),
-        &dir.path().join("absent.role"),
-    ));
-}
-
-#[test]
-fn ground_station_profile_is_a_ground_station() {
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = config_with_profile(dir.path(), "ground_station");
-    assert!(is_ground_station_at(
-        &cfg,
-        &dir.path().join("absent.conf"),
-        &dir.path().join("absent.role"),
-    ));
-}
-
-#[test]
-fn an_absent_config_is_not_a_ground_station() {
-    // A missing config loads the all-defaults (`profile: auto`); with no
-    // profile.conf, `auto` falls back to the drone default → not a GS.
-    assert!(!is_ground_station_at(
-        Path::new("/nonexistent/ados/config.yaml"),
-        Path::new("/nonexistent/ados/profile.conf"),
-        Path::new("/nonexistent/ados/mesh-role"),
-    ));
-}
-
-// -------------------------------------------------------------------
-// Profile-mismatch error shape: the nested 404 body every route returns
-// for a drone-profile node.
-// -------------------------------------------------------------------
-
-#[tokio::test]
-async fn profile_mismatch_is_the_nested_404_body() {
-    let (status, body) = body_json(profile_mismatch()).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(
-        body,
-        json!({ "detail": { "error": { "code": "E_PROFILE_MISMATCH" } } })
-    );
 }
 
 // -------------------------------------------------------------------
@@ -153,9 +101,6 @@ fn window_writes_are_receiver_only() {
     assert_eq!(refused.status(), StatusCode::CONFLICT);
     std::fs::write(&role, "receiver\n").unwrap();
     assert!(receiver_gate(&cfg, &dir.path().join("profile.conf"), &role).is_none());
-    let drone = config_with_profile(dir.path(), "drone");
-    let refused = receiver_gate(&drone, &dir.path().join("profile.conf"), &role).unwrap();
-    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

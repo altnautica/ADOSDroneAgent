@@ -1,5 +1,6 @@
 use super::*;
-use ados_protocol::plugin_loopback_guard::{read_state_at, SIDECAR_NAME};
+use ados_protocol::paths::PLUGIN_LOOPBACK_GUARD_JSON as SIDECAR_NAME;
+use ados_protocol::plugin_loopback_guard::read_state_at;
 
 fn rule_lines(rules: &str) -> Vec<&str> {
     rules

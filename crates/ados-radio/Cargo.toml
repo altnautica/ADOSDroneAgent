@@ -52,6 +52,9 @@ tracing-journald = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+# Reads crates/ados-protocol/wfb-adapters.toml so the classifier test asserts
+# against the source table, not a restated copy.
+toml = { workspace = true }
 # Paused-clock harness for the transmitter-liveness tests, which must not spend
 # a real 30 s silence window apiece. Dev-only: resolver 2 keeps test-util out of
 # the shipped binary's features.

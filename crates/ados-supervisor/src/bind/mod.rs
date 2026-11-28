@@ -15,7 +15,7 @@
 //! For out-of-process
 //! liveness checks (the hop supervisor + the radio service, which both need
 //! `is_bind_active()`), every transition writes an atomic sentinel at
-//! [`BIND_STATE_SENTINEL`] that any process can read lock-free.
+//! the `bind-state` sidecar (`ados_protocol::paths::bind_state_json`) that any process can read lock-free.
 
 pub mod bind_event;
 pub mod control;
@@ -74,17 +74,9 @@ pub const BIND_TCP_PORT: u16 = 5555;
 pub const TX_KEY_PATH: &str = "/etc/ados/wfb/tx.key";
 /// Agent canonical RX key (gs side; written from `/etc/gs.key`).
 pub const RX_KEY_PATH: &str = "/etc/ados/wfb/rx.key";
-/// Agent config file. Pair state is persisted under `video.wfb.*`.
-pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-/// flock serialising concurrent config rewrites (GCS PUT vs CLI vs bind).
-pub const CONFIG_LOCK_PATH: &str = "/run/ados/config.yaml.lock";
 /// Setup-complete sentinel — the captive portal (`ados-captive`) stands down
 /// once it exists.
 pub const SETUP_COMPLETE_PATH: &str = "/var/lib/ados/setup-complete";
-/// Cross-process bind-liveness sentinel. Written atomically on every
-/// transition so the radio service + hop supervisor (separate processes) can
-/// answer `is_bind_active()` without an in-process singleton.
-pub const BIND_STATE_SENTINEL: &str = "/run/ados/bind-state.json";
 
 /// Schema version of the `bind-state.json` sentinel sidecar. Bump on an
 /// incompatible field-set change; a reader compares it best-effort via

@@ -259,7 +259,7 @@ pub fn capability_extras_in(dir: &Path, now: f64) -> Map<String, Value> {
 /// same predicates, so a relay-only node shows the same tabs as on the LAN.
 /// Always present (a `false` is a real answer, not an unknown).
 pub fn node_flags(profile: &str) -> Map<String, Value> {
-    let config = crate::config::config_path();
+    let config = ados_protocol::paths::config_path();
     let etc = config.parent().unwrap_or(Path::new("/etc/ados"));
     node_flags_in(
         profile,

@@ -20,10 +20,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
 
-/// Canonical config location, overridable via the `ADOS_CONFIG` env var the
-/// systemd unit sets — the same convention the sibling crates use.
-pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-
 /// The identity file for the node whose config is at `config`:
 /// `$ADOS_DEVICE_ID_PATH` when set, else `device-id` beside the config, which
 /// for the canonical config is `/etc/ados/device-id`. Deriving it from the
@@ -104,12 +100,11 @@ impl PairingConfig {
         config_snapshot(path, CONFIG_CACHE_TTL).pairing
     }
 
-    /// Load from the canonical path (or the `ADOS_CONFIG` override). A missing or
-    /// unparseable file yields the all-defaults config rather than failing — the
-    /// pairing-info route must still answer 200.
+    /// Load from the agent config path. A missing or unparseable file yields the
+    /// all-defaults config rather than failing — the pairing-info route must
+    /// still answer 200.
     pub fn load() -> Self {
-        let path = std::env::var("ADOS_CONFIG").unwrap_or_else(|_| CONFIG_YAML.to_string());
-        Self::load_from(Path::new(&path))
+        Self::load_from(&ados_protocol::paths::config_path())
     }
 
     /// Load from an explicit path, read fresh on every call (testable).

@@ -43,7 +43,9 @@ use handlers::{err_response, handle_lifecycle, handle_request, handle_tool_invok
 
 /// The directory the control socket lives in. Root-only (`0700`) and outside the
 /// per-plugin socket dir, so no plugin process can reach it.
-pub const DEFAULT_CONTROL_DIR: &str = "/run/ados/plugin-host";
+pub fn default_control_dir() -> std::path::PathBuf {
+    ados_protocol::paths::run_path("plugin-host")
+}
 
 /// The control socket file name under the control dir.
 pub const CONTROL_SOCKET_NAME: &str = "_control.sock";

@@ -112,6 +112,23 @@ fn crc24q_matches_the_check_value() {
 }
 
 #[test]
+fn frame_at_reads_whole_short_and_invalid_heads() {
+    let f = encode_rtcm3(&[0x3E, 0xD0, 1, 2]);
+    assert_eq!(frame_at(&f), Head::Frame(f.len()));
+    assert_eq!(
+        frame_at(&[&f[..], &b"tail"[..]].concat()),
+        Head::Frame(f.len())
+    );
+    assert_eq!(frame_at(&f[..f.len() - 1]), Head::Short);
+    assert_eq!(frame_at(&f[..2]), Head::Short);
+    let mut bad = f.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    assert_eq!(frame_at(&bad), Head::Invalid);
+    assert_eq!(frame_at(b"x"), Head::Invalid);
+    assert_eq!(frame_at(&[]), Head::Invalid);
+}
+
+#[test]
 fn stream_splits_on_crc_valid_frames_and_resyncs() {
     let a = encode_rtcm3(&[1u8; 20]);
     let b = encode_rtcm3(&[2u8; 300]);
@@ -154,12 +171,15 @@ fn splitter_holds_only_a_bounded_partial_frame_and_resyncs() {
     // Junk without a preamble is not held.
     assert!(s.push(&[1u8; 5000]).is_empty());
     assert_eq!(s.pending(), 0);
-    // A stray preamble claiming a long frame is held until it cannot be a
-    // frame, then a real one behind it still comes through.
+    // A stray preamble claiming a long frame is held only until a whole
+    // frame shows up inside its span; that frame comes through at once.
     let good = encode_rtcm3(&[4u8; 50]);
     assert!(s.push(&[0xD3, 0x03, 0xFF, 7, 7]).is_empty());
     assert!(s.pending() < 1029);
     assert_eq!(s.push(&good), vec![good.clone()]);
+    assert_eq!(s.pending(), 0);
+    // A preamble with reserved bits set is not a frame start and holds nothing.
+    assert!(s.push(&[0xD3, 0xFF, 0xFF]).is_empty());
     assert_eq!(s.pending(), 0);
     // A corrupt frame is dropped, the next one survives.
     let mut bad = encode_rtcm3(&[5u8; 20]);
@@ -167,4 +187,25 @@ fn splitter_holds_only_a_bounded_partial_frame_and_resyncs() {
     let mut chunk = bad;
     chunk.extend(&good);
     assert_eq!(s.push(&chunk), vec![good]);
+}
+
+#[test]
+fn a_frame_right_after_a_truncated_candidate_is_emitted_without_waiting() {
+    let good = encode_rtcm3(&[0x3E, 0xD0, 1, 2]);
+    // A truncated candidate (claims 1023 payload bytes), then a whole frame
+    // in one push, and then in two pushes cut before and inside the frame.
+    let mut stream = vec![0xD3, 0x03, 0xFF, 0x10, 0x20];
+    stream.extend(&good);
+    let mut s = Rtcm3Splitter::default();
+    assert_eq!(s.push(&stream), vec![good.clone()]);
+    assert_eq!(s.pending(), 0);
+    assert_eq!(split_rtcm3(&stream), vec![&good[..]]);
+    for cut in 0..stream.len() {
+        let mut s = Rtcm3Splitter::default();
+        let mut got = s.push(&stream[..cut]);
+        assert!(got.is_empty(), "cut at {cut}");
+        got.extend(s.push(&stream[cut..]));
+        assert_eq!(got, vec![good.clone()], "cut at {cut}");
+        assert_eq!(s.pending(), 0, "cut at {cut}");
+    }
 }

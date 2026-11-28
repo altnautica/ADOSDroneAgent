@@ -74,8 +74,7 @@ pub fn validate_blob(blob: &[u8]) -> Result<(), String> {
 }
 
 /// The key file's fingerprint (`ados_protocol::pair_proof::blob_fingerprint`),
-/// with the reason when there is none: the bind stages report it. Mirrors
-/// `read_public_fingerprint` in the Python key manager, which raises with it.
+/// with the reason when there is none: the bind stages report it.
 pub fn read_public_fingerprint(path: &Path) -> Result<String, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     ados_protocol::pair_proof::blob_fingerprint(&data).ok_or_else(|| {

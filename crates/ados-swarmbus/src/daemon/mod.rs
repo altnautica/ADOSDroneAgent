@@ -90,11 +90,23 @@ async fn serve() {
         }
     }
 
+    // ADOS time: the simulator's feed on `simulation.clock_feed` + 4 on a node
+    // configured for `simulation.clock: sim`, wall otherwise.
+    let gate = ados_config::simulation::read_gate(Path::new(CONFIG_YAML));
+    let clock = match ados_time::from_config(&gate, ados_time::FeedPeer::Swarmbus) {
+        Ok(c) => ados_time::InstantClock::new(c),
+        Err(e) => {
+            tracing::error!(error = %e, "swarmbus_sim_clock_bind_failed");
+            std::process::exit(1);
+        }
+    };
+    tracing::info!(clock = clock.clock().source(), "ados-swarmbus clock");
+
     let (cancel, cancel_rx) = watch::channel(false);
     notify_ready();
     tracing::info!("ados-swarmbus ready");
 
-    let mut handle = tokio::spawn(crate::run(config, cancel_rx));
+    let mut handle = tokio::spawn(crate::run(config, clock, cancel_rx));
 
     // Exit on a signal, or if the service loop ends unexpectedly. It only returns on
     // `cancel`, so an early finish means the daemon is alive-but-dead; surface it

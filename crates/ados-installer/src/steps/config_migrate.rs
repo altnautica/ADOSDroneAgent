@@ -120,10 +120,7 @@ fn snapshot_config(config: &Path, version: &str, record: &Path) -> Option<PathBu
 /// The config lock path for the canonical config: under the agent's run
 /// directory (`ADOS_RUN_DIR`, default `/run/ados`), shared with every writer.
 fn config_lock_path() -> PathBuf {
-    std::env::var_os("ADOS_RUN_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/run/ados"))
-        .join("config.yaml.lock")
+    ados_protocol::paths::run_path("config.yaml.lock")
 }
 
 /// Run the migration and classify the outcome. Split out so a test drives the

@@ -34,7 +34,7 @@
 //!   data roots are `InaccessiblePaths`; granted, they become writable and
 //!   `ProtectHome` relaxes to read-only.
 //!
-//! Independent of any grant, the agent's run directory ([`HIDDEN_RUN_DIR`]) is
+//! Independent of any grant, the agent's run directory ([`hidden_run_dir`]) is
 //! replaced by an empty read-only tmpfs in the plugin's mount namespace, so the
 //! agent's command sockets and the plugin host's control dir are simply not
 //! there. Their real gate is the socket group (`ados-operator`, which the
@@ -42,7 +42,7 @@
 //! second line. Hiding the directory rather than listing each socket keeps it
 //! closed when a service re-creates its socket after the plugin started: a
 //! mount over a socket file stays on the old inode and the new socket would be
-//! in plain view. Only [`PLUGIN_REACHABLE_SOCKETS`] are bound back in, and the
+//! in plain view. Only [`plugin_reachable_sockets`] are bound back in, and the
 //! main unit binds the plugin's own socket directory (see
 //! [`crate::systemd::render_unit`]), never another plugin's.
 //!
@@ -57,66 +57,10 @@
 //! the security-control-that-reports-itself-applied failure this map replaced.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// One device capability and the cgroup device rules it unlocks.
-///
-/// A `char-<name>` entry is a systemd device-node *group* name (the
-/// `/proc/devices` name), so the rule covers every minor the kernel enumerates
-/// — `char-i2c` matches `/dev/i2c-0` through `/dev/i2c-N` without the renderer
-/// having to know how many buses a board exposes. An entry naming a `/dev`
-/// path matches that one node; it is used where a driver registers as a misc
-/// device or under a name that differs between driver releases.
-pub const DEVICE_CAP_RULES: &[(&str, &[&str])] = &[
-    // A UART plugin may be handed a USB serial adapter, a native UART (`ttyS`
-    // on most SoCs, `ttyAMA` on the Raspberry Pi's PL011, `ttyAS` on Allwinner
-    // BSP kernels), or a CDC ACM modem;
-    // all are the same grant to an operator. The bare `tty` group (major 4's
-    // virtual consoles) is never opened, and the flight controller's own port
-    // is masked separately (see [`fc_port_exclusion`]).
-    (
-        "hardware.uart",
-        &[
-            "char-ttyUSB rw",
-            "char-ttyACM rw",
-            "char-ttyS rw",
-            "char-ttyAMA rw",
-            "char-ttyAS rw",
-        ],
-    ),
-    ("hardware.i2c", &["char-i2c rw"]),
-    ("hardware.spi", &["char-spidev rw"]),
-    ("hardware.gpio", &["char-gpiochip rw"]),
-    // Raw bulk transfers go through the usbfs character devices under
-    // /dev/bus/usb.
-    ("hardware.usb", &["char-usb_device rw"]),
-    ("hardware.usb.uvc", &["char-video4linux rw"]),
-    // A CSI capture path is V4L2 plus, on the Rockchip and Broadcom ISPs, a DRM
-    // render node for the buffer allocator. The DRM driver registers major 226
-    // as `drm`.
-    (
-        "hardware.camera.csi",
-        &["char-video4linux rw", "char-drm rw"],
-    ),
-    // GPU and neural accelerators: DRM card/render nodes (which also carry a
-    // DRM-based RKNPU), the Mali kbase and legacy RKNPU misc nodes, and the
-    // NVIDIA control, device, UVM and modeset nodes.
-    (
-        GPU_CAP,
-        &[
-            "char-drm rw",
-            "/dev/mali0 rw",
-            "/dev/rknpu rw",
-            "/dev/nvidiactl rw",
-            "/dev/nvidia0 rw",
-            "/dev/nvidia-uvm rw",
-            "/dev/nvidia-uvm-tools rw",
-            "/dev/nvidia-modeset rw",
-            "char-nvidia-frontend rw",
-            "char-nvidia-uvm rw",
-        ],
-    ),
-];
+mod device_rules;
+pub use device_rules::DEVICE_CAP_RULES;
 
 /// The capability that unlocks the GPU and neural-accelerator device nodes.
 pub const GPU_CAP: &str = "hardware.gpu";
@@ -157,7 +101,9 @@ pub const SENSOR_STREAM_READ_CAP: &str = "sensor.stream.read";
 /// bind, because a file bind stays on the inode present at unit start: the
 /// sidecar is replaced by rename every second and the socket is re-created
 /// when `ados-clock` restarts, and the plugin must see both.
-pub const SENSOR_STREAM_DIR: &str = "/run/ados/sensing";
+pub fn sensor_stream_dir() -> PathBuf {
+    ados_protocol::paths::run_path("sensing")
+}
 
 /// The capability that lets a plugin write capture sessions.
 pub const CAPTURE_STORAGE_WRITE_CAP: &str = "capture.storage.write";
@@ -165,22 +111,31 @@ pub const CAPTURE_STORAGE_WRITE_CAP: &str = "capture.storage.write";
 /// Bound read-only into a plugin holding [`CAPTURE_STORAGE_WRITE_CAP`]: the
 /// directory holding only the janitor's capture-storage sidecar (capture root
 /// and admission). A directory bind for the same reason as
-/// [`SENSOR_STREAM_DIR`]: the janitor replaces the sidecar by rename every
+/// [`sensor_stream_dir`]: the janitor replaces the sidecar by rename every
 /// refresh, and admission reads its freshness.
-pub const CAPTURE_STORAGE_DIR: &str = "/run/ados/capture-storage";
+pub fn capture_storage_dir() -> PathBuf {
+    // A directory, not the registered `capture-storage` sidecar id (which
+    // `run_path` would resolve to the JSON file inside it).
+    ados_protocol::paths::run_dir().join("capture-storage")
+}
 
 /// Bound read-write with [`CAPTURE_STORAGE_WRITE_CAP`]: the capture-active
 /// marker directory (`2775 root:ados-capture`).
-pub const CAPTURE_STATE_DIR: &str = "/run/ados/capture";
+pub fn capture_state_dir() -> PathBuf {
+    ados_protocol::paths::run_path("capture")
+}
 
 /// Where the host capture root appears inside a plugin holding
-/// [`CAPTURE_STORAGE_WRITE_CAP`]. A fixed path outside the operator data
-/// roots, because a bind whose destination sits under an inaccessible root
-/// (a root on `/mnt` without `filesystem.host`) is hidden by it.
-pub const CAPTURE_ROOT_MOUNT: &str = "/run/ados/capture-root";
+/// [`CAPTURE_STORAGE_WRITE_CAP`]. A fixed path under the run directory, outside
+/// the operator data roots, because a bind whose destination sits under an
+/// inaccessible root (a root on `/mnt` without `filesystem.host`) is hidden by
+/// it.
+pub fn capture_root_mount() -> PathBuf {
+    ados_protocol::paths::run_path("capture-root")
+}
 
 /// The capability that lets a plugin publish the pilot's 3D voxel map (seam
-/// M). The plugin host hands [`ados_protocol::voxmap::VOXMAP_DIR`] to the one
+/// M). The plugin host hands [`ados_protocol::voxmap::voxmap_dir`] to the one
 /// installed plugin holding the grant (see
 /// `PluginSupervisor::assign_voxmap_writer`), and the grant binds that
 /// directory into the plugin's sandbox and joins
@@ -237,15 +192,19 @@ pub const ALWAYS_INACCESSIBLE: &[&str] = &[
 /// sockets), the plugin host's control dir and every plugin's socket directory.
 /// A plugin reaches what it is granted through its own host socket, which gates
 /// every call on its token.
-pub const HIDDEN_RUN_DIR: &str = "/run/ados";
+pub fn hidden_run_dir() -> PathBuf {
+    ados_protocol::paths::run_dir()
+}
 
-/// Sockets under [`HIDDEN_RUN_DIR`] bound back into every plugin, read-only:
+/// Sockets under [`hidden_run_dir`] bound back into every plugin, read-only:
 /// the log ingest sink, which only accepts log frames. Prefixed `-` in the unit
 /// so a host without it is not a unit-start failure. A socket file bind stays
 /// on the inode present at unit start, so after the log store re-creates its
 /// socket the plugin's log shipping resumes at its next start; its own log
 /// file is unaffected.
-pub const PLUGIN_REACHABLE_SOCKETS: &[&str] = &["/run/ados/logd.sock"];
+pub fn plugin_reachable_sockets() -> [PathBuf; 1] {
+    [ados_protocol::paths::logd_sock()]
+}
 
 /// Operator data roots reachable only with `filesystem.host`. Every entry is
 /// prefixed `-` in the rendered directive so a host that does not have the path
@@ -383,19 +342,31 @@ pub fn sandbox_directives(
     // ---- filesystem -------------------------------------------------
     // The agent run dir goes first: an empty read-only tmpfs, with only the
     // plugin-reachable sockets bound back in.
-    lines.push(format!("TemporaryFileSystem={HIDDEN_RUN_DIR}:ro"));
-    for socket in PLUGIN_REACHABLE_SOCKETS {
-        lines.push(format!("BindReadOnlyPaths=-{socket}"));
+    lines.push(format!(
+        "TemporaryFileSystem={}:ro",
+        hidden_run_dir().display()
+    ));
+    for socket in plugin_reachable_sockets() {
+        lines.push(format!("BindReadOnlyPaths=-{}", socket.display()));
     }
     if granted.contains(SENSOR_STREAM_READ_CAP) {
-        lines.push(format!("BindReadOnlyPaths=-{SENSOR_STREAM_DIR}"));
+        lines.push(format!(
+            "BindReadOnlyPaths=-{}",
+            sensor_stream_dir().display()
+        ));
     }
     if granted.contains(CAPTURE_STORAGE_WRITE_CAP) {
-        lines.push(format!("BindReadOnlyPaths=-{CAPTURE_STORAGE_DIR}"));
-        lines.push(format!("BindPaths=-{CAPTURE_STATE_DIR}"));
+        lines.push(format!(
+            "BindReadOnlyPaths=-{}",
+            capture_storage_dir().display()
+        ));
+        lines.push(format!("BindPaths=-{}", capture_state_dir().display()));
     }
     if granted.contains(VOXMAP_WRITE_CAP) {
-        lines.push(format!("BindPaths=-{}", ados_protocol::voxmap::VOXMAP_DIR));
+        lines.push(format!(
+            "BindPaths=-{}",
+            ados_protocol::voxmap::voxmap_dir().display()
+        ));
     }
     let host_fs = granted.contains(FILESYSTEM_HOST_CAP);
     let mut rw: Vec<String> = BASE_READ_WRITE_PATHS
@@ -426,7 +397,7 @@ pub fn sandbox_directives(
     lines
 }
 
-/// The lines that put the host capture root at [`CAPTURE_ROOT_MOUNT`] in a
+/// The lines that put the host capture root at [`capture_root_mount`] in a
 /// plugin holding [`CAPTURE_STORAGE_WRITE_CAP`], and tell it which host root
 /// that is (`ADOS_CAPTURE_ROOT_HOST`), so a capture writer can refuse when the
 /// janitor has since moved the root. The root is resolved at render time (see
@@ -443,10 +414,12 @@ pub fn capture_root_bind(granted: &BTreeSet<String>, host_root: Option<&str>) ->
                 && !root.contains(':')
                 && !root.chars().any(|c| c.is_whitespace() || c.is_control()) =>
         {
+            let mount = capture_root_mount();
+            let mount = mount.display();
             vec![
-                format!("BindPaths=-{root}:{CAPTURE_ROOT_MOUNT}"),
+                format!("BindPaths=-{root}:{mount}"),
                 format!("Environment=ADOS_CAPTURE_ROOT_HOST={root}"),
-                format!("Environment=ADOS_CAPTURE_ROOT_MOUNT={CAPTURE_ROOT_MOUNT}"),
+                format!("Environment=ADOS_CAPTURE_ROOT_MOUNT={mount}"),
             ]
         }
         _ => Vec::new(),
@@ -788,7 +761,8 @@ mod tests {
     #[test]
     fn the_sensor_grant_binds_the_sensing_dir_and_joins_the_sensors_group() {
         let none = sandbox_directives(&caps(&[]), true, &[], &[]);
-        assert!(!none.iter().any(|l| l.contains(SENSOR_STREAM_DIR)));
+        let sensing = sensor_stream_dir();
+        assert!(!none.iter().any(|l| l.contains(sensing.to_str().unwrap())));
         let lines = sandbox_directives(&caps(&[SENSOR_STREAM_READ_CAP]), true, &[], &[]);
         let tmpfs = lines
             .iter()
@@ -810,7 +784,7 @@ mod tests {
                 .expect(id);
             assert_eq!(
                 Path::new(registered).parent(),
-                Some(Path::new(SENSOR_STREAM_DIR)),
+                Some(sensor_stream_dir().as_path()),
                 "{id}"
             );
         }
@@ -851,7 +825,7 @@ mod tests {
         let sidecar = ados_protocol::paths::sidecar("capture-storage").unwrap();
         assert_eq!(
             Path::new(sidecar.path).parent(),
-            Some(Path::new(CAPTURE_STORAGE_DIR))
+            Some(capture_storage_dir().as_path())
         );
         assert!(lines.contains(&"BindPaths=-/run/ados/capture".to_string()));
         assert!(lines.contains(&"SupplementaryGroups=ados-capture".to_string()));

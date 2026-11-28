@@ -11,7 +11,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ados_video::profile::{EncoderState, VIDEO_ENCODER_SOCK, VIDEO_PROFILE_SIDECAR};
+use ados_protocol::paths;
+use ados_video::profile::EncoderState;
 use tokio::sync::Mutex;
 
 use crate::mcs_ladder::{self, McsLadder};
@@ -86,8 +87,8 @@ impl BitrateController {
             mcs: McsLadder::new(mcs_ladder::DEFAULT_LADDER_MAX_MCS, mcs_ladder::MCS_FLOOR),
             asserted_ceiling_kbps: None,
             ceiling_retry: CeilingRetry::default(),
-            encoder_sock: PathBuf::from(VIDEO_ENCODER_SOCK),
-            encoder_sidecar: PathBuf::from(VIDEO_PROFILE_SIDECAR),
+            encoder_sock: paths::video_encoder_sock(),
+            encoder_sidecar: paths::video_profile_json(),
         }
     }
 
@@ -157,7 +158,7 @@ impl BitrateController {
         // The receiving peer measures the downlink and reports it on the aux
         // lane; that report is the only sample the ladders act on.
         let peer = ados_protocol::link_feedback::read_sidecar_from(
-            &ados_protocol::link_feedback::sidecar_path(),
+            &ados_protocol::paths::link_feedback_json(),
         );
         let sample = resolve_sample(peer.as_ref(), now_unix_ms());
         let (loss, rssi, snr) = (sample.loss_percent, sample.rssi_dbm, sample.snr_db);

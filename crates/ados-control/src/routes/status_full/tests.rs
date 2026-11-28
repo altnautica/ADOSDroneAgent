@@ -24,7 +24,7 @@ fn resources_of_an_absent_store_is_an_empty_object() {
 #[test]
 fn resources_missing_an_essential_field_is_an_empty_object() {
     // cpu present but the memory + disk spine missing → empty object (the most
-    // degraded Python path, no psutil on this daemon).
+    // degraded shape, no psutil on this daemon).
     let s = signals(&[("cpu.util.all", json!(10.0))]);
     assert_eq!(derive_resources_subset(Some(&s)), json!({}));
 }
@@ -71,7 +71,7 @@ fn resources_derives_the_thirteen_field_subset() {
     assert_eq!(obj["memory_total_mb"], json!(4));
     assert_eq!(obj["memory_used_mb"], json!(3)); // 4 - 1 avail
     assert_eq!(obj["memory_available_mb"], json!(1));
-    // 0.5 MB cache: Python round(0.5) is round-half-to-even → 0.
+    // 0.5 MB cache: round-half-to-even → 0.
     assert_eq!(obj["memory_cache_mb"], json!(0));
     assert_eq!(obj["memory_percent"], json!(75.0)); // (4-1)/4 * 100
     assert_eq!(obj["swap_total_mb"], json!(2));
@@ -142,7 +142,7 @@ fn resources_populate_from_a_representative_merged_signal_map() {
     );
 
     // Exactly the 13 consolidated keys — the per-core / load / pressure tail and
-    // the `temperatures` / `load_avg` Python-only fields are not carried.
+    // the `temperatures` / `load_avg` fields are not carried.
     assert_eq!(obj.len(), 13);
 
     // Each canonical key reads its real value from the merged map (the read is

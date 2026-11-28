@@ -14,17 +14,17 @@ use super::VideoOrchestrator;
 
 impl VideoOrchestrator {
     /// The attention-state sidecar path (canonical unless overridden in tests).
-    pub(super) fn video_profile_path(&self) -> &std::path::Path {
+    pub(super) fn video_profile_path(&self) -> std::path::PathBuf {
         self.video_profile_path
-            .as_deref()
-            .unwrap_or_else(|| std::path::Path::new(crate::profile::VIDEO_PROFILE_SIDECAR))
+            .clone()
+            .unwrap_or_else(ados_protocol::paths::video_profile_json)
     }
 
     /// Publish the attention state so the out-of-process readers (the state
     /// snapshot that feeds the swarm beacon's hero bit, the adaptive ladder's
     /// self-heal check) see what the encoder is actually running.
     pub(crate) async fn publish_encoder_state(&self, state: &EncoderState) {
-        let path = self.video_profile_path().to_path_buf();
+        let path = self.video_profile_path();
         if let Err(e) = crate::profile::write_sidecar_async(path, state.clone()).await {
             tracing::warn!(error = %e, "video_profile_sidecar_write_failed");
         }
@@ -233,7 +233,7 @@ impl VideoOrchestrator {
         let path = self
             .video_streams_path
             .clone()
-            .unwrap_or_else(|| std::path::PathBuf::from(crate::video_streams::VIDEO_STREAMS_JSON));
+            .unwrap_or_else(ados_protocol::paths::video_streams_json);
         if let Err(e) = snap.write_to_async(path).await {
             tracing::warn!(error = %e, "video_streams_sidecar_write_failed");
         }

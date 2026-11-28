@@ -48,6 +48,7 @@ SIDECAR_VERSIONS: dict[str, int] = {
     "wfb_failover": 1,
     "wfb-pair-proof": 1,
     "bind-state": 1,
+    "wfb-adapters": 1,
     "crsf-stats": 2,
     "lora": 1,
     "lora-beacons": 1,
@@ -352,6 +353,13 @@ SIDECAR_CATALOG: dict[str, dict[str, object]] = {
         "transport": "/run/ados/bind-state.json",
         "status": "sidecar",
         "description": "WFB bind-session sentinel and precheck result.",
+    },
+    "wfb-adapters": {
+        "version": 1,
+        "wire": "json",
+        "transport": "/run/ados/wfb-adapters.json",
+        "status": "sidecar",
+        "description": "Every detected WFB-capable WiFi adapter (interface, chipset, driver, USB id) the radio service found, for the operator surfaces' adapter panel.",
     },
     "crsf-stats": {
         "version": 2,

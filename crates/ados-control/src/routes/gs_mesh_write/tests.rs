@@ -46,20 +46,9 @@ async fn role_relay_passes_on_two_radio_fake_root() {
 // ── profile gate ─────────────────────────────────────────────────────────
 
 #[tokio::test]
-async fn profile_mismatch_golden_body() {
-    // The body every ground-station write returns on a drone, pinned as the
-    // golden fixture for the conformance harness's off-a-drone diff.
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(
-        body_json(resp).await,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
-
-#[tokio::test]
 async fn not_in_mesh_body() {
-    let resp = nested_detail(StatusCode::NOT_FOUND, json!({"code": "E_NOT_IN_MESH"}));
+    let resp =
+        crate::routes::error::nested(StatusCode::NOT_FOUND, json!({"code": "E_NOT_IN_MESH"}));
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     assert_eq!(
         body_json(resp).await,

@@ -36,8 +36,8 @@ use tokio::signal::unix::{signal, SignalKind};
 #[cfg(target_os = "linux")]
 use tokio::sync::Mutex;
 
-use crate::sidecar::{GpioOutputState, GPIO_OUTPUT_PATH};
-use crate::{beep_schedule, parse_command, Command, GPIO_CMD_SOCK};
+use crate::sidecar::GpioOutputState;
+use crate::{beep_schedule, parse_command, Command};
 use ados_protocol::ipc::{bind_command_socket, serve_rpc};
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
@@ -115,7 +115,7 @@ async fn run_async() -> Result<()> {
         output: Arc::new(Mutex::new(crate::GpioOutput::new())),
         #[cfg(target_os = "linux")]
         beeps: Arc::default(),
-        sidecar_path: Arc::new(std::path::PathBuf::from(GPIO_OUTPUT_PATH)),
+        sidecar_path: Arc::new(ados_protocol::paths::gpio_output_json()),
     };
 
     // Publish the safe-by-default initial state (nothing driven) so a reader sees
@@ -124,8 +124,10 @@ async fn run_async() -> Result<()> {
 
     // Serve the command socket in its own task so the signal loop owns shutdown.
     let sock_state = state.clone();
+    let cmd_sock = ados_protocol::paths::gpio_cmd_sock();
+    let server_sock = cmd_sock.clone();
     let server = tokio::spawn(async move {
-        if let Err(e) = serve(sock_state, Path::new(GPIO_CMD_SOCK)).await {
+        if let Err(e) = serve(sock_state, &server_sock).await {
             tracing::warn!(error = %e, "gpio command socket exited");
         }
     });
@@ -146,7 +148,7 @@ async fn run_async() -> Result<()> {
         state.output.lock().await.all_low();
     }
     persist_state(&state).await;
-    let _ = std::fs::remove_file(GPIO_CMD_SOCK);
+    let _ = std::fs::remove_file(&cmd_sock);
     tracing::info!("ados-gpio stopped");
     Ok(())
 }

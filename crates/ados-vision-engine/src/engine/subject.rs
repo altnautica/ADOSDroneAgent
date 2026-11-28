@@ -208,10 +208,13 @@ impl VisionEngine {
             .is_none()
             .then(|| self.subscribe_depth_frames());
         let seen = measured(detections, id).and_then(|d| self.seen(desc, d, stamp_ns));
-        let now_ms = ados_protocol::framebus::mono_ns() / 1_000_000;
+        // The map's freshness is judged on ADOS time; the newest vehicle
+        // position it falls back to is looked up on the host clock the range
+        // feed's history is stamped with.
+        let host_ms = ados_protocol::framebus::mono_ns() / 1_000_000;
         // The map is refreshed before the subject lock is taken: its file I/O
         // never holds up the estimate or the beacon.
-        let space = self.voxmap_view(now_ms);
+        let space = self.voxmap_view(self.now_ms(), host_ms);
         let mut guard = self.subject_runtime();
         let rt = &mut *guard;
         if depth_rx.is_some() {

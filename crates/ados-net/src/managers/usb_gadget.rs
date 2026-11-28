@@ -77,8 +77,8 @@ impl UsbGadgetManager {
             PathBuf::from("/sys/kernel/config/usb_gadget"),
             PathBuf::from("/sys/class/udc"),
             PathBuf::from("/sys/class/net"),
-            PathBuf::from(crate::paths::DNSMASQ_USB0_CONF),
-            PathBuf::from(crate::paths::DNSMASQ_USB0_PID),
+            crate::paths::dnsmasq_usb0_conf(),
+            crate::paths::dnsmasq_usb0_pid(),
         )
     }
 
@@ -414,15 +414,13 @@ extern "C" {
 /// Run an `ip` subcommand, returning whether it exited zero. Best-effort; a
 /// spawn failure logs and returns false.
 async fn run_ip(args: &[&str]) -> bool {
-    let mut cmd = tokio::process::Command::new("ip");
-    cmd.args(args).stdin(std::process::Stdio::null());
-    match tokio::time::timeout(Duration::from_secs(5), cmd.output()).await {
-        Ok(Ok(out)) => out.status.success(),
-        Ok(Err(exc)) => {
+    match ados_proc::run::run("ip", args, &[], Duration::from_secs(5)).await {
+        out @ ados_proc::RunOutcome::Exited { .. } => out.success(),
+        ados_proc::RunOutcome::SpawnFailed(exc) => {
             warn!(error = %exc, "usb_gadget_ip_spawn_failed");
             false
         }
-        Err(_) => false,
+        ados_proc::RunOutcome::WaitFailed(_) | ados_proc::RunOutcome::TimedOut => false,
     }
 }
 

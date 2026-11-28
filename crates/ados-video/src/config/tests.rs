@@ -1,21 +1,8 @@
 use super::*;
 
 #[test]
-fn defaults_match_python() {
-    let c = CameraConfig::default();
-    assert_eq!(c.source, "csi");
-    assert_eq!(c.codec, "h264");
-    assert_eq!(c.width, 1280);
-    assert_eq!(c.height, 720);
-    assert_eq!(c.fps, 30);
-    assert_eq!(c.bitrate_kbps, 4000);
-    // Encode-plane keys: image transform off, encoder auto (probe), and the
-    // keyframe interval 0 meaning the encoder picks a short low-latency GOP.
-    assert_eq!(c.rotation, 0);
-    assert!(!c.hflip);
-    assert!(!c.vflip);
-    assert_eq!(c.encoder, "auto");
-    assert_eq!(c.keyframe_interval, 0);
+fn defaults_match_the_config_schema() {
+    ados_config::schema::assert_slice_conforms::<CameraConfig>("/video/camera");
 }
 
 #[test]

@@ -137,29 +137,16 @@ pub async fn resolve_ados_unit_pids() -> Vec<(String, u32)> {
 /// spawn / exit / timeout failure.
 #[cfg(target_os = "linux")]
 async fn main_pid_of(unit: &str) -> Option<u32> {
-    use std::process::Stdio;
-    use tokio::process::Command;
-    use tokio::time::timeout;
-
-    let child = Command::new("systemctl")
-        .args(["show", "--property=MainPID", "--value", unit])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
-
-    let output = match timeout(SYSTEMCTL_TIMEOUT, child.wait_with_output()).await {
-        Ok(Ok(output)) if output.status.success() => output,
-        // Non-zero exit, spawn-side IO error, or the timeout elapsed (the child
-        // is killed on drop): no PID for this unit.
-        _ => return None,
-    };
-    let pid: u32 = String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .parse()
-        .ok()?;
+    // A non-zero exit, a spawn failure or the timeout elapsing (the command is
+    // killed) all mean no PID for this unit.
+    let out = ados_proc::run::run(
+        "systemctl",
+        &["show", "--property=MainPID", "--value", unit],
+        &[],
+        SYSTEMCTL_TIMEOUT,
+    )
+    .await;
+    let pid: u32 = out.stdout_if_ok()?.trim().parse().ok()?;
     // A stopped or not-installed unit reports MainPID 0; skip it.
     (pid != 0).then_some(pid)
 }

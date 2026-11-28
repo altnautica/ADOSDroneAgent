@@ -86,13 +86,12 @@ WantedBy=ados-supervisor.service
 pub const PLUGIN_HOST_UNIT: &str = "ados-plugin-host.service";
 
 /// The host's systemd major version from `systemctl --version`, or `None` when
-/// systemd is absent or its banner unreadable.
+/// systemd is absent, does not answer within 5 s, or its banner is unreadable.
 pub fn systemd_major() -> Option<u32> {
-    let out = std::process::Command::new("systemctl")
+    let out = ados_proc::Cmd::new("systemctl")
         .arg("--version")
-        .output()
-        .ok()?;
-    parse_systemd_major(String::from_utf8_lossy(&out.stdout).lines().next()?)
+        .run_blocking(std::time::Duration::from_secs(5));
+    parse_systemd_major(out.stdout().lines().next()?)
 }
 
 /// The major version in a `systemctl --version` banner line:
@@ -163,14 +162,14 @@ impl SystemdBackend {
         (self.run)("systemctl", args)
     }
 
-    /// The shared plugin slice every unit runs in. Written once.
+    /// The shared plugin slice every unit runs in, rewritten whenever its
+    /// content differs from this build's, so a changed slice reaches the host.
     fn ensure_slice(&self) -> Result<(), SupervisorError> {
         let path = self.unit_dir.join(PLUGIN_SLICE_NAME);
-        if path.exists() {
-            return Ok(());
+        if write_if_changed(&path, PLUGIN_SLICE_CONTENT)? {
+            self.systemctl(&["daemon-reload"])?;
         }
-        write_if_changed(&path, PLUGIN_SLICE_CONTENT)?;
-        self.systemctl(&["daemon-reload"])
+        Ok(())
     }
 }
 

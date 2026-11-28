@@ -56,9 +56,7 @@ fn reg_posture_json(posture: Option<&Posture>) -> serde_json::Value {
 /// `prepare_interfaces` resolved one.
 fn configured_posture() -> GsRegSnapshot {
     GsRegSnapshot {
-        posture: Some(Posture::load(std::path::Path::new(
-            crate::paths::CONFIG_YAML,
-        ))),
+        posture: Some(Posture::load(&ados_protocol::paths::config_path())),
         ..GsRegSnapshot::default()
     }
 }

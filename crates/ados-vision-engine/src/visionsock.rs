@@ -367,7 +367,7 @@ async fn handle_request_detection(engine: &Arc<VisionEngine>, args: &Value) -> R
         &req.camera_id,
         &req.owner,
         req.hold_ms,
-        ados_protocol::framebus::mono_ns() / 1_000_000,
+        engine.now_ms(),
     );
     Ok(vision_rpc::request_detection_reply(&reply))
 }
@@ -930,7 +930,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let now = ados_protocol::framebus::mono_ns() / 1_000_000;
+        let now = e.now_ms();
         assert!(!e.detection_wanted("belly", now));
 
         let lease = |hold_ms: u64| {
@@ -989,7 +989,7 @@ mod tests {
         assert!(err.is_none(), "a configured camera was refused: {err:?}");
         let reply = vision_rpc::decode_request_detection_reply(&resp).unwrap();
         assert!(reply.detecting);
-        let now = ados_protocol::framebus::mono_ns() / 1_000_000;
+        let now = e.now_ms();
         assert!(e.detection_wanted("belly", now));
         // A camera the configuration does not name is still refused.
         let ghost = vision_rpc::with_owner(

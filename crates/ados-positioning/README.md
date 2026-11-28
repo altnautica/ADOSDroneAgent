@@ -10,7 +10,7 @@
 A GNSS receiver interleaves several protocols on one serial or USB port, and a read can end in the middle of any of them. This crate buffers the bytes, hands back whole frames whose checksums hold, and skips garbage one byte at a time until it finds the next valid frame. On top of the splitter it decodes the common u-blox navigation messages and NMEA GGA/RMC, builds `CFG-VALSET` configuration commands, and drives an RTK base receiver through survey-in or a fixed position.
 
 ```rust
-use ados_positioning::stream::{crc24q, ubx_frame, Frame, Splitter};
+use ados_positioning::stream::{ubx_frame, Frame, Splitter};
 
 // A UBX NAV-DOP message with an 18-byte payload.
 let ubx = ubx_frame(0x01, 0x04, &[0u8; 18]);
@@ -22,9 +22,7 @@ let nmea = format!("${body}*{ck:02X}\r\n");
 
 // An RTCM3 frame: preamble, 10-bit length, payload, CRC-24Q. The payload
 // starts with the 12-bit message number (1005 = 0x3ED).
-let mut rtcm = vec![0xD3, 0x00, 0x02, 0x3E, 0xD0];
-let crc = crc24q(&rtcm);
-rtcm.extend_from_slice(&[(crc >> 16) as u8, (crc >> 8) as u8, crc as u8]);
+let rtcm = ados_rtcm::encode_rtcm3(&[0x3E, 0xD0]);
 
 // Interleave them with line noise, then feed the stream in small reads.
 let mut bytes = vec![0x00, 0xFF, b'x'];
@@ -54,7 +52,7 @@ assert!(splitter.garbage() > 0);
 
 The crate has six modules.
 
-- [`stream`](https://docs.rs/ados-positioning/latest/ados_positioning/stream/) splits one receiver byte stream into [`Frame`](https://docs.rs/ados-positioning/latest/ados_positioning/stream/enum.Frame.html)s. Receivers interleave protocols on one port, and a read can end anywhere, so [`Splitter`](https://docs.rs/ados-positioning/latest/ados_positioning/stream/struct.Splitter.html) buffers across pushes. A frame is accepted only when its checksum holds; on a mismatch, or on bytes that start no known frame, one byte is dropped and the scan resumes. The dropped byte count is available as a garbage counter. It also exposes `ubx_frame`, `ubx_checksum`, `crc24q` and `rtcm_msg_type` for building and inspecting frames.
+- [`stream`](https://docs.rs/ados-positioning/latest/ados_positioning/stream/) splits one receiver byte stream into [`Frame`](https://docs.rs/ados-positioning/latest/ados_positioning/stream/enum.Frame.html)s. Receivers interleave protocols on one port, and a read can end anywhere, so [`Splitter`](https://docs.rs/ados-positioning/latest/ados_positioning/stream/struct.Splitter.html) buffers across pushes. A frame is accepted only when its checksum holds; on a mismatch, or on bytes that start no known frame, one byte is dropped and the scan resumes. The dropped byte count is available as a garbage counter. RTCM3 frames are read with [`ados-rtcm`](https://docs.rs/ados-rtcm), which also builds them. The module exposes `ubx_frame`, `ubx_checksum` and `rtcm_msg_type` for building and inspecting frames.
 - [`ubx`](https://docs.rs/ados-positioning/latest/ados_positioning/ubx/) decodes NAV-PVT, NAV-DOP, NAV-SVIN, NAV-RELPOSNED, TIM-TP, MON-VER and ACK payloads. Offsets follow the u-blox F9 interface description; every decoder checks the payload length first and returns `None` for a short or foreign payload.
 - [`nmea`](https://docs.rs/ados-positioning/latest/ados_positioning/nmea/) decodes GGA and RMC, the fallback when a receiver sends no UBX.
 - [`receiver`](https://docs.rs/ados-positioning/latest/ados_positioning/receiver/) keeps per-receiver navigation state fed by decoded frames and reports a solution (fix type, RTK state, position, accuracy) that goes stale after a fixed timeout.

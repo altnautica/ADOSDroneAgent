@@ -38,10 +38,6 @@ pub use ados_protocol::logd as wire;
 pub mod paths {
     /// On-disk store path.
     pub const DB_PATH: &str = "/var/ados/logd/logs.db";
-    /// Ingest socket: producers write framed msgpack here (trusted, on-box).
-    pub const INGEST_SOCKET: &str = "/run/ados/logd.sock";
-    /// Query socket: the trusted local read plane (CLI, on-box readers).
-    pub const QUERY_SOCKET: &str = "/run/ados/logd-query.sock";
     /// TCP port for the LAN read plane (authenticated, rate-limited).
     pub const QUERY_TCP_PORT: u16 = 8090;
 
@@ -56,14 +52,20 @@ pub mod paths {
             .unwrap_or_else(|| DB_PATH.to_string())
     }
 
-    /// The ingest socket, resolved under `ADOS_RUN_DIR` (else `/run/ados`).
+    /// Ingest socket: producers write framed msgpack here (trusted, on-box).
+    /// Resolved under `ADOS_RUN_DIR` (else `/run/ados`).
     pub fn ingest_socket() -> String {
-        format!("{}/logd.sock", tap_root())
+        ados_protocol::paths::logd_sock()
+            .to_string_lossy()
+            .into_owned()
     }
 
-    /// The query socket, resolved under `ADOS_RUN_DIR` (else `/run/ados`).
+    /// Query socket: the trusted local read plane (CLI, on-box readers).
+    /// Resolved under `ADOS_RUN_DIR` (else `/run/ados`).
     pub fn query_socket() -> String {
-        format!("{}/logd-query.sock", tap_root())
+        ados_protocol::paths::logd_query_sock()
+            .to_string_lossy()
+            .into_owned()
     }
 
     /// The runtime dir the sockets, tap sockets and JSON sidecars live under:

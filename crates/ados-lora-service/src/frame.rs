@@ -154,6 +154,11 @@ impl Beacon {
         p
     }
 
+    /// Decode a beacon payload, accepting exactly what [`Beacon::to_payload`]
+    /// emits, so a decoded beacon re-encodes to the same bytes: a battery of
+    /// 0..=100 % or the no-battery marker, a mode of at most [`MAX_MODE`]
+    /// printable ASCII characters (no spaces), both or neither coordinate
+    /// marked absent, and no bytes after the mode.
     pub fn from_payload(p: &[u8]) -> Result<Self, FrameError> {
         if p.len() < 12 {
             return Err(FrameError::Payload);
@@ -163,16 +168,22 @@ impl Beacon {
         let alt = i16::from_be_bytes([p[8], p[9]]);
         let batt = p[10];
         let mlen = p[11] as usize;
-        if mlen > MAX_MODE || p.len() < 12 + mlen {
+        if mlen > MAX_MODE || p.len() != 12 + mlen {
             return Err(FrameError::Payload);
         }
-        let mode = std::str::from_utf8(&p[12..12 + mlen]).map_err(|_| FrameError::Payload)?;
+        let mode = &p[12..];
+        if !mode.iter().all(u8::is_ascii_graphic)
+            || (batt > 100 && batt != NO_BATT)
+            || ((lat == NO_POS) != (lon == NO_POS))
+        {
+            return Err(FrameError::Payload);
+        }
         Ok(Beacon {
-            position: (lat != NO_POS && lon != NO_POS)
-                .then(|| (f64::from(lat) / 1e7, f64::from(lon) / 1e7)),
+            position: (lat != NO_POS).then(|| (f64::from(lat) / 1e7, f64::from(lon) / 1e7)),
             alt_m: (alt != NO_ALT).then_some(f64::from(alt)),
             battery_pct: (batt != NO_BATT).then_some(batt),
-            mode: mode.to_string(),
+            // All printable ASCII, checked above.
+            mode: mode.iter().map(|&b| char::from(b)).collect(),
         })
     }
 }

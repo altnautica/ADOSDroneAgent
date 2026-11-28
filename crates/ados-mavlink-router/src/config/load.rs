@@ -55,8 +55,8 @@ impl MavlinkConfig {
     /// real startup entry, so it also publishes the config-status sidecar: a
     /// malformed config surfaces on the remote Health view, not just in the log.
     pub fn load() -> Self {
-        let path = std::env::var("ADOS_CONFIG").unwrap_or_else(|_| CONFIG_YAML.to_string());
-        let (config, error) = Self::load_reporting(Path::new(&path));
+        let path = ados_protocol::paths::config_path();
+        let (config, error) = Self::load_reporting(&path);
         ados_config::write_config_status("mavlink", error.as_deref());
         config
     }

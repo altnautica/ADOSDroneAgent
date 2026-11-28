@@ -203,10 +203,7 @@ const STATE_READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// The router's vehicle-state socket, under the agent's run directory
 /// (`ADOS_RUN_DIR`, default `/run/ados`), the same resolution the services use.
 fn state_socket_path() -> PathBuf {
-    std::env::var_os("ADOS_RUN_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/run/ados"))
-        .join("state.sock")
+    ados_protocol::paths::state_sock()
 }
 
 /// Whether a profile carries a vehicle link an upgrade would drop. A visor's

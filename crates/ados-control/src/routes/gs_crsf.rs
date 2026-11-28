@@ -75,32 +75,13 @@ fn crsf_cmd_sock(run_dir: &Path) -> PathBuf {
 // Profile gate (mirrors the sibling ground-station routes).
 // ---------------------------------------------------------------------------
 
-/// True when the node resolves to the ground-station profile.
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-/// The `404` profile-mismatch response, byte-identical to the sibling gates.
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
 // ---------------------------------------------------------------------------
 // GET /api/v1/ground-station/crsf
 // ---------------------------------------------------------------------------
 
 /// `GET /api/v1/ground-station/crsf` → the lane's latest state sidecar.
 pub async fn get_crsf_status(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
-    read_status(&sidecar_path(&state.run_dir), SystemTime::now())
+    read_status(&sidecar_path(&state.paths.run_dir), SystemTime::now())
 }
 
 /// The read logic against an explicit path + a reference "now", so a test can
@@ -208,10 +189,13 @@ pub async fn post_crsf_channels(
     State(state): State<AppState>,
     Json(body): Json<CrsfChannelsBody>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
-    command_response(crsf_cmd(&crsf_cmd_sock(&state.run_dir), &channels_request(body)).await)
+    command_response(
+        crsf_cmd(
+            &crsf_cmd_sock(&state.paths.run_dir),
+            &channels_request(body),
+        )
+        .await,
+    )
 }
 
 /// The `set_channels` op for a channel-injection body.
@@ -253,15 +237,12 @@ pub async fn post_crsf_param_write(
     State(state): State<AppState>,
     Json(body): Json<CrsfParamWriteBody>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let request = json!({
         "op": "param_write",
         "field_index": body.field_index,
         "data": body.data,
     });
-    command_response(crsf_cmd(&crsf_cmd_sock(&state.run_dir), &request).await)
+    command_response(crsf_cmd(&crsf_cmd_sock(&state.paths.run_dir), &request).await)
 }
 
 #[cfg(test)]
@@ -303,19 +284,6 @@ mod tests {
             }
         });
         (sock, rx)
-    }
-
-    // ── the profile gate shape ───────────────────────────────────────────────
-
-    #[tokio::test]
-    async fn profile_mismatch_golden_body() {
-        let resp = profile_mismatch();
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-        let body = body_json(resp).await;
-        assert_eq!(
-            body,
-            json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-        );
     }
 
     // ── the staleness-gated status read ──────────────────────────────────────

@@ -121,6 +121,10 @@ fn profile_after_grace(wait: impl FnOnce(), resolve: impl FnOnce() -> String) ->
     resolve()
 }
 
+/// Ceiling for one `systemctl` call. A stop waits out every `PartOf=` unit's
+/// own stop timeout, so this sits well above systemd's 90 s default.
+const SYSTEMCTL_TIMEOUT: Duration = Duration::from_secs(300);
+
 /// The `switch-profile` entry: resolve the profile exactly as the supervisor
 /// will at its start, then run the switch against the host's systemd.
 pub fn run() -> ExitCode {
@@ -132,17 +136,16 @@ pub fn run() -> ExitCode {
     persist_profile_conf(&profile);
     let deployed = |unit: &str| Path::new(SYSTEMD_DIR).join(unit).exists();
     let mut systemctl = |args: &[&str]| {
-        let ok = std::process::Command::new("systemctl")
+        let out = ados_proc::Cmd::new("systemctl")
             .args(args)
-            .status()
-            .is_ok_and(|s| s.success());
-        if !ok {
+            .run_blocking(SYSTEMCTL_TIMEOUT);
+        if !out.success() {
             eprintln!(
-                "ados-supervisor switch-profile: systemctl {} failed",
+                "ados-supervisor switch-profile: systemctl {} failed ({out:?})",
                 args.join(" ")
             );
         }
-        ok
+        out.success()
     };
     if switch_units(&profile, units::read_host_kind(), &deployed, &mut systemctl) {
         ExitCode::SUCCESS

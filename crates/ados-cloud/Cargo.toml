@@ -22,7 +22,11 @@ ados-protocol = { workspace = true, features = ["tracing-layer", "tls", "schema"
 # the same tier the drone runs on, not a second implementation.
 ados-offload = { workspace = true }
 ados-config = { path = "../ados-config" }
+# The one bounded command runner (the enrichment probes).
+ados-proc = { path = "../ados-proc" }
 ados-plugin-host = { path = "../ados-plugin-host" }
+# The board sidecar contract (`BoardFingerprint`) and its one reader.
+ados-hal-probe = { workspace = true }
 # The per-adapter stable-MAC verdicts the heartbeat's `macStability` block
 # carries. The projection lives in the crate that owns the state file so the
 # LAN status body and this heartbeat ship one shape, not two.

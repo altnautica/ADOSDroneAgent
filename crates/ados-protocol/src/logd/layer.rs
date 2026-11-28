@@ -40,11 +40,6 @@ use tracing_subscriber::registry::LookupSpan;
 
 use crate::logd::{Fields, IngestFrame, Level, LogFrame};
 
-/// Default ingest socket path. Producers connect here to write framed records.
-/// Re-exported from [`crate::logd::emitter`] so the path has one source of truth
-/// shared by the log layer and the event emitter.
-pub use crate::logd::emitter::DEFAULT_INGEST_SOCK;
-
 /// Channel capacity between the layer and the background shipper. Sized so a
 /// burst of records rides through a brief writer stall without dropping, while
 /// bounding the memory a runaway producer can pin.
@@ -137,7 +132,7 @@ impl<S> LogdLayer<S> {
     /// Build a layer for the default ingest socket, tagging every frame with
     /// `source` (the binary name). Safe to call from any binary, async or not.
     pub fn new(source: impl Into<String>) -> Self {
-        Self::with_socket(source, DEFAULT_INGEST_SOCK)
+        Self::with_socket(source, crate::paths::logd_sock())
     }
 
     /// Build a layer that ships to an explicit socket path (used by tests).

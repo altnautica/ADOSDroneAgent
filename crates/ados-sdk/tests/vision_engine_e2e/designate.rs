@@ -62,8 +62,9 @@ async fn a_detection_lease_from_the_sdk_holds_the_engine_on_under_the_plugins_na
     assert_eq!(reply.camera_id, CAMERA);
     assert!(reply.detecting);
     assert!(reply.until_ms.is_some());
-    // The host stamped this plugin as the lease owner.
-    let now = ados_protocol::framebus::mono_ns() / 1_000_000;
+    // The host stamped this plugin as the lease owner. Leases run on the
+    // engine's ADOS time, so the status is read at that time.
+    let now = engine.engine.now_ms();
     let status = engine.engine.detection_status(&[], now);
     let leases = &status.cameras[CAMERA].leases;
     assert_eq!(leases.len(), 1);

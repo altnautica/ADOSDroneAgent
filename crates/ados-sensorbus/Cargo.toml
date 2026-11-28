@@ -14,6 +14,7 @@ path = "src/lib.rs"
 
 [dependencies]
 ados-protocol = { workspace = true }
+bytes = { workspace = true }
 prost = "0.14"
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -86,13 +86,11 @@ pub(crate) fn models_dir() -> PathBuf {
     )
 }
 
-/// Read `vision.models_dir` out of `/etc/ados/config.yaml` (or the `ADOS_CONFIG`
-/// override), returning `None` when the file / section / field is absent or
-/// blank so the caller falls through to the env / default.
+/// Read `vision.models_dir` out of the agent config, returning `None` when the
+/// file / section / field is absent or blank so the caller falls through to the
+/// env / default.
 fn models_dir_from_config() -> Option<PathBuf> {
-    let path =
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
-    models_dir_from_config_at(Path::new(&path))
+    models_dir_from_config_at(&ados_protocol::paths::config_path())
 }
 
 /// The path-explicit core of [`models_dir_from_config`]: read `vision.models_dir`

@@ -3,23 +3,19 @@
 
 use std::path::PathBuf;
 
-/// The lane state sidecar: the `GET /api/v1/lora` body minus `present`.
-pub const LORA_JSON: &str = "/run/ados/lora.json";
-
-/// Beacons heard on the lane, newest first: the `GET /api/v1/lora/beacons` body.
-pub const LORA_BEACONS_JSON: &str = "/run/ados/lora-beacons.json";
-
 /// Schema version of both sidecars, kept equal to the `contracts.toml` rows.
 pub const LORA_SIDECAR_VERSION: u16 = 1;
 
-/// The lane state sidecar path, honouring `ADOS_RUN_DIR`.
+/// The lane state sidecar (`GET /api/v1/lora` minus `present`), honouring
+/// `ADOS_RUN_DIR`.
 pub fn lora_json() -> PathBuf {
-    ados_protocol::paths::run_dir().join(ados_protocol::paths::LORA_JSON)
+    ados_protocol::paths::lora_json()
 }
 
-/// The beacons sidecar path, honouring `ADOS_RUN_DIR`.
+/// Beacons heard on the lane, newest first (`GET /api/v1/lora/beacons`),
+/// honouring `ADOS_RUN_DIR`.
 pub fn lora_beacons_json() -> PathBuf {
-    ados_protocol::paths::run_dir().join(ados_protocol::paths::LORA_BEACONS_JSON)
+    ados_protocol::paths::lora_beacons_json()
 }
 
 #[cfg(test)]

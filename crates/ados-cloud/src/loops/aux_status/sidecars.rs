@@ -8,8 +8,8 @@ use super::*;
 /// A lingering sidecar from a stopped pipeline must not keep advertising a
 /// camera as ready, so an un-refreshed file reads as unknown rather than as its
 /// last value, and a discovered camera over a failed pipeline reads as `error`.
-pub(super) fn read_camera_state(path: &str, now: f64) -> Option<String> {
-    read_effective_state(Path::new(path), now, CAMERA_STATE_LIVE_S)
+pub(super) fn read_camera_state(path: impl AsRef<Path>, now: f64) -> Option<String> {
+    read_effective_state(path.as_ref(), now, CAMERA_STATE_LIVE_S)
         .map(|state| state.as_str().to_string())
 }
 
@@ -28,7 +28,7 @@ pub(super) fn read_camera_state(path: &str, now: f64) -> Option<String> {
 /// An absent or stale sidecar reads as `None` (unknown), never as one leg — a
 /// pod shipping two concurrent legs must not be reported as single-camera
 /// merely because nobody could read the file.
-pub(super) fn read_video_leg_count(path: &str, now: f64) -> Option<u8> {
+pub(super) fn read_video_leg_count(path: impl AsRef<Path>, now: f64) -> Option<u8> {
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     let updated = doc.get("updated_at_unix").and_then(Value::as_f64)?;
     if updated <= 0.0 || now - updated > VIDEO_STREAMS_STALE_S {
@@ -38,7 +38,7 @@ pub(super) fn read_video_leg_count(path: &str, now: f64) -> Option<u8> {
     u8::try_from(streams.len()).ok()
 }
 
-pub(super) fn read_video_state(path: &str, now: f64) -> Option<String> {
+pub(super) fn read_video_state(path: impl AsRef<Path>, now: f64) -> Option<String> {
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     let updated = doc.get("updated_at_unix").and_then(Value::as_f64)?;
     if updated <= 0.0 || now - updated > VIDEO_STREAMS_STALE_S {
@@ -65,22 +65,14 @@ pub(super) fn read_video_state(path: &str, now: f64) -> Option<String> {
 }
 
 /// Read the board descriptors from the board sidecar: name, SoC, tier.
-pub(super) fn read_board(path: &str) -> (Option<String>, Option<String>, Option<u8>) {
-    let Ok(text) = std::fs::read_to_string(path) else {
+pub(super) fn read_board(path: impl AsRef<Path>) -> (Option<String>, Option<String>, Option<u8>) {
+    let Some(fp) = ados_hal_probe::board_sidecar::read_sidecar(path.as_ref()) else {
         return (None, None, None);
     };
-    let Ok(doc) = serde_json::from_str::<Value>(&text) else {
-        return (None, None, None);
-    };
-    let s = |k: &str| {
-        doc.get(k)
-            .and_then(Value::as_str)
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
-    };
-    let tier = doc
-        .get("tier")
-        .and_then(Value::as_u64)
-        .and_then(|t| u8::try_from(t).ok());
-    (s("name"), s("soc"), tier)
+    let non_empty = |v: String| (!v.is_empty()).then_some(v);
+    (
+        non_empty(fp.name),
+        non_empty(fp.soc),
+        u8::try_from(fp.tier).ok(),
+    )
 }

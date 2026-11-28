@@ -105,7 +105,12 @@ COMMENT_MARKER = re.compile(r"^\s*(?:///|//!|//)\s?")
 #: (pairing, mesh bring-up, captive portal, kiosk, the residual auth module)
 #: to describe the Rust behaviour; citations of Python that still exists say
 #: "must agree with" instead of "mirrors".
-MIN_CITATIONS = 54
+#:
+#: 54 -> 51: the dead Python WFB key manager was deleted; the Rust key-size,
+#: public-half offset and fingerprint readers that cited it now say what they do.
+#: 51 -> 46: the native front's comments that cited deleted Python handlers as
+#: their parity source were rewritten to describe the wire shape clients parse.
+MIN_CITATIONS = 46
 
 
 def _rust_sources() -> list[Path]:

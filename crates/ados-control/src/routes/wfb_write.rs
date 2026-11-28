@@ -159,7 +159,7 @@ pub async fn set_wfb_channel(Json(req): Json<ChannelRequest>) -> Response {
 /// so a test can point it at a temp socket without mutating process-global env.
 async fn set_wfb_channel_at(socket: &Path, channel: i64) -> Response {
     // 1. The channel must be a standard WFB channel. An unknown channel is the
-    //    400 with the valid-channel list rendered as a Python-list repr.
+    //    400 with the valid-channel list rendered as `[a, b, ...]`.
     let ch = match ados_protocol::wfb_status::get_channel(channel) {
         Some(ch) => ch,
         None => {
@@ -249,7 +249,12 @@ const TX_POWER_DEFAULT_CEILING: i64 = 15;
 /// `ok: false` is the `500 apply_failed`; an unreachable socket is the
 /// no-manager `503` (no persist). Never panics on an absent socket.
 pub async fn set_wfb_tx_power(Json(req): Json<TxPowerRequest>) -> Response {
-    set_wfb_tx_power_at(&wfb_cmd_sock(), &config_yaml_path(), req.tx_power_dbm).await
+    set_wfb_tx_power_at(
+        &wfb_cmd_sock(),
+        &ados_protocol::paths::config_path(),
+        req.tx_power_dbm,
+    )
+    .await
 }
 
 /// The tx-power-write logic against an explicit radio command socket + config
@@ -357,14 +362,6 @@ fn tx_power_effective_from_reply(reply: &Value) -> Result<Value, TxPowerRefusal>
         None => Value::Null,
     };
     Ok(effective)
-}
-
-/// The agent config path (`ADOS_CONFIG`, default `/etc/ados/config.yaml`), the
-/// same resolution the sibling read routes use and the Python `CONFIG_YAML`.
-pub(crate) fn config_yaml_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string()),
-    )
 }
 
 /// The configured TX-power ceiling: `video.wfb.tx_power_max_dbm` from the agent

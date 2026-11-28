@@ -56,12 +56,12 @@ impl Drop for ReceiverAdvert {
 /// `bat0` IPv4 address and the aggregator `listen_port`. Returns `None` when
 /// the mesh interface has no IP yet (the loop retries) or mDNS is unavailable.
 #[cfg(target_os = "linux")]
-pub fn advertise_receiver(
+pub async fn advertise_receiver(
     service_type: &str,
     mesh_iface: &str,
     port: u16,
 ) -> Option<ReceiverAdvert> {
-    let mesh_ip = iface_ipv4(mesh_iface)?;
+    let mesh_ip = iface_ipv4_bounded(mesh_iface).await?;
     let daemon = match ServiceDaemon::new() {
         Ok(d) => d,
         Err(e) => {
@@ -111,7 +111,7 @@ pub fn advertise_receiver(
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn advertise_receiver(
+pub async fn advertise_receiver(
     _service_type: &str,
     _mesh_iface: &str,
     _port: u16,
@@ -128,7 +128,7 @@ pub async fn resolve_receiver(
     mesh_iface: &str,
     timeout: Duration,
 ) -> Option<(String, u16)> {
-    let bat_ip = iface_ipv4(mesh_iface);
+    let bat_ip = iface_ipv4_bounded(mesh_iface).await;
     let daemon = ServiceDaemon::new().ok()?;
     let ty = normalise_service_type(service_type);
     let rx = match daemon.browse(&ty) {
@@ -203,18 +203,6 @@ fn normalise_service_type(service_type: &str) -> String {
     } else {
         format!("{trimmed}.local.")
     }
-}
-
-/// Parse the first IPv4 address bound to `iface` out of `ip -4 addr show dev`.
-/// Returns `None` when the interface has no address (the loop retries).
-#[cfg(target_os = "linux")]
-fn iface_ipv4(iface: &str) -> Option<Ipv4Addr> {
-    let out = std::process::Command::new("ip")
-        .args(["-4", "addr", "show", "dev", iface])
-        .output()
-        .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    parse_iface_ipv4(&text)
 }
 
 /// The first IPv4 address bound to `iface`, read through `ip -4 addr show dev`

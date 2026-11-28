@@ -151,26 +151,12 @@ impl LinkFeedback {
     }
 }
 
-/// Where the drone publishes the last feedback record it received.
-///
-/// The receiving process (the MAVLink router, which owns the aux uplink) and
-/// the consuming process (the radio service, which owns the bitrate ladder) are
-/// separate, so the sample crosses via a sidecar file rather than a socket —
-/// the same shape the encoder-ceiling reconcile already uses, and readable by
-/// an operator running `cat` during a bench session.
-pub const LINK_FEEDBACK_SIDECAR: &str = "/run/ados/link-feedback.json";
-
-/// The sidecar path, honouring the `ADOS_RUN_DIR` override so a test (and a
-/// sim-bench run) can point the writer and the reader at the same temp dir
-/// rather than the real `/run/ados`.
-pub fn sidecar_path() -> std::path::PathBuf {
-    match std::env::var("ADOS_RUN_DIR") {
-        Ok(dir) if !dir.trim().is_empty() => {
-            std::path::PathBuf::from(dir).join("link-feedback.json")
-        }
-        _ => std::path::PathBuf::from(LINK_FEEDBACK_SIDECAR),
-    }
-}
+// The drone publishes the last feedback record it received to the
+// `link-feedback` sidecar (`crate::paths::link_feedback_json`). The receiving
+// process (the MAVLink router, which owns the aux uplink) and the consuming
+// process (the radio service, which owns the bitrate ladder) are separate, so
+// the sample crosses via a sidecar file rather than a socket, readable by an
+// operator running `cat` during a bench session.
 
 /// How long a received sample stays usable.
 ///

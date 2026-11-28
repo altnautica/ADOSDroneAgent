@@ -113,6 +113,9 @@ async fn main() {
         reid_model_id,
         config.detection_policy(),
     );
+    // ADOS time for leases, model timing and map freshness: the plugin relay
+    // on a node following the simulator's clock, wall otherwise.
+    engine.set_clock(ados_time::relay_clock(&config.sim.gate, &run_dir()));
     // The demand mode, designation hold, box cutoff and both confidence
     // thresholds, as the engine applies them.
     tracing::info!(policy = ?config.detection_policy(), "detection demand policy");
@@ -372,7 +375,7 @@ async fn main() {
         // The detector's and the depth layer's demand state ride in the
         // sidecar for `GET /api/vision/status`.
         let fill = move |s: &mut ados_protocol::vision_status::VisionStatus| {
-            let now_ms = mono_ns() / 1_000_000;
+            let now_ms = engine.now_ms();
             s.detection = Some(engine.detection_status(&camera_ids, now_ms));
             s.depth = Some(engine.depth_status(&camera_ids, now_ms));
         };

@@ -11,7 +11,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
-use tokio::net::UnixStream;
 
 use crate::state::AppState;
 
@@ -93,7 +92,7 @@ pub async fn via_pilot(state: &AppState, cmd: &str, args: Option<Value>) -> Opti
     if !routes_to_pilot(action, live_control_mode(state).as_deref()) {
         return None;
     }
-    let socket = state.run_dir.join(ados_protocol::paths::PILOT_SOCK);
+    let socket = state.paths.run_dir.join(ados_protocol::paths::PILOT_SOCK);
     Some(match send_action(&socket, action, args).await {
         Ok(res) => {
             let ok = res.get("ok").and_then(Value::as_bool).unwrap_or(false);
@@ -118,35 +117,13 @@ async fn send_action(
     action: &str,
     args: Option<Value>,
 ) -> std::io::Result<Value> {
-    use ados_protocol::pilot;
-    let stream = UnixStream::connect(socket).await?;
-    let (mut rd, mut wr) = stream.into_split();
     let mut req = json!({"op": "action", "name": action, "src": "api", "id": "api"});
     if let Some(args) = args {
         req["args"] = args;
     }
-    let (_, body) = pilot::json_to_request_body(&req).map_err(std::io::Error::other)?;
-    pilot::write_msg(&mut wr, &body)
-        .await
-        .map_err(std::io::Error::other)?;
-    let wait = async {
-        loop {
-            let Some(b) = pilot::read_msg(&mut rd)
-                .await
-                .map_err(std::io::Error::other)?
-            else {
-                return Err(std::io::Error::other("pilot closed"));
-            };
-            if let Ok((op, v)) = pilot::peek_op(&b) {
-                if op == "action_result" {
-                    return serde_json::to_value(&v).map_err(std::io::Error::other);
-                }
-            }
-        }
-    };
-    tokio::time::timeout(REPLY_TIMEOUT, wait)
-        .await
-        .map_err(|_| std::io::Error::other("pilot timeout"))?
+    let (_, body) =
+        ados_protocol::pilot::json_to_request_body(&req).map_err(std::io::Error::other)?;
+    crate::ipc::pilot_client::request(socket, &body, "action_result", REPLY_TIMEOUT).await
 }
 
 #[cfg(test)]

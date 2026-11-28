@@ -6,7 +6,7 @@
 //! `SocatProcess::drop` `killpg`s the tunnel and the peer-poll [`AbortOnDrop`]
 //! guard aborts the poller — then [`cleanup`](BindOrchestrator::cleanup) stops
 //! the bind unit and restarts the normal one. Every transition writes the
-//! cross-process sentinel ([`super::BIND_STATE_SENTINEL`]) so the radio service
+//! cross-process `bind-state` sentinel (`ados_protocol::paths::bind_state_json`) so the radio service
 //! and hop supervisor can answer `is_bind_active()` without an in-process
 //! singleton.
 

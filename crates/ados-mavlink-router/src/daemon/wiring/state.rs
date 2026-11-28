@@ -53,7 +53,9 @@ pub(in crate::daemon) fn spawn(
                 fc,
                 state,
                 swarm_sock,
-                crate::config::CONFIG_YAML.to_string(),
+                ados_protocol::paths::config_path()
+                    .to_string_lossy()
+                    .into_owned(),
                 handle,
                 cancel,
             )

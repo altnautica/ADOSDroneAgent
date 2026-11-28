@@ -48,10 +48,7 @@ pub struct FleetHero {
     pub updated_at_ms: u64,
 }
 
-/// The canonical on-disk location of the published selection.
-pub const FLEET_HERO_JSON: &str = "/run/ados/fleet-hero.json";
-
-/// The bare filename, so [`hero_path`] and [`FLEET_HERO_JSON`] cannot drift.
+/// The bare filename of the published selection under the run directory.
 const FLEET_HERO_FILENAME: &str = "fleet-hero.json";
 
 /// The path to use, honouring `ADOS_RUN_DIR` so a test (or a non-root dev host)
@@ -112,7 +109,7 @@ fn now_unix_ms() -> u64 {
 /// default link id 0, which no drone transmits on, and captured nothing.
 pub fn served_video_link_id() -> Option<u32> {
     let fleet_id =
-        ados_radio::config::WfbConfig::load_from(Path::new(crate::paths::CONFIG_YAML)).fleet_id;
+        ados_radio::config::WfbConfig::load_from(&ados_protocol::paths::config_path()).fleet_id;
     served_video_link_id_from(
         fleet_id,
         Path::new(&hero_path()),
@@ -139,8 +136,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_canonical_path_and_the_filename_agree() {
-        assert_eq!(FLEET_HERO_JSON, format!("/run/ados/{FLEET_HERO_FILENAME}"));
+    fn the_filename_is_the_registered_sidecar() {
+        assert_eq!(FLEET_HERO_FILENAME, ados_protocol::paths::FLEET_HERO_JSON);
     }
 
     #[test]

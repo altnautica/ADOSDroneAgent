@@ -6,13 +6,11 @@
 //! `/run/ados/mavlink.sock`, the same socket the router forwards to the FC. They
 //! are the write companions to the [`crate::routes::signing`] reads.
 //!
-//! ## What the frames are (matched to the Python signing emitter)
+//! ## What the frames are
 //!
-//! The Python routes pack their frames with a standalone v2 encoder whose source
-//! identity is `srcSystem=255, srcComponent=190` (mission-planner component), and
-//! the router forwards the frame verbatim, so the header identity is on the wire.
-//! This surface stamps the same `255/190` source so an enroll/disable from here
-//! is wire-identical to one the Python routes sent.
+//! The frames are MAVLink v2 with the source identity `srcSystem=255,
+//! srcComponent=190` (mission-planner component), and the router forwards the
+//! frame verbatim, so the header identity is on the wire.
 //!
 //! - **`POST /api/mavlink/signing/enroll-fc`** parses the 64-hex-char body into a
 //!   32-byte key and sends `SETUP_SIGNING` (the key + an initial timestamp in
@@ -36,12 +34,12 @@
 //! the new key, and a disable once a frame from the target arrives unsigned.
 //! `verified: false` means no such frame was seen, not that the write failed.
 //!
-//! ## Error shapes (matched verbatim to the Python routes)
+//! ## Error shapes (the wire shapes clients parse)
 //!
 //! Both gate on the FC being connected first (`503 {"detail":"FC not
 //! connected"}` when not). A failure to reach the MAVLink socket is `503
-//! {"detail":"MAVLink command link unavailable"}` (the Python connect-failure
-//! branch). A bad body on enroll is `400 {"detail": <parse error>}` (the exact
+//! {"detail":"MAVLink command link unavailable"}`. A bad body on enroll is
+//! `400 {"detail": <parse error>}` (the exact
 //! `parse_key_hex` message). Any other send failure degrades to the route's
 //! `500 {"detail": ...}` ("enrollment failed" / "disable failed"), never a panic.
 
@@ -68,11 +66,9 @@ use frames::*;
 /// How long a signing write watches the FC's frames for proof it applied.
 const VERIFY_WINDOW: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// The source identity stamped on every signing frame, matching the Python
-/// signing encoder (`srcSystem=255, srcComponent=MAV_COMP_ID_MISSIONPLANNER`), so
-/// an enroll/disable from this surface is wire-identical to one the Python
-/// routes emitted. The router forwards the frame verbatim, so this header is on
-/// the wire and is the parity target.
+/// The source identity stamped on every signing frame
+/// (`srcSystem=255, srcComponent=MAV_COMP_ID_MISSIONPLANNER`). The router
+/// forwards the frame verbatim, so this header is on the wire.
 const SOURCE_SYSTEM_ID: u8 = 255;
 const SOURCE_COMPONENT_ID: u8 = 190;
 
@@ -87,7 +83,7 @@ const AGENT_KEY_FILE: &str = "mavlink-signing.key";
 const EPOCH_2015_UNIX_SECONDS: i64 = 1_420_070_400;
 
 /// 10-microsecond units per second: the `SETUP_SIGNING` `initial_timestamp` is in
-/// 10-µs units, so seconds-since-2015 is scaled by this (`* 100_000` in Python).
+/// 10-µs units, so seconds-since-2015 is scaled by this.
 const TEN_US_PER_SECOND: f64 = 100_000.0;
 
 /// Body for `POST /api/mavlink/signing/enroll-fc`. `key_hex` is the 32-byte key as
@@ -123,16 +119,16 @@ pub struct EnrollRequest {
 /// verified, key_id, enrolled_at}` — `verified` is whether a frame from the
 /// target signed with this key was seen within `VERIFY_WINDOW`, `key_id` the
 /// first 8 hex of sha256(key), never the key. A failure to reach the socket is
-/// the Python `503 "MAVLink command link unavailable"`; any other failure is the
-/// Python `500 "enrollment failed"`. The parsed key bytes are zeroized before the
+/// `503 "MAVLink command link unavailable"`; any other failure is
+/// `500 "enrollment failed"`. The parsed key bytes are zeroized before the
 /// route returns on every path.
 pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequest>) -> Response {
     if !state.fc_connected() {
         return detail(StatusCode::SERVICE_UNAVAILABLE, "FC not connected");
     }
 
-    // Parse + validate the field bounds (the Pydantic ge/le validators), then the
-    // hex. A bad body is a 400 before any send, matching the Python validators.
+    // Parse + validate the field bounds, then the
+    // hex. A bad body is a 400 before any send.
     let fc = crate::fc_target::fc_target(&state);
     let target_system = match bounded_u8(req.target_system.unwrap_or(i64::from(fc.0)), 1, 255) {
         Ok(v) => v,
@@ -147,8 +143,8 @@ pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequ
         return detail(StatusCode::BAD_REQUEST, "link_id out of range");
     }
 
-    // parse_key_hex parity: a non-64-char or non-hex body is a 400 carrying the
-    // exact Python error message. The returned bytes are sensitive.
+    // A non-64-char or non-hex body is a 400 carrying the exact error message
+    // clients show. The returned bytes are sensitive.
     let mut key = match parse_key_hex(&req.key_hex) {
         Ok(bytes) => bytes,
         Err(msg) => return detail(StatusCode::BAD_REQUEST, msg),
@@ -182,7 +178,7 @@ pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequ
         }
     };
 
-    // Send twice, 200 ms apart, matching the Python double-send for radio
+    // Send twice, 200 ms apart, for radio
     // resilience. A failure on the first frame is the link-unavailable 503.
     if let Err(e) = stream.write_frame(&frame).await {
         zeroize(&mut key);
@@ -300,8 +296,8 @@ pub struct DisableRequest {
 /// true, verified}`, `verified` being whether an unsigned frame from the target
 /// was seen within `VERIFY_WINDOW`. The frame itself is unsigned, so an FC
 /// that enforces signing applies it only from its USB channel; anywhere else
-/// it is dropped and `verified` stays false. A socket failure is the Python
-/// `503 "MAVLink command link unavailable"`; any other failure is the Python
+/// it is dropped and `verified` stays false. A socket failure is
+/// `503 "MAVLink command link unavailable"`; any other failure is
 /// `500 "disable failed"`.
 pub async fn disable_on_fc(
     State(state): State<AppState>,

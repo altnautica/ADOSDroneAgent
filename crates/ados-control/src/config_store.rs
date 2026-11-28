@@ -33,11 +33,6 @@ use std::time::{Duration, Instant};
 
 use serde_norway::{Mapping, Value as Yaml};
 
-/// The lock file serialising writes to the canonical config document. Shared
-/// with the supervisor's bind writer and the Python config writer; a lock only
-/// one participant takes is not a lock.
-pub const CONFIG_LOCK_PATH: &str = "/run/ados/config.yaml.lock";
-
 /// How long a writer waits for the lock before giving up. A holder keeps it only
 /// for a YAML serialise plus an atomic rename, so reaching this bound means a
 /// writer is stuck; the same bound the Python writer uses.
@@ -87,8 +82,8 @@ pub struct ConfigWrite<T> {
 /// staging copy), so a non-canonical write neither contends on nor is serialised
 /// by the node's. Same resolution as the Python writer's `_lock_path_for`.
 pub fn lock_path_for(config_path: &Path) -> PathBuf {
-    if config_path == Path::new(crate::config::CONFIG_YAML) {
-        return PathBuf::from(CONFIG_LOCK_PATH);
+    if config_path == ados_protocol::paths::config_path() {
+        return ados_config::config_lock_path();
     }
     let mut name = config_path
         .file_name()
@@ -443,8 +438,8 @@ mod tests {
     #[test]
     fn the_canonical_document_shares_the_node_lock() {
         assert_eq!(
-            lock_path_for(Path::new(crate::config::CONFIG_YAML)),
-            PathBuf::from(CONFIG_LOCK_PATH)
+            lock_path_for(&ados_protocol::paths::config_path()),
+            ados_config::config_lock_path()
         );
         assert_eq!(
             lock_path_for(Path::new("/tmp/x/config.yaml")),

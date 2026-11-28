@@ -138,30 +138,29 @@ fn parse_supported_modes_absent_is_empty() {
 // ── VID:PID classification table ─────────────────────────────────────────
 
 #[test]
-fn vid_pid_table_matches_python_compatible_set() {
-    // Every (VID, PID) the Python WFB_COMPATIBLE table carries must classify
-    // as a known WFB adapter with the exact same label.
-    let cases: &[(u16, u16, &str)] = &[
-        (0x0BDA, 0x8812, "RTL8812AU"),
-        (0x0BDA, 0x881A, "RTL8812AU (alt)"),
-        (0x0BDA, 0x881B, "RTL8812AU (alt)"),
-        (0x0BDA, 0x881C, "RTL8812AU (alt)"),
-        (0x0BDA, 0xA81A, "RTL8812AU (a81a)"),
-        (0x0BDA, 0xB812, "RTL8812EU"),
-        (0x2357, 0x0120, "RTL8812AU (TP-Link)"),
-        (0x2357, 0x0101, "RTL8812AU (TP-Link alt)"),
-    ];
-    for (vid, pid, label) in cases {
+fn vid_pid_table_classifies_every_contract_entry() {
+    // Every [[compatible]] row of wfb-adapters.toml classifies as a known WFB
+    // adapter with exactly that row's label.
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ados-protocol/wfb-adapters.toml"
+    );
+    let text = std::fs::read_to_string(path).expect("read wfb-adapters.toml");
+    let table: toml::Table = text.parse().expect("parse wfb-adapters.toml");
+    let rows = table["compatible"].as_array().expect("[[compatible]] rows");
+    assert!(!rows.is_empty());
+    for row in rows {
+        let vid = row["vid"].as_integer().expect("vid") as u16;
+        let pid = row["pid"].as_integer().expect("pid") as u16;
+        let label = row["label"].as_str().expect("label");
         assert_eq!(
-            wfb_compatible_label(*vid, *pid),
-            Some(*label),
+            wfb_compatible_label(vid, pid),
+            Some(label),
             "table miss for {vid:#06x}:{pid:#06x}"
         );
     }
     // A PID outside the table is not known.
     assert_eq!(wfb_compatible_label(0x0BDA, 0x0000), None);
-    // The old wrong 0x8812 EU label is gone — 0x8812 is the AU rebadge.
-    assert_eq!(wfb_compatible_label(0x0BDA, 0x8812), Some("RTL8812AU"));
 }
 
 #[test]

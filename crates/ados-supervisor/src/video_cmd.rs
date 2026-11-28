@@ -21,12 +21,6 @@ use tokio::sync::watch;
 use crate::bind;
 use crate::process_manager::{self, ProcessManager};
 
-/// Command socket the supervisor serves and the plugin host forwards
-/// `video.source.set` to. Hardcoded to the canonical run dir (mirrors the gpio
-/// command socket) — the video pipeline only runs on a root install under
-/// `/run/ados`; a rootless dev host has no pipeline to reconfigure.
-pub const VIDEO_CMD_SOCK: &str = "/run/ados/video-cmd.sock";
-
 /// The video pipeline unit the supervisor restarts after a source-list change.
 /// ados-video resolves its leg list once at startup, so a *restart* (not a
 /// reload) is what makes a new source list take effect.
@@ -88,8 +82,9 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024;
 /// until someone restarted the supervisor.
 pub async fn run(mut shutdown: watch::Receiver<bool>) {
     let pm = process_manager::select();
+    let sock = ados_protocol::paths::video_cmd_sock();
     let listener = loop {
-        match bind_command_socket(VIDEO_CMD_SOCK, 0o660) {
+        match bind_command_socket(&sock, 0o660) {
             Ok(l) => break l,
             Err(e) => {
                 tracing::warn!(error = %e, "video command socket bind failed; retrying");
@@ -104,7 +99,7 @@ pub async fn run(mut shutdown: watch::Receiver<bool>) {
     // and admits only root and operator-group peers. The plugin host runs as
     // root and forwards `video.source.set` behind its capability gate; a plugin
     // process itself cannot open this socket.
-    tracing::info!(path = VIDEO_CMD_SOCK, "video command socket listening");
+    tracing::info!(path = %sock.display(), "video command socket listening");
 
     let serve = serve_rpc(listener, MAX_REQUEST_BYTES, move |req: Vec<u8>| {
         let pm = pm.clone();
@@ -120,7 +115,7 @@ pub async fn run(mut shutdown: watch::Receiver<bool>) {
         _ = serve => {}
         _ = shutdown.changed() => {}
     }
-    let _ = std::fs::remove_file(VIDEO_CMD_SOCK);
+    let _ = std::fs::remove_file(&sock);
     tracing::info!("video command socket stopped");
 }
 
@@ -225,8 +220,8 @@ async fn dispatch(req: &[u8], pm: &dyn ProcessManager) -> Value {
     // names another owner's leg, or a plugin primary over the operator's, is
     // refused whole with nothing written.
     match bind::keys::persist_video_cameras(
-        Path::new(bind::CONFIG_YAML),
-        Path::new(bind::CONFIG_LOCK_PATH),
+        &ados_protocol::paths::config_path(),
+        &ados_config::config_lock_path(),
         cameras,
         owner,
     ) {
@@ -242,11 +237,12 @@ async fn dispatch(req: &[u8], pm: &dyn ProcessManager) -> Value {
     // the actual restart (not just the config write). A restart failure is a
     // real failure the caller logs + retries — the config is saved (persisted:
     // true) and will apply on the next start, but the streams are not live yet.
-    let captured = std::fs::read_to_string(bind::CONFIG_YAML)
+    let config = ados_protocol::paths::config_path();
+    let captured = std::fs::read_to_string(&config)
         .map(|t| ados_config::cameras::declared_cameras_from(&t).captured)
         .unwrap_or(0);
     let allowed = vision_allowed(&crate::config::AgentConfig::load_from(
-        Path::new(bind::CONFIG_YAML),
+        &config,
         &ados_config::profile_conf_path(),
         Path::new(ados_config::MESH_ROLE_PATH),
     ));

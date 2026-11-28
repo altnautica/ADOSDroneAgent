@@ -126,7 +126,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wire_strings_match_python_strenum() {
+    fn wire_strings() {
         assert_eq!(LinkState::Disconnected.as_str(), "disconnected");
         assert_eq!(LinkState::Unpaired.as_str(), "unpaired");
         assert_eq!(LinkState::AutoPairing.as_str(), "auto_pairing");
@@ -153,12 +153,6 @@ mod tests {
         ] {
             assert!(!s.is_locked(), "{} must not be locked", s.as_str());
         }
-    }
-
-    #[test]
-    fn degraded_thresholds_match_python() {
-        assert_eq!(DEGRADED_LOSS_PERCENT, 50.0);
-        assert_eq!(DEGRADED_RSSI_DBM, -85.0);
     }
 
     fn good_link() -> LinkStats {

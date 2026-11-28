@@ -302,13 +302,14 @@ pub async fn get_status(State(state): State<AppState>) -> Json<Value> {
     // `cameraUsbRecovery` the cloud heartbeat and the consolidated status carry),
     // present only when their sidecars are fresh + valid.
     if let Some(obj) = body.as_object_mut() {
-        for (key, value) in crate::routes::status_full::read_camera_status(&state.run_dir) {
+        for (key, value) in crate::routes::status_full::read_camera_status(&state.paths.run_dir) {
             obj.insert(key, value);
         }
         // The reconciler verdicts ride the same seam: `managementLink`,
         // `mgmtLinkMode`, `usbRehomeState`, `wifiPowersave`. Both status routes
         // fold them so a GCS on either endpoint sees the same reading.
-        for (key, value) in crate::routes::status_full::read_reconciler_status(&state.run_dir) {
+        for (key, value) in crate::routes::status_full::read_reconciler_status(&state.paths.run_dir)
+        {
             obj.insert(key, value);
         }
     }

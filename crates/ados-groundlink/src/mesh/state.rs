@@ -5,8 +5,6 @@
 
 use serde::Serialize;
 
-use crate::paths::MESH_STATE_JSON;
-
 /// Schema version of the `mesh-state.json` sidecar. Bump on an incompatible
 /// field-set change; a reader compares it best-effort via
 /// `ados_protocol::sidecar::check_sidecar_version` and reads anyway on a
@@ -81,7 +79,8 @@ impl MeshSnapshot {
     /// Write the snapshot to `mesh-state.json` (Contract-E path) atomically.
     /// Best-effort: an I/O error is logged by the caller, never fatal.
     pub fn write(&self) -> std::io::Result<()> {
-        let path = std::path::Path::new(MESH_STATE_JSON);
+        let path = ados_protocol::paths::mesh_state_json();
+        let path = path.as_path();
         ados_protocol::sidecar::write_json_atomic(path, self, 0o644)
     }
 

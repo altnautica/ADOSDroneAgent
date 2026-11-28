@@ -39,19 +39,17 @@ pub struct SetupService {
     inner: Arc<Inner>,
 }
 
-fn epoch_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 /// Start the engine task on the daemon's FC link and return the `setup.*`
 /// op handler for [`Daemon::run`].
 pub fn start(daemon: &Daemon) -> Arc<dyn SetupHandler> {
     let dir = std::env::var(DIR_ENV).unwrap_or_else(|_| DEFAULT_DIR.to_string());
+    // The Unix time of the daemon's ADOS time 0; on sim before the first
+    // tick, the Unix time now.
+    let epoch = ados_time::unix_epoch_ms(&daemon.clock)
+        .or_else(|| ados_time::unix_epoch_ms(&ados_time::Clock::wall()))
+        .unwrap_or(0);
     let inner = Arc::new(Inner {
-        engine: Mutex::new(Engine::new(dir, epoch_ms())),
+        engine: Mutex::new(Engine::new(dir, epoch)),
         subscribers: Mutex::new(Vec::new()),
         clock: daemon.clock.clone(),
     });

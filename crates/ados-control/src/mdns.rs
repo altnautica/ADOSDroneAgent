@@ -121,8 +121,8 @@ pub fn instance_name(device_id: &str) -> String {
     }
 }
 
-/// The TXT record set, as the GCS and the Python `DiscoveryService` both spell
-/// it. Pure, so the wire shape is tested without standing up a daemon.
+/// The TXT record set, as the GCS reads it. Pure, so the wire shape is tested
+/// without standing up a daemon.
 ///
 /// `code` rides only while unpaired, matching
 /// `DiscoveryService._build_txt_records`. `role` is omitted on a profile that

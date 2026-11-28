@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn state_wire_strings_match_python() {
+fn state_wire_strings() {
     assert_eq!(BindState::OpeningTunnel.as_str(), "opening_tunnel");
     assert_eq!(
         BindState::RestartingServices.as_str(),

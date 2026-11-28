@@ -389,12 +389,12 @@ impl RangeFeed {
 }
 
 /// The export socket: `$ADOS_PLUGIN_HOST_DIR/_events.sock`, default
-/// `/run/ados/plugin-host/_events.sock`.
+/// [`ados_protocol::paths::plugin_events_sock`].
 pub fn default_events_socket() -> PathBuf {
-    let dir = std::env::var("ADOS_PLUGIN_HOST_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/run/ados/plugin-host"));
-    dir.join(ados_protocol::paths::PLUGIN_EVENTS_SOCK)
+    std::env::var_os("ADOS_PLUGIN_HOST_DIR")
+        .map_or_else(ados_protocol::paths::plugin_events_sock, |dir| {
+            PathBuf::from(dir).join(ados_protocol::paths::PLUGIN_EVENTS_SOCK)
+        })
 }
 
 /// What an export reader does with each event line: the line and its arrival

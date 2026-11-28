@@ -44,7 +44,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use ados_protocol::follow_beacon::{FollowBeacon, FOLLOW_TARGET_MSG_ID};
-use ados_protocol::mavlink::MavMessage;
+use ados_protocol::mavlink::{msg_id, Frames, MavMessage};
 use tokio::sync::mpsc;
 // Fix age and the rate limit are judged on steady wall time: the sender's
 // clock is a wall clock, whatever ADOS time does.
@@ -93,40 +93,26 @@ pub fn observe(link: BeaconLink, data: &[u8], ados_ns: u64) {
     }
 }
 
-/// Each whole MAVLink frame at the head of `data`, until bytes that are not a
-/// whole frame; those are left to the caller.
-fn frames(data: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
-    let mut i = 0;
-    std::iter::from_fn(move || {
-        let rest = &data[i..];
-        let n = crate::pilot_link::frame_len(rest).filter(|&n| n >= 8 && n <= rest.len())?;
-        let at = i;
-        i += n;
-        Some((at, &rest[..n]))
-    })
-}
-
 fn is_follow_target(frame: &[u8]) -> bool {
-    crate::pilot_link::frame_id(frame) == FOLLOW_TARGET_MSG_ID
+    msg_id(frame) == Some(FOLLOW_TARGET_MSG_ID)
 }
 
 /// `data` without its `FOLLOW_TARGET` frames; borrowed unchanged when it has
 /// none. Bytes after the last whole frame are kept as they are.
 pub fn strip(data: &[u8]) -> Cow<'_, [u8]> {
-    if !frames(data).any(|(_, f)| is_follow_target(f)) {
+    if !Frames::new(data).any(is_follow_target) {
         return Cow::Borrowed(data);
     }
     let mut out = Vec::with_capacity(data.len());
-    let mut end = 0;
-    for (at, frame) in frames(data) {
-        end = at + frame.len();
+    let mut frames = Frames::new(data);
+    for frame in frames.by_ref() {
         if is_follow_target(frame) {
             STRIPPED.fetch_add(1, Ordering::Relaxed);
         } else {
             out.extend_from_slice(frame);
         }
     }
-    out.extend_from_slice(&data[end..]);
+    out.extend_from_slice(frames.rest());
     Cow::Owned(out)
 }
 
@@ -151,7 +137,7 @@ impl FollowBeaconLink {
 
     /// [`Self::observe`] at an explicit steady wall time, in ms.
     pub fn observe_at(&self, link: BeaconLink, data: &[u8], wall_ms: u64, ados_ns: u64) {
-        for (_, frame) in frames(data).filter(|(_, f)| is_follow_target(f)) {
+        for frame in Frames::new(data).filter(|f| is_follow_target(f)) {
             let Ok((header, MavMessage::FOLLOW_TARGET(msg))) =
                 ados_protocol::mavlink::parse_any(frame)
             else {

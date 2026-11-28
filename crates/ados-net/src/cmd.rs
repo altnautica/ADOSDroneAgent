@@ -8,8 +8,8 @@
 
 use std::time::Duration;
 
+use ados_proc::{Cmd, RunOutcome};
 use async_trait::async_trait;
-use tokio::io::AsyncWriteExt;
 use tracing::warn;
 
 /// Result of a command: exit code, captured stdout, captured stderr (decoded
@@ -56,79 +56,53 @@ pub trait CmdRunner: Send + Sync {
     }
 }
 
-/// Production runner over `tokio::process::Command`.
+/// Production runner over [`ados_proc::Cmd`], which kills the command's
+/// process group at the deadline instead of leaving a wedged nmcli /
+/// systemctl running, one more per timed-out call.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TokioCmdRunner;
+
+impl TokioCmdRunner {
+    async fn exec(argv: &[&str], stdin_data: Option<&[u8]>, timeout: Duration) -> CmdOut {
+        let Some((program, args)) = argv.split_first() else {
+            return CmdOut::failed(1, "empty_argv");
+        };
+        let mut cmd = Cmd::new(program).args(args);
+        if let Some(data) = stdin_data {
+            // Fed on stdin, never in argv, so never in /proc/<pid>/cmdline.
+            cmd = cmd.stdin(data);
+        }
+        match cmd.run(timeout).await {
+            RunOutcome::Exited {
+                code,
+                stdout,
+                stderr,
+            } => CmdOut {
+                rc: code.unwrap_or(-1),
+                stdout,
+                stderr,
+            },
+            RunOutcome::SpawnFailed(exc) => {
+                warn!(program = program, error = %exc, "uplink.cmd_spawn_failed");
+                CmdOut::failed(1, exc)
+            }
+            RunOutcome::WaitFailed(exc) => {
+                warn!(program = program, error = %exc, "uplink.cmd_wait_failed");
+                CmdOut::failed(1, exc)
+            }
+            RunOutcome::TimedOut => CmdOut::failed(124, "timeout"),
+        }
+    }
+}
 
 #[async_trait]
 impl CmdRunner for TokioCmdRunner {
     async fn run(&self, argv: &[&str], timeout: Duration) -> CmdOut {
-        let Some((program, args)) = argv.split_first() else {
-            return CmdOut::failed(1, "empty_argv");
-        };
-        let mut cmd = tokio::process::Command::new(program);
-        cmd.args(args);
-        cmd.stdin(std::process::Stdio::null());
-        // `kill_on_drop` makes the timeout a real bound: dropping the future at
-        // the deadline otherwise leaves a wedged nmcli / systemctl running, one
-        // more per timed-out call.
-        cmd.kill_on_drop(true);
-        let fut = cmd.output();
-        match tokio::time::timeout(timeout, fut).await {
-            Ok(Ok(out)) => CmdOut {
-                rc: out.status.code().unwrap_or(-1),
-                stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            },
-            Ok(Err(exc)) => {
-                warn!(program = program, error = %exc, "uplink.cmd_spawn_failed");
-                CmdOut::failed(1, exc.to_string())
-            }
-            Err(_) => CmdOut::failed(124, "timeout"),
-        }
+        Self::exec(argv, None, timeout).await
     }
 
     async fn run_with_stdin(&self, argv: &[&str], stdin_data: &[u8], timeout: Duration) -> CmdOut {
-        let Some((program, args)) = argv.split_first() else {
-            return CmdOut::failed(1, "empty_argv");
-        };
-        let mut cmd = tokio::process::Command::new(program);
-        cmd.args(args);
-        cmd.stdin(std::process::Stdio::piped());
-        cmd.stdout(std::process::Stdio::piped());
-        cmd.stderr(std::process::Stdio::piped());
-        cmd.kill_on_drop(true);
-
-        let mut child = match cmd.spawn() {
-            Ok(c) => c,
-            Err(exc) => {
-                warn!(program = program, error = %exc, "uplink.cmd_spawn_failed");
-                return CmdOut::failed(1, exc.to_string());
-            }
-        };
-
-        // Feed the secret on stdin (never in argv → never in /proc/<pid>/cmdline)
-        // then drop the handle so the child sees EOF. A broken-pipe write (the
-        // child exited before reading) is non-fatal; the wait below captures the
-        // real outcome.
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(stdin_data).await;
-            let _ = stdin.shutdown().await;
-            // `stdin` drops here, closing the pipe so the child sees EOF.
-        }
-
-        match tokio::time::timeout(timeout, child.wait_with_output()).await {
-            Ok(Ok(out)) => CmdOut {
-                rc: out.status.code().unwrap_or(-1),
-                stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            },
-            Ok(Err(exc)) => {
-                warn!(program = program, error = %exc, "uplink.cmd_wait_failed");
-                CmdOut::failed(1, exc.to_string())
-            }
-            Err(_) => CmdOut::failed(124, "timeout"),
-        }
+        Self::exec(argv, Some(stdin_data), timeout).await
     }
 }
 
@@ -232,11 +206,7 @@ mod tests {
         let mut alive = true;
         for _ in 0..20 {
             tokio::time::sleep(Duration::from_millis(50)).await;
-            alive = std::process::Command::new("kill")
-                .args(["-0", &pid])
-                .status()
-                .unwrap()
-                .success();
+            alive = std::path::Path::new(&format!("/proc/{pid}")).exists();
             if !alive {
                 break;
             }

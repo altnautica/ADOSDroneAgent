@@ -56,7 +56,7 @@ impl PairingEnv {
     /// The on-box layout.
     pub fn live() -> Self {
         Self {
-            config_path: PathBuf::from(paths::CONFIG_YAML),
+            config_path: ados_protocol::paths::config_path(),
             mesh_dir: PathBuf::from(paths::MESH_DIR),
             mesh_id_path: PathBuf::from(paths::MESH_ID_PATH),
             mesh_psk_path: PathBuf::from(paths::MESH_PSK_PATH),

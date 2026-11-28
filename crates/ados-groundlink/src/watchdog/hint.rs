@@ -16,7 +16,8 @@ pub struct FileLockedChannelHint;
 
 impl LockedChannelHint for FileLockedChannelHint {
     fn persist(&self, channel: u8) {
-        let path = std::path::Path::new(crate::paths::WFB_LOCKED_CHANNEL_HINT);
+        let path = ados_protocol::paths::run_path("wfb-locked-channel");
+        let path = path.as_path();
         if let Err(e) = persist_hint(path, channel) {
             tracing::warn!(channel, error = %e, "ground_wfb_channel_hint_persist_failed");
         } else {

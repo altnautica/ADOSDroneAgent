@@ -42,7 +42,7 @@ const FORWARDER_GRACE: Duration = Duration::from_secs(3);
 const ADAPTER_RETRY: Duration = Duration::from_secs(5);
 /// The forwarder's stderr log (diagnostics only; a file never fills the way an
 /// unread pipe does).
-const FORWARDER_LOG: &str = "/run/ados/wfb-gs-forwarder.log";
+const FORWARDER_LOG: &str = "wfb-gs-forwarder.log";
 
 /// The relay's published state (the `wfb-relay.json` shape, byte-identical to
 /// the Python `_write_state`). `Deserialize` round-trips the on-disk file shape

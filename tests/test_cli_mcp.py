@@ -38,7 +38,7 @@ def test_status_renders_posture_and_tokens():
             },
         )
 
-    with patch("ados.cli.mcp._request", side_effect=fake_request):
+    with patch("ados.cli._agent_http.request", side_effect=fake_request):
         out = runner.invoke(mcp_group, ["status"]).output
     assert "token acceptance: enabled" in out
     assert "mct_abc" in out
@@ -50,7 +50,7 @@ def test_status_renders_posture_and_tokens():
 def test_status_reports_disabled_and_no_tokens():
     runner = CliRunner()
     payload = {"accept_enabled": False, "any_minted": False, "tokens": []}
-    with patch("ados.cli.mcp._request", return_value=(200, payload)):
+    with patch("ados.cli._agent_http.request", return_value=(200, payload)):
         out = runner.invoke(mcp_group, ["status"]).output
     assert "disabled" in out
     assert "no tokens minted" in out
@@ -62,10 +62,10 @@ def test_mint_prints_the_token_once():
 
     def fake_request(_method: str, path: str, *_a, **kwargs):
         captured["path"] = path
-        captured["json"] = kwargs.get("json")
+        captured["json"] = kwargs.get("json_body")
         return (200, {"token": "blob.sig", "expires_at": 123})
 
-    with patch("ados.cli.mcp._request", side_effect=fake_request):
+    with patch("ados.cli._agent_http.request", side_effect=fake_request):
         result = runner.invoke(mcp_group, ["mint", "--scope", "read", "--label", "claude"])
     assert result.exit_code == 0
     assert "blob.sig" in result.output
@@ -78,7 +78,7 @@ def test_mint_prints_the_token_once():
 
 def test_mint_requires_a_scope():
     runner = CliRunner()
-    with patch("ados.cli.mcp._request") as req:
+    with patch("ados.cli._agent_http.request") as req:
         result = runner.invoke(mcp_group, ["mint", "--label", "x"])
     # Missing the required --scope option: click exits non-zero, no request made.
     assert result.exit_code != 0
@@ -87,7 +87,7 @@ def test_mint_requires_a_scope():
 
 def test_mint_rejects_an_unknown_scope():
     runner = CliRunner()
-    with patch("ados.cli.mcp._request") as req:
+    with patch("ados.cli._agent_http.request") as req:
         result = runner.invoke(mcp_group, ["mint", "--scope", "root"])
     assert result.exit_code != 0
     req.assert_not_called()
@@ -98,10 +98,10 @@ def test_revoke_one_and_all():
     calls: list = []
 
     def fake_request(_method: str, _path: str, *_a, **kwargs):
-        calls.append(kwargs.get("json"))
+        calls.append(kwargs.get("json_body"))
         return (200, {"ok": True})
 
-    with patch("ados.cli.mcp._request", side_effect=fake_request):
+    with patch("ados.cli._agent_http.request", side_effect=fake_request):
         one = runner.invoke(mcp_group, ["revoke", "mct_abc"])
         every = runner.invoke(mcp_group, ["revoke", "--all"])
     assert one.exit_code == 0 and "Revoked." in one.output
@@ -112,7 +112,7 @@ def test_revoke_one_and_all():
 
 def test_revoke_without_target_errors():
     runner = CliRunner()
-    with patch("ados.cli.mcp._request") as req:
+    with patch("ados.cli._agent_http.request") as req:
         result = runner.invoke(mcp_group, ["revoke"])
     assert result.exit_code != 0
     req.assert_not_called()

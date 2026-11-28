@@ -6,6 +6,8 @@
 //! the caller's framer. MAVLink 2 truncates trailing zero bytes, so a payload
 //! is read zero-padded.
 
+use ados_protocol::mavlink;
+
 /// One frame's header fields and its payload.
 #[derive(Debug, Clone, Copy)]
 pub struct RawMsg<'a> {
@@ -36,48 +38,24 @@ impl<'a> RawMsg<'a> {
             self.byte(at + 3),
         ])
     }
+
+    /// The header fields and payload of one whole frame.
+    fn of(frame: &'a [u8]) -> Option<Self> {
+        let (sys, comp) = mavlink::sys_comp(frame)?;
+        Some(Self {
+            sys,
+            comp,
+            msg_id: mavlink::msg_id(frame)?,
+            payload: mavlink::payload(frame)?,
+        })
+    }
 }
 
-/// Every complete MAVLink 1 or 2 frame in `buf`, in order. Bytes that are not
-/// a frame start are skipped; a truncated tail is ignored.
-pub fn frames(buf: &[u8]) -> Vec<RawMsg<'_>> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < buf.len() {
-        match buf[i] {
-            0xFD if i + 10 <= buf.len() => {
-                let len = buf[i + 1] as usize;
-                let signed = buf[i + 2] & 0x01 != 0;
-                let total = 10 + len + 2 + if signed { 13 } else { 0 };
-                if i + total > buf.len() {
-                    break;
-                }
-                out.push(RawMsg {
-                    sys: buf[i + 5],
-                    comp: buf[i + 6],
-                    msg_id: u32::from_le_bytes([buf[i + 7], buf[i + 8], buf[i + 9], 0]),
-                    payload: &buf[i + 10..i + 10 + len],
-                });
-                i += total;
-            }
-            0xFE if i + 6 <= buf.len() => {
-                let len = buf[i + 1] as usize;
-                let total = 6 + len + 2;
-                if i + total > buf.len() {
-                    break;
-                }
-                out.push(RawMsg {
-                    sys: buf[i + 3],
-                    comp: buf[i + 4],
-                    msg_id: buf[i + 5] as u32,
-                    payload: &buf[i + 6..i + 6 + len],
-                });
-                i += total;
-            }
-            _ => i += 1,
-        }
-    }
-    out
+/// Every complete MAVLink 1 or 2 frame in `buf`, in order, without
+/// allocating. Bytes that are not a frame start are skipped; a truncated tail
+/// is ignored.
+pub fn frames(buf: &[u8]) -> impl Iterator<Item = RawMsg<'_>> {
+    mavlink::Frames::scanning(buf).filter_map(RawMsg::of)
 }
 
 pub const MSG_HEARTBEAT: u32 = 0;

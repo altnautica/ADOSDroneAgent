@@ -11,23 +11,13 @@ pub struct Geodetic {
     pub alt_m: f64,
 }
 
-const WGS84_A: f64 = 6_378_137.0;
-const WGS84_E2: f64 = 6.694_379_990_14e-3;
-
-/// `p` in the local NED frame whose origin is `origin`: a tangent plane at
-/// the origin with the ellipsoid's radii of curvature there. Within a few
-/// kilometres of the origin the error is well under a GNSS fix's own.
+/// `p` in the local NED frame whose origin is `origin`: the tangent plane
+/// ArduPilot's own location maths uses ([`ados_protocol::geo::LocalTangent`]),
+/// so a beacon fix and the vehicle's local position share one frame. Within
+/// a few kilometres of the origin the error is well under a GNSS fix's own.
 pub fn ned_from_geodetic(origin: &Geodetic, p: &Geodetic) -> [f64; 3] {
-    let lat = origin.lat_deg.to_radians();
-    let w = 1.0 - WGS84_E2 * lat.sin().powi(2);
-    let r_east = WGS84_A / w.sqrt();
-    let r_north = WGS84_A * (1.0 - WGS84_E2) / w.powf(1.5);
-    let dlon = (p.lon_deg - origin.lon_deg + 540.0).rem_euclid(360.0) - 180.0;
-    [
-        (p.lat_deg - origin.lat_deg).to_radians() * r_north,
-        dlon.to_radians() * r_east * lat.cos(),
-        origin.alt_m - p.alt_m,
-    ]
+    ados_protocol::geo::LocalTangent::new(origin.lat_deg, origin.lon_deg, origin.alt_m)
+        .to_ned(p.lat_deg, p.lon_deg, p.alt_m)
 }
 
 /// One beacon fix, already in local NED.

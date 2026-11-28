@@ -8,8 +8,7 @@ from typing import Any
 
 import click
 
-from ados.cli import _agent_http, _ansi, api_bases
-from ados.core.paths import ADOS_RUN_DIR
+from ados.cli import _agent_http, _ansi
 
 # macOS runs a rootless, Rust-only workstation node: the control surface serves
 # the native routes (/api/status, /api/pairing/*) but NOT the proxied setup
@@ -21,27 +20,6 @@ IS_MACOS = platform.system() == "Darwin"
 # The facade answers these when the residual setup API is absent (headless) or
 # down; `ados status` then builds the summary from the native routes.
 _SETUP_FALLBACK_STATUSES = frozenset({501, 502, 503})
-
-
-def _answered_locally() -> bool:
-    """Whether a ``_request`` can only have been served by the agent on this box.
-
-    The video-binary marker ``_plain_status`` prints is a LOCAL filesystem fact,
-    while every other value on that line comes from the HTTP response. It may
-    only be attributed to a node this CLI actually reached on this machine — a
-    remote agent's missing binary is not this box's marker, and this box's
-    marker says nothing about the remote one. ``_request`` will accept an answer
-    from any candidate base, so the honest predicate is that every candidate is
-    loopback.
-    """
-    return all(_ansi.is_localhost(base) for base in api_bases())
-
-
-def _request(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
-    """One control-surface request; the parsed body dict, else a ClickException."""
-    return _agent_http.call_json(
-        method, path, json_body=kwargs.get("json"), timeout=kwargs.get("timeout", 8.0)
-    )
 
 
 def _read_native(path: str) -> tuple[dict[str, Any] | None, str]:
@@ -220,10 +198,8 @@ def _plain_status(data: dict[str, Any]) -> None:
     video = data.get("video", {})
     viewer_url = _viewer_url_from_whep(video.get("whep_url"))
     state = video.get("state", "unknown")
-    # A video block is only useful if it says WHY. `error` used to be
-    # unreachable here because the status surface reported `running` off
-    # mediamtx readiness alone; now that it can report a real failure, the
-    # reason, the encoder identity, and a skipped-binary marker all print.
+    # A video block is only useful if it says WHY: the reason and the encoder
+    # identity print beside the state.
     detail = ""
     if video.get("reason"):
         detail += f"  ({video['reason']})"
@@ -231,8 +207,6 @@ def _plain_status(data: dict[str, Any]) -> None:
         detail += f"  encoder={video['encoder']}"
     if viewer_url:
         detail += f"  {viewer_url}"
-    if _answered_locally() and (ADOS_RUN_DIR / "video-binary-missing").exists():
-        detail += "  [ados-video binary missing; re-run the installer]"
     click.echo(_ansi.kv(theme, "Video", state + detail))
 
     cloud_choice = data.get("cloud_choice", {}) or {}

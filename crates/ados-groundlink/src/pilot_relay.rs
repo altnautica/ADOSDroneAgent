@@ -12,7 +12,9 @@
 //!   surface instance id) reaches the drone's pilot. An action is answered
 //!   here with whether it left the ground station; the drone's own verdict
 //!   shows in the state that follows.
-//! - `subscribe` clients receive every `state` the drone sends down.
+//! - `subscribe` clients receive every `state` the drone sends down. The
+//!   socket's slow-client policy is `drop_frame`: a subscriber whose queue is
+//!   full misses that state, counted in the aux lane counters.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -24,30 +26,36 @@ use ados_protocol::ipc::bind_command_socket;
 use ados_protocol::ipc::supervise::serve_supervised;
 use ados_protocol::pilot::{self, ActionResult, Request};
 use ados_protocol::shutdown::Shutdown;
+use bytes::Bytes;
 use tokio::net::UnixStream;
 use tokio::sync::{broadcast, mpsc};
 
-use crate::aux_consumer::PilotStateSink;
+use crate::aux_consumer::{AuxCounters, PilotStateSink};
 
 /// The socket path (the run dir, honouring `ADOS_RUN_DIR`).
 pub fn socket_path() -> PathBuf {
     PathBuf::from(crate::paths::run_path(ados_protocol::paths::PILOT_SOCK))
 }
 
+/// Messages queued per client before a state is dropped for it.
+const CLIENT_QUEUE: usize = 64;
+
 pub struct PilotRelay {
     egress: Option<AuxEgress>,
     /// System id of the flight controller whose state arrived last.
     drone: AtomicU8,
-    state: broadcast::Sender<Arc<Vec<u8>>>,
+    state: broadcast::Sender<Bytes>,
+    counters: AuxCounters,
 }
 
 impl PilotRelay {
-    pub fn new(egress: Option<AuxEgress>) -> Arc<Self> {
+    pub fn new(egress: Option<AuxEgress>, counters: AuxCounters) -> Arc<Self> {
         let (state, _) = broadcast::channel(16);
         Arc::new(Self {
             egress,
             drone: AtomicU8::new(0),
             state,
+            counters,
         })
     }
 
@@ -78,7 +86,7 @@ impl PilotStateSink for PilotRelay {
             if sysid != 0 {
                 self.drone.store(sysid, Ordering::Relaxed);
             }
-            let _ = self.state.send(Arc::new(body.to_vec()));
+            let _ = self.state.send(Bytes::copy_from_slice(body));
         }
     }
 }
@@ -97,9 +105,33 @@ pub async fn serve(relay: Arc<PilotRelay>, path: &Path, shutdown: Shutdown) {
     .await;
 }
 
+/// Hand every state to one subscriber's queue without waiting: a state the
+/// queue cannot take now is dropped and counted (`drop_frame`).
+async fn forward_states(
+    mut rx: broadcast::Receiver<Bytes>,
+    out: mpsc::Sender<Bytes>,
+    counters: AuxCounters,
+) {
+    loop {
+        match rx.recv().await {
+            Ok(b) => match out.try_send(b) {
+                Ok(()) => {}
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    counters.note_pilot_state_subscriber_dropped(1);
+                }
+                Err(mpsc::error::TrySendError::Closed(_)) => break,
+            },
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                counters.note_pilot_state_subscriber_dropped(n);
+            }
+            Err(broadcast::error::RecvError::Closed) => break,
+        }
+    }
+}
+
 async fn client(relay: Arc<PilotRelay>, stream: UnixStream) {
     let (mut rd, mut wr) = stream.into_split();
-    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(64);
+    let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(CLIENT_QUEUE);
     let writer = tokio::spawn(async move {
         while let Some(b) = out_rx.recv().await {
             if pilot::write_msg(&mut wr, &b).await.is_err() {
@@ -114,21 +146,11 @@ async fn client(relay: Arc<PilotRelay>, stream: UnixStream) {
         };
         match req {
             Request::Subscribe if forwarder.is_none() => {
-                let mut rx = relay.state.subscribe();
-                let out = out_tx.clone();
-                forwarder = Some(tokio::spawn(async move {
-                    loop {
-                        match rx.recv().await {
-                            Ok(b) => {
-                                if out.try_send(b.as_ref().clone()).is_err() && out.is_closed() {
-                                    break;
-                                }
-                            }
-                            Err(broadcast::error::RecvError::Lagged(_)) => {}
-                            Err(broadcast::error::RecvError::Closed) => break,
-                        }
-                    }
-                }));
+                forwarder = Some(tokio::spawn(forward_states(
+                    relay.state.subscribe(),
+                    out_tx.clone(),
+                    relay.counters.clone(),
+                )));
             }
             Request::Input(_)
             | Request::Release { .. }
@@ -146,7 +168,7 @@ async fn client(relay: Arc<PilotRelay>, stream: UnixStream) {
                     err: (!sent).then(|| "aux_unavailable".to_owned()),
                 };
                 if let Ok(b) = pilot::encode_op("action_result", &reply) {
-                    let _ = out_tx.send(b).await;
+                    let _ = out_tx.send(Bytes::from(b)).await;
                 }
             }
             _ => {}
@@ -175,7 +197,7 @@ mod tests {
         // Accept only the relay's egress: another test's stray datagram to a
         // reused ephemeral port must not land here.
         radio.connect(out.local_addr().unwrap()).await.unwrap();
-        let relay = PilotRelay::new(Some(AuxEgress::connected_for_test(out)));
+        let relay = PilotRelay::new(Some(AuxEgress::connected_for_test(out)), AuxCounters::new());
         let shutdown = Shutdown::new();
         {
             let (relay, path, shutdown) = (Arc::clone(&relay), path.clone(), shutdown.clone());
@@ -224,5 +246,20 @@ mod tests {
             (v["id"].as_str(), v["ok"].as_bool()),
             (Some("a1"), Some(true))
         );
+    }
+
+    #[tokio::test]
+    async fn a_slow_subscriber_drops_states_and_counts_them() {
+        let counters = AuxCounters::new();
+        let (state, rx) = broadcast::channel(16);
+        let (out, mut queued) = mpsc::channel(1);
+        let task = tokio::spawn(forward_states(rx, out, counters.clone()));
+        for i in 0..3u8 {
+            state.send(Bytes::from(vec![i])).unwrap();
+        }
+        drop(state);
+        task.await.unwrap();
+        assert_eq!(queued.recv().await.as_deref(), Some(&[0u8][..]));
+        assert_eq!(counters.snapshot().pilot_state_subscriber_dropped, 2);
     }
 }

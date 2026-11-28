@@ -16,7 +16,7 @@
 //! build come to disagree about a contract.
 
 use parking_lot::Mutex;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -26,9 +26,6 @@ use serde_json::Value;
 use tokio::io::BufReader;
 use tokio::net::UnixStream;
 use tokio::sync::oneshot;
-
-/// The socket name the swarm bus binds under the runtime directory.
-pub const SWARM_SOCKET_NAME: &str = "swarm.sock";
 
 /// Cap on one published line. The table is bounded (64 entries of ~18 small fields),
 /// so this is generous headroom that still stops a runaway producer from growing the
@@ -41,11 +38,9 @@ const MAX_LINE: usize = 256 * 1024;
 /// [`ados_protocol::retry`], which is fixed and never gives up.
 const RECONNECT_PACE: RetryPace = ados_protocol::retry::LOCAL_SOCKET;
 
-/// The runtime directory the swarm socket lives under, honouring the `ADOS_RUN_DIR`
-/// override the way every other socket path in the agent does.
+/// The swarm bus socket under the run directory.
 pub fn default_swarm_socket() -> PathBuf {
-    let run_dir = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string());
-    Path::new(&run_dir).join(SWARM_SOCKET_NAME)
+    ados_protocol::paths::swarm_sock()
 }
 
 /// The shared, latest published table and when it arrived. `None` until the first

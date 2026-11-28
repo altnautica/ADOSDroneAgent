@@ -236,7 +236,7 @@ async fn climbs_back_to_higher_priority_after_success_streak() {
 }
 
 #[tokio::test]
-async fn get_state_keys_match_python() {
+async fn get_state_keys() {
     let dir = tempfile::tempdir().unwrap();
     let flag = dir.path().join("uplink-active");
     let (r, _p) = router(&[("eth0", true)], true, flag);

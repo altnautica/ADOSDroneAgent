@@ -10,16 +10,13 @@
 //! with [`tab_ids`]: a visor's screens map onto registered page ids, every
 //! other profile keeps the ground-station tab set.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ados_protocol::panel_ui;
 use serde_norway::Value;
 
 use crate::pages::plugin::PLUGIN_PAGE_ID;
 use crate::pages::{GS_TAB_IDS, MAX_TABS};
-
-/// The agent config read when `ADOS_CONFIG` is unset.
-pub const DEFAULT_CONFIG_PATH: &str = "/etc/ados/config.yaml";
 
 /// The profile whose panel tabs follow its screen list.
 const VISOR_PROFILE: &str = "visor";
@@ -39,14 +36,13 @@ pub struct PanelConf {
 }
 
 impl PanelConf {
-    /// Resolve from the agent config at `ADOS_CONFIG` (default
-    /// [`DEFAULT_CONFIG_PATH`]) and the profile sentinel. Any missing or
+    /// Resolve from the agent config and the profile sentinel. Any missing or
     /// malformed source falls back to the profile defaults.
     pub fn load() -> Self {
-        let config = std::env::var_os("ADOS_CONFIG")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_PATH));
-        Self::load_from(&config, &ados_config::profile_conf_path())
+        Self::load_from(
+            &ados_protocol::paths::config_path(),
+            &ados_config::profile_conf_path(),
+        )
     }
 
     /// [`PanelConf::load`] against explicit paths.

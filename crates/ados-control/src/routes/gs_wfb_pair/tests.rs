@@ -7,16 +7,6 @@ async fn body_json(resp: Response) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-#[tokio::test]
-async fn profile_mismatch_golden_body() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(
-        body_json(resp).await,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
-
 // ── split_reply ───────────────────────────────────────────────────────────
 
 #[test]

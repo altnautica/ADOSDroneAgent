@@ -1,0 +1,75 @@
+[package]
+name = "ados-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+description = "cargo-fuzz targets for the agent's wire and serial parsers."
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: the fuzz targets build with nightly and sanitizer flags,
+# so they stay out of the crates/ workspace and its lockfile.
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ados-protocol = { path = "../crates/ados-protocol" }
+ados-crsf-codec = { path = "../crates/ados-crsf-codec" }
+ados-rtcm = { path = "../crates/ados-rtcm" }
+ados-mavlink-tunnel = { path = "../crates/ados-mavlink-tunnel" }
+ados-positioning = { path = "../crates/ados-positioning" }
+ados-lora-service = { path = "../crates/ados-lora-service", default-features = false }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "mavlink_frames"
+path = "fuzz_targets/mavlink_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "crsf_parse_frame"
+path = "fuzz_targets/crsf_parse_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rtcm3_splitter"
+path = "fuzz_targets/rtcm3_splitter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mavlink_tunnel_reassembly"
+path = "fuzz_targets/mavlink_tunnel_reassembly.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "positioning_splitter"
+path = "fuzz_targets/positioning_splitter.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lora_frame"
+path = "fuzz_targets/lora_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "msp_response_sniffer"
+path = "fuzz_targets/msp_response_sniffer.rs"
+test = false
+doc = false
+bench = false

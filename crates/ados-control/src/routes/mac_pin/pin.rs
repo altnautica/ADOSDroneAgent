@@ -61,7 +61,7 @@ pub(super) async fn post_mac_pin_at(
         }
     }
     if mac.is_empty() {
-        return error_object(
+        return crate::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_NO_MAC",
             "provide a MAC, or pin a candidate that already has a proposed value",
@@ -71,7 +71,7 @@ pub(super) async fn post_mac_pin_at(
     // 2. Validate against the 6-octet colon/dash form, then normalise to lowercase
     //    colon form.
     if !mac_is_valid(&mac) {
-        return error_object(
+        return crate::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_BAD_MAC",
             format!("malformed MAC: {mac}"),
@@ -81,7 +81,7 @@ pub(super) async fn post_mac_pin_at(
 
     // 3. Merge the override into the config + persist. A fault is the E_PERSIST 500.
     if let Err(e) = config_set_override(config_path, &key, &mac) {
-        return error_object(StatusCode::INTERNAL_SERVER_ERROR, "E_PERSIST", e);
+        return crate::routes::error::coded(StatusCode::INTERNAL_SERVER_ERROR, "E_PERSIST", e);
     }
     let persisted = true;
 

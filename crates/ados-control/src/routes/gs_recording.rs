@@ -61,27 +61,6 @@ use crate::state::AppState;
 // Profile gate (the same shape gs_recording_list.rs + gs_network_write.rs emit).
 // ---------------------------------------------------------------------------
 
-/// True when the node resolves to the ground-station profile, via
-/// `current_profile_and_role` (the same source of truth the node advertises on
-/// the wire), so a `profile: auto` node that resolves to a ground station via
-/// `profile.conf` passes the gate, matching the Python `_require_ground_profile`.
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-/// The `404` profile-mismatch response, byte-identical to the FastAPI
-/// `HTTPException(status_code=404, detail={"error": {"code": "E_PROFILE_MISMATCH"}})`
-/// (FastAPI wraps the `detail` dict under a top-level `"detail"` key).
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
 // ---------------------------------------------------------------------------
 // The process-wide recorder singleton.
 // ---------------------------------------------------------------------------
@@ -189,12 +168,9 @@ pub struct RecordingStartRequest {
 /// ffmpeg-missing / unwritable-dir / spawn-failed, `507` disk-full) with the
 /// error-object detail body.
 pub async fn post_recording_start(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     req: Option<Json<RecordingStartRequest>>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     start_recording(req).await
 }
 
@@ -221,10 +197,7 @@ async fn start_recording(req: Option<Json<RecordingStartRequest>>) -> Response {
 /// `404` `E_PROFILE_MISMATCH` off a drone-profile node. On a ground station,
 /// stops the in-flight capture and returns the stop summary; no active capture
 /// is the `409` `E_RECORDING_NOT_ACTIVE` error-object body.
-pub async fn post_recording_stop(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
+pub async fn post_recording_stop(State(_state): State<AppState>) -> Response {
     stop_recording().await
 }
 

@@ -345,7 +345,7 @@ pub fn spawn_applier(state: AppState, ground_station: bool) {
         loop {
             tick.tick().await;
             let armed = judge.armed(state.state.snapshot_at(), Instant::now());
-            apply_tick(&state.run_dir, armed, |unit| async move {
+            apply_tick(&state.paths.run_dir, armed, |unit| async move {
                 crate::probe::status_only(
                     "systemctl",
                     &["--no-block", "try-restart", &unit],

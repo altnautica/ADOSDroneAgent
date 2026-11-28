@@ -61,7 +61,7 @@ The rule the crate is built around: the fast control loop and the control-loop p
 
 ## Part of ADOS
 
-Used in production by the [ADOS Drone Agent](https://github.com/altnautica/ADOSDroneAgent), the onboard software of the ADOS software-defined drone platform.
+Part of the ADOS software-defined drone platform. The [ADOS Drone Agent](https://github.com/altnautica/ADOSDroneAgent) uses `pick_tier` to report the perception tier each node runs on; the gates and `OffloadSession` hold the vehicle on stale offloaded results in the [ADOS Extensions](https://github.com/altnautica/ADOSExtensions) mapping transport.
 [All ADOS crates](https://github.com/altnautica/ADOSDroneAgent/tree/main/crates#published-crates) · [Docs](https://docs.altnautica.com) · [Discord](https://discord.gg/uxbvuD4d5q)
 
 ### Other ADOS crates

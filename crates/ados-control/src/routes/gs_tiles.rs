@@ -70,38 +70,8 @@ fn tiles_dir() -> PathBuf {
     PathBuf::from(std::env::var("ADOS_TILES_DIR").unwrap_or_else(|_| "/var/ados/tiles".to_string()))
 }
 
-/// True when the node resolves to the ground-station profile.
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role_at(
-        &cfg.agent.profile,
-        &state.pairing_paths.profile_conf,
-        &state.pairing_paths.mesh_role,
-    );
-    profile == "ground-station"
-}
-
-/// The profile-mismatch `404` every ground-station route answers off a ground
-/// station.
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
-/// The `{"detail": {"error": {"code", "message"}}}` error object.
-fn error_body(status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        Json(json!({"detail": {"error": {"code": code, "message": message}}})),
-    )
-        .into_response()
-}
-
 fn pack_not_found() -> Response {
-    error_body(
+    crate::routes::error::coded(
         StatusCode::NOT_FOUND,
         "E_TILE_PACK_NOT_FOUND",
         "no tile pack with that name",
@@ -353,7 +323,7 @@ async fn serve_tile(
         return pack_not_found();
     };
     let Some(coord) = parse_coord(z, x, tile) else {
-        return error_body(
+        return crate::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_INVALID_TILE",
             "expected {z}/{x}/{y}.mvt inside the tile pyramid",
@@ -370,7 +340,7 @@ async fn serve_tile(
     let reader = match open_pack(&path, stamp).await {
         Ok(reader) => reader,
         Err(OpenError::Unusable) => {
-            return error_body(
+            return crate::routes::error::coded(
                 StatusCode::CONFLICT,
                 "E_TILE_PACK_UNUSABLE",
                 "the pack does not hold gzip or uncompressed vector tiles",
@@ -378,7 +348,7 @@ async fn serve_tile(
         }
         Err(OpenError::Invalid(error)) => {
             tracing::warn!(pack = %name, %error, "tile_pack_open_failed");
-            return error_body(
+            return crate::routes::error::coded(
                 StatusCode::CONFLICT,
                 "E_TILE_PACK_UNUSABLE",
                 "the pack could not be read",
@@ -414,7 +384,7 @@ async fn serve_tile(
         Err(error) => {
             forget(&path);
             tracing::warn!(pack = %name, %error, "tile_read_failed");
-            return error_body(
+            return crate::routes::error::coded(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "E_TILE_READ_FAILED",
                 "the tile could not be read from the pack",
@@ -432,22 +402,16 @@ async fn serve_tile(
 // ---------------------------------------------------------------------------
 
 /// `GET /api/v1/ground-station/tiles` → `{"packs": [...]}`.
-pub async fn get_tile_packs(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
+pub async fn get_tile_packs(State(_state): State<AppState>) -> Response {
     Json(json!({ "packs": list_packs(&tiles_dir()).await })).into_response()
 }
 
 /// `GET /api/v1/ground-station/tiles/{name}/{z}/{x}/{y}.mvt` → one tile.
 pub async fn get_tile(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     AxumPath((name, z, x, tile)): AxumPath<(String, String, String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     serve_tile(
         &tiles_dir(),
         &name,

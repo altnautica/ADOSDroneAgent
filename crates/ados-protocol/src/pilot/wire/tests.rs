@@ -271,6 +271,34 @@ fn every_client_op_decodes() {
 }
 
 #[test]
+fn every_client_op_round_trips_through_encode_request() {
+    use serde_json::json;
+    for frame in [
+        json!({"op": "input", "src": "mc", "session": 2, "seq": 7, "t_ms": 9,
+            "axes": [0.1, -0.2, 0.5, 0.0], "buttons": 3}),
+        json!({"op": "release", "src": "mc", "session": 4}),
+        json!({"op": "session.take", "src": "android", "session": 9}),
+        json!({"op": "hb", "src": "kiosk"}),
+        json!({"op": "bye", "src": "kiosk"}),
+        json!({"op": "action", "name": "launch", "src": "mc", "id": "x1", "args": {"alt_m": 3}}),
+        json!({"op": "lease.acquire", "holder": {"plugin_id": "p", "skill_id": "s"}, "kind": "motion"}),
+        json!({"op": "lease.release", "lease_id": 3}),
+        json!({"op": "goal", "lease_id": 3, "goal": {"kind": "orbit", "n": 1.0, "e": 2.0,
+            "d": -4.0, "max_speed_mps": 5.0, "subject_ne": [3.0, 4.0], "margin_m": 2.0}}),
+        json!({"op": "goto", "n": 1.0, "e": 2.0, "d": -3.0, "yaw": 0.5}),
+        json!({"op": "swarm.goal", "vn": 1.0, "ve": 0.5, "vd": 0.0}),
+        json!({"op": "subscribe"}),
+        json!({"op": "view_demand", "cameras": {"main": ["obstacles"]}}),
+        json!({"op": "feed", "topic": "t", "payload": {"a": 1}}),
+        json!({"op": "setup.start", "wizard": "air"}),
+    ] {
+        let req = decode_json(frame.clone());
+        let body = encode_request(&req).unwrap();
+        assert_eq!(decode_request(&body).unwrap(), req, "{frame}");
+    }
+}
+
+#[test]
 fn string_session_is_rejected() {
     let frame = serde_json::json!({"op": "input", "src": "mc", "session": "abc", "seq": 1, "t_ms": 1,
         "axes": [0.0, 0.0, 0.0, 0.0], "buttons": 0});

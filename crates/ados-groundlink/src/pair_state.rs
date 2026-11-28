@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 
 use ados_supervisor::process_manager::select;
 
-use crate::paths::{CONFIG_YAML, SETUP_COMPLETE_PATH};
+use crate::paths::SETUP_COMPLETE_PATH;
 
 /// The 64-byte wfb-ng key file size. Mirrors `key_mgr.WFB_KEY_FILE_BYTES`.
 const WFB_KEY_FILE_BYTES: usize = 64;
@@ -44,11 +44,9 @@ fn key_dir() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from(ados_radio::paths::WFB_KEY_DIR))
 }
 
-/// The config path the pair-state persist round-trips, honouring `ADOS_CONFIG`.
+/// The config path the pair-state persist round-trips.
 fn config_path() -> PathBuf {
-    std::env::var("ADOS_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(CONFIG_YAML))
+    ados_protocol::paths::config_path()
 }
 
 /// The setup-complete sentinel path, honouring `ADOS_SETUP_COMPLETE` for tests.

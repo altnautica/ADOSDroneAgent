@@ -22,7 +22,9 @@ pub use models::{
 pub use subject::SubjectSettings;
 
 fn default_socket_dir() -> String {
-    "/run/ados".to_string()
+    ados_protocol::paths::run_dir()
+        .to_string_lossy()
+        .into_owned()
 }
 fn default_downscale_width() -> u32 {
     640
@@ -344,11 +346,11 @@ impl VisionConfig {
         let camera_mounts = crate::depth::geometry::mounts_from_config(&text);
         let sim = crate::sim_pacing::SimSetup::from_config(&text);
         let tap_sink = raw.video.vision.enabled.then(|| {
-            raw.video
-                .vision
-                .sink
-                .clone()
-                .unwrap_or_else(|| "/run/ados/vision-tap-main.sock".to_string())
+            raw.video.vision.sink.clone().unwrap_or_else(|| {
+                ados_protocol::paths::run_path("vision-tap-main.sock")
+                    .to_string_lossy()
+                    .into_owned()
+            })
         });
         let Some(v) = raw.vision else {
             // No `vision:` block ⇒ disabled, but still carry the agent profile

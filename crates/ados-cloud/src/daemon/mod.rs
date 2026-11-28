@@ -15,7 +15,6 @@
 mod commands;
 mod supervise;
 
-use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -157,7 +156,8 @@ async fn run_async() -> Result<()> {
         // `supported_boards` gate nor the `min_tier` floor, so a plugin refused
         // over LAN installed cleanly when pushed through the cloud command
         // queue and then crash-looped on hardware it was never built for.
-        let (board_id, tier) = PluginSupervisor::board_identity(Path::new(BOARD_SIDECAR));
+        let (board_id, tier) =
+            PluginSupervisor::board_identity(&ados_protocol::paths::board_json());
         let mut sup =
             PluginSupervisor::production(Paths::from_env(), board_id, env!("CARGO_PKG_VERSION"))
                 .with_profile(ados_config::node_profile())
@@ -334,7 +334,7 @@ pub(super) fn spawn_plugin_auto_update(
         notices,
         shutdown.clone(),
     ));
-    let (board, _tier) = PluginSupervisor::board_identity(Path::new(BOARD_SIDECAR));
+    let (board, _tier) = PluginSupervisor::board_identity(&ados_protocol::paths::board_json());
     // Unattended updates stop and restart plugin services, so they wait while
     // the vehicle is (or cannot be shown not to be) armed. Only a node that
     // carries or links a vehicle reads the state socket.
@@ -345,7 +345,7 @@ pub(super) fn spawn_plugin_auto_update(
     );
     let probe: Arc<dyn ados_protocol::armed::ArmedProbe> =
         ados_protocol::armed::StateSocketProbe::spawn(
-            std::path::PathBuf::from(gs_bridge::STATE_SOCK),
+            ados_protocol::paths::state_sock(),
             vehicle_profile,
         );
     tokio::spawn(ados_plugin_host::auto_update::run_daily_loop(

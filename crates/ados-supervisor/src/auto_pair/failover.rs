@@ -6,12 +6,10 @@ use std::path::{Path, PathBuf};
 use ados_protocol::logd::emitter::EventEmitter;
 use ados_protocol::logd::{Fields, Level, Value};
 
-/// Sidecar file shared with the API process, which exposes the value over a
-/// failover-status route. The auto-pair loop and the API run in separate
-/// processes, so a file under `/run/ados` bridges them without a new IPC
-/// channel. The shape is `{"state": "local" | "cloud_relay"}` and the reader
-/// validates the value, so only the key + value strings are load-bearing.
-const FAILOVER_STATE_PATH: &str = "/run/ados/wfb_failover.json";
+// The `wfb_failover` sidecar under the run directory is shared with the API
+// process, which exposes the value over a failover-status route. The shape is
+// `{"state": "local" | "cloud_relay"}` and the reader validates the value, so
+// only the key + value strings are load-bearing.
 
 /// Schema version of the `wfb_failover.json` sidecar. Bump on an incompatible
 /// field-set change; a reader compares it best-effort via
@@ -75,7 +73,7 @@ pub struct FailoverWriter {
 impl FailoverWriter {
     /// Writer targeting the canonical sidecar path.
     pub fn new() -> Self {
-        Self::with_path(PathBuf::from(FAILOVER_STATE_PATH))
+        Self::with_path(ados_protocol::paths::wfb_failover_json())
     }
 
     /// Writer targeting an explicit path (tests).

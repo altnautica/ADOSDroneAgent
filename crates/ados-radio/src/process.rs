@@ -34,12 +34,13 @@ use respawn::*;
 // `cap_plane_logs`. A piped stderr that nobody reads fills its 64 KiB kernel
 // buffer and `wfb_tx` then blocks inside `fprintf(stderr)`: it prints a
 // dropped-packets line every stats interval while the link is congested, so an
-// undrained pipe wedges the transmitter within the hour.
-const DATA_TX_LOG: &str = "/run/ados/wfb-drone-data-tx.log";
-const TX_CONTROL_LOG: &str = "/run/ados/wfb-drone-tx-control.log";
-const RX_CONTROL_LOG: &str = "/run/ados/wfb-drone-rx-control.log";
-const AUX_TX_LOG: &str = "/run/ados/wfb-drone-aux-tx.log";
-const AUX_RX_LOG: &str = "/run/ados/wfb-drone-aux-rx.log";
+// undrained pipe wedges the transmitter within the hour. Each name is a file
+// under the run directory.
+const DATA_TX_LOG: &str = "wfb-drone-data-tx.log";
+const TX_CONTROL_LOG: &str = "wfb-drone-tx-control.log";
+const RX_CONTROL_LOG: &str = "wfb-drone-rx-control.log";
+const AUX_TX_LOG: &str = "wfb-drone-aux-tx.log";
+const AUX_RX_LOG: &str = "wfb-drone-aux-rx.log";
 
 /// Cumulative totals from one `wfb_tx` plane's own per-second `PKT` stats line
 /// (`vendor/wfb-ng/src/tx.cpp:796-797`). The counts on the wire are per
@@ -88,15 +89,16 @@ pub const PLANE_LOG_CAP_BYTES: u64 = 1024 * 1024;
 /// Empty every plane stderr log that has grown past [`PLANE_LOG_CAP_BYTES`].
 /// Called on the heartbeat cadence; a missing file is skipped.
 pub async fn cap_plane_logs() {
-    for path in [
+    for name in [
         DATA_TX_LOG,
         TX_CONTROL_LOG,
         RX_CONTROL_LOG,
         AUX_TX_LOG,
         AUX_RX_LOG,
     ] {
-        if let Err(e) = cap_log(Path::new(path), PLANE_LOG_CAP_BYTES).await {
-            tracing::debug!(path, error = %e, "plane_log_cap_failed");
+        let path = ados_protocol::paths::run_path(name);
+        if let Err(e) = cap_log(&path, PLANE_LOG_CAP_BYTES).await {
+            tracing::debug!(path = %path.display(), error = %e, "plane_log_cap_failed");
         }
     }
 }

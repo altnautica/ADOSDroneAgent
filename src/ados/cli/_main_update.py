@@ -16,7 +16,6 @@ import yaml
 
 from ados.cli import _agent_http
 from ados.cli._main_install import _read_install_result
-from ados.cli._main_status import _request
 from ados.core.config import ADOSConfig, load_config
 from ados.core.profile import _read_profile_conf_value, canonical_profile, current_profile_and_role
 
@@ -41,7 +40,7 @@ def _installed_version() -> str:
     """The version this agent reports, preferring the running agent, then the
     recorded install result, then the CLI package."""
     try:
-        data = _request("GET", "/api/version", timeout=4.0)
+        _, data = _agent_http.request("GET", "/api/version", timeout=4.0)
         v = data.get("version") or data.get("agent_version")
         if isinstance(v, str) and v:
             return v

@@ -80,9 +80,7 @@ impl RealHost {
         Some(
             BUTTON_CLIENT
                 .get_or_init(|| {
-                    crate::button_client::ButtonClient::spawn(std::path::PathBuf::from(
-                        crate::button_client::BUTTONS_SOCK,
-                    ))
+                    crate::button_client::ButtonClient::spawn(ados_protocol::paths::buttons_sock())
                 })
                 .subscribe(),
         )

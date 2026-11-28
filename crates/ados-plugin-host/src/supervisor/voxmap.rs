@@ -1,6 +1,6 @@
 //! The voxel map's single writer (seam M, the `shm.voxmap` grant).
 //!
-//! The map file lives in [`ados_protocol::voxmap::VOXMAP_DIR`], under the
+//! The map file lives in [`ados_protocol::voxmap::voxmap_dir`], under the
 //! root-only run dir. The host makes that directory the property of the one
 //! installed plugin holding the grant, and root's while none or several do.
 //! Its owner is the record readers check the file against: only that uid can

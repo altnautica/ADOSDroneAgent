@@ -187,7 +187,8 @@ const NETPLAN_NM_BODY: &str =
 /// Whether netplan generates a configuration from this host's YAML with the
 /// renderer switched, checked in a scratch root so nothing live is touched.
 fn netplan_accepts_networkmanager() -> bool {
-    let root = Path::new("/run/ados/netplan-check");
+    let root_buf = ados_protocol::paths::run_path("netplan-check");
+    let root = root_buf.as_path();
     let _ = std::fs::remove_dir_all(root);
     let etc = root.join("etc/netplan");
     let staged = std::fs::create_dir_all(&etc).is_ok()

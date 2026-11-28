@@ -14,8 +14,7 @@
 //!   the wire) is always `0x00`.
 //!
 //! Sniffing that first byte means the encoder flag can be flipped across a
-//! deployment without lock-stepping every consumer restart. This mirrors the
-//! Python `StateIPCClient.read_loop` contract exactly.
+//! deployment without lock-stepping every consumer restart.
 //!
 //! The socket is absent on a host with no agent, and on an idle or unpaired agent
 //! before the state hub comes up. That is normal, not an error: the reader logs
@@ -23,7 +22,7 @@
 //! `None` so the routes degrade (an empty status, an empty telemetry) rather than
 //! fail. The client only ever reads; the state wire model stays frozen.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -35,17 +34,10 @@ use tokio::io::BufReader;
 use tokio::net::UnixStream;
 use tokio::sync::oneshot;
 
-/// Default state socket path: the MAVLink service's `/run/ados/state.sock`. The
-/// `ADOS_RUN_DIR` env override resolves the runtime root the same way the Python
-/// `ados.core.ipc` does, so a test points it at a tempdir and a dev rig can move
-/// the whole `/run/ados` tree.
-pub const STATE_SOCKET_NAME: &str = "state.sock";
-
-/// The runtime directory the state socket lives under, honouring the
-/// `ADOS_RUN_DIR` override (matching the Python `ADOS_RUN_DIR` resolution).
+/// The MAVLink service's state socket under the run directory, so a test
+/// points it at a tempdir and a dev rig can move the whole run tree.
 pub fn default_state_socket() -> PathBuf {
-    let run_dir = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string());
-    Path::new(&run_dir).join(STATE_SOCKET_NAME)
+    ados_protocol::paths::state_sock()
 }
 
 /// Reconnect pacing.

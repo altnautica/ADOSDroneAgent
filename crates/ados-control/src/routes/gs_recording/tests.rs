@@ -91,21 +91,10 @@ async fn ffmpeg_missing_error_body_is_a_503() {
     );
 }
 
-#[tokio::test]
-async fn profile_mismatch_body_is_the_fastapi_404_shape() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    let body = body_json(resp).await;
-    assert_eq!(
-        body,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
-
 #[test]
 fn start_request_filename_hint_defaults_to_none() {
     // An empty body parses with no hint (the recorder then uses a bare
-    // timestamp filename), matching the FastAPI optional field.
+    // timestamp filename).
     let req: RecordingStartRequest = serde_json::from_str("{}").unwrap();
     assert_eq!(req.filename_hint, None);
     let req2: RecordingStartRequest =

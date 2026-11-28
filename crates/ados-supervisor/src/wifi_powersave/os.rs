@@ -13,9 +13,6 @@ use ados_protocol::logd::emitter::EventEmitter;
 #[cfg(target_os = "linux")]
 use std::collections::{BTreeMap, HashMap};
 
-#[cfg(target_os = "linux")]
-use crate::config::CONFIG_YAML;
-
 // The `iw` shells below run inside the monitor pass, so they route through the
 // crate-wide bounded helpers: an unbounded `iw set` on a wedged driver would
 // wedge service reconciliation for the whole process.
@@ -27,11 +24,6 @@ use super::config::{read_config_from, WifiPowersaveConfig};
 #[cfg(target_os = "linux")]
 use super::{IfaceReassertState, WIFI_POWERSAVE_REASSERT_KIND};
 
-/// The `/run/ados` sidecar the Python heartbeat reads to surface per-interface
-/// power-save state.
-#[cfg(target_os = "linux")]
-const SIDECAR_PATH: &str = "/run/ados/wifi-powersave.json";
-
 /// Schema version of the `wifi-powersave.json` sidecar. Bump on an incompatible
 /// field-set change; kept in step with the registry in `contracts.toml`. Gated to
 /// the platforms that build the writer (Linux) or the version test.
@@ -42,7 +34,7 @@ pub(super) const WIFI_POWERSAVE_SIDECAR_VERSION: u16 = 1;
 /// tick so a config edit takes effect without restarting the supervisor.
 #[cfg(target_os = "linux")]
 pub(super) fn read_config() -> WifiPowersaveConfig {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => read_config_from(&t),
         Err(_) => WifiPowersaveConfig::default(),
     }
@@ -145,7 +137,7 @@ pub(super) async fn reconcile_wifi_powersave(
         version: WIFI_POWERSAVE_SIDECAR_VERSION,
         interfaces: snapshot,
     };
-    if let Err(e) = write_json_atomic(std::path::Path::new(SIDECAR_PATH), &snap, 0o644) {
+    if let Err(e) = write_json_atomic(&ados_protocol::paths::wifi_powersave_json(), &snap, 0o644) {
         tracing::debug!(error = %e, "wifi_powersave sidecar write failed");
     }
 }

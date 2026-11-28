@@ -2,53 +2,20 @@
 
 use super::*;
 
-/// The HAL board sidecar the API process persists once per boot. Read here so the
-/// native base carries the real board identity (name/tier/soc/arch) instead of
-/// "unknown", even before the enrichment loop's first write.
-pub(super) const BOARD_SIDECAR: &str = "/run/ados/board.json";
-
 /// The schema version this build reads for the board sidecar. Must match the
 /// `board` entry in the shared contract registry (asserted by a test).
 pub(super) const BOARD_SIDECAR_VERSION: u16 = 1;
 
-/// Board identity for the heartbeat base, read from [`BOARD_SIDECAR`]. Falls back
-/// to "unknown"/0/"" when the file is absent or malformed — the same degraded
-/// shape the loop emitted before, but truthful whenever the board has been
-/// detected (the normal case once the API service has served one status).
+/// Board identity for the heartbeat base, read from the board sidecar. Falls
+/// back to "unknown"/0/"" when the file is absent or does not parse as the
+/// `BoardFingerprint` contract.
 pub(super) fn board_base() -> (String, i64, String, String, f64) {
-    let parsed: Option<serde_json::Value> = std::fs::read_to_string(BOARD_SIDECAR)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok());
-    // Best-effort schema-drift signal: an older/foreign board file with no
-    // `version` key reads back as 0 and warns, but is still used. Never a reject.
-    if let Some(v) = parsed.as_ref() {
-        let got = v
-            .get("version")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(0) as u16;
-        ados_protocol::sidecar::check_sidecar_version("board", got, BOARD_SIDECAR_VERSION);
-    }
-    let obj = parsed.as_ref().and_then(|v| v.as_object());
-    let s = |k: &str| {
-        obj.and_then(|o| o.get(k))
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
+    let Some(fp) = ados_hal_probe::board_sidecar::read_sidecar(&ados_protocol::paths::board_json())
+    else {
+        return ("unknown".to_string(), 0, String::new(), String::new(), 0.0);
     };
-    let tier = obj
-        .and_then(|o| o.get("tier"))
-        .and_then(serde_json::Value::as_i64)
-        .unwrap_or(0);
-    let npu_tops = obj
-        .and_then(|o| o.get("npu_tops"))
-        .and_then(serde_json::Value::as_f64)
-        .unwrap_or(0.0);
-    (
-        s("name").unwrap_or_else(|| "unknown".to_string()),
-        tier,
-        s("soc").unwrap_or_default(),
-        s("arch").unwrap_or_default(),
-        npu_tops,
-    )
+    ados_protocol::sidecar::check_sidecar_version("board", fp.version, BOARD_SIDECAR_VERSION);
+    (fp.name, fp.tier, fp.soc, fp.arch, fp.npu_tops)
 }
 
 /// Spawn the heartbeat loop: when paired, POST the enriched payload every 5 s.
@@ -240,7 +207,10 @@ pub(super) fn spawn_drone_relay(
                 let msp_relay = MspMqttRelay::new(device_id.clone(), transport.clone());
                 let msp_shutdown = run_shutdown.clone();
                 let msp_task = tokio::spawn(async move {
-                    if let Err(e) = msp_relay.run(gs_bridge::MSP_SOCK, msp_shutdown).await {
+                    if let Err(e) = msp_relay
+                        .run(ados_protocol::paths::msp_sock(), msp_shutdown)
+                        .await
+                    {
                         tracing::warn!(error = %e, "drone msp relay exited");
                     }
                 });
@@ -264,7 +234,11 @@ pub(super) fn spawn_drone_relay(
                 let relay = MavlinkMqttRelay::new(device_id, transport);
                 tracing::info!("drone mavlink relay connecting");
                 if let Err(e) = relay
-                    .run_observed(gs_bridge::MAVLINK_SOCK, run_shutdown, Some(&*link))
+                    .run_observed(
+                        ados_protocol::paths::mavlink_sock(),
+                        run_shutdown,
+                        Some(&*link),
+                    )
                     .await
                 {
                     tracing::warn!(error = %e, "drone mavlink relay exited");
@@ -302,7 +276,7 @@ pub(super) fn spawn_gs_bridge(
     tokio::spawn(async move {
         // The live vehicle-state reader enriches the GS relay telemetry.
         let state_reader = Arc::new(gs_bridge::StateIpcReader::spawn(
-            std::path::PathBuf::from(gs_bridge::STATE_SOCK),
+            ados_protocol::paths::state_sock(),
             shutdown.clone(),
         ));
         relay_lifecycle::supervise(

@@ -4,14 +4,6 @@ use super::*;
 
 /// `POST /api/v1/ground-station/fleet/hero` — select the fleet's hero drone.
 pub async fn post_fleet_hero(State(state): State<AppState>, body: Option<Json<Value>>) -> Response {
-    if !is_ground_station(&state) {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-        )
-            .into_response();
-    }
-
     let body = body.map(|Json(v)| v).unwrap_or(Value::Null);
     let Some(device_id) = body
         .get("device_id")

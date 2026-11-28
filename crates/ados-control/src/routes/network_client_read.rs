@@ -43,7 +43,7 @@ use crate::state::AppState;
 /// reshaped to the seven-key body. An unreachable socket / a `wifi_status`
 /// failure is a `503`: the station state is unknown.
 pub async fn get_client_status(State(state): State<AppState>) -> Response {
-    let sock = crate::routes::network_write::wifi_cmd_sock_in(&state.run_dir);
+    let sock = crate::routes::network_write::wifi_cmd_sock_in(&state.paths.run_dir);
     match client_status_view(wifi_status(&sock).await) {
         Some(view) => Json(view).into_response(),
         None => (
@@ -85,16 +85,15 @@ fn client_status_view(reply: Option<serde_json::Map<String, Value>>) -> Option<V
 /// Reads the saved connection list with a read-only
 /// `nmcli -t -f NAME,TYPE,DEVICE,AUTOCONNECT connection show` (the same
 /// read-only `nmcli connection show` seam the ground-station ethernet view
-/// reuses) and reshapes the wireless rows to the Python
-/// `configured_connections()` body. An absent / failing `nmcli` yields the empty
-/// list, the same body the Python route returns when the listing fails.
+/// reuses) and reshapes the wireless rows to the saved-profile list. An
+/// absent / failing `nmcli` yields the empty list.
 pub async fn get_client_configured() -> Response {
     let rows = nmcli_connections(&["NAME", "TYPE", "DEVICE", "AUTOCONNECT"], false).await;
     Json(json!({"connections": configured_connections_from(&rows)})).into_response()
 }
 
 /// Reshape parsed `nmcli connection show` terse rows into the saved-profile list,
-/// mirroring the Python `configured_connections()`: keep only rows whose TYPE
+/// keeping only rows whose TYPE
 /// contains `wireless`; for each, emit `{name, type, device, autoconnect}` with a
 /// blank device coerced to null and the autoconnect flag derived from a
 /// case-insensitive `yes`. Split out so the filter + the field mapping are unit
@@ -289,8 +288,7 @@ mod tests {
 
     #[test]
     fn configured_empty_rows_yield_the_empty_list() {
-        // No rows (an absent / failing nmcli) → the empty list, matching the
-        // Python route's degrade.
+        // No rows (an absent / failing nmcli) → the empty list.
         assert_eq!(configured_connections_from(&[]), json!([]));
     }
 

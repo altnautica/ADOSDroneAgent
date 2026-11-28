@@ -33,7 +33,6 @@ use tokio::sync::Mutex;
 use crate::hid_cmd::{self, CmdState};
 use crate::input::{HotplugKind, HotplugTracker, PollOutcome, Snapshot};
 use crate::paths::hid_cmd_sock;
-use crate::pic_ipc::PIC_SOCK;
 use crate::sidecar::GS_INPUT_JSON;
 
 /// Client id the auto-claim runs under, matching the kiosk hint the arbiter's
@@ -239,7 +238,7 @@ async fn handle_outcome(outcome: &PollOutcome, state_path: &Path) {
 /// One newline-JSON request -> the one-line reply, parsed as JSON. Used for the
 /// request/response ops on the PIC control socket.
 async fn pic_request(req: &serde_json::Value) -> std::io::Result<serde_json::Value> {
-    let mut stream = UnixStream::connect(PIC_SOCK).await?;
+    let mut stream = UnixStream::connect(crate::paths::pic_sock()).await?;
     let mut body = serde_json::to_vec(req)?;
     body.push(b'\n');
     stream.write_all(&body).await?;

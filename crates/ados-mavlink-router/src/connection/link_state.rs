@@ -7,18 +7,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use ados_protocol::ipc::InjectorClaim;
+use ados_protocol::mavlink::is_signed;
 use ados_protocol::shutdown::Shutdown;
 
-use super::framing::STX_V2;
 use super::FcConnection;
-
-/// MAVLink 2 incompat flag: the frame carries a signature.
-const MAVLINK_IFLAG_SIGNED: u8 = 0x01;
-
-/// Whether `frame` is a signed MAVLink 2 frame.
-pub(crate) fn frame_is_signed(frame: &[u8]) -> bool {
-    frame.len() > 2 && frame[0] == STX_V2 && frame[2] & MAVLINK_IFLAG_SIGNED != 0
-}
 
 /// Whether a canonical serial device is the FC's own USB port (a CDC-ACM
 /// node). ArduPilot exempts that link (channel 0) from signing enforcement.
@@ -97,8 +89,7 @@ impl FcConnection {
 
     /// Record whether the vehicle's latest frame was signed.
     pub(super) fn note_vehicle_frame(&self, frame: &[u8]) {
-        self.fc_signed
-            .store(frame_is_signed(frame), Ordering::Relaxed);
+        self.fc_signed.store(is_signed(frame), Ordering::Relaxed);
     }
 
     /// Whether the vehicle's latest frame carried a MAVLink 2 signature.

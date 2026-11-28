@@ -157,8 +157,8 @@ pub fn is_tile_read(path: &str) -> bool {
 /// The endpoints that are public on both edges (no key, no rate limit even on
 /// TCP) so a fresh GCS can read the version, walk the local pairing handshake
 /// before it holds a key, and a liveness probe can always hit `/healthz`. This
-/// is the native surface's exempt set, narrower than the Python middleware's
-/// (no setup/static paths live here). `/api/time` is deliberately NOT public.
+/// is the native surface's exempt set (no setup/static paths live here).
+/// `/api/time` is deliberately NOT public.
 ///
 /// The ground-station WebSocket relays are exempt here too: a WebSocket
 /// handshake is upgraded past the HTTP key gate, and a browser cannot set the

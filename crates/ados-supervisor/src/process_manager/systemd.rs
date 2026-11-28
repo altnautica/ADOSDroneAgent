@@ -8,28 +8,25 @@
 
 use std::time::Duration;
 
+use ados_proc::RunOutcome;
 use async_trait::async_trait;
-use tokio::process::Command;
-use tokio::time::timeout;
 
 use super::ProcessManager;
 
 const ACT_TIMEOUT: Duration = Duration::from_secs(30);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
-async fn run(args: &[&str], dur: Duration) -> Option<std::process::Output> {
-    // `kill_on_drop`: a `systemctl` blocked past the ceiling (a start job queued
-    // behind a slow unit) is reaped on the timeout path instead of surviving as
-    // one leaked process per retry.
-    let child = Command::new("systemctl")
-        .args(args)
-        .kill_on_drop(true)
-        .output();
-    match timeout(dur, child).await {
-        Ok(Ok(out)) => Some(out),
-        Ok(Err(_)) => None, // spawn error (systemctl missing)
-        Err(_) => None,     // timed out
-    }
+/// `program args`, or `None` when it could not be run or did not exit in
+/// time. A `systemctl` blocked past the ceiling (a start job queued behind a
+/// slow unit) is killed on the timeout path instead of surviving as one leaked
+/// process per retry.
+async fn exited(program: &str, args: &[&str], dur: Duration) -> Option<RunOutcome> {
+    let out = ados_proc::run::run(program, args, &[], dur).await;
+    matches!(out, RunOutcome::Exited { .. }).then_some(out)
+}
+
+async fn run(args: &[&str], dur: Duration) -> Option<RunOutcome> {
+    exited("systemctl", args, dur).await
 }
 
 /// Map `systemctl is-active` output to a verdict. `active` is running; any
@@ -43,8 +40,8 @@ fn is_active_verdict(stdout: &str) -> Option<bool> {
     }
 }
 
-fn ok(out: &Option<std::process::Output>) -> bool {
-    out.as_ref().map(|o| o.status.success()).unwrap_or(false)
+fn ok(out: &Option<RunOutcome>) -> bool {
+    out.as_ref().is_some_and(RunOutcome::success)
 }
 
 /// How `systemctl show` reports a stopped unit's last run.
@@ -226,21 +223,14 @@ async fn journal_end(unit: &str) -> Option<bool> {
     ];
     args.extend(ids.iter().map(String::as_str));
     let out = journalctl(&args).await?;
-    if !out.status.success() {
+    if !out.success() {
         return None;
     }
-    journal_end_verdict(&String::from_utf8_lossy(&out.stdout))
+    journal_end_verdict(out.stdout())
 }
 
-async fn journalctl(args: &[&str]) -> Option<std::process::Output> {
-    let child = Command::new("journalctl")
-        .args(args)
-        .kill_on_drop(true)
-        .output();
-    match timeout(PROBE_TIMEOUT, child).await {
-        Ok(Ok(out)) => Some(out),
-        _ => None,
-    }
+async fn journalctl(args: &[&str]) -> Option<RunOutcome> {
+    exited("journalctl", args, PROBE_TIMEOUT).await
 }
 
 /// Drives service units via the `systemctl` binary.
@@ -280,7 +270,7 @@ impl ProcessManager for SystemdManager {
     /// `None` when the probe timed out or could not be spawned.
     async fn is_active(&self, unit: &str) -> Option<bool> {
         let out = run(&["is-active", unit], PROBE_TIMEOUT).await?;
-        is_active_verdict(&String::from_utf8_lossy(&out.stdout))
+        is_active_verdict(out.stdout())
     }
 
     /// The work counter each judged unit publishes about its own lane (see
@@ -297,9 +287,7 @@ impl ProcessManager for SystemdManager {
     /// is still waiting on an ordering dependency reads `active` throughout.
     async fn job_pending(&self, unit: &str) -> Option<bool> {
         let out = run(&["show", unit, "--property=Job", "--value"], PROBE_TIMEOUT).await?;
-        out.status
-            .success()
-            .then(|| !String::from_utf8_lossy(&out.stdout).trim().is_empty())
+        out.success().then(|| !out.stdout().trim().is_empty())
     }
 
     /// The unit's last run as `systemctl show` keeps it; when systemd has
@@ -311,10 +299,10 @@ impl ProcessManager for SystemdManager {
         let mut args = vec!["show", unit];
         args.extend(SHOW_END_PROPERTIES);
         let out = run(&args, PROBE_TIMEOUT).await?;
-        if !out.status.success() {
+        if !out.success() {
             return None;
         }
-        match shown_end(&String::from_utf8_lossy(&out.stdout))? {
+        match shown_end(out.stdout())? {
             ShownEnd::Live(clean) => Some(clean),
             ShownEnd::Collected {
                 exit_zero_only: true,
@@ -333,10 +321,10 @@ impl ProcessManager for SystemdManager {
             PROBE_TIMEOUT,
         )
         .await?;
-        if !out.status.success() {
+        if !out.success() {
             return None;
         }
-        condition_verdict(&String::from_utf8_lossy(&out.stdout))
+        condition_verdict(out.stdout())
     }
 
     /// `systemctl mask <unit>` (idempotent).

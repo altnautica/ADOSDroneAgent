@@ -113,24 +113,14 @@ fn layout_in(dir: &Path) -> PinLayout {
     }
 }
 
-/// Build an error-object response: `(status, {"detail": {"error":
-/// {"code": <code>, "message": <message>}}})`.
-fn error_object(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
-    (
-        status,
-        Json(json!({"detail": {"error": {"code": code, "message": message.into()}}})),
-    )
-        .into_response()
-}
-
 // ---------------------------------------------------------------------------
-// MAC validation + normalisation (the Python `_MAC_RE` + `.lower().replace`).
+// MAC validation + normalisation.
 // ---------------------------------------------------------------------------
 
-/// Whether `mac` matches the Python `_MAC_RE`
+/// Whether `mac` is a MAC address
 /// (`^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$`): exactly six two-hex-digit octets
-/// separated by a single `:` or `-` each (the separators may be mixed, as the
-/// Python regex allows per-separator). Hand-rolled so the crate carries no regex
+/// separated by a single `:` or `-` each (the separators may be mixed).
+/// Hand-rolled so the crate carries no regex
 /// dependency.
 fn mac_is_valid(mac: &str) -> bool {
     // Six octets ⇒ five separators ⇒ length is always 6*2 + 5 = 17.
@@ -151,8 +141,7 @@ fn mac_is_valid(mac: &str) -> bool {
     true
 }
 
-/// Normalise an accepted MAC to lowercase colon form, mirroring the Python
-/// `mac.lower().replace("-", ":")`.
+/// Normalise an accepted MAC to lowercase colon form.
 fn normalise_mac(mac: &str) -> String {
     mac.to_ascii_lowercase().replace('-', ":")
 }
@@ -190,7 +179,7 @@ fn proposed_mac_for(state_path: &Path, iface: &str) -> Option<String> {
 // ---------------------------------------------------------------------------
 
 /// The `apply_live_allowed` flag from `network.mac_pin`, defaulting to `false`
-/// (the Python field default). A missing section / non-boolean reads false.
+/// (the schema default). A missing section / non-boolean reads false.
 fn apply_live_allowed(config_path: &Path) -> bool {
     let text = match std::fs::read_to_string(config_path) {
         Ok(t) => t,
@@ -209,7 +198,7 @@ fn apply_live_allowed(config_path: &Path) -> bool {
 
 /// Merge `overrides[iface] = mac` into the `network.mac_pin.overrides` block of
 /// the on-disk config, atomically (tmp + rename), preserving every other key and
-/// the mapping insertion order (the Python `sort_keys=False`). Returns `Ok(())`
+/// the mapping insertion order. Returns `Ok(())`
 /// on success, `Err(message)` on any read/parse/write fault so the caller can map
 /// it to the `E_PERSIST` 500.
 fn config_set_override(config_path: &Path, iface: &str, mac: &str) -> Result<(), String> {
@@ -248,8 +237,8 @@ fn config_remove_override(config_path: &Path, iface: &str) -> Result<bool, Strin
 // ---------------------------------------------------------------------------
 
 /// The interface carrying the default route (the management path), used to refuse
-/// a live re-tag that would drop the operator's own connection. Mirrors the
-/// Python `_default_route_iface()` (`ip route get 1.1.1.1` → the token after
+/// a live re-tag that would drop the operator's own connection
+/// (`ip route get 1.1.1.1` → the token after
 /// `dev`). `None` on any spawn / timeout / parse fault, which the caller treats
 /// as "uncertain" and refuses the live re-tag for safety.
 ///
@@ -272,8 +261,7 @@ async fn default_route_iface() -> Option<String> {
 #[cfg(not(target_os = "linux"))]
 async fn default_route_iface() -> Option<String> {
     // The dev host has no `ip route get`; treat the management interface as
-    // undeterminable so the live re-tag is refused for safety (the same posture
-    // the Python takes when detection fails).
+    // undeterminable so the live re-tag is refused for safety.
     None
 }
 
@@ -351,7 +339,7 @@ fn link_path(dir: &Path, key: &str) -> PathBuf {
 /// E_UNKNOWN_ADAPTER` response when the state file does not know it.
 fn adapter_key_or_400(state_path: &Path, iface: &str) -> Result<String, Box<Response>> {
     ados_macpin::engine::adapter_key_for_iface(state_path, iface).ok_or_else(|| {
-        Box::new(error_object(
+        Box::new(crate::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_UNKNOWN_ADAPTER",
             format!(
@@ -366,7 +354,7 @@ fn adapter_key_or_400(state_path: &Path, iface: &str) -> Result<String, Box<Resp
 // DELETE /api/v1/network/mac/{iface}
 // ---------------------------------------------------------------------------
 
-/// The static `note` the unpin route carries, byte-identical to the Python.
+/// The static `note` the unpin route carries (wire text clients show).
 const NOTE_UNPIN: &str =
     "a known no-efuse adapter is re-pinned automatically unless network.mac_pin.enabled is false";
 

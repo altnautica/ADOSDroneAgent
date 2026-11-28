@@ -107,7 +107,10 @@ pub(crate) fn home_distance_m(t: &Map<String, Value>) -> Option<f64> {
     {
         let real = |a: f64, b: f64| a != 0.0 || b != 0.0;
         if real(lat, lon) && real(hlat, hlon) {
-            return Some(round_dm(haversine_m(hlat, hlon, lat, lon)));
+            // ArduPilot's own earth model, so this reads as the FC's own
+            // home distance does.
+            let home = ados_protocol::geo::LocalTangent::new(hlat, hlon, 0.0);
+            return Some(round_dm(home.distance_m(lat, lon)));
         }
     }
     let lp = t.get("local_position").filter(|l| {
@@ -123,16 +126,6 @@ pub(crate) fn home_distance_m(t: &Map<String, Value>) -> Option<f64> {
 
 fn round_dm(m: f64) -> f64 {
     (m * 10.0).round() / 10.0
-}
-
-/// Great-circle distance in metres between two WGS-84 points (degrees).
-fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
-    const R: f64 = 6_371_000.0;
-    let (p1, p2) = (lat1.to_radians(), lat2.to_radians());
-    let dp = p2 - p1;
-    let dl = (lon2 - lon1).to_radians();
-    let a = (dp / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
-    2.0 * R * a.sqrt().asin()
 }
 
 /// The compact provenance block published alongside a relayed reading.
@@ -159,7 +152,7 @@ pub(super) fn relayed_link_summary(block: &Map<String, Value>) -> Value {
 
 /// Read the FC connection triple + the service uptime out of a snapshot's runtime
 /// extras. Returns `(fc_connected, fc_port, fc_baud, uptime?)`. An absent snapshot
-/// or absent fields fall back to the FastAPI defaults: `fc_connected:false`,
+/// or absent fields fall back to the defaults: `fc_connected:false`,
 /// `fc_port:""`, `fc_baud:0`, and no uptime (the caller substitutes the process
 /// uptime).
 ///

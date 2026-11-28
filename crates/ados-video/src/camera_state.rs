@@ -20,9 +20,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-/// Canonical sidecar path (`core/paths.py` `CAMERA_STATE_JSON`).
-pub const CAMERA_STATE_JSON: &str = "/run/ados/camera-state.json";
-
 /// How old a sidecar may be and still describe a LIVE pipeline. The orchestrator
 /// re-stamps it on every health tick (`crate::recovery::RETRY_INTERVAL`), so a
 /// stamp this old means many missed ticks: the writer is gone and its last
@@ -374,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn json_shape_matches_python_keys() {
+    fn json_shape_keys() {
         let s = CameraStateSnapshot::from_discovery(Some((Some("/dev/video0".into()), None)), 1);
         let v: serde_json::Value = serde_json::to_value(&s).unwrap();
         for k in [

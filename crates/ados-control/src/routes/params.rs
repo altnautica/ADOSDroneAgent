@@ -76,10 +76,8 @@ pub async fn get_all_params(State(state): State<AppState>) -> Response {
 ///   disk, already degraded to empty for a missing or unreadable cache.
 /// * `cached` / `expected` are the snapshot's `param_cached_count` /
 ///   `param_expected_count` integers, each defaulting to `0` when absent, null,
-///   non-numeric, or already zero (the Python `int(ipc.get(k, 0) or 0)` coercion,
-///   truncating toward zero).
-/// * `count` is `expected` when it is non-zero, else `cached` (Python
-///   `expected or cached`).
+///   non-numeric, or already zero (truncating toward zero).
+/// * `count` is `expected` when it is non-zero, else `cached`.
 /// * the three priming flags come from the snapshot when it carries
 ///   `param_priming`, else all three are `false` (the snapshot has not yet
 ///   reported the sweep state).
@@ -105,7 +103,7 @@ fn build_params_body(snapshot: Option<&Value>, params: Map<String, Value>) -> Va
 
 /// Resolve the three param-sweep flags, preferring the snapshot. When the snapshot
 /// carries `param_priming`, the flags are read from it (each coerced to a bool,
-/// with Python-style truthiness); otherwise all three are `false`. Returns
+/// with JSON truthiness); otherwise all three are `false`. Returns
 /// `(priming, priming_timeout, priming_send_failed)`.
 fn resolve_priming_flags(obj: Option<&Map<String, Value>>) -> (bool, bool, bool) {
     let Some(map) = obj else {
@@ -121,10 +119,10 @@ fn resolve_priming_flags(obj: Option<&Map<String, Value>>) -> (bool, bool, bool)
     )
 }
 
-/// Read an integer count out of the snapshot, mirroring `int(ipc.get(key, 0) or
-/// 0)`: a numeric value truncates toward zero; an absent, null, non-numeric, or
-/// already-zero value yields `0`. (The `or 0` in Python only substitutes when the
-/// fetched value is falsy, which for these numeric counts is exactly the
+/// Read an integer count out of the snapshot: a numeric value truncates toward
+/// zero; an absent, null, non-numeric, or already-zero value yields `0`. (Zero
+/// substitutes only when the fetched value is falsy, which for these numeric
+/// counts is exactly the
 /// zero/null/absent case — and the router only ever writes integers here, so the
 /// truncation is a no-op in production, kept only for faithful coercion.)
 fn int_or_zero(obj: Option<&Map<String, Value>>, key: &str) -> i64 {
@@ -145,7 +143,7 @@ fn int_or_zero(obj: Option<&Map<String, Value>>, key: &str) -> i64 {
     }
 }
 
-/// Python truthiness for the boolean snapshot flags: a JSON `true` is true; a
+/// JSON truthiness for the boolean snapshot flags: a JSON `true` is true; a
 /// `false`, null, `0`/`0.0`, or absent value is false. (The router writes plain
 /// booleans here, so the bool branch is the only one that fires in production;
 /// the rest keep the coercion faithful to `bool(...)`.)
@@ -327,7 +325,7 @@ mod tests {
 
     #[test]
     fn counts_coerce_null_and_missing_to_zero() {
-        // A null count, or a missing count, both read as 0 (the Python `or 0`).
+        // A null count, or a missing count, both read as 0.
         let snapshot = json!({ "param_cached_count": Value::Null });
         let body = build_params_body(Some(&snapshot), Map::new());
         assert_eq!(body["cached"], json!(0));
@@ -337,7 +335,7 @@ mod tests {
 
     #[test]
     fn float_counts_truncate_toward_zero() {
-        // The router writes integers, but a float count truncates like Python int().
+        // The router writes integers, but a float count truncates toward zero.
         let obj = json!({ "k": 2.9 });
         assert_eq!(int_or_zero(obj.as_object(), "k"), 2);
         // An absent / non-numeric key reads as zero.

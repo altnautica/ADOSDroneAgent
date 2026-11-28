@@ -35,9 +35,6 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
-/// Default path of the `ados-pic` button fanout socket.
-pub const BUTTONS_SOCK: &str = "/run/ados/buttons.sock";
-
 /// Depth of the channel from the reader task to the render loop. Presses are a
 /// human-rate event; anything beyond a handful queued means the UI is wedged, and
 /// dropping the excess is better than growing without bound.
@@ -71,14 +68,12 @@ impl Default for ButtonLayout {
 
 impl ButtonLayout {
     /// Read the pins from `board_sidecar` and the mapping from the agent config
-    /// (`$ADOS_CONFIG`, default `/etc/ados/config.yaml`) over the defaults of the
-    /// node's resolved profile. Any missing or malformed source falls back to
-    /// the built-in default for that part.
+    /// over the defaults of the node's resolved profile. Any missing or
+    /// malformed source falls back to the built-in default for that part.
     pub fn load(board_sidecar: &Path) -> Self {
         let pins = board_pins_or_default(board_sidecar);
         let profile = ados_config::node_profile().replace('-', "_");
-        let config =
-            std::env::var("ADOS_CONFIG").unwrap_or_else(|_| "/etc/ados/config.yaml".to_string());
+        let config = ados_protocol::paths::config_path();
         let mapping = std::fs::read_to_string(config)
             .ok()
             .and_then(|text| serde_norway::from_str::<serde_norway::Value>(&text).ok())

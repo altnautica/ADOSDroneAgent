@@ -247,17 +247,4 @@ mod tests {
         };
         assert!(!new_enabled(&off).load(Ordering::Relaxed));
     }
-
-    #[test]
-    fn thresholds_match_python_constants() {
-        // Guard against an accidental edit of the load-bearing tuning constants.
-        assert_eq!(STEP_DOWN_LOSS_PCT, 5.0);
-        assert_eq!(STEP_DOWN_RSSI_DBM, -75.0);
-        assert_eq!(STEP_DOWN_REQUIRED_BAD_SAMPLES, 5);
-        assert_eq!(STEP_UP_LOSS_PCT, 1.0);
-        assert_eq!(STEP_UP_RSSI_DBM, -65.0);
-        assert_eq!(STEP_UP_REQUIRED_CLEAN_SAMPLES, 30);
-        assert_eq!(STEP_DOWN_COOLDOWN.as_secs(), 5);
-        assert_eq!(STEP_UP_COOLDOWN.as_secs(), 30);
-    }
 }

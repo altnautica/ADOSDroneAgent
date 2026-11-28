@@ -17,6 +17,8 @@ path = "src/main.rs"
 # (`logging.store.enabled`), so its decision to enable the store unit and the
 # daemon's decision to run cannot disagree.
 ados-config = { path = "../ados-config" }
+# The one bounded command runner (the artifact loader probe).
+ados-proc = { path = "../ados-proc" }
 ados-macpin = { workspace = true }
 # The board-profile reader (the YAMLs are embedded there, and it is the sidecar
 # writer). Used to validate `--display <id>` against the ids the detected

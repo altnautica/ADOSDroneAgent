@@ -13,6 +13,7 @@ name = "ados-tui"
 path = "src/main.rs"
 
 [dependencies]
+ados-proc = { path = "../ados-proc" }
 ados-protocol = { workspace = true }
 ratatui = { workspace = true }
 serde = { workspace = true }

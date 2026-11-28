@@ -40,8 +40,6 @@ use failover::emit_failover;
 use failover::WFB_FAILOVER_SIDECAR_VERSION;
 pub use failover::{FailoverState, FailoverWriter};
 
-/// The operator config the arm flag is read from each tick.
-const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 /// Settle delay before the first attempt (lets the radio + units come up).
 pub const START_DELAY: Duration = Duration::from_secs(15);
 /// Base backoff between local-bind attempts.
@@ -188,7 +186,7 @@ pub fn read_armed_from(text: &str) -> bool {
 /// Read the arm flag off disk; any read/parse failure keeps the default-armed
 /// posture so a transient fs hiccup never silently disables first-boot pairing.
 fn read_armed() -> bool {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(text) => read_armed_from(&text),
         Err(_) => true,
     }
@@ -234,7 +232,7 @@ async fn run_latch(
         emit_rearm, read_config_from, read_signals_default, LatchInputs, PairRearmConfig,
     };
 
-    let cfg = match std::fs::read_to_string(CONFIG_YAML) {
+    let cfg = match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(text) => read_config_from(&text),
         Err(_) => PairRearmConfig::default(),
     };
@@ -326,7 +324,7 @@ async fn run_with_failover(
         // The operator's "retry local" request: the cloud-relay signal goes
         // back to local and the attempt count restarts from zero.
         let retry_requested = ados_protocol::pair_proof::take_local_retry_request_at(
-            std::path::Path::new(ados_protocol::pair_proof::AUTO_PAIR_RETRY_PATH),
+            &ados_protocol::pair_proof::auto_pair_retry_path(),
         );
         if apply_retry_request(retry_requested, &mut attempt) {
             tracing::info!(role = role.as_str(), "auto_pair_local_retry_requested");

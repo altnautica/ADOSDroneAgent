@@ -309,10 +309,10 @@ pub fn run_uninstall(purge: bool, sink: &ProgressSink) -> anyhow::Result<()> {
         "/var/ados",
         env::STATE_DIR,
         "/var/log/ados",
-        "/run/ados",
     ] {
         let _ = std::fs::remove_dir_all(dir);
     }
+    let _ = std::fs::remove_dir_all(ados_protocol::paths::run_dir());
     let _ = remove_path(Path::new(MOTD_FILE));
     if purge {
         let _ = std::fs::remove_dir_all(env::CONFIG_DIR);

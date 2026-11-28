@@ -12,9 +12,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-/// The cloud-link sidecar path (tmpfs, cleared on boot).
-pub const CLOUD_LINK_SIDECAR: &str = "/run/ados/cloud-link.json";
-
 /// The sidecar schema version, stamped on write and checked (warn-only) on read.
 pub const CLOUD_LINK_SIDECAR_VERSION: u16 = 1;
 
@@ -62,7 +59,7 @@ pub fn read_cloud_link_from(path: &Path, now_ms: i64) -> Option<CloudLink> {
 
 /// Read the sidecar from its default path.
 pub fn read_cloud_link(now_ms: i64) -> Option<CloudLink> {
-    read_cloud_link_from(Path::new(CLOUD_LINK_SIDECAR), now_ms)
+    read_cloud_link_from(&crate::paths::cloud_link_json(), now_ms)
 }
 
 /// Atomically write `link` to `path` (tmp + rename).
@@ -78,7 +75,7 @@ pub fn write_cloud_link_to(path: &Path, link: &CloudLink) -> std::io::Result<()>
 
 /// Atomically write `link` to the default path.
 pub fn write_cloud_link(link: &CloudLink) -> std::io::Result<()> {
-    write_cloud_link_to(Path::new(CLOUD_LINK_SIDECAR), link)
+    write_cloud_link_to(&crate::paths::cloud_link_json(), link)
 }
 
 #[cfg(test)]

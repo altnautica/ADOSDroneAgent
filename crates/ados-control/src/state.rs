@@ -102,38 +102,8 @@ fn board_name_at(path: &std::path::Path) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The on-disk paths the pairing routes read and write. Cloned per connection
-/// (it is small + cheap). The pairing-info route reads the config, the pairing
-/// document, the radio key dir, and the bind-state sidecar live on each request,
-/// so the paths —
-/// not pre-read snapshots — live in the state. Each is injectable so a test
-/// redirects them at a tempdir.
-#[derive(Clone, Debug)]
-pub struct PairingPaths {
-    /// The agent config (`/etc/ados/config.yaml`) the pairing-info route projects
-    /// for device identity, profile, and the radio peer.
-    pub config: PathBuf,
-    /// The pairing-state document the info route reads and the claim/unpair
-    /// handlers write.
-    pub pairing_json: PathBuf,
-    /// The WFB key directory (`/etc/ados/wfb`); the presence of `tx.key`/`rx.key`
-    /// is the `radio_paired` signal.
-    pub wfb_key_dir: PathBuf,
-    /// The WFB bind-session sentinel (`/run/ados/bind-state.json`) the info route
-    /// folds into `bind_state`.
-    pub bind_state: PathBuf,
-    /// The profile-source sentinel (`/etc/ados/profile.conf`) the profile resolver
-    /// falls back to when `agent.profile` is `auto`/empty. Threaded so the resolve
-    /// is path-injectable (a test points it at a tempdir).
-    pub profile_conf: PathBuf,
-    /// The ground-station role sentinel (`/etc/ados/mesh/role`) the profile resolver
-    /// reads for a ground station. Threaded so the resolve is path-injectable.
-    pub mesh_role: PathBuf,
-    /// The per-pair relay peer secret (`/etc/ados/secrets/relay-peer-secret`)
-    /// unpair removes, the relay-secret route accepts, and full status reports
-    /// the presence of. Threaded so a test points it at a tempdir.
-    pub relay_secret: PathBuf,
-}
+mod paths;
+pub use paths::{NodePaths, PairingPaths};
 
 /// State shared across all routes. Cloned per connection by the axum router, so
 /// every field is an `Arc` or a small owned value.
@@ -165,10 +135,10 @@ pub struct AppState {
     /// Set from [`crate::param_store::default_params_path`] at startup and
     /// overridable with [`AppState::with_params_path`].
     pub params_path: PathBuf,
-    /// The runtime directory (`$ADOS_RUN_DIR`, default `/run/ados`) the routes
-    /// read live sidecars and command sockets under. Overridable with
+    /// The node's config file, runtime directory and persistent config
+    /// directory. Overridable with [`AppState::with_node_paths`] and
     /// [`AppState::with_run_dir`].
-    pub run_dir: PathBuf,
+    pub paths: Arc<NodePaths>,
     /// The on-disk paths the pairing routes read + write.
     pub pairing_paths: PairingPaths,
     /// The live `security:` posture (configured key, HMAC, CORS, MCP flag),
@@ -270,6 +240,10 @@ impl AppState {
     ) -> Self {
         let plugins =
             crate::routes::plugins_lifecycle::PluginLifecycle::production(board_path.clone());
+        let paths = Arc::new(NodePaths {
+            config: pairing_paths.config.clone(),
+            ..NodePaths::from_env()
+        });
         Self {
             pairing,
             state,
@@ -282,7 +256,7 @@ impl AppState {
             dashboard_pin,
             mcp_tokens,
             params_path: crate::param_store::default_params_path(),
-            run_dir: ados_protocol::paths::run_dir(),
+            paths,
             started: Instant::now(),
             swarm: SwarmIpcClient::disconnected(),
             aux_rpc_proxy: None,
@@ -304,10 +278,16 @@ impl AppState {
     }
 
     /// Point the live sidecar and command-socket reads at an explicit runtime
-    /// directory. The daemon passes its resolved `DaemonPaths` entry; a test
-    /// points it at a tempdir.
+    /// directory. A test points it at a tempdir.
     pub fn with_run_dir(mut self, dir: PathBuf) -> Self {
-        self.run_dir = dir;
+        Arc::make_mut(&mut self.paths).run_dir = dir;
+        self
+    }
+
+    /// Point every route at explicit node roots. The daemon passes the roots it
+    /// resolved at startup.
+    pub fn with_node_paths(mut self, paths: NodePaths) -> Self {
+        self.paths = Arc::new(paths);
         self
     }
 

@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn device_id_format_matches_python() {
+    fn device_id_format() {
         assert_eq!(
             device_id_for_usb(0x045e, 0x028e, "/dev/input/event3"),
             "usb:045e:028e:event3"

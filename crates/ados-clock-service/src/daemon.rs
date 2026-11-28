@@ -16,8 +16,6 @@ use crate::engine::{write_sidecar, Engine};
 pub const TICK: Duration = Duration::from_secs(1);
 /// The stream id of the `clock` frames.
 pub const CLOCK_SRC: &str = "clock";
-/// The agent config when `ADOS_CONFIG` does not name another.
-const DEFAULT_CONFIG: &str = "/etc/ados/config.yaml";
 /// The socket chrony binds for the refclock the installer configures.
 const CHRONY_SOCK: &str = "/run/chrony.ados.sock";
 
@@ -128,9 +126,7 @@ impl Outputs {
 async fn run_async() -> anyhow::Result<()> {
     init_logging();
     let socket = ados_sensorbus::socket_path();
-    let config = std::env::var_os("ADOS_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG));
+    let config = ados_protocol::paths::config_path();
     let sim_floor = crate::config::sim_floor(&config);
     tracing::info!(?sim_floor, "clock_sim_latency_floor");
     // On a node following the simulator's clock: the relay plugins follow

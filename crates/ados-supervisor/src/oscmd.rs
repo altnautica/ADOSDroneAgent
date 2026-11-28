@@ -11,18 +11,17 @@
 //!
 //! An elapsed timeout is reported exactly like a spawn failure or a non-zero
 //! exit — `false` / `None` — so every caller's existing failure branch handles
-//! it. Every child is spawned `kill_on_drop(true)` so the timeout path reaps
-//! the hung process instead of leaking one per timed-out repair (an `nmcli`
-//! stuck on a wedged driver otherwise survives the whole uptime).
+//! it. Every call runs through [`ados_proc::run::run`], which kills the
+//! command's process group on the timeout path instead of leaking one hung
+//! process per timed-out repair (an `nmcli` stuck on a wedged driver otherwise
+//! survives the whole uptime).
 //!
 //! Compiled on every host (not `cfg(target_os = "linux")`) so the bound itself
 //! is testable off the SBC.
 
-use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::process::Command;
-use tokio::time::timeout;
+use ados_proc::RunOutcome;
 
 /// Ceiling for one network-repair subprocess.
 ///
@@ -43,19 +42,20 @@ pub async fn run_status(cmd: &str, args: &[&str]) -> bool {
 /// [`run_status`] with an explicit ceiling. Exists so the bound is testable
 /// without holding a test open for [`CMD_TIMEOUT`].
 pub async fn run_status_within(cmd: &str, args: &[&str], dur: Duration) -> bool {
-    let child = Command::new(cmd)
-        .args(args)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .status();
-    match timeout(dur, child).await {
-        Ok(Ok(status)) => status.success(),
-        Ok(Err(_)) => false, // spawn error (binary missing)
-        Err(_) => {
+    ran(cmd, args, dur).await.is_some_and(|out| out.success())
+}
+
+/// `cmd args` bounded by `dur`, or `None` when it could not be run or did not
+/// finish in time (logged).
+async fn ran(cmd: &str, args: &[&str], dur: Duration) -> Option<RunOutcome> {
+    match ados_proc::run::run(cmd, args, &[], dur).await {
+        out @ RunOutcome::Exited { .. } => Some(out),
+        RunOutcome::TimedOut => {
             tracing::warn!(command = %cmd, timeout_s = dur.as_secs(), "oscmd_timeout");
-            false
+            None
         }
+        // Spawn error (binary missing) or a failed wait.
+        RunOutcome::SpawnFailed(_) | RunOutcome::WaitFailed(_) => None,
     }
 }
 
@@ -68,14 +68,9 @@ pub async fn run_output(cmd: &str, args: &[&str]) -> Option<String> {
 
 /// [`run_output`] with an explicit ceiling.
 pub async fn run_output_within(cmd: &str, args: &[&str], dur: Duration) -> Option<String> {
-    let child = Command::new(cmd).args(args).kill_on_drop(true).output();
-    match timeout(dur, child).await {
-        Ok(Ok(out)) => Some(String::from_utf8_lossy(&out.stdout).to_string()),
-        Ok(Err(_)) => None, // spawn error (binary missing)
-        Err(_) => {
-            tracing::warn!(command = %cmd, timeout_s = dur.as_secs(), "oscmd_timeout");
-            None
-        }
+    match ran(cmd, args, dur).await? {
+        RunOutcome::Exited { stdout, .. } => Some(stdout),
+        _ => None,
     }
 }
 

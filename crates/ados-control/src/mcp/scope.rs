@@ -9,8 +9,8 @@ use super::*;
 ///
 /// Public-exempt routes (the pairing handshake, `/healthz`, the dashboard-PIN
 /// status/verify/set) never reach the MCP branch (the edge admits them before
-/// auth), and proxied routes (config/vision/plugins under the permanent-Python
-/// prefixes) are gated by the residual surface, so this map covers only the native
+/// auth), and proxied routes (under the permanent-Python prefixes) are gated by
+/// the residual surface, so this map covers only the native
 /// gated routes an MCP token can present against.
 pub fn route_scope(method: &Method, path: &str) -> Option<ScopeClass> {
     use ScopeClass::*;
@@ -21,8 +21,7 @@ pub fn route_scope(method: &Method, path: &str) -> Option<ScopeClass> {
     if let Some(inner) = relay_proxy_inner_path(path) {
         return route_scope(method, inner);
     }
-    // The plugin lifecycle and a plugin's own HTTP API moved here from the
-    // Python surface, where no MCP token ever reached them. They stay out of an
+    // The plugin lifecycle and a plugin's own HTTP API stay out of an
     // MCP token's reach, reads included (an install record or a plugin's API is
     // not a telemetry read).
     if is_plugin_lifecycle(path) {

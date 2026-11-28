@@ -94,9 +94,7 @@ pub use uplink::ws_uplink;
 #[cfg(test)]
 use uplink::*;
 
-/// The WebSocket subprotocol marker carrying an auth ticket, matching the Python
-/// `ws_auth.WS_TICKET_PROTOCOL`, the GCS marker, and the MAVLink WS proxy.
-const WS_TICKET_SUBPROTOCOL: &str = "ados-ws-ticket";
+use ados_protocol::ws_ticket::WS_TICKET_SUBPROTOCOL;
 
 /// The scope a `/ws/uplink` ticket must be minted for.
 const SCOPE_UPLINK_EVENTS: &str = "gs.uplink_events";
@@ -125,8 +123,7 @@ const UPLINK_ROUTER_UNIT: &str = "ados-uplink-router.service";
 
 /// How long to sleep between journal polls for the mesh stream when neither
 /// journal has a new line. Both journals are append-only and low-rate, so a
-/// short poll keeps latency low without busy-waiting; matches the cadence the
-/// prior Python tailer used to republish journal lines onto the bus.
+/// short poll keeps latency low without busy-waiting.
 const MESH_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// How often every stream sends [`KEEPALIVE_FRAME`] and a Ping. Each stream
@@ -201,7 +198,7 @@ async fn close_profile_mismatch(socket: &mut WebSocket) {
 }
 
 // ---------------------------------------------------------------------------
-// Handshake auth (the same decision as the Python `authenticate_websocket`).
+// Handshake auth.
 // ---------------------------------------------------------------------------
 
 /// The outcome of the WebSocket handshake auth decision.
@@ -295,7 +292,7 @@ pub(crate) fn decide_ws_auth(
     if state.pairing.credential_valid(presented) {
         return WsAuth::AcceptPlain;
     }
-    // A bad header still falls through to the ticket path, matching the Python.
+    // A bad header still falls through to the ticket path.
 
     // A browser presents a single-use HMAC ticket through the subprotocol list.
     let offered = offered_subprotocols(headers);
@@ -338,14 +335,6 @@ pub(crate) fn upgrade_with(
 // Profile gate: ground-station profile only.
 // ---------------------------------------------------------------------------
 
-/// True when the node resolves to the ground-station profile, the same source of
-/// truth the node advertises on the wire.
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
 // ---------------------------------------------------------------------------
 // /pic/events
 // ---------------------------------------------------------------------------
@@ -381,12 +370,12 @@ async fn relay_subscription(
     sock_name: &str,
     unavailable_code: &str,
 ) {
-    if !is_ground_station(state) {
+    if !crate::routes::gate::is_ground_station(state) {
         close_profile_mismatch(&mut socket).await;
         return;
     }
 
-    let stream = match tokio::net::UnixStream::connect(state.run_dir.join(sock_name)).await {
+    let stream = match tokio::net::UnixStream::connect(state.paths.run_dir.join(sock_name)).await {
         Ok(s) => s,
         Err(exc) => {
             // Report the unavailable bus, then close.
@@ -486,7 +475,7 @@ fn close_frame(code: u16, reason: &str) -> axum::extract::ws::CloseFrame {
 
 /// The rejection an `on_upgrade` callback cannot express: when the handshake auth
 /// fails we never call `on_upgrade`, so the HTTP response is a `401` with the
-/// FastAPI-shaped detail, matching the residual handler closing 4401 (a browser
+/// `{"detail"}` body, matching the residual handler closing 4401 (a browser
 /// reads a refused handshake either way; an HTTP 401 carries a clear body).
 pub(crate) fn ws_reject() -> Response {
     crate::routes::detail(

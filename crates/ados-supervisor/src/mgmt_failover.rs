@@ -29,18 +29,11 @@ use ados_protocol::logd::emitter::EventEmitter;
 #[cfg(target_os = "linux")]
 use crate::mgmt_link_guardian::detection::{self, Transport};
 
-#[cfg(target_os = "linux")]
-use crate::config::CONFIG_YAML;
-
 /// The event kind recorded on a reach-back transition. Bland and reader-facing.
 pub const FAILOVER_KIND: &str = "link.mgmt_failover";
 
 mod settings;
 pub use settings::read_config_from;
-
-/// The `/run/ados` sidecar the Python heartbeat reads to surface the mode.
-#[cfg(target_os = "linux")]
-const SIDECAR_PATH: &str = "/run/ados/mgmt-failover.json";
 
 /// Schema version of the `mgmt-failover.json` sidecar. Bump on an incompatible
 /// field-set change; a reader compares it best-effort via
@@ -114,7 +107,7 @@ impl Default for MgmtFailoverConfig {
 
 #[cfg(target_os = "linux")]
 fn read_config() -> MgmtFailoverConfig {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => read_config_from(&t),
         Err(_) => MgmtFailoverConfig::default(),
     }
@@ -402,7 +395,8 @@ impl MgmtFailover {
             mgmt_failover_reason: reason,
             updated_at_unix: now_unix(),
         };
-        if let Err(e) = write_json_atomic(std::path::Path::new(SIDECAR_PATH), &snap, 0o644) {
+        if let Err(e) = write_json_atomic(&ados_protocol::paths::mgmt_failover_json(), &snap, 0o644)
+        {
             tracing::debug!(error = %e, "mgmt_failover sidecar write failed");
         }
     }

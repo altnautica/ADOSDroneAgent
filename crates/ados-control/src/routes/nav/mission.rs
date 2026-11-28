@@ -50,7 +50,7 @@ pub fn mission_body(mirror: Option<&str>, snapshot: Option<&Value>) -> Value {
 
 /// `GET /api/v1/mission`.
 pub async fn get_mission(State(state): State<AppState>) -> Json<Value> {
-    let path = state.run_dir.join(MIRROR_FILE);
+    let path = state.paths.run_dir.join(MIRROR_FILE);
     let text = tokio::task::spawn_blocking(move || std::fs::read_to_string(path).ok())
         .await
         .ok()

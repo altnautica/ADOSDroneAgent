@@ -10,12 +10,11 @@ pub(super) const HOSTAPD_UNIT: &str = "ados-hostapd.service";
 /// `ap_ip` while the AP is running.
 pub(super) const AP_GATEWAY_IP: &str = "192.168.4.1";
 
-/// The AP-only network view the `/status` route carries, reproducing the Python
-/// `_network_view` over the live hostapd state.
+/// The AP-only network view the `/status` route carries, over the live hostapd
+/// state.
 ///
-/// The Python `_network_view` reads the live hostapd manager's `status()`:
-/// `ap_ssid` from `status()["ssid"]` (the manager's resolved SSID, present
-/// regardless of the unit state) and `ap_ip` from `status()["gateway"]`. The front
+/// `ap_ssid` is the resolved SSID (present regardless of the unit state) and
+/// `ap_ip` the AP gateway. The front
 /// has no in-process manager but reads the same live seams: the resolved SSID off
 /// config (the way `ados-net`'s `build_ssid` resolves it) and the
 /// `192.168.4.1` gateway while the AP unit is active. `usb_ip` stays the static
@@ -37,7 +36,10 @@ pub(super) async fn network_view(state: &AppState) -> Value {
     // about the same unit; keep it centralised so it cannot drift again.
     let running = crate::probe::unit_is_active(HOSTAPD_UNIT).await;
     let router_running = crate::probe::unit_is_active(UPLINK_ROUTER_UNIT).await;
-    let uplink = uplink_view(&uplink_active_flag_path(&state.run_dir), router_running);
+    let uplink = uplink_view(
+        &uplink_active_flag_path(&state.paths.run_dir),
+        router_running,
+    );
     let identity = crate::config::device_id_file_for(&state.pairing_paths.config);
     network_view_compose(&ap_ssid_from_config(&cfg, &identity), running, uplink)
 }

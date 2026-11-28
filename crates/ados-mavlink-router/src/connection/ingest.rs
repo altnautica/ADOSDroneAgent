@@ -151,7 +151,7 @@ impl FcConnection {
                     self.stamp_last_msg();
                 }
                 // Which requested stream this frame answers.
-                if let Some(id) = framing::frame_msg_id(&frame) {
+                if let Some(id) = ados_protocol::mavlink::msg_id(&frame) {
                     self.stream_watch.seen(id, self.clock.now());
                 }
                 if let MavMessage::HEARTBEAT(hb) = &msg {

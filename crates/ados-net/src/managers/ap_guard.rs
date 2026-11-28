@@ -150,8 +150,8 @@ impl SetupApGuard {
             hostapd,
             wifi,
             PathBuf::from(IEEE80211_DIR),
-            PathBuf::from(crate::paths::AP_GUARD_JSON),
-            PathBuf::from(crate::paths::AP_WAS_ENABLED_FLAG),
+            ados_protocol::paths::ap_guard_json(),
+            crate::paths::ap_was_enabled_flag(),
             PathBuf::from(HOTSPOT_ENABLED_FLAG),
         )
     }

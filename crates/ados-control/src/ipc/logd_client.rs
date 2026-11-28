@@ -21,9 +21,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-/// The query socket file name under the runtime dir.
-pub const LOGD_QUERY_SOCKET_NAME: &str = "logd-query.sock";
-
 /// How many recent hardware snapshots to merge into one signal map. At the
 /// collector's base tick this is ~2 s of history — comfortably more than the
 /// slowest signal-class cadence, so every field appears at least once in the
@@ -45,13 +42,10 @@ pub const QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3)
 /// thing a stopped collector wrote.
 pub const HW_SIGNAL_MAX_AGE_US: i64 = 30_000_000;
 
-/// The default query socket path, honouring the `ADOS_RUN_DIR` override the
-/// sibling crates resolve the runtime root with, so a test points it at a tempdir
-/// and a dev rig can move the whole `/run/ados` tree. Defaults to
-/// `/run/ados/logd-query.sock`.
+/// The default query socket path under the run directory, so a test points it
+/// at a tempdir and a dev rig can move the whole run tree.
 pub fn default_logd_socket() -> PathBuf {
-    let run_dir = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string());
-    Path::new(&run_dir).join(LOGD_QUERY_SOCKET_NAME)
+    ados_protocol::paths::logd_query_sock()
 }
 
 /// Reads the logging store's query API over its trusted local Unix socket.

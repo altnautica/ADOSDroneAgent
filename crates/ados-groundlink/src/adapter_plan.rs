@@ -3,8 +3,6 @@
 //! `radio.adapters` config, and hand the mesh-role adapter back to the kernel
 //! for the mesh carrier.
 
-use std::path::Path;
-
 use ados_radio::adapter::{AdapterPlan, DetectedAdapter, DetectionOutcome};
 use ados_radio::config::RadioAdaptersConfig;
 
@@ -57,7 +55,7 @@ pub fn classify(
 /// back.
 pub async fn resolve(override_iface: &str, mesh_enabled: bool) -> Resolution {
     let outcome = ados_radio::adapter::detect_all(override_iface).await;
-    let cfg = RadioAdaptersConfig::load_from(Path::new(crate::paths::CONFIG_YAML));
+    let cfg = RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path());
     let resolution = classify(&outcome, &cfg, mesh_enabled);
     if let Resolution::Ready(plan) = &resolution {
         for a in plan.adapters() {

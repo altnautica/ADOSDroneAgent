@@ -139,9 +139,6 @@ const MAX_PENDING_CALLS: usize = 1024;
 /// the transmitter's UDP ingress can overrun its socket buffer and vanish.
 const REQUEST_FRAGMENT_PACING: Duration = Duration::from_millis(5);
 
-/// The default Unix socket path for the Response IPC seam.
-pub const DEFAULT_RESPONSE_SOCK: &str = "/run/ados/aux-rpc-responses.sock";
-
 /// One in-flight call: the caller waiting on it, plus the fragments that have
 /// arrived so far.
 struct PendingCall {

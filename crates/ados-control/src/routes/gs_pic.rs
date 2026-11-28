@@ -76,39 +76,6 @@ use token_heartbeat::*;
 // Profile gate: ground-station profile only.
 // ---------------------------------------------------------------------------
 
-/// True when the node resolves to the ground-station profile. Resolves through
-/// `current_profile_and_role` (the same source of truth the node advertises on
-/// the wire), so a `profile: auto` node that resolves to a ground station via
-/// `profile.conf` passes the gate, matching the Python `_require_ground_profile`.
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-/// The `404` profile-mismatch response, byte-identical to the FastAPI
-/// `HTTPException(status_code=404, detail={"error": {"code":
-/// "E_PROFILE_MISMATCH"}})` (FastAPI wraps the `detail` dict under a top-level
-/// `"detail"` key).
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
-/// Build a PIC route 4xx/5xx body in the error-object detail shape:
-/// `(status, {"detail": {"error": {"code", "message"}}})`, NOT the bare-string
-/// `detail` the rest of the front uses.
-fn pic_error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
-    (
-        status,
-        Json(json!({"detail": {"error": {"code": code, "message": message.into()}}})),
-    )
-        .into_response()
-}
-
 // ---------------------------------------------------------------------------
 // The PIC control socket seam.
 // ---------------------------------------------------------------------------
@@ -193,13 +160,10 @@ const PIC_STATE_FIELDS: [&str; 5] = [
 /// basis of the real holder. Taking over on that reading is a mid-flight control
 /// conflict, which is why an unreadable arbiter degrades to a 503 the GCS can
 /// render as unknown rather than to a value that reads as safe.
-pub async fn get_pic_state(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
+pub async fn get_pic_state(State(_state): State<AppState>) -> Response {
     match pic_request(&json!({"op": "get_state"})).await {
         PicReply::Obj(reply) => Json(pic_state_body(&reply)).into_response(),
-        PicReply::Unavailable => pic_error(
+        PicReply::Unavailable => crate::routes::error::coded(
             StatusCode::SERVICE_UNAVAILABLE,
             "E_PIC_ARBITER_UNAVAILABLE",
             "PIC control socket unavailable",
@@ -228,7 +192,7 @@ fn pic_state_body(reply: &Map<String, Value>) -> Value {
 // ---------------------------------------------------------------------------
 
 /// The `pic/claim` request body: a required `client_id`, an optional `confirm_token`, and an
-/// optional `force` flag (defaulting false, matching the Pydantic `bool | None = False`).
+/// optional `force` flag (defaulting false).
 #[derive(Debug, Deserialize)]
 pub struct PicClaimRequest {
     pub client_id: String,
@@ -250,9 +214,6 @@ pub async fn post_pic_claim(
     State(state): State<AppState>,
     Json(req): Json<PicClaimRequest>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let request = json!({
         "op": "claim",
         "client_id": req.client_id,
@@ -265,12 +226,12 @@ pub async fn post_pic_claim(
             attach_injector_ticket(&state, &mut body);
             Json(body).into_response()
         }
-        PicReply::Obj(_) => pic_error(
+        PicReply::Obj(_) => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_PIC_CLAIM_FAILED",
             "the PIC arbiter reply carried no claim outcome",
         ),
-        PicReply::Unavailable => pic_error(
+        PicReply::Unavailable => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_PIC_CLAIM_FAILED",
             "PIC control socket unavailable",
@@ -285,13 +246,13 @@ fn has_outcome(reply: &Map<String, Value>, flag: &str) -> bool {
     reply.get(flag).is_some_and(Value::is_boolean)
 }
 
-/// Translate the daemon's `claim` reply into the byte-exact Python arbiter dict.
+/// Translate the daemon's `claim` reply into the arbiter body clients parse.
 ///
 /// The socket reply carries a transport `ok` flag plus a `mode` discriminant on a
-/// grant; the Python arbiter dict drops both and instead carries the
+/// grant; the arbiter body drops both and instead carries the
 /// per-outcome flag (`idempotent` / `forced` / `transferred_from`). The
 /// soft-reject reply (`claimed:false`) maps to the arbiter's reject dict verbatim
-/// minus the transport `ok`. The field insertion order matches the Python dicts:
+/// minus the transport `ok`. The field order is
 /// `claimed`, `claimed_by`, `claim_counter`, then the per-mode field; or
 /// `claimed`, `error`, `current_pic`, `needs_confirm`, `status` for the reject.
 fn claim_body(reply: &Map<String, Value>) -> Value {
@@ -372,23 +333,20 @@ pub struct PicReleaseRequest {
 /// hold PIC — both at HTTP 200 (the arbiter dict as-is). An unreachable socket
 /// → `500 E_PIC_RELEASE_FAILED`.
 pub async fn post_pic_release(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     Json(req): Json<PicReleaseRequest>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let request = json!({"op": "release", "client_id": req.client_id});
     match pic_request(&request).await {
         PicReply::Obj(reply) if has_outcome(&reply, "released") => {
             Json(release_body(&reply)).into_response()
         }
-        PicReply::Obj(_) => pic_error(
+        PicReply::Obj(_) => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_PIC_RELEASE_FAILED",
             "the PIC arbiter reply carried no release outcome",
         ),
-        PicReply::Unavailable => pic_error(
+        PicReply::Unavailable => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_PIC_RELEASE_FAILED",
             "PIC control socket unavailable",
@@ -396,10 +354,10 @@ pub async fn post_pic_release(
     }
 }
 
-/// Translate the daemon's `release` reply into the Python arbiter dict (drop the
+/// Translate the daemon's `release` reply into the arbiter body (drop the
 /// transport `ok`). A `released:true` carries `previous_pic`; a `released:false`
 /// carries the not-current-pic reject (`error`, `current_pic`, `status:403`),
-/// matching the field set + insertion order of the Python `release` return.
+/// in that field order.
 fn release_body(reply: &Map<String, Value>) -> Value {
     let released = reply
         .get("released")

@@ -38,11 +38,6 @@ use tokio::sync::mpsc;
 
 use crate::logd::{EventFrame, Fields, IngestFrame, Level, TelemetryFrame};
 
-/// Default ingest socket path. Producers connect here to write framed records.
-/// The single source of truth for the path shared by the log layer and the
-/// event emitter.
-pub const DEFAULT_INGEST_SOCK: &str = "/run/ados/logd.sock";
-
 /// Channel capacity between an emitter and its background shipper. Events are
 /// low-rate (a verdict, a lifecycle transition), so a modest buffer rides a
 /// brief writer stall without dropping while bounding pinned memory.
@@ -124,7 +119,7 @@ impl EventEmitter {
     /// `source` (the binary name). Spawns the background shipper on the current
     /// tokio runtime; must be called from within a runtime context.
     pub fn new(source: impl Into<String>) -> Self {
-        Self::with_socket(source, DEFAULT_INGEST_SOCK)
+        Self::with_socket(source, crate::paths::logd_sock())
     }
 
     /// Build an emitter that ships to an explicit socket path (used by tests).
@@ -194,7 +189,7 @@ impl IngestEmitter {
     /// `source` (the binary name). Spawns the background shipper on the current
     /// tokio runtime; must be called from within a runtime context.
     pub fn new(source: impl Into<String>) -> Self {
-        Self::with_socket(source, DEFAULT_INGEST_SOCK)
+        Self::with_socket(source, crate::paths::logd_sock())
     }
 
     /// Build an emitter that ships to an explicit socket path (used by tests).

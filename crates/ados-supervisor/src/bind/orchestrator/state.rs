@@ -214,7 +214,7 @@ pub(super) fn sentinel_body(snap: Option<&BindSession>) -> Vec<u8> {
 /// the radio service + hop supervisor (separate processes from the supervisor
 /// that owns the FSM). Absent/garbled sentinel → `false`.
 pub fn read_sentinel_active() -> bool {
-    let Ok(text) = std::fs::read_to_string(crate::bind::BIND_STATE_SENTINEL) else {
+    let Ok(text) = std::fs::read_to_string(ados_protocol::paths::bind_state_json()) else {
         return false;
     };
     let Ok(v) = serde_json::from_str::<Value>(&text) else {

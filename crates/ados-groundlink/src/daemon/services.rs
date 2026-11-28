@@ -2,12 +2,11 @@
 //! `--pairing` (the `ados-mesh-pairing` unit) and `--mesh-bringup` (the
 //! `ados-batman` unit).
 
-use std::path::Path;
 use std::process::ExitCode;
 
 use tokio::signal::unix::{signal, SignalKind};
 
-use super::{init_logging, CONFIG_YAML};
+use super::init_logging;
 use crate::mesh::bringup::{
     request_direct_role, BringupError, BringupPaths, MeshBringup, SUPERVISE_INTERVAL,
 };
@@ -79,7 +78,7 @@ async fn run_mesh_bringup() -> ExitCode {
         tracing::info!(role = %role, "mesh_not_applicable_for_role");
         return ExitCode::SUCCESS;
     }
-    let config = Path::new(CONFIG_YAML);
+    let config = &ados_protocol::paths::config_path();
     let cfg = GroundStationConfig::load_from(config);
     let device_id = pairing::env::agent_device_id(config);
     let mut mesh = MeshBringup::new(&role, cfg, device_id, BringupPaths::live());

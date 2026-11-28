@@ -233,7 +233,7 @@ fn read_job(f: &Fixture, job: &str) -> Value {
 }
 
 #[tokio::test]
-async fn not_found_is_the_python_envelope_byte_for_byte() {
+async fn not_found_is_the_client_envelope_byte_for_byte() {
     let f = fixture();
     let (status, body) = get(&f.state, "/api/plugins/com.example.none").await;
     assert_eq!(status, StatusCode::NOT_FOUND);

@@ -10,18 +10,6 @@ fn signals(pairs: &[(&str, Value)]) -> Map<String, Value> {
 }
 
 #[test]
-fn profile_mismatch_body_is_the_fastapi_404_shape() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    // The body shape is the contract; build it independently and compare.
-    let want = json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}});
-    assert_eq!(
-        want,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
-
-#[test]
 fn wrong_role_body_carries_the_required_role() {
     let want = json!({"detail": {"error": {"code": "E_WRONG_ROLE", "required": "relay"}}});
     assert_eq!(
@@ -590,8 +578,8 @@ fn truthiness_matches_python_bool() {
 /// The radio-learned peer id must land on the key THIS route reads.
 ///
 /// Two halves that never met: `ados-radio` latched the beacon's device id into
-/// `peer-backfill.json` and the only consumer was a Python function with zero
-/// callers, so `paired_drone.device_id` was null on every auto-bound rig,
+/// `peer-backfill.json` and nothing read it, so
+/// `paired_drone.device_id` was null on every auto-bound rig,
 /// across reboots. Asserting the write and the read against one file is what
 /// keeps the two ends on the same key.
 #[test]

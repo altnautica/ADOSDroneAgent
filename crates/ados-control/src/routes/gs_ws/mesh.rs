@@ -27,13 +27,13 @@ pub async fn ws_mesh(
 /// `bus:"pair"`), so forwarding the line IS the byte-faithful frame. There is no
 /// initial snapshot; the keepalive beat runs alongside.
 pub(super) async fn mesh_loop(mut socket: WebSocket, state: AppState, _auth: WsAuth) {
-    if !is_ground_station(&state) {
+    if !crate::routes::gate::is_ground_station(&state) {
         close_profile_mismatch(&mut socket).await;
         return;
     }
 
-    let mut mesh_tail = JournalTail::new(state.run_dir.join("mesh-events.jsonl"));
-    let mut pair_tail = JournalTail::new(state.run_dir.join("pair-events.jsonl"));
+    let mut mesh_tail = JournalTail::new(state.paths.run_dir.join("mesh-events.jsonl"));
+    let mut pair_tail = JournalTail::new(state.paths.run_dir.join("pair-events.jsonl"));
     let mut keepalive = keepalive_ticker();
     let mut last_heard = Instant::now();
 

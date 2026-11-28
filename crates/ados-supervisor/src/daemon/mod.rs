@@ -64,7 +64,7 @@ async fn serve() -> Result<()> {
     // takes a conditional sleep lock: the machine may sleep, but not mid-flight.
     let personal_ground_station = config.profile_wire == "ground_station"
         && ados_protocol::host_kind::read_host_kind().is_personal();
-    let control_sock = config.run_dir.join(bind::control::SUPERVISOR_SOCK_NAME);
+    let control_sock = config.run_dir.join(ados_protocol::paths::SUPERVISOR_SOCK);
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
     // The bind orchestrator is shared between the monitor (which gates radio

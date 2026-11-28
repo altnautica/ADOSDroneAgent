@@ -225,9 +225,10 @@ fn an_ekf_reset_keeps_the_map_where_it_is() {
 }
 
 #[test]
-fn the_source_reads_each_publication_once() {
+fn the_feed_hands_each_publication_over_once() {
     // The writer takes only a directory it owns that nobody else may write,
     // under a parent only its owner may write (whatever the umask).
+    use ados_protocol::voxmap::{Follower, Planes};
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
     std::fs::set_permissions(root.path(), PermissionsExt::from_mode(0o700)).unwrap();
@@ -236,8 +237,6 @@ fn the_source_reads_each_publication_once() {
     std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o750)).unwrap();
     let path = dir.join("map-v1");
     let mut writer = VoxmapWriter::create(&path, DIMS, None).unwrap();
-    let mut src = VoxSource::new(path.clone(), false);
-    assert!(src.read(0).is_none(), "nothing published yet");
     let s = snap(0, VoxTier::Lidar3d, VOX_FREE, [1.0, 2.0, -4.0]);
     writer
         .publish(&s.meta, |occ, esdf| {
@@ -245,22 +244,7 @@ fn the_source_reads_each_publication_once() {
             esdf.copy_from_slice(&s.esdf_dm);
         })
         .unwrap();
-    let got = src.read(20).expect("the publication");
-    assert_eq!(got.meta.map_from_body[..3], [1.0, 2.0, -4.0]);
-    let seq = got.seq;
-    assert!(src.read(40).is_none(), "nothing new");
-    writer.publish(&s.meta, |_, _| {}).unwrap();
-    assert!(src.read(60).is_some_and(|g| g.seq > seq));
-    // Handed out by a swap, a publication is not copied out again.
-    writer.publish(&s.meta, |_, _| {}).unwrap();
-    let mut spare = VoxSnapshot::default();
-    assert!(src.take_fresh(80, &mut spare));
-    let taken = spare.seq;
-    assert!(taken > seq && spare.occupancy.len() == s.occupancy.len());
-    let mut spare2 = VoxSnapshot::default();
-    assert!(!src.take_fresh(100, &mut spare2), "nothing new");
-    // The reader thread hands each new publication over once.
-    let feed = VoxFeed::spawn(VoxSource::new(path.clone(), false)).unwrap();
+    let feed = VoxFeed::spawn(Follower::new(path, true, Planes::Both)).unwrap();
     let wait_take = || {
         (0..200).find_map(|_| {
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -268,19 +252,15 @@ fn the_source_reads_each_publication_once() {
         })
     };
     let first = wait_take().expect("the thread reads the file");
-    assert_eq!(first.seq, taken);
+    assert_eq!(first.meta.map_from_body[..3], [1.0, 2.0, -4.0]);
+    assert_eq!(first.esdf_dm.len(), s.esdf_dm.len(), "both planes");
+    let taken = first.seq;
     feed.recycle(first);
     writer.publish(&s.meta, |_, _| {}).unwrap();
     let second = wait_take().expect("the next publication");
     assert!(second.seq > taken);
     std::thread::sleep(std::time::Duration::from_millis(50));
     assert!(feed.take().is_none(), "each publication once");
-    drop(feed);
-    // The trusted open takes the file from the owner its directory records
-    // (this process, here), and never from a directory others may write.
-    assert!(VoxSource::new(path.clone(), true).read(0).is_some());
-    std::fs::set_permissions(&dir, PermissionsExt::from_mode(0o770)).unwrap();
-    assert!(VoxSource::new(path, true).read(0).is_none());
 }
 
 fn geo_close(a: [f32; 2], b: [f32; 2]) -> bool {

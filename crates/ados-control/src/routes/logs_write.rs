@@ -14,10 +14,10 @@
 //! uploads bytes, or marks rows itself — the cloud service owns those (and refuses
 //! the push when the agent is in local mode / not cloud-paired / has cloud push
 //! disabled). So the whole effect that ports here is the selector validation + the
-//! request-file write + the brief result poll, none of which needs a Python
-//! manager or a daemon socket.
+//! request-file write + the brief result poll, none of which needs a manager or
+//! a daemon socket.
 //!
-//! ## The request-file contract (matched to `log_push_trigger.write_request`)
+//! ## The request-file contract
 //!
 //! `write_request` first clears any stale `logd-push-result.json` (so the poll
 //! below cannot latch a prior run's result), then atomically writes (tmp sibling +
@@ -46,8 +46,8 @@
 //!
 //! - a `kinds` that is not a list, a string, or absent → `400 {"error": {"code":
 //!   "bad_kinds", "message": "kinds must be a list or comma string"}}`;
-//! - a `session` that is not an integer (a JSON bool counts as an integer, like
-//!   Python's `isinstance(int)`) → `400 {"error": {"code": "bad_session",
+//! - a `session` that is not an integer (a JSON bool counts as an integer) →
+//!   `400 {"error": {"code": "bad_session",
 //!   "message": "session must be an integer"}}`;
 //! - a malformed `since` → `400 {"error": {"code": "bad_since", "message": ...}}`;
 //! - an unknown `kind` → `400 {"error": {"code": "bad_kind", "message": ...}}`;
@@ -71,25 +71,23 @@ use selector::*;
 
 // The request file (`logd-push-request.json`) and the result file
 // (`logd-push-result.json`) live directly under the run dir
-// (`ados_protocol::paths::run_dir`), mirroring the Python `LOGD_PUSH_REQUEST_PATH`
-// / `LOGD_PUSH_RESULT_PATH`; the write + poll helpers join the filenames onto an
+// (`ados_protocol::paths::run_dir`); the write + poll helpers join the
+// filenames onto an
 // explicit dir so a test drives both against a tempdir.
 
 // ---------------------------------------------------------------------------
-// Constants matching the Python module.
+// Constants.
 // ---------------------------------------------------------------------------
 
 /// The window kinds the store exports, one table each. An empty selection means
-/// all four; anything outside this set is rejected. Matches the Python
-/// `log_push_trigger.VALID_KINDS`.
+/// all four; anything outside this set is rejected.
 const VALID_KINDS: [&str; 4] = ["logs", "metrics", "events", "hw"];
 
 /// How long the waited call polls for the cloud service's result before returning
-/// the pending placeholder. Matches the Python `_DEFAULT_POLL_SECONDS`.
+/// the pending placeholder.
 const DEFAULT_POLL_SECONDS: f64 = 8.0;
 
-/// The interval between result-file polls. Matches the Python
-/// `_POLL_INTERVAL_SECONDS`.
+/// The interval between result-file polls.
 const POLL_INTERVAL_SECONDS: f64 = 0.2;
 
 // ---------------------------------------------------------------------------
@@ -98,8 +96,8 @@ const POLL_INTERVAL_SECONDS: f64 = 0.2;
 
 /// Atomically write the trigger file and return its correlation id, clearing any
 /// stale result first. The on-disk shape is the shared contract the cloud service
-/// consumes: `{session, since_us, kinds, request_id, requested_at_us}`. Mirrors
-/// the Python `write_request`. `Err(trigger_unavailable)` on a write fault.
+/// consumes: `{session, since_us, kinds, request_id, requested_at_us}`.
+/// `Err(trigger_unavailable)` on a write fault.
 fn write_request(req: &PushRequest, run_dir: &Path, now_us: i64) -> Result<String, TriggerError> {
     let request_id = new_request_id();
 
@@ -145,7 +143,7 @@ fn write_request(req: &PushRequest, run_dir: &Path, now_us: i64) -> Result<Strin
     Ok(request_id)
 }
 
-/// A 32-hex-char correlation id, matching the Python `uuid.uuid4().hex` shape (a
+/// A 32-hex-char correlation id (a
 /// random 128-bit value rendered as lowercase hex). The bytes are random either
 /// way; only the format is load-bearing for the cloud-service match.
 fn new_request_id() -> String {
@@ -164,8 +162,7 @@ fn new_request_id() -> String {
 }
 
 /// The `pending: true` placeholder the trigger returns when `wait` is false or the
-/// poll window closes with no matching result. Mirrors the dict the Python
-/// `trigger_push` (wait=False) and `read_result` (timeout) return.
+/// poll window closes with no matching result.
 fn pending_placeholder(request_id: &str) -> Value {
     json!({
         "accepted": true,
@@ -180,8 +177,7 @@ fn pending_placeholder(request_id: &str) -> Value {
     })
 }
 
-/// Read the result file if present and well-formed, else `None`. Mirrors the
-/// Python `_read_result_file`.
+/// Read the result file if present and well-formed, else `None`.
 fn read_result_file(result_path: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(result_path).ok()?;
     match serde_json::from_str::<Value>(&text) {
@@ -191,13 +187,12 @@ fn read_result_file(result_path: &Path) -> Option<Value> {
 }
 
 /// Coerce the cloud service's result onto the stable outcome shape, filling in
-/// defaults for any field an older service omits. Matches the Python
-/// `_normalize_result(raw, accepted=True)`.
+/// defaults for any field an older service omits.
 fn normalize_result(raw: &Value) -> Value {
     let error = raw.get("error");
     let error_value = match error {
         Some(e) if !e.is_null() => {
-            // Python `str(error) if error else None`: a falsey value (false / 0 /
+            // A falsey value (false / 0 /
             // "" / [] / {}) becomes null; otherwise its string form.
             if json_truthy(e) {
                 json!(value_to_python_str(e))
@@ -222,12 +217,12 @@ fn normalize_result(raw: &Value) -> Value {
     })
 }
 
-/// Python `bool(raw.get(key, False))` over an optional JSON value.
+/// JSON truthiness over an optional value; absent is false.
 fn python_bool(v: Option<&Value>) -> bool {
     v.map(json_truthy).unwrap_or(false)
 }
 
-/// Python `int(raw.get(key, 0) or 0)` over an optional JSON value: a falsey value
+/// An integer over an optional JSON value: a falsey value
 /// (null / false / 0 / "" / [] / {}) is 0; a number is truncated to an integer; a
 /// numeric string is parsed.
 fn python_int(v: Option<&Value>) -> i64 {
@@ -252,7 +247,7 @@ fn python_int(v: Option<&Value>) -> i64 {
     }
 }
 
-/// Python `bool(x)` truthiness over a JSON value.
+/// JSON truthiness: null, false, zero and empty strings, arrays and objects are false.
 fn json_truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -264,7 +259,7 @@ fn json_truthy(v: &Value) -> bool {
     }
 }
 
-/// Render a JSON value the way Python `str()` would for the `error` field: a
+/// Render a JSON value as text for the `error` field: a
 /// string is itself; everything else is its JSON-ish textual form. The cloud
 /// service writes the error as a string in practice, so this only needs the
 /// string-passthrough plus a best-effort for the rare non-string case.
@@ -287,7 +282,7 @@ fn value_to_python_str(v: &Value) -> String {
 /// with the pending placeholder when `wait` is false, else `200` with either the
 /// landed result or (on the poll timeout) the pending placeholder.
 pub async fn push_logs(body: Option<Json<Value>>) -> Response {
-    // FastAPI's `Body(default_factory=dict)` defaults an absent/empty body to an
+    // An absent/empty body reads as an
     // empty object; a non-object JSON body is read field-by-field as absent.
     let body = match body {
         Some(Json(v)) if v.is_object() => v,
@@ -307,8 +302,8 @@ pub async fn push_logs(body: Option<Json<Value>>) -> Response {
 async fn push_logs_at(body: &Value, run_dir: &Path, poll_seconds: f64) -> Response {
     let now_us = now_unix_micros();
 
-    // session: absent → None; a JSON integer (or bool, matching Python's
-    // `isinstance(int)` where bool is an int subclass) → that integer; anything
+    // session: absent → None; a JSON integer (or bool, which counts as an
+    // integer) → that integer; anything
     // else → 400 bad_session.
     let session = match body.get("session") {
         None | Some(Value::Null) => None,
@@ -351,7 +346,7 @@ async fn push_logs_at(body: &Value, run_dir: &Path, poll_seconds: f64) -> Respon
     };
     let since = since_owned.as_deref();
 
-    // wait: default true (`body.get("wait", True)`), Python-truthy otherwise.
+    // wait: default true; otherwise JSON-truthy.
     let wait = match body.get("wait") {
         None => true,
         Some(v) => json_truthy(v),
@@ -394,8 +389,7 @@ async fn push_logs_at(body: &Value, run_dir: &Path, poll_seconds: f64) -> Respon
 
 /// Poll the result file every [`POLL_INTERVAL_SECONDS`] for up to `poll_seconds`
 /// for a result whose `request_id` matches, returning the normalized result on a
-/// match or the pending placeholder on the timeout. Matches the Python
-/// `read_result`.
+/// match or the pending placeholder on the timeout.
 async fn poll_result(request_id: &str, run_dir: &Path, poll_seconds: f64) -> Value {
     let result_path = run_dir.join("logd-push-result.json");
     let deadline =
@@ -414,8 +408,7 @@ async fn poll_result(request_id: &str, run_dir: &Path, poll_seconds: f64) -> Val
     }
 }
 
-/// The current wall-clock time in microseconds since the Unix epoch (mirrors the
-/// Python `int(time.time() * 1_000_000)`).
+/// The current wall-clock time in microseconds since the Unix epoch.
 fn now_unix_micros() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()

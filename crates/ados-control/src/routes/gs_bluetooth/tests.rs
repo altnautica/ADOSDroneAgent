@@ -1,14 +1,6 @@
 use super::*;
 
-/// Read a response body as JSON.
-async fn body_json(resp: Response) -> Value {
-    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    serde_json::from_slice(&bytes).unwrap()
-}
-
-// ── parse helpers (the byte-faithful Python parser) ──────────────────────
+// ── parse helpers ─────────────────────────────────────────────────────────
 
 #[test]
 fn parse_bt_device_lines_matches_the_python_parser() {
@@ -163,23 +155,13 @@ async fn btctl_missing_binary_is_rc_127() {
     // valid; the contract under test is that a spawn failure yields 127, never
     // a panic.
     assert!(rc == 0 || rc == 127, "rc was {rc}");
-    // When the binary is absent the stdout is empty (the Python `""`).
+    // When the binary is absent the stdout is empty.
     if rc == 127 {
         assert!(stdout.is_empty());
     }
 }
 
 // ── profile gate ─────────────────────────────────────────────────────────
-
-#[tokio::test]
-async fn profile_mismatch_is_the_fastapi_404_shape() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(
-        body_json(resp).await,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
 
 // No `bt_error` test: the Bluetooth routes never return an HTTP error — every
 // `btctl` fault is swallowed into a return code and rides in the 200 result

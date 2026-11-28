@@ -35,11 +35,8 @@
 //!
 //! ## Error-body shape
 //!
-//! Every gate raises an `HTTPException(detail={"error": {...}})` on the FastAPI
-//! side, so FastAPI renders `{"detail": {"error": {...}}}` — the nested object
-//! shape, NOT the bare-string `{"detail"}`. The helpers here build that exact
-//! shape so the front is byte-identical (the same convention the GS mesh-read
-//! module uses).
+//! Every refusal is the error-object shape `{"detail": {"error": {...}}}`, NOT
+//! the bare-string `{"detail"}` ([`crate::routes::error`]).
 
 use std::path::{Path, PathBuf};
 
@@ -74,46 +71,15 @@ const ROLE_TRANSITION_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 // Profile + role gating (byte-identical to the read module).
 // ---------------------------------------------------------------------------
 
-/// The carrier-config default, matching the Python `MeshConfig.carrier` default.
+/// The carrier-config default (the config schema's `MeshConfig.carrier`).
 const DEFAULT_CARRIER: &str = "802.11s";
 
-/// The mesh-channel config default, matching the Python `MeshConfig.channel`.
+/// The mesh-channel config default (the config schema's `MeshConfig.channel`).
 const DEFAULT_MESH_CHANNEL: i64 = 1;
-
-/// Build a `(status, {"detail": {"error": <error>}})` response. FastAPI wraps an
-/// `HTTPException(detail={"error": {...}})` as `{"detail": {"error": {...}}}`, so
-/// the native body matches byte-for-byte. The read module builds the same shape.
-fn nested_detail(status: StatusCode, error: Value) -> Response {
-    (status, Json(json!({ "detail": { "error": error } }))).into_response()
-}
-
-/// The FastAPI profile-mismatch 404: a `detail` carrying the `E_PROFILE_MISMATCH`
-/// error object. A drone-profile caller hits every ground-station route with this.
-fn profile_mismatch() -> Response {
-    nested_detail(StatusCode::NOT_FOUND, json!({"code": "E_PROFILE_MISMATCH"}))
-}
-
-/// True when the resolved profile is a ground station. Resolves through the
-/// shared profile module (config `agent.profile` + the on-disk sentinels), the
-/// same source of truth the node advertises on the wire, mirroring the Python
-/// `is_ground_station`.
-fn is_ground_station() -> bool {
-    let cfg = crate::config::PairingConfig::load();
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
 
 // ---------------------------------------------------------------------------
 // Path seams.
 // ---------------------------------------------------------------------------
-
-/// The agent config path (`ADOS_CONFIG`, default `/etc/ados/config.yaml`), the
-/// same resolution the sibling read/write routes use.
-fn config_yaml_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string()),
-    )
-}
 
 /// The persistent mesh dir (`<mesh-role parent>`), so a test override of
 /// `ADOS_MESH_ROLE` carries the identity/psk sentinels alongside it. In
@@ -126,7 +92,7 @@ fn mesh_dir() -> PathBuf {
 }
 
 // ---------------------------------------------------------------------------
-// Mesh-capability + paired-identity gates (the FastAPI role-route preconditions).
+// Mesh-capability + paired-identity gates (the role-route preconditions).
 // ---------------------------------------------------------------------------
 
 /// The mesh-capability gate for a role write: relay and receiver need two
@@ -135,7 +101,7 @@ fn mesh_dir() -> PathBuf {
 /// production), injected so a test can point it at a fake sysfs root.
 fn mesh_capability_gate(role: &str, capable: impl FnOnce() -> bool) -> Option<Response> {
     if (role == "relay" || role == "receiver") && !capable() {
-        return Some(nested_detail(
+        return Some(crate::routes::error::nested(
             StatusCode::CONFLICT,
             json!({"code": "E_MESH_NOT_CAPABLE"}),
         ));
@@ -182,19 +148,16 @@ pub struct RoleChangeRequest {
 /// `{role,previous,units_started,units_stopped,ts_ms,noop}` reply. A best-effort
 /// `ground_station.role` config merge follows, never affecting the response.
 pub async fn put_role(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     Json(req): Json<RoleChangeRequest>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     let role = match req.role.as_deref() {
         Some(r) if VALID_ROLES.contains(&r) => r.to_string(),
         other => {
             // An unknown role → 400 `E_INVALID_ROLE` (there is no body
             // pre-validation). A `null` role is treated the same way.
             let got = other.unwrap_or("");
-            return nested_detail(
+            return crate::routes::error::nested(
                 StatusCode::BAD_REQUEST,
                 json!({
                     "code": "E_INVALID_ROLE",
@@ -221,7 +184,7 @@ pub async fn put_role(
     // the mesh manager into a restart loop, so force a pair first. `direct` /
     // `receiver` have no such requirement.
     if role == "relay" && !has_persisted_identity() {
-        return nested_detail(
+        return crate::routes::error::nested(
             StatusCode::CONFLICT,
             json!({
                 "code": "E_NOT_PAIRED",
@@ -252,7 +215,7 @@ pub async fn put_role(
     // sentinel is wiped. The role is already applied, so a persist failure does
     // not fail the request, but the body says whether it will survive a restart.
     let mut result = result;
-    match merge_ground_station_role(&config_yaml_path(), &role) {
+    match merge_ground_station_role(&state.paths.config, &role) {
         Ok(()) => {
             result.insert("persisted".to_string(), json!(true));
         }
@@ -271,7 +234,7 @@ pub async fn put_role(
 // ---------------------------------------------------------------------------
 
 /// The `PUT .../mesh/gateway_preference` body: a required `mode` (`auto`/`pinned`/`off`) and an
-/// optional `pinned_mac`. The Pydantic `Literal` rejects an out-of-range mode with a 422; the front
+/// optional `pinned_mac`. An out-of-range mode is refused; the front
 /// validates the mode here (the socket op rejects it too) and surfaces a 422-equivalent 400 only
 /// via the command-socket's own validation, which is not reachable for a typed-good mode. An
 /// unknown mode is forwarded and the socket's `E_INVALID_MODE` maps to a 400.
@@ -295,14 +258,14 @@ pub async fn put_gateway_preference(
     State(_state): State<AppState>,
     Json(update): Json<MeshGatewayPreferenceUpdate>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     // The not-in-mesh gate: a `direct` node is not in a mesh, so the route
     // 404s with `E_NOT_IN_MESH` before touching batman. Resolved from the role
     // sentinel, the same source the read module uses.
     if ados_config::read_mesh_role(&ados_config::mesh_role_path()) == "direct" {
-        return nested_detail(StatusCode::NOT_FOUND, json!({"code": "E_NOT_IN_MESH"}));
+        return crate::routes::error::nested(
+            StatusCode::NOT_FOUND,
+            json!({"code": "E_NOT_IN_MESH"}),
+        );
     }
 
     let mode = update.mode.clone().unwrap_or_default();
@@ -316,7 +279,7 @@ pub async fn put_gateway_preference(
         // An unreachable socket is the no-link posture: a 503, the same status
         // as an absent batctl.
         None => {
-            return nested_detail(
+            return crate::routes::error::nested(
                 StatusCode::SERVICE_UNAVAILABLE,
                 json!({"code": "E_BATCTL_UNAVAILABLE"}),
             )
@@ -329,7 +292,7 @@ pub async fn put_gateway_preference(
             // The socket maps an absent `batctl` to `E_BATCTL_UNAVAILABLE`, which
             // is a 503. An `E_INVALID_MODE` (an out-of-range mode) maps to a 400.
             match err.code.as_str() {
-                "E_BATCTL_UNAVAILABLE" => nested_detail(
+                "E_BATCTL_UNAVAILABLE" => crate::routes::error::nested(
                     StatusCode::SERVICE_UNAVAILABLE,
                     json!({"code": "E_BATCTL_UNAVAILABLE"}),
                 ),
@@ -378,7 +341,7 @@ fn strip_ok(reply: Value) -> Result<Map<String, Value>, SocketError> {
     Ok(obj)
 }
 
-/// Map a command-socket error to a FastAPI-shaped 400 body in the nested
+/// Map a command-socket error to a 400 body in the nested
 /// `{"detail": {"error": {"code"[, "message"]}}}` shape. Used for the generic
 /// failure arms (an unknown role, an invalid mode); the batctl-unavailable case is
 /// mapped to a 503 by its caller before this.
@@ -388,30 +351,27 @@ fn socket_error_to_response(err: SocketError) -> Response {
     if let Some(msg) = err.message {
         error.insert("message".to_string(), json!(msg));
     }
-    nested_detail(StatusCode::BAD_REQUEST, Value::Object(error))
-}
-
-/// The supervisor control socket under the run dir (`ADOS_RUN_DIR`, default
-/// `/run/ados`), the same resolution the supervisor binds it under.
-pub(crate) fn supervisor_sock() -> PathBuf {
-    PathBuf::from(std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string()))
-        .join(ados_supervisor::bind::control::SUPERVISOR_SOCK_NAME)
+    crate::routes::error::nested(StatusCode::BAD_REQUEST, Value::Object(error))
 }
 
 /// One `set_role` exchange with the supervisor control socket: the parsed object
 /// reply (its `ok` flag intact), or `None` when no object reply arrived within
 /// [`ROLE_TRANSITION_TIMEOUT`].
 async fn supervisor_roundtrip(request: &Value) -> Option<Value> {
-    crate::ipc::cmd::roundtrip_object(&supervisor_sock(), request, ROLE_TRANSITION_TIMEOUT)
-        .await
-        .ok()
-        .map(Value::Object)
+    crate::ipc::cmd::roundtrip_object(
+        &ados_protocol::paths::supervisor_sock(),
+        request,
+        ROLE_TRANSITION_TIMEOUT,
+    )
+    .await
+    .ok()
+    .map(Value::Object)
 }
 
 /// The 503 when the supervisor control socket is unreachable: the front owns no
 /// systemd lifecycle, so it cannot run the transition itself.
 fn supervisor_unavailable() -> Response {
-    nested_detail(
+    crate::routes::error::nested(
         StatusCode::SERVICE_UNAVAILABLE,
         json!({
             "code": "E_SUPERVISOR_UNAVAILABLE",

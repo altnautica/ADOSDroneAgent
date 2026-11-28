@@ -95,7 +95,7 @@ fn a_velocity_setpoint_builds_a_valid_global_int_message() {
         &msg,
     )
     .expect("serializes");
-    assert_eq!(crate::aux_tee::mavlink_message_id(&bytes), Some(86));
+    assert_eq!(ados_protocol::mavlink::msg_id(&bytes), Some(86));
 }
 
 #[test]

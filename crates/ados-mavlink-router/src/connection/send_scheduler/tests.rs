@@ -82,7 +82,7 @@ async fn stream_request_message_ids(legacy_stream_request: bool) -> Vec<u32> {
     let mut buf: Vec<u8> = rx.into_iter().flatten().collect();
     crate::connection::framing::extract_frames(&mut buf)
         .iter()
-        .filter_map(|frame| crate::aux_tee::mavlink_message_id(frame))
+        .filter_map(|frame| ados_protocol::mavlink::msg_id(frame))
         .collect()
 }
 
@@ -154,7 +154,7 @@ async fn an_unidentified_ardupilot_is_asked_for_its_banner_at_once_then_every_re
     let mut buf: Vec<u8> = rx.into_iter().flatten().collect();
     let ids: Vec<u32> = crate::connection::framing::extract_frames(&mut buf)
         .iter()
-        .filter_map(|frame| crate::aux_tee::mavlink_message_id(frame))
+        .filter_map(|frame| ados_protocol::mavlink::msg_id(frame))
         .collect();
     assert_eq!(ids, vec![COMMAND_LONG_ID, COMMAND_LONG_ID]);
 }

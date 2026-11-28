@@ -138,12 +138,10 @@ impl AuxUplinkSender {
 /// and the conflict set and the uplink state are read from sidecars under the
 /// run dir.
 pub fn spawn(target_port: u16) -> AuxUplinkSender {
-    let run_dir =
-        PathBuf::from(std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string()));
     spawn_with(
         target_port,
-        run_dir.join("relayed-status.json"),
-        run_dir.join("wfb-stats.json"),
+        ados_protocol::paths::relayed_status_json(),
+        ados_protocol::paths::wfb_stats_json(),
     )
 }
 

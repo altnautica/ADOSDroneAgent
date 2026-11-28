@@ -635,7 +635,7 @@ fn link_snapshot_stale_counters_read_null_not_frozen() {
 
 #[test]
 fn empty_metrics_window_collapses_to_none() {
-    // The Python `latest_metrics` ends with `return out or None`, so a reachable
+    // An empty metrics window collapses to `None`, so a reachable
     // store whose window held none of the named metrics reads as `None` (no
     // data), NOT an empty snapshot. The latency route relies on that `None`: it
     // falls through to the live file read, which reports `source: "unavailable"`

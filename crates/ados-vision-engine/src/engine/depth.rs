@@ -163,14 +163,16 @@ impl VisionEngine {
     /// 200 ms, and only with a fit) while a depth lease is live, the landing
     /// zones (at most once a second) while a surfaces lease is.
     /// Returns `Ok(None)` when nothing was wanted, no model is ready, or the
-    /// accelerator stayed busy.
+    /// accelerator stayed busy. `now_ms` is the host clock the range feed and
+    /// the publish pacing read; the leases and the model timing read ADOS time
+    /// ([`VisionEngine::now_ms`]).
     pub async fn run_depth(
         &self,
         desc: &FrameDescriptor,
         frame: &[u8],
         now_ms: u64,
     ) -> Result<Option<DepthOutput>> {
-        let (want_depth, want_surfaces) = self.depth_wanted(&desc.camera_id, now_ms);
+        let (want_depth, want_surfaces) = self.depth_wanted(&desc.camera_id, self.now_ms());
         let model_id = {
             let rt = self.depth_runtime();
             match (&rt.model_id, &rt.state) {
@@ -207,7 +209,7 @@ impl VisionEngine {
                 return Err(e);
             }
         };
-        self.record_timing(&model_id, latency_ms, now_ms as i64)
+        self.record_timing(&model_id, latency_ms, self.now_ms() as i64)
             .await;
         let ranging = self.range_feed.snapshot(now_ms);
         let aspect = desc.width as f32 / desc.height.max(1) as f32;

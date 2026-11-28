@@ -10,12 +10,8 @@
 //! its checksum cannot be checked; it is framed by its header length and
 //! forwarded verbatim (custom and newer-dialect messages must pass through).
 
-use ados_protocol::mavlink::{MavMessage, Message};
+use ados_protocol::mavlink::{frame_total_len, is_stx, msg_id, MavMessage, Message};
 use bytes::Bytes;
-
-/// Both MAVLink start-of-frame magic bytes: `0xFD` (v2) and `0xFE` (v1).
-pub(crate) const STX_V2: u8 = 0xFD;
-pub(crate) const STX_V1: u8 = 0xFE;
 
 /// Count MSP frame-start sequences in a raw byte slice: MSPv1 `$M<` / `$M>`
 /// (`24 4D 3C/3E`) and MSPv2 `$X<` / `$X>` (`24 58 3C/3E`).
@@ -33,47 +29,6 @@ pub(crate) fn count_msp_frame_starts(bytes: &[u8]) -> usize {
             w[0] == b'$' && (w[1] == b'M' || w[1] == b'X') && (w[2] == b'<' || w[2] == b'>')
         })
         .count()
-}
-
-/// Total byte length of a complete frame whose head is at `buf[0]`, or `None`
-/// when more bytes are needed (or the head is not a recognised magic byte).
-///
-/// A v2 frame is `0xFD`, a 1-byte payload length `L`, the rest of the 10-byte
-/// header, `L` payload bytes, a 2-byte checksum, and (when the incompat-flags
-/// signed bit is set) a 13-byte signature. A v1 frame is `0xFE`, a 1-byte
-/// payload length `L`, a 6-byte header total, `L` payload bytes, and a 2-byte
-/// checksum (no incompat/compat flags, no signature).
-pub(crate) fn frame_total_len(buf: &[u8]) -> Option<usize> {
-    match buf.first().copied() {
-        Some(STX_V2) => {
-            // Need the length and incompat-flags bytes to size a v2 frame.
-            if buf.len() < 3 {
-                return None;
-            }
-            let payload_len = buf[1] as usize;
-            let signed = (buf[2] & 0x01) != 0;
-            Some(10 + payload_len + 2 + if signed { 13 } else { 0 })
-        }
-        Some(STX_V1) => {
-            // Need the length byte to size a v1 frame.
-            if buf.len() < 2 {
-                return None;
-            }
-            let payload_len = buf[1] as usize;
-            Some(6 + payload_len + 2)
-        }
-        _ => None,
-    }
-}
-
-/// Message id carried in the header of a candidate frame at `buf[0]`, or
-/// `None` when the header is not complete yet.
-pub(super) fn frame_msg_id(buf: &[u8]) -> Option<u32> {
-    match buf.first().copied() {
-        Some(STX_V2) if buf.len() >= 10 => Some(u32::from_le_bytes([buf[7], buf[8], buf[9], 0])),
-        Some(STX_V1) if buf.len() >= 6 => Some(u32::from(buf[5])),
-        _ => None,
-    }
 }
 
 /// Whether the dialect knows `msg_id`, i.e. its CRC_EXTRA is available and the
@@ -106,10 +61,7 @@ pub(crate) fn extract_frames(buf: &mut Vec<u8>) -> Vec<Bytes> {
     let mut start = 0usize;
     loop {
         // Skip bytes before the next start-of-frame magic (either version).
-        match buf[start..]
-            .iter()
-            .position(|&b| b == STX_V2 || b == STX_V1)
-        {
+        match buf[start..].iter().position(|&b| is_stx(b)) {
             Some(n) => start += n,
             None => {
                 start = buf.len();
@@ -126,7 +78,7 @@ pub(crate) fn extract_frames(buf: &mut Vec<u8>) -> Vec<Bytes> {
         }
         let candidate = &rest[..total];
         // `total` covers the full header, so the id is always present here.
-        let known = frame_msg_id(candidate).is_some_and(msg_id_known);
+        let known = msg_id(candidate).is_some_and(msg_id_known);
         if known && !ados_protocol::mavlink::frame_checksum_ok(candidate) {
             // Not a frame: resume the search just past this start byte.
             start += 1;

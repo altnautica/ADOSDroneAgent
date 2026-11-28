@@ -42,7 +42,7 @@ impl SensingPaths {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("/etc/ados"));
         SensingPaths {
-            run_dir: state.run_dir.clone(),
+            run_dir: state.paths.run_dir.clone(),
             etc_dir,
         }
     }

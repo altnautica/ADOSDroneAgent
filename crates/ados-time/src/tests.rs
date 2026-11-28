@@ -10,9 +10,50 @@ fn feed_peers_bind_apart() {
         FeedPeer::Logd,
         FeedPeer::Plugins,
         FeedPeer::Router,
+        FeedPeer::Swarmbus,
     ]
     .map(|p| p.addr(base).port());
-    assert_eq!(ports, [14650, 14651, 14652, 14653]);
+    assert_eq!(ports, [14650, 14651, 14652, 14653, 14654]);
+}
+
+fn tick(seq: u32, sim_ns: u64) -> wire::Tick {
+    wire::Tick {
+        flags: 0,
+        seq,
+        sim_ns,
+        grant_ns: sim_ns,
+        speed: 4.0,
+    }
+}
+
+#[test]
+fn instants_follow_sim_time_and_stand_still_with_it() {
+    let feed = SimFeed::new();
+    let clock = InstantClock::new(Clock::Sim(feed.clone()));
+    let t0 = clock.now();
+    feed.ingest(&tick(1, 2_000_000_000), Instant::now());
+    assert_eq!(clock.now() - t0, Duration::from_secs(2));
+    // No new tick: sim time, and the instants, do not move.
+    std::thread::sleep(Duration::from_millis(5));
+    assert_eq!(clock.now() - t0, Duration::from_secs(2));
+}
+
+#[test]
+fn the_epoch_waits_for_sim_time_and_then_dates_ados_time_zero() {
+    let feed = SimFeed::new();
+    let sim = Clock::Sim(feed.clone());
+    assert_eq!(unix_epoch_ms(&sim), None, "no sim time yet");
+    feed.ingest(&tick(1, 60_000_000_000), Instant::now());
+    let unix_now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let epoch = unix_epoch_ms(&sim).unwrap();
+    // The run began a sim minute ago.
+    assert!(unix_now.abs_diff(epoch + 60_000) < 1_000);
+    let wall = Clock::wall();
+    let epoch = unix_epoch_ms(&wall).unwrap();
+    assert!(unix_now.abs_diff(epoch) < 1_000);
 }
 
 #[test]

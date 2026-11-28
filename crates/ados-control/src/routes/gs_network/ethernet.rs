@@ -14,9 +14,6 @@ use super::*;
 /// nothing here reads the saved profile's settings, and a default would be an
 /// assertion ("DHCP is configured") rather than a reading.
 pub async fn get_network_ethernet() -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     let wired = wired_link().await;
     let iface = wired
         .as_ref()
@@ -150,14 +147,13 @@ pub(super) fn parse_default_via(text: &str) -> Option<String> {
 }
 
 /// The interface the NM connection discovery falls back to when the board
-/// reports no wired port, mirroring the Python `EthernetManager` default.
+/// reports no wired port.
 pub(super) const ETH_IFACE_FALLBACK: &str = "eth0";
 
-/// Discover the primary ethernet NM connection NAME, mirroring the Python
-/// `_discover_primary_connection`. Reads the saved + active NM connection lists
-/// with a read-only `nmcli` and picks the primary name. Returns `None` when
-/// `nmcli` is absent / errors / lists no ethernet profile — the same `null` the
-/// Python view reports on a non-NM box.
+/// Discover the primary ethernet NM connection NAME. Reads the saved + active
+/// NM connection lists with a read-only `nmcli` and picks the primary name.
+/// Returns `None` when `nmcli` is absent / errors / lists no ethernet profile
+/// (a non-NM box reports `null`).
 pub(super) async fn discover_primary_connection_name(interface: &str) -> Option<String> {
     // The saved and active listings are two independent `nmcli` runs, so they go
     // on the wire together. `nmcli` is the slowest probe on this surface even
@@ -176,7 +172,7 @@ pub(super) async fn discover_primary_connection_name(interface: &str) -> Option<
 }
 
 /// Pick the primary ethernet connection name from the parsed saved + active
-/// terse rows, mirroring the Python `_discover_primary_connection` precedence:
+/// terse rows, in this precedence:
 /// an ACTIVE 802-3-ethernet connection on the interface (or with no device
 /// pinned) wins, else a saved ethernet connection pinned to the interface, else
 /// the first saved ethernet connection of any device, else `None`.
@@ -261,8 +257,7 @@ pub(super) fn parse_nmcli_terse(text: &str, fields: usize) -> Vec<Vec<String>> {
 }
 
 /// Split one `nmcli -t` terse line into fields, honoring `\:` and `\\` escapes.
-/// An odd trailing backslash is treated as a literal backslash, matching the
-/// Python `_parse_nmcli_terse_fields` `i + 1 < len(line)` guard.
+/// An odd trailing backslash is treated as a literal backslash.
 pub(super) fn parse_nmcli_terse_line(line: &str) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     let mut buf = String::new();

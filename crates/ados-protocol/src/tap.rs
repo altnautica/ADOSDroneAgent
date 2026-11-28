@@ -25,9 +25,13 @@ use tokio::io::AsyncWriteExt;
 
 use crate::framebus::FrameFormat;
 
-/// The tap wire-contract version. Bump on any framing change; both the writer
-/// and the reader must move together.
-pub const TAP_CONTRACT_VERSION: u32 = 2;
+/// The tap wire-contract version: the `tap.frame` row of the contract registry.
+/// Bump the registry on any framing change; the writer and the reader move
+/// together.
+pub const TAP_CONTRACT_VERSION: u32 = match crate::contracts::contract_version("tap.frame") {
+    Some(v) => v as u32,
+    None => panic!("tap.frame is missing from the contract registry"),
+};
 
 /// Header magic — ASCII "ADVT", little-endian.
 pub const TAP_MAGIC: u32 = 0x4144_5654;
@@ -154,16 +158,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The hand-written tap contract version must match the registry entry so a
-    /// future drift is a build-time test failure, not a silent mis-parse.
-    #[test]
-    fn version_matches_registry() {
-        assert_eq!(
-            TAP_CONTRACT_VERSION as u16,
-            crate::contracts::contract_version("tap.frame").unwrap()
-        );
-    }
 
     #[test]
     fn header_round_trips() {

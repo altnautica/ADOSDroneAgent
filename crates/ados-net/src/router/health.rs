@@ -104,15 +104,6 @@ fn bind_device_best_effort(_sock: &Socket, iface: &str) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn constants_match_python() {
-        assert_eq!(HEALTH_INTERVAL, Duration::from_secs(15));
-        assert_eq!(HEALTH_TIMEOUT, Duration::from_secs(5));
-        assert_eq!(HEALTH_HOST, "convex.altnautica.com");
-        assert_eq!(HEALTH_PORT, 443);
-        assert_eq!(HEALTH_PATH, "/");
-    }
-
     #[tokio::test]
     async fn probe_against_a_dead_port_is_false() {
         // 127.0.0.1 with a closed port refuses fast → false, exercises the

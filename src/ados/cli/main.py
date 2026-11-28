@@ -9,52 +9,10 @@ from pathlib import Path
 
 import click
 
-# The status, update, install and uninstall commands live in their own modules;
-# every name this module used to define stays importable from here.
-from ados.cli._main_install import (  # noqa: F401
-    INSTALL_CHECKPOINT_STEPS,
-    INSTALLER_PERSISTED_PATH,
-    _checkpoint_state,
-    _install_resume,
-    _install_status,
-    _read_install_result,
-    _resolve_installer_path,
-    install,
-)
-from ados.cli._main_status import (  # noqa: F401
-    _SETUP_FALLBACK_STATUSES,
-    IS_MACOS,
-    _answered_locally,
-    _console_reach_urls,
-    _native_status,
-    _plain_status,
-    _read_native,
-    _request,
-    _setup_status,
-    _viewer_url_from_whep,
-    status,
-)
-from ados.cli._main_uninstall import (  # noqa: F401
-    _MACOS_DAEMONS,
-    LOCAL_INSTALLER_PATH,
-    _macos_ados_home,
-    _run_as_root,
-    _run_uninstall_linux,
-    _uninstall_macos,
-    uninstall,
-)
-from ados.cli._main_update import (  # noqa: F401
-    ARMED_STATE_MAX_AGE_S,
-    INSTALL_SH_URL,
-    REMOTE_VERSION_URL,
-    _armed_refusal,
-    _installed_version,
-    _latest_main_version,
-    _run_upgrade,
-    _upgrade_profile,
-    _vehicle_arm_state,
-    update,
-)
+from ados.cli._main_install import install
+from ados.cli._main_status import _plain_status, _setup_status, status
+from ados.cli._main_uninstall import uninstall
+from ados.cli._main_update import update
 
 
 def _tui_binary() -> str | None:

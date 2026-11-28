@@ -21,8 +21,6 @@ use super::config::CameraRecoveryConfig;
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 
-#[cfg(target_os = "linux")]
-pub(super) const SIDECAR_PATH: &str = "/run/ados/camera-usb-recovery.json";
 /// Schema version of the `camera-usb-recovery.json` sidecar. Bump on an
 /// incompatible field-set change; a reader compares it best-effort via
 /// `ados_protocol::sidecar::check_sidecar_version`. Kept in step with the
@@ -30,14 +28,10 @@ pub(super) const SIDECAR_PATH: &str = "/run/ados/camera-usb-recovery.json";
 /// (Linux) or the version test.
 #[cfg(any(target_os = "linux", test))]
 pub(super) const CAMERA_USB_RECOVERY_SIDECAR_VERSION: u16 = 1;
-#[cfg(target_os = "linux")]
-const CAMERA_STATE_PATH: &str = "/run/ados/camera-state.json";
 /// The primary camera's location record. A secondary camera's sits beside it
 /// as `camera-last-good-<id>.json`.
 #[cfg(target_os = "linux")]
 const LAST_GOOD_DIR: &str = "/var/ados";
-#[cfg(target_os = "linux")]
-const WFB_STATS_PATH: &str = "/run/ados/wfb-stats.json";
 #[cfg(target_os = "linux")]
 const USB_UNBIND_PATH: &str = "/sys/bus/usb/drivers/usb/unbind";
 #[cfg(target_os = "linux")]
@@ -121,7 +115,9 @@ impl CameraOs for LinuxOs {
     }
 
     async fn camera_state(&self) -> Option<serde_json::Value> {
-        let txt = tokio::fs::read_to_string(CAMERA_STATE_PATH).await.ok()?;
+        let txt = tokio::fs::read_to_string(ados_protocol::paths::camera_state_json())
+            .await
+            .ok()?;
         let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
         // Best-effort schema-drift signal: warn (never reject) when the
         // camera-state sidecar was written by an agent with a different schema
@@ -192,7 +188,8 @@ impl CameraOs for LinuxOs {
     }
 
     fn write_sidecar(&self, body: &serde_json::Value) {
-        let path = std::path::Path::new(SIDECAR_PATH);
+        let path = ados_protocol::paths::camera_usb_recovery_json();
+        let path = path.as_path();
         if let Err(e) = ados_protocol::sidecar::write_json_atomic(path, body, 0o644) {
             tracing::debug!(error = %e, "camera recovery sidecar write failed");
         }
@@ -249,7 +246,9 @@ async fn sysfs_write(path: &str, val: &str) -> std::io::Result<()> {
 /// The WFB radio interface, from the radio's stats sidecar (for the guard set).
 #[cfg(target_os = "linux")]
 async fn read_wfb_iface() -> Option<String> {
-    let txt = tokio::fs::read_to_string(WFB_STATS_PATH).await.ok()?;
+    let txt = tokio::fs::read_to_string(ados_protocol::paths::wfb_stats_json())
+        .await
+        .ok()?;
     let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
     let iface = v.get("interface")?.as_str()?.to_string();
     if iface.is_empty() {

@@ -7,7 +7,8 @@ from typing import Any
 
 import click
 
-from ados.cli._radio_base import _request, radio_group
+from ados.cli import _agent_http
+from ados.cli._radio_base import radio_group
 
 # ---------------------------------------------------------------------
 # Pair lifecycle: status, local bind, unpair, auto-pair toggle.
@@ -39,7 +40,7 @@ def _print_pair_status(data: dict[str, Any]) -> None:
 @pair_group.command("status", help="Print pair state for this rig.")
 @click.option("--json", "as_json", is_flag=True)
 def pair_status(as_json: bool) -> None:
-    _, body = _request("GET", "/api/wfb/pair")
+    _, body = _agent_http.request("GET", "/api/wfb/pair")
     if as_json:
         click.echo(json.dumps(body, indent=2, sort_keys=True))
     else:
@@ -72,11 +73,11 @@ def pair_local(role: str | None, peer_device_id: str | None) -> None:
         payload["role"] = role
     if peer_device_id is not None:
         payload["peer_device_id"] = peer_device_id
-    code, body = _request(
+    code, body = _agent_http.request(
         "POST",
         "/api/wfb/pair/local-bind",
-        json=payload,
-        raise_for_status=False,
+        json_body=payload,
+        check=False,
         timeout=120.0,
     )
     if code == 409:
@@ -109,7 +110,7 @@ def pair_local(role: str | None, peer_device_id: str | None) -> None:
 )
 @click.option("--json", "as_json", is_flag=True, help="Emit JSON.")
 def pair_failover_status(as_json: bool) -> None:
-    _, body = _request("GET", "/api/wfb/pair/failover-status")
+    _, body = _agent_http.request("GET", "/api/wfb/pair/failover-status")
     if as_json:
         click.echo(json.dumps(body, indent=2, sort_keys=True))
         return
@@ -136,7 +137,7 @@ def pair_unpair(yes: bool) -> None:
             abort=True,
             default=False,
         )
-    _, body = _request("POST", "/api/wfb/pair/unpair")
+    _, body = _agent_http.request("POST", "/api/wfb/pair/unpair")
     click.echo("Unpaired.")
     if isinstance(body, dict) and body.get("role"):
         click.echo(f"  role  {body['role']}")
@@ -149,11 +150,11 @@ def pair_auto_group() -> None:
 
 @pair_auto_group.command("on", help="Re-arm auto-pair (only when unpaired).")
 def pair_auto_on() -> None:
-    code, body = _request(
+    code, body = _agent_http.request(
         "PUT",
         "/api/wfb/pair/auto-pair",
-        json={"enabled": True},
-        raise_for_status=False,
+        json_body={"enabled": True},
+        check=False,
     )
     if code >= 400:
         click.echo(click.style(f"Failed: HTTP {code}: {body}", fg="red"))
@@ -172,10 +173,10 @@ def pair_auto_on() -> None:
 
 @pair_auto_group.command("off", help="Disable auto-pair.")
 def pair_auto_off() -> None:
-    _, _body = _request(
+    _agent_http.request(
         "PUT",
         "/api/wfb/pair/auto-pair",
-        json={"enabled": False},
-        raise_for_status=False,
+        json_body={"enabled": False},
+        check=False,
     )
     click.echo("Auto-pair disabled.")

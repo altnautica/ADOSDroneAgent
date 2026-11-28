@@ -45,7 +45,8 @@ use ados_protocol::aux_egress::{AuxEgress, AuxEgressError};
 use ados_protocol::aux_mux::AuxChannel;
 use ados_protocol::ipc::supervise::RETRY_INTERVAL;
 use ados_protocol::node_status::{NodeIdentity, NodeStatus};
-use ados_video::camera_state::{read_effective_state, CAMERA_STATE_JSON, CAMERA_STATE_LIVE_S};
+use ados_protocol::paths;
+use ados_video::camera_state::{read_effective_state, CAMERA_STATE_LIVE_S};
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -62,13 +63,9 @@ const SERVICE_SAMPLE_INTERVAL: Duration = Duration::from_secs(15);
 /// How often the counters are logged, and only when they have moved.
 const REPORT_INTERVAL: Duration = Duration::from_secs(300);
 
-/// The video-streams sidecar, and its staleness window (the registry window,
-/// 4x the ~5 s re-stamp).
-const VIDEO_STREAMS_SIDECAR: &str = "/run/ados/video-streams.json";
+/// The video-streams sidecar's staleness window (the registry window, 4x the
+/// ~5 s re-stamp).
 const VIDEO_STREAMS_STALE_S: f64 = ados_protocol::paths::VIDEO_STREAMS_MAX_AGE_MS as f64 / 1000.0;
-
-/// The board sidecar, for the board descriptors.
-const BOARD_SIDECAR: &str = "/run/ados/board.json";
 
 /// Cumulative counters for the producer, so a lane that is publishing nothing
 /// can be told apart from one that is publishing into a refusal.
@@ -139,12 +136,13 @@ struct Sample {
 /// sidecars, and optionally forks `systemctl`), so callers run it off the
 /// reactor.
 fn gather(prev_cpu: &mut Option<CpuSample>, with_services: bool, now: f64) -> Sample {
+    let video_streams = paths::video_streams_json();
     Sample {
         enrichment: enrichment::build_native_enrichment_with(prev_cpu, with_services),
-        camera: read_camera_state(CAMERA_STATE_JSON, now),
-        video: read_video_state(VIDEO_STREAMS_SIDECAR, now),
-        video_legs: read_video_leg_count(VIDEO_STREAMS_SIDECAR, now),
-        board: read_board(BOARD_SIDECAR),
+        camera: read_camera_state(paths::camera_state_json(), now),
+        video: read_video_state(&video_streams, now),
+        video_legs: read_video_leg_count(&video_streams, now),
+        board: read_board(paths::board_json()),
     }
 }
 

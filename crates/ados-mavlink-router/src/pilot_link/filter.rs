@@ -1,7 +1,9 @@
 //! The client-frame filter while the pilot owns motion: stick and override
 //! frames dropped, gotos redirected to the pilot.
 
+use ados_protocol::geo::LocalTangent;
 use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavMessage};
+use ados_protocol::mavlink::{msg_id, payload, Frames};
 
 use super::{MSG_MANUAL_CONTROL, MSG_RC_CHANNELS_OVERRIDE};
 
@@ -18,16 +20,14 @@ pub struct GeoRef {
 }
 
 impl GeoRef {
-    /// Local NED of a global point (`alt_rel` above home).
+    /// Local NED of a global point (`alt_rel` above home), on ArduPilot's own
+    /// earth model so the target is where the FC would place the same fix.
     pub fn to_local(&self, lat: f64, lon: f64, alt_rel: f64) -> [f32; 3] {
-        const R: f64 = 6_378_137.0;
-        let dn = (lat - self.lat).to_radians() * R;
-        let de = (lon - self.lon).to_radians() * R * self.lat.to_radians().cos();
-        let dd = -(alt_rel - self.alt_rel);
+        let d = LocalTangent::new(self.lat, self.lon, self.alt_rel).to_ned(lat, lon, alt_rel);
         [
-            (self.local[0] + dn) as f32,
-            (self.local[1] + de) as f32,
-            (self.local[2] + dd) as f32,
+            (self.local[0] + d[0]) as f32,
+            (self.local[1] + d[1]) as f32,
+            (self.local[2] + d[2]) as f32,
         ]
     }
 }
@@ -98,23 +98,6 @@ pub(super) fn yaw_param(p4: f32) -> Option<f32> {
     p4.is_finite().then(|| p4.to_radians())
 }
 
-/// Total length of the frame at `buf[0]`, if its header is complete.
-pub(crate) fn frame_len(buf: &[u8]) -> Option<usize> {
-    match buf.first()? {
-        0xFD if buf.len() >= 3 => Some(12 + buf[1] as usize + if buf[2] & 1 != 0 { 13 } else { 0 }),
-        0xFE if buf.len() >= 2 => Some(8 + buf[1] as usize),
-        _ => None,
-    }
-}
-
-pub(crate) fn frame_id(f: &[u8]) -> u32 {
-    if f[0] == 0xFD {
-        u32::from_le_bytes([f[7], f[8], f[9], 0])
-    } else {
-        u32::from(f[5])
-    }
-}
-
 /// A redirected goto: local NED and optional yaw (radians).
 pub type Redirect = ([f32; 3], Option<f32>);
 
@@ -150,17 +133,12 @@ pub fn filter(data: &[u8], geo: Option<GeoRef>) -> Filtered {
         kept: Vec::with_capacity(data.len()),
         ..Filtered::default()
     };
-    let mut i = 0;
-    while i < data.len() {
-        let rest = &data[i..];
-        let Some(n) = frame_len(rest).filter(|&n| n <= rest.len() && n >= 8) else {
-            out.kept.extend_from_slice(rest);
-            break;
-        };
-        let frame = &rest[..n];
+    let mut frames = Frames::new(data);
+    for frame in frames.by_ref() {
         let decoded = ados_protocol::mavlink::parse_any(frame).ok();
         let msg = decoded.as_ref().map(|(_, m)| m);
-        let verdict = classify(frame_id(frame), msg, geo);
+        // A whole frame always carries its header, so the id is present.
+        let verdict = classify(msg_id(frame).unwrap_or(u32::MAX), msg, geo);
         if let Some((h, m)) = &decoded {
             if is_reposition(m) {
                 out.repositions.push(Reposition {
@@ -175,8 +153,8 @@ pub fn filter(data: &[u8], geo: Option<GeoRef>) -> Filtered {
             Verdict::Drop => out.dropped += 1,
             Verdict::Goto(p, yaw) => out.gotos.push((p, yaw)),
         }
-        i += n;
     }
+    out.kept.extend_from_slice(frames.rest());
     out
 }
 
@@ -209,16 +187,10 @@ const CUSTOM_MODE_ENABLED: u32 = 1;
 /// Call `f` for every mode command in a client write. Only `SET_MODE` and
 /// `COMMAND_LONG` / `COMMAND_INT` frames are decoded.
 pub fn mode_commands(data: &[u8], mut f: impl FnMut(ModeCommand)) {
-    let mut i = 0;
-    while i < data.len() {
-        let rest = &data[i..];
-        let Some(n) = frame_len(rest).filter(|&n| n <= rest.len() && n >= 8) else {
-            return;
-        };
-        let frame = &rest[..n];
-        let cmd = match frame_id(frame) {
-            MSG_SET_MODE => set_mode(frame),
-            MSG_COMMAND_LONG | MSG_COMMAND_INT => ados_protocol::mavlink::parse_any(frame)
+    for frame in Frames::new(data) {
+        let cmd = match msg_id(frame) {
+            Some(MSG_SET_MODE) => set_mode(frame),
+            Some(MSG_COMMAND_LONG | MSG_COMMAND_INT) => ados_protocol::mavlink::parse_any(frame)
                 .ok()
                 .and_then(|(_, m)| command_mode(&m)),
             _ => None,
@@ -226,7 +198,6 @@ pub fn mode_commands(data: &[u8], mut f: impl FnMut(ModeCommand)) {
         if let Some(c) = cmd {
             f(c);
         }
-        i += n;
     }
 }
 
@@ -234,9 +205,7 @@ pub fn mode_commands(data: &[u8], mut f: impl FnMut(ModeCommand)) {
 /// `MAV_MODE` enum, which the custom-mode flag a ground station sends (1, or
 /// 129 armed) is not a value of, so the decoder refuses it.
 fn set_mode(frame: &[u8]) -> Option<ModeCommand> {
-    let off = if frame[0] == 0xFD { 10 } else { 6 };
-    let len = usize::from(frame[1]);
-    let payload = frame.get(off..off + len)?;
+    let payload = payload(frame)?;
     // MAVLink 2 trims trailing zero bytes.
     let b = |k: usize| payload.get(k).copied().unwrap_or(0);
     let custom = u32::from_le_bytes([b(0), b(1), b(2), b(3)]);

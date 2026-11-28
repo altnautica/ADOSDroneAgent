@@ -13,13 +13,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 
-use ados_protocol::cloud_link::{read_cloud_link_from, CLOUD_LINK_SIDECAR};
+use ados_protocol::cloud_link::read_cloud_link_from;
 
 use crate::routes::detail;
 
 /// `GET /api/cloud/link` → the cloud relay's live link state.
 pub async fn get_cloud_link() -> Response {
-    cloud_link_at(Path::new(CLOUD_LINK_SIDECAR), now_epoch_ms())
+    cloud_link_at(&ados_protocol::paths::cloud_link_json(), now_epoch_ms())
 }
 
 fn cloud_link_at(path: &Path, now_ms: i64) -> Response {

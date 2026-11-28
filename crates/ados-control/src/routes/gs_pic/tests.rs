@@ -210,7 +210,7 @@ async fn heartbeat_not_holder_is_a_410_error_object() {
 
 #[tokio::test]
 async fn pic_error_is_the_error_object_shape() {
-    let resp = pic_error(
+    let resp = crate::routes::error::coded(
         StatusCode::INTERNAL_SERVER_ERROR,
         "E_PIC_CLAIM_FAILED",
         "PIC control socket unavailable",
@@ -222,16 +222,6 @@ async fn pic_error_is_the_error_object_shape() {
             "code": "E_PIC_CLAIM_FAILED",
             "message": "PIC control socket unavailable",
         }}})
-    );
-}
-
-#[tokio::test]
-async fn profile_mismatch_is_the_fastapi_404_shape() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(
-        body_json(resp).await,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
     );
 }
 
@@ -260,9 +250,11 @@ async fn pic_request_treats_ok_false_as_unavailable() {
         json!({"ok": false, "error": "E_MISSING_CLIENT_ID"}),
         |sock| async move {
             match pic_request_at(&sock, &json!({"op": "claim"})).await {
-                PicReply::Unavailable => {
-                    pic_error(StatusCode::INTERNAL_SERVER_ERROR, "E_PIC_CLAIM_FAILED", "x")
-                }
+                PicReply::Unavailable => crate::routes::error::coded(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "E_PIC_CLAIM_FAILED",
+                    "x",
+                ),
                 PicReply::Obj(_) => Json(json!({"unexpected": true})).into_response(),
             }
         },
@@ -351,7 +343,7 @@ async fn pic_read_surfaces_the_live_holder() {
         |sock| async move {
             match pic_request_at(&sock, &json!({"op": "get_state"})).await {
                 PicReply::Obj(reply) => Json(pic_state_body(&reply)).into_response(),
-                PicReply::Unavailable => pic_error(
+                PicReply::Unavailable => crate::routes::error::coded(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "E_PIC_ARBITER_UNAVAILABLE",
                     "PIC control socket unavailable",
@@ -384,7 +376,7 @@ async fn pic_read_degrades_to_503_never_to_unclaimed() {
     let sock = dir.path().join("pic.sock");
     let resp = match pic_request_at(&sock, &json!({"op": "get_state"})).await {
         PicReply::Obj(reply) => Json(pic_state_body(&reply)).into_response(),
-        PicReply::Unavailable => pic_error(
+        PicReply::Unavailable => crate::routes::error::coded(
             StatusCode::SERVICE_UNAVAILABLE,
             "E_PIC_ARBITER_UNAVAILABLE",
             "PIC control socket unavailable",

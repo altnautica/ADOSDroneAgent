@@ -23,9 +23,6 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::broadcast;
 
-/// Default path of the `ados-pic` button fanout socket.
-pub const BUTTONS_SOCK: &str = "/run/ados/buttons.sock";
-
 /// Broadcast depth. Presses are human-rate; a subscriber this far behind is
 /// wedged, and dropping the oldest beats growing without bound.
 const BROADCAST_DEPTH: usize = 64;

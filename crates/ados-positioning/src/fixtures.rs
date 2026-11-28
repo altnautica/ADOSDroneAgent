@@ -1,6 +1,6 @@
 //! Test fixtures: byte-exact receiver frames with correct checksums.
 
-use crate::stream::{crc24q, ubx_frame};
+use crate::stream::ubx_frame;
 use crate::ubx;
 
 /// `$body*hh\r\n`.
@@ -13,12 +13,7 @@ pub fn nmea(body: &str) -> Vec<u8> {
 pub fn rtcm(msg: u16, extra: usize) -> Vec<u8> {
     let mut payload = vec![(msg >> 4) as u8, ((msg & 0x0F) << 4) as u8];
     payload.extend((0..extra).map(|i| i as u8));
-    let len = payload.len();
-    let mut f = vec![0xD3, (len >> 8) as u8 & 0x03, len as u8];
-    f.extend_from_slice(&payload);
-    let crc = crc24q(&f);
-    f.extend_from_slice(&[(crc >> 16) as u8, (crc >> 8) as u8, crc as u8]);
-    f
+    ados_rtcm::encode_rtcm3(&payload)
 }
 
 fn put_u16(p: &mut [u8], o: usize, v: u16) {

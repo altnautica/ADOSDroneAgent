@@ -43,8 +43,10 @@
 //!
 //! This module is the state machine only: [`Liftoff::step`] takes what the
 //! FC reports and returns the frame to send. The pilot owns the I/O and the
-//! operator's stops (`core/actions/liftoff.rs`).
+//! operator's stops (`core/actions/liftoff.rs`); the FC setup and the
+//! checks both launches share are in [`prep`].
 
+pub mod prep;
 #[cfg(any(test, feature = "dst"))]
 pub mod sim;
 #[cfg(test)]
@@ -218,8 +220,8 @@ const GROUND_TIMEOUT_MS: u64 = 60_000;
 /// arming, then the lift-off.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Supervision {
-    /// When the FC setup began, and when it was last sent.
-    pub prep: Option<(u64, u64)>,
+    /// The FC setup before arming.
+    pub prep: prep::Prep,
     pub liftoff: Option<Liftoff>,
     /// The airframe's imbalance in operator words, added to a stop's detail.
     pub detail: Option<String>,

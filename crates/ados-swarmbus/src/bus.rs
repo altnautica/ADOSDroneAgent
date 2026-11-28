@@ -10,7 +10,8 @@
 use parking_lot::Mutex;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+
+use ados_time::InstantClock;
 
 use crate::beacon::SwarmBeacon;
 use crate::crypto::SwarmCipher;
@@ -102,15 +103,20 @@ impl SwarmBus {
         Ok(())
     }
 
-    /// Await one captured frame and fold it into `table`.
+    /// Await one captured frame and fold it into `table`, stamped with its
+    /// arrival on `clock` (ADOS time).
     ///
     /// Returns what the frame did, so the caller can log and so a test can drive the
     /// loop one frame at a time. Only an error from the socket itself is an `Err`; a
     /// rejected frame is a normal `Ok` outcome, already counted.
-    pub async fn recv_into(&self, table: &Mutex<NeighborTable>) -> anyhow::Result<Ingest> {
+    pub async fn recv_into(
+        &self,
+        table: &Mutex<NeighborTable>,
+        clock: &InstantClock,
+    ) -> anyhow::Result<Ingest> {
         let mut buf = [0u8; MAX_FRAME_LEN];
         let n = self.radio.recv(&mut buf).await?;
-        let now = Instant::now();
+        let now = clock.now();
         let mut guard = table.lock();
         Ok(ingest_frame(
             &buf[..n],

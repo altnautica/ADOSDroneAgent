@@ -23,7 +23,8 @@ impl DepthPacer {
     }
 
     /// Start a depth run on the frame `desc` names when the camera wants
-    /// depth or surfaces, the pace allows, and no run is in flight.
+    /// depth or surfaces, the pace allows, and no run is in flight. The pace
+    /// is `now_ms` on the host clock; the leases read ADOS time.
     fn offer(&mut self, engine: &Arc<VisionEngine>, desc: &FrameDescriptor, now_ms: u64) {
         if self.interval_ms == 0
             || self
@@ -32,7 +33,7 @@ impl DepthPacer {
         {
             return;
         }
-        let (depth, surfaces) = engine.depth_wanted(&desc.camera_id, now_ms);
+        let (depth, surfaces) = engine.depth_wanted(&desc.camera_id, engine.now_ms());
         if !(depth || surfaces) {
             return;
         }
@@ -214,7 +215,7 @@ pub(super) async fn run_camera(
                                     depth.offer(&engine, &desc, now_ms);
                                     if !paces.is_empty()
                                         && sim_ms.is_none_or(|ms| turn.open(ms))
-                                        && engine.detection_wanted(&camera_id, now_ms)
+                                        && engine.detection_wanted(&camera_id, engine.now_ms())
                                     {
                                         if let Ok(permit) =
                                             infer_sem.clone().try_acquire_owned()

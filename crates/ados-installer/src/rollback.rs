@@ -279,7 +279,9 @@ pub fn roll_back(replaced: &[PathBuf]) -> RollbackReport {
         if ok {
             report.restarted.push(unit);
             if supervisor {
-                report.restarted.extend(plan.with_supervisor.iter().cloned());
+                report
+                    .restarted
+                    .extend(plan.with_supervisor.iter().cloned());
             }
         } else {
             report.restart_failed.push(unit);
@@ -498,25 +500,41 @@ mod tests {
 
     #[test]
     fn the_supervisor_constant_names_its_unit() {
-        assert_eq!(SUPERVISOR_UNIT, format!("{}.service", crate::env::SERVICE_NAME));
+        assert_eq!(
+            SUPERVISOR_UNIT,
+            format!("{}.service", crate::env::SERVICE_NAME)
+        );
     }
 
     #[test]
     fn part_of_reads_every_listed_parent() {
         let units = vec![
             unit("a.service", "[Unit]\nPartOf=ados-supervisor.service\n"),
-            unit("b.service", "[Unit]\nPartOf=x.service ados-supervisor.service\n"),
+            unit(
+                "b.service",
+                "[Unit]\nPartOf=x.service ados-supervisor.service\n",
+            ),
             unit("c.service", "[Unit]\nPartOf=x.service\n"),
             unit("d.service", "[Unit]\nWantedBy=ados-supervisor.service\n"),
         ];
-        assert_eq!(part_of(SUPERVISOR_UNIT, &units), names(&["a.service", "b.service"]));
+        assert_eq!(
+            part_of(SUPERVISOR_UNIT, &units),
+            names(&["a.service", "b.service"])
+        );
     }
 
     #[test]
     fn shipped_gated_units_are_part_of_the_supervisor() {
         let children = part_of(SUPERVISOR_UNIT, &shipped_units());
-        for u in ["ados-crsf.service", "ados-video.service", "ados-vision.service"] {
-            assert!(children.iter().any(|c| c == u), "{u} must be PartOf the supervisor");
+        for u in [
+            "ados-crsf.service",
+            "ados-video.service",
+            "ados-vision.service",
+        ] {
+            assert!(
+                children.iter().any(|c| c == u),
+                "{u} must be PartOf the supervisor"
+            );
         }
         assert!(!children.iter().any(|c| c == SUPERVISOR_UNIT));
     }
@@ -533,7 +551,10 @@ mod tests {
             unit("ados-crsf.service", child),
             unit("ados-video.service", child),
             unit("ados-lora.service", child),
-            unit("ados-clock.service", "[Service]\nExecStart=/opt/ados/bin/ados-clock\n"),
+            unit(
+                "ados-clock.service",
+                "[Service]\nExecStart=/opt/ados/bin/ados-clock\n",
+            ),
         ];
         let candidates = names(&[
             "ados-clock.service",
@@ -555,13 +576,19 @@ mod tests {
             names(&["ados-crsf.service", "ados-video.service"]),
             "every running child is reported, restored binary or not"
         );
-        assert_eq!(plan.riding, names(&["ados-crsf.service", "ados-lora.service"]));
+        assert_eq!(
+            plan.riding,
+            names(&["ados-crsf.service", "ados-lora.service"])
+        );
     }
 
     #[test]
     fn without_the_supervisor_every_candidate_restarts_on_its_own() {
         let units = vec![
-            unit("ados-crsf.service", "[Unit]\nPartOf=ados-supervisor.service\n"),
+            unit(
+                "ados-crsf.service",
+                "[Unit]\nPartOf=ados-supervisor.service\n",
+            ),
             unit("ados-clock.service", "[Service]\n"),
         ];
         let candidates = names(&["ados-clock.service", "ados-crsf.service"]);

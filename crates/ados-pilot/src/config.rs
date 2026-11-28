@@ -1,21 +1,11 @@
 //! The `control:` and `pilot:` config slices, and persisting live changes.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ados_protocol::pilot::{AvoidMode, ControlMode, PlaceClass, Profile, RcReceiver};
 use serde::{Deserialize, Serialize};
 
 pub mod persist;
-
-/// Default agent config path.
-pub const CONFIG_PATH: &str = "/etc/ados/config.yaml";
-
-/// The agent config path (`ADOS_CONFIG` overrides it, as for every service).
-pub fn config_path() -> PathBuf {
-    std::env::var_os("ADOS_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(CONFIG_PATH))
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

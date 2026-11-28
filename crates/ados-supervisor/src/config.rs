@@ -10,10 +10,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-pub const MESH_ROLE_PATH: &str = "/etc/ados/mesh/role";
-pub const RUN_DIR: &str = "/run/ados";
-
 /// The ground-station mesh roles, in advertised order. The one definition every
 /// role consumer reads (the transition, the boot apply, the REST role routes).
 pub const VALID_ROLES: [&str; 3] = ["direct", "relay", "receiver"];
@@ -218,16 +214,11 @@ impl AgentConfig {
     }
 
     fn load_canonical(publish: bool) -> Self {
-        let config_yaml = std::env::var("ADOS_CONFIG").unwrap_or_else(|_| CONFIG_YAML.to_string());
-        let profile_conf = ados_config::profile_conf_path();
-        let mesh_role =
-            std::env::var("ADOS_MESH_ROLE").unwrap_or_else(|_| MESH_ROLE_PATH.to_string());
-        let run_dir = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| RUN_DIR.to_string());
         Self::load_from_inner(
-            Path::new(&config_yaml),
-            &profile_conf,
-            Path::new(&mesh_role),
-            Path::new(&run_dir),
+            &ados_protocol::paths::config_path(),
+            &ados_config::profile_conf_path(),
+            &ados_config::mesh_role_path(),
+            &ados_protocol::paths::run_dir(),
             publish,
         )
     }
@@ -240,7 +231,7 @@ impl AgentConfig {
             config_yaml,
             profile_conf,
             mesh_role,
-            Path::new(RUN_DIR),
+            &ados_protocol::paths::run_dir(),
             false,
         )
     }

@@ -7,14 +7,13 @@
 //! read views; the writes (the AP / ethernet / client-join / modem / priority /
 //! share PUTs and the client DELETE) stay on the residual surface.
 //!
-//! Every route first gates on the resolved profile being a ground station and
-//! returns the FastAPI `404 {"detail":{"error":{"code":"E_PROFILE_MISMATCH"}}}`
-//! on a drone, byte-identically to the Python `_require_ground_profile`.
+//! Every route sits behind the shared ground-station gate
+//! ([`crate::routes::gate`]): a drone gets
+//! `404 {"detail":{"error":{"code":"E_PROFILE_MISMATCH"}}}`.
 //!
 //! On this native front the uplink loop runs in a sibling `ados-net` daemon, so
 //! there is no in-process manager to call. Each leg is sourced from the durable
-//! seams the front can read and degrades — never 500s — to the same default the
-//! Python view helper returns when its own manager raises:
+//! seams the front can read and degrades — never 500s — to a default shape:
 //!
 //! - **`GET /api/v1/ground-station/network`** — the aggregate uplink view. `ap`
 //!   from the live hostapd state: `running` / `enabled` from
@@ -49,7 +48,6 @@
 use std::path::{Path, PathBuf};
 
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -72,37 +70,9 @@ use ethernet::*;
 // Profile gate.
 // ---------------------------------------------------------------------------
 
-/// The FastAPI `_require_ground_profile` 404 body: a `detail` carrying the
-/// `E_PROFILE_MISMATCH` error object (NOT the bare-string `detail` the rest of
-/// this surface uses). A drone-profile caller hits every ground-station route
-/// with this exact shape.
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
-/// True when the resolved profile is a ground station. Resolves through the
-/// shared profile module (config `agent.profile` + the on-disk sentinels), the
-/// same source of truth the node advertises on the wire, mirroring the Python
-/// `is_ground_station`.
-fn is_ground_station() -> bool {
-    let cfg = crate::config::PairingConfig::load();
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
 // ---------------------------------------------------------------------------
 // Path seams: the run-dir socket + the etc-dir config files.
 // ---------------------------------------------------------------------------
-
-/// The agent etc dir (`ADOS_ETC_DIR`, default `/etc/ados`) holding the
-/// ground-station config side-files (priority / modem / wifi-client JSON).
-fn etc_dir() -> PathBuf {
-    PathBuf::from(std::env::var("ADOS_ETC_DIR").unwrap_or_else(|_| "/etc/ados".to_string()))
-}
 
 /// The native `ados-net` Wi-Fi command socket (`/run/ados/wifi-cmd.sock`), which
 /// answers the `wifi_status` op with the live station status.
@@ -112,19 +82,19 @@ fn wifi_cmd_sock() -> PathBuf {
 
 /// The persisted uplink priority list (`/etc/ados/ground-station-uplink.json`).
 fn gs_uplink_json() -> PathBuf {
-    etc_dir().join("ground-station-uplink.json")
+    ados_protocol::paths::etc_dir().join("ground-station-uplink.json")
 }
 
 /// The persisted modem config (`/etc/ados/ground-station-modem.json`): apn,
 /// cap_gb, enabled. The view's stable config legs.
 fn gs_modem_json() -> PathBuf {
-    etc_dir().join("ground-station-modem.json")
+    ados_protocol::paths::etc_dir().join("ground-station-modem.json")
 }
 
 /// The persisted Wi-Fi client config (`/etc/ados/ground-station-wifi-client.json`):
 /// the `enabled_on_boot` flag the client view carries.
 fn gs_wifi_client_json() -> PathBuf {
-    etc_dir().join("ground-station-wifi-client.json")
+    ados_protocol::paths::etc_dir().join("ground-station-wifi-client.json")
 }
 
 /// The default uplink priority chain, returned when the priority file is absent /
@@ -135,12 +105,6 @@ const DEFAULT_PRIORITY: [&str; 4] = ["eth0", "wlan0_client", "wwan0", "usb0"];
 /// unit is the front's `running` source, matching the hostapd manager's
 /// `_HOSTAPD_UNIT`.
 const HOSTAPD_UNIT: &str = "ados-hostapd.service";
-
-/// The setup-AP guard decision sidecar the `ados-net` daemon writes each
-/// reconcile (mirrors `ados_net::paths::AP_GUARD_JSON`). Merged into the AP view
-/// so the stand-down decision is diagnosable, matching the Python
-/// `_ap_guard_diagnostics`.
-const AP_GUARD_SIDECAR: &str = "/run/ados/ap-guard.json";
 
 /// Last-resort AP interface name, used only when resolution finds nothing.
 ///
@@ -171,15 +135,10 @@ const AP_DEFAULT_CHANNEL: i64 = 6;
 /// malformed config adds `configError` and nulls every config-derived field
 /// rather than reporting defaults the node is not running.
 pub async fn get_ground_station_network(State(state): State<AppState>) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-    let config_path =
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
-    let loaded = load_network_config(Path::new(&config_path));
+    let loaded = load_network_config(&state.paths.config);
     let cfg = loaded.as_ref().cloned().unwrap_or_else(|_| json!({}));
     let active_uplink = active_uplink_from(
-        &state.run_dir.join("uplink-active"),
+        &state.paths.run_dir.join("uplink-active"),
         latest_uplink_active(&state).await,
     );
     let mut body = json!({
@@ -257,9 +216,6 @@ fn mark_config_error(body: &mut Value, error: &str) {
 /// carrying the operator's own session. An unreachable daemon is a 503
 /// `E_SCAN_UNAVAILABLE`, never an empty list that claims a scan ran.
 pub async fn get_network_client_scan() -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     let result = crate::routes::network_write::wifi_scan().await;
     crate::routes::network_write::wifi_scan_response(result)
 }
@@ -271,9 +227,6 @@ pub async fn get_network_client_scan() -> Response {
 /// `GET .../network/modem` → the modem status + usage + configured cap. 404s on
 /// a drone. Shares the `modem_view` leg the aggregate view uses.
 pub async fn get_network_modem(State(state): State<AppState>) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     Json(modem_view(&state).await).into_response()
 }
 
@@ -284,9 +237,6 @@ pub async fn get_network_modem(State(state): State<AppState>) -> Response {
 /// `GET .../network/priority` → the current uplink priority list. 404s on a
 /// drone. Reads the priority file, falling back to the default chain.
 pub async fn get_network_priority() -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     Json(json!({"priority": priority_list()})).into_response()
 }
 
@@ -314,7 +264,7 @@ fn priority_list() -> Value {
 
 /// `GET .../modem-status` → the cellular detail snapshot. 404s on a drone.
 ///
-/// The Python `_build_snapshot` shells out to `mmcli`. Its FIRST branch — the
+/// The modem snapshot comes from `mmcli`. Its FIRST branch — the
 /// one a box without ModemManager hits — returns
 /// `{"present": false, "reason": "modemmanager_not_installed"}` when `mmcli` is
 /// not on PATH. The front reproduces exactly that gate (a `which mmcli` probe)
@@ -323,12 +273,8 @@ fn priority_list() -> Value {
 /// answers `present: null` with `reason: "not_probed"` rather than claiming
 /// either a modem or none.
 pub async fn get_modem_status() -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-    // The Python `_which_mmcli` gate: `which mmcli` exiting zero. An absent
-    // `which` / any spawn error / a timeout all read as ModemManager absent,
-    // matching the Python `except` returning `False`.
+    // The `which mmcli` gate: exiting zero means present. An absent
+    // `which` / any spawn error / a timeout all read as ModemManager absent.
     Json(modem_status_body(crate::probe::on_path("mmcli").await)).into_response()
 }
 
@@ -420,7 +366,7 @@ fn share_uplink_flag(cfg: &Value) -> bool {
 // Small shared helpers.
 // ---------------------------------------------------------------------------
 
-/// Python `bool(x)` truthiness over a JSON value: `null`/`false`/`0`/`0.0`/`""`/
+/// JSON truthiness over a value: `null`/`false`/`0`/`0.0`/`""`/
 /// `[]`/`{}` are falsey, everything else truthy. Mirrors the `bool(...)` coercion
 /// the config flag reads use.
 pub(crate) fn json_truthy(v: &Value) -> bool {
@@ -435,7 +381,7 @@ pub(crate) fn json_truthy(v: &Value) -> bool {
 }
 
 /// Coerce a JSON number value to `f64`, accepting an integer or float. `None`
-/// for a non-number, mirroring the Python `float(...)` over a numeric value.
+/// for a non-number.
 fn json_to_f64(v: &Value) -> Option<f64> {
     match v {
         Value::Number(n) => n.as_f64(),
@@ -444,8 +390,7 @@ fn json_to_f64(v: &Value) -> Option<f64> {
 }
 
 /// Coerce a JSON number value to `i64`, accepting an integer or a float (a float
-/// truncates toward zero). `None` for a non-number, mirroring the Python
-/// `int(getattr(hotspot, "channel", 6))` channel read over a numeric value.
+/// truncates toward zero). `None` for a non-number.
 fn json_to_i64(v: &Value) -> Option<i64> {
     match v {
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
@@ -453,8 +398,7 @@ fn json_to_i64(v: &Value) -> Option<i64> {
     }
 }
 
-/// Round to two decimal places, matching the Python `round(x, 2)` the `percent`
-/// leg uses.
+/// Round to two decimal places, the precision the `percent` leg carries.
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }

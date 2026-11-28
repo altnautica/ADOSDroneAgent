@@ -65,7 +65,7 @@
 //!
 //! The three `/ui/*` writes are served on every profile that carries a front
 //! panel (`ground_station`, `visor`); the `/display` write is ground-station
-//! only. Off those profiles each returns the FastAPI
+//! only. Off those profiles each returns the
 //! `404 {"detail":{"error":{"code":"E_PROFILE_MISMATCH"}}}`, the same body the
 //! read module serves.
 
@@ -80,8 +80,7 @@ use serde_json::{json, Map, Value};
 
 use crate::config_store::{section_path, update_config};
 use crate::routes::gs_ui_read::{
-    board_has_encoder, default_buttons, default_screens, is_ground_station, panel_profile,
-    profile_mismatch, read_gs_section,
+    board_has_encoder, default_buttons, default_screens, panel_profile, read_gs_section,
 };
 use crate::state::AppState;
 
@@ -101,37 +100,18 @@ use ui_sections::*;
 // Error envelopes (the error-object detail shape).
 // ---------------------------------------------------------------------------
 
-/// An error-object body with no message:
-/// `(status, {"detail": {"error": {"code": <code>}}})`, used by the display 400.
-fn error_code(status: StatusCode, code: &str) -> Response {
-    (status, Json(json!({"detail": {"error": {"code": code}}}))).into_response()
-}
-
-/// An error-object body with a message:
-/// `(status, {"detail": {"error": {"code": <code>, "message": <message>}}})`,
-/// used by the UI persist failure.
-fn error_message(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
-    (
-        status,
-        Json(json!({"detail": {"error": {"code": code, "message": message.into()}}})),
-    )
-        .into_response()
-}
-
 // ---------------------------------------------------------------------------
-// Pydantic version coupling for the 422 validation envelope.
+// The validator version named in the 422 validation envelope.
 // ---------------------------------------------------------------------------
 
-/// The Pydantic version baked into the `url` field of a FastAPI 422 validation
-/// error. FastAPI serializes Pydantic's per-error `url`
-/// (`https://errors.pydantic.dev/<ver>/v/<type>`). Kept as one constant so the
-/// coupling to the pinned Pydantic minor is explicit and updated in one place when
-/// the dependency bumps. The GCS clamps its sliders to the in-range values so this
-/// 422 path is never hit on the real wire; it exists for faithfulness on a raw
-/// out-of-range request.
+/// The validator version baked into the `url` field of the 422 validation
+/// envelope (`https://errors.pydantic.dev/<ver>/v/<type>`), part of the wire
+/// shape clients parse. Kept as one constant so it changes in one place. The GCS
+/// clamps its sliders to the in-range values so this 422 path is never hit on
+/// the real wire; it answers a raw out-of-range request.
 const PYDANTIC_VERSION: &str = "2.11";
 
-/// Build the FastAPI 422 validation-error body for one numeric bound violation on a
+/// Build the 422 validation-error body for one numeric bound violation on a
 /// request-body field.
 fn validation_error_422(
     field: &str,
@@ -157,8 +137,8 @@ fn validation_error_422(
         .into_response()
 }
 
-/// Validate an OLED `brightness` (Pydantic `ge=0, le=255`). `None` when in range or
-/// absent; `Some(response)` carries the FastAPI 422 for the violated bound. (Returns
+/// Validate an OLED `brightness` (`0..=255`). `None` when in range or
+/// absent; `Some(response)` carries the 422 for the violated bound. (Returns
 /// an `Option` rather than a `Result<(), Response>` because the axum `Response` is a
 /// large type and a large `Err` variant is a clippy lint.)
 fn check_brightness(v: Option<i64>) -> Option<Response> {
@@ -278,7 +258,7 @@ async fn signal_buttons_reload() {
 // PUT /api/v1/ground-station/display
 // ---------------------------------------------------------------------------
 
-/// The `PUT .../display` request body (the FastAPI `DisplayUpdate`): an optional
+/// The `PUT .../display` request body: an optional
 /// `resolution`, `kiosk_enabled`, and `kiosk_target_url`.
 #[derive(Debug, Default, Deserialize)]
 pub struct DisplayUpdate {
@@ -290,7 +270,7 @@ pub struct DisplayUpdate {
     pub kiosk_target_url: Option<String>,
 }
 
-/// The accepted HDMI kiosk resolutions (the Python `allowed_res`).
+/// The accepted HDMI kiosk resolutions.
 const ALLOWED_RESOLUTIONS: [&str; 3] = ["auto", "720p", "1080p"];
 
 /// `PUT .../display` → the merged HDMI kiosk display config.
@@ -308,9 +288,6 @@ pub async fn put_display(
     State(state): State<AppState>,
     Json(update): Json<DisplayUpdate>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let path = config_yaml_path(&state);
     let was_enabled = display_wire_from_kiosk(&read_gs_kiosk_section(&path))
         .get("kiosk_enabled")
@@ -336,7 +313,10 @@ fn put_display_at(config_path: &Path, update: &DisplayUpdate) -> Response {
 
     if let Some(res) = &update.resolution {
         if !ALLOWED_RESOLUTIONS.contains(&res.as_str()) {
-            return error_code(StatusCode::BAD_REQUEST, "E_INVALID_RESOLUTION");
+            return crate::routes::error::code_only(
+                StatusCode::BAD_REQUEST,
+                "E_INVALID_RESOLUTION",
+            );
         }
         current.insert("resolution".to_string(), Value::String(res.clone()));
     }
@@ -373,7 +353,11 @@ fn put_display_at(config_path: &Path, update: &DisplayUpdate) -> Response {
         ),
     ];
     if let Err(e) = persist_gs_kiosk_fields(config_path, &fields) {
-        return error_message(StatusCode::INTERNAL_SERVER_ERROR, "E_UI_SAVE_FAILED", e);
+        return crate::routes::error::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "E_UI_SAVE_FAILED",
+            e,
+        );
     }
     Json(Value::Object(current)).into_response()
 }

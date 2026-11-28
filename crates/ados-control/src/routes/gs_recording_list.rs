@@ -16,10 +16,9 @@
 //! - **`DELETE /api/v1/ground-station/recording/<segment>`** — remove one
 //!   segment file from the recordings directory.
 //!
-//! Every route is gated on the node resolving to the ground-station profile; a
-//! drone-profile node answers the same `404`
-//! `{"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}}` body the FastAPI
-//! `_require_ground_profile` gate raises.
+//! Every route sits behind the shared ground-station gate
+//! ([`crate::routes::gate`]); a drone-profile node answers `404`
+//! `{"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}}`.
 //!
 //! ## Where the live recording flags come from
 //!
@@ -78,51 +77,18 @@ use segments_clip::*;
 // Profile gate (the same shape gs_status.rs emits).
 // ---------------------------------------------------------------------------
 
-/// True when the node resolves to the ground-station profile, via
-/// `current_profile_and_role` (the same source of truth the node advertises on
-/// the wire), so a `profile: auto` node that resolves to a ground station via
-/// `profile.conf` passes the gate, matching the Python `_require_ground_profile`.
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-/// The `404` profile-mismatch response, byte-identical to the FastAPI
-/// `HTTPException(status_code=404, detail={"error": {"code": "E_PROFILE_MISMATCH"}})`
-/// (FastAPI wraps the `detail` dict under a top-level `"detail"` key).
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
 /// A `200` JSON body.
 fn json_ok(body: Value) -> Response {
     (StatusCode::OK, Json(body)).into_response()
-}
-
-/// The FastAPI-shaped error body the sibling recording routes serve:
-/// `{"detail": {"error": {"code", "message"}}}`. The same nested error-OBJECT
-/// shape `gs_recording`'s recorder failures use, so a client parses ONE shape
-/// across the whole recording surface rather than one per route.
-fn error_body(status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        Json(json!({"detail": {"error": {"code": code, "message": message}}})),
-    )
-        .into_response()
 }
 
 // ---------------------------------------------------------------------------
 // The recordings directory seam.
 // ---------------------------------------------------------------------------
 
-/// The recordings directory the recorder writes captures to. The Python
-/// `GroundStationRecorder` defaulted to `RECORDINGS_DIR` (`/var/ados/recordings`);
-/// mediamtx's native recorder writes its segment tree under the same root. The
+/// The recordings directory the recorder writes captures to
+/// (`/var/ados/recordings`); mediamtx's native recorder writes its segment tree
+/// under the same root. The
 /// `ADOS_RECORDINGS_DIR` override is honoured here (tests redirect it at a
 /// tempdir without touching the on-box path).
 fn recordings_dir() -> PathBuf {
@@ -133,11 +99,9 @@ fn recordings_dir() -> PathBuf {
 
 /// Enumerate the `.mp4` files in the recordings directory as the `items` array the
 /// `/recording/list` route returns, newest-first by mtime. Each entry is
-/// `{filename, size_bytes, mtime}` (mtime in Unix seconds, float), mirroring the
-/// Python `RecordingFile.to_dict()`. An absent directory (a fresh ground station
-/// that has never recorded) yields the empty list, matching the Python
-/// `if not self._dir.is_dir(): return []`. A per-file stat failure skips that file,
-/// matching the Python `except OSError: continue`.
+/// `{filename, size_bytes, mtime}` (mtime in Unix seconds, float). An absent
+/// directory (a fresh ground station that has never recorded) yields the empty
+/// list. A per-file stat failure skips that file.
 ///
 /// `tokio::fs`, not `std::fs`: this runs inside an axum handler, and a
 /// blocking `read_dir` plus one blocking `stat` per entry over a day of segments
@@ -167,7 +131,7 @@ async fn list_recordings(dir: &Path) -> Vec<Value> {
         }
         let meta = match entry.metadata().await {
             Ok(m) => m,
-            // A stat failure skips the entry (the Python `except OSError`).
+            // A stat failure skips the entry.
             Err(_) => continue,
         };
         // Regular files only: a directory named `x.mp4` is not a recording, and
@@ -192,14 +156,14 @@ async fn list_recordings(dir: &Path) -> Vec<Value> {
         ));
     }
 
-    // Newest first by mtime. The Python `sort(key=mtime, reverse=True)` is stable;
-    // a stable descending sort matches its tie ordering for equal mtimes.
+    // Newest first by mtime, a stable descending sort so equal mtimes keep
+    // their directory order.
     rows.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     rows.into_iter().map(|(_, item)| item).collect()
 }
 
-/// True when `path`'s extension is `mp4` (case-insensitive), matching the Python
-/// `entry.suffix.lower() == ".mp4"`. The `is_file()` half of the Python check is
+/// True when `path`'s extension is `mp4` (case-insensitive). The `is_file()`
+/// half of the check is
 /// applied at the call site off the metadata already read there, so the listing
 /// costs one stat per entry rather than two.
 fn has_mp4_extension(path: &Path) -> bool {
@@ -209,7 +173,7 @@ fn has_mp4_extension(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// A file's mtime in Unix seconds as an `f64`, matching the Python `st_mtime`
+/// A file's mtime in Unix seconds as an `f64`
 /// (seconds since the epoch, sub-second precision). A clock before the epoch or an
 /// unreadable mtime degrades to `0.0` (a stat that fails is already filtered out
 /// upstream; this only guards the conversion).
@@ -247,10 +211,7 @@ pub(crate) async fn recording_list_body(dir: &Path, recorder: &GroundStationReco
 /// returns `{recording, current_filename, items}`: the items are the on-disk
 /// `.mp4` recordings (newest first), and the live flags follow the recorder this
 /// binary owns. Guaranteed 200 on a ground-station node.
-pub async fn get_recording_list(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
+pub async fn get_recording_list(State(_state): State<AppState>) -> Response {
     let body =
         recording_list_body(&recordings_dir(), &crate::routes::gs_recording::recorder()).await;
     Json(body).into_response()
@@ -288,7 +249,7 @@ const MAX_CLIP_DURATION_S: f64 = 3600.0;
 /// The `503` a request gets when the playback server will not answer: mediamtx
 /// is down, or this profile never started it.
 fn playback_unavailable() -> Response {
-    error_body(
+    crate::routes::error::coded(
         StatusCode::SERVICE_UNAVAILABLE,
         "E_PLAYBACK_UNAVAILABLE",
         "the mediamtx playback server is not answering on loopback",

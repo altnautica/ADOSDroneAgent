@@ -302,13 +302,14 @@ class TestRebootRoute:
         # Stub the actual reboot helper so the test doesn't actually try
         # to reboot the test host.
         from ados.api.routes import setup as setup_routes
+        from ados.api.routes.setup import cloud
 
         called = {"count": 0}
 
         async def _stub_delay(_seconds: float) -> None:
             called["count"] += 1
 
-        monkeypatch.setattr(setup_routes, "_reboot_after_delay", _stub_delay)
+        monkeypatch.setattr(cloud, "_reboot_after_delay", _stub_delay)
 
         from fastapi import FastAPI
         from fastapi.testclient import TestClient

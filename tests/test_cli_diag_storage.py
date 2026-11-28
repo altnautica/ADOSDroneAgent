@@ -18,7 +18,7 @@ from ados.cli.diag import diag_group
 
 def _invoke(payload: dict) -> str:
     runner = CliRunner()
-    with patch("ados.cli.diag._request", return_value=payload):
+    with patch("ados.cli._agent_http.request", return_value=(200, payload)):
         result = runner.invoke(diag_group, ["storage"])
     assert result.exit_code == 0, result.output
     return result.output

@@ -54,7 +54,6 @@ use crate::{
 };
 use direct::run_direct;
 
-const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 const RX_KEY: &str = ados_radio::paths::WFB_RX_KEY;
 
 /// How often the unpaired-state sidecar is refreshed while the pairing gate
@@ -245,7 +244,7 @@ async fn run_service() -> Result<()> {
     // config block surfaces on the remote Health view, not just in the log. Read
     // once at startup; the role loops re-read the (unchanged) file as they consume
     // it. Best-effort — never blocks startup.
-    crate::GroundStationConfig::publish_config_status(std::path::Path::new(CONFIG_YAML));
+    crate::GroundStationConfig::publish_config_status(&ados_protocol::paths::config_path());
 
     // Tell systemd we are up (reuses the orchestrator's notify shim).
     ados_supervisor::sdnotify::ready();

@@ -24,7 +24,6 @@ use serde_json::{json, Value};
 use ados_hid::pilot_input::bindings::{ControlsDoc, DocError};
 use ados_hid::pilot_input::status::{read_control_mode, wall_ms, GsInputState};
 
-use crate::routes::gs_gamepad_write::{is_ground_station, profile_mismatch};
 use crate::state::AppState;
 
 /// The response body from the two files (pure; tested without the daemon).
@@ -56,10 +55,8 @@ pub(crate) fn input_body(state_path: &Path, gs_input: &Path, now_ms: u64) -> Val
 
 /// `GET /api/v1/ground-station/input`.
 pub async fn get_input(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let side = state
+        .paths
         .run_dir
         .join(ados_hid::pilot_input::status::GS_INPUT_STATE);
     let gs_input = crate::routes::gs_input_read::gs_input_json_path(&state);
@@ -85,13 +82,10 @@ pub(crate) fn refused(e: &DocError) -> Response {
 
 /// `PUT /api/v1/ground-station/input/bindings`.
 pub async fn put_bindings(State(state): State<AppState>, Json(doc): Json<ControlsDoc>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     if let Err(e) = doc.validate() {
         return refused(&e);
     }
-    let sock = state.run_dir.join(ados_protocol::paths::HID_CMD_SOCK);
+    let sock = state.paths.run_dir.join(ados_protocol::paths::HID_CMD_SOCK);
     let req = json!({"op": "set_bindings", "doc": doc});
     match crate::ipc::cmd::roundtrip_object(&sock, &req, crate::ipc::cmd::QUICK).await {
         Ok(obj) if obj.get("ok") == Some(&Value::Bool(true)) => {

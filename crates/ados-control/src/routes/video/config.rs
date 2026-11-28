@@ -24,14 +24,6 @@ pub(crate) struct VideoConfig {
 }
 
 impl VideoConfig {
-    /// Load both slices from the config path (`ADOS_CONFIG`, default
-    /// `/etc/ados/config.yaml`).
-    pub(super) fn load() -> Result<Self, String> {
-        let path =
-            std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
-        Self::load_from(Path::new(&path))
-    }
-
     /// Load both slices from an explicit config path. An absent file is the
     /// schema defaults; an unreadable or malformed one is the error message.
     pub(crate) fn load_from(path: &Path) -> Result<Self, String> {

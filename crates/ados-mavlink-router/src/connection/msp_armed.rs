@@ -7,6 +7,8 @@
 //! Betaflight; `MSP2_INAV_STATUS` on iNav). Nothing is sent to the FC: with no
 //! poller attached the flag simply goes stale and reads as unknown.
 
+use ados_protocol::msp::crc8_dvb_s2;
+
 /// `MSP_STATUS` (101): U16 cycleTime, U16 i2cErrors, U16 sensors, U32 flags.
 const MSP_STATUS: u16 = 101;
 /// `MSP_STATUS_EX` (150): the `MSP_STATUS` prefix plus more.
@@ -33,19 +35,6 @@ pub(crate) fn armed_from_frame(variant: &str, cmd: u16, payload: &[u8]) -> Optio
         MSP_STATUS | MSP_STATUS_EX if !inav => u32_at(6).map(|f| f & 1 != 0),
         _ => None,
     }
-}
-
-/// CRC-8/DVB-S2 over one byte, the MSP v2 checksum.
-fn crc8_dvb_s2(crc: u8, byte: u8) -> u8 {
-    let mut crc = crc ^ byte;
-    for _ in 0..8 {
-        crc = if crc & 0x80 != 0 {
-            (crc << 1) ^ 0xD5
-        } else {
-            crc << 1
-        };
-    }
-    crc
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,7 +212,7 @@ mod tests {
             .collect();
         let mut f = vec![b'$', b'X', b'>'];
         f.extend_from_slice(&body);
-        f.push(body.iter().fold(0, |c, &b| crc8_dvb_s2(c, b)));
+        f.push(ados_protocol::msp::crc8_dvb_s2_buf(&body));
         f
     }
 

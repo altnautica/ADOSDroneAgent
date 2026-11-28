@@ -92,7 +92,7 @@ fn classify_treats_a_non_object_or_garbage_reply_as_unavailable() {
 
 #[test]
 fn classify_treats_an_absent_ok_as_a_success_reply() {
-    // The FastAPI client only branches on `ok is False`; a reply with no ok
+    // A client branches only on `ok: false`; a reply with no ok
     // proceeds to strip-ok (a no-op here) and returns the body.
     match classify_reply(r#"{"forgot":true,"name":"Net"}"#) {
         NetCmd::Reply(m) => {
@@ -416,7 +416,7 @@ async fn autoconnect_defaults_a_missing_enabled_to_false() {
         },
     )
     .await;
-    // A missing `enabled` forwards as false (Python `bool(body.get("enabled"))`).
+    // A missing `enabled` forwards as false.
     assert_eq!(out["request"]["enabled"], json!(false));
     assert_eq!(out["status"], json!(200));
 }
@@ -437,7 +437,7 @@ async fn autoconnect_maps_a_manager_error_to_a_400() {
             },
         )
         .await;
-    // A truthy `error` on the reply → the FastAPI 400 carrying the message.
+    // A truthy `error` on the reply → the 400 carrying the message.
     assert_eq!(out["status"], json!(400));
     assert_eq!(
         out["body"]["detail"]["error"]["code"],

@@ -194,7 +194,7 @@ async fn the_control_socket_is_root_only_and_refuses_a_plugin_peer() {
         "control socket must be owner-only"
     );
     assert!(
-        !Path::new(DEFAULT_CONTROL_DIR).starts_with(crate::server::DEFAULT_SOCKET_DIR),
+        !default_control_dir().starts_with(crate::server::default_socket_dir()),
         "the control dir must not sit under the per-plugin socket dir"
     );
 

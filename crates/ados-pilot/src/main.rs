@@ -1,6 +1,6 @@
 //! `ados-pilot` service entry point.
 
-use ados_pilot::config::{config_path, Settings};
+use ados_pilot::config::Settings;
 use ados_pilot::runtime::Daemon;
 
 #[tokio::main]
@@ -16,7 +16,7 @@ async fn main() {
             .with(LogdLayer::new("ados-pilot"))
             .try_init();
     }
-    let path = config_path();
+    let path = ados_protocol::paths::config_path();
     let settings = Settings::load(&path);
     tracing::info!(
         control_mode = settings.control.mode.as_str(),

@@ -68,7 +68,7 @@ impl VideoOrchestrator {
         let path = self
             .camera_state_path
             .clone()
-            .unwrap_or_else(|| std::path::PathBuf::from(crate::camera_state::CAMERA_STATE_JSON));
+            .unwrap_or_else(ados_protocol::paths::camera_state_json);
         if let Err(e) = snapshot.write_to_async(path).await {
             tracing::warn!(error = %e, "camera_state_pipeline_persist_failed");
         }

@@ -86,6 +86,11 @@ tracing-subscriber = { workspace = true, optional = true }
 tempfile = "3"
 # Paused-clock tests of the sim-clock timers (`simclock`).
 tokio = { workspace = true, features = ["test-util"] }
+# Property tests of the MAVLink and MSP frame codecs.
+proptest = "1"
+# The swarm control laws keep their own copy of the earth model (`geo`); a
+# parity test pins the two together.
+ados-swarm = { workspace = true }
 
 [features]
 default = []

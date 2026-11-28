@@ -24,13 +24,6 @@ pub const ENV_URL_KEY: &str = "ADOS_KIOSK_URL";
 /// Env override of the minimal layer (`0`/`false`/empty forces the full one).
 pub const ENV_MINIMAL_KEY: &str = "ADOS_KIOSK_MINIMAL_LAYER";
 
-/// The agent config path: `ADOS_CONFIG`, else the shipped location.
-pub fn config_path() -> PathBuf {
-    std::env::var_os("ADOS_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(crate::panel_conf::DEFAULT_CONFIG_PATH))
-}
-
 /// The effective config at `path`. An absent file is the schema defaults; an
 /// unreadable or unparseable one is an error.
 pub fn load_config(path: &Path) -> Result<Value, String> {

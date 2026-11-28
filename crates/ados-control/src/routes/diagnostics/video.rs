@@ -36,9 +36,9 @@ pub async fn get_video_diagnostics(State(state): State<AppState>) -> Json<Value>
 
     // Two reads a window apart: each hop is judged by data actually moving between
     // them, not by a process being alive (the pipeline runbook).
-    let s0 = VideoSample::take(&state.run_dir).await;
+    let s0 = VideoSample::take(&state.paths.run_dir).await;
     tokio::time::sleep(std::time::Duration::from_millis(VIDEO_SAMPLE_WINDOW_MS)).await;
-    let s1 = VideoSample::take(&state.run_dir).await;
+    let s1 = VideoSample::take(&state.paths.run_dir).await;
 
     Json(build_video_diagnostics(&profile, &role, &s0, &s1))
 }

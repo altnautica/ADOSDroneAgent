@@ -25,7 +25,7 @@ use serde_json::Value;
 use tokio::io::AsyncReadExt;
 use tokio::net::UnixListener;
 
-// ── hex parsing: parity with the Python parse_key_hex messages ────────────
+// ── hex parsing: the fixed error messages ─────────────────────────────────
 
 #[test]
 fn parse_key_hex_accepts_a_64_char_lowercase_key() {
@@ -59,7 +59,7 @@ fn parse_key_hex_wrong_length_is_the_python_message() {
 #[test]
 fn parse_key_hex_non_hex_is_the_python_message_prefix() {
     // 64 chars but with a non-hex digit: the message carries the "not valid
-    // hex:" prefix the Python route surfaces from binascii.
+    // hex:" prefix.
     let bad = format!("0g{}", "0".repeat(62));
     let err = parse_key_hex(&bad).unwrap_err();
     assert!(
@@ -68,7 +68,7 @@ fn parse_key_hex_non_hex_is_the_python_message_prefix() {
     );
 }
 
-// ── fingerprint: parity with the Python _fingerprint ──────────────────────
+// ── fingerprint ───────────────────────────────────────────────────────────
 
 #[test]
 fn fingerprint_is_first_eight_hex_of_sha256() {
@@ -80,7 +80,7 @@ fn fingerprint_is_first_eight_hex_of_sha256() {
     assert!(fp.chars().all(|c| c.is_ascii_hexdigit()));
 }
 
-// ── bounded coercion: parity with the Pydantic field validators ───────────
+// ── bounded coercion: the field bounds ────────────────────────────────────
 
 #[test]
 fn bounded_u8_enforces_the_range() {
@@ -93,12 +93,12 @@ fn bounded_u8_enforces_the_range() {
     assert_eq!(bounded_u8(-1, 0, 255), Err(()));
 }
 
-// ── timestamp: parity with the Python _initial_timestamp_10us ─────────────
+// ── timestamp ─────────────────────────────────────────────────────────────
 
 #[test]
 fn initial_timestamp_is_ten_us_since_2015() {
     // At exactly the 2015 epoch the timestamp is 0; one second later is
-    // 100_000 (10-µs units), matching the Python `* 100_000` scaling.
+    // 100_000 (10-µs units).
     let epoch_2015 = OffsetDateTime::from_unix_timestamp(EPOCH_2015_UNIX_SECONDS).unwrap();
     assert_eq!(initial_timestamp_10us(epoch_2015), 0);
     let one_second_later =
@@ -147,8 +147,8 @@ fn disable_frame_is_setup_signing_all_zero() {
 
 #[test]
 fn enrolled_at_matches_python_isoformat_seconds() {
-    // A fixed UTC instant renders as the Python isoformat(timespec="seconds")
-    // shape: zero-padded date + time and the explicit +00:00 offset, no
+    // A fixed UTC instant renders as ISO-8601 at seconds precision:
+    // zero-padded date + time and the explicit +00:00 offset, no
     // fractional seconds, never a `Z`.
     let dt = OffsetDateTime::from_unix_timestamp(1_780_000_000).unwrap();
     let got = iso8601_seconds_utc(dt);

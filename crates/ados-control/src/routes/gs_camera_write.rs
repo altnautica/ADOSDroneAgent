@@ -117,10 +117,6 @@ pub async fn post_camera_switch(
     State(state): State<AppState>,
     Json(req): Json<CameraSwitchRequest>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
-
     let count = match resolve_camera_count() {
         CameraCount::Known(n) if n > 1 => n,
         CameraCount::Known(n) => {
@@ -146,7 +142,7 @@ pub async fn post_camera_switch(
     };
 
     // Resolve the ground-side id to a 1-based MAVLink source index; a malformed
-    // or out-of-range id is the FastAPI 400 with the error-object detail.
+    // or out-of-range id is the 400 with the error-object detail.
     let index = match resolve_camera_index(&req.camera_id) {
         Some(idx) if idx <= count => idx,
         _ => {
@@ -160,7 +156,7 @@ pub async fn post_camera_switch(
     };
 
     // Build the 534 COMMAND_LONG (param2 = the source index) and write it to the
-    // MAVLink socket. An absent / broken socket is the FastAPI
+    // MAVLink socket. An absent / broken socket is the
     // E_MAVLINK_IPC_UNAVAILABLE 503 — the command is never silently dropped.
     let frame = build_set_camera_source_frame(index, crate::fc_target::fc_target(&state));
     if let Err(e) = state.mavlink.send(&frame).await {
@@ -189,13 +185,10 @@ pub async fn post_camera_switch(
 // The relayed drone's camera count.
 // ---------------------------------------------------------------------------
 
-/// The relayed-status sidecar the groundlink daemon writes
-/// (`/run/ados/relayed-status.json`), honouring `ADOS_RUN_DIR`.
+/// The relayed-status sidecar the groundlink daemon writes, under the run
+/// directory.
 fn relayed_status_path() -> std::path::PathBuf {
-    std::path::PathBuf::from(
-        std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string()),
-    )
-    .join(ados_groundlink::aux_peers::AUX_PEERS_SIDECAR)
+    ados_protocol::paths::relayed_status_json()
 }
 
 /// Resolve the camera count of the drone this station relays.
@@ -307,7 +300,7 @@ fn build_set_camera_source_frame(
 /// Resolve a ground-side `camera_id` string to a 1-based MAVLink source index. Returns
 /// `None` when the id is malformed or not a positive integer.
 fn resolve_camera_index(camera_id: &str) -> Option<u32> {
-    // The FastAPI regex: 1..=32 chars of [A-Za-z0-9_-]. An id that fails this is
+    // The id format: 1..=32 chars of [A-Za-z0-9_-]. An id that fails this is
     // unresolvable (None), the same as a non-numeric or out-of-range id.
     let len = camera_id.chars().count();
     if !(1..=32).contains(&len) {
@@ -319,8 +312,7 @@ fn resolve_camera_index(camera_id: &str) -> Option<u32> {
     {
         return None;
     }
-    // Parse to a positive integer. The Python `int(camera_id)` accepts a leading
-    // sign / surrounding nothing; a u32 parse rejects a negative or non-numeric
+    // Parse to a positive integer: a u32 parse rejects a negative or non-numeric
     // id, and the `>= 1` check is implicit (0 is rejected below).
     let idx: u32 = camera_id.parse().ok()?;
     if idx < 1 {
@@ -333,25 +325,7 @@ fn resolve_camera_index(camera_id: &str) -> Option<u32> {
 // Profile gate (the same shape gs_recording.rs + gs_recording_list.rs emit).
 // ---------------------------------------------------------------------------
 
-/// True when the node resolves to the ground-station profile, via
-/// `current_profile_and_role`, matching the Python `_require_ground_profile`.
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-/// The `404` profile-mismatch response, byte-identical to the FastAPI
-/// `HTTPException(status_code=404, detail={"error": {"code": "E_PROFILE_MISMATCH"}})`.
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
-/// The `400` malformed/out-of-range id response, matching the FastAPI
+/// The `400` malformed/out-of-range id response, the
 /// `E_INVALID_CAMERA_ID` error-object body.
 fn invalid_camera_id() -> Response {
     (
@@ -364,7 +338,7 @@ fn invalid_camera_id() -> Response {
         .into_response()
 }
 
-/// The `503` MAVLink-IPC-unavailable response, matching the FastAPI
+/// The `503` MAVLink-IPC-unavailable response, the
 /// `E_MAVLINK_IPC_UNAVAILABLE` error-object body. The `message` carries the
 /// underlying connection error.
 fn mavlink_ipc_unavailable(message: &str) -> Response {

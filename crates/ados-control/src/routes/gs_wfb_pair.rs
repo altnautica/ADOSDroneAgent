@@ -71,26 +71,6 @@ const WFB_KEY_FILE_BYTES: u64 = 64;
 // Profile gate + error envelopes (the nested error-object detail shape).
 // ---------------------------------------------------------------------------
 
-/// Build a `(status, {"detail": {"error": <error>}})` response, the shape FastAPI
-/// renders for an `HTTPException(detail={"error": {...}})`.
-fn nested_detail(status: StatusCode, error: Value) -> Response {
-    (status, Json(json!({ "detail": { "error": error } }))).into_response()
-}
-
-/// The FastAPI profile-mismatch 404. A drone-profile caller hits every
-/// ground-station route with this exact body.
-fn profile_mismatch() -> Response {
-    nested_detail(StatusCode::NOT_FOUND, json!({"code": "E_PROFILE_MISMATCH"}))
-}
-
-/// True when the resolved profile is a ground station (config `agent.profile`
-/// plus the on-disk sentinels).
-fn is_ground_station() -> bool {
-    let cfg = crate::config::PairingConfig::load();
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
 // ---------------------------------------------------------------------------
 // Path seams.
 // ---------------------------------------------------------------------------
@@ -126,8 +106,7 @@ fn gs_pair_status() -> GsPairStatus {
         .map(|m| m.is_file() && m.len() == WFB_KEY_FILE_BYTES)
         .unwrap_or(false);
     if paired && key_fingerprint(&key).is_none() {
-        // A 64-byte file whose fingerprint cannot be read reverts paired to false,
-        // matching the Python `except (OSError, ValueError): paired = False`.
+        // A 64-byte file whose fingerprint cannot be read reverts paired to false.
         paired = false;
     }
     GsPairStatus { paired }
@@ -209,10 +188,7 @@ const SLOT_IDS_DOC_STALE_AFTER_S: f64 = 20.0;
 /// The per-slot flight-controller identities the receive chain publishes in
 /// the relayed-status sidecar, re-aged now. Absent or stale reads as empty.
 fn load_slot_system_ids() -> std::collections::BTreeMap<u8, SlotSystemId> {
-    let path = std::path::PathBuf::from(
-        std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string()),
-    )
-    .join(ados_groundlink::aux_peers::AUX_PEERS_SIDECAR);
+    let path = ados_protocol::paths::relayed_status_json();
     let Some(doc) = std::fs::read_to_string(path)
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
@@ -240,9 +216,6 @@ fn load_slot_system_ids() -> std::collections::BTreeMap<u8, SlotSystemId> {
 /// not be removed, is a 500 `E_UNPAIR_FAILED`; an unreachable socket degrades
 /// to a 503.
 pub async fn delete_wfb_pair(State(_state): State<AppState>) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     let reply = match groundlink_cmd_roundtrip(&json!({"op": "unpair"})).await {
         Some(r) => r,
         None => return socket_unavailable("E_UNPAIR_FAILED"),
@@ -253,7 +226,7 @@ pub async fn delete_wfb_pair(State(_state): State<AppState>) -> Response {
         if let Some(msg) = message {
             error.insert("message".to_string(), json!(msg));
         }
-        nested_detail(StatusCode::INTERNAL_SERVER_ERROR, Value::Object(error))
+        crate::routes::error::nested(StatusCode::INTERNAL_SERVER_ERROR, Value::Object(error))
     };
     match split_reply(reply) {
         Ok(body) => {
@@ -308,11 +281,8 @@ pub async fn delete_fleet_slot(
     State(_state): State<AppState>,
     axum::extract::Path(device_id): axum::extract::Path<String>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     if device_id.trim().is_empty() {
-        return nested_detail(
+        return crate::routes::error::nested(
             StatusCode::BAD_REQUEST,
             json!({
                 "code": "E_DEVICE_ID_REQUIRED",
@@ -328,7 +298,7 @@ pub async fn delete_fleet_slot(
         // Not an error worth a 500: the caller's intent is "this drone should
         // not hold a slot", and it does not. Report it as already-absent with
         // the roster, so a retry after a partial failure is safe.
-        return nested_detail(
+        return crate::routes::error::nested(
             StatusCode::NOT_FOUND,
             json!({
                 "code": "E_SLOT_NOT_FOUND",
@@ -342,7 +312,7 @@ pub async fn delete_fleet_slot(
         // The release exists only in memory. Refuse rather than report a slot
         // freed that the ground station will re-read as still taken on restart.
         tracing::error!(error = %e, device_id = %device_id, "fleet_registry_persist_failed");
-        return nested_detail(
+        return crate::routes::error::nested(
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({
                 "code": "E_FLEET_PERSIST_FAILED",
@@ -401,7 +371,7 @@ fn split_reply(reply: Value) -> Result<Map<String, Value>, SocketError> {
 /// unreachable. The front cannot install/wipe the key itself, so an absent socket
 /// degrades to a 503 with the route's error code rather than a 500.
 fn socket_unavailable(code: &str) -> Response {
-    nested_detail(
+    crate::routes::error::nested(
         StatusCode::SERVICE_UNAVAILABLE,
         json!({
             "code": code,

@@ -17,7 +17,7 @@ fn get_channel_resolves_the_standard_set() {
 
 #[test]
 fn valid_channels_repr_matches_the_python_list() {
-    // The exact `str([c.channel_number for c in STANDARD_CHANNELS])` text.
+    // The exact `[a, b, ...]` text clients show.
     assert_eq!(
         valid_channels_repr(),
         "[36, 40, 44, 48, 149, 153, 157, 161, 165]"
@@ -41,7 +41,7 @@ async fn an_invalid_channel_is_a_400_with_the_valid_list() {
 #[tokio::test]
 async fn a_valid_channel_with_no_radio_socket_is_a_503() {
     // An absent radio-cmd.sock → the roundtrip is None → the no-manager 503,
-    // the FastAPI `wfb is None` terminal posture.
+    // the terminal posture with no radio service.
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("radio-cmd.sock");
     let resp = set_wfb_channel_at(&sock, 149).await;
@@ -211,7 +211,7 @@ fn configured_ceiling_defaults_to_fifteen_when_absent() {
 fn effective_reads_a_numeric_reply() {
     let reply = json!({"ok": true, "effective_dbm": 10});
     assert_eq!(tx_power_effective_from_reply(&reply), Ok(json!(10)));
-    // A float effective is coerced to an integer (Python `int(eff)`).
+    // A float effective is coerced to an integer.
     let reply = json!({"ok": true, "effective_dbm": 12.0});
     assert_eq!(tx_power_effective_from_reply(&reply), Ok(json!(12)));
 }
@@ -219,7 +219,7 @@ fn effective_reads_a_numeric_reply() {
 #[test]
 fn effective_is_null_when_every_ramp_step_was_rejected() {
     // The driver rejected every step → effective_dbm absent/null → the success
-    // body reports null (Python `None`).
+    // body reports null.
     let reply = json!({"ok": true, "effective_dbm": Value::Null});
     assert_eq!(tx_power_effective_from_reply(&reply), Ok(Value::Null));
     let reply = json!({"ok": true});
@@ -233,7 +233,7 @@ fn an_apply_failure_reply_is_an_error_with_the_radio_message() {
         tx_power_effective_from_reply(&reply),
         Err(TxPowerRefusal::Refused("txpower set failed".to_string()))
     );
-    // ok: false with no error text uses the Python default message.
+    // ok: false with no error text uses the default message.
     let reply = json!({"ok": false});
     assert_eq!(
         tx_power_effective_from_reply(&reply),

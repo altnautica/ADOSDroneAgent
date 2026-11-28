@@ -127,19 +127,19 @@ fn load_fixture(name: &str) -> serde_json::Value {
 }
 
 #[test]
-fn local_stripped_matches_python_emit() {
+fn local_stripped_matches_frozen_golden() {
     // Drone profile, role None (stripped), absent radio, no optionals.
     let payload = base_payload();
     let got = payload.to_value();
     let want = load_fixture("heartbeat_local_stripped.json");
     assert_eq!(
         got, want,
-        "local-stripped heartbeat must match the Python emit"
+        "local-stripped heartbeat must match the frozen golden"
     );
 }
 
 #[test]
-fn paired_full_matches_python_emit() {
+fn paired_full_matches_frozen_golden() {
     // Ground-station, populated radio + the representative enrichment set.
     let mut payload = base_payload();
     payload.profile = Some("ground-station".to_string());
@@ -222,7 +222,7 @@ fn paired_full_matches_python_emit() {
     let want = load_fixture("heartbeat_paired_full.json");
     assert_eq!(
         got, want,
-        "paired-full heartbeat must match the Python emit"
+        "paired-full heartbeat must match the frozen golden"
     );
 }
 

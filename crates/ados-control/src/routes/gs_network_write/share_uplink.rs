@@ -17,18 +17,18 @@ pub struct ShareUplinkUpdate {
 /// verdict. The daemon serializes that apply against its uplink-switch
 /// re-apply, so there is still one writer. A daemon that is unreachable or
 /// refuses leaves the flag persisted and reported `applied:false`: it applies
-/// at the daemon's next start. A persist failure maps to the FastAPI 500
+/// at the daemon's next start. A persist failure maps to the 500
 /// `E_UI_SAVE_FAILED`.
 pub async fn put_network_share_uplink(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     Json(update): Json<ShareUplinkUpdate>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-
-    if let Err(msg) = persist_share_uplink(&config_yaml_path(), update.enabled) {
-        return error_body(StatusCode::INTERNAL_SERVER_ERROR, "E_UI_SAVE_FAILED", &msg);
+    if let Err(msg) = persist_share_uplink(&state.paths.config, update.enabled) {
+        return crate::routes::error::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "E_UI_SAVE_FAILED",
+            &msg,
+        );
     }
 
     let reply = net_cmd(&json!({"op": "share_uplink", "enabled": update.enabled})).await;

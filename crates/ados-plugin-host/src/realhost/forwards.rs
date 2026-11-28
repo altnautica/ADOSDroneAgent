@@ -109,23 +109,6 @@ pub(super) fn service_unavailable(method: &str, reason: &str) -> HostResult {
     ])
 }
 
-/// Canonical GPIO-output command socket the host forwards `gpio.*` methods to.
-/// Kept in sync with `ados_gpio::GPIO_CMD_SOCK` by the cross-crate wire string,
-/// not a build dependency (the gpio crate is not on the host's dependency path).
-pub(super) const GPIO_CMD_SOCK: &str = "/run/ados/gpio-cmd.sock";
-
-/// Canonical radio auxiliary-stream command socket the host forwards
-/// `radio.aux_stream.*` methods to. Kept in sync with
-/// `ados_radio::paths::RADIO_AUX_SOCK` by the cross-crate wire string, not a build
-/// dependency (the radio crate is not on the host's dependency path).
-pub(super) const RADIO_AUX_CMD_SOCK: &str = "/run/ados/radio-aux.sock";
-
-/// Canonical supervisor video command socket the host forwards `video.source.set`
-/// to. Kept in sync with the supervisor's `VIDEO_CMD_SOCK` by the cross-crate
-/// wire string, not a build dependency (the supervisor crate is not on the host's
-/// dependency path).
-pub(super) const VIDEO_CMD_SOCK: &str = "/run/ados/video-cmd.sock";
-
 /// Broadcast depth of the host's shared aux-subscribe reader. App frames are
 /// lossy-tolerant by design (the ARQ lives at the application layer), so a
 /// subscriber this far behind drops oldest first rather than growing without

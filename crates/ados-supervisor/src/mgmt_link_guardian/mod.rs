@@ -45,9 +45,6 @@ use ados_protocol::logd::emitter::EventEmitter;
 use detection::HealthVerdict;
 use ladder::RepairRung;
 
-#[cfg(target_os = "linux")]
-use crate::config::CONFIG_YAML;
-
 /// Default steady reconcile cadence. The health check is cheap; the expensive
 /// ladder runs only on a sustained non-healthy verdict.
 const DEFAULT_TICK_INTERVAL_S: u64 = 30;
@@ -66,10 +63,6 @@ const DEFAULT_FAIL_THRESHOLD: u32 = 2;
 const DEFAULT_REPAIRS_PER_WINDOW: u32 = 5;
 /// Default rolling window for the repair cap.
 const DEFAULT_REPAIR_WINDOW_S: u64 = 600;
-
-/// The `/run/ados` sidecar the Python heartbeat reads to surface the link state.
-#[cfg(target_os = "linux")]
-const SIDECAR_PATH: &str = "/run/ados/mgmt-link.json";
 
 /// Schema version of the `mgmt-link.json` sidecar. Bump on an incompatible
 /// field-set change; a reader compares it best-effort via
@@ -124,7 +117,7 @@ impl MgmtGuardianConfig {
 /// an edit takes effect without restarting the supervisor.
 #[cfg(target_os = "linux")]
 fn read_config() -> MgmtGuardianConfig {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => read_config_from(&t),
         Err(_) => MgmtGuardianConfig::default(),
     }
@@ -381,7 +374,7 @@ impl MgmtLinkGuardian {
             repairs_in_window,
             updated_at_unix: now_unix(),
         };
-        if let Err(e) = write_json_atomic(std::path::Path::new(SIDECAR_PATH), &snap, 0o644) {
+        if let Err(e) = write_json_atomic(&ados_protocol::paths::mgmt_link_json(), &snap, 0o644) {
             tracing::debug!(error = %e, "mgmt_link sidecar write failed");
         }
     }

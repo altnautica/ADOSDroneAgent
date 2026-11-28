@@ -18,24 +18,24 @@ pub struct UplinkPriorityUpdate {
 /// `E_UPLINK_PRIORITY_INVALID`), atomically persists `{"priority": [...]}` to the
 /// uplink file, and echoes the persisted list. The `ados-net` daemon reads the
 /// same file, so the persist is the whole effect. A file-write failure degrades
-/// to the FastAPI 500 `E_UPLINK_PRIORITY_FAILED` rather than panicking.
+/// to the 500 `E_UPLINK_PRIORITY_FAILED` rather than panicking.
 pub async fn put_network_priority(
     State(_state): State<AppState>,
     Json(update): Json<UplinkPriorityUpdate>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-
     let strings = match validate_priority(&update.priority) {
         Ok(s) => s,
         Err(msg) => {
-            return error_body(StatusCode::BAD_REQUEST, "E_UPLINK_PRIORITY_INVALID", &msg);
+            return crate::routes::error::coded(
+                StatusCode::BAD_REQUEST,
+                "E_UPLINK_PRIORITY_INVALID",
+                &msg,
+            );
         }
     };
 
     if let Err(msg) = save_priority(&gs_uplink_json(), &strings) {
-        return error_body(
+        return crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_UPLINK_PRIORITY_FAILED",
             &msg,
@@ -128,19 +128,15 @@ pub struct ApUpdate {
 /// `ados-net` command socket (the daemon applies it through its live hostapd
 /// manager, honours the start/stop `enabled` hint, and replies with the
 /// `_ap_view` body), persists the channel/ssid into the agent config for reboot
-/// survival (best-effort, matching the FastAPI `_save_config`), and returns the
-/// view. A failed apply maps to the FastAPI 500 `E_AP_APPLY_FAILED`; an
+/// survival (best-effort), and returns the
+/// view. A failed apply maps to the 500 `E_AP_APPLY_FAILED`; an
 /// unreachable socket → 503.
 pub async fn put_network_ap(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     Json(update): Json<ApUpdate>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-
     if let Err(msg) = validate_ap_update(&update) {
-        return error_body(StatusCode::BAD_REQUEST, "E_AP_INVALID_CONFIG", &msg);
+        return crate::routes::error::coded(StatusCode::BAD_REQUEST, "E_AP_INVALID_CONFIG", &msg);
     }
 
     let request = json!({
@@ -153,7 +149,11 @@ pub async fn put_network_ap(
     let view = match net_cmd(&request).await {
         NetCmd::Reply(r) => r,
         NetCmd::Error(msg) => {
-            return error_body(StatusCode::INTERNAL_SERVER_ERROR, "E_AP_APPLY_FAILED", &msg)
+            return crate::routes::error::coded(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "E_AP_APPLY_FAILED",
+                &msg,
+            )
         }
         NetCmd::Unavailable | NetCmd::TimedOut => return socket_unavailable("E_AP_APPLY_FAILED"),
     };
@@ -164,7 +164,7 @@ pub async fn put_network_ap(
     // survive a restart.
     let mut view = view;
     if update.channel.is_some() || update.ssid.is_some() {
-        match persist_hotspot(&config_yaml_path(), update.channel, update.ssid.as_deref()) {
+        match persist_hotspot(&state.paths.config, update.channel, update.ssid.as_deref()) {
             Ok(()) => {
                 view.insert("persisted".to_string(), json!(true));
             }

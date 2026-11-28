@@ -17,7 +17,9 @@ fn default_vision_format() -> String {
     "rgb24".to_string()
 }
 fn default_vision_sink() -> String {
-    "/run/ados/vision-tap-main.sock".to_string()
+    ados_protocol::paths::run_path("vision-tap-main.sock")
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// The `video.vision:` sub-block. Configures an additive, optional frame tap

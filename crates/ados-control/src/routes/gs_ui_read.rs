@@ -4,7 +4,8 @@
 //! the OLED / button / screen panel config and the HDMI kiosk display config.
 //! The panel read is served on every profile that carries a front panel
 //! (`ground_station` and `visor`, see [`ados_protocol::panel_ui::has_panel`]);
-//! the kiosk read is ground-station only. Off those profiles each answers `404`
+//! the kiosk read is ground-station only (the shared profile gate on its route
+//! layer). Off those profiles each answers `404`
 //! with the body `{"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}}`, so the
 //! GCS distinguishes "wrong profile" from "endpoint missing".
 //!
@@ -32,7 +33,6 @@
 use std::path::{Path, PathBuf};
 
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
@@ -58,23 +58,6 @@ fn resolved_profile(state: &AppState) -> String {
 pub(crate) fn panel_profile(state: &AppState) -> Option<String> {
     let profile = resolved_profile(state);
     ados_protocol::panel_ui::has_panel(&profile).then_some(profile)
-}
-
-/// True when the node resolves to the ground-station profile. Gates the kiosk
-/// display routes (a visor has no kiosk).
-pub(crate) fn is_ground_station(state: &AppState) -> bool {
-    resolved_profile(state) == "ground_station"
-}
-
-/// The `404` profile-mismatch response, byte-identical to the FastAPI
-/// `HTTPException(status_code=404, detail={"error": {"code": "E_PROFILE_MISMATCH"}})`
-/// (FastAPI wraps the `detail` dict under a top-level `"detail"` key).
-pub(crate) fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
 }
 
 // ---------------------------------------------------------------------------
@@ -236,7 +219,7 @@ pub(crate) fn default_screens(profile: &str) -> Map<String, Value> {
     out
 }
 
-/// The default HDMI kiosk display config, mirroring the Python `_DEFAULT_DISPLAY`.
+/// The default HDMI kiosk display config.
 fn default_display() -> Map<String, Value> {
     json_object(json!({
         "resolution": "auto",
@@ -266,7 +249,7 @@ fn json_object(value: Value) -> Map<String, Value> {
 /// a 500.
 pub async fn get_ui(State(state): State<AppState>) -> Response {
     let Some(profile) = panel_profile(&state) else {
-        return profile_mismatch();
+        return crate::routes::error::profile_mismatch();
     };
     let encoder = board_has_encoder(&state.board_path);
     let blob = read_gs_section(&config_yaml_path(&state), "ui");
@@ -296,9 +279,6 @@ fn build_ui_config(profile: &str, encoder: bool, blob: &Map<String, Value>) -> V
 /// defaults. An absent / unreadable config yields the all-defaults shape, never a
 /// 500.
 pub async fn get_display(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let kiosk = read_gs_kiosk_section(&config_yaml_path(&state));
     Json(build_display_config(&kiosk)).into_response()
 }

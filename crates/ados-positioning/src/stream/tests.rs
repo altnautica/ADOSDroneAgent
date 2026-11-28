@@ -69,14 +69,12 @@ fn resyncs_after_a_corrupt_frame() {
 }
 
 #[test]
-fn checksums_match_reference_values() {
+fn ubx_checksum_matches_the_reference_frame() {
     // The MON-VER poll is the textbook UBX frame: B5 62 0A 04 00 00 0E 34.
     assert_eq!(
         ubx_frame(0x0A, 0x04, &[]),
         vec![0xB5, 0x62, 0x0A, 0x04, 0x00, 0x00, 0x0E, 0x34]
     );
-    // CRC-24Q check value.
-    assert_eq!(crc24q(b"123456789"), 0x00CD_E703);
 }
 
 #[test]

@@ -1,11 +1,11 @@
 //! `GET /api/system` — CPU / memory / swap / disk / temperature snapshot.
 //!
-//! Byte-faithful to the FastAPI `system.get_system_resources`: the primary
-//! source is the durable logging store's merged hardware snapshot (the one
+//! The primary source is the durable logging store's merged hardware snapshot
+//! (the one
 //! Rust collector), mapped to the canonical resource fields. The native front
 //! has no `psutil`, so when the store is unreachable or missing an essential
-//! field it returns the most-degraded null shape (the Python `except
-//! ImportError` branch) rather than a live read — the same store-first /
+//! field it returns the most-degraded null shape rather than a live read — the
+//! same store-first /
 //! degrade-in-place contract the consolidated `/api/status/full` resources
 //! block follows. The live numeric readings are masked in the conformance diff;
 //! the stable scalars (`cpu_count`, the `*_total_*` capacities) are the
@@ -89,11 +89,11 @@ fn derive_system(signals: &Map<String, Value>) -> Option<Value> {
     }))
 }
 
-/// The per-sensor temperature map, built from the `thermal.<sensor>_c` signals
-/// exactly like the Python `derive_resources`: every `thermal.*_c` key EXCEPT
+/// The per-sensor temperature map, built from the `thermal.<sensor>_c` signals:
+/// every `thermal.*_c` key EXCEPT
 /// `thermal.primary_c` (a duplicate of the first zone, surfaced separately),
 /// keyed by the sensor sub-name. A `bool` is excluded (a JSON bool is not a
-/// number, matching the Python `isinstance` guard).
+/// number).
 ///
 /// The store is off by default, and the host read carries only the primary
 /// zone, so with no per-sensor signals the map is read straight from the
@@ -161,7 +161,7 @@ fn thermal_zones(root: &std::path::Path) -> Map<String, Value> {
     out
 }
 
-/// The most-degraded shape: the FastAPI `except ImportError` branch (store down
+/// The most-degraded shape (store down
 /// AND no psutil). All fields null + `available: false` so the dashboard renders
 /// "—" rather than misleading zeros. The native reaches this only when the store
 /// is unreachable (it has no psutil to fall back to).
@@ -185,7 +185,7 @@ fn degraded() -> Value {
     })
 }
 
-/// The logical CPU count, matching the Python `os.cpu_count()`: the total online
+/// The logical CPU count: the total online
 /// logical CPUs (NOT affinity-limited), read by counting `processor` records in
 /// `/proc/cpuinfo`. On a host with no `/proc/cpuinfo` (macOS / a workstation) it
 /// falls back to the host's online logical core count; `Value::Null` only when
@@ -205,7 +205,7 @@ fn cpu_count() -> Value {
 }
 
 /// A numeric signal value, or `None` if absent / non-numeric (a JSON `bool` is
-/// not a `Number`, so it is excluded, matching the Python `_num` bool guard).
+/// not a `Number`, so it is excluded).
 fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64> {
     match signals.get(key) {
         Some(Value::Number(n)) => n.as_f64(),
@@ -213,13 +213,13 @@ fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64> {
     }
 }
 
-/// Round to one decimal place, matching the Python `round(x, 1)`.
+/// Round to one decimal place.
 fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
 /// Round to the nearest integer with round-half-to-even (banker's rounding),
-/// byte-matching the Python built-in `round(x)` the MB conversions use.
+/// the rounding the MB conversions use on the wire.
 fn round_int(v: f64) -> i64 {
     let floor = v.floor();
     let diff = v - floor;

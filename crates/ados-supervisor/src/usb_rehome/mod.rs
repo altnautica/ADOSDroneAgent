@@ -36,9 +36,6 @@ use machine::{usb_rehome_detail, RehomeStep};
 #[cfg(target_os = "linux")]
 use topo::GuardVerdict;
 
-#[cfg(target_os = "linux")]
-use crate::config::CONFIG_YAML;
-
 /// Fixed wait between rehome attempts.
 ///
 /// This replaces a three-attempt budget and an escalating `[10, 30, 60]` s
@@ -59,9 +56,6 @@ const DEFAULT_HEALTHY_RESET_S: u64 = 120;
 /// Default reconcile cadence.
 const DEFAULT_TICK_INTERVAL_S: u64 = 5;
 
-#[cfg(target_os = "linux")]
-const SIDECAR_PATH: &str = "/run/ados/usb-rehome.json";
-
 /// Schema version of the `usb-rehome.json` sidecar. Bump on an incompatible
 /// field-set change; a reader compares it best-effort via
 /// `ados_protocol::sidecar::check_sidecar_version`. Kept in step with the
@@ -70,8 +64,6 @@ const SIDECAR_PATH: &str = "/run/ados/usb-rehome.json";
 #[cfg(any(target_os = "linux", test))]
 const USB_REHOME_SIDECAR_VERSION: u16 = 1;
 
-#[cfg(target_os = "linux")]
-const WFB_STATS_PATH: &str = "/run/ados/wfb-stats.json";
 /// Max age of `wfb-stats.json` before its signals are treated as stale. The
 /// radio rewrites the sidecar on every ~1 Hz stats cycle, so a file older than
 /// this means the writer (the radio service) is stopped or crashed — its last
@@ -105,7 +97,7 @@ impl Default for UsbRehomeConfig {
 
 #[cfg(target_os = "linux")]
 fn read_config() -> UsbRehomeConfig {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => read_config_from(&t),
         Err(_) => UsbRehomeConfig::default(),
     }
@@ -381,7 +373,7 @@ impl UsbRehome {
             usb_rehome_last_result: self.last_result,
             updated_at_unix: now_unix(),
         };
-        if let Err(e) = write_json_atomic(std::path::Path::new(SIDECAR_PATH), &snap, 0o644) {
+        if let Err(e) = write_json_atomic(&ados_protocol::paths::usb_rehome_json(), &snap, 0o644) {
             tracing::debug!(error = %e, "usb_rehome sidecar write failed");
         }
     }
@@ -401,7 +393,7 @@ async fn read_wfb_signals() -> Option<WfbSignals> {
     // Freshness gate first: a writer that has stopped leaves the file's content
     // frozen but its mtime fixed, so an mtime past the ceiling means "no live
     // signals", not "the last signals are still true".
-    let age = tokio::fs::metadata(WFB_STATS_PATH)
+    let age = tokio::fs::metadata(ados_protocol::paths::wfb_stats_json())
         .await
         .ok()
         .and_then(|m| m.modified().ok())
@@ -409,7 +401,9 @@ async fn read_wfb_signals() -> Option<WfbSignals> {
     if age.map(|a| a > WFB_STATS_FRESH_CEILING).unwrap_or(true) {
         return None;
     }
-    let txt = tokio::fs::read_to_string(WFB_STATS_PATH).await.ok()?;
+    let txt = tokio::fs::read_to_string(ados_protocol::paths::wfb_stats_json())
+        .await
+        .ok()?;
     let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
     // Best-effort schema-drift signal: warn (never reject) when the wfb-stats
     // sidecar was written by an agent with a different schema version. The writer

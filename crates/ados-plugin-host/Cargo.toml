@@ -24,6 +24,8 @@ path = "src/bin/ados-plugin-host.rs"
 # command surface build their FC frames with), so a setpoint this host emits is
 # byte-identical to one any other surface would.
 ados-protocol = { workspace = true, features = ["tracing-layer", "mavlink"] }
+# The one bounded command runner (systemctl, nft, unit actions).
+ados-proc = { path = "../ados-proc" }
 # The PIC arbiter's sidecar read and injector-refusal decision, shared with the
 # router's FC-write gate. With injector arbitration armed the host checks it
 # before queueing a command, so a plugin reads `pic_refused` for the command the
@@ -35,7 +37,7 @@ ados-hid = { path = "../ados-hid" }
 # daemon reads.
 ados-config = { path = "../ados-config" }
 # ADOS time: the sim-clock relay plugins follow (`ADOS_CLOCK_FEED`).
-ados-time = { path = "../ados-time" }
+ados-time = { workspace = true }
 # `node.info` reads each node fact through the reader its owning crate
 # publishes: the HAL board sidecar's, and the video pipeline's camera-state
 # sidecar and primary-stream config resolution. Reading them here rather than

@@ -323,7 +323,9 @@ impl Hop {
         }
         if !cx.fc.armed && !stopped {
             self.leg = Leg::Failed("disarmed");
-        } else if cx.now.saturating_sub(self.leg_ms) > liftoff::TAKEOFF_TIMEOUT_MS && !stopped {
+        } else if cx.now.saturating_sub(self.leg_ms) > crate::liftoff::prep::TAKEOFF_TIMEOUT_MS
+            && !stopped
+        {
             self.leg = Leg::Failed("takeoff_timeout");
         }
     }

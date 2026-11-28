@@ -7,12 +7,9 @@
 //! it. An absent or unreadable sidecar is `unavailable`: until the daemon has
 //! loaded the rule, nothing may assume it is there.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-
-/// The sidecar file name under the run dir.
-pub const SIDECAR_NAME: &str = "plugin-loopback-guard.json";
 
 /// The guard verdict.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,12 +40,6 @@ impl GuardState {
     }
 }
 
-/// The canonical sidecar path (`ADOS_RUN_DIR`, default `/run/ados`).
-pub fn sidecar_path() -> PathBuf {
-    let run = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string());
-    Path::new(&run).join(SIDECAR_NAME)
-}
-
 /// Read the verdict at `path`; absent or unparseable reads `unavailable`.
 pub fn read_state_at(path: &Path) -> GuardState {
     std::fs::read_to_string(path)
@@ -59,7 +50,7 @@ pub fn read_state_at(path: &Path) -> GuardState {
 
 /// [`read_state_at`] against the canonical sidecar.
 pub fn read_state() -> GuardState {
-    read_state_at(&sidecar_path())
+    read_state_at(&crate::paths::plugin_loopback_guard_json())
 }
 
 #[cfg(test)]
@@ -69,7 +60,7 @@ mod tests {
     #[test]
     fn an_absent_or_garbled_sidecar_reads_unavailable() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(SIDECAR_NAME);
+        let path = dir.path().join(crate::paths::PLUGIN_LOOPBACK_GUARD_JSON);
         assert_eq!(read_state_at(&path).label(), "unavailable");
         std::fs::write(&path, "not json").unwrap();
         assert_eq!(read_state_at(&path).label(), "unavailable");

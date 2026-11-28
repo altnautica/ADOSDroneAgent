@@ -45,7 +45,7 @@ const APPLY_SIDE_EFFECTS_FLAG: &str = "--apply-config-side-effects";
 
 /// Apply the side effects of a write from `old_path` to the node's config.
 fn apply_config_side_effects(old_path: &Path) -> Result<()> {
-    let new_path = Path::new(crate::config::CONFIG_YAML);
+    let new_path = &ados_protocol::paths::config_path();
     let read = |path: &Path| {
         ados_config::schema::read_document(path)
             .map(Option::unwrap_or_default)
@@ -62,17 +62,14 @@ fn apply_config_side_effects(old_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Run one side-effect command for its exit status (stdio discarded). Every
-/// command is a `systemctl --no-block` call, so it returns promptly; this
-/// one-shot CLI mode has no reactor to stall.
+/// Run one side-effect command for its exit status (output discarded). Every
+/// command is a `systemctl --no-block` call, so it returns promptly; the
+/// bound only keeps a wedged systemd from hanging this one-shot CLI mode.
 fn run_command(program: &str, args: &[&str]) -> bool {
-    std::process::Command::new(program)
+    ados_proc::Cmd::new(program)
         .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+        .run_blocking(std::time::Duration::from_secs(30))
+        .success()
 }
 
 fn init_logging() {
@@ -119,7 +116,7 @@ async fn serve() -> Result<()> {
         return apply_config_side_effects(Path::new(&old));
     }
     tracing::info!(
-        socket = crate::paths::CONTROL_SOCKET,
+        socket = %crate::paths::control_socket().display(),
         "control API starting"
     );
     match crate::run_daemon().await {

@@ -256,7 +256,11 @@ async fn a_closed_state_stream_clears_the_held_snapshot() {
     let sock = dir.path().join("state.sock");
     let (server, _in) = IpcBroadcast::bind(&sock, 32, true, None).await.unwrap();
     let (cancel, cancel_rx) = watch::channel(false);
-    let (shared, _reader) = spawn_state_reader(sock.to_string_lossy().into_owned(), cancel_rx);
+    let (shared, _reader) = spawn_state_reader(
+        sock.to_string_lossy().into_owned(),
+        cancel_rx,
+        InstantClock::wall(),
+    );
 
     server
         .broadcast(
@@ -310,7 +314,11 @@ async fn a_stop_requested_during_startup_still_stops_the_service() {
     let (cancel, cancel_rx) = watch::channel(false);
     // The stop lands before `run` has registered anything.
     cancel.send(true).unwrap();
-    let finished = tokio::time::timeout(Duration::from_secs(5), run(cfg.clone(), cancel_rx)).await;
+    let finished = tokio::time::timeout(
+        Duration::from_secs(5),
+        run(cfg.clone(), InstantClock::wall(), cancel_rx),
+    )
+    .await;
     assert!(finished.is_ok(), "the service must honour an early stop");
     assert!(
         !Path::new(&cfg.swarm_socket_path()).exists(),

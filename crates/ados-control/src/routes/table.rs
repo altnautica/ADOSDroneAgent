@@ -8,10 +8,15 @@
 //! 404. Recording both in one call is what makes that drift impossible: there is
 //! no second list to keep in step.
 
+use std::convert::Infallible;
+
+use axum::extract::Request;
 use axum::handler::Handler;
-use axum::routing::{self, MethodRouter};
+use axum::response::IntoResponse;
+use axum::routing::{self, MethodRouter, Route};
 use axum::Router;
 use http::Method;
+use tower::{Layer, Service};
 
 /// One native route: a `(method, path)` template the front serves itself. A
 /// template segment written `{name}` matches any single segment and `{*name}`
@@ -138,6 +143,24 @@ where
     /// answered another one would serve it off the table.
     pub fn method(self, path: &'static str, method: Method, route: MethodRouter<S>) -> Self {
         self.add(method, path, false, route)
+    }
+
+    /// Register the routes `f` adds behind `layer` (a gate every one of them
+    /// shares), recording each in the table like any other route. The layer
+    /// runs only for a request that matched one of these routes, so an
+    /// unmatched path still reaches the fallback.
+    pub fn scoped<L>(mut self, layer: L, f: impl FnOnce(Routes<S>) -> Routes<S>) -> Self
+    where
+        L: Layer<Route> + Clone + Send + Sync + 'static,
+        L::Service: Service<Request> + Clone + Send + Sync + 'static,
+        <L::Service as Service<Request>>::Response: IntoResponse + 'static,
+        <L::Service as Service<Request>>::Error: Into<Infallible> + 'static,
+        <L::Service as Service<Request>>::Future: Send + 'static,
+    {
+        let (router, table) = f(Routes::new()).into_parts();
+        self.router = self.router.merge(router.route_layer(layer));
+        self.table.extend(table);
+        self
     }
 
     /// The finished router and the table of every route registered on it.

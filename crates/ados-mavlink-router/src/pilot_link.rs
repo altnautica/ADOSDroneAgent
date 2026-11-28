@@ -295,14 +295,14 @@ impl PilotLink {
         Some(loss_mode(class, action()))
     }
 
-    fn send(&self, op: &str, body: serde_json::Value) {
-        match pilot::encode_op(op, &body) {
+    fn send(&self, req: &pilot::Request) {
+        match pilot::encode_request(req) {
             Ok(b) => {
                 if self.tx.try_send(b).is_err() {
-                    tracing::debug!(op, "pilot_link_queue_full");
+                    tracing::debug!("pilot_link_queue_full");
                 }
             }
-            Err(e) => tracing::warn!(error = %e, op, "pilot_link_encode_failed"),
+            Err(e) => tracing::warn!(error = %e, "pilot_link_encode_failed"),
         }
     }
 
@@ -359,10 +359,12 @@ impl PilotLink {
 
     pub fn send_goto(&self, ned: [f32; 3], yaw: Option<f32>) {
         self.redirected.fetch_add(1, Ordering::Relaxed);
-        self.send(
-            "goto",
-            serde_json::json!({"n": ned[0], "e": ned[1], "d": ned[2], "yaw": yaw}),
-        );
+        self.send(&pilot::Request::Goto {
+            n: ned[0],
+            e: ned[1],
+            d: ned[2],
+            yaw,
+        });
     }
 
     /// Tell the pilot about each mode command in a client write toward the
@@ -370,17 +372,14 @@ impl PilotLink {
     pub fn note_client_modes(&self, data: &[u8]) {
         mode_commands(data, |c| {
             let mode = match c {
-                ModeCommand::Custom(m) => serde_json::json!(m),
-                ModeCommand::Rtl => serde_json::json!("rtl"),
-                ModeCommand::Land => serde_json::json!("land"),
+                ModeCommand::Custom(m) => rmpv::Value::from(m),
+                ModeCommand::Rtl => rmpv::Value::from("rtl"),
+                ModeCommand::Land => rmpv::Value::from("land"),
             };
-            self.send(
-                "feed",
-                serde_json::json!({
-                    "topic": pilot::CLIENT_MODE_TOPIC,
-                    "payload": {"mode": mode},
-                }),
-            );
+            self.send(&pilot::Request::Feed {
+                topic: pilot::CLIENT_MODE_TOPIC.to_owned(),
+                payload: rmpv::Value::Map(vec![(rmpv::Value::from("mode"), mode)]),
+            });
         });
     }
 
@@ -414,10 +413,12 @@ impl PilotLink {
     }
 
     pub fn send_swarm(&self, vel: [f32; 3], yaw: Option<f32>) {
-        self.send(
-            "swarm.goal",
-            serde_json::json!({"vn": vel[0], "ve": vel[1], "vd": vel[2], "yaw": yaw}),
-        );
+        self.send(&pilot::Request::SwarmGoal {
+            vn: vel[0],
+            ve: vel[1],
+            vd: vel[2],
+            yaw,
+        });
     }
 }
 

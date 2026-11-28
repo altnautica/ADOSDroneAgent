@@ -7,8 +7,8 @@
 //! the agent and a paired GCS derive it independently. The token is
 //! `b64url(claims).b64url(hmac)` (unpadded), the claims the canonical JSON of
 //! `{agentId, expiresAt, grantedCapabilities, iss, operatorId, pluginId}`:
-//! sorted keys, no whitespace, non-ASCII escaped, exactly as the Python mint
-//! produced them, so either verifier accepts either issuer's tokens.
+//! sorted keys, no whitespace, non-ASCII escaped: the token bytes clients
+//! already verify.
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -46,8 +46,8 @@ fn derive_token_secret(pairing_key: &[u8]) -> [u8; 32] {
 }
 
 /// Escape every non-ASCII character of compact JSON as `\uXXXX` (UTF-16, so a
-/// supplementary character becomes a surrogate pair), which is what Python's
-/// default `ensure_ascii` produces. Non-ASCII only ever occurs inside strings.
+/// supplementary character becomes a surrogate pair). Non-ASCII only ever
+/// occurs inside strings.
 fn ensure_ascii(json: &str) -> String {
     let mut out = String::with_capacity(json.len());
     for c in json.chars() {
@@ -118,7 +118,7 @@ struct TokenRequest {
     ttl_seconds: Option<i64>,
 }
 
-/// The mint response, in the Python route's field order.
+/// The mint response, in the field order clients parse.
 #[derive(Serialize)]
 struct TokenResponse {
     ok: bool,
@@ -209,12 +209,11 @@ pub async fn mint_capability_token(State(state): State<AppState>, body: Bytes) -
 mod tests {
     use super::*;
 
-    /// A token minted by the Python issuer (`mint_agent_capability_token` with
-    /// these inputs) reproduces byte for byte, so a GCS that verified the old
-    /// issuer's tokens verifies these, and non-ASCII operator ids escape the way
-    /// Python's `json.dumps` escapes them.
+    /// The mint reproduces a frozen golden token byte for byte, so the GCS
+    /// verifier keeps accepting the tokens it already accepts: sorted keys,
+    /// compact JSON, and non-ASCII operator ids escaped as UTF-16 `\uXXXX`.
     #[test]
-    fn token_matches_the_python_issuer() {
+    fn token_matches_the_frozen_golden_token() {
         let token = mint_token(
             "ados_test_pairing_key",
             "com.example.hello",
@@ -226,10 +225,10 @@ mod tests {
             ],
             1_700_000_600_000,
         );
-        assert_eq!(token, PYTHON_TOKEN);
+        assert_eq!(token, GOLDEN_TOKEN);
     }
 
-    /// Produced by the Python mint (`cryptography` HKDF, `json.dumps(sort_keys,
-    /// separators=(",", ":"))`) over the inputs above.
-    const PYTHON_TOKEN: &str = "eyJhZ2VudElkIjoibm9kZS03IiwiZXhwaXJlc0F0IjoxNzAwMDAwNjAwMDAwLCJncmFudGVkQ2FwYWJpbGl0aWVzIjpbImV2ZW50LnB1Ymxpc2giLCJ1aS5zbG90Lm5vZGUtZGV0YWlsLXRhYiJdLCJpc3MiOiJhZ2VudDpub2RlLTciLCJvcGVyYXRvcklkIjoib3AtXHUwMGU5XHVkODNkXHVkZTAwIiwicGx1Z2luSWQiOiJjb20uZXhhbXBsZS5oZWxsbyJ9.IxppSO6pjX8vjY_s6G4TZYu58P3bYdcUE-6EuLrlmY8";
+    /// The frozen golden token for the inputs above (HKDF-derived key, compact
+    /// sorted-key claims). The GCS verifier must accept it unchanged.
+    const GOLDEN_TOKEN: &str = "eyJhZ2VudElkIjoibm9kZS03IiwiZXhwaXJlc0F0IjoxNzAwMDAwNjAwMDAwLCJncmFudGVkQ2FwYWJpbGl0aWVzIjpbImV2ZW50LnB1Ymxpc2giLCJ1aS5zbG90Lm5vZGUtZGV0YWlsLXRhYiJdLCJpc3MiOiJhZ2VudDpub2RlLTciLCJvcGVyYXRvcklkIjoib3AtXHUwMGU5XHVkODNkXHVkZTAwIiwicGx1Z2luSWQiOiJjb20uZXhhbXBsZS5oZWxsbyJ9.IxppSO6pjX8vjY_s6G4TZYu58P3bYdcUE-6EuLrlmY8";
 }

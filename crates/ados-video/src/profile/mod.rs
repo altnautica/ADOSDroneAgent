@@ -95,7 +95,6 @@ pub use crate::config::CameraProfile as EncoderSettings;
 pub use ipc::{
     read_state, read_state_from, release_lease, release_lease_at, serve, set_bitrate_ceiling,
     set_bitrate_ceiling_at, set_lease, set_lease_at, set_profile, set_profile_at, state, state_at,
-    VIDEO_ENCODER_SOCK, VIDEO_PROFILE_SIDECAR,
 };
 use lease::{LeaseTable, LeaseView, MonotonicClock, SystemClock};
 

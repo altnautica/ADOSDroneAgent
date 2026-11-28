@@ -21,6 +21,9 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 
 pub mod barrier;
+mod instant;
+
+pub use instant::{unix_epoch_ms, InstantClock};
 
 pub use ados_protocol::simclock::{
     steady, wire, Clock, Interval, Participant, SimFeed, SimInstant, WallInstant, CLOCK_FEED_ENV,
@@ -44,6 +47,9 @@ pub enum FeedPeer {
     Plugins,
     /// The MAVLink router's control lanes, on `clock_feed` + 3.
     Router,
+    /// The swarm bus (beacon, publish and neighbour-prune timers), on
+    /// `clock_feed` + 4.
+    Swarmbus,
 }
 
 impl FeedPeer {
@@ -53,6 +59,7 @@ impl FeedPeer {
             FeedPeer::Logd => 1,
             FeedPeer::Plugins => 2,
             FeedPeer::Router => 3,
+            FeedPeer::Swarmbus => 4,
         };
         SocketAddr::new(base.ip(), base.port().wrapping_add(off))
     }

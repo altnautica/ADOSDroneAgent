@@ -17,8 +17,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::log_store::CONFIG_YAML;
-
 /// The profile sentinel the installer writes. Overridable at runtime through
 /// `ADOS_PROFILE_CONF` (see [`profile_conf_path`]).
 pub const PROFILE_CONF: &str = "/etc/ados/profile.conf";
@@ -122,15 +120,12 @@ pub fn read_profile_conf_value(path: &Path) -> Option<String> {
 }
 
 /// This node's profile in wire form, resolved from the same sources the
-/// supervisor reads at startup: `agent.profile` in the config at `ADOS_CONFIG`
-/// (default [`CONFIG_YAML`]) and the sentinel at `ADOS_PROFILE_CONF` (default
+/// supervisor reads at startup: `agent.profile` in the config at
+/// [`ados_protocol::paths::config_path`] and the sentinel at `ADOS_PROFILE_CONF` (default
 /// [`PROFILE_CONF`]). A missing or malformed config falls through to
 /// `profile.conf`; nothing here panics.
 pub fn node_profile() -> String {
-    let config_yaml = std::env::var_os("ADOS_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(CONFIG_YAML));
-    node_profile_at(&config_yaml, &profile_conf_path())
+    node_profile_at(&ados_protocol::paths::config_path(), &profile_conf_path())
 }
 
 /// The path-injectable core of [`node_profile`].

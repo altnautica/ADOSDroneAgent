@@ -81,8 +81,8 @@ pub mod vision_topics;
 
 pub use backend::{ServiceBackend, UnitSpec};
 pub use control::{
-    control_socket_path, serve_control, ConfigControl, LifecycleControl, CONTROL_SOCKET_NAME,
-    DEFAULT_CONTROL_DIR, METHOD_PLUGIN_RECONCILE, METHOD_TOKEN_ROTATE,
+    control_socket_path, default_control_dir, serve_control, ConfigControl, LifecycleControl,
+    CONTROL_SOCKET_NAME, METHOD_PLUGIN_RECONCILE, METHOD_TOKEN_ROTATE,
 };
 pub use control_client::{
     reconcile as reconcile_via_control, rotate_token as rotate_token_via_control,
@@ -99,7 +99,7 @@ pub use manifest::{AgentRuntime, PluginManifest};
 pub use reconcile::{PluginReconciler, ReconcileReport};
 pub use sandbox::{sandbox_directives, sandbox_enforced_caps};
 pub use server::{
-    plugin_socket_path, PluginIpcServer, RefreshRegistry, ServerError, DEFAULT_SOCKET_DIR,
+    default_socket_dir, plugin_socket_path, PluginIpcServer, RefreshRegistry, ServerError,
 };
 pub use signing::{is_first_party_signer, FIRST_PARTY_SIGNERS};
 pub use state::{PluginInstall, PluginSource, PluginStatus};

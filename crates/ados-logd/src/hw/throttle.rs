@@ -10,11 +10,7 @@
 //! on overrun so a hung firmware call never accumulates; a failed or absent
 //! call records no flags for that tick (graceful skip).
 
-use std::process::Stdio;
 use std::time::Duration;
-
-use tokio::process::Command;
-use tokio::time::timeout;
 
 use super::soc::SocFamily;
 
@@ -83,25 +79,10 @@ pub async fn read_throttle(family: SocFamily) -> Option<Throttle> {
 /// returning the parsed raw bitfield. Any spawn / exit / timeout / parse failure
 /// is a graceful `None`.
 async fn run_vcgencmd_get_throttled() -> Option<u32> {
-    let child = Command::new("vcgencmd")
-        .arg("get_throttled")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
-
-    let wait = child.wait_with_output();
-    match timeout(VCGENCMD_TIMEOUT, wait).await {
-        Ok(Ok(output)) if output.status.success() => {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            parse_get_throttled(&stdout)
-        }
-        // Non-zero exit, spawn-side IO error, or the timeout elapsed (the child
-        // is killed on drop): record no flags for this tick.
-        _ => None,
-    }
+    // A non-zero exit, a spawn failure or the timeout elapsing (the command is
+    // killed) all record no flags for this tick.
+    let out = ados_proc::run::run("vcgencmd", &["get_throttled"], &[], VCGENCMD_TIMEOUT).await;
+    parse_get_throttled(out.stdout_if_ok()?)
 }
 
 #[cfg(test)]

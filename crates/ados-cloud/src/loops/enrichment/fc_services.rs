@@ -93,8 +93,11 @@ pub(super) fn fold_fc(obj: &mut Map<String, Value>) {
 /// snapshot as well — the installer ships v2, and a v1-only read silently yields
 /// nothing against it.
 pub(super) fn read_state_snapshot() -> Option<Value> {
-    let path = std::env::var("ADOS_STATE_SOCK").unwrap_or_else(|_| STATE_SOCK.to_string());
-    let mut stream = UnixStream::connect(Path::new(&path)).ok()?;
+    // The router's vehicle-state socket; `ADOS_STATE_SOCK` overrides it for tests.
+    let path = std::env::var_os("ADOS_STATE_SOCK")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(ados_protocol::paths::state_sock);
+    let mut stream = UnixStream::connect(&path).ok()?;
     stream.set_read_timeout(Some(STATE_READ_TIMEOUT)).ok()?;
 
     // One frame off the replayed buffer via the shared blocking reader. Any

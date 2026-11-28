@@ -1,9 +1,9 @@
 //! Mission geometry: waypoint latitude/longitude/altitude to the FC's local
-//! NED frame, anchored on the home position the FC reports in both frames.
+//! NED frame, anchored on the home position the FC reports in both frames,
+//! on ArduPilot's own earth model ([`LocalTangent`]) so a waypoint lands
+//! where the FC places it.
 
-/// WGS84 equatorial radius, metres. A flat-earth projection around home is
-/// exact to well under a metre over a mission's few kilometres.
-const EARTH_RADIUS_M: f64 = 6_378_137.0;
+use ados_protocol::geo::{e7_to_deg, LocalTangent};
 
 /// The home position in both frames (HOME_POSITION).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,10 +39,9 @@ impl AltRef {
 
 /// North/east offset in metres of `(lat_e7, lon_e7)` from home.
 pub fn ne_from_home(home: &Home, lat_e7: i32, lon_e7: i32) -> (f64, f64) {
-    let lat0 = (home.lat_e7 as f64 / 1e7).to_radians();
-    let dlat = ((lat_e7 as i64 - home.lat_e7 as i64) as f64 / 1e7).to_radians();
-    let dlon = ((lon_e7 as i64 - home.lon_e7 as i64) as f64 / 1e7).to_radians();
-    (dlat * EARTH_RADIUS_M, dlon * EARTH_RADIUS_M * lat0.cos())
+    let origin = LocalTangent::new(e7_to_deg(home.lat_e7), e7_to_deg(home.lon_e7), 0.0);
+    let [n, e, _] = origin.to_ned(e7_to_deg(lat_e7), e7_to_deg(lon_e7), 0.0);
+    (n, e)
 }
 
 /// A waypoint in local NED, and whether its height is approximate.

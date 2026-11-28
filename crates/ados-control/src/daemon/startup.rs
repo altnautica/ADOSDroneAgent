@@ -85,7 +85,7 @@ impl Default for DaemonPaths {
         // `/etc/ados`.
         let control_socket = std::env::var("ADOS_CONTROL_SOCKET")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(crate::paths::CONTROL_SOCKET));
+            .unwrap_or_else(|_| crate::paths::control_socket());
         let control_tcp_port = std::env::var("ADOS_CONTROL_PORT")
             .ok()
             .and_then(|s| s.parse().ok())
@@ -105,8 +105,8 @@ impl Default for DaemonPaths {
         let mcp_token_path = std::env::var("ADOS_MCP_TOKEN_JSON")
             .map(PathBuf::from)
             .unwrap_or_else(|_| PathBuf::from(crate::mcp::DEFAULT_MCP_TOKEN_PATH));
-        // The state socket resolves under `ADOS_RUN_DIR` (the same override the
-        // Python `ados.core.ipc` honours), defaulting to `/run/ados/state.sock`.
+        // The state socket resolves under `ADOS_RUN_DIR`, defaulting to
+        // `/run/ados/state.sock`.
         let state_socket = default_state_socket();
         // The MAVLink command socket resolves under `ADOS_RUN_DIR` the same way,
         // defaulting to `/run/ados/mavlink.sock`.
@@ -119,19 +119,16 @@ impl Default for DaemonPaths {
         let logd_query_socket = default_logd_socket();
         // The config path honours `ADOS_CONFIG` (the same override the sibling
         // crates use), defaulting to `/etc/ados/config.yaml`.
-        let config_path = std::env::var("ADOS_CONFIG")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(crate::config::CONFIG_YAML));
-        // The WFB key dir is fixed at `/etc/ados/wfb` (no env override in the
-        // Python source); injectable directly on `DaemonPaths` for tests.
+        let config_path = ados_protocol::paths::config_path();
+        // The WFB key dir is fixed at `/etc/ados/wfb` (no env override);
+        // injectable directly on `DaemonPaths` for tests.
         let wfb_key_dir = PathBuf::from("/etc/ados/wfb");
-        // The bind-state sentinel resolves under `ADOS_RUN_DIR`, defaulting to
-        // `/run/ados/bind-state.json` (matching the Python `BIND_STATE_SENTINEL`).
-        let run_dir = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string());
-        let bind_state_path = Path::new(&run_dir).join("bind-state.json");
-        // The board sidecar resolves under `ADOS_RUN_DIR`, defaulting to
-        // `/run/ados/board.json` (the detector persists the HAL board dict there).
-        let board_path = Path::new(&run_dir).join("board.json");
+        // The run dir honours `ADOS_RUN_DIR`, defaulting to `/run/ados`; the
+        // bind-state sentinel and the board sidecar (the detector persists the
+        // HAL board dict there) resolve under it.
+        let run_dir = ados_protocol::paths::run_dir();
+        let bind_state_path = run_dir.join(ados_protocol::paths::BIND_STATE_JSON);
+        let board_path = run_dir.join(ados_protocol::paths::BOARD_JSON);
         // The router's parameter cache honours `ADOS_PARAMS_JSON`, defaulting to
         // `/var/lib/ados/params.json` — the file the router persists atomically.
         let params_path = crate::param_store::default_params_path();
@@ -158,8 +155,20 @@ impl Default for DaemonPaths {
             profile_conf_path,
             mesh_role_path,
             relay_secret_path: PathBuf::from(ados_protocol::relay_ticket::RELAY_SECRET_PATH),
-            run_dir: PathBuf::from(run_dir),
+            run_dir,
             bin_dir: PathBuf::from(crate::runtime_mode::DEFAULT_BIN_DIR),
+        }
+    }
+}
+
+impl DaemonPaths {
+    /// The node roots every route reads, built once from the resolved config
+    /// path and run dir plus the persistent config directory.
+    pub fn node_paths(&self) -> crate::state::NodePaths {
+        crate::state::NodePaths {
+            config: self.config_path.clone(),
+            run_dir: self.run_dir.clone(),
+            etc_dir: ados_protocol::paths::etc_dir(),
         }
     }
 }

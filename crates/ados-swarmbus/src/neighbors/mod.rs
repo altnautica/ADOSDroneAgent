@@ -38,8 +38,10 @@ pub const MAX_NEIGHBORS: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Neighbor {
     pub beacon: SwarmBeacon,
-    /// Local monotonic receipt time. Deliberately an [`Instant`], not a wall
-    /// clock: staleness must survive an NTP step or a clock that never set.
+    /// Receipt time on ADOS time (`ados_time::InstantClock`): monotonic, so
+    /// staleness survives an NTP step or a clock that never set, and on a
+    /// simulated node it ages at the simulator's speed. Every `now` this table
+    /// is given comes from the same clock.
     pub received_at: Instant,
     /// Radiotap antenna signal in dBm, or `None` when the capture carried none.
     pub rssi_dbm: Option<i8>,

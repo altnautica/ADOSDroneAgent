@@ -79,7 +79,7 @@ pub async fn run(
 /// Feed one fan-out frame to the lane when it is a sensor message from the
 /// vehicle this router is attached to.
 fn on_frame(fc: &FcConnection, core: &mut LaneCore, frame: &RxFrame, out: &mut Vec<BusOut>) {
-    let Some(id) = crate::aux_tee::mavlink_message_id(frame) else {
+    let Some(id) = mavlink::msg_id(frame) else {
         return;
     };
     if !SENSOR_MSG_IDS.contains(&id) {

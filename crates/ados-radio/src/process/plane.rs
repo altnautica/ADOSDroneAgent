@@ -151,7 +151,8 @@ impl WfbProcess {
 
     /// Spawn `program` with `args` as a process-group leader, stdout piped for
     /// the plane's stats reader and stderr appended to the plane's
-    /// `stderr_log` file (emptied at spawn, capped by [`cap_plane_logs`]). The
+    /// `stderr_log` file under the run directory (emptied at spawn, capped by
+    /// [`cap_plane_logs`]). The
     /// caller MUST take and drain stdout: an unread pipe fills at 64 KiB and
     /// the wfb binary then blocks in `fprintf(stdout)`.
     pub(super) async fn spawn_in_group(
@@ -165,7 +166,7 @@ impl WfbProcess {
                 program,
                 args,
                 stdout: StdoutMode::Piped,
-                stderr: StderrMode::AppendLog(stderr_log.into()),
+                stderr: StderrMode::AppendLog(ados_protocol::paths::run_path(stderr_log)),
             },
         )?;
         Ok(Self {

@@ -49,10 +49,13 @@ pub const TARGETS: [(i32, i32); 9] = [
 /// capture: a noisy or mis-tapped run should not persist a bad transform.
 pub const REJECT_RMS_PX: f64 = 35.0;
 
-/// One-shot recalibration request flag. A GCS "Recalibrate" action (or a manual
-/// bench operator) writes this; the render loop consumes it to relaunch the
-/// wizard on a panel that is already calibrated.
-pub const RECALIBRATE_FLAG_PATH: &str = "/run/ados/recalibrate.flag";
+/// One-shot recalibration request flag under the run directory. A GCS
+/// "Recalibrate" action (or a manual bench operator) writes this; the render
+/// loop consumes it to relaunch the wizard on a panel that is already
+/// calibrated.
+pub fn recalibrate_flag_path() -> std::path::PathBuf {
+    ados_protocol::paths::run_path("recalibrate.flag")
+}
 
 /// Consume a pending recalibration request. Returns `true` when the flag was
 /// present (and has been removed), so the render loop relaunches the wizard

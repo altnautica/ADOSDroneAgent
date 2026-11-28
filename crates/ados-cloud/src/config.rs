@@ -21,10 +21,6 @@ pub const RELAY_INFLIGHT: u16 = 1000;
 /// The MQTT keep-alive every relay lane dials with.
 pub const RELAY_KEEP_ALIVE: Duration = Duration::from_secs(30);
 
-/// Canonical config location, overridable via the `ADOS_CONFIG` env var the
-/// systemd unit sets (same convention as the other crates).
-pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-
 /// The cloud-relay endpoint under `server.cloud.url`, plus the MQTT broker host/port
 /// the relays dial.
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -335,14 +331,6 @@ impl CloudConfig {
     }
 }
 
-/// The config file the relay reads: the `ADOS_CONFIG` override the systemd unit
-/// sets, else the canonical path.
-pub fn config_path() -> std::path::PathBuf {
-    std::env::var("ADOS_CONFIG")
-        .unwrap_or_else(|_| CONFIG_YAML.to_string())
-        .into()
-}
-
 impl CloudConfig {
     /// The agent profile in the WIRE form the receiver's fleet view
     /// discriminates on (`drone` | `ground-station` | `workstation` |
@@ -434,7 +422,7 @@ impl CloudConfig {
     /// startup entry, so it also publishes the config-status sidecar: a malformed
     /// config surfaces on the remote Health view, not just in the log.
     pub fn load() -> Self {
-        let (config, error) = Self::load_reporting(&config_path());
+        let (config, error) = Self::load_reporting(&ados_protocol::paths::config_path());
         ados_config::write_config_status("cloud", error.as_deref());
         config
     }

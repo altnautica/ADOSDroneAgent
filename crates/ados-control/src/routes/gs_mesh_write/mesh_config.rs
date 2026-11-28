@@ -24,13 +24,10 @@ pub struct MeshConfigUpdate {
 /// (true iff at least one field was supplied). There is no command-socket op: the
 /// mesh manager reads these from the same config file on its own cadence.
 pub async fn put_mesh_config(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     Json(update): Json<MeshConfigUpdate>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-    put_mesh_config_at(&config_yaml_path(), &update)
+    put_mesh_config_at(&state.paths.config, &update)
 }
 
 /// The merge logic against an explicit config path (a test points it at a temp
@@ -39,7 +36,7 @@ pub async fn put_mesh_config(
 /// field is a 422 `E_INVALID_MESH_CONFIG` and nothing is written.
 pub(super) fn put_mesh_config_at(config_path: &Path, update: &MeshConfigUpdate) -> Response {
     if let Err(message) = validate_mesh_config(update) {
-        return nested_detail(
+        return crate::routes::error::nested(
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({"code": "E_INVALID_MESH_CONFIG", "message": message}),
         );

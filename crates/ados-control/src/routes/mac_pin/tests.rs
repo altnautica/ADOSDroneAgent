@@ -5,8 +5,7 @@ use serde_json::Value;
 
 #[test]
 fn mac_validation_matches_the_python_regex() {
-    // Valid: six two-hex octets, colon- or dash-separated (and mixed, as the
-    // Python per-separator regex allows).
+    // Valid: six two-hex octets, colon- or dash-separated (and mixed).
     assert!(mac_is_valid("02:c6:75:83:1a:3e"));
     assert!(mac_is_valid("02-C6-75-83-1A-3E"));
     assert!(mac_is_valid("AA:bb:CC:dd:EE:ff"));
@@ -144,7 +143,7 @@ fn remove_override_of_an_absent_key_reports_false_and_does_not_write() {
     let before = std::fs::read_to_string(&cfg).unwrap();
     let removed = config_remove_override(&cfg, "wlan0").unwrap();
     assert!(!removed);
-    // The file is unchanged (the Python only re-persists when it popped a key).
+    // The file is unchanged (it is re-persisted only when a key was removed).
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), before);
 }
 

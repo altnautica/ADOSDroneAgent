@@ -49,9 +49,8 @@ fn every_allowlisted_name_passes_the_guard() {
 
 #[tokio::test]
 async fn perform_restart_emits_a_spawn_error_body_when_systemctl_is_absent() {
-    // On a host with no systemctl the restart subprocess cannot spawn. The
-    // FastAPI catch-all returns `{"status":"error","message": str(exc)}`; this
-    // surface returns the same shape with the spawn error string. (This test
+    // On a host with no systemctl the restart subprocess cannot spawn; the
+    // surface returns `{"status":"error","message": <spawn error>}`. (This test
     // only runs meaningfully where systemctl is absent — a CI/dev host — and
     // asserts the envelope, not the host-specific error text.)
     if which_systemctl().is_some() {
@@ -158,9 +157,9 @@ async fn supervisor_route_returns_a_two_key_body() {
     assert_eq!(body["message"], json!("systemctl binary not found on PATH"));
 }
 
-/// Golden-fixture parity: the unknown-service error body for
-/// `POST /api/services/{name}/restart` with a non-ados name. The exact FastAPI
-/// JSON for that case (served at HTTP 200) is:
+/// Golden fixture: the unknown-service error body for
+/// `POST /api/services/{name}/restart` with a non-ados name, the JSON clients
+/// parse (served at HTTP 200):
 ///
 /// ```json
 /// {"status": "error", "message": "Unknown service: nginx"}

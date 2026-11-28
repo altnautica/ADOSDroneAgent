@@ -14,6 +14,18 @@ pub const RUN_DIR_DEFAULT: &str = "/run/ados";
 /// The environment variable that relocates the run directory.
 pub const RUN_DIR_ENV: &str = "ADOS_RUN_DIR";
 
+/// The agent config file when `ADOS_CONFIG` is unset or empty.
+pub const CONFIG_DEFAULT: &str = "/etc/ados/config.yaml";
+
+/// The environment variable that relocates the agent config file.
+pub const CONFIG_ENV: &str = "ADOS_CONFIG";
+
+/// The persistent config directory when `ADOS_ETC_DIR` is unset or empty.
+pub const ETC_DIR_DEFAULT: &str = "/etc/ados";
+
+/// The environment variable that relocates the persistent config directory.
+pub const ETC_DIR_ENV: &str = "ADOS_ETC_DIR";
+
 /// One registered state sidecar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SidecarPath {
@@ -36,6 +48,15 @@ impl SidecarPath {
     }
 }
 
+/// What a fan-out socket does with a subscriber that cannot keep up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlowClient {
+    /// Disconnect the subscriber.
+    Evict,
+    /// Drop the frames it cannot take and keep it connected.
+    DropFrame,
+}
+
 /// One registered Unix socket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SocketPath {
@@ -44,6 +65,9 @@ pub struct SocketPath {
     pub path: &'static str,
     /// The service that binds the socket.
     pub owner: &'static str,
+    /// The slow-subscriber policy of a fan-out socket; `None` for a
+    /// request/reply socket.
+    pub slow_client: Option<SlowClient>,
 }
 
 // Sidecar file names and freshness windows.
@@ -67,6 +91,7 @@ pub const WFB_FAILOVER_JSON: &str = "wfb_failover.json";
 pub const WFB_FAILOVER_MAX_AGE_MS: u64 = 10000;
 pub const WFB_PAIR_PROOF_JSON: &str = "wfb-pair-proof.json";
 pub const BIND_STATE_JSON: &str = "bind-state.json";
+pub const WFB_ADAPTERS_JSON: &str = "wfb-adapters.json";
 pub const CRSF_STATS_JSON: &str = "crsf-stats.json";
 pub const CRSF_STATS_MAX_AGE_MS: u64 = 10000;
 pub const LORA_JSON: &str = "lora.json";
@@ -174,6 +199,7 @@ pub const SIDECARS: &[SidecarPath] = &[
     SidecarPath { id: "wfb_failover", path: "/run/ados/wfb_failover.json", max_age_ms: Some(10000), writer: "ados-supervisor" },
     SidecarPath { id: "wfb-pair-proof", path: "/var/lib/ados/wfb-pair-proof.json", max_age_ms: None, writer: "ados-radio, ados-groundlink" },
     SidecarPath { id: "bind-state", path: "/run/ados/bind-state.json", max_age_ms: None, writer: "ados-radio" },
+    SidecarPath { id: "wfb-adapters", path: "/run/ados/wfb-adapters.json", max_age_ms: None, writer: "ados-radio" },
     SidecarPath { id: "crsf-stats", path: "/run/ados/crsf-stats.json", max_age_ms: Some(10000), writer: "ados-crsf" },
     SidecarPath { id: "lora", path: "/run/ados/lora.json", max_age_ms: Some(10000), writer: "ados-lora" },
     SidecarPath { id: "lora-beacons", path: "/run/ados/lora-beacons.json", max_age_ms: Some(10000), writer: "ados-lora" },
@@ -219,37 +245,37 @@ pub const SIDECARS: &[SidecarPath] = &[
 /// Every registered socket.
 #[rustfmt::skip]
 pub const SOCKETS: &[SocketPath] = &[
-    SocketPath { id: "api-internal", path: "/run/ados/api-internal.sock", owner: "ados-api" },
-    SocketPath { id: "aux-cmd", path: "/run/ados/aux-cmd.sock", owner: "ados-radio" },
-    SocketPath { id: "aux-rpc-responses", path: "/run/ados/aux-rpc-responses.sock", owner: "ados-control" },
-    SocketPath { id: "buttons", path: "/run/ados/buttons.sock", owner: "ados-hid" },
-    SocketPath { id: "cloud-publish", path: "/run/ados/cloud-publish.sock", owner: "ados-cloud" },
-    SocketPath { id: "crsf-cmd", path: "/run/ados/crsf-cmd.sock", owner: "ados-crsf" },
-    SocketPath { id: "gpio-cmd", path: "/run/ados/gpio-cmd.sock", owner: "ados-gpio" },
-    SocketPath { id: "groundlink-cmd", path: "/run/ados/groundlink-cmd.sock", owner: "ados-groundlink" },
-    SocketPath { id: "hid-cmd", path: "/run/ados/hid-cmd.sock", owner: "ados-hid" },
-    SocketPath { id: "logd", path: "/run/ados/logd.sock", owner: "ados-logd" },
-    SocketPath { id: "logd-query", path: "/run/ados/logd-query.sock", owner: "ados-logd" },
-    SocketPath { id: "mavlink", path: "/run/ados/mavlink.sock", owner: "ados-mavlink-router" },
-    SocketPath { id: "mavlink-ingest", path: "/run/ados/mavlink-ingest.sock", owner: "ados-mavlink-router" },
-    SocketPath { id: "pilot", path: "/run/ados/pilot.sock", owner: "ados-pilot" },
-    SocketPath { id: "msp", path: "/run/ados/msp.sock", owner: "ados-mavlink-router" },
-    SocketPath { id: "gnss-cmd", path: "/run/ados/gnss-cmd.sock", owner: "ados-gnss" },
-    SocketPath { id: "pairing", path: "/run/ados/pairing.sock", owner: "ados-groundlink" },
-    SocketPath { id: "pic", path: "/run/ados/pic.sock", owner: "ados-hid" },
-    SocketPath { id: "radio-aux", path: "/run/ados/radio-aux.sock", owner: "ados-radio" },
-    SocketPath { id: "radio-cmd", path: "/run/ados/radio-cmd.sock", owner: "ados-radio" },
-    SocketPath { id: "state", path: "/run/ados/state.sock", owner: "ados-mavlink-router" },
-    SocketPath { id: "supervisor", path: "/run/ados/supervisor.sock", owner: "ados-supervisor" },
-    SocketPath { id: "swarm", path: "/run/ados/swarm.sock", owner: "ados-swarmbus" },
-    SocketPath { id: "tunnel-config-cmd", path: "/run/ados/tunnel-config-cmd.sock", owner: "ados-config-tunnel" },
-    SocketPath { id: "video-cmd", path: "/run/ados/video-cmd.sock", owner: "ados-supervisor" },
-    SocketPath { id: "video-encoder", path: "/run/ados/video-encoder.sock", owner: "ados-video" },
-    SocketPath { id: "sensor-bus", path: "/run/ados/sensing/sensors.sock", owner: "ados-clock" },
-    SocketPath { id: "vision", path: "/run/ados/vision.sock", owner: "ados-vision" },
-    SocketPath { id: "wfb-cmd", path: "/run/ados/wfb-cmd.sock", owner: "ados-radio" },
-    SocketPath { id: "wifi-cmd", path: "/run/ados/wifi-cmd.sock", owner: "ados-net" },
-    SocketPath { id: "plugin-events", path: "/run/ados/plugin-host/_events.sock", owner: "ados-plugin-host" },
+    SocketPath { id: "api-internal", path: "/run/ados/api-internal.sock", owner: "ados-api", slow_client: None },
+    SocketPath { id: "aux-cmd", path: "/run/ados/aux-cmd.sock", owner: "ados-radio", slow_client: None },
+    SocketPath { id: "aux-rpc-responses", path: "/run/ados/aux-rpc-responses.sock", owner: "ados-control", slow_client: None },
+    SocketPath { id: "buttons", path: "/run/ados/buttons.sock", owner: "ados-hid", slow_client: None },
+    SocketPath { id: "cloud-publish", path: "/run/ados/cloud-publish.sock", owner: "ados-cloud", slow_client: None },
+    SocketPath { id: "crsf-cmd", path: "/run/ados/crsf-cmd.sock", owner: "ados-crsf", slow_client: None },
+    SocketPath { id: "gpio-cmd", path: "/run/ados/gpio-cmd.sock", owner: "ados-gpio", slow_client: None },
+    SocketPath { id: "groundlink-cmd", path: "/run/ados/groundlink-cmd.sock", owner: "ados-groundlink", slow_client: None },
+    SocketPath { id: "hid-cmd", path: "/run/ados/hid-cmd.sock", owner: "ados-hid", slow_client: None },
+    SocketPath { id: "logd", path: "/run/ados/logd.sock", owner: "ados-logd", slow_client: None },
+    SocketPath { id: "logd-query", path: "/run/ados/logd-query.sock", owner: "ados-logd", slow_client: None },
+    SocketPath { id: "mavlink", path: "/run/ados/mavlink.sock", owner: "ados-mavlink-router", slow_client: Some(SlowClient::Evict) },
+    SocketPath { id: "mavlink-ingest", path: "/run/ados/mavlink-ingest.sock", owner: "ados-mavlink-router", slow_client: None },
+    SocketPath { id: "pilot", path: "/run/ados/pilot.sock", owner: "ados-pilot", slow_client: Some(SlowClient::DropFrame) },
+    SocketPath { id: "msp", path: "/run/ados/msp.sock", owner: "ados-mavlink-router", slow_client: None },
+    SocketPath { id: "gnss-cmd", path: "/run/ados/gnss-cmd.sock", owner: "ados-gnss", slow_client: None },
+    SocketPath { id: "pairing", path: "/run/ados/pairing.sock", owner: "ados-groundlink", slow_client: None },
+    SocketPath { id: "pic", path: "/run/ados/pic.sock", owner: "ados-hid", slow_client: None },
+    SocketPath { id: "radio-aux", path: "/run/ados/radio-aux.sock", owner: "ados-radio", slow_client: None },
+    SocketPath { id: "radio-cmd", path: "/run/ados/radio-cmd.sock", owner: "ados-radio", slow_client: None },
+    SocketPath { id: "state", path: "/run/ados/state.sock", owner: "ados-mavlink-router", slow_client: None },
+    SocketPath { id: "supervisor", path: "/run/ados/supervisor.sock", owner: "ados-supervisor", slow_client: None },
+    SocketPath { id: "swarm", path: "/run/ados/swarm.sock", owner: "ados-swarmbus", slow_client: None },
+    SocketPath { id: "tunnel-config-cmd", path: "/run/ados/tunnel-config-cmd.sock", owner: "ados-config-tunnel", slow_client: None },
+    SocketPath { id: "video-cmd", path: "/run/ados/video-cmd.sock", owner: "ados-supervisor", slow_client: None },
+    SocketPath { id: "video-encoder", path: "/run/ados/video-encoder.sock", owner: "ados-video", slow_client: None },
+    SocketPath { id: "sensor-bus", path: "/run/ados/sensing/sensors.sock", owner: "ados-clock", slow_client: Some(SlowClient::DropFrame) },
+    SocketPath { id: "vision", path: "/run/ados/vision.sock", owner: "ados-vision", slow_client: None },
+    SocketPath { id: "wfb-cmd", path: "/run/ados/wfb-cmd.sock", owner: "ados-radio", slow_client: None },
+    SocketPath { id: "wifi-cmd", path: "/run/ados/wifi-cmd.sock", owner: "ados-net", slow_client: None },
+    SocketPath { id: "plugin-events", path: "/run/ados/plugin-host/_events.sock", owner: "ados-plugin-host", slow_client: None },
 ];
 
 /// The run directory: `ADOS_RUN_DIR` when set and non-empty, else
@@ -283,6 +309,24 @@ pub fn resolve(path: &str) -> PathBuf {
     }
 }
 
+/// The agent config file: `ADOS_CONFIG` when set and non-empty, else
+/// [`CONFIG_DEFAULT`].
+pub fn config_path() -> PathBuf {
+    std::env::var_os(CONFIG_ENV)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(CONFIG_DEFAULT))
+}
+
+/// The persistent config directory: `ADOS_ETC_DIR` when set and non-empty, else
+/// [`ETC_DIR_DEFAULT`].
+pub fn etc_dir() -> PathBuf {
+    std::env::var_os(ETC_DIR_ENV)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(ETC_DIR_DEFAULT))
+}
+
 /// The resolved path of a registered sidecar or socket id. An id with no
 /// registry row is taken as a file name under [`run_dir`], so an unregistered
 /// sentinel or journal (`uplink-active`, `mesh-events.jsonl`) resolves the same
@@ -301,4 +345,416 @@ pub fn run_path(id: &str) -> PathBuf {
 /// registered or the sidecar has no window.
 pub fn max_age(id: &str) -> Option<Duration> {
     sidecar(id).and_then(SidecarPath::max_age)
+}
+
+// Resolved path of each registered sidecar and socket.
+
+/// `/run/ados/cloud-link.json`, resolved under [`run_dir`].
+pub fn cloud_link_json() -> PathBuf {
+    resolve("/run/ados/cloud-link.json")
+}
+
+/// `/run/ados/offload-link.json`, resolved under [`run_dir`].
+pub fn offload_link_json() -> PathBuf {
+    resolve("/run/ados/offload-link.json")
+}
+
+/// `/run/ados/wfb-stats.json`, resolved under [`run_dir`].
+pub fn wfb_stats_json() -> PathBuf {
+    resolve("/run/ados/wfb-stats.json")
+}
+
+/// `/run/ados/hop-supervisor.json`, resolved under [`run_dir`].
+pub fn hop_supervisor_json() -> PathBuf {
+    resolve("/run/ados/hop-supervisor.json")
+}
+
+/// `/run/ados/peer-presence.json`, resolved under [`run_dir`].
+pub fn peer_presence_json() -> PathBuf {
+    resolve("/run/ados/peer-presence.json")
+}
+
+/// `/run/ados/mgmt-link.json`, resolved under [`run_dir`].
+pub fn mgmt_link_json() -> PathBuf {
+    resolve("/run/ados/mgmt-link.json")
+}
+
+/// `/run/ados/mgmt-failover.json`, resolved under [`run_dir`].
+pub fn mgmt_failover_json() -> PathBuf {
+    resolve("/run/ados/mgmt-failover.json")
+}
+
+/// `/run/ados/usb-rehome.json`, resolved under [`run_dir`].
+pub fn usb_rehome_json() -> PathBuf {
+    resolve("/run/ados/usb-rehome.json")
+}
+
+/// `/run/ados/wifi-powersave.json`, resolved under [`run_dir`].
+pub fn wifi_powersave_json() -> PathBuf {
+    resolve("/run/ados/wifi-powersave.json")
+}
+
+/// `/run/ados/wfb_failover.json`, resolved under [`run_dir`].
+pub fn wfb_failover_json() -> PathBuf {
+    resolve("/run/ados/wfb_failover.json")
+}
+
+/// `/var/lib/ados/wfb-pair-proof.json`, resolved under [`run_dir`].
+pub fn wfb_pair_proof_json() -> PathBuf {
+    resolve("/var/lib/ados/wfb-pair-proof.json")
+}
+
+/// `/run/ados/bind-state.json`, resolved under [`run_dir`].
+pub fn bind_state_json() -> PathBuf {
+    resolve("/run/ados/bind-state.json")
+}
+
+/// `/run/ados/wfb-adapters.json`, resolved under [`run_dir`].
+pub fn wfb_adapters_json() -> PathBuf {
+    resolve("/run/ados/wfb-adapters.json")
+}
+
+/// `/run/ados/crsf-stats.json`, resolved under [`run_dir`].
+pub fn crsf_stats_json() -> PathBuf {
+    resolve("/run/ados/crsf-stats.json")
+}
+
+/// `/run/ados/lora.json`, resolved under [`run_dir`].
+pub fn lora_json() -> PathBuf {
+    resolve("/run/ados/lora.json")
+}
+
+/// `/run/ados/lora-beacons.json`, resolved under [`run_dir`].
+pub fn lora_beacons_json() -> PathBuf {
+    resolve("/run/ados/lora-beacons.json")
+}
+
+/// `/run/ados/tunnel-config.json`, resolved under [`run_dir`].
+pub fn tunnel_config_json() -> PathBuf {
+    resolve("/run/ados/tunnel-config.json")
+}
+
+/// `/run/ados/relayed-status.json`, resolved under [`run_dir`].
+pub fn relayed_status_json() -> PathBuf {
+    resolve("/run/ados/relayed-status.json")
+}
+
+/// `/run/ados/linked-peers.json`, resolved under [`run_dir`].
+pub fn linked_peers_json() -> PathBuf {
+    resolve("/run/ados/linked-peers.json")
+}
+
+/// `/run/ados/mesh-state.json`, resolved under [`run_dir`].
+pub fn mesh_state_json() -> PathBuf {
+    resolve("/run/ados/mesh-state.json")
+}
+
+/// `/run/ados/wfb-relay.json`, resolved under [`run_dir`].
+pub fn wfb_relay_json() -> PathBuf {
+    resolve("/run/ados/wfb-relay.json")
+}
+
+/// `/run/ados/wfb-receiver.json`, resolved under [`run_dir`].
+pub fn wfb_receiver_json() -> PathBuf {
+    resolve("/run/ados/wfb-receiver.json")
+}
+
+/// `/run/ados/fleet-hero.json`, resolved under [`run_dir`].
+pub fn fleet_hero_json() -> PathBuf {
+    resolve("/run/ados/fleet-hero.json")
+}
+
+/// `/run/ados/camera-state.json`, resolved under [`run_dir`].
+pub fn camera_state_json() -> PathBuf {
+    resolve("/run/ados/camera-state.json")
+}
+
+/// `/run/ados/cameras-discovered.json`, resolved under [`run_dir`].
+pub fn cameras_discovered_json() -> PathBuf {
+    resolve("/run/ados/cameras-discovered.json")
+}
+
+/// `/run/ados/video-streams.json`, resolved under [`run_dir`].
+pub fn video_streams_json() -> PathBuf {
+    resolve("/run/ados/video-streams.json")
+}
+
+/// `/run/ados/video-profile.json`, resolved under [`run_dir`].
+pub fn video_profile_json() -> PathBuf {
+    resolve("/run/ados/video-profile.json")
+}
+
+/// `/run/ados/camera-usb-recovery.json`, resolved under [`run_dir`].
+pub fn camera_usb_recovery_json() -> PathBuf {
+    resolve("/run/ados/camera-usb-recovery.json")
+}
+
+/// `/run/ados/janitor.json`, resolved under [`run_dir`].
+pub fn janitor_json() -> PathBuf {
+    resolve("/run/ados/janitor.json")
+}
+
+/// `/run/ados/pic-state.json`, resolved under [`run_dir`].
+pub fn pic_state_json() -> PathBuf {
+    resolve("/run/ados/pic-state.json")
+}
+
+/// `/etc/ados/ground-station-input.json`, resolved under [`run_dir`].
+pub fn ground_station_input_json() -> PathBuf {
+    resolve("/etc/ados/ground-station-input.json")
+}
+
+/// `/run/ados/gpio-output.json`, resolved under [`run_dir`].
+pub fn gpio_output_json() -> PathBuf {
+    resolve("/run/ados/gpio-output.json")
+}
+
+/// `/run/ados/board.json`, resolved under [`run_dir`].
+pub fn board_json() -> PathBuf {
+    resolve("/run/ados/board.json")
+}
+
+/// `/run/ados/fc-identity.json`, resolved under [`run_dir`].
+pub fn fc_identity_json() -> PathBuf {
+    resolve("/run/ados/fc-identity.json")
+}
+
+/// `/run/ados/mavlink-router.json`, resolved under [`run_dir`].
+pub fn mavlink_router_json() -> PathBuf {
+    resolve("/run/ados/mavlink-router.json")
+}
+
+/// `/run/ados/link-feedback.json`, resolved under [`run_dir`].
+pub fn link_feedback_json() -> PathBuf {
+    resolve("/run/ados/link-feedback.json")
+}
+
+/// `/run/ados/plugin-loopback-guard.json`, resolved under [`run_dir`].
+pub fn plugin_loopback_guard_json() -> PathBuf {
+    resolve("/run/ados/plugin-loopback-guard.json")
+}
+
+/// `/run/ados/ap-guard.json`, resolved under [`run_dir`].
+pub fn ap_guard_json() -> PathBuf {
+    resolve("/run/ados/ap-guard.json")
+}
+
+/// `/run/ados/logd-push-request.json`, resolved under [`run_dir`].
+pub fn logd_push_request_json() -> PathBuf {
+    resolve("/run/ados/logd-push-request.json")
+}
+
+/// `/run/ados/logd-push-result.json`, resolved under [`run_dir`].
+pub fn logd_push_result_json() -> PathBuf {
+    resolve("/run/ados/logd-push-result.json")
+}
+
+/// `/run/ados/lcd-latency.json`, resolved under [`run_dir`].
+pub fn lcd_latency_json() -> PathBuf {
+    resolve("/run/ados/lcd-latency.json")
+}
+
+/// `/run/ados/lcd-fb-stats.json`, resolved under [`run_dir`].
+pub fn lcd_fb_stats_json() -> PathBuf {
+    resolve("/run/ados/lcd-fb-stats.json")
+}
+
+/// `/run/ados/lcd-state.json`, resolved under [`run_dir`].
+pub fn lcd_state_json() -> PathBuf {
+    resolve("/run/ados/lcd-state.json")
+}
+
+/// `/run/ados/lcd-page-request.json`, resolved under [`run_dir`].
+pub fn lcd_page_request_json() -> PathBuf {
+    resolve("/run/ados/lcd-page-request.json")
+}
+
+/// `/run/ados/lcd-plugin-page.json`, resolved under [`run_dir`].
+pub fn lcd_plugin_page_json() -> PathBuf {
+    resolve("/run/ados/lcd-plugin-page.json")
+}
+
+/// `/run/ados/lcd-plugin-tap.json`, resolved under [`run_dir`].
+pub fn lcd_plugin_tap_json() -> PathBuf {
+    resolve("/run/ados/lcd-plugin-tap.json")
+}
+
+/// `/run/ados/sensing/clock.json`, resolved under [`run_dir`].
+pub fn clock_json() -> PathBuf {
+    resolve("/run/ados/sensing/clock.json")
+}
+
+/// `/run/ados/sensors.json`, resolved under [`run_dir`].
+pub fn sensors_json() -> PathBuf {
+    resolve("/run/ados/sensors.json")
+}
+
+/// `/run/ados/sensorhub.json`, resolved under [`run_dir`].
+pub fn sensorhub_json() -> PathBuf {
+    resolve("/run/ados/sensorhub.json")
+}
+
+/// `/run/ados/gnss.json`, resolved under [`run_dir`].
+pub fn gnss_json() -> PathBuf {
+    resolve("/run/ados/gnss.json")
+}
+
+/// `/run/ados/capture-storage/capture-storage.json`, resolved under [`run_dir`].
+pub fn capture_storage_json() -> PathBuf {
+    resolve("/run/ados/capture-storage/capture-storage.json")
+}
+
+/// `/run/ados/api-internal.sock`, resolved under [`run_dir`].
+pub fn api_internal_sock() -> PathBuf {
+    resolve("/run/ados/api-internal.sock")
+}
+
+/// `/run/ados/aux-cmd.sock`, resolved under [`run_dir`].
+pub fn aux_cmd_sock() -> PathBuf {
+    resolve("/run/ados/aux-cmd.sock")
+}
+
+/// `/run/ados/aux-rpc-responses.sock`, resolved under [`run_dir`].
+pub fn aux_rpc_responses_sock() -> PathBuf {
+    resolve("/run/ados/aux-rpc-responses.sock")
+}
+
+/// `/run/ados/buttons.sock`, resolved under [`run_dir`].
+pub fn buttons_sock() -> PathBuf {
+    resolve("/run/ados/buttons.sock")
+}
+
+/// `/run/ados/cloud-publish.sock`, resolved under [`run_dir`].
+pub fn cloud_publish_sock() -> PathBuf {
+    resolve("/run/ados/cloud-publish.sock")
+}
+
+/// `/run/ados/crsf-cmd.sock`, resolved under [`run_dir`].
+pub fn crsf_cmd_sock() -> PathBuf {
+    resolve("/run/ados/crsf-cmd.sock")
+}
+
+/// `/run/ados/gpio-cmd.sock`, resolved under [`run_dir`].
+pub fn gpio_cmd_sock() -> PathBuf {
+    resolve("/run/ados/gpio-cmd.sock")
+}
+
+/// `/run/ados/groundlink-cmd.sock`, resolved under [`run_dir`].
+pub fn groundlink_cmd_sock() -> PathBuf {
+    resolve("/run/ados/groundlink-cmd.sock")
+}
+
+/// `/run/ados/hid-cmd.sock`, resolved under [`run_dir`].
+pub fn hid_cmd_sock() -> PathBuf {
+    resolve("/run/ados/hid-cmd.sock")
+}
+
+/// `/run/ados/logd.sock`, resolved under [`run_dir`].
+pub fn logd_sock() -> PathBuf {
+    resolve("/run/ados/logd.sock")
+}
+
+/// `/run/ados/logd-query.sock`, resolved under [`run_dir`].
+pub fn logd_query_sock() -> PathBuf {
+    resolve("/run/ados/logd-query.sock")
+}
+
+/// `/run/ados/mavlink.sock`, resolved under [`run_dir`].
+pub fn mavlink_sock() -> PathBuf {
+    resolve("/run/ados/mavlink.sock")
+}
+
+/// `/run/ados/mavlink-ingest.sock`, resolved under [`run_dir`].
+pub fn mavlink_ingest_sock() -> PathBuf {
+    resolve("/run/ados/mavlink-ingest.sock")
+}
+
+/// `/run/ados/pilot.sock`, resolved under [`run_dir`].
+pub fn pilot_sock() -> PathBuf {
+    resolve("/run/ados/pilot.sock")
+}
+
+/// `/run/ados/msp.sock`, resolved under [`run_dir`].
+pub fn msp_sock() -> PathBuf {
+    resolve("/run/ados/msp.sock")
+}
+
+/// `/run/ados/gnss-cmd.sock`, resolved under [`run_dir`].
+pub fn gnss_cmd_sock() -> PathBuf {
+    resolve("/run/ados/gnss-cmd.sock")
+}
+
+/// `/run/ados/pairing.sock`, resolved under [`run_dir`].
+pub fn pairing_sock() -> PathBuf {
+    resolve("/run/ados/pairing.sock")
+}
+
+/// `/run/ados/pic.sock`, resolved under [`run_dir`].
+pub fn pic_sock() -> PathBuf {
+    resolve("/run/ados/pic.sock")
+}
+
+/// `/run/ados/radio-aux.sock`, resolved under [`run_dir`].
+pub fn radio_aux_sock() -> PathBuf {
+    resolve("/run/ados/radio-aux.sock")
+}
+
+/// `/run/ados/radio-cmd.sock`, resolved under [`run_dir`].
+pub fn radio_cmd_sock() -> PathBuf {
+    resolve("/run/ados/radio-cmd.sock")
+}
+
+/// `/run/ados/state.sock`, resolved under [`run_dir`].
+pub fn state_sock() -> PathBuf {
+    resolve("/run/ados/state.sock")
+}
+
+/// `/run/ados/supervisor.sock`, resolved under [`run_dir`].
+pub fn supervisor_sock() -> PathBuf {
+    resolve("/run/ados/supervisor.sock")
+}
+
+/// `/run/ados/swarm.sock`, resolved under [`run_dir`].
+pub fn swarm_sock() -> PathBuf {
+    resolve("/run/ados/swarm.sock")
+}
+
+/// `/run/ados/tunnel-config-cmd.sock`, resolved under [`run_dir`].
+pub fn tunnel_config_cmd_sock() -> PathBuf {
+    resolve("/run/ados/tunnel-config-cmd.sock")
+}
+
+/// `/run/ados/video-cmd.sock`, resolved under [`run_dir`].
+pub fn video_cmd_sock() -> PathBuf {
+    resolve("/run/ados/video-cmd.sock")
+}
+
+/// `/run/ados/video-encoder.sock`, resolved under [`run_dir`].
+pub fn video_encoder_sock() -> PathBuf {
+    resolve("/run/ados/video-encoder.sock")
+}
+
+/// `/run/ados/sensing/sensors.sock`, resolved under [`run_dir`].
+pub fn sensor_bus_sock() -> PathBuf {
+    resolve("/run/ados/sensing/sensors.sock")
+}
+
+/// `/run/ados/vision.sock`, resolved under [`run_dir`].
+pub fn vision_sock() -> PathBuf {
+    resolve("/run/ados/vision.sock")
+}
+
+/// `/run/ados/wfb-cmd.sock`, resolved under [`run_dir`].
+pub fn wfb_cmd_sock() -> PathBuf {
+    resolve("/run/ados/wfb-cmd.sock")
+}
+
+/// `/run/ados/wifi-cmd.sock`, resolved under [`run_dir`].
+pub fn wifi_cmd_sock() -> PathBuf {
+    resolve("/run/ados/wifi-cmd.sock")
+}
+
+/// `/run/ados/plugin-host/_events.sock`, resolved under [`run_dir`].
+pub fn plugin_events_sock() -> PathBuf {
+    resolve("/run/ados/plugin-host/_events.sock")
 }

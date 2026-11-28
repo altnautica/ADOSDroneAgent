@@ -16,11 +16,7 @@ pub const IDENTITY: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// `rig.json` in the agent config directory (`ADOS_ETC_DIR` aware).
 pub fn rig_path() -> PathBuf {
-    std::env::var_os("ADOS_ETC_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/etc/ados"))
-        .join("rig.json")
+    ados_protocol::paths::etc_dir().join("rig.json")
 }
 
 /// The rotations of every rig sensor, by id.

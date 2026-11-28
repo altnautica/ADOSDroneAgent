@@ -1,10 +1,7 @@
 //! Runtime file paths for the CRSF lane service. All runtime state lives in
-//! `/run/ados` (tmpfs). Use the functions rather than the string literals
-//! directly so the `ADOS_RUN_DIR` env override is honoured.
-
-/// Contract E sidecar JSON written by this service: the lane state and link
-/// statistics, ~1 Hz while running plus once on every degraded-state entry.
-pub const CRSF_STATS_JSON: &str = "/run/ados/crsf-stats.json";
+//! the run dir (`ados_protocol::paths::run_dir`, which honours `ADOS_RUN_DIR`).
+//! The sidecar is `crsf-stats.json`, the command socket `crsf-cmd.sock`
+//! (one newline-JSON request → one newline-JSON response per connection).
 
 /// Schema version of the `crsf-stats.json` sidecar, surfaced as its `v`
 /// field. Bump when the field set changes incompatibly; a reader compares it
@@ -12,17 +9,10 @@ pub const CRSF_STATS_JSON: &str = "/run/ados/crsf-stats.json";
 /// anyway on a mismatch. Kept in step with the registry in `contracts.toml`.
 pub const CRSF_STATS_SIDECAR_VERSION: u16 = 2;
 
-/// Command socket this service listens on for the status query and the
-/// programmatic channel injection. One newline-JSON request → one
-/// newline-JSON response per connection. Use `run_path("crsf-cmd.sock")` so
-/// the `ADOS_RUN_DIR` env override is honoured.
-pub const CRSF_CMD_SOCK: &str = "/run/ados/crsf-cmd.sock";
-
-/// Return the path to a run-dir file, honouring the `ADOS_RUN_DIR` override
-/// (`ados_protocol::paths::run_dir`).
+/// Return the path to a run-dir file or registered id, honouring the
+/// `ADOS_RUN_DIR` override (`ados_protocol::paths::run_path`).
 pub fn run_path(name: &str) -> String {
-    ados_protocol::paths::run_dir()
-        .join(name)
+    ados_protocol::paths::run_path(name)
         .to_string_lossy()
         .into_owned()
 }
@@ -79,7 +69,10 @@ mod tests {
             "/tmp/crsf-test-run/crsf-cmd.sock"
         );
         std::env::remove_var("ADOS_RUN_DIR");
-        assert_eq!(run_path("crsf-cmd.sock"), CRSF_CMD_SOCK);
+        assert_eq!(
+            run_path("crsf-cmd.sock"),
+            ados_protocol::paths::crsf_cmd_sock().to_string_lossy()
+        );
     }
 
     #[test]

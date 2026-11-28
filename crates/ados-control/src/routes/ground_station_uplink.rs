@@ -140,7 +140,7 @@ pub async fn get_uplink(State(state): State<AppState>) -> Response {
     if !is_ground_station() {
         return not_ground_station();
     }
-    Json(json!({"uplink": uplink_view(&state.run_dir)})).into_response()
+    Json(json!({"uplink": uplink_view(&state.paths.run_dir)})).into_response()
 }
 
 /// The guard every phone request passes, process-wide, loaded from

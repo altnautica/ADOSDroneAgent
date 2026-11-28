@@ -293,33 +293,6 @@ fn if_none_match_accepts_lists_weak_tags_and_wildcards() {
     assert!(!etag_matches(None, etag));
 }
 
-// ── profile gate ─────────────────────────────────────────────────────────
-
-#[tokio::test]
-async fn a_drone_answers_profile_mismatch_on_both_routes() {
-    let dir = tempfile::tempdir().unwrap();
-    let state = state_with_profile(dir.path(), "drone");
-    let want = json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}});
-
-    let resp = get_tile_packs(State(state.clone())).await;
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(body_json(resp).await, want);
-
-    let resp = get_tile(
-        State(state),
-        AxumPath((
-            "field".to_string(),
-            "0".to_string(),
-            "0".to_string(),
-            "0.mvt".to_string(),
-        )),
-        HeaderMap::new(),
-    )
-    .await;
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(body_json(resp).await, want);
-}
-
 #[tokio::test]
 async fn a_ground_station_passes_the_gate() {
     let dir = tempfile::tempdir().unwrap();

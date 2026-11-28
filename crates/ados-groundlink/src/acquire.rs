@@ -405,15 +405,6 @@ mod tests {
     }
 
     #[test]
-    fn constants_match_python_values() {
-        assert_eq!(DWELL_SECONDS, 0.8);
-        assert_eq!(DWELL_POLLS, 4);
-        assert_eq!(VALID_PACKET_SILENCE_SECONDS, 12.0);
-        assert_eq!(PERIODIC_RETRY_SECONDS, 20.0);
-        assert_eq!(MAX_SWEEP_ROUNDS, 3);
-    }
-
-    #[test]
     fn acquire_state_wire_strings() {
         assert_eq!(AcquireState::Idle.as_str(), "idle");
         assert_eq!(AcquireState::Searching.as_str(), "searching");

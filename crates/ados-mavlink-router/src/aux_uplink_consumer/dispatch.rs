@@ -240,7 +240,7 @@ pub(super) async fn dispatch(
                         return;
                     }
                     let sidecar = ados_protocol::link_feedback::LinkFeedbackSidecar::now(&fb);
-                    let path = ados_protocol::link_feedback::sidecar_path();
+                    let path = ados_protocol::paths::link_feedback_json();
                     if let Err(e) = ados_protocol::link_feedback::write_sidecar_to(&path, &sidecar)
                     {
                         counters

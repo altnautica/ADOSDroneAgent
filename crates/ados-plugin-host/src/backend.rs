@@ -139,93 +139,54 @@ pub fn default_backend(unit_dir: &Path) -> Arc<dyn ServiceBackend> {
     }
 }
 
-/// Write `text` to `path` when it differs from what is there. Returns whether
-/// it wrote.
+/// Write `text` to `path` when it differs from what is there, durably (a power
+/// cut leaves the old unit or the new one, never a truncated file). Returns
+/// whether it wrote.
 fn write_if_changed(path: &Path, text: &str) -> Result<bool, SupervisorError> {
     if std::fs::read_to_string(path).is_ok_and(|current| current == text) {
         return Ok(false);
     }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| SupervisorError(format!("create {}: {e}", parent.display())))?;
-    }
-    std::fs::write(path, text.as_bytes())
+    ados_protocol::sidecar::write_durable(path, text.as_bytes())
         .map_err(|e| SupervisorError(format!("write {}: {e}", path.display())))?;
     Ok(true)
 }
 
 /// Run `program args...` in `cwd`, waiting at most `deadline` for it to exit.
-/// Returns its stdout on exit 0. A child still running at the deadline is
-/// killed and reported as a timeout; a non-zero exit carries its stderr.
+/// Returns its stdout on exit 0. A command still running at the deadline is
+/// killed with its process group and reported as a timeout; a non-zero exit
+/// carries its stderr.
 pub(crate) fn run_bounded(
     program: &str,
     args: &[&str],
     cwd: Option<&Path>,
     deadline: Duration,
 ) -> Result<String, SupervisorError> {
-    use std::io::Read;
-    let label = format!("{program} {}", args.join(" "));
-    let mut command = std::process::Command::new(program);
-    command
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
+    let mut cmd = ados_proc::Cmd::new(program).args(args);
     if let Some(dir) = cwd {
-        command.current_dir(dir);
+        cmd = cmd.cwd(dir);
     }
-    let mut child = command.spawn().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            SupervisorError(format!("{program} not found on this host"))
-        } else {
-            SupervisorError(format!("{label} failed to spawn: {e}"))
+    let label = cmd.label();
+    match cmd.run_blocking(deadline) {
+        ados_proc::RunOutcome::Exited {
+            code: Some(0),
+            stdout,
+            ..
+        } => Ok(stdout),
+        ados_proc::RunOutcome::Exited { stderr, .. } => Err(SupervisorError(format!(
+            "{label} failed: {}",
+            stderr.trim()
+        ))),
+        ados_proc::RunOutcome::TimedOut => Err(SupervisorError(format!(
+            "{label} timed out after {}s",
+            deadline.as_secs_f64()
+        ))),
+        ados_proc::RunOutcome::SpawnFailed(e) => {
+            Err(SupervisorError(format!("{label} failed to spawn: {e}")))
         }
-    })?;
-    // Drain both pipes on their own threads so a chatty child can never block
-    // on a full pipe while this thread waits for it to exit.
-    let drain = |pipe: Option<Box<dyn Read + Send>>| {
-        pipe.map(|mut pipe| {
-            std::thread::spawn(move || {
-                let mut text = String::new();
-                let _ = pipe.read_to_string(&mut text);
-                text
-            })
-        })
-    };
-    let stdout = drain(
-        child
-            .stdout
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
-    let stderr = drain(
-        child
-            .stderr
-            .take()
-            .map(|p| Box::new(p) as Box<dyn Read + Send>),
-    );
-    let started = std::time::Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(SupervisorError(format!(
-                    "{label} timed out after {}s",
-                    deadline.as_secs_f64()
-                )));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Err(SupervisorError(format!("{label} wait failed: {e}"))),
+        ados_proc::RunOutcome::WaitFailed(e) => {
+            Err(SupervisorError(format!("{label} wait failed: {e}")))
         }
-    };
-    let out = stdout.and_then(|h| h.join().ok()).unwrap_or_default();
-    if !status.success() {
-        let text = stderr.and_then(|h| h.join().ok()).unwrap_or_default();
-        return Err(SupervisorError(format!("{label} failed: {}", text.trim())));
     }
-    Ok(out)
 }
 
 /// Runs one external command for a backend: `(program, args)`. The production

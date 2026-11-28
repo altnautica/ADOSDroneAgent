@@ -64,16 +64,6 @@ pub async fn handle(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(serde_json::json!({
-                "detail": {"error": {"code": "E_PROFILE_MISMATCH"}}
-            })),
-        )
-            .into_response();
-    }
-
     let Some(proxy) = &state.aux_rpc_proxy else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -297,16 +287,6 @@ fn relayed_response(resp: ados_protocol::aux_rpc_proxy::RpcResponseOwned) -> Res
     builder
         .body(Body::from(resp.body))
         .unwrap_or_else(|_| (status, Body::empty()).into_response())
-}
-
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role_at(
-        &cfg.agent.profile,
-        &state.pairing_paths.profile_conf,
-        &state.pairing_paths.mesh_role,
-    );
-    profile == "ground-station"
 }
 
 /// The still-encoded path to forward: everything after the peer segment of the

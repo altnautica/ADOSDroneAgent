@@ -245,9 +245,7 @@ fn drive() {
     let mut src = StateSource::new();
     let mut ip = CachedIp::new();
     let mut link = crate::oled_link::OledLink::new();
-    let mut config = ConfigWatch::new(std::path::PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| "/etc/ados/config.yaml".to_string()),
-    ));
+    let mut config = ConfigWatch::new(ados_protocol::paths::config_path());
     let mut rotator = Rotator::default();
     let mut ctx = src.status_only();
     let mut polled_at = std::time::Instant::now();

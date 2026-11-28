@@ -47,7 +47,7 @@ fn tracker(
 }
 
 #[test]
-fn classify_thresholds_match_python() {
+fn classify_thresholds() {
     let cap = cap_to_bytes(1.0); // 1 GiB
                                  // Pick values comfortably inside each band (rounding `as u64` down can
                                  // pull an exact-boundary value back under the threshold, so nudge up).
@@ -187,7 +187,7 @@ async fn poll_emits_threshold_event_only_on_transition() {
 }
 
 #[test]
-fn get_usage_keys_match_python() {
+fn get_usage_keys() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("modem-usage.json");
     let (t, _bus) = tracker(5.0, path, 0, 0);
@@ -206,7 +206,7 @@ fn get_usage_keys_match_python() {
 }
 
 #[test]
-fn get_usage_payload_values_match_python() {
+fn get_usage_payload_values() {
     // 1 GiB cap, 100 MiB used → 100 MB used, 1024 MB cap, ~10 percent, ok.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("modem-usage.json");

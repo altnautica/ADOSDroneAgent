@@ -91,7 +91,7 @@ pub async fn designate(State(_state): State<AppState>, Json(req): Json<Designate
     match client.designate_track(Value::Map(args)).await {
         Ok(resp) => {
             // The engine returns {designated, track_id, camera_id}. Project it
-            // into the FastAPI-shaped JSON the GCS reads.
+            // into the JSON shape the GCS reads.
             let map = resp.as_map().map(|m| m.to_vec()).unwrap_or_default();
             let get = |key: &str| {
                 map.iter()

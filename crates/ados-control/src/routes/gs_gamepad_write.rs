@@ -48,36 +48,6 @@ use crate::state::AppState;
 // Profile gate: ground-station profile only.
 // ---------------------------------------------------------------------------
 
-/// True when the node resolves to the ground-station profile. Resolves through
-/// `current_profile_and_role` (the same source of truth the node advertises on
-/// the wire), so a `profile: auto` node that resolves to a ground station via
-/// `profile.conf` passes the gate, matching the Python `_require_ground_profile`.
-pub(crate) fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-/// The `404` profile-mismatch response, byte-identical to the FastAPI gate.
-pub(crate) fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
-/// Build a gamepad-route 5xx body in the error-object detail shape:
-/// `(status, {"detail": {"error": {"code", "message"}}})`, used when the daemon
-/// command socket is unreachable (its only apply path).
-fn gamepad_error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
-    (
-        status,
-        Json(json!({"detail": {"error": {"code": code, "message": message.into()}}})),
-    )
-        .into_response()
-}
-
 // ---------------------------------------------------------------------------
 // The input command socket seam.
 // ---------------------------------------------------------------------------
@@ -111,8 +81,7 @@ async fn set_primary_cmd(socket: &Path, device_id: &str) -> Option<Value> {
 // PUT /api/v1/ground-station/gamepads/primary
 // ---------------------------------------------------------------------------
 
-/// The `gamepads/primary` request body: a required `device_id` (the Pydantic model carries
-/// `min_length=1`).
+/// The `gamepads/primary` request body: a required, non-empty `device_id`.
 #[derive(Debug, Deserialize)]
 pub struct GamepadPrimaryUpdate {
     pub device_id: String,
@@ -128,17 +97,14 @@ pub async fn put_gamepad_primary(
     State(state): State<AppState>,
     Json(update): Json<GamepadPrimaryUpdate>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
-    match set_primary_cmd(&hid_cmd_sock(&state.run_dir), &update.device_id).await {
+    match set_primary_cmd(&hid_cmd_sock(&state.paths.run_dir), &update.device_id).await {
         // The daemon may report a persist_error, but the running primary
         // updated, so the route still reports success with result: null — the
         // running state is the authority regardless of the persist outcome.
         Some(_reply) => {
             Json(json!({"primary_id": update.device_id, "result": Value::Null})).into_response()
         }
-        None => gamepad_error(
+        None => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_GAMEPAD_PRIMARY_FAILED",
             "input command socket unavailable",
@@ -177,19 +143,6 @@ mod tests {
             }
         });
         sock
-    }
-
-    // ── profile gate ─────────────────────────────────────────────────────────
-
-    #[tokio::test]
-    async fn profile_mismatch_golden_body() {
-        let resp = profile_mismatch();
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-        let body = body_json(resp).await;
-        assert_eq!(
-            body,
-            json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-        );
     }
 
     // ── the command-socket round-trip ─────────────────────────────────────────
@@ -263,7 +216,7 @@ mod tests {
 
     #[tokio::test]
     async fn unavailable_socket_is_the_500_error_object() {
-        let resp = gamepad_error(
+        let resp = crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_GAMEPAD_PRIMARY_FAILED",
             "input command socket unavailable",

@@ -423,8 +423,7 @@ pub(super) async fn tcp_edge(
                     );
                 }
                 McpDecision::Fallthrough => {
-                    // Match the FastAPI message so a GCS that surfaces the body reads
-                    // the same text against either surface.
+                    // The 401 text clients surface for a missing key.
                     return detail(
                         StatusCode::UNAUTHORIZED,
                         "Missing X-ADOS-Key header. This agent is paired and requires authentication.",

@@ -319,12 +319,12 @@ mod tests {
     }
 
     #[test]
-    fn save_then_load_round_trips_and_file_matches_python_bytes() {
+    fn save_then_load_round_trips_with_stable_bytes() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ground-station-uplink.json");
         let order = s(&["wlan0_client", "eth0"]);
         save_priority(&path, &order);
-        // On-disk bytes byte-match Python.
+        // The on-disk bytes are the readers' contract.
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             r#"{"priority": ["wlan0_client", "eth0"]}"#

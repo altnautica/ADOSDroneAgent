@@ -11,7 +11,6 @@
 //! PIC seam alone, which every ground station needs regardless of whether it
 //! has physical buttons.
 
-use std::path::Path;
 use std::sync::{Arc, RwLock};
 
 use anyhow::Result;
@@ -19,9 +18,9 @@ use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::Mutex;
 
 use crate::buttons::{self, default_button_mapping};
-use crate::buttons_ipc::{self, BUTTONS_SOCK};
-use crate::paths::pic_state_json;
-use crate::pic_ipc::{self, PIC_SOCK};
+use crate::buttons_ipc;
+use crate::paths::{buttons_sock, pic_sock, pic_state_json};
+use crate::pic_ipc;
 use ados_hmi::eventbus::ButtonEventBus;
 use ados_hmi::pic::PicArbiter;
 
@@ -106,7 +105,8 @@ async fn serve() -> Result<()> {
         let button_bus = button_bus.clone();
         let sidecar_path = sidecar_path.clone();
         tokio::spawn(async move {
-            let path = Path::new(PIC_SOCK);
+            let path = pic_sock();
+            let path = path.as_path();
             if let Err(e) = pic_ipc::serve(arbiter, button_bus, path, Some(sidecar_path)).await {
                 tracing::error!(error = %e, "pic control socket exited");
             }
@@ -127,7 +127,8 @@ async fn serve() -> Result<()> {
         // reader, so a synthetic press resolves the same action a real one would
         // and a SIGHUP remap reaches both. It stays inert unless the operator
         // sets ADOS_BUTTONS_ALLOW_INJECT=1 (the op checks the env itself).
-        let sidecar = Path::new(buttons::BOARD_SIDECAR);
+        let board = ados_protocol::paths::board_json();
+        let sidecar = board.as_path();
         let mut classifier = ados_hmi::press::PressClassifier::with_pins(
             mapping.clone(),
             buttons::board_pins_or_default(sidecar),
@@ -138,7 +139,8 @@ async fn serve() -> Result<()> {
         let inject = Arc::new(std::sync::Mutex::new(classifier));
         let button_bus = button_bus.clone();
         tokio::spawn(async move {
-            let path = Path::new(BUTTONS_SOCK);
+            let path = buttons_sock();
+            let path = path.as_path();
             if let Err(e) = buttons_ipc::serve_with_inject(button_bus, Some(inject), path).await {
                 tracing::error!(error = %e, "button event socket exited");
             }
@@ -148,7 +150,7 @@ async fn serve() -> Result<()> {
     spawn_button_reader(mapping.clone(), button_bus.clone());
 
     sd_ready();
-    tracing::info!(sock = PIC_SOCK, "ados-pic ready");
+    tracing::info!(sock = %pic_sock().display(), "ados-pic ready");
 
     // Session watchdog: auto-release a stale PIC after the heartbeat timeout and
     // refresh the state sidecar on every tick.
@@ -210,7 +212,7 @@ fn load_button_mapping() -> std::collections::HashMap<String, String> {
 /// present. Best-effort: any read/parse error yields `None` and the caller uses
 /// the defaults.
 fn read_buttons_block() -> Option<serde_norway::Value> {
-    let path = std::env::var("ADOS_CONFIG").unwrap_or_else(|_| "/etc/ados/config.yaml".to_string());
+    let path = ados_protocol::paths::config_path();
     let text = std::fs::read_to_string(path).ok()?;
     let root: serde_norway::Value = serde_norway::from_str(&text).ok()?;
     root.get("ground_station")?
@@ -239,16 +241,15 @@ fn spawn_button_reader(
     mapping: Arc<RwLock<std::collections::HashMap<String, String>>>,
     button_bus: ButtonEventBus,
 ) {
-    use crate::buttons::{
-        button_lines, encoder_lines, ButtonsSkip, EncoderSkip, BOARD_SIDECAR, BUTTON_PINS,
-    };
+    use crate::buttons::{button_lines, encoder_lines, ButtonsSkip, EncoderSkip, BUTTON_PINS};
     use ados_hmi::eventbus::ButtonBusEvent;
     use ados_hmi::press::{ButtonEvent, PressClassifier};
 
+    let board = ados_protocol::paths::board_json();
     tokio::task::spawn_blocking(move || {
         let started = std::time::Instant::now();
         let text = loop {
-            match std::fs::read_to_string(BOARD_SIDECAR) {
+            match std::fs::read_to_string(&board) {
                 Ok(text) => break Some(text),
                 Err(_) if started.elapsed() < SIDECAR_WAIT => {
                     std::thread::sleep(std::time::Duration::from_secs(1));
@@ -258,7 +259,7 @@ fn spawn_button_reader(
         };
         let Some(text) = text else {
             let skip = ButtonsSkip::SidecarUnreadable;
-            tracing::info!(sidecar = BOARD_SIDECAR, "{}", skip.event());
+            tracing::info!(sidecar = %board.display(), "{}", skip.event());
             return;
         };
         let lines = match button_lines(&text) {
@@ -269,7 +270,7 @@ fn spawn_button_reader(
                         tracing::warn!(soc = %soc, "{}", skip.event())
                     }
                     ButtonsSkip::Reserved { gpio } => tracing::warn!(gpio, "{}", skip.event()),
-                    _ => tracing::info!(sidecar = BOARD_SIDECAR, "{}", skip.event()),
+                    _ => tracing::info!(sidecar = %board.display(), "{}", skip.event()),
                 }
                 None
             }
@@ -285,7 +286,7 @@ fn spawn_button_reader(
                         tracing::warn!(gpio, "{}", skip.event())
                     }
                     EncoderSkip::SidecarUnreadable => {
-                        tracing::info!(sidecar = BOARD_SIDECAR, "{}", skip.event())
+                        tracing::info!(sidecar = %board.display(), "{}", skip.event())
                     }
                 }
                 None

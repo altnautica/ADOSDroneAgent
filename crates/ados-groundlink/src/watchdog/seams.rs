@@ -75,18 +75,3 @@ pub trait PresenceCache: Send + Sync {
 pub trait LockedChannelHint: Send + Sync {
     fn persist(&self, channel: u8);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn watchdog_constants_match_python() {
-        assert_eq!(VALID_RX_SILENCE_THRESHOLD_S, 12.0);
-        assert_eq!(PEER_PRESENCE_FRESH_S, 30.0);
-        assert_eq!(COLD_START_HOME_HOLD_S, 75.0);
-        assert_eq!(PEER_PRESENCE_LOST_S, 120.0);
-        assert_eq!(VALID_RX_POLL_INTERVAL_S, 5.0);
-        assert_eq!(RX_HEALTH_SILENCE_THRESHOLD_S, 30.0);
-    }
-}

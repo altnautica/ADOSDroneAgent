@@ -1,6 +1,19 @@
 # Files on ADOS time and the wall-clock uses they keep (check-clock-seam.py).
-#   seam  <path>
-#   allow <path> <pattern> -- <reason>
+#   seam   <path>
+#   scope  <dir>             every source file under it, tests excluded
+#   except <path or dir>     out of a scope
+#   allow  <path> <pattern> -- <reason>
+
+# The on-board command authority, the swarm controller and bus, and the
+# vision engine's logic. The pilot's runtime edges and the setup service are
+# listed file by file below.
+scope crates/ados-pilot/src
+except crates/ados-pilot/src/runtime
+except crates/ados-pilot/src/setup/service.rs
+scope crates/ados-swarm/src
+scope crates/ados-swarmbus/src/service
+scope crates/ados-swarmbus/src/neighbors
+scope crates/ados-vision-engine/src/engine
 
 seam crates/ados-pilot/src/runtime.rs
 seam crates/ados-pilot/src/runtime/mav_link.rs
@@ -15,6 +28,9 @@ seam crates/ados-mavlink-router/src/state/wire.rs
 seam crates/ados-mavlink-router/src/state/battery.rs
 seam crates/ados-mavlink-router/src/state/landed.rs
 seam crates/ados-mavlink-router/src/mission_mirror.rs
+seam crates/ados-swarmbus/src/service.rs
+seam crates/ados-swarmbus/src/bus.rs
+seam crates/ados-swarmbus/src/schedule.rs
 
 allow crates/ados-pilot/src/runtime/mav_link.rs tokio::time::sleep( -- the MAVLink socket reconnect backoff is real time
 allow crates/ados-plugin-host/src/pilot_client.rs Instant::now() -- pilot link liveness (ALIVE) is real time
@@ -22,3 +38,18 @@ allow crates/ados-plugin-host/src/pilot_client.rs tokio::time::sleep( -- pilot s
 allow crates/ados-mavlink-router/src/connection/swarm_setpoint/control.rs tokio::time::sleep( -- swarm socket reconnect backoff is real time
 allow crates/ados-mavlink-router/src/connection/link_state.rs Instant::now() -- PIC sidecar freshness is judged against the file's wall-clock stamps
 allow crates/ados-mavlink-router/src/mission_mirror.rs tokio::time::interval( -- the mirror polls at a fixed wall rate; every deadline it checks reads ADOS time
+allow crates/ados-plugin-host/src/pilot_client.rs tokio::time::timeout( -- a lease reply wait on the pilot socket is real time
+allow crates/ados-pilot/src/events.rs tokio::time::sleep( -- the events socket reconnect backoff is real time
+allow crates/ados-pilot/src/router_state.rs tokio::time::sleep( -- the router state socket reconnect backoff is real time
+allow crates/ados-pilot/src/world/source.rs thread::sleep -- the voxel map file is polled on its own thread at a fixed wall rate
+allow crates/ados-swarm/src/sim.rs Instant::now() -- the anchor of the simulated world's own Instant domain; every later read is the anchor plus its ticks
+allow crates/ados-swarmbus/src/schedule.rs SystemTime::now -- entropy for the beacon jitter when the OS random source fails, not a time
+allow crates/ados-swarmbus/src/service/radio.rs tokio::time::sleep( -- the radio reopen and fleet key re-read pacing is real time
+allow crates/ados-swarmbus/src/service/replay.rs tokio::time::sleep( -- the replay window is written to disk at a fixed wall rate
+allow crates/ados-swarmbus/src/service/state_reader.rs tokio::time::sleep( -- the state socket reconnect pacing is real time
+allow crates/ados-vision-engine/src/engine/depth.rs Instant::now() -- the accelerator permit wait and the inference latency are real time
+allow crates/ados-vision-engine/src/engine/depth.rs tokio::time::sleep( -- the accelerator permit poll is real time
+allow crates/ados-vision-engine/src/engine/models.rs Instant::now() -- inference latency is measured in real time
+allow crates/ados-vision-engine/src/engine/subject.rs mono_ns() -- the newest vehicle position is looked up on the host clock the range feed is stamped with
+allow crates/ados-vision-engine/src/engine/tracking.rs mono_ns() -- frame age and capture-to-publish latency are measured against host capture stamps
+allow crates/ados-vision-engine/src/engine/tracking.rs Instant::now() -- the tracker stage time is measured in real time

@@ -100,8 +100,7 @@ video:
 
 #[test]
 fn an_empty_peer_is_treated_as_no_peer() {
-    // Matches the Python `isinstance(peer_raw, str) and peer_raw` guard: a
-    // present-but-empty value reads as no peer.
+    // A present-but-empty value reads as no peer.
     let yaml = "\
 video:
   wfb:

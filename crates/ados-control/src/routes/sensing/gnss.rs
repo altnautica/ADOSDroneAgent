@@ -16,8 +16,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 
 use ados_rtcm as rtcm;
 use ados_sensorbus::{BusFrame, Kind, Origin};
@@ -77,15 +75,13 @@ pub(crate) async fn put_base_at(sock: &Path, config_path: &Path, body: Value) ->
             "mode must be off, survey or fixed",
         );
     }
-    let reply = match tokio::time::timeout(CMD_TIMEOUT, command(sock, &body)).await {
-        Ok(Ok(v)) => v,
-        _ => {
-            return err(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "E_GNSS_UNAVAILABLE",
-                "the GNSS service is not running",
-            )
-        }
+    let request = json!({"cmd": "set_base", "base": &body});
+    let Ok(reply) = crate::ipc::cmd::roundtrip(sock, &request, CMD_TIMEOUT).await else {
+        return err(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "E_GNSS_UNAVAILABLE",
+            "the GNSS service is not running",
+        );
     };
     if reply["ok"] != true {
         let code = reply["error"].as_str().unwrap_or("E_GNSS_BAD_REQUEST");
@@ -141,16 +137,6 @@ fn persist_base(config_path: &Path, keys: &Map<String, Value>) -> Result<bool, S
     })
     .map(|w| w.wrote)
     .map_err(|e| e.to_string())
-}
-
-async fn command(sock: &Path, base: &Value) -> std::io::Result<Value> {
-    let mut stream = UnixStream::connect(sock).await?;
-    let mut line = serde_json::to_vec(&json!({"cmd": "set_base", "base": base}))?;
-    line.push(b'\n');
-    stream.write_all(&line).await?;
-    let mut reply = String::new();
-    BufReader::new(stream).read_line(&mut reply).await?;
-    Ok(serde_json::from_str(&reply)?)
 }
 
 pub async fn post_rtcm(State(state): State<AppState>, body: axum::body::Bytes) -> Response {

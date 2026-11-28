@@ -15,7 +15,7 @@ from ados.cli.diag import diag_group, frame_delivery_percent
 
 
 def _invoke(payload: dict, monkeypatch) -> str:
-    monkeypatch.setattr("ados.cli.diag._request", lambda *a, **k: payload)
+    monkeypatch.setattr("ados.cli._agent_http.request", lambda *a, **k: (200, payload))
     result = CliRunner().invoke(diag_group, ["link"])
     assert result.exit_code == 0, result.output
     return result.output

@@ -37,7 +37,7 @@ pub fn aggregate_args(
 
 /// The aggregator's stderr log. Its stats go to stdout (read below); stderr
 /// carries only diagnostics, and a file never fills the way an unread pipe does.
-pub(super) const AGGREGATOR_LOG: &str = "/run/ados/wfb-gs-aggregator.log";
+pub(super) const AGGREGATOR_LOG: &str = "wfb-gs-aggregator.log";
 
 /// Spawn the FEC-combine aggregator in its own process group (setpgid/killpg).
 /// stdout is piped: `wfb_rx` prints its per-interval `PKT` stats line there

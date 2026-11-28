@@ -63,9 +63,6 @@ use machine::{
 /// sleep lock) shares the one definition rather than carrying a second.
 pub use machine::STATS_FRESH_CEILING;
 
-/// The radio's own stats sidecar — the source of both signals.
-const WFB_STATS_PATH: &str = "/run/ados/wfb-stats.json";
-
 /// Operator config, read from `video.wfb.pair_rearm`. Default-ON: the deadlock
 /// this recovers from is silent and permanent, so it must not need enabling.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -455,7 +452,7 @@ pub async fn read_signals(
 
 /// Read the radio's fresh verdict from the canonical sidecar path.
 pub async fn read_signals_default(role: BindRole, fresh_ceiling: Duration) -> Option<RearmSignals> {
-    read_signals(role, Path::new(WFB_STATS_PATH), fresh_ceiling).await
+    read_signals(role, &ados_protocol::paths::wfb_stats_json(), fresh_ceiling).await
 }
 
 /// Derive the signals from a parsed `wfb-stats.json` body. `None` when the

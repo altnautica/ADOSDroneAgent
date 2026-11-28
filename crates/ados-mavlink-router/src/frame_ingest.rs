@@ -62,8 +62,8 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 
 use ados_protocol::ipc::InboundCommand;
+use ados_protocol::mavlink::msg_id;
 
-use crate::aux_tee::mavlink_message_id;
 use crate::connection::FcConnection;
 use crate::relayed::RelayedVehicle;
 
@@ -126,7 +126,7 @@ pub struct IngestCountersSnapshot {
 /// any message this build's dialect does not carry, which would silently drop
 /// real traffic from a vehicle running a newer or wider dialect than ours.
 pub fn is_mavlink_frame(frame: &[u8]) -> bool {
-    mavlink_message_id(frame).is_some()
+    msg_id(frame).is_some()
 }
 
 /// Log the counters when they have moved since the last report.

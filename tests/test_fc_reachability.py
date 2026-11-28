@@ -5,7 +5,7 @@ accuracy fix.
 """
 
 from ados.api.runtime import FcStatus
-from ados.setup.hardware_check import _check_fc
+from ados.setup._hw_probes import _check_fc
 
 
 class _FakeRuntime:

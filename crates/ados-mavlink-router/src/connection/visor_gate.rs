@@ -34,7 +34,12 @@ use std::borrow::Cow;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use super::framing::{frame_msg_id, frame_total_len, msg_id_known, STX_V1, STX_V2};
+use ados_protocol::mavlink::{
+    frame_total_len, msg_id as frame_msg_id, IFLAG_SIGNED, STX_V1, STX_V2, V1_HEADER_LEN,
+    V2_HEADER_LEN,
+};
+
+use super::framing::msg_id_known;
 use super::FcConnection;
 
 /// The profile whose flight controller is a sensor hub.
@@ -42,13 +47,6 @@ const VISOR_PROFILE: &str = "visor";
 
 /// At most one drop line per this window.
 const DROP_LOG_EVERY: Duration = Duration::from_secs(5);
-
-/// MAVLink v2 incompat flag: the frame carries a signature.
-const IFLAG_SIGNED: u8 = 0x01;
-
-/// Header lengths before the payload.
-const V2_HEADER_LEN: usize = 10;
-const V1_HEADER_LEN: usize = 6;
 
 const MSG_COMMAND_INT: u32 = 75;
 const MSG_COMMAND_LONG: u32 = 76;

@@ -41,8 +41,6 @@ use rmpv::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast;
 
-use ados_protocol::offload_link::OFFLOAD_LINK_SIDECAR;
-
 use crate::frame_link::{FrameLink, SendError};
 use crate::host::{not_implemented, FlightServices, HostError, HostResult, HostServices};
 use crate::vehicle_events::FcIdentity;
@@ -229,18 +227,18 @@ impl RealHost {
             vision: None,
             plugin_runtime_lookup: None,
             agent_id_lookup: None,
-            display_page_path: PathBuf::from(LCD_PLUGIN_PAGE_PATH),
-            gpio_cmd_path: PathBuf::from(GPIO_CMD_SOCK),
-            radio_aux_cmd_path: PathBuf::from(RADIO_AUX_CMD_SOCK),
-            video_cmd_path: PathBuf::from(VIDEO_CMD_SOCK),
+            display_page_path: ados_protocol::paths::lcd_plugin_page_json(),
+            gpio_cmd_path: ados_protocol::paths::gpio_cmd_sock(),
+            radio_aux_cmd_path: ados_protocol::paths::radio_aux_sock(),
+            video_cmd_path: ados_protocol::paths::video_cmd_sock(),
             aux_stream_owner: Mutex::new(None),
             display_page_owner: Mutex::new(None),
             aux_reader: std::sync::OnceLock::new(),
-            vehicle_state_sock: PathBuf::from(VEHICLE_STATE_SOCK),
+            vehicle_state_sock: ados_protocol::paths::state_sock(),
             state_reader: std::sync::OnceLock::new(),
-            offload_link_path: PathBuf::from(OFFLOAD_LINK_SIDECAR),
+            offload_link_path: ados_protocol::paths::offload_link_json(),
             state_path: PathBuf::from(crate::state::PLUGIN_STATE_PATH),
-            cloud_publish_path: ados_protocol::cloud_publish::socket_path(),
+            cloud_publish_path: ados_protocol::paths::cloud_publish_sock(),
             fc_identity: Arc::new(FcIdentity::default()),
             node_info_sources: NodeInfoSources::from_env(),
             mdns: mdns::MdnsRecords::default(),

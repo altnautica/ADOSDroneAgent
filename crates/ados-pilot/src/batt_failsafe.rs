@@ -83,6 +83,32 @@ const POSXY_GNSS_FREE: [f32; 2] = [4.0, POSXY_EXTERNAL_NAV];
 /// (`AP_BattMonitor_Backend::capacity_remaining_pct`).
 pub const CAPACITY_MIN_MAH: f32 = 10.0;
 
+/// The battery levels on charge used, as fractions of `BATT_CAPACITY`:
+/// low (`BATT_LOW_MAH`) at 30 %, critical (`BATT_CRT_MAH`) at 15 %.
+///
+/// - Low at 30 %: the floor of the return reserve. The pilot reads its own
+///   low-battery trigger from `BATT_LOW_MAH` / `BATT_CAPACITY`, so the FC's
+///   level and the pilot's reserve act at the same charge, never below the
+///   floor. The FC's capacity failsafe has no timer, and the pilot starts
+///   its countdown at the whole percentage 30 (up to 1 % earlier), so at the
+///   floor itself the FC's action can come within the countdown; it is the
+///   same return or landing.
+/// - Critical at 15 %: half the floor, kept for the landing.
+///
+/// 20 % / 10 % was too little: a 5000 mAh 4S pack warmed by its own
+/// load holds its voltage until about 4500 mAh used, then falls off. On the
+/// simulator's 5 Ah survey (about 23 A) a 20 % low at 702 s left the return
+/// from the far orbit reaching critical 20 m over the pad at 778 s, and the
+/// pack lost thrust in the descent. A fixed share has to cover the longest
+/// return plus the descent on that cliff.
+///
+/// A LiPo's resting voltage is too flat to place either level (from 20 % to
+/// 10 % left a graphene LiPo cell's open-circuit voltage falls only from
+/// about 3.72 V to 3.685 V), and a voltage level judged on the loaded
+/// voltage trips early under a hover's sag. The voltage levels the initial
+/// tune writes stay as a backstop for a wrong capacity or current sensor.
+pub const CAPACITY_RESERVE: [(&str, f32); 2] = [("BATT_LOW_MAH", 0.30), ("BATT_CRT_MAH", 0.15)];
+
 const SETUP_STRINGS_JSON: &str =
     include_str!("../../../web-shared/src/cockpit-spec/setup-strings.json");
 

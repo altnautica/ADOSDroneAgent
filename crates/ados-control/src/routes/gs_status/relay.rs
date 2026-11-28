@@ -102,17 +102,14 @@ pub(super) fn stale_snapshot_body(last_known: Map<String, Value>) -> Value {
 /// current the body is the nulled `stale: true` shape, never the counters a dead
 /// relay loop last wrote.
 pub async fn get_wfb_relay_status(State(state): State<AppState>) -> Response {
-    let role = match ground_station_role(&state) {
-        Some(r) => r,
-        None => return profile_mismatch(),
-    };
+    let role = ground_station_role(&state);
     if role != "relay" {
         return wrong_role("relay");
     }
     if let Some(detail) = latest_event_detail(&state, "gs.relay_state").await {
         return Json(fresh_snapshot_body(detail)).into_response();
     }
-    let path = wfb_relay_path(&state.run_dir);
+    let path = wfb_relay_path(&state.paths.run_dir);
     match read_fresh_json(&path, SystemTime::now()) {
         Some(snap) => Json(fresh_snapshot_body(snap)).into_response(),
         None => Json(stale_snapshot_body(
@@ -130,17 +127,14 @@ pub async fn get_wfb_relay_status(State(state): State<AppState>) -> Response {
 /// current, `relays` is `null` under `stale: true` — NOT the empty list, which
 /// reads as "looked, found no relays".
 pub async fn get_wfb_receiver_relays(State(state): State<AppState>) -> Response {
-    let role = match ground_station_role(&state) {
-        Some(r) => r,
-        None => return profile_mismatch(),
-    };
+    let role = ground_station_role(&state);
     if role != "receiver" {
         return wrong_role("receiver");
     }
     if let Some(detail) = latest_event_detail(&state, "gs.receiver_state").await {
         return Json(slice_receiver_relays(&detail)).into_response();
     }
-    match read_fresh_json(&wfb_receiver_path(&state.run_dir), SystemTime::now()) {
+    match read_fresh_json(&wfb_receiver_path(&state.paths.run_dir), SystemTime::now()) {
         Some(snap) => Json(slice_receiver_relays(&snap)).into_response(),
         None => Json(json!({"relays": Value::Null, "stale": true})).into_response(),
     }
@@ -155,17 +149,14 @@ pub async fn get_wfb_receiver_relays(State(state): State<AppState>) -> Response 
 /// every counter is `null` under `stale: true`, because a zeroed counter and a
 /// `up: false` are readings this node cannot make when nothing is reporting.
 pub async fn get_wfb_receiver_combined(State(state): State<AppState>) -> Response {
-    let role = match ground_station_role(&state) {
-        Some(r) => r,
-        None => return profile_mismatch(),
-    };
+    let role = ground_station_role(&state);
     if role != "receiver" {
         return wrong_role("receiver");
     }
     if let Some(detail) = latest_event_detail(&state, "gs.receiver_state").await {
         return Json(slice_receiver_combined(&detail)).into_response();
     }
-    match read_fresh_json(&wfb_receiver_path(&state.run_dir), SystemTime::now()) {
+    match read_fresh_json(&wfb_receiver_path(&state.paths.run_dir), SystemTime::now()) {
         Some(snap) => Json(slice_receiver_combined(&snap)).into_response(),
         None => Json(receiver_combined_stale()).into_response(),
     }
@@ -218,11 +209,8 @@ pub(super) fn receiver_combined_stale() -> Value {
 /// configured default dressed up as a reading. `404` `E_PROFILE_MISMATCH` off a
 /// ground-station node.
 pub async fn get_wfb(State(state): State<AppState>) -> Response {
-    if ground_station_role(&state).is_none() {
-        return profile_mismatch();
-    }
     Json(wfb_view_from(
-        &wfb_stats_path(&state.run_dir),
+        &wfb_stats_path(&state.paths.run_dir),
         SystemTime::now(),
     ))
     .into_response()

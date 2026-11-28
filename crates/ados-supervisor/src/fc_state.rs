@@ -7,9 +7,6 @@
 use std::path::Path;
 use std::time::Duration;
 
-/// The vehicle-state socket the MAVLink service publishes snapshots on.
-pub const STATE_SOCK: &str = "/run/ados/state.sock";
-
 /// Extract the FC armed flag from one state-socket snapshot, reading whichever
 /// wire form the producer emits (v1 newline JSON or v2 length-prefixed msgpack)
 /// via the shared auto-detecting state reader. `None` on a clean EOF, a framing
@@ -41,9 +38,9 @@ pub async fn read_fc_armed_at(sock: &Path) -> Option<bool> {
         .flatten()
 }
 
-/// [`read_fc_armed_at`] against the live [`STATE_SOCK`].
+/// [`read_fc_armed_at`] against the live vehicle-state socket.
 pub async fn read_fc_armed() -> Option<bool> {
-    read_fc_armed_at(Path::new(STATE_SOCK)).await
+    read_fc_armed_at(&ados_protocol::paths::state_sock()).await
 }
 
 #[cfg(test)]

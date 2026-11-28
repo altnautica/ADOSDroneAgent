@@ -40,6 +40,13 @@ pub use profile::{
     PROFILE_CONF,
 };
 
+/// The flock serialising every rewrite of the canonical config document (the
+/// control plane's PUTs, the supervisor's bind writer, the Python writer),
+/// under the run directory. A lock only one participant takes is not a lock.
+pub fn config_lock_path() -> std::path::PathBuf {
+    ados_protocol::paths::run_path("config.yaml.lock")
+}
+
 use std::collections::HashMap;
 use std::fmt::Display;
 use std::path::Path;

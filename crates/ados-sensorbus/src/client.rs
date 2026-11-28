@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_protocol::frame::{decode_len, HEADER_SIZE};
+use bytes::{Bytes, BytesMut};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
@@ -18,22 +20,39 @@ use crate::MAX_FRAME_BYTES;
 const QUEUE: usize = 512;
 const RECONNECT: Duration = Duration::from_millis(500);
 
+/// Read and check one length prefix, returning it and the body length.
+async fn read_len<R: AsyncRead + Unpin>(r: &mut R) -> io::Result<([u8; HEADER_SIZE], usize)> {
+    let mut header = [0u8; HEADER_SIZE];
+    r.read_exact(&mut header).await?;
+    // An oversized length is not InvalidData: the stream cannot be realigned
+    // past it.
+    let len = decode_len(header, MAX_FRAME_BYTES, false).map_err(io::Error::other)?;
+    Ok((header, len))
+}
+
 /// Read one length-prefixed frame. A frame failing to decode is an
 /// `InvalidData` error; the stream stays aligned for the next one.
 pub async fn read_frame<R: AsyncRead + Unpin>(
     r: &mut R,
     buf: &mut Vec<u8>,
 ) -> io::Result<BusFrame> {
-    let mut len = [0u8; 4];
-    r.read_exact(&mut len).await?;
-    let len = u32::from_be_bytes(len) as usize;
-    if len > MAX_FRAME_BYTES {
-        // Not InvalidData: the stream cannot be realigned past it.
-        return Err(io::Error::other("frame too large"));
-    }
+    let (_, len) = read_len(r).await?;
     buf.resize(len, 0);
     r.read_exact(buf).await?;
     decode_body(buf).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Read one frame as it is on the wire (length prefix and body), frozen so
+/// it can be forwarded to any number of readers without another copy. `buf`
+/// is reused once every earlier frame read through it has been dropped.
+pub async fn read_raw<R: AsyncRead + Unpin>(r: &mut R, buf: &mut BytesMut) -> io::Result<Bytes> {
+    let (header, len) = read_len(r).await?;
+    buf.clear();
+    buf.reserve(HEADER_SIZE + len);
+    buf.extend_from_slice(&header);
+    buf.resize(HEADER_SIZE + len, 0);
+    r.read_exact(&mut buf[HEADER_SIZE..]).await?;
+    Ok(buf.split().freeze())
 }
 
 /// Publishes frames to the broker from a background task. Publishing never

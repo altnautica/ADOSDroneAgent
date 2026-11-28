@@ -28,6 +28,8 @@ from ados.core.paths import PAIRING_JSON
 #: Default per-request timeout, seconds. Installs pass ``None`` (no read limit)
 #: because the agent answers only once a download and install have finished.
 DEFAULT_TIMEOUT = 30.0
+#: Default for :func:`request`, the short JSON reads and writes most commands make.
+JSON_TIMEOUT = 10.0
 CONNECT_TIMEOUT = 5.0
 
 
@@ -135,27 +137,37 @@ def call(
     return AgentResponse(response.status_code, _decode(response), answered)
 
 
-def call_json(
+def request(
     method: str,
     path: str,
     *,
     json_body: Any = None,
     params: dict[str, str] | None = None,
-    timeout: float | None = DEFAULT_TIMEOUT,
-) -> dict[str, Any]:
-    """:func:`call` for commands that only handle success: the body as a dict.
+    timeout: float | None = JSON_TIMEOUT,
+    check: bool = True,
+) -> tuple[int, dict[str, Any]]:
+    """:func:`call` for JSON commands: ``(status, body)`` with the body as a dict.
 
-    A non-2xx answer raises :class:`click.ClickException` naming the status;
-    a non-object body is wrapped as ``{"data": body}``.
+    A text body is wrapped as ``{"text": body}`` and any other non-object body
+    as ``{"data": body}``. With ``check`` (the default) a non-2xx answer raises
+    :class:`click.ClickException` naming the status and the agent's ``detail``;
+    pass ``check=False`` to map the status yourself.
     """
     response = call(method, path, json_body=json_body, params=params, timeout=timeout)
-    if not response.ok:
-        detail = response.body if isinstance(response.body, str) else json.dumps(response.body)
+    raw = response.body
+    body: dict[str, Any]
+    if isinstance(raw, dict):
+        body = raw
+    elif isinstance(raw, str):
+        body = {"text": raw}
+    else:
+        body = {"data": raw}
+    if check and not response.ok:
+        detail = body.get("detail") or body.get("text") or json.dumps(body)
         raise click.ClickException(
-            f"Agent API returned {response.status} for {path}: {detail[:160]}"
+            f"Agent API returned {response.status} for {path}: {str(detail)[:160]}"
         )
-    body = response.body
-    return body if isinstance(body, dict) else {"data": body}
+    return response.status, body
 
 
 def download(path: str, dest: Path, *, timeout: float | None) -> AgentResponse:

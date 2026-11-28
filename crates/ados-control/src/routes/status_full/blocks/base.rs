@@ -85,13 +85,13 @@ pub(crate) fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64>
     }
 }
 
-/// Round to one decimal place, matching the Python `round(x, 1)`.
+/// Round to one decimal place.
 pub(crate) fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 
 /// Round to the nearest integer with round-half-to-even (banker's rounding),
-/// byte-matching the Python built-in `round(x)` the MB conversions use. The
+/// the rounding the MB conversions use on the wire. The
 /// distinction only bites at an exact `.5` (which a real byte/MB conversion almost
 /// never hits), but the contract is byte-parity, so the tie-break must match.
 pub(crate) fn round_int(v: f64) -> i64 {
@@ -274,14 +274,14 @@ pub(crate) fn parse_fallback_line(line: &str) -> Option<Value> {
 // logd query seam + shared helpers.
 // ---------------------------------------------------------------------------
 
-/// `bool(map.get(key, False))` — Python truthiness over the value, defaulting to
+/// JSON truthiness over the value at `key`, defaulting to
 /// `false` when the key is absent.
 pub(crate) fn json_truthy_default_false(map: &Map<String, Value>, key: &str) -> bool {
     map.get(key).map(json_truthy).unwrap_or(false)
 }
 
-/// The current wall-clock time in seconds (float) since the Unix epoch, matching
-/// the Python `time.time()` used for the sidecar freshness gate.
+/// The current wall-clock time in seconds (float) since the Unix epoch, used
+/// for the sidecar freshness gate.
 pub(crate) fn now_unix_secs() -> f64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()

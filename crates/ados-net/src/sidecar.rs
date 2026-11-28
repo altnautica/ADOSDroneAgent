@@ -114,7 +114,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tmp_sibling_matches_python_with_suffix() {
+    fn tmp_sibling_suffix_rules() {
         // `.json` → `.json.tmp` (replaces the trailing extension, not appends).
         assert_eq!(
             tmp_sibling(Path::new("/etc/ados/ground-station-uplink.json")),

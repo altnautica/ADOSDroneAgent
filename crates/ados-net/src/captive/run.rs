@@ -32,9 +32,7 @@ pub async fn run() -> ExitCode {
         tracing::info!(reason, "captive_dns_inactive");
         return ExitCode::SUCCESS;
     }
-    let config =
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
-    let port = api_port(Path::new(&config));
+    let port = api_port(&ados_protocol::paths::config_path());
     run_on(
         SocketAddr::from(([0, 0, 0, 0], DNS_PORT)),
         SocketAddr::from(([0, 0, 0, 0], HTTP_PORT)),

@@ -20,7 +20,7 @@ def _invoke(status_payload: dict, bind_payload: dict | None = None) -> str:
             return (200, bind_payload or {})
         return (200, status_payload)
 
-    with patch("ados.cli.radio._request", side_effect=fake_request):
+    with patch("ados.cli._agent_http.request", side_effect=fake_request):
         result = runner.invoke(radio_group, ["status"])
     return result.output
 

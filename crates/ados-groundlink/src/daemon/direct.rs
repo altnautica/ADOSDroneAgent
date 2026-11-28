@@ -180,6 +180,7 @@ pub(super) async fn run_direct(
             .await
             .map_err(|e| tracing::warn!(error = %e, "pilot_relay_uplink_unavailable"))
             .ok(),
+        aux_counters.clone(),
     );
     {
         let relay = pilot_relay.clone();
@@ -197,7 +198,7 @@ pub(super) async fn run_direct(
         let sinks = crate::AuxSinksOwned {
             mavlink: mavlink_ingest.clone(),
             rpc_response: Some(ados_protocol::aux_rpc_proxy::AuxRpcResponseIngest::new(
-                ados_protocol::aux_rpc_proxy::DEFAULT_RESPONSE_SOCK,
+                ados_protocol::paths::aux_rpc_responses_sock(),
             )),
             config_tunnel: Some(config_tunnel_ingest.clone()),
             app_stream: app_lane
@@ -371,7 +372,7 @@ pub(super) async fn wait_for_fleet_identity(
         // on an unprovisioned node, and withholding the watchdog here would put
         // a box that is waiting to be paired into a restart loop.
         progress.mark();
-        let config = WfbConfig::load_from(std::path::Path::new(CONFIG_YAML));
+        let config = WfbConfig::load_from(&ados_protocol::paths::config_path());
         let Some(err) = ados_radio::config::fleet_identity_error(
             config.fleet_id,
             config.fleet_slot,

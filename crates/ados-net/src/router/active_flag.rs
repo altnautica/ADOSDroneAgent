@@ -104,7 +104,7 @@ enum FlagOp {
 impl ActiveFlagWriter {
     /// Writer targeting the canonical `UPLINK_ACTIVE_FLAG` path.
     pub fn new() -> Self {
-        Self::with_path(paths::uplink_active_flag().to_path_buf())
+        Self::with_path(paths::uplink_active_flag())
     }
 
     /// Writer targeting an explicit path (tests).

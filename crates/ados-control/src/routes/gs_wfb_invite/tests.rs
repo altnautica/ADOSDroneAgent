@@ -59,7 +59,7 @@ fn create(store: &mut InviteStore, phone_pub: &[u8], id: &str, now: i64) -> Resp
         phone_pub_b64: b64(phone_pub),
         label: Some("Pilot phone".into()),
     };
-    create_with(true, store, &req, id.into(), true, now)
+    create_with(store, &req, id.into(), true, now)
 }
 
 fn b64d(v: &Value) -> Vec<u8> {
@@ -86,21 +86,21 @@ async fn create_approve_fetch_once_then_gone() {
     assert_eq!(body["expires_at_ms"], T0 + INVITE_TTL_MS);
     assert_eq!(body["phone_fingerprint"], phone_fingerprint(&phone.public));
 
-    let list = body_json(list_with(true, &mut store, T0 + 1)).await;
+    let list = body_json(list_with(&mut store, T0 + 1)).await;
     assert_eq!(list["pending"].as_array().unwrap().len(), 1);
     assert_eq!(list["pending"][0]["label"], "Pilot phone");
 
-    let resp = fetch_with(true, &mut store, id, T0 + 2);
+    let resp = fetch_with(&mut store, id, T0 + 2);
     assert_eq!(resp.status(), StatusCode::ACCEPTED);
     assert_eq!(body_json(resp).await, json!({"state": "pending"}));
 
-    let resp = approve_with(true, &mut store, id, || Ok(material()), no_issue, T0 + 3);
+    let resp = approve_with(&mut store, id, || Ok(material()), no_issue, T0 + 3);
     assert_eq!(resp.status(), StatusCode::OK);
     // Approved invites leave the pending list.
-    let list = body_json(list_with(true, &mut store, T0 + 4)).await;
+    let list = body_json(list_with(&mut store, T0 + 4)).await;
     assert!(list["pending"].as_array().unwrap().is_empty());
 
-    let resp = fetch_with(true, &mut store, id, T0 + 5);
+    let resp = fetch_with(&mut store, id, T0 + 5);
     assert_eq!(resp.status(), StatusCode::OK);
     let sealed = body_json(resp).await;
     let plaintext = open_from_peer(
@@ -149,7 +149,7 @@ async fn create_approve_fetch_once_then_gone() {
         material().ground.uplink_key.to_vec()
     );
 
-    let resp = fetch_with(true, &mut store, id, T0 + 6);
+    let resp = fetch_with(&mut store, id, T0 + 6);
     assert_eq!(resp.status(), StatusCode::GONE);
     assert_eq!(body_json(resp).await, json!({"state": "expired"}));
 }
@@ -160,14 +160,11 @@ async fn reject_answers_403_and_cannot_be_approved() {
     let mut store = InviteStore::new();
     let id = "aa";
     create(&mut store, &phone.public, id, T0);
-    assert_eq!(
-        reject_with(true, &mut store, id, T0 + 1).status(),
-        StatusCode::OK
-    );
-    let resp = fetch_with(true, &mut store, id, T0 + 2);
+    assert_eq!(reject_with(&mut store, id, T0 + 1).status(), StatusCode::OK);
+    let resp = fetch_with(&mut store, id, T0 + 2);
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     assert_eq!(body_json(resp).await, json!({"state": "rejected"}));
-    let resp = approve_with(true, &mut store, id, || Ok(material()), no_issue, T0 + 3);
+    let resp = approve_with(&mut store, id, || Ok(material()), no_issue, T0 + 3);
     assert_eq!(resp.status(), StatusCode::CONFLICT);
 }
 
@@ -177,20 +174,12 @@ async fn pending_and_uncollected_invites_expire_to_410() {
     let mut store = InviteStore::new();
     create(&mut store, &phone.public, "p", T0);
     create(&mut store, &phone.public, "a", T0);
-    approve_with(
-        true,
-        &mut store,
-        "a",
-        || Ok(material()),
-        no_issue,
-        T0 + 60_000,
-    );
+    approve_with(&mut store, "a", || Ok(material()), no_issue, T0 + 60_000);
 
     // The pending one lapses at T0 + TTL; the approved one has its own window.
-    let resp = fetch_with(true, &mut store, "p", T0 + INVITE_TTL_MS);
+    let resp = fetch_with(&mut store, "p", T0 + INVITE_TTL_MS);
     assert_eq!(resp.status(), StatusCode::GONE);
     let resp = approve_with(
-        true,
         &mut store,
         "p",
         || Ok(material()),
@@ -198,16 +187,11 @@ async fn pending_and_uncollected_invites_expire_to_410() {
         T0 + INVITE_TTL_MS,
     );
     assert_eq!(resp.status(), StatusCode::GONE);
-    let resp = fetch_with(true, &mut store, "a", T0 + 60_000 + INVITE_TTL_MS);
+    let resp = fetch_with(&mut store, "a", T0 + 60_000 + INVITE_TTL_MS);
     assert_eq!(resp.status(), StatusCode::GONE);
 
     // Long after, the tombstones are forgotten.
-    let resp = fetch_with(
-        true,
-        &mut store,
-        "p",
-        T0 + 10 * INVITE_TTL_MS + TOMBSTONE_MS,
-    );
+    let resp = fetch_with(&mut store, "p", T0 + 10 * INVITE_TTL_MS + TOMBSTONE_MS);
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
@@ -226,7 +210,7 @@ async fn a_fifth_pending_invite_is_refused() {
         "E_INVITE_LIMIT"
     );
     // Deciding one frees a place.
-    reject_with(true, &mut store, "id0", T0 + 1);
+    reject_with(&mut store, "id0", T0 + 1);
     assert_eq!(
         create(&mut store, &phone.public, "id5", T0 + 2).status(),
         StatusCode::CREATED
@@ -254,7 +238,7 @@ async fn bad_phone_key_and_unpaired_station_are_refused() {
         phone_pub_b64: b64(&[9u8; 32]),
         label: None,
     };
-    let resp = create_with(true, &mut store, &req, "y".into(), false, T0);
+    let resp = create_with(&mut store, &req, "y".into(), false, T0);
     assert_eq!(resp.status(), StatusCode::CONFLICT);
     assert_eq!(
         body_json(resp).await["detail"]["error"]["code"],
@@ -264,7 +248,6 @@ async fn bad_phone_key_and_unpaired_station_are_refused() {
     let phone = generate_keypair();
     create(&mut store, &phone.public, "z", T0);
     let resp = approve_with(
-        true,
         &mut store,
         "z",
         || Err(MaterialError::NotPaired),
@@ -273,7 +256,6 @@ async fn bad_phone_key_and_unpaired_station_are_refused() {
     );
     assert_eq!(resp.status(), StatusCode::CONFLICT);
     let resp = approve_with(
-        true,
         &mut store,
         "z",
         || Err(MaterialError::HopKeyUnavailable),
@@ -283,36 +265,13 @@ async fn bad_phone_key_and_unpaired_station_are_refused() {
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     // A failed approval leaves the invite pending.
     assert_eq!(
-        fetch_with(true, &mut store, "z", T0 + 2).status(),
+        fetch_with(&mut store, "z", T0 + 2).status(),
         StatusCode::ACCEPTED
     );
     assert_eq!(
-        fetch_with(true, &mut store, "nope", T0 + 2).status(),
+        fetch_with(&mut store, "nope", T0 + 2).status(),
         StatusCode::NOT_FOUND
     );
-}
-
-#[tokio::test]
-async fn drone_profile_gets_404_on_every_route() {
-    let mut store = InviteStore::new();
-    let req = CreateInviteRequest {
-        phone_pub_b64: b64(&generate_keypair().public),
-        label: None,
-    };
-    for resp in [
-        create_with(false, &mut store, &req, "d".into(), true, T0),
-        list_with(false, &mut store, T0),
-        approve_with(false, &mut store, "d", || Ok(material()), no_issue, T0),
-        reject_with(false, &mut store, "d", T0),
-        fetch_with(false, &mut store, "d", T0),
-    ] {
-        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-        assert_eq!(
-            body_json(resp).await,
-            json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-        );
-    }
-    assert!(store.invites.is_empty());
 }
 
 /// Two approvals of one invite race: both read it pending and mint a key
@@ -334,7 +293,6 @@ async fn a_second_approval_of_one_invite_keeps_the_key_the_phone_holds() {
     };
     let (first, second) = ([0x11u8; 32], [0x22u8; 32]);
     let resp = approve_with(
-        true,
         &mut store,
         id,
         || Ok(with_key(first)),
@@ -343,7 +301,6 @@ async fn a_second_approval_of_one_invite_keeps_the_key_the_phone_holds() {
     );
     assert_eq!(resp.status(), StatusCode::OK);
     let resp = approve_with(
-        true,
         &mut store,
         id,
         || Ok(with_key(second)),
@@ -358,7 +315,7 @@ async fn a_second_approval_of_one_invite_keeps_the_key_the_phone_holds() {
     assert_eq!(kept[0].fingerprint, phone_fingerprint(&phone.public));
     assert_eq!(kept[0].label, "Pilot phone");
     // The key the box kept is the one sealed into the phone's bundle.
-    let sealed = body_json(fetch_with(true, &mut store, id, T0 + 3)).await;
+    let sealed = body_json(fetch_with(&mut store, id, T0 + 3)).await;
     let plaintext = open_from_peer(
         &phone.secret.to_bytes(),
         &b64d(&sealed["gs_eph_pub_b64"]),
@@ -379,7 +336,6 @@ async fn an_uplink_key_that_cannot_be_stored_leaves_the_invite_pending() {
     let mut store = InviteStore::new();
     create(&mut store, &phone.public, "k", T0);
     let resp = approve_with(
-        true,
         &mut store,
         "k",
         || Ok(material()),
@@ -392,7 +348,7 @@ async fn an_uplink_key_that_cannot_be_stored_leaves_the_invite_pending() {
         "E_UPLINK_KEY_STORE"
     );
     assert_eq!(
-        fetch_with(true, &mut store, "k", T0 + 2).status(),
+        fetch_with(&mut store, "k", T0 + 2).status(),
         StatusCode::ACCEPTED
     );
 }

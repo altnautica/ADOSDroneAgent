@@ -127,9 +127,9 @@ impl AgentSigning {
     /// (`ADOS_CONFIG`'s directory, as the control plane writes it, else
     /// [`DEFAULT_KEY_PATH`]) and the timestamp at [`DEFAULT_TS_PATH`].
     pub fn from_config(enabled: bool) -> Self {
-        let key_path = std::env::var("ADOS_CONFIG")
-            .ok()
-            .and_then(|c| Path::new(&c).parent().map(|d| d.join(KEY_FILE)))
+        let key_path = ados_protocol::paths::config_path()
+            .parent()
+            .map(|d| d.join(KEY_FILE))
             .unwrap_or_else(|| DEFAULT_KEY_PATH.into());
         Self::new(enabled, key_path, DEFAULT_TS_PATH.into())
     }

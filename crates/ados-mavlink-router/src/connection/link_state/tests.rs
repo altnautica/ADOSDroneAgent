@@ -1,15 +1,6 @@
 use super::*;
 
 #[test]
-fn only_a_v2_frame_with_the_signed_flag_is_signed() {
-    assert!(frame_is_signed(&[0xFD, 9, 0x01, 0]));
-    assert!(!frame_is_signed(&[0xFD, 9, 0x00, 0]));
-    // MAVLink 1 has no signing.
-    assert!(!frame_is_signed(&[0xFE, 9, 0x01, 0]));
-    assert!(!frame_is_signed(&[0xFD]));
-}
-
-#[test]
 fn only_a_cdc_acm_node_is_the_usb_link() {
     assert!(device_is_usb("/dev/ttyACM0"));
     assert!(!device_is_usb("/dev/ttyAMA0"));

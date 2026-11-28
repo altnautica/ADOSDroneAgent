@@ -20,8 +20,7 @@ impl TriggerError {
     }
 }
 
-/// The validated window selector ready to be written as a trigger file. Mirrors
-/// the Python `PushRequest`.
+/// The validated window selector ready to be written as a trigger file.
 pub(super) struct PushRequest {
     pub(super) session: Option<i64>,
     pub(super) since_us: Option<i64>,
@@ -72,11 +71,10 @@ or a relative duration like -5m"
 }
 
 /// Parse a `90s` / `5m` / `2h` / `1d` / `500ms` magnitude+unit into microseconds.
-/// `None` on a malformed input. Matches the Python `_parse_relative`.
+/// `None` on a malformed input.
 pub(super) fn parse_relative(rest: &str) -> Option<i64> {
     let rest = rest.trim();
-    // Split at the first ASCII alphabetic char (the unit), as the Python does:
-    // `next((i for i,c in enumerate(rest) if c.isascii() and c.isalpha()), None)`.
+    // Split at the first ASCII alphabetic char (the unit).
     let split = rest
         .char_indices()
         .find(|(_, c)| c.is_ascii_alphabetic())
@@ -98,9 +96,9 @@ pub(super) fn parse_relative(rest: &str) -> Option<i64> {
 }
 
 /// Parse a bare `YYYY-MM-DDTHH:MM:SS` (space or `T` separator), read as UTC, into
-/// an epoch-microsecond integer. `None` when it is not that shape. Mirrors the
-/// Python `_parse_iso_utc` (`datetime.fromisoformat` after normalizing the
-/// separator + stripping a trailing `Z`, then read as UTC when naive).
+/// an epoch-microsecond integer. `None` when it is not that shape. An ISO-8601
+/// string with either separator and an optional trailing `Z` is accepted; a
+/// naive time reads as UTC.
 pub(super) fn parse_iso_utc(s: &str) -> Option<i64> {
     let normalized = s.replace(' ', "T");
     let normalized = normalized.strip_suffix('Z').unwrap_or(&normalized);
@@ -158,7 +156,7 @@ pub(super) fn civil_to_unix_secs(s: &str) -> Option<i64> {
 
 /// Normalize and validate the requested window kinds. An empty/absent list selects
 /// all four; an unknown kind is `Err(bad_kind)`; order is preserved and duplicates
-/// dropped. Matches the Python `validate_kinds`.
+/// dropped.
 pub(super) fn validate_kinds(kinds: Option<Vec<String>>) -> Result<Vec<String>, TriggerError> {
     let kinds = match kinds {
         Some(k) if !k.is_empty() => k,
@@ -183,8 +181,8 @@ pub(super) fn validate_kinds(kinds: Option<Vec<String>>) -> Result<Vec<String>, 
     Ok(seen)
 }
 
-/// Validate the operator's selector into a `PushRequest`, mirroring the Python
-/// `build_request` (`parse_since` then `validate_kinds`).
+/// Validate the operator's selector into a `PushRequest` (the `since` parse,
+/// then the kinds).
 pub(super) fn build_request(
     session: Option<i64>,
     since: Option<&str>,

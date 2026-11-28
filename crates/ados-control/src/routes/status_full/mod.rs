@@ -137,7 +137,7 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
     let resources = derive_resources_subset(signals.as_ref());
 
     // --- Services + sidecar folds, shared by concurrent pollers (2 s TTL) ---
-    let run_dir = state.run_dir.clone();
+    let run_dir = state.paths.run_dir.clone();
     let slow = SLOW_BLOCKS
         .get_or_compute(SLOW_BLOCKS_TTL, || build_slow_blocks(run_dir))
         .await;
@@ -176,7 +176,7 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
     let presence = presence::presence_flags(
         &resolved_profile,
         &presence::PresenceDirs {
-            run: &state.run_dir,
+            run: &state.paths.run_dir,
             etc: state
                 .pairing_paths
                 .config
@@ -257,7 +257,7 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
             .to_string(),
         // The FC identity reconciler's last verdict (`/run/ados/fc-identity.json`),
         // or null before its first tick.
-        fc_identity: read_fc_identity(&state.run_dir),
+        fc_identity: read_fc_identity(&state.paths.run_dir),
         // The swarm neighbour table, present only when `ados-swarmbus` has
         // published one. PROFILE-AGNOSTIC: a drone carries its own fleet view
         // over the LAN path. The key is OMITTED rather than `[]` when the bus is

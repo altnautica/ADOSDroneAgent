@@ -22,7 +22,6 @@
 //! host time; otherwise it is the arrival time.
 
 use std::collections::VecDeque;
-use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use super::{BufferPool, BufferReturn, FrameSource, RawFrame};
@@ -30,11 +29,12 @@ use crate::ring::FrameTiming;
 use crate::sei::{frame_id_in_sei, nal_type, starts_picture, AnnexBScanner, WeFrameId};
 use crate::sei::{NAL_IDR, NAL_SPS};
 use crate::trigger::CameraTriggers;
+use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
 use ados_protocol::framebus::{mono_ns, FrameFormat, TIMEBASE_SIM};
 use ados_sensorbus::{Kind, Publisher, SyncObs, SyncSource};
 use anyhow::{anyhow, Result};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, ChildStdout, Command};
+use tokio::process::{Child, ChildStdout};
 
 /// NAL type of a picture parameter set.
 const NAL_PPS: u8 = 8;
@@ -317,7 +317,8 @@ pub struct RtspSettings {
 }
 
 struct Running {
-    _demux: Child,
+    /// The demuxer leads the pair's process group: dropping it kills both.
+    _demux: GroupChild,
     _decode: Child,
     frames: ChildStdout,
     pending: Arc<Mutex<Pairing>>,
@@ -367,23 +368,28 @@ impl RtspSource {
     fn spawn(&self) -> Result<Running> {
         let s = &self.settings;
         check_format(s.format)?;
-        let mut demux = Command::new("ffmpeg")
-            .args(demuxer_args(&s.url, self.probe))
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()?;
-        let mut decode = Command::new("ffmpeg")
-            .args(decoder_args(s))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()?;
+        let demux_args = demuxer_args(&s.url, self.probe);
+        let mut demux = GroupChild::spawn(
+            "rtsp-demux",
+            Spec {
+                program: "ffmpeg",
+                args: &demux_args,
+                stdout: StdoutMode::Piped,
+                stderr: StderrMode::Null,
+            },
+        )?;
+        let decode_args = decoder_args(s);
+        let mut decode = demux.spawn_joined(
+            Spec {
+                program: "ffmpeg",
+                args: &decode_args,
+                stdout: StdoutMode::Piped,
+                stderr: StderrMode::Null,
+            },
+            true,
+        )?;
         let mut annexb = demux
-            .stdout
-            .take()
+            .take_stdout()
             .ok_or_else(|| anyhow!("demuxer has no stdout"))?;
         let mut sink = decode
             .stdin

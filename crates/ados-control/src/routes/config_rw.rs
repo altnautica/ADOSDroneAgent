@@ -241,7 +241,7 @@ pub async fn put_config(
     Json(update): Json<ConfigUpdate>,
 ) -> Response {
     let path = state.pairing_paths.config.clone();
-    let run_dir = state.run_dir.clone();
+    let run_dir = state.paths.run_dir.clone();
     // The blocking pass writes the file and the markers and records the unit
     // commands; the commands then run here as bounded async probes, so a wedged
     // `systemctl` never holds a reactor or blocking-pool thread.
@@ -273,10 +273,6 @@ pub async fn put_config(
     resp
 }
 
-fn nested_error(status: StatusCode, error: Value) -> Response {
-    (status, Json(json!({ "detail": { "error": error } }))).into_response()
-}
-
 /// The write. `run` issues the side-effect commands; the enable markers live
 /// beside the config. A fleet-address write records the radio restart it owes
 /// under `run_dir` ([`crate::routes::radio_fleet_apply`]).
@@ -299,7 +295,7 @@ pub(crate) fn put_config_at(
     let parts: Vec<&str> = key.split('.').collect();
     let is_secret = SECRET_PATHS.iter().any(|p| p.iter().eq(parts.iter()));
     if is_secret && update.value == json!(REDACTED_SENTINEL) {
-        return nested_error(
+        return crate::routes::error::nested(
             StatusCode::BAD_REQUEST,
             json!({
                 "code": "E_REDACTED_SENTINEL",
@@ -330,7 +326,7 @@ pub(crate) fn put_config_at(
     let value = match validate(leaf, &candidate) {
         Ok(v) => v,
         Err(messages) => {
-            return nested_error(
+            return crate::routes::error::nested(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({ "code": "E_VALIDATION", "key": key, "messages": messages }),
             )

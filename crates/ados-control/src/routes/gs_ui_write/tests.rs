@@ -42,22 +42,11 @@ fn ui_reloads_name_units_that_are_actually_installed() {
     );
 }
 
-// ── profile-mismatch + error envelopes ────────────────────────────────────
-
-#[tokio::test]
-async fn profile_mismatch_is_the_fastapi_404_shape() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    let body = body_json(resp).await;
-    assert_eq!(
-        body,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
+// ── error envelopes ────────────────────────────────────
 
 #[tokio::test]
 async fn brightness_over_range_is_the_fastapi_422_envelope() {
-    // The exact FastAPI/Pydantic-v2 422 body for brightness=999 (le=255).
+    // The exact 422 validation envelope for brightness=999 (le=255).
     let resp = check_brightness(Some(999)).unwrap();
     assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
     let body = body_json(resp).await;

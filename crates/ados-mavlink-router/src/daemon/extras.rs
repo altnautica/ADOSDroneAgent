@@ -329,12 +329,10 @@ pub(super) async fn build_extras(
     extras
 }
 
-/// The sidecar `ados-video` stamps on every encoder profile apply. Read here
-/// rather than tracked, so a video restart cannot desync the two services.
-const VIDEO_PROFILE_SIDECAR: &str = "/run/ados/video-profile.json";
-
 /// The drone's current video attention profile: `"hero"` (full-rate stream) or
-/// `"thumbnail"` (1 fps). Anything other than a readable sidecar naming `hero`
+/// `"thumbnail"` (1 fps), from the sidecar `ados-video` stamps on every encoder
+/// profile apply (read here rather than tracked, so a video restart cannot
+/// desync the two services). Anything other than a readable sidecar naming `hero`
 /// reads as `thumbnail`, which is the correct boot default — a fleet powering up
 /// together must not put 24 drones on a hero's worth of airtime each.
 ///
@@ -342,7 +340,7 @@ const VIDEO_PROFILE_SIDECAR: &str = "/run/ados/video-profile.json";
 /// by up to one tick. That is deliberate: the alternative is another IPC hop for
 /// a single string.
 fn video_profile() -> &'static str {
-    let named_hero = std::fs::read_to_string(VIDEO_PROFILE_SIDECAR)
+    let named_hero = std::fs::read_to_string(ados_protocol::paths::video_profile_json())
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|v| {

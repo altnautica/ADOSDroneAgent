@@ -174,7 +174,7 @@ pub fn report(outcome: &IdentityOutcome) {
 /// run directory full status reads it back from.
 pub fn spawn_reconciler(state: AppState) {
     tokio::spawn(async move {
-        let path = state.run_dir.join(SIDECAR_FILE);
+        let path = state.paths.run_dir.join(SIDECAR_FILE);
         let mut interval = tokio::time::interval(IDENTITY_RECONCILE_INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {

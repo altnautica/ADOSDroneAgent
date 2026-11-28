@@ -16,8 +16,6 @@ use tokio::sync::watch;
 use ados_macpin::engine::{self, ReconcileConfig};
 use ados_macpin::AdapterState;
 
-use crate::config::CONFIG_YAML;
-
 /// How often the reconciler re-checks the adapters.
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(300);
 
@@ -69,7 +67,7 @@ pub fn read_config_from(text: &str) -> ReconcileConfig {
 }
 
 fn read_config() -> ReconcileConfig {
-    std::fs::read_to_string(CONFIG_YAML)
+    std::fs::read_to_string(ados_protocol::paths::config_path())
         .map(|t| read_config_from(&t))
         .unwrap_or_else(|_| read_config_from(""))
 }

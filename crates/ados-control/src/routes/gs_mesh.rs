@@ -39,7 +39,6 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use ados_groundlink::gs_config::MeshConfig;
@@ -49,94 +48,14 @@ use ados_supervisor::role::{role_units, ALL_ROLE_UNITS};
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
-// Profile + role gating (ground-station profile, then the mesh role sentinel).
+// Mesh-role gating (the profile gate runs on the route layer).
 // ---------------------------------------------------------------------------
-
-/// Resolve the wire profile off explicit config + profile.conf + role-sentinel
-/// paths. The native surface resolves the profile the same way the heartbeat does
-/// (`crate::profile`), so a node installed with `profile: auto` that resolves to
-/// `ground-station` passes the gate even though its raw config field is `"auto"`.
-/// Threaded so a test drives the gate against a tempdir without mutating the
-/// process environment.
-fn resolved_profile_at(config: &Path, profile_conf: &Path, role_path: &Path) -> String {
-    let config_profile = config_agent_profile_at(config);
-    let (profile, _role) =
-        crate::profile::current_profile_and_role_at(&config_profile, profile_conf, role_path);
-    profile
-}
-
-/// True when the node's resolved profile is a ground station.
-fn is_ground_station() -> bool {
-    is_ground_station_at(
-        &config_path(),
-        &ados_config::profile_conf_path(),
-        &ados_config::mesh_role_path(),
-    )
-}
-
-/// The path-injectable core of [`is_ground_station`], for tests.
-fn is_ground_station_at(config: &Path, profile_conf: &Path, role_path: &Path) -> bool {
-    resolved_profile_at(config, profile_conf, role_path) == "ground-station"
-}
-
-/// The profile-mismatch error: a 404 whose `detail` is the nested
-/// `{"error": {"code": "E_PROFILE_MISMATCH"}}` object the gate raises (NOT a plain
-/// string). Built directly here because the shared `crate::routes::detail` helper
-/// emits a string `detail`, which would not match this route's nested shape.
-fn profile_mismatch() -> Response {
-    nested_detail(StatusCode::NOT_FOUND, json!({"code": "E_PROFILE_MISMATCH"}))
-}
 
 /// The not-in-mesh error: a 404 whose `detail` is the nested
 /// `{"error": {"code": "E_NOT_IN_MESH"}}` object the mesh reads raise on a `direct`
 /// node.
 fn not_in_mesh() -> Response {
-    nested_detail(StatusCode::NOT_FOUND, json!({"code": "E_NOT_IN_MESH"}))
-}
-
-/// Build a `(status, {"detail": {"error": <error>}})` response. FastAPI wraps an
-/// `HTTPException(detail={"error": {...}})` as `{"detail": {"error": {...}}}`, so
-/// the native body matches byte-for-byte.
-fn nested_detail(status: StatusCode, error: Value) -> Response {
-    use axum::response::IntoResponse;
-    (status, Json(json!({ "detail": { "error": error } }))).into_response()
-}
-
-// ---------------------------------------------------------------------------
-// Config seam: the agent config the role + mesh-config routes read.
-// ---------------------------------------------------------------------------
-
-/// The config path (`ADOS_CONFIG`, default `/etc/ados/config.yaml`), the same seam
-/// the wave-1 status/wfb routes resolve under.
-fn config_path() -> PathBuf {
-    let raw =
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
-    PathBuf::from(raw)
-}
-
-/// The raw `agent.profile` value from an explicit config path, defaulting to
-/// `"auto"` when the section/field is absent — the same default the Python
-/// `AgentConfig.profile` carries, so the profile resolver sees the identical input.
-/// Threaded so a test drives it against a tempdir without touching the environment.
-fn config_agent_profile_at(config: &Path) -> String {
-    #[derive(Debug, Clone, Deserialize)]
-    struct AgentSection {
-        #[serde(default = "default_profile")]
-        profile: String,
-    }
-    fn default_profile() -> String {
-        "auto".to_string()
-    }
-    #[derive(Debug, Clone, Default, Deserialize)]
-    struct ProfileConfig {
-        #[serde(default)]
-        agent: Option<AgentSection>,
-    }
-    let cfg: ProfileConfig = std::fs::read_to_string(config)
-        .ok()
-        .and_then(|text| serde_norway::from_str(&text).ok())
-        .unwrap_or_default();
-    cfg.agent.map(|a| a.profile).unwrap_or_else(default_profile)
+    crate::routes::error::nested(StatusCode::NOT_FOUND, json!({"code": "E_NOT_IN_MESH"}))
 }
 
 /// JSON pointer of the configured mesh role.
@@ -202,7 +121,7 @@ async fn current_mesh_snapshot(state: &AppState) -> Map<String, Value> {
         return detail;
     }
     fresh_mesh_sidecar(
-        &mesh_state_path(&state.run_dir),
+        &mesh_state_path(&state.paths.run_dir),
         std::time::SystemTime::now(),
     )
 }
@@ -249,12 +168,9 @@ fn slice_gateways(detail: &Map<String, Value>) -> Value {
 /// sentinel, `configured` from the agent config (default `direct`), the supported list,
 /// the units the current role owns, and every role-owned unit. A malformed config
 /// replaces `configured` with `configError`.
-pub async fn get_role() -> Response {
+pub async fn get_role(State(state): State<AppState>) -> Response {
     use axum::response::IntoResponse;
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-    let configured = configured_role_at(&config_path());
+    let configured = configured_role_at(&state.paths.config);
     let current = ados_config::read_mesh_role(&ados_config::mesh_role_path());
     Json(role_body(&current, &configured)).into_response()
 }
@@ -286,9 +202,6 @@ fn role_body(current: &str, configured: &Result<String, String>) -> Value {
 /// the `mesh-state.json` sidecar (the empty object when neither is available).
 pub async fn get_mesh_health(State(state): State<AppState>) -> Response {
     use axum::response::IntoResponse;
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     if ados_config::read_mesh_role(&ados_config::mesh_role_path()) == "direct" {
         return not_in_mesh();
     }
@@ -303,9 +216,6 @@ pub async fn get_mesh_health(State(state): State<AppState>) -> Response {
 /// `/mesh`.
 pub async fn get_mesh_neighbors(State(state): State<AppState>) -> Response {
     use axum::response::IntoResponse;
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     if ados_config::read_mesh_role(&ados_config::mesh_role_path()) == "direct" {
         return not_in_mesh();
     }
@@ -320,9 +230,6 @@ pub async fn get_mesh_neighbors(State(state): State<AppState>) -> Response {
 /// neighbors). Same gates as `/mesh`.
 pub async fn get_mesh_routes(State(state): State<AppState>) -> Response {
     use axum::response::IntoResponse;
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     if ados_config::read_mesh_role(&ados_config::mesh_role_path()) == "direct" {
         return not_in_mesh();
     }
@@ -337,9 +244,6 @@ pub async fn get_mesh_routes(State(state): State<AppState>) -> Response {
 /// gates as `/mesh`.
 pub async fn get_mesh_gateways(State(state): State<AppState>) -> Response {
     use axum::response::IntoResponse;
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     if ados_config::read_mesh_role(&ados_config::mesh_role_path()) == "direct" {
         return not_in_mesh();
     }
@@ -354,12 +258,9 @@ pub async fn get_mesh_gateways(State(state): State<AppState>) -> Response {
 /// with `E_PROFILE_MISMATCH` off a ground station, otherwise always 200 with `{mesh_id,
 /// carrier, channel, bat_iface, interface_override}` off the effective agent config, or
 /// `{configError}` when the config is malformed.
-pub async fn get_mesh_config() -> Response {
+pub async fn get_mesh_config(State(state): State<AppState>) -> Response {
     use axum::response::IntoResponse;
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-    Json(mesh_config_body(mesh_config_at(&config_path()))).into_response()
+    Json(mesh_config_body(mesh_config_at(&state.paths.config))).into_response()
 }
 
 #[cfg(test)]

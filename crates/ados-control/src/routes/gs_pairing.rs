@@ -23,7 +23,7 @@
 //! `{"detail": {"error": {"code": ...}}}` shape (NOT the flat `{"detail": "..."}`
 //! the other native routes use); the GCS parses it for the stable error code.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ados_config::{mesh_role_path, profile_conf_path};
 use axum::http::StatusCode;
@@ -34,61 +34,17 @@ use serde_json::{json, Value};
 use crate::config::PairingConfig;
 use crate::profile::current_profile_and_role_at;
 
-/// The pairing service's Unix socket basename under the runtime dir.
-const PAIRING_SOCK_NAME: &str = "pairing.sock";
-
 // ---------------------------------------------------------------------------
-// Path / flag seams (env-resolved at request time, injectable in tests).
+// Path / flag seams (resolved at request time, injectable in tests).
 // ---------------------------------------------------------------------------
 
-/// The agent config path the profile gate reads (`ADOS_CONFIG`, default
-/// `/etc/ados/config.yaml`). The same override the pairing-info route honours.
-fn config_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string()),
-    )
-}
-
-/// The pairing daemon socket under the runtime dir (`ADOS_RUN_DIR`, default
-/// `/run/ados`), resolved per request so a unit override is honoured.
-fn pairing_socket() -> PathBuf {
-    ados_protocol::paths::run_dir().join(PAIRING_SOCK_NAME)
-}
-
-/// `true` when the node's RESOLVED profile (read from `config_path` + the on-disk
-/// profile/role sentinels) is a ground station: an explicit config value wins,
-/// `"auto"`/empty falls back to `/etc/ados/profile.conf`.
-fn is_ground_station() -> bool {
-    is_ground_station_at(&config_path(), &profile_conf_path(), &mesh_role_path())
-}
-
-/// The path-injectable core of the profile gate: resolve the wire profile off
-/// explicit config + profile.conf + role-sentinel paths and return whether it is a
-/// ground station. Every path is threaded in, so a test drives it against a
-/// tempdir without mutating the process environment.
-fn is_ground_station_at(config: &Path, profile_conf: &Path, role_path: &Path) -> bool {
-    let cfg = PairingConfig::load_from(config);
-    let (profile, _role) = current_profile_and_role_at(&cfg.agent.profile, profile_conf, role_path);
-    profile == "ground-station"
-}
+/// The pairing daemon socket under the runtime dir, resolved per request so a
+/// unit override is honoured.
+use ados_protocol::paths::pairing_sock as pairing_socket;
 
 // ---------------------------------------------------------------------------
 // Error helpers.
 // ---------------------------------------------------------------------------
-
-/// Build a ground-station error response: `(status, {"detail": {"error":
-/// {"code": code}}})`. The nested ground-station error shape
-/// (NOT the flat `{"detail": "..."}` the other native routes use).
-fn gs_error(status: StatusCode, code: &str) -> Response {
-    let body = json!({ "detail": { "error": { "code": code } } });
-    (status, Json(body)).into_response()
-}
-
-/// The shared `404 E_PROFILE_MISMATCH` a drone-profile node gets on every
-/// ground-station route. Matches `_require_ground_profile`.
-fn profile_mismatch() -> Response {
-    gs_error(StatusCode::NOT_FOUND, "E_PROFILE_MISMATCH")
-}
 
 // ---------------------------------------------------------------------------
 // GET /api/v1/ground-station/pair/pending
@@ -102,9 +58,6 @@ fn profile_mismatch() -> Response {
 /// relayed verbatim. A daemon that is unreachable yields `503
 /// E_PAIR_DAEMON_UNAVAILABLE`, never a fabricated `{"open": false}`.
 pub async fn get_pair_pending() -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     pair_pending_body(&pairing_socket()).await
 }
 
@@ -114,7 +67,10 @@ pub async fn get_pair_pending() -> Response {
 async fn pair_pending_body(socket: &Path) -> Response {
     match pairing_daemon_snapshot(socket).await {
         Ok(result) => (StatusCode::OK, Json(result)).into_response(),
-        Err(_) => gs_error(StatusCode::SERVICE_UNAVAILABLE, "E_PAIR_DAEMON_UNAVAILABLE"),
+        Err(_) => crate::routes::error::code_only(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "E_PAIR_DAEMON_UNAVAILABLE",
+        ),
     }
 }
 
@@ -197,13 +153,11 @@ fn daemon_unavailable(message: String) -> Response {
     (StatusCode::SERVICE_UNAVAILABLE, Json(body)).into_response()
 }
 
-/// The profile + receiver-role gate every window write shares. `None` = pass.
+/// The receiver-role gate every window write shares (the profile gate runs
+/// first, on the route layer). `None` = pass.
 fn receiver_gate(config: &Path, profile_conf: &Path, role_path: &Path) -> Option<Response> {
     let cfg = PairingConfig::load_from(config);
-    let (profile, role) = current_profile_and_role_at(&cfg.agent.profile, profile_conf, role_path);
-    if profile != "ground-station" {
-        return Some(profile_mismatch());
-    }
+    let (_profile, role) = current_profile_and_role_at(&cfg.agent.profile, profile_conf, role_path);
     (role.as_deref() != Some("receiver")).then(|| {
         let body = json!({"detail": {"error": {"code": "E_WRONG_ROLE", "required": "receiver"}}});
         (StatusCode::CONFLICT, Json(body)).into_response()
@@ -211,7 +165,11 @@ fn receiver_gate(config: &Path, profile_conf: &Path, role_path: &Path) -> Option
 }
 
 fn receiver_gate_live() -> Option<Response> {
-    receiver_gate(&config_path(), &profile_conf_path(), &mesh_role_path())
+    receiver_gate(
+        &ados_protocol::paths::config_path(),
+        &profile_conf_path(),
+        &mesh_role_path(),
+    )
 }
 
 fn as_i64(v: Option<&Value>) -> i64 {
@@ -281,7 +239,7 @@ async fn pair_approve_at(socket: &Path, device_id: &str) -> Response {
         Err(e) => return daemon_unavailable(e),
     };
     if !open {
-        return gs_error(StatusCode::GONE, "E_PAIR_WINDOW_EXPIRED");
+        return crate::routes::error::code_only(StatusCode::GONE, "E_PAIR_WINDOW_EXPIRED");
     }
     match pairing_rpc(socket, "approve", json!({"device_id": device_id})).await {
         // An approval without an invite is one the relay cannot use: report the
@@ -301,11 +259,12 @@ async fn pair_approve_at(socket: &Path, device_id: &str) -> Response {
             None => daemon_unavailable("approval returned no invite".to_string()),
         },
         Err(e) if e.contains("not found") || e.contains("window closed") => {
-            gs_error(StatusCode::NOT_FOUND, "E_PAIR_REQUEST_NOT_FOUND")
+            crate::routes::error::code_only(StatusCode::NOT_FOUND, "E_PAIR_REQUEST_NOT_FOUND")
         }
-        Err(e) if e.contains("mesh not initialized") => {
-            gs_error(StatusCode::SERVICE_UNAVAILABLE, "E_MESH_NOT_INITIALIZED")
-        }
+        Err(e) if e.contains("mesh not initialized") => crate::routes::error::code_only(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "E_MESH_NOT_INITIALIZED",
+        ),
         Err(e) => daemon_unavailable(e),
     }
 }
@@ -353,19 +312,20 @@ pub struct PairJoinRequest {
 
 /// `POST .../pair/join` → `{mesh_id, receiver_host, ok}`.
 pub async fn post_pair_join(Json(req): Json<PairJoinRequest>) -> Response {
-    if let Some(refused) = join_gate(&config_path(), &profile_conf_path(), &mesh_role_path()) {
+    if let Some(refused) = join_gate(
+        &ados_protocol::paths::config_path(),
+        &profile_conf_path(),
+        &mesh_role_path(),
+    ) {
         return refused;
     }
     pair_join_at(&pairing_socket(), &req).await
 }
 
-/// The profile + non-receiver role gate. `None` = pass.
+/// The non-receiver role gate. `None` = pass.
 fn join_gate(config: &Path, profile_conf: &Path, role_path: &Path) -> Option<Response> {
     let cfg = PairingConfig::load_from(config);
-    let (profile, role) = current_profile_and_role_at(&cfg.agent.profile, profile_conf, role_path);
-    if profile != "ground-station" {
-        return Some(profile_mismatch());
-    }
+    let (_profile, role) = current_profile_and_role_at(&cfg.agent.profile, profile_conf, role_path);
     (role.as_deref() == Some("receiver")).then(|| {
         let body = json!({"detail": {"error": {
             "code": "E_WRONG_ROLE",

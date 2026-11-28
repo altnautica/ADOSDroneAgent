@@ -1,6 +1,6 @@
 [package]
 name = "ados-positioning"
-version = "0.1.1"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
@@ -21,8 +21,10 @@ targets = ["x86_64-unknown-linux-gnu"]
 fixtures = []
 
 [dependencies]
+ados-rtcm = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+proptest = "1"

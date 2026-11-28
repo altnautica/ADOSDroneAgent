@@ -1,105 +1,19 @@
-//! Reading the seam M file: [`VoxSource`] copies new publications out of it,
-//! and [`VoxFeed`] runs one on its own thread so the control loop only
-//! swaps buffers.
+//! Reading the seam M file: [`VoxFeed`] runs a [`Follower`] on its own
+//! thread so the control loop only swaps buffers.
 
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use ados_protocol::voxmap::{ReadStatus, VoxSnapshot, VoxmapReader, VOXMAP_PATH};
-
-/// The pace of reopening a missing or silent map file, ms: a Navigation
-/// restart that recreated the file is picked up, and a vehicle without a
-/// map pays one failed open a second.
-pub const REOPEN_MS: u64 = 1_000;
+use ados_protocol::voxmap::{voxmap_path, Follower, Planes, VoxSnapshot};
 
 /// How often the reader thread looks for a new publication, ms: a 10 Hz map
 /// is handed on within a control tick of its publication.
 pub const POLL_MS: u64 = 10;
 
-/// Reads publications out of the seam M file into one reused buffer.
-pub struct VoxSource {
-    path: PathBuf,
-    /// Open the file only when its writer is trusted
-    /// ([`VoxmapReader::open_trusted`]); unchecked (tests and simulation
-    /// only) otherwise.
-    trusted: bool,
-    reader: Option<VoxmapReader>,
-    buf: VoxSnapshot,
-    /// When the file was last opened (or tried), and when its `seq` last
-    /// advanced, ms.
-    opened_ms: Option<u64>,
-    advanced_ms: Option<u64>,
-}
-
-impl Default for VoxSource {
-    /// The map Navigation publishes, opened only from a trusted writer.
-    fn default() -> Self {
-        Self::new(PathBuf::from(VOXMAP_PATH), true)
-    }
-}
-
-impl VoxSource {
-    pub fn new(path: PathBuf, trusted: bool) -> Self {
-        Self {
-            path,
-            trusted,
-            reader: None,
-            buf: VoxSnapshot::default(),
-            opened_ms: None,
-            advanced_ms: None,
-        }
-    }
-
-    /// Poll at `now_ms`: the new publication, when one arrived since the
-    /// last poll. Both planes are copied (the distance plane serves
-    /// [`super::VoxWorld::clearance`]). A missing, refused or broken file is
-    /// retried every [`REOPEN_MS`].
-    pub fn read(&mut self, now_ms: u64) -> Option<&VoxSnapshot> {
-        let due = |t: Option<u64>| t.is_none_or(|t| now_ms.saturating_sub(t) >= REOPEN_MS);
-        if due(self.advanced_ms.or(self.opened_ms)) && due(self.opened_ms) {
-            self.opened_ms = Some(now_ms);
-            let opened = if self.trusted {
-                VoxmapReader::open_trusted(&self.path)
-            } else {
-                VoxmapReader::open(&self.path)
-            };
-            self.reader = match opened {
-                Ok(r) => Some(r),
-                Err(e) => {
-                    tracing::debug!(target: "ados_pilot", error = %e, "pilot_voxmap_open_failed");
-                    None
-                }
-            };
-        }
-        match self.reader.as_mut()?.read_into(&mut self.buf) {
-            Ok(ReadStatus::Fresh) => {
-                self.advanced_ms = Some(now_ms);
-                Some(&self.buf)
-            }
-            Ok(ReadStatus::Stale | ReadStatus::Torn) => None,
-            Err(e) => {
-                tracing::debug!(target: "ados_pilot", error = %e, "pilot_voxmap_read_failed");
-                self.reader = None;
-                None
-            }
-        }
-    }
-
-    /// As [`VoxSource::read`], handing a new publication out by swapping it
-    /// with `spare` (`true`); `spare`'s buffers are read into next time.
-    pub fn take_fresh(&mut self, now_ms: u64, spare: &mut VoxSnapshot) -> bool {
-        if self.read(now_ms).is_none() {
-            return false;
-        }
-        std::mem::swap(&mut self.buf, spare);
-        // The reader tells an unchanged file by the guard the buffer last
-        // read: keep it naming the publication just handed out, so the same
-        // one is not copied again.
-        self.buf.valid = true;
-        self.buf.seq = spare.seq;
-        true
-    }
+/// The map Navigation publishes, both planes (the distance plane serves
+/// [`super::VoxWorld::clearance`]), opened only from a trusted writer.
+pub fn navigation_map() -> Follower {
+    Follower::new(voxmap_path(), true, Planes::Both)
 }
 
 /// The newest publication not yet taken, and a used buffer to read into.
@@ -109,7 +23,7 @@ struct Slot {
     spare: Option<VoxSnapshot>,
 }
 
-/// A [`VoxSource`] polled on its own thread every [`POLL_MS`]. The control
+/// A [`Follower`] polled on its own thread every [`POLL_MS`]. The control
 /// loop takes the newest publication ([`VoxFeed::take`]) and gives the
 /// buffers it no longer needs back ([`VoxFeed::recycle`]); both only move
 /// pointers under the lock. The thread ends when the feed is dropped.
@@ -119,7 +33,7 @@ pub struct VoxFeed {
 
 impl VoxFeed {
     /// Start polling `source` on a thread named `pilot-voxmap`.
-    pub fn spawn(mut source: VoxSource) -> std::io::Result<Self> {
+    pub fn spawn(mut source: Follower) -> std::io::Result<Self> {
         let slot = Arc::new(Mutex::new(Slot::default()));
         let shared = Arc::clone(&slot);
         std::thread::Builder::new()

@@ -1,3 +1,3 @@
-"""WFB-ng link helpers: adapter records, adapter probe, and key management."""
+"""WFB-ng link helpers: adapter records and the adapter probe."""
 
 from __future__ import annotations

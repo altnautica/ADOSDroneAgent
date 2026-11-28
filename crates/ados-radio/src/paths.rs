@@ -1,14 +1,7 @@
-//! Runtime file paths for the WFB radio service, mirroring the Python
-//! constants in `core/paths.py`. All paths are in `/run/ados` (tmpfs) or
-//! `/etc/ados/wfb` (persistent). Use the functions rather than the string
-//! literals directly so the `ADOS_RUN_DIR` env override is honoured.
-
-// The live link stats snapshot is the registry's `wfb-stats` sidecar: resolve it
-// with `ados_protocol::paths::run_path("wfb-stats")`.
-
-/// Contract E sidecar JSON files written by this service.
-pub const HOP_SUPERVISOR_JSON: &str = "/run/ados/hop-supervisor.json";
-pub const PEER_PRESENCE_JSON: &str = "/run/ados/peer-presence.json";
+//! Runtime file paths for the WFB radio service. Run-directory files resolve
+//! through `ados_protocol::paths` (`run_path`, or a typed accessor such as
+//! `wfb_stats_json`, `hop_supervisor_json`, `wfb_cmd_sock`) so the
+//! `ADOS_RUN_DIR` env override is honoured; `/etc/ados/wfb` keys are fixed.
 
 /// Schema version of the `wfb-stats.json` sidecar. Both the drone radio and the
 /// ground-station receiver write this file, so both reference this one const
@@ -77,37 +70,6 @@ pub fn load_shared_key_at(path: &std::path::Path) -> SharedKey {
 pub fn load_shared_key() -> SharedKey {
     load_shared_key_at(std::path::Path::new(DRONE_KEY))
 }
-
-/// Cross-process bind-liveness sentinel written by the supervisor while a bind
-/// session owns the radio adapter. `{"active": <bool>}`.
-pub const BIND_STATE_SENTINEL: &str = "/run/ados/bind-state.json";
-
-/// Command socket this service listens on for the operator radio knobs
-/// (FEC ratio, MCS index, TX power, auto/manual link tier). One
-/// newline-JSON request → one newline-JSON response per connection. The
-/// REST layer connects here when the native radio is the running transmit
-/// plane (the packaged Python manager owns the same knobs otherwise).
-/// Sibling to mavlink.sock / supervisor.sock under the run dir; use
-/// `run_path("wfb-cmd.sock")` so the `ADOS_RUN_DIR` env override is honoured.
-pub const WFB_CMD_SOCK: &str = "/run/ados/wfb-cmd.sock";
-
-/// Command socket the radio service listens on for an operator-triggered
-/// coordinated channel hop. One newline-JSON request → one newline-JSON
-/// response per connection. The REST layer (POST /api/wfb/channel) connects
-/// here to drive a coordinated hop through the existing announce + dwell-sync
-/// path so the ground station follows. Sibling to `wfb-cmd.sock`; use
-/// `run_path("radio-cmd.sock")` so the `ADOS_RUN_DIR` env override is honoured.
-pub const RADIO_CMD_SOCK: &str = "/run/ados/radio-cmd.sock";
-
-/// Command socket the radio service listens on for the auxiliary-stream open /
-/// close requests a plugin drives through the plugin host. One newline-JSON
-/// request → one newline-JSON response per connection. The auxiliary stream is
-/// an additive transmit/receive pair on a separate radio-port; it is never
-/// started at boot — only an explicit `open` brings it up, and a `close` (or the
-/// plugin disconnecting) tears it down. Sibling to `wfb-cmd.sock` /
-/// `radio-cmd.sock`; use `run_path("radio-aux.sock")` so the `ADOS_RUN_DIR` env
-/// override is honoured.
-pub const RADIO_AUX_SOCK: &str = "/run/ados/radio-aux.sock";
 
 /// Return the path to a run-dir file, honouring the `ADOS_RUN_DIR` override
 /// (`ados_protocol::paths::run_dir`).

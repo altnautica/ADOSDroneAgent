@@ -1,0 +1,11 @@
+# Files that may build a process without ados-proc (scripts/check-raw-spawn.sh).
+#   <path> <reason>
+# A listed file that stops spawning fails the check: delete its line.
+
+# Crates published on crates.io cannot depend on ados-proc, which is not
+# published; each keeps its own bounded spawn.
+crates/ados-hal-probe/src/runner.rs published crate: its own timed runner for the hardware probes
+crates/ados-macpin/src/engine/linux.rs published crate: udevadm and ip calls of the MAC pinning engine
+crates/ados-protocol/src/reach.rs published crate: hostname and busctl reads for the reach names
+crates/ados-protocol/src/wfb_status/reg_domain.rs published crate: the bounded `iw reg get` read
+crates/ados-term/src/exec.rs published crate: the installer TUI's command runner (streams output to the terminal)

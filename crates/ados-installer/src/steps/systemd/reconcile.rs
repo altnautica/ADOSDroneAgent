@@ -332,9 +332,6 @@ pub(super) fn reconcile_logd_unit() {
 pub(super) const FRONT_CONTROL_DROPIN_DIR: &str = "/etc/systemd/system/ados-control.service.d";
 pub(super) const FRONT_API_DROPIN_DIR: &str = "/etc/systemd/system/ados-api.service.d";
 pub(super) const FRONT_DROPIN_NAME: &str = "front.conf";
-/// The residual API's internal socket path the front reverse-proxies to. Must
-/// match the Rust proxy default + the Python `internal_socket_path` reader.
-pub(super) const FRONT_API_INTERNAL_SOCKET: &str = "/run/ados/api-internal.sock";
 
 /// The control drop-in body: bind the native surface to the LAN port the GCS
 /// uses.
@@ -344,8 +341,14 @@ pub(super) fn front_control_dropin_body() -> &'static str {
 
 /// The api drop-in body: keep the residual API off the LAN port, on the
 /// internal Unix socket the front proxies to.
+/// The front proxies to the residual API's internal socket
+/// (`ados_protocol::paths::api_internal_sock`), which must match the Rust proxy
+/// default + the Python `internal_socket_path` reader.
 pub(super) fn front_api_dropin_body() -> String {
-    format!("[Service]\nEnvironment=ADOS_API_INTERNAL_SOCKET={FRONT_API_INTERNAL_SOCKET}\n")
+    format!(
+        "[Service]\nEnvironment=ADOS_API_INTERNAL_SOCKET={}\n",
+        ados_protocol::paths::api_internal_sock().display()
+    )
 }
 
 /// Write the LAN-front drop-ins: the native control surface owns the LAN port

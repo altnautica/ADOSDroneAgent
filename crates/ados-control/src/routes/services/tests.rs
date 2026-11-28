@@ -126,9 +126,9 @@ fn process_metrics_has_the_three_keys_with_correct_types() {
     assert!(p["pid"].as_u64().unwrap() > 0);
 }
 
-/// Golden-fixture parity: with no systemd unit running (a dev host, the only
+/// Golden fixture: with no systemd unit running (a dev host, the only
 /// place these unit tests run), the route serves the systemd-fallback shape.
-/// The exact Python JSON for that case is:
+/// The exact JSON clients parse for that case is:
 ///
 /// ```json
 /// {

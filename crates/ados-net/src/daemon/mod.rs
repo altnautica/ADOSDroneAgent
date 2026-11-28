@@ -301,7 +301,9 @@ async fn serve() -> Result<()> {
             router: Arc::clone(&router),
         };
         tokio::spawn(async move {
-            if let Err(e) = crate::cmdsock::serve(state, crate::paths::wifi_cmd_sock()).await {
+            if let Err(e) =
+                crate::cmdsock::serve(state, &ados_protocol::paths::wifi_cmd_sock()).await
+            {
                 tracing::warn!(error = %e, "wifi command socket exited");
             }
         })

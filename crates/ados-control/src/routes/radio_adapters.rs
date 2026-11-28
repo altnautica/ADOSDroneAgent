@@ -26,7 +26,7 @@ use crate::state::AppState;
 /// `GET /api/v1/radio/adapters` → `{present, adapters, diversity}`. Always 200.
 pub async fn get_radio_adapters(State(state): State<AppState>) -> Json<RadioAdaptersBody> {
     Json(adapters_body_from(
-        &state.run_dir.join(paths::WFB_STATS_JSON),
+        &state.paths.run_dir.join(paths::WFB_STATS_JSON),
         SystemTime::now(),
     ))
 }

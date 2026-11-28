@@ -4,7 +4,7 @@ use super::*;
 // body is what they defend.
 use ados_protocol::wfb_status::{finalize_wfb_status, now_unix_micros, wfb_base_block};
 
-/// The exact base block the Python `_base_block` builds for an all-default
+/// The exact base block for an all-default
 /// config (no `video.wfb` fields, regulatory domain forced to a known value).
 /// Re-asserting the live `regulatory_domain` is stubbed out by overwriting it
 /// after the build, so the test does not depend on `iw` being present.
@@ -294,8 +294,8 @@ fn serde_urlencoded_like(qs: &str) -> Result<HistoryQuery, String> {
 
 #[test]
 fn build_status_from_an_absent_sidecar_is_the_finalized_base() {
-    // With no wfb-stats.json the route returns the base block (the FastAPI
-    // `except: return base` path returns the bare base, no finalize). The
+    // With no wfb-stats.json the route returns the bare base block, no
+    // finalize. The
     // stats path is threaded in explicitly (an absent file under a tempdir), so
     // the test never mutates the process-global `ADOS_RUN_DIR`.
     let dir = tempfile::tempdir().unwrap();
@@ -303,7 +303,7 @@ fn build_status_from_an_absent_sidecar_is_the_finalized_base() {
     let cfg = WfbStatusConfig::default();
     let out = build_status_from_stats_file_at(&cfg, &stats);
     // The bare base carries the 28 keys with no `bitrate_mbps` shim (the
-    // FastAPI absent-file path skips finalize).
+    // absent-file path skips finalize).
     assert_eq!(out["state"], json!("disabled"));
     assert_eq!(out["channel"], json!(149));
     assert!(out.get("bitrate_mbps").is_none());

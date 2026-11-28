@@ -239,9 +239,8 @@ pub(super) fn spawn_gate_feed(fc: &Arc<FcConnection>, cancel: &Shutdown, tasks: 
 
 /// `control.mode` from the agent config (schema default `ados`).
 fn control_mode() -> ados_protocol::pilot::ControlMode {
-    let path =
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
-    ados_config::schema::load_slice::<String>(std::path::Path::new(&path), "/control/mode")
+    let path = ados_protocol::paths::config_path();
+    ados_config::schema::load_slice::<String>(&path, "/control/mode")
         .ok()
         .and_then(|m| ados_protocol::pilot::ControlMode::parse(&m))
         .unwrap_or_default()
@@ -251,13 +250,9 @@ fn control_mode() -> ados_protocol::pilot::ControlMode {
 /// read when the pilot dies so an operator's change applies without a
 /// router restart.
 fn link_loss_action() -> crate::pilot_link::LossAction {
-    let path =
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
-    ados_config::schema::load_slice::<String>(
-        std::path::Path::new(&path),
-        "/pilot/link_loss_action",
-    )
-    .ok()
-    .and_then(|a| crate::pilot_link::LossAction::parse(&a))
-    .unwrap_or_default()
+    let path = ados_protocol::paths::config_path();
+    ados_config::schema::load_slice::<String>(&path, "/pilot/link_loss_action")
+        .ok()
+        .and_then(|a| crate::pilot_link::LossAction::parse(&a))
+        .unwrap_or_default()
 }

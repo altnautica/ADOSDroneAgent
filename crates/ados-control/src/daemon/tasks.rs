@@ -6,10 +6,8 @@ use super::*;
 /// drive a real bring-up + shutdown against temp sockets without sending a
 /// process signal.
 ///
-/// Both listeners are bound up front so a bind clash (the FastAPI surface
-/// already on the port, a stale socket) surfaces here rather than inside a
-/// spawned task — important for the inert dual-run, where a port collision is
-/// the first thing the cutover must rule out.
+/// Both listeners are bound up front so a bind clash (another process already
+/// on the port, a stale socket) surfaces here rather than inside a spawned task.
 pub async fn run_with_paths<F>(paths: DaemonPaths, shutdown: F) -> Result<()>
 where
     F: std::future::Future<Output = ()> + Send + 'static,
@@ -106,7 +104,7 @@ where
         Arc::clone(&mcp_tokens),
     )
     .with_params_path(paths.params_path.clone())
-    .with_run_dir(paths.run_dir.clone())
+    .with_node_paths(paths.node_paths())
     .with_bin_dir(paths.bin_dir.clone())
     .with_swarm(swarm_client)
     .with_battery(battery)
@@ -226,7 +224,7 @@ where
         // path this process will eventually grow has something to hold.
         let reader_cancel = Arc::new(tokio::sync::Notify::new());
         let reader_task = proxy.spawn_response_listener(
-            ados_protocol::aux_rpc_proxy::DEFAULT_RESPONSE_SOCK,
+            ados_protocol::paths::aux_rpc_responses_sock(),
             Arc::clone(&reader_cancel),
         );
         let listener = crate::state::AuxResponseListener::new(reader_cancel, reader_task);
@@ -295,10 +293,10 @@ where
     // `GET /api/wfb/history` serves when the store has no link metrics.
     tokio::spawn(crate::routes::wfb_history::run_sampler(
         paths.config_path.clone(),
-        state.run_dir.clone(),
+        state.paths.run_dir.clone(),
     ));
 
-    // The proxied-route auth decision: the ported Python auth + HMAC middlewares
+    // The proxied-route auth decision: the API-key + HMAC checks
     // the front runs on every forwarded (non-native) route, so the front is the
     // single authenticator for the whole surface. It reads the configured key +
     // HMAC settings from the live security posture per request. Built once and

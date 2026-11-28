@@ -42,8 +42,8 @@ use crate::state::AppState;
 
 /// MAV_AUTOPILOT enum values the capability check distinguishes. ArduPilot is the
 /// only firmware that gets the persistent signing store the GCS targets; PX4 and
-/// the heartbeat-only / non-MAVLink case each get a specific reason. Mirrors the
-/// `mavutil.mavlink.MAV_AUTOPILOT_*` constants the Python check reads.
+/// the heartbeat-only / non-MAVLink case each get a specific reason (the
+/// `MAV_AUTOPILOT_*` enum values).
 const MAV_AUTOPILOT_ARDUPILOTMEGA: i64 = 3;
 const MAV_AUTOPILOT_INVALID: i64 = 8;
 const MAV_AUTOPILOT_PX4: i64 = 12;
@@ -98,8 +98,7 @@ pub async fn counters() -> Json<Value> {
 }
 
 /// Read the FC connection flag out of a snapshot. Absent snapshot or absent flag
-/// reads as disconnected, mirroring the Python `_fc_connected` (which reads the
-/// state snapshot's `fc_connected`).
+/// reads as disconnected.
 fn fc_connected_from_snapshot(snapshot: Option<&Value>) -> bool {
     snapshot
         .and_then(Value::as_object)
@@ -109,9 +108,8 @@ fn fc_connected_from_snapshot(snapshot: Option<&Value>) -> bool {
 }
 
 /// Read the MAV_AUTOPILOT id out of a snapshot's `autopilot` field. Absent or
-/// non-numeric reads as `0`, mirroring the Python `_autopilot` (`int(ipc.get(
-/// "autopilot", 0) or 0)`). A JSON `0`, a `null`, and an absent key all collapse
-/// to `0` (the `or 0` in Python turns a falsy `0`/`None` into `0`).
+/// non-numeric reads as `0`. A JSON `0`, a `null`, and an absent key all
+/// collapse to `0`.
 fn autopilot_from_snapshot(snapshot: Option<&Value>) -> i64 {
     snapshot
         .and_then(Value::as_object)
@@ -174,7 +172,7 @@ fn detect_capability(connected: bool, autopilot: i64, signing_params_present: bo
     })
 }
 
-/// The display name for a MAV_AUTOPILOT id, mirroring the Python `_autopilot_name`.
+/// The display name for a MAV_AUTOPILOT id.
 /// `0` → `null` (no heartbeat received yet); ArduPilot / PX4 / the heartbeat-only
 /// case get their names; any other id gets the `Autopilot-<id>` form.
 fn autopilot_name(autopilot: i64) -> Value {
@@ -196,7 +194,7 @@ mod tests {
 
     #[test]
     fn capability_disconnected_is_the_fc_not_connected_default() {
-        // The exact Python JSON for the disconnected case (no snapshot).
+        // The exact JSON for the disconnected case (no snapshot).
         let got = detect_capability(false, 0, false);
         assert_eq!(
             got,

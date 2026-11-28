@@ -1,6 +1,6 @@
 use super::*;
 
-/// The exact aggregate-view shape the FastAPI `/network` route returns on a
+/// The exact aggregate-view shape the `/network` route returns on a
 /// fresh ground station with no config, no command socket, and no store: the
 /// manager-absent defaults for every leg. The AP leg's running flag is the
 /// live probe, so the fixture composes the static legs over an explicit
@@ -544,12 +544,6 @@ fn modem_status_never_claims_no_modem_without_looking() {
     let no_manager = modem_status_body(false);
     assert_eq!(no_manager["present"], json!(false));
     assert_eq!(no_manager["reason"], json!("modemmanager_not_installed"));
-}
-
-#[test]
-fn profile_mismatch_body_is_the_object_detail() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
 #[test]

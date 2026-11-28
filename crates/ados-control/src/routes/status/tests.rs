@@ -738,7 +738,7 @@ fn msp_armed_passes_a_boolean_and_reads_anything_else_as_unknown() {
 
 #[test]
 fn home_distance_comes_from_gnss_with_a_fix() {
-    // 0.001 deg of latitude north of home is ~111.2 m.
+    // 0.001 deg of latitude north of home is ~111.3 m on ArduPilot's radius.
     let snapshot = json!({
         "gps": {"fix_type": 3},
         "position": {"lat": 47.001, "lon": 8.5},
@@ -746,7 +746,7 @@ fn home_distance_comes_from_gnss_with_a_fix() {
         "local_position": {"x": 5.0, "y": 0.0, "z": 0.0, "age_ms": 10},
     });
     let tel = project_telemetry(Some(snapshot));
-    assert_eq!(tel["home_distance"], json!(111.2));
+    assert_eq!(tel["home_distance"], json!(111.3));
 }
 
 #[test]

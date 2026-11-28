@@ -26,9 +26,6 @@
 /// buttons.
 pub const BUTTON_PINS: [u32; 4] = [5, 6, 13, 19];
 
-/// HAL board sidecar the supervisor writes for the detected board.
-pub const BOARD_SIDECAR: &str = "/run/ados/board.json";
-
 /// How a board's GPIO numbers map onto its character devices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GpioNumbering {

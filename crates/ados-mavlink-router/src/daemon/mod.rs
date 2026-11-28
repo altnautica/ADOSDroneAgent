@@ -52,9 +52,8 @@ async fn serve() {
     // ADOS time for the control lanes and the vehicle-state stamps: the
     // simulator's feed on `simulation.clock_feed` + 3 on a node configured for
     // `simulation.clock: sim`, wall otherwise (see `crate::clock`).
-    let config_path =
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
-    let gate = ados_config::simulation::read_gate(std::path::Path::new(&config_path));
+    let config_path = ados_protocol::paths::config_path();
+    let gate = ados_config::simulation::read_gate(&config_path);
     let clock = match crate::clock::RouterClock::from_config(&gate) {
         Ok(c) => c,
         Err(e) => {

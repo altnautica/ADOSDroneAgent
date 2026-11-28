@@ -68,9 +68,8 @@ pub(crate) fn emit_python_wfb(t: &WfbTables) -> String {
     out.push_str("\"\"\"Generated WFB adapter tables (data only).\n\n");
     out.push_str(
         "The source of truth is crates/ados-protocol/wfb-adapters.toml.\n\
-         ``ados.services.network.interface_roles`` imports these names so the\n\
-         Python interface-role classifier shares the exact driver sets the Rust\n\
-         radio service uses, with no second copy to drift.\n\"\"\"\n\n",
+         The Rust radio service is the only runtime classifier; this copy\n\
+         gives Python tooling the same tables with no second copy to drift.\n\"\"\"\n\n",
     );
     out.push_str("from __future__ import annotations\n\n");
 

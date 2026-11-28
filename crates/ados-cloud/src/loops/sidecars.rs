@@ -7,8 +7,6 @@ use std::time::Duration;
 
 use crate::heartbeat::{ConfigErrorEntry, CrsfBlock, LinkedPeerHb, RadioBlock, VideoStreamHb};
 
-pub(crate) const VIDEO_STREAMS_SIDECAR: &str = "/run/ados/video-streams.json";
-
 /// A video-streams sidecar not re-stamped within this window is treated as
 /// absent, so a stopped pipeline's lingering tmpfs file stops advertising dead
 /// legs. 4x the ~5 s healthy-tick re-stamp cadence.
@@ -58,10 +56,8 @@ pub(crate) fn read_video_streams_sidecar_from(
 }
 
 pub(crate) fn read_video_streams_sidecar(now_ms: i64) -> Option<Vec<VideoStreamHb>> {
-    read_video_streams_sidecar_from(std::path::Path::new(VIDEO_STREAMS_SIDECAR), now_ms)
+    read_video_streams_sidecar_from(&ados_protocol::paths::video_streams_json(), now_ms)
 }
-
-pub(crate) const LINKED_PEERS_SIDECAR: &str = "/run/ados/linked-peers.json";
 
 /// A linked-peer whose last beacon is older than this is dropped, matching the
 /// listener's 25 s prune window (`LINKED_PEER_STALE_AFTER_S`, the radio's own
@@ -129,12 +125,8 @@ pub(crate) fn read_linked_peers_sidecar_from(
 }
 
 pub(crate) fn read_linked_peers_sidecar(now_ms: i64) -> Option<Vec<LinkedPeerHb>> {
-    read_linked_peers_sidecar_from(std::path::Path::new(LINKED_PEERS_SIDECAR), now_ms)
+    read_linked_peers_sidecar_from(&ados_protocol::paths::linked_peers_json(), now_ms)
 }
-
-/// The CRSF RC-lane state sidecar written by `ados-crsf` (~1 Hz while running,
-/// a 5 s keep-alive while idling). Absent on a node without the lane.
-pub(crate) const CRSF_STATS_SIDECAR: &str = "/run/ados/crsf-stats.json";
 
 /// A CRSF sidecar not re-written within this window is treated as absent, so a
 /// dead lane service's lingering tmpfs file never keeps the heartbeat carrying
@@ -176,14 +168,10 @@ pub(crate) fn read_crsf_sidecar_from(
 
 pub(crate) fn read_crsf_sidecar() -> Option<CrsfBlock> {
     read_crsf_sidecar_from(
-        std::path::Path::new(CRSF_STATS_SIDECAR),
+        &ados_protocol::paths::crsf_stats_json(),
         std::time::SystemTime::now(),
     )
 }
-
-/// The WFB link-stats sidecar the radio writes ~1 Hz. The LAN status routes read
-/// the same file; this is the cloud transport's copy of that read.
-pub(crate) const WFB_STATS_SIDECAR: &str = "/run/ados/wfb-stats.json";
 
 /// A stats sidecar not re-written within this window is treated as absent, the
 /// same ceiling the LAN route applies (`WFB_STALE_AGE_S`). A frozen snapshot
@@ -223,7 +211,8 @@ pub(crate) fn read_radio_sidecar_from(
         return None;
     }
 
-    let cfg = ados_protocol::wfb_status::WfbStatusConfig::load(&crate::config::config_path());
+    let cfg =
+        ados_protocol::wfb_status::WfbStatusConfig::load(&ados_protocol::paths::config_path());
     let status = ados_protocol::wfb_status::build_status_from_stats_file_at(&cfg, path);
     let status_map = status.as_object()?;
     let block = ados_protocol::wfb_status::build_radio_block(Some(status_map));
@@ -246,7 +235,7 @@ pub(crate) fn read_radio_sidecar_from(
 
 pub(crate) fn read_radio_sidecar() -> Option<RadioBlock> {
     read_radio_sidecar_from(
-        std::path::Path::new(WFB_STATS_SIDECAR),
+        &ados_protocol::paths::wfb_stats_json(),
         std::time::SystemTime::now(),
     )
 }
@@ -258,11 +247,6 @@ pub(crate) fn now_epoch_ms() -> i64 {
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
-
-/// The directory every plugin writes its own state sidecar into
-/// (`<id>-state.json`) through the plugin host. The heartbeat ferries each
-/// slice opaquely under `pluginState[<id>]`.
-pub(crate) const PLUGIN_STATE_DIR: &str = "/run/ados/plugins";
 
 /// A plugin sidecar not re-written within this window is treated as absent, so a
 /// dead/hung producer (whose tmpfs file persists) never makes the relay fold a
@@ -319,20 +303,16 @@ pub(crate) fn read_plugin_state_sidecars_from(
 
 pub(crate) fn read_plugin_state_sidecars() -> serde_json::Map<String, serde_json::Value> {
     read_plugin_state_sidecars_from(
-        std::path::Path::new(PLUGIN_STATE_DIR),
+        &ados_protocol::paths::run_path("plugins"),
         std::time::SystemTime::now(),
     )
 }
 
 /// The directory services publish their config-status sidecar into
-/// (`config-status-<service>.json`) at startup. Honors the `ADOS_RUN_DIR`
-/// override (default `/run/ados`), matching the `ados_config::write_config_status`
-/// writer, so a redirected runtime layout (a non-root dev host or a test) reads
-/// the same dir it wrote.
+/// (`config-status-<service>.json`) at startup: the run dir, matching the
+/// `ados_config::write_config_status` writer.
 pub(crate) fn config_status_dir() -> std::path::PathBuf {
-    std::env::var_os("ADOS_RUN_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("/run/ados"))
+    ados_protocol::paths::run_dir()
 }
 
 /// The readable slice of a `config-status-<service>.json` sidecar. The writer

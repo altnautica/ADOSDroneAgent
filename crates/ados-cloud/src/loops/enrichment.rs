@@ -20,10 +20,7 @@
 //! match the heartbeat wire keys + the Convex `v.optional` validator surface
 //! (`cpuPercent`, `memoryUsedMb`, `services`, `fcConnected`, ...).
 
-use std::io::Read;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use ados_protocol::state::read_state_value_blocking;
@@ -32,13 +29,6 @@ use serde_json::{json, Map, Value};
 mod fc_services;
 use fc_services::*;
 pub use fc_services::{parse_systemctl_units, service_status};
-
-/// The state IPC socket the MAVLink router publishes the vehicle snapshot to
-/// (~10 Hz). The wire form is v1 newline-JSON or v2 length-prefixed msgpack; the
-/// shared reader auto-detects per frame. The FC-link extras (`fc_connected`/
-/// `fc_port`/`fc_baud`) ride on that snapshot. Overridable via `ADOS_STATE_SOCK`
-/// for tests.
-pub const STATE_SOCK: &str = "/run/ados/state.sock";
 
 /// Max wall time to wait for one state-socket frame. The publisher streams ~10 Hz
 /// so a frame lands well inside this; on timeout the FC fields are simply omitted
@@ -352,40 +342,21 @@ fn kib_to_gib(kib: u64) -> f64 {
     (kib as f64) / (1024.0 * 1024.0)
 }
 
-/// Run a command with a wall-clock timeout, returning its stdout as a string on a
-/// clean exit (status 0). The child is reaped via a bounded wait loop; a child
-/// that overruns the budget is killed and the call returns `None`. Best-effort:
-/// any spawn / wait error yields `None` so the caller omits the dependent keys.
+/// Run a command with a wall-clock timeout, returning its stdout on a clean
+/// exit (status 0). A command that overruns the budget is killed with its
+/// process group and the call returns `None`. Best-effort: any spawn / wait
+/// error yields `None` so the caller omits the dependent keys.
 fn run_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Option<String> {
-    let mut child = Command::new(program)
+    match ados_proc::Cmd::new(program)
         .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
-
-    let deadline = std::time::Instant::now() + timeout;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                if !status.success() {
-                    return None;
-                }
-                let mut out = String::new();
-                child.stdout.take()?.read_to_string(&mut out).ok()?;
-                return Some(out);
-            }
-            Ok(None) => {
-                if std::time::Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(_) => return None,
-        }
+        .run_blocking(timeout)
+    {
+        ados_proc::RunOutcome::Exited {
+            code: Some(0),
+            stdout,
+            ..
+        } => Some(stdout),
+        _ => None,
     }
 }
 

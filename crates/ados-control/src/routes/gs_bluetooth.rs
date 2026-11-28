@@ -17,20 +17,19 @@
 //! ## Why these run `bluetoothctl` directly (no daemon socket)
 //!
 //! Bluetooth pairing is pure subprocess orchestration with NO shared in-process
-//! state: the Python `InputManager` Bluetooth methods just shell out to
-//! `bluetoothctl` and parse its output — there is no `wlan0`-style advisory lock
+//! state: each step shells out to `bluetoothctl` and parses its output — there
+//! is no `wlan0`-style advisory lock
 //! or live manager singleton to contend for (unlike the Wi-Fi-client writes,
 //! which MUST forward to the `ados-net` daemon). So this front runs `bluetoothctl`
 //! itself, the same way the read side (`gs_input_read::get_bluetooth_paired`)
 //! already runs `bluetoothctl paired-devices` directly. The command sequences,
 //! the per-step timeouts, the return-code conventions, and the result-dict shapes
-//! are all reproduced byte-for-byte from the Python `scan_bluetooth` /
-//! `pair_bluetooth` / `forget_bluetooth`.
+//! are the wire shape clients parse.
 //!
 //! ## The primary-clear side effect on forget
 //!
-//! The Python `forget_bluetooth` drops the persisted primary device id when it
-//! pointed at the forgotten controller (`self._primary = None`). The live primary
+//! A forget drops the persisted primary device id when it pointed at the
+//! forgotten controller. The live primary
 //! is owned by the running `ados-input` daemon (the hotplug tracker), so on a
 //! successful forget this route reads the persisted primary; when it matches the
 //! forgotten device (`bt:<lowercase-mac>`), it forwards a `clear_primary` op to
@@ -61,22 +60,6 @@ use crate::state::AppState;
 // ---------------------------------------------------------------------------
 // Profile gate: ground-station profile only.
 // ---------------------------------------------------------------------------
-
-/// True when the node resolves to the ground-station profile.
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-/// The `404` profile-mismatch response, byte-identical to the FastAPI gate.
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
 
 // Pair and forget report a `bluetoothctl` failure inside their 200 result dict
 // (`error`), the shape their callers read. A scan has no such field: an empty
@@ -114,7 +97,7 @@ async fn btctl(args: &[&str], timeout: Duration) -> (i32, String, String) {
 }
 
 /// Parse `Device <MAC> <Name>` lines from `bluetoothctl` output into `(mac, name)`
-/// pairs. Byte-faithful to the Python `_parse_bt_device_lines`: each line is
+/// pairs: each line is
 /// stripped, only `Device `-prefixed lines are kept, the line is split into at
 /// most three whitespace-delimited fields (runs of whitespace collapse, the third
 /// field keeps its internal spaces), the MAC is the second field, and the name is
@@ -143,7 +126,7 @@ fn parse_bt_device_lines(text: &str) -> Vec<(String, String)> {
 
 /// Split `line` into at most three fields on runs of ASCII whitespace, keeping
 /// the remainder (including its own internal whitespace) verbatim in the third
-/// field. Reproduces Python `str.split(None, 2)`.
+/// field.
 fn split_whitespace_max3(line: &str) -> Vec<&str> {
     let mut out: Vec<&str> = Vec::new();
     let mut rest = line.trim_start();
@@ -168,8 +151,7 @@ fn split_whitespace_max3(line: &str) -> Vec<&str> {
     out
 }
 
-/// The stable Bluetooth device id `bt:<lowercase-mac>`. Byte-identical to the
-/// Python `_device_id_for_bt`.
+/// The stable Bluetooth device id `bt:<lowercase-mac>`.
 fn device_id_for_bt(mac: &str) -> String {
     format!("bt:{}", mac.to_lowercase())
 }
@@ -178,7 +160,7 @@ fn device_id_for_bt(mac: &str) -> String {
 // POST /api/v1/ground-station/bluetooth/scan
 // ---------------------------------------------------------------------------
 
-/// The `bluetooth/scan` request body: an optional `duration_s` (the Pydantic model constrains it
+/// The `bluetooth/scan` request body: an optional `duration_s` (constrained
 /// to 1..=60 and the route defaults a missing value to 10).
 #[derive(Debug, Deserialize)]
 pub struct BluetoothScanRequest {
@@ -202,12 +184,9 @@ static SCAN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// `devices` listing (no `bluetoothctl`, BlueZ down, a timeout) is a `503
 /// E_BT_SCAN_FAILED`.
 pub async fn post_bluetooth_scan(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     Json(req): Json<BluetoothScanRequest>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     let duration_s = req.duration_s.unwrap_or(10);
     if !(1..=MAX_SCAN_SECONDS).contains(&duration_s) {
         return crate::routes::detail(
@@ -262,8 +241,7 @@ fn scan_result(rc: i32, stdout: &str, stderr: &str) -> Result<Vec<Value>, String
 // POST /api/v1/ground-station/bluetooth/pair
 // ---------------------------------------------------------------------------
 
-/// The `bluetooth/pair` request body: a required `mac` (the Pydantic model carries
-/// `min_length=1`).
+/// The `bluetooth/pair` request body: a required, non-empty `mac`.
 #[derive(Debug, Deserialize)]
 pub struct BluetoothPairRequest {
     pub mac: String,
@@ -271,24 +249,21 @@ pub struct BluetoothPairRequest {
 
 /// `POST /api/v1/ground-station/bluetooth/pair` → the pair-outcome dict.
 ///
-/// `404 E_PROFILE_MISMATCH` off a ground station. Otherwise runs the Python pair
+/// `404 E_PROFILE_MISMATCH` off a ground station. Otherwise runs the pair
 /// sequence — `pair` (30s), `trust` (5s, soft), `connect` (15s) — over the
 /// upper-cased MAC and returns the same outcome dict: a pair failure →
 /// `{paired:false, error:"pair rc=<rc>: <stderr>"}`; a connect failure →
 /// `{paired:true, connected:false, error:"connect rc=<rc>: <stderr>"}`; success →
 /// `{paired:true, connected:true, error:null}`. A `trust` failure is a soft
-/// warning (does not change the outcome), matching the Python.
+/// warning (does not change the outcome).
 pub async fn post_bluetooth_pair(
-    State(state): State<AppState>,
+    State(_state): State<AppState>,
     Json(req): Json<BluetoothPairRequest>,
 ) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
     Json(pair_bluetooth(&req.mac).await).into_response()
 }
 
-/// Run the Python `pair_bluetooth` sequence and return the outcome dict. The MAC
+/// Run the pair sequence and return the outcome dict. The MAC
 /// is trimmed + upper-cased (`mac.strip().upper()`). The error strings embed the
 /// trimmed stderr + the rc, matching `f"pair rc={rc}: {err.strip()}"`.
 async fn pair_bluetooth(mac: &str) -> Value {
@@ -323,22 +298,19 @@ async fn pair_bluetooth(mac: &str) -> Value {
 
 /// `DELETE /api/v1/ground-station/bluetooth/{mac}` → `{"forgotten", "error"}`.
 ///
-/// `404 E_PROFILE_MISMATCH` off a ground station. Otherwise runs the Python
+/// `404 E_PROFILE_MISMATCH` off a ground station. Otherwise runs the
 /// forget sequence — `disconnect` (5s), `remove` (5s) — over the upper-cased MAC.
 /// A non-zero `remove` exit → `{forgotten:false, error:"<stderr> or rc=<rc>"}`;
 /// success → `{forgotten:true, error:null}`, after clearing the persisted primary
 /// when it pointed at this device (forwarded to the running input daemon).
-pub async fn delete_bluetooth(State(state): State<AppState>, Path(mac): Path<String>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
+pub async fn delete_bluetooth(State(_state): State<AppState>, Path(mac): Path<String>) -> Response {
     Json(forget_bluetooth(&mac).await).into_response()
 }
 
-/// Run the Python `forget_bluetooth` sequence and return the outcome dict. On a
+/// Run the forget sequence and return the outcome dict. On a
 /// successful remove, when the persisted primary names this device
 /// (`bt:<lowercase-mac>`) the running input daemon's primary is cleared so the
-/// live state + the sidecar drop the binding (the Python `self._primary = None`).
+/// live state + the sidecar drop the binding.
 async fn forget_bluetooth(mac: &str) -> Value {
     let mac_norm = mac.trim().to_uppercase();
 
@@ -346,7 +318,7 @@ async fn forget_bluetooth(mac: &str) -> Value {
     let (rc, _out, err) = btctl(&["remove", &mac_norm], Duration::from_secs(5)).await;
 
     if rc != 0 {
-        // The Python `err.strip() or f"rc={rc}"`: prefer the trimmed stderr, else
+        // Prefer the trimmed stderr, else
         // the rc string.
         let trimmed = err.trim();
         let message = if trimmed.is_empty() {

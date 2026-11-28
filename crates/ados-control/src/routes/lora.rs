@@ -97,19 +97,19 @@ pub(crate) fn beacons_body(run_dir: &Path, now: SystemTime) -> Value {
 }
 
 pub async fn get_lora(State(state): State<AppState>) -> Json<Value> {
-    Json(status_body(&state.run_dir, SystemTime::now()))
+    Json(status_body(&state.paths.run_dir, SystemTime::now()))
 }
 
 pub async fn get_lora_regions(State(state): State<AppState>) -> Json<Value> {
     Json(regions_response(
-        &state.run_dir,
+        &state.paths.run_dir,
         &state.pairing_paths.config,
         SystemTime::now(),
     ))
 }
 
 pub async fn get_lora_beacons(State(state): State<AppState>) -> Json<Value> {
-    Json(beacons_body(&state.run_dir, SystemTime::now()))
+    Json(beacons_body(&state.paths.run_dir, SystemTime::now()))
 }
 
 fn out_of_plan(detail: impl Into<String>) -> Response {
@@ -258,7 +258,7 @@ pub async fn put_lora(State(state): State<AppState>, body: Bytes) -> Response {
         Ok(c) => c,
         Err(e) => return detail(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
-    let caps = module_caps(&state.run_dir, SystemTime::now());
+    let caps = module_caps(&state.paths.run_dir, SystemTime::now());
     let country = country(&config_path);
     let change = match plan_change(&body, &cfg, country.as_deref(), caps.as_ref()) {
         Ok(c) => c,
@@ -282,7 +282,7 @@ pub async fn put_lora(State(state): State<AppState>, body: Bytes) -> Response {
     }
     // Answer with the lane's own report of the new settings, never the body
     // read before the reload landed.
-    match settle::settled_body(&state.run_dir, &expect, settle::SETTLE_TIMEOUT).await {
+    match settle::settled_body(&state.paths.run_dir, &expect, settle::SETTLE_TIMEOUT).await {
         Some(body) => Json(body).into_response(),
         None => detail(
             StatusCode::GATEWAY_TIMEOUT,

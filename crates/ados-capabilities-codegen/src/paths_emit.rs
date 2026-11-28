@@ -13,6 +13,12 @@ use crate::{esc, generated_header_for};
 /// The default run directory every `/run/ados/...` registry path resolves under.
 const RUN_DIR_DEFAULT: &str = "/run/ados";
 
+/// The agent config file when `ADOS_CONFIG` names no other.
+const CONFIG_DEFAULT: &str = "/etc/ados/config.yaml";
+
+/// The persistent config directory when `ADOS_ETC_DIR` names no other.
+const ETC_DIR_DEFAULT: &str = "/etc/ados";
+
 /// One versioned on-disk state sidecar (a JSON file one service writes and
 /// another reads). `path` is the sidecar's default filesystem location.
 #[derive(Debug, Deserialize)]
@@ -32,12 +38,35 @@ pub struct SidecarRow {
     pub description: Option<String>,
 }
 
+/// What a fan-out socket does with a subscriber that cannot keep up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlowClient {
+    /// Disconnect the subscriber.
+    Evict,
+    /// Drop the frames it cannot take and keep it connected.
+    DropFrame,
+}
+
+/// The Rust expression a socket row's policy becomes.
+fn rust_slow_client(v: Option<SlowClient>) -> &'static str {
+    match v {
+        Some(SlowClient::Evict) => "Some(SlowClient::Evict)",
+        Some(SlowClient::DropFrame) => "Some(SlowClient::DropFrame)",
+        None => "None",
+    }
+}
+
 /// One Unix socket and the service that binds it.
 #[derive(Debug, Deserialize)]
 pub struct SocketRow {
     pub id: String,
     pub path: String,
     pub owner: String,
+    /// The slow-subscriber policy of a socket that fans frames out; `None`
+    /// for a request/reply socket.
+    #[serde(default)]
+    pub slow_client: Option<SlowClient>,
 }
 
 /// The file name a registry path names (its last segment).
@@ -139,6 +168,18 @@ pub fn emit_rust(sidecars: &[SidecarRow], sockets: &[SocketRow]) -> String {
     ));
     o.push_str("/// The environment variable that relocates the run directory.\n");
     o.push_str("pub const RUN_DIR_ENV: &str = \"ADOS_RUN_DIR\";\n\n");
+    o.push_str("/// The agent config file when `ADOS_CONFIG` is unset or empty.\n");
+    o.push_str(&format!(
+        "pub const CONFIG_DEFAULT: &str = \"{CONFIG_DEFAULT}\";\n\n"
+    ));
+    o.push_str("/// The environment variable that relocates the agent config file.\n");
+    o.push_str("pub const CONFIG_ENV: &str = \"ADOS_CONFIG\";\n\n");
+    o.push_str("/// The persistent config directory when `ADOS_ETC_DIR` is unset or empty.\n");
+    o.push_str(&format!(
+        "pub const ETC_DIR_DEFAULT: &str = \"{ETC_DIR_DEFAULT}\";\n\n"
+    ));
+    o.push_str("/// The environment variable that relocates the persistent config directory.\n");
+    o.push_str("pub const ETC_DIR_ENV: &str = \"ADOS_ETC_DIR\";\n\n");
 
     o.push_str("/// One registered state sidecar.\n");
     o.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
@@ -159,6 +200,14 @@ pub fn emit_rust(sidecars: &[SidecarRow], sockets: &[SocketRow]) -> String {
     o.push_str("            None => None,\n");
     o.push_str("        }\n    }\n}\n\n");
 
+    o.push_str("/// What a fan-out socket does with a subscriber that cannot keep up.\n");
+    o.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
+    o.push_str("pub enum SlowClient {\n");
+    o.push_str("    /// Disconnect the subscriber.\n");
+    o.push_str("    Evict,\n");
+    o.push_str("    /// Drop the frames it cannot take and keep it connected.\n");
+    o.push_str("    DropFrame,\n");
+    o.push_str("}\n\n");
     o.push_str("/// One registered Unix socket.\n");
     o.push_str("#[derive(Debug, Clone, Copy, PartialEq, Eq)]\n");
     o.push_str("pub struct SocketPath {\n");
@@ -167,6 +216,9 @@ pub fn emit_rust(sidecars: &[SidecarRow], sockets: &[SocketRow]) -> String {
     o.push_str("    pub path: &'static str,\n");
     o.push_str("    /// The service that binds the socket.\n");
     o.push_str("    pub owner: &'static str,\n");
+    o.push_str("    /// The slow-subscriber policy of a fan-out socket; `None` for a\n");
+    o.push_str("    /// request/reply socket.\n");
+    o.push_str("    pub slow_client: Option<SlowClient>,\n");
     o.push_str("}\n\n");
 
     o.push_str("// Sidecar file names and freshness windows.\n");
@@ -206,15 +258,36 @@ pub fn emit_rust(sidecars: &[SidecarRow], sockets: &[SocketRow]) -> String {
     o.push_str("pub const SOCKETS: &[SocketPath] = &[\n");
     for s in sockets {
         o.push_str(&format!(
-            "    SocketPath {{ id: \"{}\", path: \"{}\", owner: \"{}\" }},\n",
+            "    SocketPath {{ id: \"{}\", path: \"{}\", owner: \"{}\", slow_client: {} }},\n",
             esc(&s.id),
             esc(&s.path),
-            esc(&s.owner)
+            esc(&s.owner),
+            rust_slow_client(s.slow_client)
         ));
     }
     o.push_str("];\n\n");
 
     o.push_str(RUST_FNS);
+
+    o.push_str("\n// Resolved path of each registered sidecar and socket.\n");
+    for s in sidecars.iter().filter(|s| !templated(&s.path)) {
+        let stem = const_stem(&s.id);
+        o.push_str(&format!(
+            "\n/// `{}`, resolved under [`run_dir`].\npub fn {}_json() -> PathBuf {{\n    resolve(\"{}\")\n}}\n",
+            esc(&s.path),
+            stem.to_ascii_lowercase(),
+            esc(&s.path)
+        ));
+    }
+    for s in sockets.iter().filter(|s| !templated(&s.path)) {
+        let stem = const_stem(&s.id);
+        o.push_str(&format!(
+            "\n/// `{}`, resolved under [`run_dir`].\npub fn {}_sock() -> PathBuf {{\n    resolve(\"{}\")\n}}\n",
+            esc(&s.path),
+            stem.to_ascii_lowercase(),
+            esc(&s.path)
+        ));
+    }
     o
 }
 
@@ -247,6 +320,24 @@ pub fn resolve(path: &str) -> PathBuf {
         Some(rest) => run_dir().join(rest),
         None => PathBuf::from(path),
     }
+}
+
+/// The agent config file: `ADOS_CONFIG` when set and non-empty, else
+/// [`CONFIG_DEFAULT`].
+pub fn config_path() -> PathBuf {
+    std::env::var_os(CONFIG_ENV)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(CONFIG_DEFAULT))
+}
+
+/// The persistent config directory: `ADOS_ETC_DIR` when set and non-empty, else
+/// [`ETC_DIR_DEFAULT`].
+pub fn etc_dir() -> PathBuf {
+    std::env::var_os(ETC_DIR_ENV)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(ETC_DIR_DEFAULT))
 }
 
 /// The resolved path of a registered sidecar or socket id. An id with no
@@ -381,11 +472,20 @@ mod tests {
                     description: None,
                 },
             ],
-            vec![SocketRow {
-                id: "hid-cmd".into(),
-                path: "/run/ados/hid-cmd.sock".into(),
-                owner: "ados-hid".into(),
-            }],
+            vec![
+                SocketRow {
+                    id: "hid-cmd".into(),
+                    path: "/run/ados/hid-cmd.sock".into(),
+                    owner: "ados-hid".into(),
+                    slow_client: None,
+                },
+                SocketRow {
+                    id: "sensor-bus".into(),
+                    path: "/run/ados/sensing/sensors.sock".into(),
+                    owner: "ados-clock".into(),
+                    slow_client: Some(SlowClient::DropFrame),
+                },
+            ],
         )
     }
 
@@ -399,8 +499,20 @@ mod tests {
         // A templated path has no file-name const.
         assert!(!rs.contains("CONFIG_STATUS_JSON"));
         assert!(rs.contains("max_age_ms: None, writer: \"ados-config\""));
+        assert!(rs.contains("owner: \"ados-hid\", slow_client: None }"));
+        assert!(rs.contains("owner: \"ados-clock\", slow_client: Some(SlowClient::DropFrame) }"));
         assert!(rs.contains("pub fn run_dir() -> PathBuf"));
         assert!(rs.contains("pub fn run_path(id: &str) -> PathBuf"));
+        assert!(rs.contains("pub fn config_path() -> PathBuf"));
+        assert!(rs.contains("pub fn etc_dir() -> PathBuf"));
+        assert!(rs.contains(
+            "pub fn wfb_stats_json() -> PathBuf {\n    resolve(\"/run/ados/wfb-stats.json\")\n}"
+        ));
+        assert!(rs.contains(
+            "pub fn sensor_bus_sock() -> PathBuf {\n    resolve(\"/run/ados/sensing/sensors.sock\")\n}"
+        ));
+        // A templated path has no accessor.
+        assert!(!rs.contains("fn config_status_json"));
     }
 
     #[test]
@@ -425,6 +537,7 @@ mod tests {
             id: "wfb-stats".into(),
             path: "/tmp/x.sock".into(),
             owner: String::new(),
+            slow_client: None,
         });
         sc[0].max_age_ms = Some(0);
         let problems = validate(&sc, &so).unwrap_err();

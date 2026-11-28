@@ -29,6 +29,10 @@ ados-protocol = { workspace = true, features = ["tracing-layer"] }
 # loader â€” `WfbConfig::load_from` publishes the *radio* service's config-status
 # sidecar, and a second writer would clobber it.
 ados-radio = { path = "../ados-radio" }
+# ADOS time: the beacon, publish and neighbour-prune timers follow the
+# simulator's clock on a node configured for `simulation.clock: sim`.
+ados-config = { path = "../ados-config" }
+ados-time = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_norway = { workspace = true }

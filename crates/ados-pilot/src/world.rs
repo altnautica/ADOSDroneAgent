@@ -25,16 +25,15 @@ mod source;
 
 pub use query::RayHit;
 pub use scan::{ScanBin, WORLD_SCAN_BINS};
-pub use source::{VoxFeed, VoxSource};
+pub use source::{navigation_map, VoxFeed};
 
 use ados_protocol::pilot::SensingTier;
+// A map whose `seq` has not advanced for longer than this (pilot clock) is
+// stale: the pilot flies the planar path.
+use ados_protocol::voxmap::STALE_MS;
 use ados_protocol::voxmap::{VoxSnapshot, VoxTier};
 
 use crate::geo::V2;
-
-/// A map whose `seq` has not advanced for longer than this, ms (pilot
-/// clock), is stale: the pilot flies the planar path.
-pub const STALE_MS: u64 = 300;
 
 /// A horizontal slab of the map in local down coordinates (NED, so the top
 /// is the smaller value).

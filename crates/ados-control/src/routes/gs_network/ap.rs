@@ -2,10 +2,9 @@
 
 use super::*;
 
-/// The AP leg, reproducing the Python `_ap_view` over the live hostapd state.
+/// The AP leg over the live hostapd state.
 ///
-/// The Python `_ap_view` reaches its live `try` branch on any ground station (the
-/// hostapd `status()` never raises) and returns that manager's live status:
+/// On any ground station the leg reports the hostapd live status:
 /// `running` from `systemctl is-active ados-hostapd`, the resolved SSID, the
 /// channel, the AP interface, the `192.168.4.1` gateway, and the associated
 /// station MACs. The front has no in-process hostapd manager, but every one of
@@ -76,7 +75,8 @@ pub(super) fn merge_ap_guard_diagnostics(view: &mut Value) {
     let Some(obj) = view.as_object_mut() else {
         return;
     };
-    let guard = crate::sidecar::read_object(Path::new(AP_GUARD_SIDECAR)).unwrap_or_default();
+    let guard =
+        crate::sidecar::read_object(&ados_protocol::paths::ap_guard_json()).unwrap_or_default();
     let standing_down = guard
         .get("standing_down")
         .and_then(Value::as_bool)

@@ -6,9 +6,8 @@
 //! response, not a placeholder — callers that want richer fleet state read the
 //! cloud-relay heartbeat instead.
 //!
-//! Both routes are static on this surface: the Python handlers return a fixed
-//! `{"enrolled": false}` dict and a bare empty list respectively, with no seam
-//! to read, so the native handlers reproduce those exact bodies byte-for-byte.
+//! Both routes are static on this surface: a fixed `{"enrolled": false}` object
+//! and a bare empty list respectively, with no seam to read.
 //! Note the asymmetry the GCS depends on: enrollment is a JSON **object**, peers
 //! is a bare JSON **array** (not an object wrapping a `peers` key).
 
@@ -16,8 +15,8 @@ use axum::Json;
 use serde_json::{json, Value};
 
 /// `GET /api/fleet/enrollment` → `{"enrolled": false}`. Fleet enrollment is off
-/// on this device, so the body is the fixed not-enrolled object. Mirrors the
-/// Python `fleet.py:get_enrollment`, which returns `{"enrolled": False}`.
+/// on this device, so the body is the fixed not-enrolled object
+/// `{"enrolled": false}`.
 pub async fn get_enrollment() -> Json<Value> {
     Json(json!({ "enrolled": false }))
 }
@@ -35,7 +34,7 @@ mod tests {
     use serde_json::json;
 
     /// The enrollment body is exactly `{"enrolled": false}` — a JSON object with
-    /// the single boolean key, matching the Python `{"enrolled": False}`.
+    /// the single boolean key.
     #[tokio::test]
     async fn enrollment_is_the_not_enrolled_object() {
         let Json(body) = get_enrollment().await;

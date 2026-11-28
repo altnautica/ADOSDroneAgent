@@ -75,9 +75,8 @@ pub(super) fn merge_mesh_config(
 }
 
 /// The existing `ground_station.mesh` view fields already on disk. `mesh_id` is a
-/// JSON value (so an absent one reads `null` like the Python `mesh_id: None`
-/// default); `carrier`/`channel` are `None` when absent so the merge falls through
-/// to the config-model default.
+/// JSON value (so an absent one reads `null`); `carrier`/`channel` are `None`
+/// when absent so the merge falls through to the config-model default.
 #[derive(Default)]
 pub(super) struct ExistingMesh {
     pub(super) mesh_id: Value,
@@ -87,7 +86,7 @@ pub(super) struct ExistingMesh {
 
 /// Read the existing `ground_station.mesh` view fields from the parsed config
 /// mapping. An absent section reads `mesh_id: null` + no carrier/channel, so the
-/// resolved view falls through to the Python `MeshConfig` defaults.
+/// resolved view falls through to the config schema's `MeshConfig` defaults.
 pub(super) fn existing_mesh(root: &serde_norway::Mapping) -> ExistingMesh {
     let mesh = root.get("ground_station").and_then(|v| v.get("mesh"));
     let Some(mesh) = mesh else {
@@ -108,7 +107,7 @@ pub(super) fn existing_mesh(root: &serde_norway::Mapping) -> ExistingMesh {
 }
 
 /// Coerce a serde_norway scalar to `i64`, accepting an integer or a float (the
-/// Python `int(...)` over a numeric config value). `None` for a non-number.
+/// integer part of a numeric config value). `None` for a non-number.
 pub(super) fn norway_to_i64(v: &serde_norway::Value) -> Option<i64> {
     match v {
         serde_norway::Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),

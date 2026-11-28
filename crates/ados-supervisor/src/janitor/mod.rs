@@ -70,15 +70,9 @@ pub use settings::read_config_from;
 mod sweep;
 pub use sweep::{reclaimable, sweep};
 
-#[cfg(target_os = "linux")]
-use crate::config::CONFIG_YAML;
-
 /// The event every pass emits, whether or not it freed anything.
 pub const JANITOR_EVENT_KIND: &str = "janitor.reclaimed";
 
-/// Where the last pass is mirrored for the storage diagnostic to read.
-#[cfg(target_os = "linux")]
-const SIDECAR_PATH: &str = "/run/ados/janitor.json";
 /// Schema version of `janitor.json`. Kept in step with the contracts registry.
 #[cfg(target_os = "linux")]
 const SIDECAR_VERSION: u16 = 1;
@@ -153,7 +147,7 @@ impl Reclaimed {
 
 #[cfg(target_os = "linux")]
 fn read_config() -> JanitorConfig {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => read_config_from(&t),
         Err(_) => JanitorConfig::default(),
     }
@@ -474,7 +468,7 @@ fn write_sidecar(
         ran_at_unix: now,
         updated_at_unix: now,
     };
-    if let Err(e) = write_json_atomic(std::path::Path::new(SIDECAR_PATH), &snap, 0o644) {
+    if let Err(e) = write_json_atomic(&ados_protocol::paths::janitor_json(), &snap, 0o644) {
         tracing::debug!(error = %e, "janitor sidecar write failed");
     }
 }

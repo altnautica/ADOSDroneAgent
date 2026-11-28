@@ -37,16 +37,10 @@ use tokio::net::UnixStream;
 /// means the router is wedged.
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(3);
 
-/// The MAVLink socket file name under the runtime dir.
-pub const MAVLINK_SOCKET_NAME: &str = "mavlink.sock";
-
-/// The default MAVLink socket path, honouring the `ADOS_RUN_DIR` override the
-/// Python `ados.core.ipc` resolves the runtime root with, so a test points it at
-/// a tempdir and a dev rig can move the whole `/run/ados` tree. Defaults to
-/// `/run/ados/mavlink.sock`.
+/// The default MAVLink socket path under the run directory, so a test points
+/// it at a tempdir and a dev rig can move the whole run tree.
 pub fn default_mavlink_socket() -> PathBuf {
-    let run_dir = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string());
-    Path::new(&run_dir).join(MAVLINK_SOCKET_NAME)
+    ados_protocol::paths::mavlink_sock()
 }
 
 /// A send-path error: either the framing rejected the payload (a frame larger

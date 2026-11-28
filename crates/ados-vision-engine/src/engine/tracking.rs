@@ -28,6 +28,21 @@ impl VisionEngine {
         self.sim_pacing.get().cloned()
     }
 
+    /// Run the engine's logic on `clock` (ADOS time); set once, at start,
+    /// before the engine is used. Unset, it runs on wall time.
+    pub fn set_clock(&self, clock: ados_time::Clock) {
+        if self.clock.set(clock).is_err() {
+            tracing::warn!("vision_engine_clock_already_set");
+        }
+    }
+
+    /// ADOS time, ms: what demand leases, model timing and the voxel map's
+    /// freshness are judged on. Capture stamps and latency measurements stay
+    /// on the host clock.
+    pub fn now_ms(&self) -> u64 {
+        self.clock.get_or_init(ados_time::Clock::wall).now_ms()
+    }
+
     /// Where detection batches are broadcast (the pacing releases into it).
     pub fn detection_sender(&self) -> broadcast::Sender<DetectionBatch> {
         self.detection_tx.clone()
@@ -173,7 +188,7 @@ impl VisionEngine {
         }
         self.publish_detection(batch.clone());
         times.capture_to_publish_ms = ms_since(desc.ts_ns);
-        let now_ms = (ados_protocol::framebus::mono_ns() / 1_000_000) as i64;
+        let now_ms = self.now_ms() as i64;
         // Every published batch ran a pass that measured: a failed crop-only
         // pass fell back to the whole frame, and a failed whole frame returned.
         self.record_timing(model_id, infer_ms, now_ms).await;
@@ -305,7 +320,7 @@ impl VisionEngine {
         target: &Detection,
         origin: DesignationOrigin,
     ) -> Option<u64> {
-        self.grant_designation(camera_id, ados_protocol::framebus::mono_ns() / 1_000_000);
+        self.grant_designation(camera_id, self.now_ms());
         let id = {
             let mut trackers = self.trackers.lock().await;
             trackers

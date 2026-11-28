@@ -28,25 +28,7 @@ from typing import Any
 import click
 
 from ados.cli import _agent_http, _ansi
-from ados.cli._diag_storage import (  # noqa: F401 - re-exported at the old path
-    _JANITOR_CATEGORIES,
-    _category_rows,
-    _fmt_bytes,
-    _render_footprint,
-    _render_janitor,
-)
-
-
-def _request(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
-    """One control-surface request; the parsed body dict, else a ClickException."""
-    return _agent_http.call_json(
-        method,
-        path,
-        json_body=kwargs.get("json"),
-        params=kwargs.get("params"),
-        timeout=kwargs.get("timeout", 10.0),
-    )
-
+from ados.cli._diag_storage import _fmt_bytes, _render_footprint, _render_janitor
 
 # Map a video-hop verdict to a state dot + a plain colour for the summary line.
 _HOP_STATE = {
@@ -171,7 +153,7 @@ def diag_group() -> None:
 @diag_group.command("video", help="Per-hop verdict on the video pipeline.")
 @click.option("--json", "as_json", is_flag=True, help="Output JSON for scripts.")
 def diag_video(as_json: bool) -> None:
-    data = _request("GET", "/api/diag/video")
+    _, data = _agent_http.request("GET", "/api/diag/video")
     if as_json:
         click.echo(json.dumps(data, indent=2, sort_keys=True))
         return
@@ -217,7 +199,7 @@ def diag_video(as_json: bool) -> None:
 @diag_group.command("link", help="WFB link diagnosis (deaf / no_peer / mis_keyed / jammed / healthy).")
 @click.option("--json", "as_json", is_flag=True, help="Output JSON for scripts.")
 def diag_link(as_json: bool) -> None:
-    data = _request("GET", "/api/wfb")
+    _, data = _agent_http.request("GET", "/api/wfb")
     if as_json:
         click.echo(json.dumps(data, indent=2, sort_keys=True))
         return
@@ -322,7 +304,7 @@ def diag_link(as_json: bool) -> None:
 )
 @click.option("--json", "as_json", is_flag=True, help="Output JSON for scripts.")
 def diag_storage(as_json: bool) -> None:
-    data = _request("GET", "/api/diag/storage")
+    _, data = _agent_http.request("GET", "/api/diag/storage")
     if as_json:
         click.echo(json.dumps(data, indent=2, sort_keys=True))
         return

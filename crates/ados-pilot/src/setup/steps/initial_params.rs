@@ -3,7 +3,7 @@
 //! Copter and VTOL (`Q_` params): Mission Planner's "Initial tune
 //! parameters" formulas from the prop size and cell count, and the battery
 //! levels on charge used from the FC's `BATT_CAPACITY`
-//! ([`ardupilot_copter::CAPACITY_RESERVE`]; none while the capacity is
+//! ([`crate::batt_failsafe::CAPACITY_RESERVE`]; none while the capacity is
 //! unset, when ArduPilot would count the charge left as below them at once
 //! and the `battery_failsafe` readiness item warns). Plane: the operator's
 //! airspeed limits and cruise throttle, plus TECS defaults the `air` wizard

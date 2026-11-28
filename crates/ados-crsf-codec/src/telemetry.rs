@@ -10,8 +10,8 @@
 //! consumer trusts them; the structs carry the raw wire integers.
 
 use crate::frame::{
-    build_frame, FrameError, RawFrame, TYPE_ATTITUDE, TYPE_BATTERY, TYPE_FLIGHT_MODE, TYPE_GPS,
-    TYPE_LINK_STATISTICS,
+    build_frame, FrameError, RawFrame, MAX_PAYLOAD, TYPE_ATTITUDE, TYPE_BATTERY, TYPE_FLIGHT_MODE,
+    TYPE_GPS, TYPE_LINK_STATISTICS,
 };
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -269,14 +269,19 @@ pub struct FlightMode(pub String);
 
 impl FlightMode {
     /// Decode a null-terminated string payload. Bytes after the first NUL are
-    /// ignored; a payload with no NUL is taken whole. Non-UTF-8 bytes are
-    /// replaced, never fatal, a garbled mode string must not kill the parser.
+    /// ignored; a payload with no NUL is taken whole, up to the
+    /// `MAX_PAYLOAD - 1` bytes a re-encoded frame has room for before its
+    /// NUL. A non-ASCII byte becomes `?`, never fatal: a garbled mode string
+    /// must not kill the parser, and the result always re-encodes.
     pub fn decode(payload: &[u8]) -> Self {
-        let end = payload
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(payload.len());
-        Self(String::from_utf8_lossy(&payload[..end]).into_owned())
+        Self(
+            payload
+                .iter()
+                .take_while(|&&b| b != 0)
+                .take(MAX_PAYLOAD - 1)
+                .map(|&b| if b.is_ascii() { char::from(b) } else { '?' })
+                .collect(),
+        )
     }
 
     /// Encode as a null-terminated payload.
@@ -570,9 +575,14 @@ mod tests {
         assert_eq!(decoded.0, "STAB");
         // A payload with no NUL is taken whole.
         assert_eq!(FlightMode::decode(b"RTL").0, "RTL");
-        // Non-UTF-8 bytes never panic.
-        let lossy = FlightMode::decode(&[0xFF, 0xFE, 0x00]);
-        assert!(!lossy.0.is_empty());
+        // Non-ASCII bytes become `?`, one for one.
+        assert_eq!(FlightMode::decode(&[b'A', 0xFF, 0xFE, 0x00]).0, "A??");
+        // An unterminated full payload keeps what a re-encode has room for.
+        let full = FlightMode::decode(&[b'M'; MAX_PAYLOAD]);
+        assert_eq!(full.0.len(), MAX_PAYLOAD - 1);
+        assert!(
+            build_telemetry_frame(ADDR_FLIGHT_CONTROLLER, &Telemetry::FlightMode(full)).is_ok()
+        );
     }
 
     #[test]

@@ -1,37 +1,90 @@
 //! Run a short command with a timeout and capture its output.
 //!
-//! [`run`] is the async form for daemons on a tokio runtime; [`run_blocking`]
-//! is the synchronous form for code that already runs on a blocking thread.
+//! [`Cmd`] describes the command; [`run`] and [`run_with_stdin`] are the
+//! async shorthands for the common program-plus-arguments case.
+//! [`Cmd::run_blocking`] is the synchronous form for code that already runs on
+//! a blocking thread.
+//!
+//! Both forms spawn the child as the leader of its own process group and kill
+//! the whole group when the timeout elapses, before the leader exits or before
+//! a member it left behind closes the output pipes, so a hung tool and
+//! anything it forked never outlive the call.
 
-use std::io::Read;
+use std::io::{self, Read, Write};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use tokio::process::Command;
+use crate::cmd::Cmd;
 
-/// How a [`run`] ended.
+/// How a run ended. `T` is the captured output: raw bytes, or text decoded
+/// lossily ([`RunOutcome`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RunOutcome {
+pub enum Outcome<T> {
     /// The command exited (`code` is `None` on a signal death).
     Exited {
         code: Option<i32>,
-        stdout: String,
-        stderr: String,
+        stdout: T,
+        stderr: T,
     },
     /// The command could not be started.
     SpawnFailed(String),
     /// Waiting on or reading from the command failed.
     WaitFailed(String),
-    /// The timeout elapsed; the command was killed.
+    /// The timeout elapsed; the command's process group was killed.
     TimedOut,
 }
 
-impl RunOutcome {
+/// A run whose output is decoded lossily.
+pub type RunOutcome = Outcome<String>;
+
+impl<T> Outcome<T> {
     /// True for an exit with status 0.
     pub fn success(&self) -> bool {
         matches!(self, Self::Exited { code: Some(0), .. })
     }
 
+    /// The exit code, or `None` when the command did not exit normally.
+    pub fn code(&self) -> Option<i32> {
+        match self {
+            Self::Exited { code, .. } => *code,
+            _ => None,
+        }
+    }
+
+    /// The captured stdout of an exit with status 0, else `None`.
+    pub fn stdout_if_ok(&self) -> Option<&T> {
+        match self {
+            Self::Exited {
+                code: Some(0),
+                stdout,
+                ..
+            } => Some(stdout),
+            _ => None,
+        }
+    }
+}
+
+impl Outcome<Vec<u8>> {
+    /// Decode both output streams lossily.
+    pub fn into_text(self) -> RunOutcome {
+        match self {
+            Self::Exited {
+                code,
+                stdout,
+                stderr,
+            } => Outcome::Exited {
+                code,
+                stdout: String::from_utf8_lossy(&stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&stderr).into_owned(),
+            },
+            Self::SpawnFailed(e) => Outcome::SpawnFailed(e),
+            Self::WaitFailed(e) => Outcome::WaitFailed(e),
+            Self::TimedOut => Outcome::TimedOut,
+        }
+    }
+}
+
+impl RunOutcome {
     /// The captured stdout, or `""` when the command did not exit.
     pub fn stdout(&self) -> &str {
         match self {
@@ -39,55 +92,145 @@ impl RunOutcome {
             _ => "",
         }
     }
+
+    /// The captured stderr, or `""` when the command did not exit.
+    pub fn stderr(&self) -> &str {
+        match self {
+            Self::Exited { stderr, .. } => stderr,
+            _ => "",
+        }
+    }
 }
 
-/// Run `program args` with `env` added, a null stdin and piped stdout and
-/// stderr. The child is killed if `timeout` elapses (or the future is
-/// dropped). Output is decoded lossily.
+/// Run `program args` with `env` added and a null stdin, capturing both output
+/// streams. The process group is killed if `timeout` elapses.
 pub async fn run(
     program: &str,
     args: &[&str],
     env: &[(&str, &str)],
     timeout: Duration,
 ) -> RunOutcome {
-    let mut cmd = Command::new(program);
-    cmd.args(args)
-        .envs(env.iter().copied())
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    let child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => return RunOutcome::SpawnFailed(e.to_string()),
+    with_env(Cmd::new(program).args(args), env)
+        .run(timeout)
+        .await
+}
+
+/// [`run`] with `stdin` fed to the child and then closed.
+pub async fn run_with_stdin(
+    program: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    stdin: &[u8],
+    timeout: Duration,
+) -> RunOutcome {
+    with_env(Cmd::new(program).args(args), env)
+        .stdin(stdin)
+        .run(timeout)
+        .await
+}
+
+fn with_env(cmd: Cmd, env: &[(&str, &str)]) -> Cmd {
+    env.iter().fold(cmd, |cmd, (k, v)| cmd.env(k, v))
+}
+
+/// `ETXTBSY` on Linux and macOS: a binary still open for writing somewhere
+/// (any concurrent fork inherits the writer's descriptor) refuses to exec for
+/// a moment after it was written.
+const ETXTBSY: i32 = 26;
+const BUSY_RETRIES: u32 = 10;
+const BUSY_BACKOFF: Duration = Duration::from_millis(20);
+
+fn text_busy(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(ETXTBSY)
+}
+
+/// The spawnable command: piped stdout and stderr, stdin piped only when there
+/// are bytes to feed, and its own process group.
+fn prepared(cmd: &Cmd) -> std::process::Command {
+    let mut c = cmd.std_command();
+    c.stdin(if cmd.stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
+    c
+}
+
+pub(crate) async fn output_async(cmd: &Cmd, timeout: Duration) -> Outcome<Vec<u8>> {
+    let mut tokio_cmd = tokio::process::Command::from(prepared(cmd));
+    tokio_cmd.kill_on_drop(true);
+    let mut tries = 0;
+    let mut child = loop {
+        match tokio_cmd.spawn() {
+            Ok(c) => break c,
+            Err(e) if text_busy(&e) && tries < BUSY_RETRIES => {
+                tries += 1;
+                tokio::time::sleep(BUSY_BACKOFF).await;
+            }
+            Err(e) => return Outcome::SpawnFailed(e.to_string()),
+        }
     };
-    match tokio::time::timeout(timeout, child.wait_with_output()).await {
-        Ok(Ok(out)) => RunOutcome::Exited {
+    let pid = child.id();
+    let stdin = child.stdin.take();
+    let data = cmd.stdin.as_deref();
+    let work = async move {
+        // Feed stdin while the output is collected, so a child that writes
+        // before it has read everything cannot deadlock against the feed.
+        let feed = async {
+            if let (Some(mut pipe), Some(data)) = (stdin, data) {
+                use tokio::io::AsyncWriteExt;
+                // A broken pipe (the child exited before reading) is not an
+                // error here: the wait reports the real outcome.
+                let _ = pipe.write_all(data).await;
+                let _ = pipe.shutdown().await;
+            }
+        };
+        let ((), out) = tokio::join!(feed, child.wait_with_output());
+        out
+    };
+    tokio::pin!(work);
+    match tokio::time::timeout(timeout, &mut work).await {
+        Ok(Ok(out)) => Outcome::Exited {
             code: out.status.code(),
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            stdout: out.stdout,
+            stderr: out.stderr,
         },
-        Ok(Err(e)) => RunOutcome::WaitFailed(e.to_string()),
-        Err(_) => RunOutcome::TimedOut,
+        Ok(Err(e)) => Outcome::WaitFailed(e.to_string()),
+        Err(_) => {
+            // Kill the group while the leader is unreaped (its id is still the
+            // group's), then drop the wait, whose kill_on_drop reaps it.
+            if let Some(pid) = pid {
+                kill_pgid(pid);
+            }
+            Outcome::TimedOut
+        }
     }
 }
 
-/// Run `cmd` synchronously with a null stdin and piped stdout and stderr, as
-/// the leader of its own process group. If `timeout` elapses (before the
-/// leader exits, or before a member it left behind closes the output pipes)
-/// the whole group is killed and this returns [`RunOutcome::TimedOut`], so a
-/// hung tool and anything it forked never outlive the call. Output is decoded
-/// lossily.
-pub fn run_blocking(mut cmd: std::process::Command, timeout: Duration) -> RunOutcome {
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => return RunOutcome::SpawnFailed(e.to_string()),
+pub(crate) fn output_blocking(cmd: &Cmd, timeout: Duration) -> Outcome<Vec<u8>> {
+    let mut command = prepared(cmd);
+    let mut tries = 0;
+    let mut child = loop {
+        match command.spawn() {
+            Ok(c) => break c,
+            Err(e) if text_busy(&e) && tries < BUSY_RETRIES => {
+                tries += 1;
+                std::thread::sleep(BUSY_BACKOFF);
+            }
+            Err(e) => return Outcome::SpawnFailed(e.to_string()),
+        }
     };
+    if let (Some(mut pipe), Some(data)) = (child.stdin.take(), cmd.stdin.clone()) {
+        // On its own thread: a child that writes before it has read
+        // everything must not deadlock against this feed.
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(&data);
+        });
+    }
     // Drain both pipes on their own threads so a chatty child never blocks on
     // a full pipe while this thread waits for it to exit.
     let stdout = drain(child.stdout.take());
@@ -102,7 +245,7 @@ pub fn run_blocking(mut cmd: std::process::Command, timeout: Duration) -> RunOut
                 let out = collect(stdout, deadline);
                 let err = collect(stderr, deadline);
                 return match (out, err) {
-                    (Some(stdout), Some(stderr)) => RunOutcome::Exited {
+                    (Some(stdout), Some(stderr)) => Outcome::Exited {
                         code: status.code(),
                         stdout,
                         stderr,
@@ -111,14 +254,14 @@ pub fn run_blocking(mut cmd: std::process::Command, timeout: Duration) -> RunOut
                         // The group outlives its reaped leader only while a
                         // member remains, so its id is still this group's.
                         kill_pgid(child.id());
-                        RunOutcome::TimedOut
+                        Outcome::TimedOut
                     }
                 };
             }
             Ok(None) => {}
             Err(e) => {
                 kill_group(&mut child);
-                return RunOutcome::WaitFailed(e.to_string());
+                return Outcome::WaitFailed(e.to_string());
             }
         }
         let now = Instant::now();
@@ -126,7 +269,7 @@ pub fn run_blocking(mut cmd: std::process::Command, timeout: Duration) -> RunOut
             kill_group(&mut child);
             // The drain threads are left to finish on their own: a member
             // that escaped the group could hold a pipe open indefinitely.
-            return RunOutcome::TimedOut;
+            return Outcome::TimedOut;
         }
         std::thread::sleep(nap.min(deadline - now));
         nap = (nap * 2).min(Duration::from_millis(20));
@@ -147,24 +290,22 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> Option<Drained> {
 }
 
 /// The drained output, or `None` if the pipe is still open at `deadline`.
-fn collect(drained: Option<Drained>, deadline: Instant) -> Option<String> {
+fn collect(drained: Option<Drained>, deadline: Instant) -> Option<Vec<u8>> {
     let Some(rx) = drained else {
-        return Some(String::new());
+        return Some(Vec::new());
     };
-    let bytes = rx
-        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .ok()
 }
 
-/// SIGKILL the process group `pgid` (Linux; elsewhere a no-op).
+/// SIGKILL the process group `pgid` (Unix; elsewhere a no-op).
 fn kill_pgid(pgid: u32) {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use nix::sys::signal::{killpg, Signal};
         let _ = killpg(nix::unistd::Pid::from_raw(pgid as i32), Signal::SIGKILL);
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     let _ = pgid;
 }
 
@@ -176,127 +317,4 @@ fn kill_group(child: &mut std::process::Child) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const T: Duration = Duration::from_secs(5);
-
-    #[tokio::test]
-    async fn captures_exit_code_and_both_streams() {
-        let out = run("sh", &["-c", "printf out; printf err >&2; exit 3"], &[], T).await;
-        assert_eq!(
-            out,
-            RunOutcome::Exited {
-                code: Some(3),
-                stdout: "out".into(),
-                stderr: "err".into()
-            }
-        );
-        assert!(!out.success());
-    }
-
-    #[tokio::test]
-    async fn passes_env_and_reports_success() {
-        let out = run("sh", &["-c", "printf \"$X\""], &[("X", "v")], T).await;
-        assert!(out.success());
-        assert_eq!(out.stdout(), "v");
-    }
-
-    #[tokio::test]
-    async fn missing_program_is_a_spawn_failure() {
-        let out = run("/nonexistent/ados-proc-test", &[], &[], T).await;
-        assert!(matches!(out, RunOutcome::SpawnFailed(_)));
-        assert_eq!(out.stdout(), "");
-    }
-
-    #[tokio::test]
-    async fn a_slow_command_times_out() {
-        let out = run("sleep", &["10"], &[], Duration::from_millis(100)).await;
-        assert_eq!(out, RunOutcome::TimedOut);
-    }
-
-    fn sh(script: &str) -> std::process::Command {
-        let mut cmd = std::process::Command::new("sh");
-        cmd.args(["-c", script]);
-        cmd
-    }
-
-    #[test]
-    fn blocking_captures_exit_code_and_both_streams() {
-        let out = run_blocking(sh("printf out; printf err >&2; exit 3"), T);
-        assert_eq!(
-            out,
-            RunOutcome::Exited {
-                code: Some(3),
-                stdout: "out".into(),
-                stderr: "err".into()
-            }
-        );
-    }
-
-    #[test]
-    fn blocking_missing_program_is_a_spawn_failure() {
-        let out = run_blocking(std::process::Command::new("/nonexistent/ados-proc-test"), T);
-        assert!(matches!(out, RunOutcome::SpawnFailed(_)));
-    }
-
-    #[test]
-    fn blocking_timeout_kills_and_reaps_the_child() {
-        let pid_file = tempfile::NamedTempFile::new().unwrap();
-        let script = format!("echo $$ > {}; exec sleep 5", pid_file.path().display());
-        let started = Instant::now();
-        let out = run_blocking(sh(&script), Duration::from_millis(100));
-        assert_eq!(out, RunOutcome::TimedOut);
-        assert!(started.elapsed() < Duration::from_secs(1));
-        let pid = std::fs::read_to_string(pid_file.path()).unwrap();
-        let pid = pid.trim();
-        assert!(!pid.is_empty());
-        // Killed and reaped: no zombie entry remains.
-        assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
-    }
-
-    #[test]
-    fn blocking_timeout_kills_the_whole_group() {
-        let pid_file = tempfile::NamedTempFile::new().unwrap();
-        // The grandchild keeps the pipes open; only a group kill ends it.
-        let script = format!("sleep 5 & echo $! > {}; wait", pid_file.path().display());
-        let out = run_blocking(sh(&script), Duration::from_millis(200));
-        assert_eq!(out, RunOutcome::TimedOut);
-        let pid = std::fs::read_to_string(pid_file.path()).unwrap();
-        let pid = pid.trim().to_string();
-        // The grandchild is reparented to init, which reaps it shortly after.
-        let gone = (0..100).any(|_| {
-            let dead = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-                .map(|s| s.contains(") Z "))
-                .unwrap_or(true);
-            if !dead {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            dead
-        });
-        assert!(gone, "grandchild {pid} outlived the group kill");
-    }
-
-    #[test]
-    fn blocking_a_member_left_holding_the_pipes_cannot_outrun_the_timeout() {
-        let pid_file = tempfile::NamedTempFile::new().unwrap();
-        // The leader exits at once; its background child keeps stdout open.
-        let script = format!("sleep 5 & echo $! > {}; exit 0", pid_file.path().display());
-        let started = Instant::now();
-        let out = run_blocking(sh(&script), Duration::from_millis(200));
-        assert!(started.elapsed() < Duration::from_secs(1));
-        assert_eq!(out, RunOutcome::TimedOut);
-        let pid = std::fs::read_to_string(pid_file.path()).unwrap();
-        let pid = pid.trim().to_string();
-        let gone = (0..100).any(|_| {
-            let dead = std::fs::read_to_string(format!("/proc/{pid}/stat"))
-                .map(|s| s.contains(") Z "))
-                .unwrap_or(true);
-            if !dead {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            dead
-        });
-        assert!(gone, "left-behind member {pid} outlived the call");
-    }
-}
+mod tests;

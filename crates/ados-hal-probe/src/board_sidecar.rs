@@ -31,13 +31,10 @@ use crate::bindings::{BatteryGaugeBinding, GnssBinding, ImuBinding, SensorHubBin
 use crate::host_facts::probe_host_facts;
 use crate::sensor_hub::{SensorHubPresence, UsbTty};
 
-/// The canonical sidecar path. Honours `ADOS_RUN_DIR` like the sibling
-/// daemons, so a rootless per-user install lands it under `$HOME/.ados/run`.
+/// The canonical sidecar path ([`ados_protocol::paths::board_json`]), so a
+/// rootless per-user install lands it under its own run dir.
 pub fn sidecar_path() -> std::path::PathBuf {
-    match std::env::var_os("ADOS_RUN_DIR") {
-        Some(dir) => std::path::PathBuf::from(dir).join("board.json"),
-        None => std::path::PathBuf::from("/run/ados/board.json"),
-    }
+    ados_protocol::paths::board_json()
 }
 
 /// Schema version of the `board` sidecar. Kept in lock-step with the shared

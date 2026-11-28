@@ -1,10 +1,11 @@
 //! The vehicle-state subscriber that feeds this node's beacon.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ados_protocol::ipc::connect_with_retry;
 use ados_protocol::state::{read_state_value, STATE_V2_MAX_FRAME};
+use ados_time::InstantClock;
 use parking_lot::Mutex;
 use tokio::sync::watch;
 
@@ -16,10 +17,12 @@ use super::{cancelled, SharedState, StateSnapshot};
 /// `state.sock` every other consumer uses, so the beacon reports the same numbers the
 /// telemetry surfaces do. An absent socket leaves the cell empty and the beacon goes
 /// out with no position and no condition bits, which reads correctly as "on the bus,
-/// no fix".
+/// no fix". Each snapshot is stamped on arrival on `clock` (ADOS time); the
+/// reconnect pacing is wall time.
 pub(super) fn spawn_state_reader(
     socket_path: String,
     cancel: watch::Receiver<bool>,
+    clock: InstantClock,
 ) -> (SharedState, tokio::task::JoinHandle<()>) {
     let shared: SharedState = Arc::new(Mutex::new(None));
     let writer = shared.clone();
@@ -50,7 +53,7 @@ pub(super) fn spawn_state_reader(
                     Ok(Some(value)) => {
                         *writer.lock() = Some(StateSnapshot {
                             value,
-                            received: Instant::now(),
+                            received: clock.now(),
                         });
                     }
                     // The stream ended or failed. Clear the cell rather than

@@ -48,9 +48,6 @@ use crate::state::AppState;
 /// (`ados.api.internal_socket.API_INTERNAL_SOCKET_ENV`).
 pub const API_INTERNAL_SOCKET_ENV: &str = "ADOS_API_INTERNAL_SOCKET";
 
-/// The internal-socket file name under the runtime dir.
-const API_INTERNAL_SOCKET_NAME: &str = "api-internal.sock";
-
 /// Hop-by-hop response headers stripped before relaying the upstream response:
 /// they describe THIS connection, not the proxied payload, so forwarding them
 /// would mislead the downstream client. `Upgrade` is stripped on the normal path
@@ -66,8 +63,8 @@ const HOP_BY_HOP: [&str; 6] = [
 ];
 
 /// The default internal-socket path, honouring `ADOS_API_INTERNAL_SOCKET` (an
-/// absolute override) and otherwise resolving under `ADOS_RUN_DIR` the same way
-/// the sibling sockets do, defaulting to `/run/ados/api-internal.sock`.
+/// absolute override) and otherwise resolving under the run directory the same
+/// way the sibling sockets do.
 pub fn default_internal_socket() -> PathBuf {
     if let Ok(explicit) = std::env::var(API_INTERNAL_SOCKET_ENV) {
         let trimmed = explicit.trim();
@@ -75,8 +72,7 @@ pub fn default_internal_socket() -> PathBuf {
             return PathBuf::from(trimmed);
         }
     }
-    let run_dir = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string());
-    Path::new(&run_dir).join(API_INTERNAL_SOCKET_NAME)
+    ados_protocol::paths::api_internal_sock()
 }
 
 /// The axum fallback handler. Forwards a permanent-Python path to the residual

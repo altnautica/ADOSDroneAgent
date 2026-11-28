@@ -32,18 +32,6 @@ from ados.core.paths import CONFIG_YAML
 _VALID_SCOPES = ("read", "safe_write", "admin", "flight", "destructive", "secret_read")
 
 
-def _request(method: str, path: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
-    """One control-surface request: ``(status, body)``; an error status raises."""
-    response = _agent_http.call(
-        method, path, json_body=kwargs.get("json"), timeout=kwargs.get("timeout", 8.0)
-    )
-    body = response.body
-    if not response.ok:
-        detail = body.get("detail") if isinstance(body, dict) else None
-        raise click.ClickException(f"Agent API returned {response.status}: {detail or body}")
-    return response.status, body if isinstance(body, dict) else {"data": body}
-
-
 @click.group("mcp", help="Manage AI-control (MCP) access tokens.")
 def mcp_group() -> None:
     """Command group for the MCP token surface."""
@@ -52,7 +40,7 @@ def mcp_group() -> None:
 @mcp_group.command("status", help="Show the MCP token acceptance posture and minted tokens.")
 @click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
 def mcp_status(as_json: bool) -> None:
-    _, data = _request("GET", "/api/mcp/status")
+    _, data = _agent_http.request("GET", "/api/mcp/status")
     if as_json:
         click.echo(json.dumps(data, indent=2, sort_keys=True))
         return
@@ -108,7 +96,7 @@ def mcp_mint(
         "allowed_nodes": list(allowed_nodes),
         "ttl_ms": ttl_ms,
     }
-    _, data = _request("POST", "/api/mcp/tokens", json=payload)
+    _, data = _agent_http.request("POST", "/api/mcp/tokens", json_body=payload)
     token = data.get("token")
     if not token:
         raise click.ClickException(f"Mint failed: {data}")
@@ -126,7 +114,7 @@ def mcp_revoke(token_id: str | None, revoke_all: bool) -> None:
         payload = {"token_id": token_id}
     else:
         raise click.ClickException("Provide a token id, or --all.")
-    _request("POST", "/api/mcp/revoke", json=payload)
+    _agent_http.request("POST", "/api/mcp/revoke", json_body=payload)
     click.echo("All MCP tokens revoked." if revoke_all else "Revoked.")
 
 

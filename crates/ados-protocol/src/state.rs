@@ -33,18 +33,22 @@ pub const STATE_V2_MAX_FRAME: usize = 1024 * 1024;
 /// **Exact-match, strict lockstep.** [`decode_v2`] skips a frame whose `v` is
 /// anything other than this, and the Python reader
 /// (`ados.core.ipc._decode_state_v2_body`) does the same; neither tolerates an
-/// unknown key. So EVERY change to the body shape bumps this, including a purely
+/// unknown key. So EVERY change to the body shape bumps the `state.v2` registry row
+/// (`contracts.toml`), which this constant reads, including a purely
 /// additive one — adding a field without bumping leaves two different payload
 /// shapes wearing the same version number, which no reader can detect. The
 /// bounded restart window a bump costs is the designed behaviour of lockstep; a
 /// silent version is a permanent ambiguity.
 ///
-/// The constant tracks the BODY shape, not the framing generation the contract
+/// The version tracks the BODY shape, not the framing generation the contract
 /// id is named for: 6 is the body that adds `landed_state` (5 added `home`,
 /// `gimbal`, `mission`, `prearm` and `attitude.time_boot_ms`; 4 published
 /// not-reported readings as `null` rather than the MAVLink sentinel), still
 /// inside the length-prefixed-msgpack framing that `state.v2` names.
-pub const STATE_WIRE_VERSION: u16 = 6;
+pub const STATE_WIRE_VERSION: u16 = match crate::contracts::contract_version("state.v2") {
+    Some(v) => v,
+    None => panic!("state.v2 is missing from the contract registry"),
+};
 
 #[derive(Debug, Error)]
 pub enum StateError {
@@ -422,16 +426,6 @@ mod tests {
         assert_eq!(raw.s, state);
         let back = decode_v2(body).unwrap();
         assert_eq!(state, back);
-    }
-
-    #[test]
-    fn version_matches_registry() {
-        // The wire version and the contract registry must never silently
-        // diverge; if the registry bumps state.v2, this const must move with it.
-        assert_eq!(
-            STATE_WIRE_VERSION,
-            crate::contracts::contract_version("state.v2").unwrap()
-        );
     }
 
     #[test]

@@ -58,7 +58,7 @@ The crate is a collection of modules, one per wire seam:
 - [`pairing_posture`](https://docs.rs/ados-protocol/latest/ados_protocol/pairing_posture/) and [`dashboard_session`](https://docs.rs/ados-protocol/latest/ados_protocol/dashboard_session/): data-plane authentication primitives (constant-time key comparison, loopback trust, access decision) and self-contained HMAC session tokens.
 - [`mavlink_ingest`](https://docs.rs/ados-protocol/latest/ados_protocol/mavlink_ingest/): the client for a node's MAVLink republish seam, through which frames received off-board enter the node's own frame fan-out.
 - [`flight_modes`](https://docs.rs/ados-protocol/latest/ados_protocol/flight_modes/): ArduPilot flight-mode tables keyed by vehicle type.
-- [`msp`](https://docs.rs/ados-protocol/latest/ados_protocol/msp/) and [`mavlink`](https://docs.rs/ados-protocol/latest/ados_protocol/mavlink/): MSP helpers and, with the `mavlink` feature, the MAVLink codec for the ardupilotmega dialect.
+- [`msp`](https://docs.rs/ados-protocol/latest/ados_protocol/msp/) and [`mavlink`](https://docs.rs/ados-protocol/latest/ados_protocol/mavlink/): MSP helpers, MAVLink v1/v2 frame boundaries and header fields read without the dialect (`Frames`, `frame_total_len`, `msg_id`, `sys_comp`), and, with the `mavlink` feature, the MAVLink codec for the ardupilotmega dialect.
 - [`shutdown`](https://docs.rs/ados-protocol/latest/ados_protocol/shutdown/): a latching shutdown signal, so a loop that was busy when the stop arrived still sees it.
 
 The plugin RPC wire is a sequence of frames over a Unix domain socket. Each frame carries one [`Envelope`](https://docs.rs/ados-protocol/latest/ados_protocol/plugin/struct.Envelope.html); the capability token travels in every envelope and the host verifies it before routing the request.
@@ -67,7 +67,7 @@ The plugin RPC wire is a sequence of frames over a Unix domain socket. Each fram
 
 |Feature|Default|What it enables|
 |---|---|---|
-|`mavlink`|no|The MAVLink codec module for the ardupilotmega dialect|
+|`mavlink`|no|The MAVLink codec for the ardupilotmega dialect (frame boundaries and header fields are always built)|
 |`tracing-layer`|no|A `tracing` layer that ships log events to the agent's log ingest socket|
 |`tls`|no|A process-default rustls crypto provider for crates that make TLS connections|
 

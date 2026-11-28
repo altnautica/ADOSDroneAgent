@@ -1,14 +1,12 @@
 //! A surface's "fly here" (C1 `goto`).
 
+use ados_protocol::geo::LocalTangent;
 use ados_protocol::pilot::{AvoidState, ControlMode, Owner};
 use serde_json::Value;
 
 use super::ActionRes;
 use crate::core::Pilot;
 use crate::flows::LaunchStep;
-
-/// Metres per degree of latitude (spherical earth).
-const M_PER_DEG: f64 = 111_319.49;
 
 impl Pilot {
     /// A surface's "fly here": `{lat, lon, alt_m}` with the altitude above
@@ -63,14 +61,9 @@ impl Pilot {
         let (Some([hlat, hlon]), Some(home)) = (self.fc.home_global, self.fc.home_local) else {
             return Err("no_home".into());
         };
-        let mut dlon = lon - hlon;
-        if dlon > 180.0 {
-            dlon -= 360.0;
-        } else if dlon < -180.0 {
-            dlon += 360.0;
-        }
-        let n = (lat - hlat) * M_PER_DEG;
-        let e = dlon * M_PER_DEG * hlat.to_radians().cos();
+        // ArduPilot's own earth model, so the target lands where the FC
+        // would place the same fix in its local frame.
+        let [n, e, _] = LocalTangent::new(hlat, hlon, 0.0).to_ned(lat, lon, 0.0);
         let alt = alt.clamp(1.0, 120.0);
         let target = [home[0] + n as f32, home[1] + e as f32, home[2] - alt as f32];
         self.start_goto(target, now_ms);

@@ -6,7 +6,7 @@ use super::*;
 /// command socket's `wifi_status` op and the `enabled_on_boot` flag from the
 /// client config file, reshaping to the `_wifi_client_view` shape
 /// `{enabled_on_boot, connected, ssid, signal, ip}`. An unreachable socket
-/// degrades to the full default the Python `except` returns.
+/// degrades to the full default shape.
 pub(super) async fn wifi_client_view() -> Value {
     let status = wifi_status(&wifi_cmd_sock()).await;
     let enabled_on_boot = crate::sidecar::read_object(&gs_wifi_client_json())
@@ -83,7 +83,7 @@ pub(super) fn modem_body(cfg: &Map<String, Value>, usage: Option<&Map<String, Va
         .cloned()
         .unwrap_or(Value::Null);
 
-    // cap_mb from the config cap_gb, mirroring the Python int(float(cap_gb)*1024).
+    // cap_mb from the config cap_gb (GiB × 1024, truncated).
     // A configured cap is a config value, so an absent one is `null` — no cap
     // configured is not a cap of 0 MB, which reads as "no data allowed".
     let mut cap_mb: Value = cfg

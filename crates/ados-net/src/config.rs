@@ -15,10 +15,6 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-/// Canonical config location, overridable via the `ADOS_CONFIG` env var the
-/// systemd unit sets — the same convention the sibling crates use.
-pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-
 /// The `ground_station:` section. Only `share_uplink` is typed; every other
 /// field is tolerated. The default must agree with `share_uplink: bool = False`
 /// on `GroundStationConfig` in `src/ados/core/config/ground_station.py`, so an
@@ -38,11 +34,11 @@ pub struct UplinkConfig {
 }
 
 impl UplinkConfig {
-    /// Load from the canonical path (or the `ADOS_CONFIG` override). A missing
-    /// or unparseable file yields the all-defaults config (share_uplink off).
+    /// Load from the agent config (`ados_protocol::paths::config_path`). A
+    /// missing or unparseable file yields the all-defaults config (share_uplink
+    /// off).
     pub fn load() -> Self {
-        let path = std::env::var("ADOS_CONFIG").unwrap_or_else(|_| CONFIG_YAML.to_string());
-        Self::load_from(Path::new(&path))
+        Self::load_from(&ados_protocol::paths::config_path())
     }
 
     /// Load from an explicit path (testable). All-defaults on absence / parse

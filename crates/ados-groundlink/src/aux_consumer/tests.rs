@@ -1,4 +1,4 @@
-use super::dispatch::{autopilot_heartbeat_system_id, mavlink_system_id};
+use super::dispatch::autopilot_heartbeat_system_id;
 use super::run::{set_recv_buffer, AUX_RECV_BUFFER_BYTES};
 use super::*;
 
@@ -127,14 +127,12 @@ fn heartbeat_v1_from(system_id: u8) -> Vec<u8> {
 fn the_system_id_is_read_from_each_version_s_own_header_offset() {
     // v1 puts the message id at byte 5; reading the system id there made
     // every v1 HEARTBEAT (message id 0) look like system 0.
-    assert_eq!(mavlink_system_id(&heartbeat_v1_from(7)), Some(7));
     assert_eq!(
         autopilot_heartbeat_system_id(&heartbeat_v1_from(7)),
         Some(7)
     );
-    assert_eq!(mavlink_system_id(&heartbeat_from(7)), Some(7));
     assert_eq!(autopilot_heartbeat_system_id(&heartbeat_from(7)), Some(7));
-    assert_eq!(mavlink_system_id(&[0x55, 0, 0, 0, 0, 9]), None);
+    assert_eq!(autopilot_heartbeat_system_id(&[0x55, 0, 0, 0, 0, 9]), None);
 }
 
 #[test]

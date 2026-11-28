@@ -18,7 +18,7 @@ pub(super) async fn latest_metrics(
     max_age_s: f64,
 ) -> Option<Map<String, Value>> {
     let rows = state.logd.rows("metrics", 200, None).await?;
-    // `out or None`: an empty map reads as "no data", matching the Python helper.
+    // An empty map reads as "no data".
     collapse_empty_metrics(fresh_metric_values(&rows, names, now_micros(), max_age_s))
 }
 
@@ -75,8 +75,8 @@ pub(super) fn fresh_metric_values(
     out
 }
 
-/// Collapse an empty metric map to `None`, mirroring the Python helper's final
-/// `return out or None`. A non-empty map passes through as `Some(map)`. The
+/// Collapse an empty metric map to `None`. A non-empty map passes through as
+/// `Some(map)`. The
 /// latency route depends on the `None` so it falls through to its live file read
 /// instead of reporting a snapshot of nulls as a real measurement.
 pub(super) fn collapse_empty_metrics(out: Map<String, Value>) -> Option<Map<String, Value>> {
@@ -92,8 +92,7 @@ pub(super) fn collapse_empty_metrics(out: Map<String, Value>) -> Option<Map<Stri
 pub(super) fn metric_value(metrics: Option<&Map<String, Value>>, name: &str) -> Option<f64> {
     let value = metrics?.get(name)?;
     match value {
-        // A JSON bool is not a `Number`; this rejects it the way the Python helper's
-        // explicit `isinstance(value, bool)` check does.
+        // A JSON bool is not a `Number`; this rejects it.
         Value::Number(n) => n.as_f64(),
         _ => None,
     }

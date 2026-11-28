@@ -37,6 +37,10 @@
 #                 written on change or persists state, where mtime is not age.
 #   writer      — (sidecar) the service that writes the file.
 #   owner       — (socket) the service that binds the socket.
+#   slow_client — (socket, optional) what a socket that fans frames out does
+#                 with a subscriber that cannot keep up: "evict" disconnects
+#                 it, "drop_frame" drops the frames it cannot take. Omitted
+#                 for a request/reply socket.
 #
 # The version integers here mirror the constants in crates/ados-protocol/src.
 # When a contract's on-wire shape changes, bump both the constant and this file
@@ -302,7 +306,7 @@ id = "cloud-link"
 version = 1
 path = "/run/ados/cloud-link.json"
 writer = "ados-cloud"
-rust_const = "ados_protocol::cloud_link::CLOUD_LINK_SIDECAR"
+rust_const = "ados_protocol::paths::cloud_link_json"
 description = "Cloud relay link state: broker session confirmed up, and the outcome of the last agent status POST."
 
 [[sidecar]]
@@ -310,7 +314,7 @@ id = "offload-link"
 version = 1
 path = "/run/ados/offload-link.json"
 writer = "ados-plugin-host"
-rust_const = "ados_protocol::offload_link::OFFLOAD_LINK_SIDECAR"
+rust_const = "ados_protocol::paths::offload_link_json"
 description = "Drone perception offload-link state: a paired reachable workstation the drone is offloading to, feeding the perception-tier decision."
 
 [[sidecar]]
@@ -328,7 +332,7 @@ version = 1
 path = "/run/ados/hop-supervisor.json"
 max_age_ms = 10000
 writer = "ados-radio"
-rust_const = "ados_radio::paths::HOP_SUPERVISOR_JSON"
+rust_const = "ados_protocol::paths::hop_supervisor_json"
 description = "FHSS hop-supervisor state."
 
 [[sidecar]]
@@ -337,7 +341,7 @@ version = 1
 path = "/run/ados/peer-presence.json"
 max_age_ms = 10000
 writer = "ados-radio"
-rust_const = "ados_radio::paths::PEER_PRESENCE_JSON"
+rust_const = "ados_protocol::paths::peer_presence_json"
 description = "The drone's view of its one ground peer from the presence beacon: the peer's channel and when it was last heard."
 
 [[sidecar]]
@@ -393,8 +397,16 @@ id = "bind-state"
 version = 1
 path = "/run/ados/bind-state.json"
 writer = "ados-radio"
-rust_const = "ados_radio::paths::BIND_STATE_SENTINEL"
+rust_const = "ados_protocol::paths::bind_state_json"
 description = "WFB bind-session sentinel and precheck result."
+
+[[sidecar]]
+id = "wfb-adapters"
+version = 1
+path = "/run/ados/wfb-adapters.json"
+writer = "ados-radio"
+rust_const = "ados_protocol::paths::wfb_adapters_json"
+description = "Every detected WFB-capable WiFi adapter (interface, chipset, driver, USB id) the radio service found, for the operator surfaces' adapter panel."
 
 [[sidecar]]
 id = "crsf-stats"
@@ -402,7 +414,7 @@ version = 2
 path = "/run/ados/crsf-stats.json"
 max_age_ms = 10000
 writer = "ados-crsf"
-rust_const = "ados_crsf::paths::CRSF_STATS_JSON"
+rust_const = "ados_protocol::paths::crsf_stats_json"
 description = "CRSF RC-lane state and link statistics: lane state, RSSI/LQ/SNR, frame rates, and the received-side liveness verdict. v2 adds modules[]: one entry per configured RC module with its role, port, link statistics and reported ELRS domain."
 
 [[sidecar]]
@@ -411,7 +423,7 @@ version = 1
 path = "/run/ados/lora.json"
 max_age_ms = 10000
 writer = "ados-lora"
-rust_const = "ados_lora_service::paths::LORA_JSON"
+rust_const = "ados_protocol::paths::lora_json"
 description = "LoRa lane state: transport, module band, resolved region and plan, channel and power, the governor's per-rule state (duty, dwell, listen-before-talk, power), TX/RX counters and the Meshtastic bridge."
 
 [[sidecar]]
@@ -420,7 +432,7 @@ version = 1
 path = "/run/ados/lora-beacons.json"
 max_age_ms = 10000
 writer = "ados-lora"
-rust_const = "ados_lora_service::paths::LORA_BEACONS_JSON"
+rust_const = "ados_protocol::paths::lora_beacons_json"
 description = "Beacons heard on the LoRa lane, newest first, capped at 100."
 
 [[sidecar]]
@@ -429,7 +441,7 @@ version = 1
 path = "/run/ados/tunnel-config.json"
 max_age_ms = 30000
 writer = "ados-config-tunnel"
-rust_const = "ados_config_tunnel::paths::TUNNEL_CONFIG_STATS_JSON"
+rust_const = "ados_protocol::paths::tunnel_config_json"
 description = "Config-over-radio channel state: role (terminator/injector), enable + write gates, local bearer ports, and received-side frame/request/response/reject/timeout counters."
 
 [[sidecar]]
@@ -490,7 +502,7 @@ version = 2
 path = "/run/ados/camera-state.json"
 max_age_ms = 300000
 writer = "ados-video"
-rust_const = "ados_video::camera_state::CAMERA_STATE_JSON"
+rust_const = "ados_protocol::paths::camera_state_json"
 description = "Camera discovery readiness AND the streaming pipeline's outcome for that camera, so a detected camera can never read as a streaming one. Keys: version, state, primary_path, primary_name, total_cameras, pipeline_state (unknown|starting|streaming|error|stopped; streaming only once mediamtx holds the encoder's publisher on main, starting while the encoder is spawned but has not published), pipeline_reason (set only on error), encoder (rpicam-vid, or <ffmpeg|gstreamer>-<codec element> e.g. ffmpeg-h264_v4l2m2m / ffmpeg-libx264), encoder_hw, encoder_forced_software (the hardware encoder failed and the next start is pinned to the software encoder), updated_at_unix."
 
 [[sidecar]]
@@ -506,7 +518,7 @@ version = 2
 path = "/run/ados/video-streams.json"
 max_age_ms = 20000
 writer = "ados-video"
-rust_const = "ados_video::video_streams::VIDEO_STREAMS_JSON"
+rust_const = "ados_protocol::paths::video_streams_json"
 description = "Per-leg video stream list (id/role/codec/live) the node serves, for the GCS stream switcher."
 
 [[sidecar]]
@@ -552,7 +564,7 @@ id = "gpio-output"
 version = 1
 path = "/run/ados/gpio-output.json"
 writer = "ados-gpio"
-rust_const = "ados_gpio::sidecar::GPIO_OUTPUT_PATH"
+rust_const = "ados_protocol::paths::gpio_output_json"
 description = "Driven GPIO output-line state."
 
 [[sidecar]]
@@ -590,7 +602,7 @@ id = "link-feedback"
 version = 1
 path = "/run/ados/link-feedback.json"
 writer = "ados-mavlink-router"
-rust_const = "ados_protocol::link_feedback::LINK_FEEDBACK_SIDECAR"
+rust_const = "ados_protocol::paths::link_feedback_json"
 description = "The latest ground-measured video-link quality report the drone received, for its adaptive bitrate ladder."
 
 [[sidecar]]
@@ -598,7 +610,7 @@ id = "plugin-loopback-guard"
 version = 1
 path = "/run/ados/plugin-loopback-guard.json"
 writer = "ados-plugin-host"
-rust_const = "ados_protocol::plugin_loopback_guard::SIDECAR_NAME"
+rust_const = "ados_protocol::paths::plugin_loopback_guard_json"
 description = "The loopback ports plugins hold, so the plugin host can refuse a plugin binding a port another one owns."
 
 [[sidecar]]
@@ -788,6 +800,7 @@ owner = "ados-logd"
 id = "mavlink"
 path = "/run/ados/mavlink.sock"
 owner = "ados-mavlink-router"
+slow_client = "evict"
 
 [[socket]]
 id = "mavlink-ingest"
@@ -798,6 +811,7 @@ owner = "ados-mavlink-router"
 id = "pilot"
 path = "/run/ados/pilot.sock"
 owner = "ados-pilot"
+slow_client = "drop_frame"
 
 [[socket]]
 id = "msp"
@@ -863,6 +877,7 @@ owner = "ados-video"
 id = "sensor-bus"
 path = "/run/ados/sensing/sensors.sock"
 owner = "ados-clock"
+slow_client = "drop_frame"
 
 [[socket]]
 id = "vision"

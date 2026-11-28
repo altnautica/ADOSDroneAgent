@@ -95,9 +95,9 @@ impl LidarPort {
     }
 }
 
-/// The agent config directory (`ADOS_ETC_DIR`, default `/etc/ados`).
+/// The agent config directory ([`ados_protocol::paths::etc_dir`]).
 fn etc_dir() -> PathBuf {
-    std::env::var_os("ADOS_ETC_DIR").map_or_else(|| PathBuf::from("/etc/ados"), PathBuf::from)
+    ados_protocol::paths::etc_dir()
 }
 
 /// The rig description, `rig.json` in the agent config directory.

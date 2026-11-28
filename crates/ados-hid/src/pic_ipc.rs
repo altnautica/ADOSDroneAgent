@@ -3,7 +3,7 @@
 //! The `ados-pic` daemon is the SOLE owner of the [`ados_hmi::pic::PicArbiter`]
 //! state. Every other process that needs PIC (the REST `/pic/*` routes, the
 //! HDMI kiosk, the input-hotplug hooks) reaches it over a Unix-domain socket at
-//! [`PIC_SOCK`] rather than each instantiating its own arbiter — that
+//! `pic.sock` under the run dir rather than each instantiating its own arbiter — that
 //! split-brain (one arbiter per process) is exactly the bug this seam closes.
 //!
 //! Wire shape mirrors the supervisor control socket
@@ -56,9 +56,6 @@ use ados_hmi::pic::{
     ClaimOutcome, DisconnectOutcome, HeartbeatOutcome, PicArbiter, PicState, ReleaseOutcome,
     WATCHDOG_INTERVAL_SECONDS,
 };
-
-/// PIC control socket path (sibling to supervisor.sock / mavlink.sock).
-pub const PIC_SOCK: &str = "/run/ados/pic.sock";
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;

@@ -65,20 +65,6 @@ fn now_unix() -> f64 {
         .unwrap_or(0.0)
 }
 
-fn is_ground_station(state: &AppState) -> bool {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
 fn not_running() -> Response {
     detail(
         StatusCode::NOT_FOUND,
@@ -87,10 +73,7 @@ fn not_running() -> Response {
 }
 
 pub async fn get_relayed_status(State(state): State<AppState>) -> Response {
-    if !is_ground_station(&state) {
-        return profile_mismatch();
-    }
-    read_status(&state.run_dir.join(SIDECAR_FILE), now_unix())
+    read_status(&state.paths.run_dir.join(SIDECAR_FILE), now_unix())
 }
 
 /// The path + clock injectable core, so a test drives the freshness gates

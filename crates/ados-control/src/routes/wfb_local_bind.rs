@@ -28,8 +28,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 use crate::config_store::{section, section_path, update_config};
-use crate::routes::gs_mesh_write::supervisor_sock;
 use crate::state::AppState;
+use ados_protocol::paths::supervisor_sock;
 
 /// How long one local-bind request waits for the rendezvous before cancelling
 /// it, so a browser or proxy never cuts the request mid-flight.
@@ -44,14 +44,6 @@ const POST_CANCEL_READ: Duration = Duration::from_secs(10);
 
 /// Bound on the radio unit restart after an unpair.
 const RESTART_TIMEOUT: Duration = Duration::from_secs(30);
-
-fn nested_error(status: StatusCode, code: &str, message: impl Into<String>) -> Response {
-    (
-        status,
-        Json(json!({"detail": {"error": {"code": code, "message": message.into()}}})),
-    )
-        .into_response()
-}
 
 // ---------------------------------------------------------------------------
 // Local bind.
@@ -94,18 +86,18 @@ pub async fn post_local_bind(
     });
     match start_bind(&supervisor_sock(), &request, LOCAL_BIND_CAP).await {
         Ok(session) => Json(session).into_response(),
-        Err(BindFailure::Busy) => nested_error(
+        Err(BindFailure::Busy) => crate::routes::error::coded(
             StatusCode::CONFLICT,
             "E_BIND_IN_PROGRESS",
             "a bind session is already in progress",
         ),
-        Err(BindFailure::Unavailable) => nested_error(
+        Err(BindFailure::Unavailable) => crate::routes::error::coded(
             StatusCode::SERVICE_UNAVAILABLE,
             "E_BIND_UNAVAILABLE",
             "bind control socket unavailable",
         ),
         Err(BindFailure::Failed(message)) => {
-            nested_error(StatusCode::INTERNAL_SERVER_ERROR, "E_BIND_FAILED", message)
+            crate::routes::error::coded(StatusCode::INTERNAL_SERVER_ERROR, "E_BIND_FAILED", message)
         }
     }
 }
@@ -203,7 +195,7 @@ pub async fn get_local_bind() -> Json<Value> {
 pub async fn post_cancel_local_bind() -> Response {
     match cancel_bind(&supervisor_sock()).await {
         Ok(()) => Json(json!({"cancelled": true})).into_response(),
-        Err(()) => nested_error(
+        Err(()) => crate::routes::error::coded(
             StatusCode::SERVICE_UNAVAILABLE,
             "E_BIND_UNAVAILABLE",
             "bind control socket unavailable",
@@ -234,9 +226,15 @@ pub async fn post_unpair(State(state): State<AppState>) -> Response {
     .await;
     match cleared {
         Ok(Ok(())) => {}
-        Ok(Err(e)) => return nested_error(StatusCode::INTERNAL_SERVER_ERROR, "E_UNPAIR_FAILED", e),
+        Ok(Err(e)) => {
+            return crate::routes::error::coded(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "E_UNPAIR_FAILED",
+                e,
+            )
+        }
         Err(e) => {
-            return nested_error(
+            return crate::routes::error::coded(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "E_UNPAIR_FAILED",
                 e.to_string(),

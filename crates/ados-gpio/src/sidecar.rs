@@ -9,10 +9,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::Level;
 
-/// Canonical GPIO-output state sidecar path under the runtime dir (tmpfs; wiped
-/// on reboot, which is correct — a fresh boot drives no line until commanded).
-pub const GPIO_OUTPUT_PATH: &str = "/run/ados/gpio-output.json";
-
 /// The schema version this build reads and writes for the GPIO-output sidecar.
 /// Must match the `gpio-output` entry in the shared contract registry (asserted
 /// by a test).

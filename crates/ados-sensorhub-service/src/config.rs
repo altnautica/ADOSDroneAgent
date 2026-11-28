@@ -1,6 +1,6 @@
 //! The `sensors.hub` config slice and the hub `Config` packet built from it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ados_sensorbus::Origin;
 use ados_sensorhub as proto;
@@ -80,14 +80,6 @@ impl Default for HubConfig {
     fn default() -> Self {
         Self::from_section(HubSection::default())
     }
-}
-
-/// The agent config file: `ADOS_CONFIG` when set, else `/etc/ados/config.yaml`.
-pub fn config_path() -> PathBuf {
-    std::env::var_os("ADOS_CONFIG")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/etc/ados/config.yaml"))
 }
 
 impl HubConfig {

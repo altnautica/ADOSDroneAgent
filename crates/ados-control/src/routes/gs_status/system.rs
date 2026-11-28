@@ -74,8 +74,8 @@ pub(super) fn root_disk_pct(signals: &Map<String, Value>) -> Option<f64> {
     (total > 0.0).then(|| (used.max(0.0) / total * 1000.0).round() / 10.0)
 }
 
-/// Used + total RAM in MiB from the total + available byte signals, mirroring the
-/// Python `_system_snapshot` arithmetic (`(total - available) / 1MiB` used,
+/// Used + total RAM in MiB from the total + available byte signals
+/// (`(total - available) / 1MiB` used,
 /// `total / 1MiB` total). `None` when either byte signal is absent.
 pub(super) fn ram_mb(signals: &Map<String, Value>) -> Option<(i64, i64)> {
     let total = signal_num(signals, "mem.total_bytes")?;

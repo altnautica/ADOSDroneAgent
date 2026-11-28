@@ -141,16 +141,12 @@ pub enum FrameError {
     TooLarge(usize),
 }
 
-/// Encode a frame as `len:u32be | msgpack`.
+/// Encode a frame as `len:u32be | msgpack` (the shared length-prefixed codec,
+/// [`ados_protocol::frame`]).
 pub fn encode(frame: &BusFrame) -> Result<Vec<u8>, FrameError> {
     let body = rmp_serde::to_vec_named(frame)?;
-    if body.len() > MAX_FRAME_BYTES {
-        return Err(FrameError::TooLarge(body.len()));
-    }
-    let mut out = Vec::with_capacity(4 + body.len());
-    out.extend_from_slice(&(body.len() as u32).to_be_bytes());
-    out.extend_from_slice(&body);
-    Ok(out)
+    ados_protocol::frame::encode_frame(&body, MAX_FRAME_BYTES)
+        .map_err(|_| FrameError::TooLarge(body.len()))
 }
 
 /// Decode one frame body (the bytes after the length prefix).

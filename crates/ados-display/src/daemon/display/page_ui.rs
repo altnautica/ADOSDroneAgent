@@ -28,7 +28,7 @@ pub(super) async fn run_page_ui(
     use tokio::signal::unix::{signal, SignalKind};
 
     use crate::calibration::{
-        take_recalibrate_flag, CalibrationController, CalibrationOutcome, RECALIBRATE_FLAG_PATH,
+        recalibrate_flag_path, take_recalibrate_flag, CalibrationController, CalibrationOutcome,
         TOUCH_CALIB_SKIPPED_PATH,
     };
     use crate::graphics::palette::{self, Palette};
@@ -39,7 +39,7 @@ pub(super) async fn run_page_ui(
     use crate::pages::{PageContext, PanelAction};
     use crate::panel_action::{AgentWriter, Outcome};
     use crate::render_loop::{FramePresenter, TICK_GRANULARITY};
-    use crate::sidecar::{write_plugin_tap, LcdFbStats, LCD_FB_STATS_PATH, LCD_SNAPSHOT_PATH};
+    use crate::sidecar::{lcd_snapshot_path, write_plugin_tap, LcdFbStats};
     use crate::state_poller::StatePoller;
     use crate::state_source::StateSource;
     use crate::touch_input::{TouchTransformHandle, TOUCH_CALIB_PATH};
@@ -139,9 +139,8 @@ pub(super) async fn run_page_ui(
     tracing::info!(profile = %panel.profile, tabs = ?panel.tab_ids(), "panel page set");
     // The live button mapping: the power prompt names its keys, and the button
     // reader below resolves board-pin presses through it.
-    let button_layout = crate::button_source::ButtonLayout::load(Path::new(
-        crate::host_identity::BOARD_SIDECAR_PATH,
-    ));
+    let button_layout =
+        crate::button_source::ButtonLayout::load(&ados_protocol::paths::board_json());
     let mut navigator = PageNavigator::new(all_pages(&button_layout), &panel.tab_ids());
     // The agent state is read on its own thread; the loop only ever borrows the
     // latest context, so a wedged agent never stalls touch, render or watchdog.
@@ -183,7 +182,7 @@ pub(super) async fn run_page_ui(
     // known what to do with one. A node whose `ados-pic` is absent or down simply
     // never yields an event — the reader retries quietly and the UI is unaffected.
     let mut button_rx = crate::button_source::spawn_button_reader(
-        std::path::PathBuf::from(crate::button_source::BUTTONS_SOCK),
+        ados_protocol::paths::buttons_sock(),
         button_layout,
     );
 
@@ -292,7 +291,7 @@ pub(super) async fn run_page_ui(
                         .unwrap_or(true);
                     let snapshot_to = if snapshot_due {
                         last_snapshot = Some(now);
-                        Some(std::path::PathBuf::from(LCD_SNAPSHOT_PATH))
+                        Some(lcd_snapshot_path())
                     } else {
                         None
                     };
@@ -303,13 +302,13 @@ pub(super) async fn run_page_ui(
                 // Mirror writer stats + consume a recalibration request at ~1 Hz.
                 if now.duration_since(last_latency_write) >= Duration::from_secs(1) {
                     let fb_stats: LcdFbStats = writer.stats().into();
-                    if let Err(e) = fb_stats.write_to(Path::new(LCD_FB_STATS_PATH)) {
+                    if let Err(e) = fb_stats.write_to(&ados_protocol::paths::lcd_fb_stats_json()) {
                         tracing::debug!(error = %e, "lcd-fb-stats write failed");
                     }
                     // A GCS / bench "Recalibrate" drops the flag; relaunch the
                     // wizard in place (no reboot) and consume the request.
                     if calibration.is_none()
-                        && take_recalibrate_flag(Path::new(RECALIBRATE_FLAG_PATH))
+                        && take_recalibrate_flag(&recalibrate_flag_path())
                     {
                         tracing::info!("recalibration requested; launching calibration wizard");
                         calibration = Some(CalibrationController::new(rotation));

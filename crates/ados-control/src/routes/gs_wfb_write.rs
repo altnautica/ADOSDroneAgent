@@ -24,7 +24,7 @@
 //! being a ground station and returns
 //! `404 {"detail":{"error":{"code":"E_PROFILE_MISMATCH"}}}` on a drone.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -34,29 +34,6 @@ use serde_json::{json, Map, Value};
 
 use crate::config_store::{section_path, update_config};
 use crate::state::AppState;
-
-/// The `E_PROFILE_MISMATCH` 404 every ground-station route answers on a drone.
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
-/// True when the resolved profile is a ground station.
-fn is_ground_station() -> bool {
-    let cfg = crate::config::PairingConfig::load();
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
-/// The agent config path (`ADOS_CONFIG`, default `/etc/ados/config.yaml`).
-fn config_yaml_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string()),
-    )
-}
 
 /// A 400 with the `{detail:{error:{code,message}}}` shape the ground-station
 /// routes use.
@@ -70,13 +47,10 @@ fn bad_request(code: &str, message: impl Into<String>) -> Response {
 
 /// `PUT /api/v1/ground-station/wfb` → `{channel, persisted[, persist_error]}`.
 pub async fn put_ground_station_wfb(
-    State(_state): State<AppState>,
+    State(state): State<AppState>,
     Json(body): Json<Map<String, Value>>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-    put_wfb_at(&config_yaml_path(), &body)
+    put_wfb_at(&state.paths.config, &body)
 }
 
 /// Validate the body and persist the channel, against an explicit config path.

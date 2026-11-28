@@ -25,55 +25,11 @@ Exit code map:
 
 from __future__ import annotations
 
-# The subcommands live in sibling modules; importing them registers each one on
-# ``plugin_group``. Every name this module used to define stays importable here.
-from ados.cli._plugin_common import (  # noqa: F401
-    _EXIT_BY_AGENT_CODE,
-    _SIGNER_ID_RE,
-    _UNSIGNED_HINT,
-    EXIT_COMPATIBILITY,
-    EXIT_GENERIC,
-    EXIT_MANIFEST_INVALID,
-    EXIT_NOT_FOUND,
-    EXIT_OK,
-    EXIT_PERMISSION_DENIED,
-    EXIT_RESOURCE_LIMIT,
-    EXIT_SIGNATURE_INVALID,
-    EXIT_WRONG_STATE,
-    KIND_BY_CODE,
-    _agent,
-    _call,
-    _emit_err,
-    _emit_ok,
-    _fail,
-    _failure,
-    _is_builtin_install,
-    _seg,
-    plugin_group,
-)
-from ados.cli._plugin_dev import (  # noqa: F401
-    lint,
-    test_plugin,
-)
-from ados.cli._plugin_manage import (  # noqa: F401
-    _catalog_entry,
-    _grant_all,
-    _plan_install,
-    disable,
-    enable,
-    install,
-    list_plugins,
-    perms,
-    remove,
-)
-from ados.cli._plugin_runtime import (  # noqa: F401
-    auto_update,
-    info,
-    logs,
-    pin,
-    unpin,
-)
-from ados.cli._plugin_sign import (  # noqa: F401
-    keygen,
-    sign_plugin,
-)
+from ados.cli import _plugin_dev, _plugin_manage, _plugin_runtime, _plugin_sign
+from ados.cli._plugin_common import plugin_group
+
+# The subcommands live in these sibling modules; importing them registers each
+# one on ``plugin_group``.
+_SUBCOMMAND_MODULES = (_plugin_dev, _plugin_manage, _plugin_runtime, _plugin_sign)
+
+__all__ = ["plugin_group"]

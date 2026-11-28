@@ -49,13 +49,11 @@ use edge::{bind_until, forward_client_bytes, AcceptErrors, ListeningGuard, UdpPe
 /// proxy, matching the HTTP control surface's `X-ADOS-Key`.
 const WS_KEY_HEADER: &str = "x-ados-key";
 
-/// The WebSocket subprotocol marker carrying an auth ticket, for a browser GCS
-/// that cannot set `X-ADOS-Key` on the handshake: it dials
-/// `new WebSocket(url, ["ados-ws-ticket", <token>])`. The agent echoes the
-/// marker back on the accepted handshake per RFC 6455. Matches the GCS
-/// `WS_TICKET_PROTOCOL` and the Python `WS_TICKET_PROTOCOL` in
-/// `api/middleware/ws_auth.py`.
-const WS_TICKET_SUBPROTOCOL: &str = "ados-ws-ticket";
+// The WebSocket subprotocol marker carrying an auth ticket, for a browser GCS
+// that cannot set `X-ADOS-Key` on the handshake: it dials
+// `new WebSocket(url, ["ados-ws-ticket", <token>])`. The agent echoes the
+// marker back on the accepted handshake per RFC 6455.
+use ados_protocol::ws_ticket::WS_TICKET_SUBPROTOCOL;
 
 /// How long a loaded pairing state is trusted before `pairing.json` is re-read.
 /// Short enough that a pair/unpair is honoured for a new connection within a few

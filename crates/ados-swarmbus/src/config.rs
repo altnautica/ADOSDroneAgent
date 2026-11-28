@@ -27,7 +27,9 @@ pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 
 /// The runtime directory the IPC sockets live under.
 fn default_socket_dir() -> String {
-    std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| "/run/ados".to_string())
+    ados_protocol::paths::run_dir()
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// The resolved configuration the daemon runs with.

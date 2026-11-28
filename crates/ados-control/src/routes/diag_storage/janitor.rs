@@ -67,15 +67,6 @@ pub fn janitor_facts(sidecar: &Path, now_unix: i64) -> Value {
     })
 }
 
-/// Where the janitor mirrors its last pass, honouring the run-dir override the
-/// sibling daemons read so a rootless install resolves to its own run directory.
-pub(super) fn janitor_sidecar_path() -> PathBuf {
-    match std::env::var_os("ADOS_RUN_DIR") {
-        Some(dir) => PathBuf::from(dir).join("janitor.json"),
-        None => PathBuf::from("/run/ados/janitor.json"),
-    }
-}
-
 pub(super) fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

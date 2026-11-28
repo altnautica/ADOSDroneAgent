@@ -9,18 +9,6 @@ fn a_paired_device_out_of_range_is_not_connected() {
 }
 
 #[test]
-fn profile_mismatch_is_the_fastapi_404_shape() {
-    let resp = profile_mismatch();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    // The body shape is the contract; build it independently and compare.
-    let want = json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}});
-    assert_eq!(
-        want,
-        json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})
-    );
-}
-
-#[test]
 fn device_id_for_bt_lowercases_and_prefixes() {
     assert_eq!(
         device_id_for_bt("AA:BB:CC:DD:EE:FF"),
@@ -63,8 +51,7 @@ fn parse_bt_device_lines_skips_non_device_lines() {
 
 #[test]
 fn parse_bt_device_lines_falls_back_to_mac_when_name_absent() {
-    // A `Device <MAC>` line with no name: the name field defaults to the MAC,
-    // matching the Python `name = parts[2] if len(parts) >= 3 else mac`.
+    // A `Device <MAC>` line with no name: the name field defaults to the MAC.
     let out = "Device AA:BB:CC:DD:EE:FF\n";
     let parsed = parse_bt_device_lines(out);
     assert_eq!(

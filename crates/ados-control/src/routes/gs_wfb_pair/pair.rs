@@ -75,13 +75,13 @@ pub(super) fn decode_pair_blob(b64: &str) -> Result<Vec<u8>, Box<Response>> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(b64.as_bytes())
         .map_err(|e| {
-            Box::new(nested_detail(
+            Box::new(crate::routes::error::nested(
                 StatusCode::BAD_REQUEST,
                 json!({"code": "E_BLOB_BASE64", "message": e.to_string()}),
             ))
         })?;
     if bytes.len() as u64 != WFB_KEY_FILE_BYTES {
-        return Err(Box::new(nested_detail(
+        return Err(Box::new(crate::routes::error::nested(
             StatusCode::BAD_REQUEST,
             json!({
                 "code": "E_INVALID_KEY_BLOB",
@@ -145,7 +145,7 @@ pub(super) fn write_secret_0600(path: &std::path::Path, bytes: &[u8]) -> std::io
 /// given, it could never be matched to the id the aircraft beacons for itself.
 pub(super) fn pair_device_id(raw: Option<String>) -> Result<String, Box<Response>> {
     let Some(id) = raw.filter(|s| !s.is_empty()) else {
-        return Err(Box::new(nested_detail(
+        return Err(Box::new(crate::routes::error::nested(
             StatusCode::BAD_REQUEST,
             json!({
                 "code": "E_DEVICE_ID_REQUIRED",
@@ -154,7 +154,7 @@ pub(super) fn pair_device_id(raw: Option<String>) -> Result<String, Box<Response
         )));
     };
     if !ados_groundlink::is_valid_device_id(&id) {
-        return Err(Box::new(nested_detail(
+        return Err(Box::new(crate::routes::error::nested(
             StatusCode::BAD_REQUEST,
             json!({
                 "code": "E_DEVICE_ID_INVALID",
@@ -194,10 +194,6 @@ pub async fn post_wfb_pair(
     State(_state): State<AppState>,
     Json(req): Json<PairRequest>,
 ) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
-
     // The typed `pair_key` is no longer supported; surface a clear 400 when an
     // old client sends it without a blob.
     let blob_present = req
@@ -212,7 +208,7 @@ pub async fn post_wfb_pair(
         .unwrap_or(false)
         && !blob_present
     {
-        return nested_detail(
+        return crate::routes::error::nested(
             StatusCode::BAD_REQUEST,
             json!({
                 "code": "E_PAIR_KEY_DEPRECATED",
@@ -221,7 +217,10 @@ pub async fn post_wfb_pair(
         );
     }
     let Some(blob_b64) = req.blob_b64.filter(|s| !s.is_empty()) else {
-        return nested_detail(StatusCode::BAD_REQUEST, json!({"code": "E_BLOB_REQUIRED"}));
+        return crate::routes::error::nested(
+            StatusCode::BAD_REQUEST,
+            json!({"code": "E_BLOB_REQUIRED"}),
+        );
     };
 
     let device_id = match pair_device_id(req.drone_device_id) {
@@ -245,7 +244,7 @@ pub async fn post_wfb_pair(
         None => None,
         Some(Ok(bytes)) => Some(bytes),
         Some(Err(message)) => {
-            return nested_detail(
+            return crate::routes::error::nested(
                 StatusCode::BAD_REQUEST,
                 json!({"code": "E_SHARED_KEY_INVALID", "message": message}),
             )
@@ -267,7 +266,7 @@ pub async fn post_wfb_pair(
         // handing the fleet's roster to the one caller shown not to hold
         // its key. The successful path still returns the table, because a
         // caller with the right key is in the fleet already.
-        return nested_detail(
+        return crate::routes::error::nested(
             StatusCode::CONFLICT,
             json!({
                 "code": "E_FLEET_KEY_MISMATCH",
@@ -286,7 +285,7 @@ pub async fn post_wfb_pair(
         let mut registry = load_registry();
         let newly_reserved = registry.slot_of(&device_id).is_none();
         let Some(slot) = registry.allocate(&device_id) else {
-            return nested_detail(
+            return crate::routes::error::nested(
                 StatusCode::CONFLICT,
                 json!({
                     "code": "E_FLEET_FULL",
@@ -301,7 +300,7 @@ pub async fn post_wfb_pair(
             // channel_id. Refuse rather than return an assignment the ground
             // station will not honour.
             tracing::error!(error = %e, device_id = %device_id, slot, "fleet_registry_persist_failed");
-            return nested_detail(
+            return crate::routes::error::nested(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 json!({
                     "code": "E_FLEET_PERSIST_FAILED",
@@ -403,5 +402,5 @@ pub(super) fn map_pair_error(err: SocketError) -> Response {
     if let Some(msg) = err.message {
         error.insert("message".to_string(), json!(msg));
     }
-    nested_detail(status, Value::Object(error))
+    crate::routes::error::nested(status, Value::Object(error))
 }

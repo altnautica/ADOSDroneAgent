@@ -170,3 +170,47 @@ jobs:
           if [ "${{ steps.depth.outputs.configured }}" = "yes" ]; then
             echo "### Depth-model test: RAN" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  # The wire and serial parsers read bytes from radios, serial ports and peer
+  # sockets. Each cargo-fuzz target in fuzz/ runs for 30 s under
+  # AddressSanitizer; a crash fails the job and its input is uploaded.
+  fuzz-smoke:
+    name: Fuzz smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-fuzz
+            fuzz/target
+          key: x64-fuzz-${{ hashFiles('fuzz/Cargo.lock') }}
+          restore-keys: x64-fuzz-
+
+      - name: Install cargo-fuzz
+        run: command -v cargo-fuzz >/dev/null || cargo install cargo-fuzz --locked
+
+      - name: Run every fuzz target for 30 s
+        env:
+          FUZZ_TOOLCHAIN: nightly
+          FUZZ_SECONDS: "30"
+        run: bash scripts/fuzz-smoke.sh
+
+      - name: Upload crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/
+          if-no-files-found: ignore

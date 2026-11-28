@@ -38,14 +38,6 @@ use reconcile::*;
 // Path seam.
 // ---------------------------------------------------------------------------
 
-/// The config file (`ADOS_CONFIG`, default `/etc/ados/config.yaml`) the declared
-/// `cameras[]` + the legacy `video.camera` block are loaded from.
-fn config_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string()),
-    )
-}
-
 /// The discovery sidecar the Python camera enumeration writes
 /// (`/run/ados/cameras-discovered.json`). Matches the Python
 /// `cameras_discovered_path()`.
@@ -150,7 +142,7 @@ pub async fn get_video_cameras() -> Json<Value> {
 /// parses `config.yaml` once and writes no config-status sidecar, so a pollable
 /// roster read never races the `ados-video` service's own status stamping.
 pub(crate) fn load_roster() -> Vec<Value> {
-    let text = std::fs::read_to_string(config_path()).unwrap_or_default();
+    let text = std::fs::read_to_string(paths::config_path()).unwrap_or_default();
     let cfg = RosterVideoConfig::from_text(&text);
     // The camera roster is a companion-node concept. A ground station carries no
     // onboard camera, so it serves an empty roster rather than a phantom `main`.
@@ -216,7 +208,7 @@ pub struct PutCamerasBody {
 pub async fn put_video_cameras(Json(mut body): Json<PutCamerasBody>) -> Response {
     // The camera roster is a companion-node surface; a ground station has no
     // onboard camera to manage, so the write does not apply there.
-    if RosterVideoConfig::load_from(&config_path()).is_ground_station() {
+    if RosterVideoConfig::load_from(&paths::config_path()).is_ground_station() {
         return detail(
             StatusCode::NOT_FOUND,
             "the camera roster is not available on a ground station",

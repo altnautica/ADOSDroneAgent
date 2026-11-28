@@ -1,53 +1,16 @@
 use super::*;
 
-/// A tempdir wired with a config + role sentinel + the resolved seam paths, so
-/// the gating helpers read fixtures via the path-injectable cores. No process
-/// env is mutated, so the test cannot race a sibling test.
+/// A tempdir holding a config.yaml with `config_body`.
 struct Env {
     _dir: tempfile::TempDir,
     config: PathBuf,
-    profile_conf: PathBuf,
-    role_path: PathBuf,
 }
 
-fn with_env(role: Option<&str>, config_body: &str) -> Env {
+fn with_config(config_body: &str) -> Env {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("config.yaml");
     std::fs::write(&config, config_body).unwrap();
-    // The profile resolver reads profile.conf only when the config field is
-    // "auto"/empty; an explicit profile in config_body wins, so point the
-    // sentinel at an absent path to keep the resolver deterministic.
-    let profile_conf = dir.path().join("absent.conf");
-    let role_path = dir.path().join("role");
-    if let Some(r) = role {
-        std::fs::write(&role_path, format!("{r}\n")).unwrap();
-    }
-    Env {
-        _dir: dir,
-        config,
-        profile_conf,
-        role_path,
-    }
-}
-
-#[test]
-fn drone_profile_does_not_pass_the_gate() {
-    let env = with_env(None, "agent:\n  profile: drone\n");
-    assert!(!is_ground_station_at(
-        &env.config,
-        &env.profile_conf,
-        &env.role_path
-    ));
-}
-
-#[test]
-fn ground_station_profile_passes_the_gate() {
-    let env = with_env(Some("direct"), "agent:\n  profile: ground_station\n");
-    assert!(is_ground_station_at(
-        &env.config,
-        &env.profile_conf,
-        &env.role_path
-    ));
+    Env { _dir: dir, config }
 }
 
 /// The golden role body the GCS reads on a relay-role and a direct-role
@@ -78,14 +41,14 @@ fn role_body_is_the_golden_shape() {
 
 #[test]
 fn role_config_default_is_direct_when_section_absent() {
-    let env = with_env(Some("direct"), "agent:\n  profile: ground_station\n");
+    let env = with_config("agent:\n  profile: ground_station\n");
     assert_eq!(configured_role_at(&env.config).unwrap(), "direct");
 }
 
 #[test]
 fn mesh_config_defaults_match_the_model_when_the_section_is_absent() {
     // A config with no ground_station section reads the MeshConfig defaults.
-    let env = with_env(Some("direct"), "agent:\n  profile: ground_station\n");
+    let env = with_config("agent:\n  profile: ground_station\n");
     let want = json!({
         "mesh_id": null,
         "carrier": "802.11s",
@@ -99,7 +62,7 @@ fn mesh_config_defaults_match_the_model_when_the_section_is_absent() {
 #[test]
 fn mesh_config_reads_the_configured_values() {
     let body = "ground_station:\n  mesh:\n    mesh_id: site-a\n    carrier: ibss\n    channel: 6\n    bat_iface: bat1\n    interface_override: wlan2\n";
-    let env = with_env(Some("direct"), body);
+    let env = with_config(body);
     assert_eq!(
         mesh_config_body(mesh_config_at(&env.config)),
         json!({
@@ -114,15 +77,12 @@ fn mesh_config_reads_the_configured_values() {
 
 #[test]
 fn malformed_config_reports_config_error_not_defaults() {
-    let env = with_env(
-        Some("direct"),
-        "ground_station:\n  mesh:\n    channel: not-a-number\n",
-    );
+    let env = with_config("ground_station:\n  mesh:\n    channel: not-a-number\n");
     let body = mesh_config_body(mesh_config_at(&env.config));
     assert!(body["configError"].as_str().is_some_and(|e| !e.is_empty()));
     assert!(body.get("channel").is_none(), "default leaked: {body}");
 
-    let env = with_env(Some("direct"), "ground_station: [unterminated\n");
+    let env = with_config("ground_station: [unterminated\n");
     let role = role_body("direct", &configured_role_at(&env.config));
     assert!(role.get("configured").is_none(), "default leaked: {role}");
     assert!(role["configError"].as_str().is_some());
@@ -177,7 +137,6 @@ fn a_mesh_sidecar_a_dead_poll_loop_left_behind_reads_empty() {
 }
 
 #[test]
-fn error_responses_are_404() {
-    assert_eq!(profile_mismatch().status(), StatusCode::NOT_FOUND);
+fn not_in_mesh_is_404() {
     assert_eq!(not_in_mesh().status(), StatusCode::NOT_FOUND);
 }

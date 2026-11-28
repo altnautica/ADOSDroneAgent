@@ -315,7 +315,7 @@ impl VisionEngine {
             )
             .await?;
         if pass.model_id != detector_id && p.result.is_ok() {
-            let now_ms = (ados_protocol::framebus::mono_ns() / 1_000_000) as i64;
+            let now_ms = self.now_ms() as i64;
             self.record_timing(&p.key, p.latency_ms, now_ms).await;
         }
         let (iw, ih) = pass.input;

@@ -41,7 +41,9 @@ use crate::token_secret::TokenMint;
 /// Default plugin socket directory. Part of the plugin wire contract: the
 /// generated unit hands each plugin its socket path under it, so changing it
 /// breaks every installed plugin.
-pub const DEFAULT_SOCKET_DIR: &str = "/run/ados/plugins";
+pub fn default_socket_dir() -> std::path::PathBuf {
+    ados_protocol::paths::run_path("plugins")
+}
 
 /// File name of the host socket inside a plugin's own socket directory.
 pub const PLUGIN_SOCKET_NAME: &str = "host.sock";

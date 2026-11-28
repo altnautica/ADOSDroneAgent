@@ -289,8 +289,7 @@ async fn proxied_auth_then_forward(
     // edge uses, so the gate and every other surface agree on one posture.
     let pairing = edge.pairing.current();
 
-    // The API-key gate first (the same order the Python middleware stack runs:
-    // ApiKeyAuthMiddleware sits outside SecurityMiddleware). A rejection is
+    // The API-key gate first, then the HMAC check. A rejection is
     // reversed only by a valid dashboard session token — the SPA also hits
     // proxied routes (setup status, WHEP, etc.), so the session must be an
     // alternative credential here too, symmetric with the native edge.

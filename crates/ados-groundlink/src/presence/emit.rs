@@ -71,8 +71,8 @@ pub fn hop_supervisor_payload(snap: &HopSnapshot) -> serde_json::Value {
 /// contention. Best-effort: an I/O error is logged and the loop continues.
 /// Returns only on task cancellation.
 pub async fn hop_supervisor_persist_loop(cache: GsPresenceCache, band: String) {
-    use std::path::Path;
-    let path = Path::new(crate::paths::HOP_SUPERVISOR_JSON);
+    let path = ados_protocol::paths::hop_supervisor_json();
+    let path = path.as_path();
     loop {
         let snap = cache.hop_snapshot(&band);
         let payload = hop_supervisor_payload(&snap);

@@ -1,38 +1,11 @@
-"""Shared pieces of the ``ados radio`` CLI: the control-surface request
-helper, signal formatters, and the ``radio`` click group itself."""
+"""Shared pieces of the ``ados radio`` CLI: signal formatters and the
+``radio`` click group itself."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import click
-
-from ados.cli import _agent_http
-
-
-def _request(
-    method: str,
-    path: str,
-    *,
-    raise_for_status: bool = True,
-    **kwargs: Any,
-) -> tuple[int, dict[str, Any]]:
-    """One control-surface request: ``(status, body)``.
-
-    An error status raises unless ``raise_for_status`` is False.
-    """
-    response = _agent_http.call(
-        method,
-        path,
-        json_body=kwargs.get("json"),
-        params=kwargs.get("params"),
-        timeout=kwargs.get("timeout", 8.0),
-    )
-    body = response.body if not isinstance(response.body, str) else {"text": response.body}
-    if raise_for_status and not response.ok:
-        detail = body.get("detail") if isinstance(body, dict) else None
-        raise click.ClickException(f"Agent API returned {response.status}: {detail or body}")
-    return response.status, body if isinstance(body, dict) else {"data": body}
 
 
 def _rssi_color(rssi: float | None) -> str:

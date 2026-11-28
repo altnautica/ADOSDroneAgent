@@ -72,8 +72,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trip_header_matches_python_struct_pack() {
-        // Python: struct.pack("!I", len(data)) is big-endian unsigned 32-bit.
+    fn round_trip_header_is_big_endian_u32() {
+        // The length header is a big-endian unsigned 32-bit integer.
         let payload = b"hello world";
         let frame = encode_frame(payload, MAVLINK_MAX_FRAME).unwrap();
         assert_eq!(&frame[..HEADER_SIZE], &[0, 0, 0, 11]);

@@ -155,10 +155,7 @@ pub(in crate::daemon) async fn spawn(
     // off-board as if they were its own.
     let mut uplink_sender: Option<aux_uplink::AuxUplinkSender> = None;
     if cfg.is_ground_station() {
-        let ingest_sock = format!(
-            "{dir}/{}",
-            ados_protocol::mavlink_ingest::MAVLINK_INGEST_SOCK_NAME
-        );
+        let ingest_sock = format!("{dir}/{}", ados_protocol::paths::MAVLINK_INGEST_SOCK);
         // Bound only as an inbound frame reader. The broadcast direction is
         // deliberately unused: this socket exists to carry frames INTO the
         // fan-out, and a consumer wanting frames back out has the MAVLink

@@ -68,9 +68,9 @@ const HISTORY_LEN: usize = 60;
 /// the supervisor is not running and its last history is not current.
 const HOP_SIDECAR_FRESH: Duration = Duration::from_secs(15);
 
-/// `/run/ados` sidecar paths the surfaces read directly.
+/// The hop-supervisor sidecar the surfaces read directly.
 fn hop_supervisor_path() -> PathBuf {
-    PathBuf::from("/run/ados/hop-supervisor.json")
+    ados_protocol::paths::hop_supervisor_json()
 }
 
 /// A fixed-length rolling history of optional samples, oldest first. A `None`
@@ -143,7 +143,7 @@ impl StateSource {
             agent,
             hostname: read_hostname(),
             hop_path,
-            logd_socket: PathBuf::from(crate::log_tail::LOGD_QUERY_SOCKET),
+            logd_socket: ados_protocol::paths::logd_query_sock(),
             host_paths: HostPaths::default(),
             rssi_history: History::default(),
             cpu_history: History::default(),

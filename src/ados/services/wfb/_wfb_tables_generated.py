@@ -2,9 +2,8 @@
 """Generated WFB adapter tables (data only).
 
 The source of truth is crates/ados-protocol/wfb-adapters.toml.
-``ados.services.network.interface_roles`` imports these names so the
-Python interface-role classifier shares the exact driver sets the Rust
-radio service uses, with no second copy to drift.
+The Rust radio service is the only runtime classifier; this copy
+gives Python tooling the same tables with no second copy to drift.
 """
 
 from __future__ import annotations

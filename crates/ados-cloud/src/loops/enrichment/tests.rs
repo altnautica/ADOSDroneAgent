@@ -182,7 +182,7 @@ fn build_native_enrichment_omits_cpu_on_first_tick_and_is_an_object() {
     // The CPU sample is seeded (on a host with /proc/stat) so the next tick
     // can compute a delta. On a non-Linux dev host /proc/stat is absent and
     // prev stays None, which is fine — the field is simply never folded.
-    if Path::new("/proc/stat").exists() {
+    if std::path::Path::new("/proc/stat").exists() {
         assert!(prev.is_some(), "the sample is seeded for the next tick");
     }
     // No key is ever a JSON null — every value is a real reading or omitted.

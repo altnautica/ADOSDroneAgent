@@ -297,13 +297,13 @@ async fn an_unknown_kind_is_a_400_bad_kind() {
     assert_eq!(out["error"]["code"], json!("bad_kind"));
 }
 
-// ── a JSON bool session is accepted (Python isinstance(int) on bool) ──────
+// ── a JSON bool session is accepted as an integer ─────────────────────────
 
 #[tokio::test]
 async fn a_bool_session_is_accepted_as_an_integer() {
     let dir = tempfile::tempdir().unwrap();
-    // Python: isinstance(True, int) is True, so session=True passes the guard
-    // and is written as the integer 1.
+    // A bool counts as an integer, so session=true passes the guard and is
+    // written as the integer 1.
     let body = json!({"session": true, "wait": false});
     let resp = push_logs_at(&body, dir.path(), 0.05).await;
     assert_eq!(resp.status(), StatusCode::ACCEPTED);

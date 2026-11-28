@@ -5,7 +5,7 @@
 //! account, and it is deliberately conservative:
 //!
 //! - **Explicit.** A push runs only when an operator-triggered request lands as
-//!   a small JSON file at [`PUSH_REQUEST_PATH`]. There is no continuous firehose
+//!   a small JSON file at `logd-push-request.json` in the run dir. There is no continuous firehose
 //!   and no auto-call from any periodic loop.
 //! - **Account-gated, default off.** A push runs only when the agent is
 //!   cloud-paired (a live api key + a non-empty cloud url) AND the operator has
@@ -28,7 +28,7 @@
 //!    socket to flip the exported rows to synced — the same window, so the next
 //!    push never re-uploads them.
 //!
-//! The result of the whole request is written to [`PUSH_RESULT_PATH`] for the
+//! The result of the whole request is written to `logd-push-result.json` for the
 //! trigger front end to read back, and the request file is removed when done.
 //! Both files live under the runtime dir, the same bridge other cross-process
 //! signals use.
@@ -44,16 +44,6 @@ use crate::pairing::PairingState;
 
 mod export;
 use export::*;
-
-/// The trigger file the front end writes to request a push. Removed when the
-/// request has been serviced.
-pub const PUSH_REQUEST_PATH: &str = "/run/ados/logd-push-request.json";
-
-/// The result file the watcher writes after servicing a request.
-pub const PUSH_RESULT_PATH: &str = "/run/ados/logd-push-result.json";
-
-/// The logging daemon's trusted local query/control socket.
-pub const LOGD_QUERY_SOCK: &str = "/run/ados/logd-query.sock";
 
 /// How often the watcher polls for a new request file.
 pub const WATCH_INTERVAL: Duration = Duration::from_secs(2);
@@ -79,7 +69,7 @@ const MAX_READ_BYTES: usize = MAX_WINDOW_BYTES + READ_SLACK_BYTES;
 /// several kinds is several windows.
 const ALL_KINDS: [&str; 4] = ["logs", "metrics", "events", "hw"];
 
-/// A push request as written to [`PUSH_REQUEST_PATH`]. Every field is optional:
+/// A push request as written to `logd-push-request.json`. Every field is optional:
 /// a bare `{}` exports the unsynced rows of every kind with no time floor.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct PushRequest {
@@ -112,7 +102,7 @@ impl PushRequest {
     }
 }
 
-/// The outcome of one push request, written to [`PUSH_RESULT_PATH`].
+/// The outcome of one push request, written to `logd-push-result.json`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct PushResult {
     /// How many windows were freshly stored in the cloud account.
@@ -267,7 +257,7 @@ fn now_us() -> i64 {
         .unwrap_or(0)
 }
 
-/// Spawn the request-file watcher. It polls [`PUSH_REQUEST_PATH`] on
+/// Spawn the request-file watcher. It polls `logd-push-request.json` on
 /// [`WATCH_INTERVAL`]; on a request it services the push and writes the result.
 /// The config + pairing state are re-read per request so a pair/unpair or an
 /// opt-in toggle is observed without a restart. Best-effort throughout: a bad
@@ -286,20 +276,21 @@ pub fn spawn_log_push_watcher(
                     if *shutdown.borrow() { break; }
                 }
                 _ = tick.tick() => {
-                    if !Path::new(PUSH_REQUEST_PATH).exists() {
+                    let request_path = ados_protocol::paths::logd_push_request_json();
+                    if !request_path.exists() {
                         continue;
                     }
                     let result = service_request_file(
                         &config,
                         &http,
                         &convex_url,
-                        Path::new(PUSH_REQUEST_PATH),
+                        &request_path,
                     )
                     .await;
-                    write_result(Path::new(PUSH_RESULT_PATH), &result);
+                    write_result(&ados_protocol::paths::logd_push_result_json(), &result);
                     // Always remove the request so it is serviced once. A failed
                     // push leaves the rows unsynced; the operator may retry.
-                    let _ = std::fs::remove_file(PUSH_REQUEST_PATH);
+                    let _ = std::fs::remove_file(&request_path);
                 }
             }
         }
@@ -370,7 +361,7 @@ pub async fn run_push(
             device_id,
             kind: &kind,
             session: req.session,
-            socket: Path::new(LOGD_QUERY_SOCK),
+            socket: &ados_protocol::paths::logd_query_sock(),
         };
         match push_kind_windows(&mut sink, req.since_us, to_us).await {
             Ok(k) => {

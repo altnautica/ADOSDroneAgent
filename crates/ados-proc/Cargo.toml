@@ -6,13 +6,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Process-group child ownership, bounded line reading, log capping and a timed command runner shared by the agent daemons."
+description = "Process-group child ownership, bounded line reading, log capping and the one timed command runner shared by the agent daemons."
 
 [dependencies]
 tokio = { workspace = true }
 tracing = { workspace = true }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 nix = { workspace = true }
 
 [dev-dependencies]

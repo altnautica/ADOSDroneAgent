@@ -28,8 +28,10 @@ import httpx
 import pytest
 from click.testing import CliRunner
 
+from ados.cli import _agent_http
+from ados.cli import _main_status as cli_status
 from ados.cli import _main_uninstall as cli_uninstall
-from ados.cli import main as cli_main
+from ados.cli import _main_update as cli_update
 from ados.cli.main import cli
 
 runner = CliRunner()
@@ -324,7 +326,7 @@ def test_request_connect_error_yields_friendly_message() -> None:
         instance.request.side_effect = httpx.ConnectError("refused")
         client_factory.return_value = instance
         with pytest.raises(click.ClickException) as exc:
-            cli_main._request("GET", "/api/v1/setup/status")
+            _agent_http.request("GET", "/api/v1/setup/status")
     assert "Agent is not running" in str(exc.value.message)
 
 
@@ -339,7 +341,7 @@ def test_request_http_status_error_includes_response_text() -> None:
 
     with patch("httpx.Client", side_effect=client_factory):
         with pytest.raises(click.ClickException) as exc:
-            cli_main._request("GET", "/api/v1/setup/status")
+            _agent_http.request("GET", "/api/v1/setup/status")
     assert "503" in str(exc.value.message)
     assert "Service Unavailable" in str(exc.value.message)
 
@@ -435,7 +437,7 @@ def test_status_reads_server_mode_from_config() -> None:
         "/api/config": (200, {"server": {"mode": "cloud"}}),
     }
     with patch("ados.cli._main_status._agent_http.call", _routes(answers)):
-        data = cli_main._setup_status()
+        data = cli_status._setup_status()
     assert data["cloud_choice"]["mode"] == "cloud"
 
 
@@ -445,25 +447,25 @@ def test_status_reads_server_mode_from_config() -> None:
 
 
 def test_viewer_url_from_whep_strips_whep_suffix() -> None:
-    derived = cli_main._viewer_url_from_whep("http://host:8889/main/whep")
+    derived = cli_status._viewer_url_from_whep("http://host:8889/main/whep")
     assert derived == "http://host:8889/main/"
 
 
 def test_viewer_url_from_whep_handles_trailing_slash() -> None:
-    derived = cli_main._viewer_url_from_whep("http://host:8889/main/whep/")
+    derived = cli_status._viewer_url_from_whep("http://host:8889/main/whep/")
     assert derived == "http://host:8889/main/"
 
 
 def test_viewer_url_from_whep_none_passthrough() -> None:
-    assert cli_main._viewer_url_from_whep(None) is None
-    assert cli_main._viewer_url_from_whep("") is None
+    assert cli_status._viewer_url_from_whep(None) is None
+    assert cli_status._viewer_url_from_whep("") is None
 
 
 def test_viewer_url_from_whep_relative_points_at_local_mediamtx() -> None:
     # The agent now advertises a same-origin relative path; the on-box CLI cannot
     # build a browser-clickable absolute URL from it, so it falls back to the
     # local mediamtx viewer.
-    assert cli_main._viewer_url_from_whep("/whep") == "http://127.0.0.1:8889/main/"
+    assert cli_status._viewer_url_from_whep("/whep") == "http://127.0.0.1:8889/main/"
 
 
 # A node whose config leaves the profile to profile.conf.
@@ -615,7 +617,7 @@ def test_run_upgrade_passes_force_armed_to_the_installer() -> None:
         patch("ados.cli._main_update.os.geteuid", return_value=0, create=True),
         patch("ados.cli._main_update.platform.system", return_value="Linux"),
     ):
-        cli_main._run_upgrade("drone", force_armed=True)
+        cli_update._run_upgrade("drone", force_armed=True)
     assert "--force-armed" in seen["argv"]
 
 
@@ -657,7 +659,7 @@ def test_run_upgrade_actually_passes_the_profile_to_the_installer() -> None:
         patch("ados.cli._main_update.os.geteuid", return_value=0),
         patch("ados.cli._main_update.platform.system", return_value="Linux"),
     ):
-        cli_main._run_upgrade("ground_station")
+        cli_update._run_upgrade("ground_station")
 
     argv = seen["argv"]
     assert "--upgrade" in argv
@@ -699,6 +701,6 @@ def test_run_upgrade_omits_the_flag_when_the_profile_is_unknown() -> None:
         patch("ados.cli._main_update.os.geteuid", return_value=0),
         patch("ados.cli._main_update.platform.system", return_value="Linux"),
     ):
-        cli_main._run_upgrade(None)
+        cli_update._run_upgrade(None)
 
     assert "--profile" not in seen["argv"]

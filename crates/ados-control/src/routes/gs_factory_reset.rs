@@ -52,16 +52,6 @@ const WFB_KEY_FILE_BYTES: u64 = 64;
 /// How long the role transition may take: it stops up to four units.
 const ROLE_TRANSITION_TIMEOUT: Duration = Duration::from_secs(60);
 
-fn nested_detail(status: StatusCode, error: Value) -> Response {
-    (status, Json(json!({ "detail": { "error": error } }))).into_response()
-}
-
-fn is_ground_station() -> bool {
-    let cfg = crate::config::PairingConfig::load();
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
 /// The `?confirm=` query.
 #[derive(Debug, Deserialize)]
 pub struct FactoryResetQuery {
@@ -226,9 +216,6 @@ pub async fn post_factory_reset(
     caller: Option<Extension<CallerClass>>,
     Query(query): Query<FactoryResetQuery>,
 ) -> Response {
-    if !is_ground_station() {
-        return nested_detail(StatusCode::NOT_FOUND, json!({"code": "E_PROFILE_MISMATCH"}));
-    }
     let caller = caller.map_or(CallerClass::Remote, |Extension(c)| c);
     let targets = ResetTargets::from_paths(&state.pairing_paths);
     if let Err(refusal) = admit(caller, &query.confirm, &targets) {
@@ -239,7 +226,7 @@ pub async fn post_factory_reset(
 
     // 1. Leave any mesh role before anything under /etc/ados/mesh is touched.
     let request = json!({"op": "set_role", "role": "direct", "reason": "factory_reset"});
-    let sock = crate::routes::gs_mesh_write::supervisor_sock();
+    let sock = ados_protocol::paths::supervisor_sock();
     match crate::ipc::cmd::roundtrip_object(&sock, &request, ROLE_TRANSITION_TIMEOUT).await {
         Ok(reply) if reply.get("ok") != Some(&Value::Bool(false)) => {}
         outcome => {
@@ -251,7 +238,7 @@ pub async fn post_factory_reset(
                     .to_owned(),
                 Err(_) => "the supervisor control socket did not answer".to_owned(),
             };
-            return nested_detail(
+            return crate::routes::error::nested(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 json!({
                     "code": "E_FACTORY_RESET_ROLE_FAILED",
@@ -272,7 +259,7 @@ pub async fn post_factory_reset(
                 .get("message")
                 .and_then(Value::as_str)
                 .unwrap_or("the ground-station service refused to unpair");
-            return nested_detail(
+            return crate::routes::error::nested(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 json!({"code": "E_FACTORY_RESET_FAILED", "message": message}),
             );
@@ -288,7 +275,7 @@ pub async fn post_factory_reset(
         match tokio::task::spawn_blocking(move || (wipe_credentials(&t), wipe_mesh(&t))).await {
             Ok(result) => result,
             Err(e) => {
-                return nested_detail(
+                return crate::routes::error::nested(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     json!({"code": "E_FACTORY_RESET_FAILED", "message": e.to_string()}),
                 )
@@ -331,7 +318,7 @@ pub async fn post_factory_reset(
 #[allow(clippy::result_large_err)]
 fn admit(caller: CallerClass, confirm: &str, targets: &ResetTargets) -> Result<(), Response> {
     if caller != CallerClass::OnBox {
-        return Err(nested_detail(
+        return Err(crate::routes::error::nested(
             StatusCode::FORBIDDEN,
             json!({
                 "code": "E_NOT_ON_BOX",
@@ -343,7 +330,7 @@ fn admit(caller: CallerClass, confirm: &str, targets: &ResetTargets) -> Result<(
         confirm.as_bytes(),
         targets.expected_confirm().as_bytes(),
     ) {
-        return Err(nested_detail(
+        return Err(crate::routes::error::nested(
             StatusCode::BAD_REQUEST,
             json!({"code": "E_CONFIRM_MISMATCH"}),
         ));

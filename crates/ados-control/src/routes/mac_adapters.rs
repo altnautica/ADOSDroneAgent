@@ -41,10 +41,9 @@
 //!   `deferredReason` (`deferred_reason`). A `null` source value omits the key (a
 //!   present-but-falsy value like an empty string is still emitted).
 //!
-//! A non-dict entry in the source list is skipped (the Python `if isinstance(a,
-//! dict)` filter). An absent / malformed state file reads as no document, so the
-//! body is `{"version": 1, "adapters": []}` — the `version` default the Python
-//! `raw.get("version", 1)` applies.
+//! A non-object entry in the source list is skipped. An absent / malformed state
+//! file reads as no document, so the body is `{"version": 1, "adapters": []}`
+//! (`version` defaults to 1).
 
 use std::path::{Path, PathBuf};
 
@@ -93,7 +92,7 @@ fn adapters_view(state_path: &Path) -> Option<Value> {
     if raw.is_none() && state_path.exists() {
         return None;
     }
-    // `version` defaults to 1 (the Python `raw.get("version", 1)`); an absent /
+    // `version` defaults to 1; an absent /
     // malformed document is treated as an empty `{}` for both the version default
     // and the empty adapter list.
     let version = raw

@@ -2,36 +2,19 @@
 
 use std::time::Instant;
 
+use ados_protocol::mavlink::msg_id;
+
 use super::{
     Priority, RateShaper, ShaperConfig, CRITICAL_MESSAGE_IDS, DEFAULT_BUDGET_BYTES_PER_SEC,
-    DEFAULT_BULK_RESERVE_BYTES, DEFAULT_BURST_BYTES, STX_V1, STX_V2,
+    DEFAULT_BULK_RESERVE_BYTES, DEFAULT_BURST_BYTES,
 };
 
-/// Read the message id out of a raw MAVLink frame without decoding it.
-///
-/// Deliberately a header read rather than a full parse: it costs nothing per
-/// frame and, more importantly, it works for messages this build's dialect does
-/// not know. A full parse would fail on an unknown message and misreport it,
-/// which on a shed decision means silently mis-prioritising real traffic.
-///
-/// Returns `None` for anything that is not a recognisable frame header.
-pub fn mavlink_message_id(frame: &[u8]) -> Option<u32> {
-    match frame.first().copied()? {
-        // v2: magic, length, incompat, compat, sequence, system, component,
-        // then a 24-bit little-endian message id at bytes 7 through 9.
-        STX_V2 if frame.len() >= 10 => {
-            Some(u32::from(frame[7]) | (u32::from(frame[8]) << 8) | (u32::from(frame[9]) << 16))
-        }
-        // v1: magic, length, sequence, system, component, then a 1-byte id.
-        STX_V1 if frame.len() >= 6 => Some(u32::from(frame[5])),
-        _ => None,
-    }
-}
-
-/// Classify a frame for shedding. An unreadable header is bulk: an
-/// unrecognisable frame is the last thing worth spending a congested lane on.
+/// Classify a frame for shedding by its header message id, so a message this
+/// build's dialect does not know is still classified. An unreadable header is
+/// bulk: an unrecognisable frame is the last thing worth spending a congested
+/// lane on.
 pub fn frame_priority(frame: &[u8]) -> Priority {
-    match mavlink_message_id(frame) {
+    match msg_id(frame) {
         Some(id) if CRITICAL_MESSAGE_IDS.contains(&id) => Priority::Critical,
         _ => Priority::Bulk,
     }

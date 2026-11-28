@@ -19,35 +19,27 @@
 //! 0.2 s, so about 2 m at 10 m/s, along the direction of travel).
 //!
 //! The map is used only while it is live: the file opened as trusted (see
-//! [`VoxmapReader::open_trusted`]), its `seq` advanced within [`STALE_MS`] on
-//! the engine's clock, and the offset known. Otherwise every point is free,
-//! as without a map. A file whose `seq` has not advanced for [`REOPEN_MS`] is
-//! reopened, so a Navigation restart that recreated the file is picked up; a
-//! missing file is retried at that pace.
+//! [`ados_protocol::voxmap::VoxmapReader::open_trusted`]), its `seq`
+//! advanced within [`ados_protocol::voxmap::STALE_MS`] on the engine's clock,
+//! and the offset known. Otherwise every point is free, as without a map.
+//! The shared [`Follower`] reopens a missing or silent file at its own pace,
+//! so a Navigation restart that recreated the file is picked up.
 //!
 //! The refresh runs under the map's own lock, never the subject's: a batch
 //! takes a [`MapView`] (a shared handle on one immutable publication) before
 //! it locks the subject estimate, so file I/O never stalls the estimate or
-//! the beacon. Only the occupancy plane is copied. A fresh copy is built in a
-//! scratch buffer and swapped in; the previous publication's buffer is taken
-//! back as the next scratch once no batch still reads it.
+//! the beacon. Only the occupancy plane is copied. A fresh copy is handed
+//! out of the follower by a swap with a spare buffer; the previous
+//! publication's buffer becomes the next spare once no batch still reads it.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use ados_protocol::voxmap::{
-    ReadStatus, VoxSnapshot, VoxmapMeta, VoxmapReader, VOXMAP_PATH, VOX_OCCUPIED,
-};
+use ados_protocol::voxmap::{voxmap_path, Follower, Planes, VoxSnapshot, VoxmapMeta, VOX_OCCUPIED};
 use ados_vision::subject::FreeSpace;
 
 use super::VisionEngine;
 use crate::depth::feed::FrameTime;
-
-/// A map whose `seq` has not advanced for this long, ms, is not used.
-pub(super) const STALE_MS: u64 = 300;
-
-/// The pace of reopening a missing or silent map file, ms.
-pub(super) const REOPEN_MS: u64 = 1_000;
 
 /// One publication tied to the local frame.
 #[derive(Debug)]
@@ -87,7 +79,7 @@ pub(super) struct VoxSpace {
 
 impl Default for VoxSpace {
     fn default() -> Self {
-        Self::new(PathBuf::from(VOXMAP_PATH))
+        Self::new(voxmap_path())
     }
 }
 
@@ -95,11 +87,8 @@ impl VoxSpace {
     pub(super) fn new(path: PathBuf) -> Self {
         Self {
             inner: Mutex::new(Refresher {
-                path,
-                reader: None,
-                scratch: VoxSnapshot::default(),
-                opened_ms: None,
-                advanced_ms: None,
+                follower: Follower::new(path, true, Planes::Occupancy),
+                spare: VoxSnapshot::default(),
                 view: None,
             }),
         }
@@ -121,16 +110,9 @@ impl VoxSpace {
 }
 
 struct Refresher {
-    path: PathBuf,
-    reader: Option<VoxmapReader>,
-    /// Where the next publication is copied. Between publications it stands
-    /// for the one in `view` (its `valid` and `seq`), which is what lets the
-    /// reader report nothing new without copying.
-    scratch: VoxSnapshot,
-    /// When the file was last opened (or tried), engine ms.
-    opened_ms: Option<u64>,
-    /// When the map's `seq` last advanced, engine ms.
-    advanced_ms: Option<u64>,
+    follower: Follower,
+    /// The buffer the next publication is handed out in.
+    spare: VoxSnapshot,
     view: Option<Arc<VoxView>>,
 }
 
@@ -140,72 +122,44 @@ impl Refresher {
         now_ms: u64,
         locate: impl FnOnce(&VoxmapMeta) -> Option<[f32; 3]>,
     ) -> MapView {
-        let silent = self
-            .advanced_ms
-            .or(self.opened_ms)
-            .is_none_or(|t| now_ms.saturating_sub(t) >= REOPEN_MS);
-        let retry = self
-            .opened_ms
-            .is_none_or(|t| now_ms.saturating_sub(t) >= REOPEN_MS);
-        if silent && retry {
-            self.opened_ms = Some(now_ms);
-            self.reader = VoxmapReader::open_trusted(&self.path)
-                .map_err(|e| tracing::debug!(error = %e, "subject_voxmap_open_failed"))
-                .ok();
+        if self.follower.take_fresh(now_ms, &mut self.spare) {
+            self.swap_in(locate);
         }
-        if let Some(reader) = &mut self.reader {
-            match reader.read_occupancy_into(&mut self.scratch) {
-                Ok(ReadStatus::Fresh) => {
-                    self.advanced_ms = Some(now_ms);
-                    self.swap_in(locate);
-                }
-                Ok(ReadStatus::Stale | ReadStatus::Torn) => {}
-                Err(e) => {
-                    tracing::debug!(error = %e, "subject_voxmap_read_failed");
-                    self.reader = None;
-                    self.view = None;
-                }
-            }
-        }
-        let live = self
-            .advanced_ms
-            .is_some_and(|t| now_ms.saturating_sub(t) < STALE_MS);
+        let live = self.follower.live(now_ms);
         MapView(self.view.clone().filter(|_| live))
     }
 
-    /// Make the fresh copy in the scratch the view, tied to the local frame
-    /// by `locate`; without a vehicle position the map is not used.
+    /// Make the fresh copy in the spare the view, tied to the local frame by
+    /// `locate`; without a vehicle position the map is not used.
     fn swap_in(&mut self, locate: impl FnOnce(&VoxmapMeta) -> Option<[f32; 3]>) {
-        let seq = self.scratch.seq;
-        let t = self.scratch.meta.map_from_body;
-        let Some(v) = locate(&self.scratch.meta) else {
-            // The copy stays in the scratch, which then stands for it.
+        let t = self.spare.meta.map_from_body;
+        let Some(v) = locate(&self.spare.meta) else {
+            // The copy stays in the spare, to be read over next time.
             self.view = None;
             return;
         };
-        let snap = std::mem::take(&mut self.scratch);
+        let snap = std::mem::take(&mut self.spare);
         let offset = [t[0] - v[0], t[1] - v[1], t[2] - v[2]];
         let old = self.view.replace(Arc::new(VoxView { snap, offset }));
         if let Some(old) = old.and_then(|o| Arc::try_unwrap(o).ok()) {
-            self.scratch = old.snap;
+            self.spare = old.snap;
         }
-        self.scratch.valid = true;
-        self.scratch.seq = seq;
     }
 }
 
 impl VisionEngine {
-    /// The voxel map the subject's predictions read at `now_ms` (engine
-    /// clock). Refreshed under the map's own lock; call it before locking
-    /// the subject estimate.
-    pub(super) fn voxmap_view(&self, now_ms: u64) -> MapView {
+    /// The voxel map the subject's predictions read at `now_ms` (ADOS time,
+    /// [`VisionEngine::now_ms`]); `host_ms` is the same instant on the host
+    /// clock, for the newest vehicle position. Refreshed under the map's own
+    /// lock; call it before locking the subject estimate.
+    pub(super) fn voxmap_view(&self, now_ms: u64, host_ms: u64) -> MapView {
         let on_sim_clock = self.fc_on_sim_clock();
         let feed = &self.range_feed;
         self.voxmap.refresh(now_ms, |meta| {
             on_sim_clock
                 .then(|| feed.position_at(FrameTime::FlightController(meta.stamp_ns as f64 / 1e6)))
                 .flatten()
-                .or_else(|| feed.position_at(FrameTime::Host(now_ms as f64)))
+                .or_else(|| feed.position_at(FrameTime::Host(host_ms as f64)))
         })
     }
 }
@@ -271,9 +225,9 @@ mod tests {
         assert!(view.is_free([3.2, 1.2, -1.0]), "a free voxel beside it");
         assert!(view.is_free([90.0, 0.0, 0.0]), "outside the window");
 
-        // The seq stops advancing: stale after 300 ms, every point free.
-        assert!(space.refresh(1_250, |_| AT_ORIGIN).is_live());
-        let stale = space.refresh(1_300, |_| AT_ORIGIN);
+        // The seq stops advancing: stale past 300 ms, every point free.
+        assert!(space.refresh(1_300, |_| AT_ORIGIN).is_live());
+        let stale = space.refresh(1_301, |_| AT_ORIGIN);
         assert!(!stale.is_live() && stale.is_free([3.2, 0.2, -1.0]));
         // A new publication brings it back.
         w.publish(&meta(2), fill).unwrap();
@@ -326,16 +280,6 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
         let wrong = VoxSpace::new(path);
         assert!(!wrong.refresh(1_000, |_| AT_ORIGIN).is_live());
-
-        // A missing file is retried at the reopen pace, not on every batch.
-        let missing = VoxSpace::new(dir.path().join("voxmap").join("absent"));
-        let opened = |s: &VoxSpace| s.inner.lock().unwrap().opened_ms;
-        missing.refresh(1_000, |_| AT_ORIGIN);
-        assert_eq!(opened(&missing), Some(1_000));
-        missing.refresh(1_500, |_| AT_ORIGIN);
-        assert_eq!(opened(&missing), Some(1_000));
-        missing.refresh(2_000, |_| AT_ORIGIN);
-        assert_eq!(opened(&missing), Some(2_000));
     }
 
     /// A FIFO planted at the map's path costs one prompt refused open.
@@ -364,7 +308,7 @@ mod tests {
         let e = engine.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = e.voxmap_view(1_000);
+            let _ = e.voxmap_view(1_000, 1_000);
             let _ = tx.send(());
         });
         rx.recv_timeout(Duration::from_secs(2))

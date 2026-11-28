@@ -4,7 +4,7 @@
 //! as short / long / cancel through the shared [`ados_hmi::press::PressClassifier`]
 //! (the single source of truth for those semantics and for the config action
 //! mapping) and publishes a [`ados_hmi::eventbus::ButtonBusEvent`] to the in-process
-//! [`ButtonEventBus`]. This seam binds a dedicated Unix socket at [`BUTTONS_SOCK`]
+//! [`ButtonEventBus`]. This seam binds a dedicated Unix socket at `buttons.sock` under the run dir
 //! and streams those events as newline-JSON to every subscriber — the seam the
 //! HDMI cockpit relay reads through so a browser can be driven by the ground
 //! station's four front-panel buttons. It carries no button semantics of its own:
@@ -35,9 +35,6 @@ use std::sync::{Arc, Mutex};
 
 use ados_hmi::eventbus::{ButtonBusEvent, ButtonEventBus};
 use ados_hmi::press::{Edge, PressClassifier};
-
-/// Button-event fanout socket path (sibling to pic.sock / mavlink.sock).
-pub const BUTTONS_SOCK: &str = "/run/ados/buttons.sock";
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
@@ -282,11 +279,6 @@ mod tests {
     use ados_hmi::eventbus::ButtonBusEvent;
     use serde_json::Value;
     use tokio::io::{AsyncBufReadExt, BufReader};
-
-    #[test]
-    fn button_sock_default_is_the_literal_run_dir_path() {
-        assert_eq!(BUTTONS_SOCK, "/run/ados/buttons.sock");
-    }
 
     /// Serializes the inject tests: they toggle the process-global
     /// [`INJECT_ENABLE_ENV`], and Rust runs tests on several threads in one

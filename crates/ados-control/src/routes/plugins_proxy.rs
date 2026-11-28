@@ -24,8 +24,7 @@ use super::plugins_lifecycle::is_plugin_id;
 use crate::routes::detail;
 use crate::state::AppState;
 
-/// The subprotocol marker a browser offers its ticket under.
-const WS_TICKET_SUBPROTOCOL: &str = "ados-ws-ticket";
+use ados_protocol::ws_ticket::WS_TICKET_SUBPROTOCOL;
 
 /// Request headers the edge reads as an operator credential. A request leaving
 /// the agent for a less trusted listener (a plugin, the logging store) has

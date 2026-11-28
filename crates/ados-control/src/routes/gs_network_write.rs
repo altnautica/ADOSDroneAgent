@@ -75,50 +75,14 @@ use share_uplink::*;
 // Profile gate (byte-identical to the read module).
 // ---------------------------------------------------------------------------
 
-/// The profile-mismatch 404 body: a `detail` carrying the
-/// `E_PROFILE_MISMATCH` error object. A drone-profile caller hits every
-/// ground-station route with this exact shape.
-fn profile_mismatch() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({"detail": {"error": {"code": "E_PROFILE_MISMATCH"}}})),
-    )
-        .into_response()
-}
-
-/// True when the resolved profile is a ground station. Resolves through the
-/// shared profile module (config `agent.profile` + the on-disk sentinels), the
-/// same source of truth the node advertises on the wire, mirroring the Python
-/// `is_ground_station`.
-fn is_ground_station() -> bool {
-    let cfg = crate::config::PairingConfig::load();
-    let (profile, _role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
-    profile == "ground-station"
-}
-
 // ---------------------------------------------------------------------------
 // Path seams.
 // ---------------------------------------------------------------------------
 
-/// The agent etc dir (`ADOS_ETC_DIR`, default `/etc/ados`), the same override
-/// the read module + the persisted side-files resolve under.
-fn etc_dir() -> PathBuf {
-    PathBuf::from(std::env::var("ADOS_ETC_DIR").unwrap_or_else(|_| "/etc/ados".to_string()))
-}
-
 /// The persisted uplink priority list (`/etc/ados/ground-station-uplink.json`), the
 /// same file the read module reads and the `ados-net` daemon loads.
 fn gs_uplink_json() -> PathBuf {
-    etc_dir().join("ground-station-uplink.json")
-}
-
-/// The agent config path (`ADOS_CONFIG`, default `/etc/ados/config.yaml`), the
-/// same resolution the sibling read/write routes use. The AP channel/ssid persist
-/// + the share-uplink flag persist write here.
-fn config_yaml_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string()),
-    )
+    ados_protocol::paths::etc_dir().join("ground-station-uplink.json")
 }
 
 /// The native `ados-net` command socket (`/run/ados/wifi-cmd.sock`), which applies
@@ -202,17 +166,6 @@ fn classify_reply(line: &str) -> NetCmd {
 // Error envelopes (the network-route error-object detail shape).
 // ---------------------------------------------------------------------------
 
-/// Build a network-route 4xx/5xx body in the error-object detail shape:
-/// `(status, {"detail": {"error": {"code": <code>, "message": <message>}}})`.
-/// This surface uses this shape, NOT the bare-string `{"detail"}`.
-fn error_body(status: StatusCode, code: &str, message: &str) -> Response {
-    (
-        status,
-        Json(json!({"detail": {"error": {"code": code, "message": message}}})),
-    )
-        .into_response()
-}
-
 /// Build a network-route error body whose `error` object carries an extra `hint`
 /// field (the ethernet apply-failed case):
 /// `detail={"error": {"code", "message", "hint"}}`.
@@ -228,7 +181,7 @@ fn error_body_with_hint(status: StatusCode, code: &str, message: &str, hint: &Va
 /// unreachable. The front cannot drive the manager itself (it must not race the
 /// daemon), so it takes the no-link posture.
 fn socket_unavailable(code: &str) -> Response {
-    error_body(
+    crate::routes::error::coded(
         StatusCode::SERVICE_UNAVAILABLE,
         code,
         "network command socket unavailable",
@@ -239,7 +192,7 @@ fn socket_unavailable(code: &str) -> Response {
 /// the deadline. It may still complete, so the caller polls the network view
 /// instead of retrying into the in-flight operation.
 fn command_in_progress(code: &str) -> Response {
-    error_body(
+    crate::routes::error::coded(
         StatusCode::GATEWAY_TIMEOUT,
         code,
         "The Wi-Fi change is still in progress. Poll /api/v1/ground-station/network for the result.",
@@ -264,20 +217,14 @@ fn validate_ap_update(update: &ApUpdate) -> Result<(), String> {
 // DELETE /api/v1/ground-station/network/client
 // ---------------------------------------------------------------------------
 //
-// The last two ground-station network writes that had no native counterpart.
-// Their Python twins forwarded to this same `wifi-cmd.sock` with an in-process
-// manager fallback; the fallback is what kept the packaged island alive, so
-// porting them is what lets the island go.
+// The Wi-Fi client join and leave writes forward to `wifi-cmd.sock`.
 //
 // The ops and their replies are the daemon's (`ados-net`'s `cmdsock`):
 //   {"op":"wifi_join","ssid":…,"passphrase":…,"force":…}
 //       -> {"ok":true,"joined":…,"ip":…,"gateway":…,"error":null}
 //   {"op":"wifi_leave"} -> {"ok":true,"left":true,"previous_ssid":"Net"}
 //
-// One deliberate posture difference from the Python twin, matching every sibling
-// in this module: Pydantic rejected an empty `ssid` with a 422 before the handler
-// ran, and the native front has no such pre-validation, so the guard below is the
-// front's own.
+// The front rejects an empty `ssid` itself before forwarding.
 
 /// The `PUT .../network/client/join` request body: a required `ssid`, an optional
 /// `passphrase`, and an optional `force` flag (defaulting false).
@@ -299,16 +246,13 @@ pub struct GsWifiJoinRequest {
 /// unreachable socket → 503; a daemon that has not answered by the deadline →
 /// 504 `E_WIFI_JOIN_IN_PROGRESS`; an `ok:false` reply → `E_WIFI_JOIN_FAILED` 500.
 pub async fn put_gs_network_client_join(Json(req): Json<GsWifiJoinRequest>) -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     put_gs_network_client_join_at(&cmd_sock(), req).await
 }
 
 /// The path-injectable core of [`put_gs_network_client_join`], for tests.
 async fn put_gs_network_client_join_at(sock: &Path, req: GsWifiJoinRequest) -> Response {
     if req.ssid.trim().is_empty() {
-        return error_body(
+        return crate::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_WIFI_JOIN_FAILED",
             "ssid is required",
@@ -324,7 +268,7 @@ async fn put_gs_network_client_join_at(sock: &Path, req: GsWifiJoinRequest) -> R
     let reply = match net_cmd_at(sock, &request).await {
         NetCmd::Reply(r) => r,
         NetCmd::Error(msg) => {
-            return error_body(
+            return crate::routes::error::coded(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "E_WIFI_JOIN_FAILED",
                 &msg,
@@ -372,9 +316,6 @@ async fn put_gs_network_client_join_at(sock: &Path, req: GsWifiJoinRequest) -> R
 /// answered by the deadline → 504 `E_WIFI_LEAVE_IN_PROGRESS`; an `ok:false`
 /// reply → `E_WIFI_LEAVE_FAILED` 500.
 pub async fn delete_gs_network_client() -> Response {
-    if !is_ground_station() {
-        return profile_mismatch();
-    }
     delete_gs_network_client_at(&cmd_sock()).await
 }
 
@@ -382,7 +323,7 @@ pub async fn delete_gs_network_client() -> Response {
 async fn delete_gs_network_client_at(sock: &Path) -> Response {
     match net_cmd_at(sock, &json!({"op": "wifi_leave"})).await {
         NetCmd::Reply(r) => Json(Value::Object(r)).into_response(),
-        NetCmd::Error(msg) => error_body(
+        NetCmd::Error(msg) => crate::routes::error::coded(
             StatusCode::INTERNAL_SERVER_ERROR,
             "E_WIFI_LEAVE_FAILED",
             &msg,

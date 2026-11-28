@@ -94,20 +94,13 @@ const SCAN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 /// at zero interference — the caller decides what to do with a flat ranking.
 pub async fn scan_channels(iface: &str) -> Vec<(u8, u32)> {
     let zero: Vec<(u8, u32)> = standard_channels().iter().map(|&(c, _)| (c, 0)).collect();
-    let out = tokio::time::timeout(
-        SCAN_TIMEOUT,
-        tokio::process::Command::new("iw")
-            .args([iface, "scan"])
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await;
-    match out {
-        Ok(Ok(o)) if o.status.success() => {
-            let detected = parse_scan_results(&String::from_utf8_lossy(&o.stdout));
-            rank_channels(&detected)
-        }
-        Err(_) => {
+    match ados_proc::run::run("iw", &[iface, "scan"], &[], SCAN_TIMEOUT).await {
+        ados_proc::RunOutcome::Exited {
+            code: Some(0),
+            stdout,
+            ..
+        } => rank_channels(&parse_scan_results(&stdout)),
+        ados_proc::RunOutcome::TimedOut => {
             tracing::warn!(iface, "iw_scan_timeout");
             zero
         }

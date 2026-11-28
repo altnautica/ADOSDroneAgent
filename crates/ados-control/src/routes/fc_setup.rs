@@ -52,34 +52,8 @@ fn now_ms() -> u64 {
 
 /// One request/reply on the pilot socket.
 async fn request(op: &str, body: Value) -> std::io::Result<Value> {
-    let stream = UnixStream::connect(pilot_socket()).await?;
-    let (mut rd, mut wr) = stream.into_split();
     let bytes = pilot::encode_op(op, &body).map_err(std::io::Error::other)?;
-    pilot::write_msg(&mut wr, &bytes)
-        .await
-        .map_err(std::io::Error::other)?;
-    let wait = async {
-        loop {
-            let Some(b) = pilot::read_msg(&mut rd)
-                .await
-                .map_err(std::io::Error::other)?
-            else {
-                return Err(std::io::Error::other("pilot closed"));
-            };
-            if let Ok((rop, v)) = pilot::peek_op(&b) {
-                if rop == op {
-                    let mut v = serde_json::to_value(&v).map_err(std::io::Error::other)?;
-                    if let Some(m) = v.as_object_mut() {
-                        m.remove("op");
-                    }
-                    return Ok(v);
-                }
-            }
-        }
-    };
-    tokio::time::timeout(REPLY_TIMEOUT, wait)
-        .await
-        .map_err(|_| std::io::Error::other("pilot timeout"))?
+    crate::ipc::pilot_client::request(&pilot_socket(), &bytes, op, REPLY_TIMEOUT).await
 }
 
 /// HTTP status for an engine error code.

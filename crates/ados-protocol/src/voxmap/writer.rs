@@ -29,7 +29,7 @@ impl VoxmapWriter {
     /// must be a member).
     ///
     /// The file's directory must be this writer's own and writable by it
-    /// alone (the plugin host hands [`super::VOXMAP_DIR`] to the one granted
+    /// alone (the plugin host hands [`super::voxmap_dir`] to the one granted
     /// writer), so no other uid can have planted anything at the path. A
     /// file there owned by another user, with more than one link, or that is
     /// not a regular file (a FIFO is opened without blocking and refused) is

@@ -266,7 +266,9 @@ pub fn write_pair_proof_to(path: &Path, proof: &PairProof) -> std::io::Result<()
 /// it on its next tick: it clears the park and the attempt count and binds
 /// again. `/run`, deliberately: a supervisor restart resets the park anyway, so
 /// a request must not outlive the boot it was made in.
-pub const AUTO_PAIR_RETRY_PATH: &str = "/run/ados/auto-pair-retry.request";
+pub fn auto_pair_retry_path() -> std::path::PathBuf {
+    crate::paths::run_path("auto-pair-retry.request")
+}
 
 /// Record a local-retry request at `path` (the content is informational; the
 /// file's presence is the request).
@@ -287,19 +289,17 @@ pub fn take_local_retry_request_at(path: &Path) -> bool {
 /// The WFB key directory (`tx.key` on a drone, `rx.key` on a ground station).
 pub const WFB_KEY_DIR: &str = "/etc/ados/wfb";
 
-/// The exact size of a complete WFB-ng key file. Mirrors
-/// `WFB_KEY_FILE_BYTES` in the Python key manager.
+/// The exact size of a complete WFB-ng key file.
 const WFB_KEY_FILE_BYTES: usize = 64;
 
 /// The byte offset of the peer-public half (the second 32 bytes) inside a
-/// 64-byte WFB key file. Mirrors `WFB_PUBLIC_HALF_OFFSET`.
+/// 64-byte WFB key file.
 const WFB_PUBLIC_HALF_OFFSET: usize = 32;
 
 /// The 16-hex-char public-key fingerprint of a WFB key file, or `None` when the
 /// file is absent or not exactly 64 bytes: `blake2b(public_half,
 /// digest_size=8)` as lowercase hex. The one fingerprint reader: the radio,
 /// ground link, supervisor and status routes all read keys through it.
-/// Mirrors `read_public_fingerprint` in the Python key manager.
 pub fn key_fingerprint(path: &Path) -> Option<String> {
     blob_fingerprint(&std::fs::read(path).ok()?)
 }

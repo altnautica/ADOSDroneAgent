@@ -35,7 +35,7 @@
 //! Callers on a live data path are expected to drop the frame on a timeout, not
 //! queue it: this lane is a convenience over a radio, never a reason to stall.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use tokio::io::AsyncWriteExt;
@@ -44,12 +44,6 @@ use tokio::sync::Mutex;
 
 use crate::frame::{encode_frame, FrameError, MAVLINK_MAX_FRAME};
 
-/// Socket file name under the agent run directory.
-pub const MAVLINK_INGEST_SOCK_NAME: &str = "mavlink-ingest.sock";
-
-/// Default agent run directory, overridden by `ADOS_RUN_DIR`.
-const DEFAULT_RUN_DIR: &str = "/run/ados";
-
 /// Bound on one connect or one framed write.
 ///
 /// Short on purpose. The peer is a local process on the same box, so anything
@@ -57,13 +51,6 @@ const DEFAULT_RUN_DIR: &str = "/run/ados";
 /// find that out quickly enough to drop the frame instead of backing up behind
 /// it.
 pub const INGEST_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
-
-/// The republish socket path, honouring the `ADOS_RUN_DIR` override so a test
-/// or a second instance does not collide with the running service.
-pub fn ingest_socket_path() -> PathBuf {
-    let dir = std::env::var("ADOS_RUN_DIR").unwrap_or_else(|_| DEFAULT_RUN_DIR.to_string());
-    Path::new(&dir).join(MAVLINK_INGEST_SOCK_NAME)
-}
 
 /// Why a frame did not reach the republish seam.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,7 +104,7 @@ impl MavlinkIngest {
 
     /// A client against the run directory's standard socket path.
     pub fn at_default_path() -> Self {
-        Self::new(ingest_socket_path())
+        Self::new(crate::paths::mavlink_ingest_sock())
     }
 
     /// A client with an explicit bound on connect and write, so a test does not
@@ -215,7 +202,7 @@ mod tests {
     #[tokio::test]
     async fn a_frame_arrives_byte_for_byte() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(MAVLINK_INGEST_SOCK_NAME);
+        let path = dir.path().join(crate::paths::MAVLINK_INGEST_SOCK);
         let (mut rx, router) = fake_router(path.clone());
         tokio::time::sleep(Duration::from_millis(20)).await;
 
@@ -232,7 +219,7 @@ mod tests {
         // The fake accepts exactly one connection, so a client that reconnected
         // per frame would lose the second frame.
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(MAVLINK_INGEST_SOCK_NAME);
+        let path = dir.path().join(crate::paths::MAVLINK_INGEST_SOCK);
         let (mut rx, router) = fake_router(path.clone());
         tokio::time::sleep(Duration::from_millis(20)).await;
 
@@ -277,7 +264,7 @@ mod tests {
     #[tokio::test]
     async fn a_dropped_router_is_reported_and_the_client_reconnects() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(MAVLINK_INGEST_SOCK_NAME);
+        let path = dir.path().join(crate::paths::MAVLINK_INGEST_SOCK);
         let (mut rx, router) = fake_router(path.clone());
         tokio::time::sleep(Duration::from_millis(20)).await;
 
@@ -314,12 +301,5 @@ mod tests {
         client.send_frame(b"recovered").await.unwrap();
         assert_eq!(rx2.recv().await.unwrap(), b"recovered");
         router2.abort();
-    }
-
-    #[tokio::test]
-    async fn the_socket_path_follows_the_run_directory_override() {
-        // Guards the seam both processes must agree on: the ground data plane
-        // and the router derive this path independently.
-        assert!(ingest_socket_path().ends_with(MAVLINK_INGEST_SOCK_NAME));
     }
 }

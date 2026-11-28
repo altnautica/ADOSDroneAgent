@@ -35,7 +35,6 @@ mod profiles;
 
 const HOSTAPD_UNIT: &str = "ados-hostapd.service";
 const LOCK_DIR: &str = "/var/lock";
-const AP_FLAG_PATH: &str = crate::paths::AP_WAS_ENABLED_FLAG;
 const CLIENT_CONFIG_PATH: &str = "/etc/ados/ground-station-wifi-client.json";
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -128,7 +127,7 @@ impl WifiClientManager {
             interface,
             runner,
             lock_path,
-            PathBuf::from(AP_FLAG_PATH),
+            crate::paths::ap_was_enabled_flag(),
             PathBuf::from(CLIENT_CONFIG_PATH),
         )
     }

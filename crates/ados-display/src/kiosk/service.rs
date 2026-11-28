@@ -12,8 +12,8 @@ use super::drm::{wait_for_display, wait_for_url, DrmPaths, DISPLAY_POLL};
 use super::launcher::{resolve_browser_binary, resolve_render_plan_from_env, Renderer};
 use super::session::{resolve_desktop_session, DesktopSession};
 use super::settings::{
-    config_path, config_signature, display_selection, kiosk_settings, load_config,
-    resolve_target_url_from_env, KioskSettings, SettingsWatch,
+    config_signature, display_selection, kiosk_settings, load_config, resolve_target_url_from_env,
+    KioskSettings, SettingsWatch,
 };
 use super::supervisor::{KioskSupervisor, Stop};
 
@@ -202,7 +202,7 @@ async fn stop_signal() {
 pub async fn run() -> ExitCode {
     // Signature first: an edit landing between it and the load is then seen
     // as a change by the watch and re-read, never missed.
-    let path = config_path();
+    let path = ados_protocol::paths::config_path();
     let signature = config_signature(&path);
     let config = match load_config(&path) {
         Ok(config) => config,

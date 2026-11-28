@@ -21,7 +21,8 @@
 //! direct host read, and any field neither source measured is served as `null`.
 //!
 //! [`cmd`] is the one bounded exchange with the sibling daemons' newline-JSON
-//! command sockets.
+//! command sockets; [`pilot_client`] is the bounded request/reply on the
+//! pilot's msgpack command socket.
 //!
 //! [`swarm_client`] is the read side of the swarm-bus seam: `ados-swarmbus` owns
 //! `/run/ados/swarm.sock` and publishes the fleet's neighbour table there at 2 Hz.
@@ -37,6 +38,7 @@
 pub mod cmd;
 pub mod logd_client;
 pub mod mavlink_client;
+pub mod pilot_client;
 pub mod plugin_control_client;
 pub mod plugin_events_client;
 pub mod state_client;

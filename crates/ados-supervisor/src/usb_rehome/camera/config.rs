@@ -5,9 +5,6 @@
 
 use std::time::Duration;
 
-#[cfg(target_os = "linux")]
-use crate::config::CONFIG_YAML;
-
 pub(super) const DEFAULT_DEBOUNCE_S: u64 = 20;
 /// Fixed wait between camera-recovery attempts, replacing a three-attempt
 /// budget and an escalating `[10, 30, 60]` s schedule. See
@@ -151,7 +148,7 @@ pub fn camera_expected(expected_cfg: &str, last_good_exists: bool) -> bool {
 
 #[cfg(target_os = "linux")]
 pub(super) fn read_config() -> CameraRecoveryConfig {
-    match std::fs::read_to_string(CONFIG_YAML) {
+    match std::fs::read_to_string(ados_protocol::paths::config_path()) {
         Ok(t) => read_config_from(&t),
         Err(_) => CameraRecoveryConfig::default(),
     }

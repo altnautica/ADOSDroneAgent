@@ -201,3 +201,68 @@ fn every_route_module_has_a_caller() {
          remove them from DELIBERATELY_UNCALLED: {now_called:?}"
     );
 }
+
+/// The ground-station routes that gate on the profile themselves rather than
+/// through the shared route layer (see `register/ground_station.rs`).
+const SELF_GATED: &[&str] = &[
+    "/api/v1/ground-station/ui",
+    "/api/v1/ground-station/ui/oled",
+    "/api/v1/ground-station/ui/buttons",
+    "/api/v1/ground-station/ui/screens",
+    "/api/v1/ground-station/uplink",
+];
+
+/// On a drone every ground-station route behind the shared gate answers the
+/// profile-mismatch body, byte for byte, before its handler or body extractor
+/// runs.
+#[tokio::test]
+async fn drone_gets_the_profile_mismatch_golden_on_every_gated_route() {
+    let (_dir, state) = recording_route_tests::state_for_profile("drone");
+    let (_, table) = build(true);
+    let app = build_router(state, true);
+    let mut checked = 0;
+    for row in table.iter().filter(|r| {
+        r.path.starts_with("/api/v1/ground-station/")
+            && !r.websocket
+            && !SELF_GATED.contains(&r.path)
+    }) {
+        let uri = concrete(row.path);
+        let request = Request::builder()
+            .method(row.method.clone())
+            .uri(&uri)
+            .body(Body::empty())
+            .unwrap();
+        let resp = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{} {uri}", row.method);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert_eq!(
+            &bytes[..],
+            br#"{"detail":{"error":{"code":"E_PROFILE_MISMATCH"}}}"#,
+            "{} {uri}",
+            row.method
+        );
+        checked += 1;
+    }
+    assert!(checked > 50, "only {checked} gated routes found");
+}
+
+/// On a ground station the gate passes: the handler answers.
+#[tokio::test]
+async fn ground_station_passes_the_gate() {
+    let (_dir, state) = recording_route_tests::state_for_profile("ground_station");
+    let app = build_router(state, false);
+    let request = Request::builder()
+        .uri("/api/v1/ground-station/tiles")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(request).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16)
+        .await
+        .unwrap();
+    assert!(
+        !String::from_utf8_lossy(&bytes).contains("E_PROFILE_MISMATCH"),
+        "a ground station was refused by its own gate"
+    );
+}

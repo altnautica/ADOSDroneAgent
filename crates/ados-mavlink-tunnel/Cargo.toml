@@ -1,6 +1,6 @@
 [package]
 name = "ados-mavlink-tunnel"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
@@ -17,3 +17,6 @@ all-features = true
 targets = ["x86_64-unknown-linux-gnu"]
 
 [dependencies]
+
+[dev-dependencies]
+proptest = "1"
