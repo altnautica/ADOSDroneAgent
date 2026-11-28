@@ -109,6 +109,74 @@ fn read_units(dirs: &[&str]) -> Vec<(String, String)> {
     out
 }
 
+/// The supervisor's unit. Every gated service is `PartOf=` it, so restarting it
+/// restarts each of them that is running.
+pub const SUPERVISOR_UNIT: &str = "ados-supervisor.service";
+
+/// The units whose `PartOf=` names `parent` (pure; sorted).
+pub fn part_of(parent: &str, units: &[(String, String)]) -> Vec<String> {
+    let mut out: Vec<String> = units
+        .iter()
+        .filter(|(_, body)| {
+            body.lines().any(|line| {
+                line.trim()
+                    .strip_prefix("PartOf=")
+                    .is_some_and(|v| v.split_whitespace().any(|u| u == parent))
+            })
+        })
+        .map(|(name, _)| name.clone())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// How a rollback restarts the units that run restored binaries.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct RestartPlan {
+    /// Restarted one at a time, in this order. The supervisor, when present,
+    /// is last, so no later `is-active` read or restart races its `PartOf=`
+    /// propagation.
+    pub direct: Vec<String>,
+    /// The supervisor's running `PartOf=` children: its restart restarts them,
+    /// so they are reported as restarted without a restart of their own.
+    pub with_supervisor: Vec<String>,
+    /// The candidates left to the supervisor's restart (its `PartOf=`
+    /// children). Named as failed if the supervisor's restart fails.
+    pub riding: Vec<String>,
+}
+
+/// Order the restart of `candidates` (pure apart from `is_active`, read before
+/// any restart is issued). Without the supervisor among them every candidate
+/// restarts on its own. With it, its `PartOf=` children are not restarted
+/// separately (that restarted each twice), and every child running now is
+/// reported, restored binary or not, because the supervisor's restart cycles it.
+pub fn restart_plan(
+    candidates: &[String],
+    units: &[(String, String)],
+    is_active: impl Fn(&str) -> bool,
+) -> RestartPlan {
+    if !candidates.iter().any(|u| u == SUPERVISOR_UNIT) {
+        return RestartPlan {
+            direct: candidates.to_vec(),
+            ..RestartPlan::default()
+        };
+    }
+    let children = part_of(SUPERVISOR_UNIT, units);
+    let (riding, mut direct): (Vec<String>, Vec<String>) = candidates
+        .iter()
+        .filter(|u| *u != SUPERVISOR_UNIT)
+        .cloned()
+        .partition(|u| children.contains(u));
+    direct.push(SUPERVISOR_UNIT.to_string());
+    let with_supervisor = children.into_iter().filter(|u| is_active(u)).collect();
+    RestartPlan {
+        direct,
+        with_supervisor,
+        riding,
+    }
+}
+
 /// What [`roll_back`] did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RollbackReport {
@@ -118,7 +186,8 @@ pub struct RollbackReport {
     pub no_previous: Vec<PathBuf>,
     /// Destinations whose restore failed, with the reason.
     pub failed: Vec<(PathBuf, String)>,
-    /// Units restarted onto the restored binaries.
+    /// Units restarted onto the restored binaries, including the supervisor's
+    /// `PartOf=` children its restart cycled.
     pub restarted: Vec<String>,
     /// Units whose restart failed.
     pub restart_failed: Vec<String>,
@@ -185,7 +254,7 @@ pub fn restore_replaced(replaced: &[PathBuf]) -> RollbackReport {
 
 /// Roll back a failed install: restore every binary this run replaced and the
 /// agent wheel and config snapshots it took, then restart the enabled or active
-/// units that run the restored binaries.
+/// units that run the restored binaries ([`restart_plan`] orders them).
 pub fn roll_back(replaced: &[PathBuf]) -> RollbackReport {
     let mut report = restore_replaced(replaced);
     let snaps = read_run_snapshots(Path::new(RUN_RECORD));
@@ -193,16 +262,30 @@ pub fn roll_back(replaced: &[PathBuf]) -> RollbackReport {
     report.wheel_restored = restored.wheel;
     report.config_restored = restored.config;
     report.failed.extend(restored.failed);
-    for unit in units_running(&report.restored, &read_units(UNIT_DIRS)) {
-        let wanted = ados_term::exec::run_ok("systemctl", &["is-enabled", "--quiet", &unit])
-            || ados_term::exec::run_ok("systemctl", &["is-active", "--quiet", &unit]);
-        if !wanted {
-            continue;
-        }
-        if ados_term::exec::run_ok("systemctl", &["restart", "--no-block", &unit]) {
+    let is_active =
+        |unit: &str| ados_term::exec::run_ok("systemctl", &["is-active", "--quiet", unit]);
+    let units = read_units(UNIT_DIRS);
+    let candidates: Vec<String> = units_running(&report.restored, &units)
+        .into_iter()
+        .filter(|unit| {
+            ados_term::exec::run_ok("systemctl", &["is-enabled", "--quiet", unit])
+                || is_active(unit)
+        })
+        .collect();
+    let plan = restart_plan(&candidates, &units, is_active);
+    for unit in plan.direct {
+        let ok = ados_term::exec::run_ok("systemctl", &["restart", "--no-block", &unit]);
+        let supervisor = unit == SUPERVISOR_UNIT;
+        if ok {
             report.restarted.push(unit);
+            if supervisor {
+                report.restarted.extend(plan.with_supervisor.iter().cloned());
+            }
         } else {
             report.restart_failed.push(unit);
+            if supervisor {
+                report.restart_failed.extend(plan.riding.iter().cloned());
+            }
         }
     }
     report
@@ -403,5 +486,87 @@ mod tests {
                 "ados-mediamtx.service".to_string()
             ]
         );
+    }
+
+    fn unit(name: &str, body: &str) -> (String, String) {
+        (name.to_string(), body.to_string())
+    }
+
+    fn names(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_supervisor_constant_names_its_unit() {
+        assert_eq!(SUPERVISOR_UNIT, format!("{}.service", crate::env::SERVICE_NAME));
+    }
+
+    #[test]
+    fn part_of_reads_every_listed_parent() {
+        let units = vec![
+            unit("a.service", "[Unit]\nPartOf=ados-supervisor.service\n"),
+            unit("b.service", "[Unit]\nPartOf=x.service ados-supervisor.service\n"),
+            unit("c.service", "[Unit]\nPartOf=x.service\n"),
+            unit("d.service", "[Unit]\nWantedBy=ados-supervisor.service\n"),
+        ];
+        assert_eq!(part_of(SUPERVISOR_UNIT, &units), names(&["a.service", "b.service"]));
+    }
+
+    #[test]
+    fn shipped_gated_units_are_part_of_the_supervisor() {
+        let children = part_of(SUPERVISOR_UNIT, &shipped_units());
+        for u in ["ados-crsf.service", "ados-video.service", "ados-vision.service"] {
+            assert!(children.iter().any(|c| c == u), "{u} must be PartOf the supervisor");
+        }
+        assert!(!children.iter().any(|c| c == SUPERVISOR_UNIT));
+    }
+
+    /// The bench rollback of 2026-11-28: the supervisor among the candidates
+    /// restarted crsf twice and skipped video and vision as inactive because
+    /// its own restart had just stopped them.
+    #[test]
+    fn the_supervisor_restarts_last_and_carries_its_children() {
+        let sup = "[Service]\nExecStart=/opt/ados/bin/ados-supervisor\n";
+        let child = "[Unit]\nPartOf=ados-supervisor.service\n";
+        let units = vec![
+            unit("ados-supervisor.service", sup),
+            unit("ados-crsf.service", child),
+            unit("ados-video.service", child),
+            unit("ados-lora.service", child),
+            unit("ados-clock.service", "[Service]\nExecStart=/opt/ados/bin/ados-clock\n"),
+        ];
+        let candidates = names(&[
+            "ados-clock.service",
+            "ados-crsf.service",
+            "ados-lora.service",
+            "ados-supervisor.service",
+        ]);
+        // lora is enabled but not running; video runs but its binary was not
+        // restored.
+        let active = |u: &str| u != "ados-lora.service";
+        let plan = restart_plan(&candidates, &units, active);
+        assert_eq!(
+            plan.direct,
+            names(&["ados-clock.service", "ados-supervisor.service"]),
+            "no PartOf child restarts on its own, and the supervisor goes last"
+        );
+        assert_eq!(
+            plan.with_supervisor,
+            names(&["ados-crsf.service", "ados-video.service"]),
+            "every running child is reported, restored binary or not"
+        );
+        assert_eq!(plan.riding, names(&["ados-crsf.service", "ados-lora.service"]));
+    }
+
+    #[test]
+    fn without_the_supervisor_every_candidate_restarts_on_its_own() {
+        let units = vec![
+            unit("ados-crsf.service", "[Unit]\nPartOf=ados-supervisor.service\n"),
+            unit("ados-clock.service", "[Service]\n"),
+        ];
+        let candidates = names(&["ados-clock.service", "ados-crsf.service"]);
+        let plan = restart_plan(&candidates, &units, |_| true);
+        assert_eq!(plan.direct, candidates);
+        assert!(plan.with_supervisor.is_empty() && plan.riding.is_empty());
     }
 }

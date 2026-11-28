@@ -1,31 +1,120 @@
+use super::control::{parse_unit_sample, UnitSample};
 use super::*;
 
 /// These cases pin the appliance gate, the one every shipped board runs.
 const HOST: ados_protocol::host_kind::HostKind = ados_protocol::host_kind::HostKind::Appliance;
 
+fn sample(state: &str, n_restarts: u64, active_enter: u64) -> UnitSample {
+    UnitSample {
+        state: state.to_string(),
+        n_restarts: Some(n_restarts),
+        active_enter: Some(active_enter),
+    }
+}
+
 #[test]
 fn the_control_wait_is_bounded_and_names_the_last_state() {
-    // A unit that comes up on the third poll returns then, without sleeping
-    // out the rest of the bound.
-    let mut states = ["inactive", "activating", "active"].into_iter();
+    // A unit that comes up on the third poll and stays up settles after the
+    // window, without sleeping out the rest of the bound.
+    let mut probes = 0;
     let mut sleeps = 0;
-    let up = wait_until_active(|| states.next().unwrap().to_string(), 10, || sleeps += 1);
+    let up = wait_until_settled(
+        || {
+            probes += 1;
+            match probes {
+                1 => sample("inactive", 0, 0),
+                2 => sample("activating", 0, 0),
+                _ => sample("active", 0, 100),
+            }
+        },
+        20,
+        3,
+        || sleeps += 1,
+    );
     assert_eq!(up, Ok(()));
-    assert_eq!(sleeps, 2);
+    assert_eq!(probes, 5);
+    assert_eq!(sleeps, 4);
 
     // A unit that never comes up stops after the bound, and the miss carries
     // what systemd last reported rather than a bare timeout.
     let mut probes = 0;
-    let down = wait_until_active(
+    let down = wait_until_settled(
         || {
             probes += 1;
-            "failed".to_string()
+            sample("failed", 0, 0)
         },
         5,
+        3,
         || {},
     );
     assert_eq!(down, Err("failed".to_string()));
     assert_eq!(probes, 5);
+}
+
+/// The bench upgrade of 2026-11-28: an `ados-control` that exits 1 at once
+/// read `active` between `Restart=always` cycles and passed this check.
+#[test]
+fn a_crash_looping_control_front_never_settles() {
+    // Every read lands in a fresh `active` moment, one restart later.
+    let mut n = 0;
+    let flapping = wait_until_settled(
+        || {
+            n += 1;
+            sample("active", n, n * 3_000_000)
+        },
+        10,
+        3,
+        || {},
+    );
+    assert_eq!(flapping, Err("crash-looping".to_string()));
+
+    // Reads alternate between `active` and the auto-restart wait.
+    let mut n = 0;
+    let looping = wait_until_settled(
+        || {
+            n += 1;
+            if n % 2 == 0 {
+                sample("activating", n, 0)
+            } else {
+                sample("active", n, n)
+            }
+        },
+        10,
+        3,
+        || {},
+    );
+    assert_eq!(looping, Err("crash-looping".to_string()));
+
+    // A restart counted with an unchanged activation time (no
+    // ActiveEnterTimestamp on this systemd) still resets the window.
+    let mut n = 0;
+    let counted = wait_until_settled(
+        || {
+            n += 1;
+            UnitSample {
+                state: "active".to_string(),
+                n_restarts: Some(n),
+                active_enter: None,
+            }
+        },
+        6,
+        3,
+        || {},
+    );
+    assert_eq!(counted, Err("crash-looping".to_string()));
+}
+
+#[test]
+fn the_unit_sample_parses_systemctl_show() {
+    let s = parse_unit_sample(
+        "ActiveState=active\nNRestarts=7\nActiveEnterTimestampMonotonic=123456\n",
+    );
+    assert_eq!(s, sample("active", 7, 123456));
+    // A systemd without NRestarts reports none rather than zero.
+    let old = parse_unit_sample("ActiveState=failed\nNRestarts=\n");
+    assert_eq!(old.state, "failed");
+    assert_eq!(old.n_restarts, None);
+    assert_eq!(old.active_enter, None);
 }
 
 #[test]
