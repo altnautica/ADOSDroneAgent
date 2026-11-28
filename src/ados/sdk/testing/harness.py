@@ -46,6 +46,9 @@ class PluginTestHarness:
     ``harness.context`` is the :class:`PluginContext` to pass to the
     plugin's lifecycle hooks. ``harness.published_events()`` returns
     the list of ``(topic, payload)`` tuples the plugin published.
+
+    ``static_config`` seeds ``ctx.static_config``; ``live_config`` seeds the
+    kv ``ctx.config.get`` reads, and :meth:`set_config` changes it mid-test.
     """
 
     def __init__(
@@ -53,22 +56,24 @@ class PluginTestHarness:
         *,
         plugin_id: str,
         plugin_version: str = "0.0.0",
-        config: dict[str, Any] | None = None,
+        static_config: dict[str, Any] | None = None,
+        live_config: dict[str, Any] | None = None,
         granted_capabilities: set[str] | None = None,
         fixtures_root: str | Path | None = None,
         named_fixtures: dict[str, str] | None = None,
     ) -> None:
         self.plugin_id = plugin_id
         self.plugin_version = plugin_version
-        self.config: dict[str, Any] = dict(config or {})
+        self.config: dict[str, Any] = dict(static_config or {})
         self._ipc = FakeIpcClient(
             plugin_id=plugin_id,
             granted_capabilities=set(granted_capabilities or set()),
+            live_config=live_config,
         )
         self.context = PluginContext(
             plugin_id=plugin_id,
             plugin_version=plugin_version,
-            config=self.config,
+            static_config=self.config,
             ipc=self._ipc,  # type: ignore[arg-type]
         )
         self._fixtures_root = Path(fixtures_root) if fixtures_root else None
@@ -95,6 +100,14 @@ class PluginTestHarness:
     @property
     def granted_capabilities(self) -> frozenset[str]:
         return self._ipc.granted_capabilities
+
+    # ------------------------------------------------------------------
+    # Live config
+    # ------------------------------------------------------------------
+
+    def set_config(self, key: str, value: Any) -> None:
+        """Set a live kv value, as the GCS native settings would."""
+        self._ipc.config_store[key] = value
 
     # ------------------------------------------------------------------
     # Event injection + capture

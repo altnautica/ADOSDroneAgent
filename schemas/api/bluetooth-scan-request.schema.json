@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `bluetooth/scan` request body: an optional `duration_s` (constrained\nto 1..=60 and the route defaults a missing value to 10).",
+  "properties": {
+    "duration_s": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "BluetoothScanRequest",
+  "type": "object"
+}

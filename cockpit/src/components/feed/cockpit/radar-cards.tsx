@@ -12,9 +12,9 @@ import { RadarLidarHeader } from "@/components/feed/radar-lidar-header";
 import { RADAR_RANGE_M, RADAR_STALE_MS, sectorRadius } from "@/lib/cockpit-flow";
 import { layerFrames } from "@/lib/layer-frames";
 import { cn } from "@/lib/utils";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { STATE_COLORS } from "@/lib/cockpit-spec";
-import { nearestSector } from "@/shared/hud/layer-layout";
+import { nearestSector } from "@ados/web-shared/hud/layer-layout.ts";
 import { useFlightStore } from "@/stores/flight-store";
 
 const POLL_MS = 100;

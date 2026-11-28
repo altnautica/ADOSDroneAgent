@@ -13,8 +13,8 @@ import { useResource } from "@/hooks/use-resource";
 import { useVehicleTelemetry, VEHICLE_TELEMETRY_POLL_MS } from "@/hooks/use-vehicle-telemetry";
 import { liveData } from "@/lib/freshness";
 import { primaryBlock, setPrimaryPad } from "@/lib/io-primary";
-import { apiFetch } from "@/shared/api-fetch";
-import { toast, toastFromError } from "@/shared/api/toast";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 
 // GET /api/v1/ground-station/gamepads — the live evdev controllers plus the
 // persisted primary selection.

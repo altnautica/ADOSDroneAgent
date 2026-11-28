@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "DiscoveredCameras": {
+      "description": "The cameras the HAL enumeration found, as its discovery sidecar lists them.",
+      "properties": {
+        "assignments": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Always empty: role bindings live in the roster.",
+          "type": "object"
+        },
+        "cameras": {
+          "description": "The discovery sidecar's camera entries.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "assignments",
+        "cameras"
+      ],
+      "type": "object"
+    },
+    "MediamtxStatus": {
+      "description": "mediamtx as seen from this node. The stream fields are present only while\n`main` is live.",
+      "properties": {
+        "readers": {
+          "description": "Readers attached to `main`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ready": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "stream_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tracks": {
+          "description": "`main`'s tracks as mediamtx reports them."
+        },
+        "webrtc_port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "running",
+        "webrtc_port"
+      ],
+      "type": "object"
+    },
+    "VideoDependency": {
+      "description": "One media tool on `PATH`.",
+      "properties": {
+        "found": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "found",
+        "path"
+      ],
+      "type": "object"
+    },
+    "VideoPipelineState": {
+      "description": "Whether the primary `main` stream is live.",
+      "enum": [
+        "running",
+        "not_initialized"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/video`. Fields of every object here are in sorted wire order.",
+  "properties": {
+    "cameras": {
+      "$ref": "#/$defs/DiscoveredCameras"
+    },
+    "dependencies": {
+      "additionalProperties": {
+        "$ref": "#/$defs/VideoDependency"
+      },
+      "description": "Per media tool, whether it is installed and where.",
+      "type": "object"
+    },
+    "framebus": {
+      "description": "Per camera frame-bus feed counters, from a fresh pipeline sidecar."
+    },
+    "hls_url": {
+      "description": "The primary HLS playlist, only while `main` is live.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mediamtx": {
+      "$ref": "#/$defs/MediamtxStatus"
+    },
+    "state": {
+      "$ref": "#/$defs/VideoPipelineState"
+    },
+    "whep_url": {
+      "description": "The primary WHEP endpoint, only while `main` is live.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "cameras",
+    "dependencies",
+    "hls_url",
+    "mediamtx",
+    "state",
+    "whep_url"
+  ],
+  "title": "VideoStatus",
+  "type": "object"
+}

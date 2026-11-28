@@ -12,11 +12,11 @@ import { RadioCardGroup } from "@/components/ui/radio-card-group";
 import { useConfig } from "@/hooks/use-config";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { useStatus } from "@/hooks/use-status";
-import { cloudModeLabel } from "@/lib/enum-labels";
-import { selfHostedSeed } from "@/shared/api/cloud-seed";
+import { cloudModeLabel } from "@ados/web-shared/enum-labels.ts";
+import { selfHostedSeed } from "@ados/web-shared/api/cloud-seed.ts";
 import { issueMessage } from "@/lib/validation-message";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { cloudSectionSchema, postApply } from "@/shared/api/apply-actions";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { cloudSectionSchema, postApply } from "@ados/web-shared/api/apply-actions.ts";
 
 type CloudMode = "cloud" | "self_hosted" | "local";
 

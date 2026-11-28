@@ -330,7 +330,7 @@ mod tests {
                     tag: "video",
                     data: json!("mcs"),
                 },
-                result: Err(ados_protocol::rest::RestError::Status {
+                result: Err(crate::rest::RestError::Status {
                     code: 409,
                     body: Some(
                         json!({"error":"E_ARMED","message":"Vehicle is armed","override":"force"}),

@@ -5,8 +5,8 @@ import { useTranslation } from "react-i18next";
 
 import { EmptyNote } from "@/components/ui/data";
 import { SelectSettingRow, SwitchSettingRow } from "@/components/ui/setting-row";
-import { CAMERA_KEYS, ROTATIONS, ROTATION_HINT, rotationLabel, toRotation } from "@/lib/settings/camera";
-import type { AgentConfig } from "@/shared/api/types";
+import { CAMERA_KEYS, ROTATIONS, ROTATION_HINT, rotationLabel, toRotation } from "@ados/web-shared/settings/camera.ts";
+import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
 import { SectionGroup } from "./section-kit";
 import { useAgentConfig, useLeafWriter } from "./section-hooks";

@@ -5,7 +5,7 @@
 // half the hold and sends a zero rate on release. At most one request is in
 // flight, and a 429 backs the sender off before it tries again.
 
-import { ApiError, apiFetch } from "@/shared/api-fetch";
+import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 export interface GimbalRateAvailability {
   available: boolean;

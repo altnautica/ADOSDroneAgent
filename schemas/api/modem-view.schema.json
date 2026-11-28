@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The modem view: the configured legs from the modem config file and the\nusage legs from the data-cap tracker. The connectivity legs are not probed\non this front and are always `null`.",
+  "properties": {
+    "apn": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cap_mb": {
+      "description": "The data cap in MB; `null` when none is configured.",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "connected": {
+      "type": "null"
+    },
+    "data_used_mb": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "iface": {
+      "type": "null"
+    },
+    "ip": {
+      "type": "null"
+    },
+    "operator": {
+      "type": "null"
+    },
+    "percent": {
+      "description": "Cap used, in percent (two decimals).",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "signal_quality": {
+      "type": "null"
+    },
+    "state": {
+      "type": "null"
+    },
+    "technology": {
+      "type": "null"
+    }
+  },
+  "required": [
+    "apn",
+    "cap_mb",
+    "connected",
+    "data_used_mb",
+    "enabled",
+    "iface",
+    "ip",
+    "operator",
+    "percent",
+    "signal_quality",
+    "state",
+    "technology"
+  ],
+  "title": "ModemView",
+  "type": "object"
+}

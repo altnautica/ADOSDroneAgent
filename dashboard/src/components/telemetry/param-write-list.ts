@@ -1,4 +1,4 @@
-import type { ParamMetadata } from "@/shared/api/param-metadata/types";
+import type { ParamMetadata } from "@ados/web-shared/api/param-metadata/types.ts";
 
 export interface StagedChange {
   name: string;

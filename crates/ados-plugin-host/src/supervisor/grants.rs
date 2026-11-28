@@ -4,9 +4,7 @@ use super::*;
 
 impl PluginSupervisor {
     /// Grant a declared permission. Rejects a permission the manifest does not
-    /// declare, and a permission whose capability the active host runtime cannot
-    /// back (see [`with_ungrantable_caps`](Self::with_ungrantable_caps)) so an
-    /// operator never grants a capability that can only error at call time.
+    /// declare.
     pub fn grant_permission(
         &mut self,
         plugin_id: &str,
@@ -18,18 +16,6 @@ impl PluginSupervisor {
         if !manifest.declared_permissions().contains(permission_id) {
             return Err(SupervisorError(format!(
                 "plugin {plugin_id} did not declare permission {permission_id}"
-            ))
-            .into());
-        }
-        // Refuse a capability the active host runtime cannot back: its host
-        // method returns not_implemented regardless of wiring, so granting it
-        // would only surface a surprise error when the plugin first calls the
-        // gated method. Refuse honestly at grant time instead.
-        if self.ungrantable_caps.contains(permission_id) {
-            return Err(SupervisorError(format!(
-                "plugin {plugin_id}: capability {permission_id} is not supported by this \
-                 agent runtime (its host method is not implemented); refusing to grant a \
-                 capability that can only error at call time"
             ))
             .into());
         }

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/v1/system/restart-supervisor`: whether the restart was scheduled.",
+  "properties": {
+    "message": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok",
+    "message"
+  ],
+  "title": "SupervisorRestart",
+  "type": "object"
+}

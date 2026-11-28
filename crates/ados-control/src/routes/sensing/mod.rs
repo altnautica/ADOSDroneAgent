@@ -20,7 +20,7 @@ use std::time::{Duration, SystemTime};
 use ados_protocol::sidecar::{read_fresh_at, Reading};
 use serde_json::{Map, Value};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 /// Freshness window of the 1 Hz sensing sidecars (mirrors `contracts.toml`).
 pub(crate) const FRESH: Duration = Duration::from_secs(5);
@@ -101,11 +101,11 @@ pub(crate) fn with_present(present: bool, rest: Map<String, Value>) -> Value {
 /// The resolved agent profile in the underscore form the unit table keys on
 /// (`ground_station`), not the hyphen wire form the resolver returns.
 pub(crate) fn profile(state: &AppState) -> String {
-    let configured = crate::config::PairingConfig::cached(&state.pairing_paths.config)
+    let configured = ados_control_core::config::PairingConfig::cached(&state.pairing_paths.config)
         .agent
         .profile
         .clone();
-    unit_profile(&crate::profile::current_profile_and_role(&configured).0)
+    unit_profile(&ados_control_core::profile::current_profile_and_role(&configured).0)
 }
 
 /// The underscore form of a wire profile (`ground-station` → `ground_station`).

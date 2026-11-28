@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/v1/network/mac/pin` request body: a required interface, an optional explicit\nMAC, and an optional live-apply flag (default false).",
+  "properties": {
+    "apply_now": {
+      "default": false,
+      "type": "boolean"
+    },
+    "iface": {
+      "type": "string"
+    },
+    "mac": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "iface"
+  ],
+  "title": "MacPinRequest",
+  "type": "object"
+}

@@ -33,18 +33,21 @@ use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde::Deserialize;
-use serde_json::{json, Value};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use ados_protocol::dashboard_session::DashboardSession;
 use ados_protocol::logd::emitter::IngestEmitter;
 use ados_protocol::logd::{Fields, Level, Value as FieldValue};
 use ados_protocol::pairing_posture::{CallerClass, Pairing};
 
-use crate::dashboard_pin::{PeerKey, PinStatus, VerifyOutcome, DASHBOARD_SESSION_HEADER};
-use crate::routes::detail;
-use crate::serve::{PeerAddr, PeerKeyHint};
-use crate::state::AppState;
+use ados_control_core::dashboard_pin::{
+    PeerKey, PinStatus, VerifyOutcome, DASHBOARD_SESSION_HEADER,
+};
+use ados_control_core::routes::detail;
+use ados_control_core::serve::{PeerAddr, PeerKeyHint};
+use ados_control_core::state::AppState;
 
 /// The lockout key for this request's caller: the edge's keying hint when it
 /// stamped one (a tunnelled caller's forwarded address), else its address on
@@ -82,6 +85,28 @@ fn record_node_lock(locked_until: f64) {
     tracing::warn!(locked_until, "dashboard_pin.global_lock");
 }
 
+/// Whose lockout a locked PIN status describes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PinLockScope {
+    /// Every caller is locked out.
+    Node,
+    /// Only this caller is locked out.
+    Peer,
+}
+
+/// `GET /api/dashboard/pin/status`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DashboardPinStatus {
+    pub pin_set: bool,
+    pub locked: bool,
+    /// The lockout expiry (unix seconds) while locked; null otherwise so the
+    /// client does not render a stale countdown.
+    pub locked_until: Option<f64>,
+    /// Null while unlocked.
+    pub scope: Option<PinLockScope>,
+}
+
 /// `GET /api/dashboard/pin/status` → `{pin_set, locked, locked_until|null,
 /// scope|null}`. Public — reveals only booleans so the splash can pick
 /// set-vs-enter.
@@ -89,7 +114,7 @@ pub async fn get_pin_status(
     State(state): State<AppState>,
     peer: Option<Extension<PeerAddr>>,
     hint: Option<Extension<PeerKeyHint>>,
-) -> Json<Value> {
+) -> Json<DashboardPinStatus> {
     let PinStatus {
         pin_set,
         locked,
@@ -98,52 +123,69 @@ pub async fn get_pin_status(
     } = state
         .dashboard_pin
         .status(peer_key(peer, hint), now_unix_seconds());
-    Json(json!({
-        "pin_set": pin_set,
-        "locked": locked,
-        // Only meaningful while locked; null otherwise so the client does not
-        // render a stale countdown.
-        "locked_until": if locked { json!(locked_until) } else { Value::Null },
-        "scope": match (locked, node_locked) {
-            (false, _) => Value::Null,
-            (true, true) => json!("node"),
-            (true, false) => json!("peer"),
-        },
-    }))
+    Json(DashboardPinStatus {
+        pin_set,
+        locked,
+        locked_until: locked.then_some(locked_until),
+        scope: locked.then_some(if node_locked {
+            PinLockScope::Node
+        } else {
+            PinLockScope::Peer
+        }),
+    })
 }
 
 /// The `POST /api/dashboard/pin/verify` body.
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 pub struct VerifyRequest {
     pub pin: String,
+}
+
+/// A dashboard session minted by a correct PIN or a PIN set.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PinSession {
+    /// Always true.
+    pub ok: bool,
+    /// The token the browser sends as the dashboard-session header.
+    pub session: String,
+    /// Unix seconds.
+    pub expires_at: i64,
+}
+
+/// `POST /api/dashboard/pin/clear` on success.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PinCleared {
+    /// Always true.
+    pub ok: bool,
 }
 
 /// `POST /api/dashboard/pin/verify` — enter the PIN. On success returns a session
 /// token; on a wrong PIN a `401` with the remaining-attempt countdown; while
 /// this caller is locked a `429` with the lockout expiry; while the whole node
 /// is locked a `423` with `scope: "node"`.
+#[allow(clippy::result_large_err)]
 pub async fn verify_pin(
     State(state): State<AppState>,
     peer: Option<Extension<PeerAddr>>,
     hint: Option<Extension<PeerKeyHint>>,
     Json(req): Json<VerifyRequest>,
-) -> Response {
+) -> Result<Json<PinSession>, Response> {
     let now = now_unix_seconds();
     match state
         .dashboard_pin
         .verify_pin(peer_key(peer, hint), &req.pin, now)
     {
         VerifyOutcome::Ok => session_response(&state),
-        VerifyOutcome::Wrong { remaining_attempts } => (
+        VerifyOutcome::Wrong { remaining_attempts } => Err((
             StatusCode::UNAUTHORIZED,
             Json(json!({ "ok": false, "remaining_attempts": remaining_attempts })),
         )
-            .into_response(),
-        VerifyOutcome::Locked { locked_until } => (
+            .into_response()),
+        VerifyOutcome::Locked { locked_until } => Err((
             StatusCode::TOO_MANY_REQUESTS,
             Json(json!({ "ok": false, "locked_until": locked_until })),
         )
-            .into_response(),
+            .into_response()),
         VerifyOutcome::NodeLocked {
             locked_until,
             engaged,
@@ -151,15 +193,15 @@ pub async fn verify_pin(
             if engaged {
                 record_node_lock(locked_until);
             }
-            node_locked(locked_until, now)
+            Err(node_locked(locked_until, now))
         }
-        VerifyOutcome::NotSet => detail(StatusCode::CONFLICT, "No dashboard PIN is set"),
+        VerifyOutcome::NotSet => Err(detail(StatusCode::CONFLICT, "No dashboard PIN is set")),
     }
 }
 
 /// The `POST /api/dashboard/pin/set` body. `current_pin` is only consulted for a
 /// CHANGE (a PIN is already set and the caller has no other authorization).
-#[derive(Deserialize)]
+#[derive(Deserialize, schemars::JsonSchema)]
 pub struct SetRequest {
     pub pin: String,
     #[serde(default)]
@@ -169,6 +211,7 @@ pub struct SetRequest {
 /// `POST /api/dashboard/pin/set` — set or change the PIN. See the module note for
 /// the handler-side authorization set. On success returns a fresh session (so the
 /// setter is immediately unlocked).
+#[allow(clippy::result_large_err)]
 pub async fn set_pin(
     State(state): State<AppState>,
     caller: Option<Extension<CallerClass>>,
@@ -176,7 +219,7 @@ pub async fn set_pin(
     hint: Option<Extension<PeerKeyHint>>,
     headers: HeaderMap,
     Json(req): Json<SetRequest>,
-) -> Response {
+) -> Result<Json<PinSession>, Response> {
     let peer = peer_key(peer, hint);
     let now = now_unix_seconds();
     let pairing = state.pairing.current();
@@ -237,12 +280,12 @@ pub async fn set_pin(
 
     if !authorized {
         if let Some(locked_until) = node_lock {
-            return node_locked(locked_until, now);
+            return Err(node_locked(locked_until, now));
         }
         // Different refusals, because they need different operator actions.
         if !pin_set {
             tracing::warn!(?caller, "dashboard_pin_first_set_refused");
-            return match pairing {
+            return Err(match pairing {
                 Pairing::Paired(_) => detail(
                     StatusCode::FORBIDDEN,
                     "This device is paired. Set the dashboard PIN from Mission Control or on the device itself.",
@@ -252,25 +295,26 @@ pub async fn set_pin(
                     "Set the dashboard PIN from the device itself or from its own network.",
                 ),
                 Pairing::Unreadable => detail(StatusCode::SERVICE_UNAVAILABLE, "The pairing state on this device is unreadable. Unpair it on the device itself to recover."),
-            };
+            });
         }
-        return detail(
+        return Err(detail(
             StatusCode::FORBIDDEN,
             "A dashboard PIN is already set. Enter the current PIN, or reset it from Mission Control or on the device.",
-        );
+        ));
     }
 
     match state.dashboard_pin.set_pin(&req.pin, now) {
         Ok(()) => session_response(&state),
-        Err(crate::dashboard_pin::PinError::InvalidPin) => {
-            detail(StatusCode::BAD_REQUEST, "PIN must be 4 to 12 digits")
-        }
+        Err(ados_control_core::dashboard_pin::PinError::InvalidPin) => Err(detail(
+            StatusCode::BAD_REQUEST,
+            "PIN must be 4 to 12 digits",
+        )),
         Err(e) => {
             tracing::error!(error = %e, "dashboard PIN set failed");
-            detail(
+            Err(detail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to set dashboard PIN",
-            )
+            ))
         }
     }
 }
@@ -279,15 +323,16 @@ pub async fn set_pin(
 /// (on-box or a valid credential), so only an authorized caller reaches this.
 /// Rotating the salt on the next set revokes every live session; until then the
 /// dashboard re-enters the trust-on-first-use flow.
-pub async fn clear_pin(State(state): State<AppState>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn clear_pin(State(state): State<AppState>) -> Result<Json<PinCleared>, Response> {
     match state.dashboard_pin.clear() {
-        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Ok(()) => Ok(Json(PinCleared { ok: true })),
         Err(e) => {
             tracing::error!(error = %e, "dashboard PIN clear failed");
-            detail(
+            Err(detail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to reset dashboard PIN",
-            )
+            ))
         }
     }
 }
@@ -296,28 +341,28 @@ pub async fn clear_pin(State(state): State<AppState>) -> Response {
 /// return `{ok, session, expires_at}`. When unpaired the data plane is open so
 /// the session is never verified; minting under the empty-key issuer keeps the
 /// response shape valid without special-casing it (mirrors the ws-ticket mint).
-fn session_response(state: &AppState) -> Response {
+#[allow(clippy::result_large_err)]
+fn session_response(state: &AppState) -> Result<Json<PinSession>, Response> {
     let api_key = match state.pairing.current() {
         Pairing::Paired(k) => k,
         Pairing::Unpaired => String::new(),
         // A session minted now would verify against no issuer.
         Pairing::Unreadable => {
-            return detail(StatusCode::SERVICE_UNAVAILABLE, "The pairing state on this device is unreadable. Unpair it on the device itself to recover.")
+            return Err(detail(StatusCode::SERVICE_UNAVAILABLE, "The pairing state on this device is unreadable. Unpair it on the device itself to recover."))
         }
     };
     match state.dashboard_pin.mint_session(&api_key) {
-        Some(DashboardSession { token, expires_at }) => Json(json!({
-            "ok": true,
-            "session": token,
-            "expires_at": expires_at,
-        }))
-        .into_response(),
+        Some(DashboardSession { token, expires_at }) => Ok(Json(PinSession {
+            ok: true,
+            session: token,
+            expires_at,
+        })),
         // The salt is present immediately after a successful set/verify, so this
         // is a should-not-happen guard rather than an expected path.
-        None => detail(
+        None => Err(detail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Failed to mint dashboard session",
-        ),
+        )),
     }
 }
 

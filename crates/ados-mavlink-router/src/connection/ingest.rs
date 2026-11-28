@@ -1,10 +1,61 @@
 //! The read loop's per-read work: frame reassembly, the fan-out, and the
 //! link clocks, vehicle identity and vehicle state driven by the vehicle's
-//! own frames.
+//! own frames. The fan-out's subscribe and inject entry points live here too.
 
 use super::*;
 
 impl FcConnection {
+    /// Subscribe to the raw inbound frame stream (the MAVLink socket + proxies).
+    pub fn subscribe(&self) -> broadcast::Receiver<RxFrame> {
+        self.frame_tx.subscribe()
+    }
+
+    /// Subscribe to the client writes toward the FC (see `client_tap`).
+    pub fn subscribe_client_writes(&self) -> broadcast::Receiver<Bytes> {
+        self.client_tap.subscribe()
+    }
+
+    /// The FC frame source for the consumer of endpoint `labels[0]` (see
+    /// [`crate::routing::RouteHub::feed`]): the flat fan-out when route-aware
+    /// forwarding is off.
+    pub fn frame_feed(&self, labels: &[&str]) -> crate::routing::FrameFeed {
+        self.routes.feed(labels, self.subscribe())
+    }
+
+    /// Subscribe to the raw inbound FC byte lane (populated only for an MSP FC).
+    pub fn subscribe_raw(&self) -> broadcast::Receiver<Bytes> {
+        self.raw_tx.subscribe()
+    }
+
+    /// Publish a frame that arrived from off-board onto the fan-out, as if it
+    /// had come off a local flight controller.
+    ///
+    /// This exists for a node that has no flight controller of its own but does
+    /// receive a vehicle's frames some other way — a ground station decoding
+    /// them off the radio's auxiliary lane. Publishing here is what makes every
+    /// existing consumer work unchanged: the IPC socket, the TCP and UDP
+    /// transports, and the WebSocket transport all read this one fan-out, so a
+    /// ground control station connected to such a node sees the vehicle exactly
+    /// as it would on a direct link.
+    ///
+    /// **It publishes and nothing else.** It deliberately does not stamp the
+    /// heartbeat clock, set the connected flag, learn a target system id, or
+    /// update the vehicle state, all of which the local read loop does for a
+    /// frame off a real link. Doing any of that here would make a node with no
+    /// flight controller report that it has one — the link surfaces would read
+    /// "connected" while `fc_port` named nothing, and an operator would be told
+    /// a vehicle is attached to the wrong box. Relaying someone else's frames
+    /// is not the same claim as having a flight controller, and this seam keeps
+    /// the two apart.
+    ///
+    /// Returns whether any consumer was subscribed. `false` means the frame was
+    /// dropped for want of a listener, which is a normal idle state (no ground
+    /// control station connected) and not an error. The frame is stamped with
+    /// the current host monotonic time, its receive time on this node.
+    pub fn inject_frame(&self, frame: Bytes) -> bool {
+        self.frame_tx.send(RxFrame::now(frame)).is_ok()
+    }
+
     /// A fresh [`LinkSession`] for the link [`Self::begin_session`] opened.
     ///
     /// An MSP FC (identified by its USB descriptor at open) speaks MSP, not
@@ -14,8 +65,8 @@ impl FcConnection {
     /// ends), so it is captured once here and [`Self::ingest`] forwards the
     /// raw bytes. A MAVLink FC captures none, so the frame path is
     /// byte-unchanged.
-    pub async fn link_session(&self) -> LinkSession {
-        let msp_variant = self.fc_variant.lock().await.clone();
+    pub fn link_session(&self) -> LinkSession {
+        let msp_variant = self.fc_variant();
         LinkSession {
             msp_variant,
             msp_sniffer: super::msp_armed::MspResponseSniffer::default(),
@@ -54,7 +105,7 @@ impl FcConnection {
                 }
             });
             if let Some(armed) = latest {
-                *self.msp_armed.lock().await = Some((armed, Instant::now()));
+                self.liveness.note_msp_armed(armed, Instant::now());
             }
             return;
         }
@@ -78,11 +129,10 @@ impl FcConnection {
             // Two starts inside the window, and only while no HEARTBEAT is
             // live — the alive gate is what guards against a stray `$M`/`$X`
             // landing inside a MAVLink payload on a healthy link.
-            if s.msp_count >= 2 && !self.mavlink_alive().await {
+            if s.msp_count >= 2 && !self.mavlink_alive() {
                 self.link_proven.store(true, Ordering::Relaxed);
-                *self.last_msp_at.lock().await = Some(Instant::now());
-                if !self.msp_warned.swap(true, Ordering::Relaxed) {
-                    let port = self.port.lock().await.clone();
+                if self.liveness.note_msp(Instant::now()) {
+                    let port = self.port();
                     tracing::warn!(port = %port, "fc_link_msp_detected_not_mavlink");
                 }
             }
@@ -166,20 +216,17 @@ impl FcConnection {
                         .await;
                     }
                     self.link_proven.store(true, Ordering::Relaxed);
-                    *self.last_heartbeat_at.lock().await = Some(self.liveness_now());
-                    // A real FC HEARTBEAT clears any MSP suspicion so a link
-                    // that started noisy (or recovered) reads as healthy at
-                    // once, and re-arms the once-per-episode warning for any
-                    // future MSP episode.
-                    *self.last_msp_at.lock().await = None;
-                    self.msp_warned.store(false, Ordering::Relaxed);
+                    // A real FC HEARTBEAT also clears any MSP suspicion so a
+                    // link that started noisy (or recovered) reads as healthy
+                    // at once (see `Liveness::note_heartbeat`).
+                    self.liveness.note_heartbeat(self.liveness_now());
                     s.msp_count = 0;
                 }
                 // `Instant::now()` rather than the hoisted `now`: the
                 // cadence tracker measures inter-arrival gaps and needs a
                 // monotonic clock, which the ISO stamp is not.
                 if matches!(msg, MavMessage::ATTITUDE(_)) {
-                    self.attitude_cadence.lock().await.record(Instant::now());
+                    locked(&self.attitude_cadence).record(Instant::now());
                 }
                 let persist = {
                     let mut st = self.state.lock().await;
@@ -207,7 +254,7 @@ impl FcConnection {
 /// [`FcConnection::link_session`]; [`FcConnection::ingest`] feeds it.
 pub struct LinkSession {
     /// The MSP firmware family of the link, `None` for MAVLink.
-    msp_variant: Option<String>,
+    msp_variant: Option<std::sync::Arc<str>>,
     /// Observe-only reader of the FC's status replies to a proxy poller.
     msp_sniffer: super::msp_armed::MspResponseSniffer,
     buf: Vec<u8>,

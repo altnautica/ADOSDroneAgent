@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The config write the plugin host applied, fields in sorted-key order.",
+  "properties": {
+    "key": {
+      "type": "string"
+    },
+    "plugin_id": {
+      "type": "string"
+    },
+    "scope": {
+      "description": "The scope the host wrote (`drone` or `global`); `null` when it named\nnone.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "set": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "key",
+    "plugin_id",
+    "scope",
+    "set"
+  ],
+  "title": "PluginConfigSet",
+  "type": "object"
+}

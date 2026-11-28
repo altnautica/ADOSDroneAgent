@@ -32,6 +32,3 @@ MemoryMax=48M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-setup-captive
-
-[Install]
-WantedBy=ados-supervisor.service

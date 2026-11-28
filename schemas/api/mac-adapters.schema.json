@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/network/mac/adapters`. Fields in sorted wire order.",
+  "properties": {
+    "adapters": {
+      "description": "Per-adapter verdicts in the camelCase shape the MAC-pin engine projects\n(the same rows the heartbeat carries).",
+      "items": true,
+      "type": "array"
+    },
+    "version": {
+      "description": "The state file's schema version (1 when absent)."
+    }
+  },
+  "required": [
+    "adapters",
+    "version"
+  ],
+  "title": "MacAdapters",
+  "type": "object"
+}

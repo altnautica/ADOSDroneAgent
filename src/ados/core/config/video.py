@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ados.core.paths import RECORDINGS_DIR
 
 from ._bounds import U32_MAX
+from ._hints import REBOOT_MODEL
 from .wfb import WfbConfig
 
 
@@ -48,10 +49,10 @@ class CameraThumbnailProfile(BaseModel):
 class CameraConfig(BaseModel):
     source: str = "csi"
     codec: str = "h264"
-    width: int = Field(default=1280, ge=0, le=U32_MAX)
-    height: int = Field(default=720, ge=0, le=U32_MAX)
-    fps: int = Field(default=30, ge=0, le=U32_MAX)
-    bitrate_kbps: int = Field(default=4000, ge=0, le=U32_MAX)
+    width: int = Field(default=1280, ge=160, le=3840)
+    height: int = Field(default=720, ge=120, le=2160)
+    fps: int = Field(default=30, ge=1, le=120)
+    bitrate_kbps: int = Field(default=4000, ge=250, le=50_000)
     # Whether a primary camera is expected on this rig, for the supervisor's
     # camera USB-recovery reconciler. "auto" (default) treats a camera as
     # expected once one has enumerated successfully at least once (a persisted
@@ -67,7 +68,7 @@ class CameraConfig(BaseModel):
     # Clockwise image rotation in degrees — 0 | 90 | 180 | 270, default 0. This
     # is an IMAGE transform applied before encode, distinct from the coarse
     # physical-mount ``orientation`` metadata (which the pipeline ignores).
-    rotation: int = Field(default=0, ge=0, le=U32_MAX)
+    rotation: Literal[0, 90, 180, 270] = 0
     # Mirror the image horizontally before encode (default False).
     hflip: bool = False
     # Mirror the image vertically before encode (default False).
@@ -166,7 +167,7 @@ class CameraLeg(BaseModel):
     # + default-safe (mirror the Rust CameraLeg).
     # Clockwise image rotation in degrees — 0 | 90 | 180 | 270, default 0
     # (distinct from the coarse-mount ``orientation`` metadata above).
-    rotation: int = Field(default=0, ge=0, le=U32_MAX)
+    rotation: Literal[0, 90, 180, 270] = 0
     hflip: bool = False
     vflip: bool = False
     encoder: Literal["auto", "omx", "v4l2m2m", "software"] = "auto"
@@ -244,6 +245,9 @@ class VisionTapConfig(BaseModel):
 
 
 class VideoConfig(BaseModel):
+    # The video service reads the whole tree (encoder, radio) at startup.
+    model_config = REBOOT_MODEL
+
     mode: str = "wfb"
     wfb: WfbConfig = WfbConfig()
     camera: CameraConfig = CameraConfig()

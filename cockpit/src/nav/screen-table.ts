@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 
 import type { ScreenSpec } from "@/nav/navigator";
-import type en from "@/shared/locales/en.json";
+import type en from "@ados/web-shared/locales/en.json";
 
 /** A menu label: a key in the shared `nav.*` table, so the cockpit and the
  *  dashboard name each page the same way. */

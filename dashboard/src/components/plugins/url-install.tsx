@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { isInstallUrl, isSha256OrEmpty } from "@/lib/plugin-install-view";
-import type { PluginSource } from "@/shared/api/plugin-install";
+import type { PluginSource } from "@ados/web-shared/api/plugin-install.ts";
 
 /** Install from an archive URL the agent fetches itself. The preview and the
  *  permission review are the same as for an uploaded file. */

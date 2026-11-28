@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { captureControls, captureErrorKey, startBody } from "@/lib/capture-model";
-import type { CaptureState } from "@/shared/api/capture";
+import type { CaptureState } from "@ados/web-shared/api/capture.ts";
 
 const state = (s: CaptureState["state"]): CaptureState => ({
   state: s,

@@ -12,10 +12,10 @@
 import type { WidthClass } from "@/lib/cockpit-layout";
 import { compactFollowLine, followPanelModel } from "@/lib/follow-panel";
 import { cn } from "@/lib/utils";
-import type { PhaseTone } from "@/shared/hud/follow-chrome";
-import type { FollowState } from "@/shared/hud/nav-types";
-import type { OverheadAhead } from "@/shared/hud/pilot-fields";
-import { specText } from "@/shared/hud/spec-text";
+import type { PhaseTone } from "@ados/web-shared/hud/follow-chrome.ts";
+import type { FollowState } from "@ados/web-shared/hud/nav-types.ts";
+import type { OverheadAhead } from "@ados/web-shared/hud/pilot-fields.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const PHASE_CLASS: Record<PhaseTone | "warn", string> = {
   track: "text-hud-track",

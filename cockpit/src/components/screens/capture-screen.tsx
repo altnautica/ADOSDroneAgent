@@ -13,12 +13,12 @@ import { GuardedButton } from "@/components/ui/guarded-button";
 import { TextSettingRow } from "@/components/ui/setting-row";
 import { captureControls, captureErrorKey, getCaptureState, startBody } from "@/lib/capture-model";
 import { captureStateKey } from "@/lib/screen-words";
-import type { Tone } from "@/lib/tone";
-import { HEALTH_IDS, captureErrorCode, markCapture, startCapture, stopCapture, type HealthLevel } from "@/shared/api/capture";
-import { toastFromError } from "@/shared/api/toast";
-import { DASH, fmtDuration, fmtInt } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import type { Tone } from "@ados/web-shared/tone.ts";
+import { HEALTH_IDS, captureErrorCode, markCapture, startCapture, stopCapture, type HealthLevel } from "@ados/web-shared/api/capture.ts";
+import { toastFromError } from "@ados/web-shared/api/toast.ts";
+import { DASH, fmtDuration, fmtInt } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const LEVEL_TONE: Record<HealthLevel, Tone> = { ok: "ok", warn: "warn", bad: "err" };
 

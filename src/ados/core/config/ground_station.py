@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from ados.core.paths import MESH_PSK_PATH
 
 from ._bounds import U16_MAX
+from ._hints import REBOOT, REBOOT_MODEL
 
 # ground_station fields live in the Pydantic model so they validate,
 # round-trip through save cycles, and show up in config dumps. An earlier
@@ -32,6 +33,8 @@ class GroundStationUiConfig(BaseModel):
     and services know the keys they care about.
     """
 
+    model_config = REBOOT_MODEL
+
     oled: dict = Field(default_factory=dict)
     buttons: dict = Field(default_factory=dict)
     screens: dict = Field(default_factory=dict)
@@ -51,6 +54,8 @@ class KioskConfig(BaseModel):
     operator turns it off.
     """
 
+    model_config = REBOOT_MODEL
+
     enabled: bool = True
     resolution: str = "auto"
     target_url: str | None = None
@@ -64,8 +69,10 @@ class WfbRelayConfig(BaseModel):
     batman-adv interface and forwards fragments to its UDP listen port.
     """
 
+    model_config = REBOOT_MODEL
+
     receiver_mdns_service: str = "_ados-receiver._tcp"
-    receiver_port: int = Field(default=5800, ge=0, le=U16_MAX)
+    receiver_port: int = Field(default=5800, ge=1, le=U16_MAX)
 
 
 class WfbReceiverConfig(BaseModel):
@@ -76,7 +83,9 @@ class WfbReceiverConfig(BaseModel):
     `accept_local_nic` is true.
     """
 
-    listen_port: int = Field(default=5800, ge=0, le=U16_MAX)
+    model_config = REBOOT_MODEL
+
+    listen_port: int = Field(default=5800, ge=1, le=U16_MAX)
     accept_local_nic: bool = True
 
 
@@ -103,7 +112,7 @@ class DisplayConfig(BaseModel):
     runtime status, not in the config file the operator edits.
     """
 
-    type: DisplayType = "auto"
+    type: DisplayType = Field(default="auto", json_schema_extra=REBOOT)
 
 
 class MeshConfig(BaseModel):
@@ -118,6 +127,8 @@ class MeshConfig(BaseModel):
     0o600, never logged.
     """
 
+    model_config = REBOOT_MODEL
+
     interface_override: str | None = None
     carrier: Literal["802.11s", "ibss"] = "802.11s"
     mesh_id: str | None = None
@@ -129,7 +140,7 @@ class MeshConfig(BaseModel):
 
 
 class GroundStationConfig(BaseModel):
-    share_uplink: bool = False
+    share_uplink: bool = Field(default=False, json_schema_extra=REBOOT)
     paired_drone_id: str | None = None
     paired_at: str | None = None  # iso timestamp
     ui: GroundStationUiConfig = Field(default_factory=GroundStationUiConfig)
@@ -139,11 +150,11 @@ class GroundStationConfig(BaseModel):
     # WFB fragments to a receiver over batman-adv. `receiver` aggregates
     # fragments from the local NIC and from remote relays and publishes
     # the combined FEC-repaired stream for the mediamtx pipeline.
-    role: Literal["direct", "relay", "receiver"] = "direct"
+    role: Literal["direct", "relay", "receiver"] = Field(default="direct", json_schema_extra=REBOOT)
     # Whether this node should advertise its uplink as a batman-adv
     # gateway. `auto` lets the ``ados-batman`` bring-up
     # (``ados-groundlink --mesh-bringup``) decide based on actual uplink health.
-    cloud_uplink: Literal["auto", "force_on", "force_off"] = "auto"
+    cloud_uplink: Literal["auto", "force_on", "force_off"] = Field(default="auto", json_schema_extra=REBOOT)
     wfb_relay: WfbRelayConfig = WfbRelayConfig()
     wfb_receiver: WfbReceiverConfig = WfbReceiverConfig()
     mesh: MeshConfig = MeshConfig()

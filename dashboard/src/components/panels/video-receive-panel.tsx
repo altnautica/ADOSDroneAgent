@@ -13,7 +13,7 @@ import {
   videoReceiveView,
   type VideoLatencyWire,
   type VideoStatusWire,
-} from "@/shared/api/video-receive";
+} from "@ados/web-shared/api/video-receive.ts";
 
 const POLL_MS = 2_000;
 

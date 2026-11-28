@@ -17,7 +17,7 @@
 // nearest return with its CLEAR / CAUTION / DANGER word, or NO RETURNS when the
 // fresh scan holds no return at all (never CLEAR for a blind sensor).
 
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useNow } from "@/hooks/use-now";
 import { useFlightStore } from "@/stores/flight-store";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -30,7 +30,7 @@ import {
 } from "@/lib/radar-geometry";
 import { buildRadarView, type RadarReadoutBand } from "@/lib/radar-scan-view";
 import { cn } from "@/lib/utils";
-import { cycleRadarScale } from "@/shared/hud/radar-scan";
+import { cycleRadarScale } from "@ados/web-shared/hud/radar-scan.ts";
 
 const CX = 50;
 const CY = 50;

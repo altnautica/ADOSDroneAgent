@@ -27,8 +27,8 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
-use crate::config_store::{section, section_path, update_config};
-use crate::state::AppState;
+use ados_control_core::config_store::{section, section_path, update_config};
+use ados_control_core::state::AppState;
 use ados_protocol::paths::supervisor_sock;
 
 /// How long one local-bind request waits for the rendezvous before cancelling
@@ -50,7 +50,7 @@ const RESTART_TIMEOUT: Duration = Duration::from_secs(30);
 // ---------------------------------------------------------------------------
 
 /// The `POST .../local-bind` body. `role` defaults to the node's own bind role.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct LocalBindRequest {
     #[serde(default)]
     pub role: Option<String>,
@@ -76,7 +76,7 @@ pub async fn post_local_bind(
 ) -> Response {
     let role = match req.role.as_deref() {
         Some(r @ ("drone" | "gs")) => r,
-        _ => crate::wfb_pair_state::bind_role(&state.pairing_paths),
+        _ => ados_control_core::wfb_pair_state::bind_role(&state.pairing_paths),
     };
     let request = json!({
         "op": "start_bind",
@@ -86,19 +86,21 @@ pub async fn post_local_bind(
     });
     match start_bind(&supervisor_sock(), &request, LOCAL_BIND_CAP).await {
         Ok(session) => Json(session).into_response(),
-        Err(BindFailure::Busy) => crate::routes::error::coded(
+        Err(BindFailure::Busy) => ados_control_core::routes::error::coded(
             StatusCode::CONFLICT,
             "E_BIND_IN_PROGRESS",
             "a bind session is already in progress",
         ),
-        Err(BindFailure::Unavailable) => crate::routes::error::coded(
+        Err(BindFailure::Unavailable) => ados_control_core::routes::error::coded(
             StatusCode::SERVICE_UNAVAILABLE,
             "E_BIND_UNAVAILABLE",
             "bind control socket unavailable",
         ),
-        Err(BindFailure::Failed(message)) => {
-            crate::routes::error::coded(StatusCode::INTERNAL_SERVER_ERROR, "E_BIND_FAILED", message)
-        }
+        Err(BindFailure::Failed(message)) => ados_control_core::routes::error::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "E_BIND_FAILED",
+            message,
+        ),
     }
 }
 
@@ -131,8 +133,12 @@ async fn start_bind(sock: &Path, request: &Value, cap: Duration) -> Result<Value
 
     // The cap elapsed: abort the in-flight session, then collect the terminal
     // session the server answers the original connection with.
-    let cancel =
-        crate::ipc::cmd::roundtrip(sock, &json!({"op": "cancel_bind"}), CONNECT_TIMEOUT).await;
+    let cancel = ados_control_core::ipc::cmd::roundtrip(
+        sock,
+        &json!({"op": "cancel_bind"}),
+        CONNECT_TIMEOUT,
+    )
+    .await;
     if let Err(e) = cancel {
         tracing::debug!(?e, "bind cancel failed");
     }
@@ -179,7 +185,13 @@ fn session_of(reply: &Value) -> Value {
 
 /// The latest bind session, or `{}` when none ran or the socket is unreachable.
 async fn bind_status(sock: &Path) -> Value {
-    match crate::ipc::cmd::roundtrip(sock, &json!({"op": "bind_status"}), CONNECT_TIMEOUT).await {
+    match ados_control_core::ipc::cmd::roundtrip(
+        sock,
+        &json!({"op": "bind_status"}),
+        CONNECT_TIMEOUT,
+    )
+    .await
+    {
         Ok(reply) => session_of(&reply),
         Err(_) => json!({}),
     }
@@ -190,23 +202,38 @@ pub async fn get_local_bind() -> Json<Value> {
     Json(bind_status(&supervisor_sock()).await)
 }
 
+/// `POST /api/wfb/pair/local-bind/cancel` answer.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct BindCancelled {
+    pub cancelled: bool,
+}
+
+/// `POST /api/wfb/pair/unpair` answer. Fields in sorted wire order.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct RadioUnpaired {
+    pub paired: bool,
+    /// The bind role the node held: `drone` or `gs`.
+    pub role: String,
+}
+
 /// `POST /api/wfb/pair/local-bind/cancel` → `{cancelled: true}`, or 503 when
 /// the control socket is unreachable.
-pub async fn post_cancel_local_bind() -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn post_cancel_local_bind() -> Result<Json<BindCancelled>, Response> {
     match cancel_bind(&supervisor_sock()).await {
-        Ok(()) => Json(json!({"cancelled": true})).into_response(),
-        Err(()) => crate::routes::error::coded(
+        Ok(()) => Ok(Json(BindCancelled { cancelled: true })),
+        Err(()) => Err(ados_control_core::routes::error::coded(
             StatusCode::SERVICE_UNAVAILABLE,
             "E_BIND_UNAVAILABLE",
             "bind control socket unavailable",
-        ),
+        )),
     }
 }
 
 /// Ask the supervisor to abort the in-flight bind session. A cancel with no
 /// session in flight is a no-op the socket still acknowledges.
 async fn cancel_bind(sock: &Path) -> Result<(), ()> {
-    crate::ipc::cmd::roundtrip(sock, &json!({"op": "cancel_bind"}), CONNECT_TIMEOUT)
+    ados_control_core::ipc::cmd::roundtrip(sock, &json!({"op": "cancel_bind"}), CONNECT_TIMEOUT)
         .await
         .map(|_| ())
         .map_err(|e| tracing::debug!(?e, "bind cancel failed"))
@@ -217,9 +244,10 @@ async fn cancel_bind(sock: &Path) -> Result<(), ()> {
 // ---------------------------------------------------------------------------
 
 /// `POST /api/wfb/pair/unpair` → `{paired: false, role}`.
-pub async fn post_unpair(State(state): State<AppState>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn post_unpair(State(state): State<AppState>) -> Result<Json<RadioUnpaired>, Response> {
     let paths = state.pairing_paths.clone();
-    let role = crate::wfb_pair_state::bind_role(&paths);
+    let role = ados_control_core::wfb_pair_state::bind_role(&paths);
     let cleared = tokio::task::spawn_blocking(move || {
         unpair_at(&paths.config, &paths.wfb_key_dir, &paths.relay_secret, role)
     })
@@ -227,18 +255,18 @@ pub async fn post_unpair(State(state): State<AppState>) -> Response {
     match cleared {
         Ok(Ok(())) => {}
         Ok(Err(e)) => {
-            return crate::routes::error::coded(
+            return Err(ados_control_core::routes::error::coded(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "E_UNPAIR_FAILED",
                 e,
-            )
+            ))
         }
         Err(e) => {
-            return crate::routes::error::coded(
+            return Err(ados_control_core::routes::error::coded(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "E_UNPAIR_FAILED",
                 e.to_string(),
-            )
+            ))
         }
     }
     let unit = if role == "drone" {
@@ -246,14 +274,17 @@ pub async fn post_unpair(State(state): State<AppState>) -> Response {
     } else {
         "ados-wfb-rx.service"
     };
-    if !crate::probe::capture_systemctl(&["restart", unit], RESTART_TIMEOUT)
+    if !ados_control_core::probe::capture_systemctl(&["restart", unit], RESTART_TIMEOUT)
         .await
         .is_ok()
     {
         tracing::warn!(unit, "radio unit restart after unpair failed");
     }
     tracing::warn!(role, "unpair_complete");
-    Json(json!({"paired": false, "role": role})).into_response()
+    Ok(Json(RadioUnpaired {
+        paired: false,
+        role: role.to_string(),
+    }))
 }
 
 /// Remove the key material and clear the persisted pair fields. Both key files

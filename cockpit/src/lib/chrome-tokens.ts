@@ -7,7 +7,7 @@
 
 import type { CSSProperties } from "react";
 
-import tokensJson from "@/shared/cockpit-spec/tokens.json";
+import tokensJson from "@ados/web-shared/cockpit-spec/tokens.json";
 
 export interface ChromeTokens {
   panel_bg: string;

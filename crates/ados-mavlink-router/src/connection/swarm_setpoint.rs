@@ -231,8 +231,8 @@ fn eligible(cfg: &SwarmControlConfig) -> bool {
 
 /// Whether the unsigned-command risk holds the layer off. Logs once when the
 /// hold starts and once when it clears.
-async fn signing_holds(fc: &FcConnection, status: &SwarmSetpointStatus) -> bool {
-    let holds = fc.agent_commands_unsigned_rejected_risk().await == Some(true);
+fn signing_holds(fc: &FcConnection, status: &SwarmSetpointStatus) -> bool {
+    let holds = fc.agent_commands_unsigned_rejected_risk() == Some(true);
     let was = status.signing_hold_logged.swap(holds, Ordering::Relaxed);
     if holds && !was {
         tracing::warn!("swarm_setpoint_held_fc_rejects_unsigned_commands");
@@ -319,7 +319,7 @@ pub async fn run(
     let mut source = SwarmConfigSource::new(PathBuf::from(config_path));
     let mut cfg = source.poll().unwrap_or_default();
     loop {
-        while !eligible(&cfg) || signing_holds(&fc, &status).await {
+        while !eligible(&cfg) || signing_holds(&fc, &status) {
             tokio::select! {
                 _ = cancel.wait() => return,
                 _ = tokio::time::sleep(CONFIG_POLL) => {}

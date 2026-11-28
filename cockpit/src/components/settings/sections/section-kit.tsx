@@ -11,9 +11,10 @@ import { GuardedButton } from "@/components/ui/guarded-button";
 import { NumberSettingRow } from "@/components/ui/number-setting-row";
 import { SettingRow } from "@/components/ui/setting-row";
 import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
-import { NUMBER_COMMIT_IDLE_MS } from "@/lib/settings/guarded-leaf";
+import { stepperRange, useConfigSchema } from "@ados/web-shared/config-schema.ts";
+import { NUMBER_COMMIT_IDLE_MS } from "@ados/web-shared/settings/guarded-leaf.ts";
 import { useConfigStore } from "@/stores/config-store";
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 /** The armed-override dialog: only a slide proceeds (`onResult(true)`). */
 export function ArmedConfirmDialog({ onResult }: { onResult: (ok: boolean) => void }) {
@@ -153,16 +154,19 @@ export function PendingLeafBar({
   );
 }
 
-/** A config number leaf on a stepper row. The row shows a local draft while
- *  stepping and commits once the steps stop; after the commit settles the
- *  draft drops, so the row shows the agent's read-back (the rollback when the
- *  write was refused or the guard cancelled). */
+/** A config number leaf on a stepper row, bounded by the config schema's
+ *  range for `path` (times `scale` when the row edits in other units, e.g.
+ *  100 for a fraction shown as percent). The row stays disabled until the
+ *  schema and the value are read. It shows a local draft while stepping and
+ *  commits once the steps stop; after the commit settles the draft drops, so
+ *  the row shows the agent's read-back (the rollback when the write was
+ *  refused or the guard cancelled). */
 export function LeafNumberRow({
   title,
   summary,
+  path,
   value,
-  min,
-  max,
+  scale = 1,
   step = 1,
   enabled = true,
   format,
@@ -170,14 +174,17 @@ export function LeafNumberRow({
 }: {
   title: string;
   summary?: ReactNode;
-  value: number;
-  min: number;
-  max: number;
+  path: string;
+  /** The value in display units; null while unread. */
+  value: number | null | undefined;
+  scale?: number;
   step?: number;
   enabled?: boolean;
   format?: (value: number) => string;
   onCommit: (next: number) => Promise<boolean>;
 }) {
+  const { schema } = useConfigSchema();
+  const range = stepperRange(schema, path, scale);
   const [draft, setDraft] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ value, onCommit });
@@ -207,16 +214,17 @@ export function LeafNumberRow({
     }, NUMBER_COMMIT_IDLE_MS);
   };
 
+  const known = value ?? null;
   return (
     <NumberSettingRow
       title={title}
       summary={summary}
-      value={draft ?? value}
+      value={draft ?? known ?? range?.min ?? 0}
       onChange={change}
-      min={min}
-      max={max}
+      min={range?.min ?? 0}
+      max={range?.max ?? 0}
       step={step}
-      enabled={enabled}
+      enabled={enabled && known !== null && range !== null}
       format={format}
     />
   );

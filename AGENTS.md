@@ -143,7 +143,9 @@ Python, under `src/ados/`:
 - Built-in plugins and runner: `src/ados/plugins/`
 - SDK and test helpers: `src/ados/sdk/`
 - Dashboard and cockpit SPAs: source in `dashboard/`, `cockpit/` and
-  `web-shared/`; committed bundles in `src/ados/{dashboard,cockpit}/static/`
+  `web-shared/` (the `@ados/web-shared` package both import; one npm
+  workspace, `npm install` at the repo root); committed bundles in
+  `src/ados/{dashboard,cockpit}/static/`
 - Bootstrap and profile detection: `src/ados/bootstrap/`
 - Data files (plugin catalog, param metadata): `src/ados/data/`
 - Setup facade and terminal status data: `src/ados/setup/`

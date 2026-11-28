@@ -16,10 +16,10 @@ import { usePreflightItems } from "@/hooks/use-preflight-items";
 import { fixBatteryFailsafe } from "@/lib/aircraft-setup";
 import { checklistPassable } from "@/lib/cockpit-flow";
 import { sendPilotAction } from "@/lib/pilot-link";
-import { BATTERY_FAILSAFE_FIX_KEY } from "@/shared/hud/battery-failsafe-fix";
-import { AIRFRAME_RESET_ACTION, AIRFRAME_RESET_KEY } from "@/shared/hud/liftoff";
-import { refusalText } from "@/shared/hud/refusal";
-import { specText } from "@/shared/hud/spec-text";
+import { BATTERY_FAILSAFE_FIX_KEY } from "@ados/web-shared/hud/battery-failsafe-fix.ts";
+import { AIRFRAME_RESET_ACTION, AIRFRAME_RESET_KEY } from "@ados/web-shared/hud/liftoff.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
 import { usePreflightStore } from "@/stores/preflight-store";
 

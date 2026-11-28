@@ -6,7 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { CountdownCard } from "@/components/panels/countdown-card";
 import { PlaceCard } from "@/components/panels/place-card";
 import { Button } from "@/components/ui/button";
-import { ErrorBoundary } from "@/shared/error-boundary";
+import { ErrorBoundary } from "@ados/web-shared/error-boundary.tsx";
 import { BATTERY_POLL_MS, useBatteryHealth } from "@/hooks/use-battery-health";
 import { useConfig } from "@/hooks/use-config";
 import { navPilot, useFlightChip } from "@/hooks/use-flight-chip";
@@ -38,21 +38,21 @@ import {
 } from "@/lib/home-status";
 import { sendPilotAction } from "@/lib/pilot-action";
 import { placeCard } from "@/lib/place-card";
-import { buildTiles, type Tile } from "@/lib/status-tiles";
+import { buildTiles, type Tile } from "@ados/web-shared/status-tiles.ts";
 import { cn } from "@/lib/utils";
-import { toastFromError } from "@/shared/api/toast";
-import { severityClasses } from "@/shared/format";
-import { useAlertSnooze, type AlertActions } from "@/shared/hud/alert-centre";
-import { BATTERY_FAILSAFE_FIX_KEY, BATTERY_FAILSAFE_FIX_STEP } from "@/shared/hud/battery-failsafe-fix";
-import { AIRFRAME_RESET_ACTION, AIRFRAME_RESET_KEY } from "@/shared/hud/liftoff";
-import { refusalText } from "@/shared/hud/refusal";
-import { simClockLabel } from "@/shared/hud/sim-clock";
-import { specText } from "@/shared/hud/spec-text";
-import { chipFullHeadline } from "@/shared/hud/flight-state";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import type { PillAlert } from "@/shared/hud/status-pill";
-import { useProfile } from "@/shared/use-profile";
-import { placeMargins } from "@/shared/place-class";
+import { toastFromError } from "@ados/web-shared/api/toast.ts";
+import { severityClasses } from "@ados/web-shared/format.ts";
+import { useAlertSnooze, type AlertActions } from "@ados/web-shared/hud/alert-centre.ts";
+import { BATTERY_FAILSAFE_FIX_KEY, BATTERY_FAILSAFE_FIX_STEP } from "@ados/web-shared/hud/battery-failsafe-fix.ts";
+import { AIRFRAME_RESET_ACTION, AIRFRAME_RESET_KEY } from "@ados/web-shared/hud/liftoff.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { simClockLabel } from "@ados/web-shared/hud/sim-clock.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { chipFullHeadline } from "@ados/web-shared/hud/flight-state.ts";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import type { PillAlert } from "@ados/web-shared/hud/status-pill.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
+import { placeMargins } from "@ados/web-shared/place-class.ts";
 
 // The alert drawer and the chip's blocking rows bring the alert rows, the setup
 // client with its spec text and the Radix dialog; they load on first open.
@@ -322,7 +322,7 @@ function VehicleStatus() {
           to="/settings/aircraft-setup"
           onClick={() => {
             // The setup page's stream shows the step's result.
-            void Promise.all([import("@/shared/setup-wizard/client"), import("@/shared/setup-wizard/transport")])
+            void Promise.all([import("@ados/web-shared/setup-wizard/client.ts"), import("@ados/web-shared/setup-wizard/transport.ts")])
               .then(([m, t]) =>
                 m.rerunStep(t.pageSetupTransport, BATTERY_FAILSAFE_FIX_STEP.wizard, BATTERY_FAILSAFE_FIX_STEP.step),
               )

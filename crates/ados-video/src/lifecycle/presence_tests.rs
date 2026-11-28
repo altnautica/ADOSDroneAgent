@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::camera_presence::PresenceSources;
-use crate::camera_state::PipelineOutcome;
 use crate::config::{AgentVideoConfig, CameraConfig, CameraLeg};
 use crate::encoder::EncoderEnv;
+use ados_protocol::camera_state::PipelineOutcome;
 use ados_protocol::hwcaps::Probed;
 
 fn env() -> EncoderEnv {
@@ -57,6 +57,7 @@ async fn a_captured_camera_whose_device_vanishes_reads_missing() {
         sys_v4l: dir.path().join("sys_v4l"),
         vision_status: dir.path().join("vision-status.json"),
     };
+    o.camera_probe = Vec::new;
     o.refresh_discovery(true).await;
 
     o.persist_pipeline_outcome(PipelineOutcome::Streaming).await;
@@ -92,8 +93,8 @@ async fn a_captured_camera_whose_device_vanishes_reads_missing() {
         .unwrap()
         .as_secs_f64();
     assert_eq!(
-        crate::camera_state::effective_state(&v, now, 30.0),
-        Some(crate::camera_state::CameraState::Missing)
+        ados_protocol::camera_state::effective_state(&v, now, 30.0),
+        Some(ados_protocol::camera_state::CameraState::Missing)
     );
 }
 

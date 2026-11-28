@@ -15,12 +15,12 @@
 
 import { startNodeRecording, startRecording, stopNodeRecording, stopRecording } from "@/lib/api";
 import { isDemoMode } from "@/lib/utils";
-import { ApiError, apiFetch, errorDetail } from "@/shared/api-fetch";
+import { ApiError, apiFetch, errorDetail } from "@ados/web-shared/api-fetch.ts";
 import { registerCockpitActions, runCockpitAction } from "@/lib/cockpit-actions";
 import type { InstalledExtension } from "@/lib/extensions";
-import { toast } from "@/shared/api/toast";
-import { refusalText } from "@/shared/hud/refusal";
-import { hasSpecText, specText } from "@/shared/hud/spec-text";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { hasSpecText, specText } from "@ados/web-shared/hud/spec-text.ts";
 import { create } from "zustand";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 import { useExtensionsStore } from "@/stores/extensions-store";

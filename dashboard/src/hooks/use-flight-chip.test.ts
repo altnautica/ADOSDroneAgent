@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { navStatusChip, type ChipSources } from "@/hooks/use-flight-chip";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const FIXTURES = path.resolve(__dirname, "../../../crates/ados-control/tests/fixtures");
 const pilot = JSON.parse(readFileSync(path.join(FIXTURES, "pilot-frame.json"), "utf8")) as Record<string, unknown>;

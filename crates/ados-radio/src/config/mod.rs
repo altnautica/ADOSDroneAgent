@@ -92,10 +92,10 @@ fn default_aux_enable() -> bool {
 // Delegated to the shared reader every consumer of the lane resolves through,
 // so the radio and the processes that feed it cannot drift apart on a default.
 fn default_aux_tx_port() -> u16 {
-    ados_protocol::aux_ports::DEFAULT_AUX_TX_PORT
+    ados_config::aux_ports::DEFAULT_AUX_TX_PORT
 }
 fn default_aux_rx_port() -> u16 {
-    ados_protocol::aux_ports::DEFAULT_AUX_RX_PORT
+    ados_config::aux_ports::DEFAULT_AUX_RX_PORT
 }
 // The auxiliary channel is a low-rate application pipe between nodes, so it
 // defaults to the lightest valid Reed-Solomon ratio (k=1, n=2) — the same trio

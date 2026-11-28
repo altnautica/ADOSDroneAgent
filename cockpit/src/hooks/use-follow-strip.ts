@@ -9,9 +9,9 @@ import { useEffect, useRef, type RefObject } from "react";
 import { useFollowSkill } from "@/hooks/use-follow-skill";
 import { useNow } from "@/hooks/use-now";
 import { reacquiredToastText } from "@/lib/follow-rail";
-import { toast } from "@/shared/api/toast";
-import { isFollowingMode } from "@/shared/hud/follow-chrome";
-import { isRecoveryPhase, type OccluderKind } from "@/shared/hud/nav-types";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { isFollowingMode } from "@ados/web-shared/hud/follow-chrome.ts";
+import { isRecoveryPhase, type OccluderKind } from "@ados/web-shared/hud/nav-types.ts";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
 /** The occluder the current recovery last reported: set while the subject is

@@ -54,22 +54,22 @@ import {
 import { useChromeScale } from "@/lib/ui-scale";
 import { cn, isDemoMode } from "@/lib/utils";
 import { BoxEaser } from "@/lib/box-easer";
-import type { SmoothBox } from "@/shared/hud/box-smoothing";
-import { cycleFocus, dragAccepted, dragFrameBox, dragScreenRect, dragStarted, DOUBLE_CLICK_MS, focusOrder } from "@/shared/hud/target-interaction";
-import { layoutTargets, tagFontPx, type GhostSample, type GlyphLayout, type Point } from "@/shared/hud/target-layout";
+import type { SmoothBox } from "@ados/web-shared/hud/box-smoothing.ts";
+import { cycleFocus, dragAccepted, dragFrameBox, dragScreenRect, dragStarted, DOUBLE_CLICK_MS, focusOrder } from "@ados/web-shared/hud/target-interaction.ts";
+import { layoutTargets, tagFontPx, type GhostSample, type GlyphLayout, type Point } from "@ados/web-shared/hud/target-layout.ts";
 import {
   resolveTargets,
   type LastFollowRect,
   type TargetKind,
   type TargetDetection,
-} from "@/shared/hud/target-state";
-import type { VideoFeedState } from "@/shared/video-transport";
+} from "@ados/web-shared/hud/target-state.ts";
+import type { VideoFeedState } from "@ados/web-shared/video-transport.ts";
 import { batchStage, DETECTION_DIM_ALPHA, useDetectionsStore } from "@/stores/detections-store";
 import { useExtensionsStore } from "@/stores/extensions-store";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 import { useLayerChipsStore } from "@/stores/layer-chips-store";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** Box smoothing time constant (13-hud-v2 §5.4). */
 const SMOOTH_TAU_MS = 120;

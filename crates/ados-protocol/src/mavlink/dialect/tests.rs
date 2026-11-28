@@ -556,12 +556,42 @@ fn attitude_setpoint_rejects_an_unknown_type_mask_bit() {
 }
 
 #[test]
-fn opponent_attitude_changes_not_rejected_but_crc_const_is_49() {
-    // Pin the two authoritative constants for the message: id 82, CRC_EXTRA
-    // 49, payload 39 — so a future dialect bump cannot silently drift them.
-    assert_eq!(MSG_ID_SET_ATTITUDE_TARGET, 82);
-    assert_eq!(ATTITUDE_TARGET_CRC_EXTRA, 49);
-    assert_eq!(ardupilotmega::SET_ATTITUDE_TARGET_DATA::ENCODED_LEN, 39);
+fn set_attitude_target_wire_constants_are_pinned() {
+    // id 82, CRC_EXTRA 49, base payload 39: a future dialect bump cannot
+    // silently drift them.
+    assert_eq!(MSG_ID_SET_ATTITUDE_TARGET, msg::SET_ATTITUDE_TARGET.id);
+    assert_eq!(msg::SET_ATTITUDE_TARGET.crc_extra, 49);
+    assert_eq!(
+        usize::from(msg::SET_ATTITUDE_TARGET.min_len),
+        ardupilotmega::SET_ATTITUDE_TARGET_DATA::ENCODED_LEN
+    );
+}
+
+#[test]
+fn generated_wire_table_matches_rust_mavlink() {
+    // The wire table is generated from the vendored MAVLink XML; rust-mavlink
+    // generates its codec from its own copy. Every id must agree on name,
+    // CRC_EXTRA and base payload length, or a frame one side builds fails the
+    // other side's checksum.
+    assert_eq!(MSG_ID_COMMAND_LONG, msg::COMMAND_LONG.id);
+    assert_eq!(MSG_ID_TUNNEL, msg::TUNNEL.id);
+    for m in wire::MESSAGES {
+        let template = <MavMessage as Message>::default_message_from_id(m.id)
+            .unwrap_or_else(|| panic!("{} ({}) is not in the rust-mavlink dialect", m.name, m.id));
+        assert_eq!(template.message_name(), m.name, "name of id {}", m.id);
+        assert_eq!(
+            <MavMessage as Message>::extra_crc(m.id),
+            m.crc_extra,
+            "CRC_EXTRA of {}",
+            m.name
+        );
+        let mut scratch = [0u8; 255];
+        let base = Message::ser(&template, MavlinkVersion::V1, &mut scratch);
+        assert_eq!(base, usize::from(m.min_len), "base length of {}", m.name);
+        assert!(m.max_len >= m.min_len, "extended length of {}", m.name);
+        assert_eq!(wire::message_wire(m.id), Some(m), "lookup of {}", m.name);
+    }
+    assert_eq!(wire::message_wire(0x00AB_CDEF), None);
 }
 
 #[test]

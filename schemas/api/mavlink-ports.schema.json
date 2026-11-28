@@ -1,0 +1,36 @@
+{
+  "$defs": {
+    "MavlinkPort": {
+      "description": "One candidate FC serial device.",
+      "properties": {
+        "description": {
+          "description": "The `by-id` link name when one resolves to this node, else the path.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "description"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/mavlink/ports`.",
+  "properties": {
+    "ports": {
+      "items": {
+        "$ref": "#/$defs/MavlinkPort"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "ports"
+  ],
+  "title": "MavlinkPorts",
+  "type": "object"
+}

@@ -32,7 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { toast } from "@/shared/api/toast";
+import { toast } from "@ados/web-shared/api/toast.ts";
 import {
   disablePlugin,
   groupPermissions,
@@ -41,7 +41,7 @@ import {
   requiresCoolOff,
   type PluginManifestSummary,
   type PluginSource,
-} from "@/shared/api/plugin-install";
+} from "@ados/web-shared/api/plugin-install.ts";
 
 type Stage = "summary" | "permissions" | "installing";
 

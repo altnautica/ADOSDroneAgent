@@ -15,85 +15,17 @@ impl<H: HostServices> Connection<H> {
         // session's token in place, so the gate always runs against the
         // operator's current grant set without tearing the connection down.
         let mut token = token;
-        // The event fan-out task pushes matching events to this plugin. Built
-        // once the session is up; it filters the shared bus by the plugin's
-        // active subscription patterns. A single task drains the bus receiver
-        // and writes deliver envelopes; subscription patterns accumulate as the
-        // plugin issues event.subscribe.
-        let mut subscriptions: Vec<String> = Vec::new();
+        // The event fan-out pushes bus events matching this connection's
+        // event subscriptions. Every other push stream (MAVLink, vision,
+        // detections, buttons, MSP, the aux stream, display taps, vehicle
+        // state) is armed by its subscribe method: a per-subscription
+        // forwarder feeds that stream's merged channel, and this loop is the
+        // single writer on the socket. Slow host methods (see `runs_detached`)
+        // run off this loop, so a relay or engine round trip never holds up
+        // the connection's other requests and pushes; the select loop writes
+        // each reply as it lands, correlated by its request id.
         let mut bus_rx = self.bus.subscribe();
-
-        // MAVLink subscriptions. Each `mavlink.subscribe` records the msg_name
-        // and a frame receiver from the host's MAVLink client; a per-subscription
-        // forwarder task pulls frames and tags them with the msg_name into one
-        // merged channel, so a single select branch writes the `mavlink.deliver`
-        // envelopes without competing writers on the socket: one pump per
-        // subscription, collapsed onto this connection's single writer. The Vec records active names for the already-subscribed
-        // dedupe; the forwarders own the receivers.
-        let mut mavlink_subs: Vec<String> = Vec::new();
-        let (mav_tx, mut mav_rx) = tokio::sync::mpsc::channel::<MavlinkDelivery>(256);
-        let mut forwarders = Forwarders::default();
-
-        // Vision frame-descriptor subscriptions. Each `vision.subscribe_frames`
-        // records the camera_id and a descriptor receiver from the host's vision
-        // client; a per-subscription forwarder pulls descriptor bytes into one
-        // merged channel, so a single select branch writes the `vision.deliver`
-        // envelopes without competing writers. Same shape as the MAVLink pump.
-        let mut vision_subs: Vec<String> = Vec::new();
-        let (vis_tx, mut vis_rx) = tokio::sync::mpsc::channel::<VisionDelivery>(256);
-
-        // Vision detection-batch subscriptions. Each `vision.subscribe_detections`
-        // records the camera_id and a batch receiver from the host's vision
-        // client; a per-subscription forwarder pulls batch bytes into one merged
-        // channel, so a single select branch writes the `vision.deliver_detection`
-        // envelopes without competing writers. Same shape as the frame pump.
-        let mut detection_subs: Vec<String> = Vec::new();
-        let (det_tx, mut det_rx) = tokio::sync::mpsc::channel::<DetectionDelivery>(256);
-
-        // Front-panel button subscription. One `button.subscribe` per connection
-        // arms a forwarder off the host's shared bus receiver into this merged
-        // channel, so the select loop writes `button.deliver` envelopes with no
-        // competing writers. Same shape as the two vision pumps.
-        let mut button_subscribed = false;
-        let (btn_tx, mut btn_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(64);
-
-        // MSP byte-plane subscription. One `msp.subscribe` per connection arms a
-        // forwarder off the host's MSP client broadcast into this merged channel,
-        // so the select loop writes `msp.deliver` envelopes with no competing
-        // writers. Same shape as the button pump; there is no per-message filter
-        // (MSP has no topic), so a subscriber receives every FC->host chunk.
-        let mut msp_subscribed = false;
-        let (msp_tx, mut msp_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(256);
-
-        // Auxiliary-stream application subscribe. One `radio.aux_stream.subscribe`
-        // per connection arms a forwarder off the host's shared aux reader into
-        // this merged channel, so the select loop writes the `radio.aux_stream.
-        // deliver` envelopes with no competing writers. Same shape as the button
-        // pump; each item is `(channel, payload)`.
-        let mut aux_subscribed = false;
-        let (aux_tx, mut aux_rx) = tokio::sync::mpsc::channel::<(u8, Vec<u8>)>(64);
-
-        // Plugin-page touch-zone subscribe. One `display.zone.subscribe` per
-        // connection arms a forwarder off the host's shared tap watcher into this
-        // merged channel, so the select loop writes the `display.zone.tapped`
-        // envelopes with no competing writers. Same shape as the button pump;
-        // each item is the tapped zone `key`.
-        let mut dz_subscribed = false;
-        let (dz_tx, mut dz_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(64);
-
-        // Vehicle-state subscribe. One `telemetry.subscribe` per connection arms
-        // a pacing forwarder off the host's shared state reader into this
-        // channel, so the select loop writes the `telemetry.state` events with no
-        // competing writers. The forwarder keeps only the newest snapshot, so
-        // the channel needs no depth.
-        let mut telemetry_subscribed = false;
-        let (tel_tx, mut tel_rx) = mpsc::channel::<Arc<Value>>(1);
-
-        // Slow host methods (see `runs_detached`) run off this loop, so a relay
-        // or engine round trip never holds up the connection's other requests
-        // and pushes. The select loop writes each reply as it lands; its request
-        // id correlates it, as it does every response.
-        let mut in_flight: JoinSet<DetachedReply> = JoinSet::new();
+        let (mut state, mut streams) = ConnState::new();
 
         // MCP tool invocation: register an outbound-request sender so the control
         // socket can reach THIS live connection (the host->plugin request flow),
@@ -173,30 +105,7 @@ impl<H: HostServices> Connection<H> {
                         continue;
                     }
                     if let Err(e) = self
-                        .handle_request(
-                            &mut write_half,
-                            &mut token,
-                            env,
-                            &mut subscriptions,
-                            &mut mavlink_subs,
-                            &mav_tx,
-                            &mut vision_subs,
-                            &vis_tx,
-                            &mut detection_subs,
-                            &det_tx,
-                            &mut button_subscribed,
-                            &btn_tx,
-                            &mut msp_subscribed,
-                            &msp_tx,
-                            &mut aux_subscribed,
-                            &aux_tx,
-                            &mut dz_subscribed,
-                            &dz_tx,
-                            &mut telemetry_subscribed,
-                            &tel_tx,
-                            &mut forwarders,
-                            &mut in_flight,
-                        )
+                        .handle_request(&mut write_half, &mut token, env, &mut state)
                         .await
                     {
                         break Err(e);
@@ -245,7 +154,7 @@ impl<H: HostServices> Connection<H> {
                     match evt {
                         Ok(event) => {
                             if handlers::may_deliver(&self.plugin_id, &event, &self.shared_topics)
-                                && subscriptions.iter().any(|p| handlers::topic_matches(p, &event.topic))
+                                && state.subs.events().any(|p| handlers::topic_matches(p, &event.topic))
                             {
                                 if let Err(e) = self.deliver_event(&mut write_half, &token, &event).await {
                                     break Err(e);
@@ -259,7 +168,7 @@ impl<H: HostServices> Connection<H> {
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => {}
                     }
                 }
-                delivery = mav_rx.recv() => {
+                delivery = streams.mavlink.recv() => {
                     // None means every forwarder dropped its sender; nothing more
                     // to deliver, but keep serving requests, so do nothing.
                     if let Some(MavlinkDelivery { msg_name, frame }) = delivery {
@@ -271,7 +180,7 @@ impl<H: HostServices> Connection<H> {
                         }
                     }
                 }
-                delivery = vis_rx.recv() => {
+                delivery = streams.vision.recv() => {
                     // None means every vision forwarder dropped its sender; keep
                     // serving requests rather than tearing down.
                     if let Some(VisionDelivery { descriptor }) = delivery {
@@ -283,7 +192,7 @@ impl<H: HostServices> Connection<H> {
                         }
                     }
                 }
-                press = btn_rx.recv() => {
+                press = streams.button.recv() => {
                     // None means the forwarder dropped its sender; keep serving
                     // requests rather than tearing the session down.
                     if let Some(press) = press {
@@ -295,7 +204,7 @@ impl<H: HostServices> Connection<H> {
                         }
                     }
                 }
-                bytes = msp_rx.recv() => {
+                bytes = streams.msp.recv() => {
                     // None means the MSP forwarder dropped its sender; keep serving.
                     if let Some(bytes) = bytes {
                         if let Err(e) = self
@@ -306,7 +215,7 @@ impl<H: HostServices> Connection<H> {
                         }
                     }
                 }
-                app = aux_rx.recv() => {
+                app = streams.aux.recv() => {
                     // None means every aux forwarder dropped its sender; keep
                     // serving requests rather than tearing the session down.
                     if let Some((channel, payload)) = app {
@@ -318,7 +227,7 @@ impl<H: HostServices> Connection<H> {
                         }
                     }
                 }
-                key = dz_rx.recv() => {
+                key = streams.display_zone.recv() => {
                     // None means every zone forwarder dropped its sender; keep
                     // serving requests rather than tearing the session down.
                     if let Some(key) = key {
@@ -334,7 +243,7 @@ impl<H: HostServices> Connection<H> {
                         }
                     }
                 }
-                delivery = det_rx.recv() => {
+                delivery = streams.detections.recv() => {
                     // None means every detection forwarder dropped its sender;
                     // keep serving requests rather than tearing down.
                     if let Some(DetectionDelivery { batch }) = delivery {
@@ -346,7 +255,7 @@ impl<H: HostServices> Connection<H> {
                         }
                     }
                 }
-                snapshot = tel_rx.recv() => {
+                snapshot = streams.telemetry.recv() => {
                     // None means the telemetry forwarder dropped its sender;
                     // keep serving requests rather than tearing down.
                     if let Some(snapshot) = snapshot {
@@ -358,7 +267,7 @@ impl<H: HostServices> Connection<H> {
                         }
                     }
                 }
-                Some(done) = in_flight.join_next(), if !in_flight.is_empty() => {
+                Some(done) = state.in_flight.join_next(), if !state.in_flight.is_empty() => {
                     if let Err(e) = write_detached_reply(&mut write_half, done).await {
                         break Err(e);
                     }
@@ -379,21 +288,7 @@ impl<H: HostServices> Connection<H> {
                             .collect();
                         let wire = fresh.to_token_string();
                         token = fresh;
-                        self.prune_revoked(
-                            &token,
-                            Subscriptions {
-                                events: &mut subscriptions,
-                                mavlink: &mut mavlink_subs,
-                                vision: &mut vision_subs,
-                                detections: &mut detection_subs,
-                                button: &mut button_subscribed,
-                                msp: &mut msp_subscribed,
-                                aux: &mut aux_subscribed,
-                                display_zone: &mut dz_subscribed,
-                                telemetry: &mut telemetry_subscribed,
-                            },
-                            &mut forwarders,
-                        );
+                        self.prune_revoked(&token, &mut state);
                         let env = Envelope {
                             version: PROTOCOL_VERSION,
                             kind: "event".to_string(),
@@ -442,8 +337,8 @@ impl<H: HostServices> Connection<H> {
         // Stop the per-subscription forwarder tasks, the detached host calls
         // and the request reader so none survive the session. A detached call
         // is a stateless forward, so cutting it short leaves nothing held.
-        forwarders.abort_all();
-        in_flight.abort_all();
+        state.forwarders.abort_all();
+        state.in_flight.abort_all();
         reader.abort();
         result
     }

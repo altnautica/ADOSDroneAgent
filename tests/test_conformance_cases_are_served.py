@@ -11,9 +11,12 @@ when the harness is being used to prove a deletion was safe. This check is
 static -- it reads the two route tables rather than issuing requests -- so it
 runs in CI and cannot introduce a false failure on a rig.
 
-The Rust table is parsed from the route-registration sources. A parse that
-silently matched nothing would make this whole check vacuous, so the parse
-result is asserted against a floor. That floor is a broken-parse tripwire and
+The native table is read from the Native section of ``docs/api-surface.md``,
+which is generated from the router builder's own route table and held to it by
+``crates/ados-control/tests/api_surface.rs``, so it lists exactly the routes the
+front registers, whichever domain crate registers them. A parse that silently
+matched nothing would make this whole check vacuous, so the parse result is
+asserted against a floor. That floor is a broken-parse tripwire and
 deliberately NOT a route-count contract -- see the note on the constants below
 for why a tight floor made this file hostile to its own advice.
 """
@@ -26,7 +29,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REGISTER_DIR = REPO_ROOT / "crates" / "ados-control" / "src" / "routes" / "register"
+API_SURFACE = REPO_ROOT / "docs" / "api-surface.md"
 ROUTE_CASES = (
     REPO_ROOT / "tools" / "api-conformance" / "api_conformance" / "route_cases.py"
 )
@@ -53,26 +56,21 @@ MIN_PYTHON_ROUTES = 25
 def _native_routes() -> set[tuple[str, str]]:
     """The (METHOD, path) pairs the route builder registers.
 
-    Each registration is a builder call ``.get("/path", handler)`` (or ``post``,
-    ``put``, ``delete``, ``patch``, ``ws`` for an upgrade GET), or
-    ``.method("/path", Method::POST, ...)`` for a route carrying a layer, whose
-    path may be a named ``const``.
+    Each row of the Native section is ``| METHOD | `/path` | note |``; a ``WS``
+    row is an upgrade GET.
     """
-    sources = sorted(REGISTER_DIR.glob("*.rs"))
-    if not sources:
-        raise AssertionError(
-            f"no registration sources under {REGISTER_DIR}; update this check's "
-            "parser to match, or it will stop protecting anything"
-        )
     routes: set[tuple[str, str]] = set()
-    for path in sources:
-        src = path.read_text(encoding="utf-8")
-        consts = dict(re.findall(r'const (\w+): &str = "([^"]+)";', src))
-        for m in re.finditer(r'\.(get|post|put|delete|patch|ws)\(\s*"([^"]+)"', src):
-            method = "GET" if m.group(1) == "ws" else m.group(1).upper()
+    inside = False
+    for line in API_SURFACE.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            inside = line.startswith("## Native")
+            continue
+        if not inside:
+            continue
+        m = re.match(r"\|\s*([A-Z]+)\s*\|\s*`(/[^`]*)`", line)
+        if m:
+            method = "GET" if m.group(1) == "WS" else m.group(1)
             routes.add((method, m.group(2)))
-        for m in re.finditer(r'\.method\(\s*(?:"([^"]+)"|(\w+)),\s*Method::(\w+)', src):
-            routes.add((m.group(3), m.group(1) or consts.get(m.group(2), m.group(2))))
     return routes
 
 
@@ -155,8 +153,8 @@ def _served_by(table: set[tuple[str, str]], method: str, path: str) -> bool:
 
 
 @pytest.mark.skipif(
-    not REGISTER_DIR.exists() or not ROUTE_CASES.exists(),
-    reason="routing table or conformance registry not present in this checkout",
+    not API_SURFACE.exists() or not ROUTE_CASES.exists(),
+    reason="route table or conformance registry not present in this checkout",
 )
 def test_every_conformance_case_names_a_served_route() -> None:
     native = _native_routes()
@@ -166,7 +164,7 @@ def test_every_conformance_case_names_a_served_route() -> None:
     # Guard the guard: a broken parse must fail here, not quietly pass every
     # case because the tables it compares against came back empty.
     assert len(native) >= MIN_NATIVE_ROUTES, (
-        f"parsed only {len(native)} native routes from {REGISTER_DIR.name}/, which is "
+        f"parsed only {len(native)} native routes from {API_SURFACE.name}, which is "
         f"below the {MIN_NATIVE_ROUTES} floor. Either the regex stopped matching "
         "the table -- in which case this check would pass vacuously -- or the "
         "native surface genuinely shrank that far, in which case lower the floor "

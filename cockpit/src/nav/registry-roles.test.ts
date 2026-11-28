@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { homeTabFor, tabScreens } from "@/nav/registry";
-import type { GroundRole } from "@/shared/api/types";
-import type { AgentProfile } from "@/shared/use-profile";
+import type { GroundRole } from "@ados/web-shared/api/types.ts";
+import type { AgentProfile } from "@ados/web-shared/use-profile.ts";
 
 const ids = (profile: AgentProfile, role: GroundRole | null) => tabScreens(profile, role).map((s) => s.id);
 

@@ -127,10 +127,10 @@ async fn main() {
     // camera's capture loop drives inference and the engine publishes a
     // detection stream (consumed by follow / designate plugins). Absent ⇒ the
     // engine only runs models a plugin registers over vision.sock.
-    // Registration side-effects (the model lands in the engine registry, read
-    // back below to build the schedule); the returned id itself is unused now
-    // that the schedule drives inference.
-    let _detector_id: Option<String> = if let Some(det) = &config.detector {
+    // The model lands in the engine registry (read back below to build the
+    // schedule). A detector whose backend model loaded is recorded as the
+    // engine's active model, which `vision.list_models` reports.
+    if let Some(det) = &config.detector {
         let meta = det.to_metadata();
         let id = meta.id.clone();
         match engine.register_model(meta).await {
@@ -139,22 +139,20 @@ async fn main() {
                     model = %id, backend_loaded = loaded, path = %det.model_path,
                     "detector registered"
                 );
-                if !loaded {
+                if loaded {
+                    engine.set_detector_model(id);
+                } else {
                     tracing::warn!(
                         model = %id,
                         "detector backend not loaded; no detections until the model file/sidecar is reachable"
                     );
                 }
-                Some(id)
             }
             Err(e) => {
                 tracing::error!(model = %id, error = %e, "detector registration failed");
-                None
             }
         }
-    } else {
-        None
-    };
+    }
 
     // The detector's crop-primary schedule, and the model its crop pass runs
     // when the config names one (the detector at a smaller input). A crop

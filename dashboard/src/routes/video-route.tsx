@@ -12,8 +12,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useResource } from "@/hooks/use-resource";
 import { assignmentRows, showsLongRangeRadio } from "@/lib/video-page";
-import { fmtBitrate, fmtNum } from "@/shared/format";
-import { capturedLabel, fetchSnapshot } from "@/shared/api/snapshot";
+import { fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
+import { capturedLabel, fetchSnapshot } from "@ados/web-shared/api/snapshot.ts";
 
 interface VideoCamerasResponse {
   cameras: Array<{

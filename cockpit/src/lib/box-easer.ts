@@ -4,7 +4,7 @@
 // elements. A moving box therefore costs no React render per frame; the loop
 // runs only until every box has converged.
 
-import { advanceBoxes, smoothingAlpha, type SmoothBox } from "@/shared/hud/box-smoothing";
+import { advanceBoxes, smoothingAlpha, type SmoothBox } from "@ados/web-shared/hud/box-smoothing.ts";
 
 /** The 2D map from a box's laid-out rect onto its eased rect. */
 export interface BoxTransform {

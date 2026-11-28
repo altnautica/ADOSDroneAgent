@@ -3,7 +3,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ados_protocol::rest::RestError;
+use crate::rest::RestError;
 use serde_json::{json, Value};
 
 use super::{Batch, ParamsTab, ROUTE};

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { sidebarAsideClass } from "@/components/layout/sidebar-layout";
 import { cn } from "@/lib/utils";
-import { ErrorBoundary } from "@/shared/error-boundary";
+import { ErrorBoundary } from "@ados/web-shared/error-boundary.tsx";
 import { useUiStore } from "@/stores/ui-store";
 
 // The drawer brings the Radix dialog stack; it loads on the first open.

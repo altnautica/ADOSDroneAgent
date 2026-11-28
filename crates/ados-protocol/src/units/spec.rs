@@ -7,7 +7,9 @@ pub enum Category {
     Core,
     /// Started when its hardware or opt-in is present.
     Hardware,
-    /// Brought up by its own enablement; the supervisor adopts it.
+    /// Started by the supervisor with the rest of the installer's set (the
+    /// control front, the first-boot portal), not on hardware detection;
+    /// stopped after the hardware tier.
     OnDemand,
 }
 
@@ -22,18 +24,20 @@ impl Category {
     }
 }
 
-/// How the installer enable-links a unit.
+/// The profiles an install brings a unit up on. The supervisor's start brings
+/// up the [`UnitSpec::category`] rows marked here; only a unit whose file has
+/// an `[Install]` section ([`UnitSpec::wanted_by`]) is enable-linked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Install {
-    /// Enabled on every install, whatever the profile. Each such unit
-    /// self-gates (a `ConditionPathExists`, or an `ExecStart` guard), so the
-    /// link is a clean no-op on a board without its hardware.
+    /// Brought up on every install, whatever the profile. Each such unit
+    /// self-gates (a `ConditionPathExists`, or an `ExecStart` guard), so it is
+    /// a clean no-op on a board without its hardware.
     Universal,
-    /// Enabled on an install of one of the unit's `profiles`.
+    /// Brought up on an install of one of the unit's `profiles`.
     Profile,
-    /// Not enable-linked from the table: the supervisor starts it, or a
-    /// dedicated install step owns its enablement (the opt-in logging store,
-    /// the power re-assert oneshot).
+    /// Not brought up by the install: the supervisor starts it on detection,
+    /// or a dedicated install step owns it (the opt-in logging store, the
+    /// power re-assert oneshot).
     None,
 }
 
@@ -57,15 +61,21 @@ pub struct UnitSpec {
     /// manage (the supervisor itself, boot oneshots, units pulled up by
     /// `WantedBy=`).
     pub category: Option<Category>,
+    /// The `WantedBy=` target of the unit file's `[Install]` section, or
+    /// `None` when the file has none. Only such a unit is enable-linked; the
+    /// supervisor's start is the gate for the units it manages, so none of
+    /// them is `WantedBy=` it.
+    pub wanted_by: Option<&'static str>,
     /// The agent profiles the unit applies to. Empty means every profile.
     pub profiles: &'static [&'static str],
     /// The ground-station roles that own the unit. Empty means any role.
     pub roles: &'static [&'static str],
-    /// How the installer enable-links it.
+    /// Which profiles the install brings it up on.
     pub install: Install,
     /// The install's `start` step kicks it with `--no-block` on its profiles.
     pub start_on_install: bool,
-    /// The install's health gate requires it enabled on its profiles.
+    /// The install's health gate requires it deployed (enabled or static) on
+    /// its profiles.
     pub health_check: bool,
     /// `POST /api/services/{name}/restart` may restart it.
     pub api_restartable: bool,
@@ -122,6 +132,7 @@ pub(super) const GS_VISOR: &[&str] = &["ground_station", "visor"];
 pub(super) const BASE: UnitSpec = UnitSpec {
     name: "",
     category: None,
+    wanted_by: None,
     profiles: &[],
     roles: &[],
     install: Install::None,
@@ -141,13 +152,14 @@ pub(super) const fn boot_oneshot(name: &'static str) -> UnitSpec {
     UnitSpec {
         name,
         install: Install::Universal,
+        wanted_by: Some("multi-user.target"),
         api_restartable: false,
         self_terminating: true,
         ..BASE
     }
 }
 
-/// A ground-station unit the installer enables, starts and tears down.
+/// A ground-station unit the install brings up, starts and tears down.
 pub(super) const fn gs_unit(name: &'static str, category: Option<Category>) -> UnitSpec {
     UnitSpec {
         name,

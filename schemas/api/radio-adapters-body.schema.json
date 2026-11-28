@@ -1,0 +1,165 @@
+{
+  "$defs": {
+    "AdapterRole": {
+      "description": "What an adapter is used for.\n\n`rxtx` receives and carries the transmit lanes, `rx` only receives, `tx`\nonly transmits, and `mesh` is left out of WFB entirely for the batman-adv\nmesh carrier.",
+      "enum": [
+        "rxtx",
+        "rx",
+        "tx",
+        "mesh"
+      ],
+      "type": "string"
+    },
+    "DiversityReport": {
+      "description": "Combined-versus-single receive loss over one window.",
+      "properties": {
+        "best_single_loss_pct": {
+          "description": "Loss of the best single receive adapter over the same window, in\npercent. `None` until a window carried traffic.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "combined_loss_pct": {
+          "description": "Loss after combining every receive adapter, in percent. `None` until a\nwindow carried traffic.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rx_adapters": {
+          "description": "Adapters handed to `wfb_rx` (`rx` and `rxtx` roles).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rx_adapters",
+        "combined_loss_pct",
+        "best_single_loss_pct"
+      ],
+      "type": "object"
+    },
+    "RadioAdapterReport": {
+      "description": "One adapter's identity, role and receive counters.",
+      "properties": {
+        "antenna": {
+          "description": "The operator's antenna label from config, `None` when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "driver": {
+          "type": "string"
+        },
+        "fec_rec": {
+          "description": "FEC recoveries for this adapter: the decoder's count with a single\nreceive adapter. The decoder reports one combined count, so this is\n`None` (null) whenever more than one adapter receives.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "iface": {
+          "type": "string"
+        },
+        "lost": {
+          "description": "Frames this adapter missed since the receive chain started. An\nestimate with more than one receive adapter: the decoder's frame total\nminus what this adapter's chains counted, where the per-antenna counts\ninclude FEC parity frames and the decoder's lost count is data-only.\nExact (the decoder's own count) with a single receive adapter.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mac": {
+          "description": "The adapter's MAC address, `None` when it could not be read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "packets": {
+          "description": "Frames this adapter received since the receive chain started.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "role": {
+          "$ref": "#/$defs/AdapterRole"
+        },
+        "rssi_dbm": {
+          "description": "Average RSSI per receive chain over the last stats interval, in chain\norder. Empty when the adapter received nothing in that interval.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "tx_active": {
+          "description": "True for the adapter carrying the transmit lanes.",
+          "type": "boolean"
+        },
+        "usb_path": {
+          "description": "The USB device path (`1-1.2`), `None` when the adapter is not USB-backed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verified": {
+          "description": "Monitor mode was set and read back on this adapter.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "iface",
+        "mac",
+        "usb_path",
+        "driver",
+        "role",
+        "antenna",
+        "tx_active",
+        "rssi_dbm",
+        "packets",
+        "lost",
+        "fec_rec",
+        "verified"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `{present, adapters, diversity}` body. Default is the honest empty shape\nserved when no receive plane is reporting (`present: false`, no adapters,\nnull loss figures).",
+  "properties": {
+    "adapters": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/RadioAdapterReport"
+      },
+      "type": "array"
+    },
+    "diversity": {
+      "$ref": "#/$defs/DiversityReport",
+      "default": {
+        "best_single_loss_pct": null,
+        "combined_loss_pct": null,
+        "rx_adapters": 0
+      }
+    },
+    "present": {
+      "default": false,
+      "description": "True when a receive plane is reporting a current per-adapter picture.\nThe receive plane writes only `adapters` and `diversity` into the\n`wfb-stats` sidecar; the reader sets this.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "present",
+    "adapters",
+    "diversity"
+  ],
+  "title": "RadioAdaptersBody",
+  "type": "object"
+}

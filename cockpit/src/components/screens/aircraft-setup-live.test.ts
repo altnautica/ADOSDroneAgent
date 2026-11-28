@@ -8,23 +8,23 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import "@/shared/i18n";
-import type * as SetupClient from "@/shared/setup-wizard/client";
-import type { SetupFrame, SetupStatus, SetupStep, StepState, Wizard } from "@/shared/setup-wizard/types";
-import { useFcSetup, type FcSetupController } from "@/shared/setup-wizard/use-fc-setup";
-import { WizardView, type WizardViewProps } from "@/shared/setup-wizard/wizard-view";
+import "@ados/web-shared/i18n.ts";
+import type * as SetupClient from "@ados/web-shared/setup-wizard/client.ts";
+import type { SetupFrame, SetupStatus, SetupStep, StepState, Wizard } from "@ados/web-shared/setup-wizard/types.ts";
+import { useFcSetup, type FcSetupController } from "@ados/web-shared/setup-wizard/use-fc-setup.ts";
+import { WizardView, type WizardViewProps } from "@ados/web-shared/setup-wizard/wizard-view.tsx";
 
 const client = vi.hoisted(() => ({
   fetchSetupStatus: vi.fn<() => Promise<SetupStatus>>(),
   onFrame: null as ((frame: SetupFrame) => void) | null,
 }));
 
-vi.mock("@/shared/setup-wizard/client", async (importOriginal) => {
+vi.mock("@ados/web-shared/setup-wizard/client.ts", async (importOriginal) => {
   const real = await importOriginal<typeof SetupClient>();
   return { ...real, fetchSetupStatus: client.fetchSetupStatus };
 });
 
-vi.mock("@/shared/setup-wizard/transport", () => ({
+vi.mock("@ados/web-shared/setup-wizard/transport.ts", () => ({
   pageSetupTransport: {
     get: () => Promise.reject(new Error("unused")),
     post: () => Promise.reject(new Error("unused")),

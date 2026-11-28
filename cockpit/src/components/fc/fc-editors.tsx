@@ -15,7 +15,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { setDocumented, toggleBit, undocumentedBits } from "@/lib/fc-config";
 import { useWantsKeyboard } from "@/hooks/use-wants-keyboard";
 import { cn } from "@/lib/utils";
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 /** A text entry holding its own text until Enter or blur, then handing the text
  *  to `onCommit`; Escape restores the shown value. */

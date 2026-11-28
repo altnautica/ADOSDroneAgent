@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/vision/demand` body.",
+  "properties": {
+    "camera_id": {
+      "description": "The camera to run it on.",
+      "type": "string"
+    },
+    "hold_s": {
+      "description": "Seconds to hold it on, `0..=60`; `0` releases this owner's lease.",
+      "format": "double",
+      "type": "number"
+    },
+    "kind": {
+      "default": null,
+      "description": "What to run: `detection` (default), `depth` or `surfaces`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "owner": {
+      "default": null,
+      "description": "Who holds the lease; one owner's renew or release never touches\nanother's. Default `operator`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "camera_id",
+    "hold_s"
+  ],
+  "title": "DemandBody",
+  "type": "object"
+}

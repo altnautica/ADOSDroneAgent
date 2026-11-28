@@ -39,7 +39,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::config_store::{section, section_path, update_config};
+use ados_control_core::config_store::{section, section_path, update_config};
 
 /// The sidecar `ados-radio`'s hop supervisor writes on a newly-learned peer:
 /// `{"peer_device_id": "<id>"}`.
@@ -156,6 +156,34 @@ mod tests {
 
         std::fs::write(&path, b"not json {{{").unwrap();
         assert_eq!(latched_peer_device_id(&path), None);
+    }
+
+    /// The radio-learned peer id must land on the key the ground-station status
+    /// route reads.
+    ///
+    /// Two halves that never met: `ados-radio` latched the beacon's device id
+    /// into `peer-backfill.json` and nothing read it, so
+    /// `paired_drone.device_id` was null on every auto-bound rig, across
+    /// reboots. Asserting the write and the read against one file is what
+    /// keeps the two ends on the same key.
+    #[test]
+    fn a_backfilled_peer_id_is_what_the_status_route_reports() {
+        use ados_control_gs::routes::gs_status::config_gs_peer;
+        use serde_json::{json, Value};
+
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("config.yaml");
+        std::fs::write(&cfg, "agent:\n  name: my-gs\n").unwrap();
+
+        assert_eq!(
+            config_gs_peer(&cfg),
+            Value::Null,
+            "null before the back-fill"
+        );
+
+        persist_peer_device_id(&cfg, true, "drone-abc").expect("the back-fill persists");
+
+        assert_eq!(config_gs_peer(&cfg), json!("drone-abc"));
     }
 
     #[test]

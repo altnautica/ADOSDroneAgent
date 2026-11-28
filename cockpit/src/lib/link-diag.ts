@@ -8,7 +8,7 @@
 
 import { KeyRound, Radar, SignalHigh, WifiOff, Zap, type LucideIcon } from "lucide-react";
 
-import type { Tone } from "@/lib/tone";
+import type { Tone } from "@ados/web-shared/tone.ts";
 
 export interface LinkDiagView {
   /** The semantic colour for the verdict. */

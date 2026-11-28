@@ -56,8 +56,11 @@ pub(super) fn emit_failover(events: &EventEmitter, state: FailoverState) {
     events.emit("wfb.pair.failover", level, detail);
 }
 
-/// Stateful writer for the failover sidecar. Dedups identical syncs (writes on a
-/// transition only) and writes atomically (tmp sibling + rename, mode 0o644).
+/// Stateful writer for the failover sidecar. Writes atomically (tmp sibling +
+/// rename, mode 0o644). [`Self::sync`] reports a transition; [`Self::refresh`]
+/// rewrites the current state so the file's mtime stays inside the registry
+/// freshness window (`wfb_failover`, 10 s) while the auto-pair loop runs. A
+/// reader takes an aged file as a stopped loop.
 ///
 /// The body is `{"state": "<value>"}` rendered the same way the Python writer
 /// rendered it (two-space indent), so the file is byte-identical regardless of
@@ -88,6 +91,23 @@ impl FailoverWriter {
         if self.last == Some(state) {
             return false;
         }
+        if self.write(state) {
+            self.last = Some(state);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Rewrite the current state, so the reading stays fresh. A no-op before
+    /// the first [`Self::sync`].
+    pub fn refresh(&mut self) {
+        if let Some(state) = self.last {
+            self.write(state);
+        }
+    }
+
+    fn write(&self, state: FailoverState) -> bool {
         // Two-space indent + no trailing newline, matching the prior writer's
         // shape. The additive `version` field is a best-effort schema-drift
         // signal for readers; `state` stays the load-bearing value.
@@ -97,10 +117,7 @@ impl FailoverWriter {
             state.as_str()
         );
         match ados_protocol::sidecar::write_atomic(&self.path, body.as_bytes(), 0o644) {
-            Ok(()) => {
-                self.last = Some(state);
-                true
-            }
+            Ok(()) => true,
             Err(exc) => {
                 tracing::warn!(error = %exc, state = state.as_str(), "wfb_failover_state_persist_failed");
                 false

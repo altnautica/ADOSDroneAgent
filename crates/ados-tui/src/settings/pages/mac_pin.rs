@@ -2,7 +2,7 @@
 //! verdicts, `p` pin / `x` unpin on the focused adapter, and the two
 //! `network.mac_pin.*` config switches.
 
-use ados_protocol::rest::RestError;
+use crate::rest::RestError;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};

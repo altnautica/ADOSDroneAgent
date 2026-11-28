@@ -87,7 +87,7 @@ pub(super) async fn control_loop(
                     }
                     live.reconfigure(cfg);
                 }
-                if signing_holds(&fc, &status).await {
+                if signing_holds(&fc, &status) {
                     return LoopExit::Ineligible(live.cfg.clone());
                 }
                 continue;

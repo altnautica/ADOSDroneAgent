@@ -16,10 +16,10 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-import layoutJson from "@/shared/cockpit-spec/layout.json";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
 import { flyHereArgs, sendFcReposition } from "@/lib/fly-here";
-import { ApiError } from "@/shared/api-fetch";
-import { specText } from "@/shared/hud/spec-text";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const point = { lat: 12.9716, lon: 77.5946, alt_m: 25 };
 const answers = (body: unknown) => {

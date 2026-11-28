@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import type { WifiSavedConnection } from "@/shared/api/types";
+import type { WifiSavedConnection } from "@ados/web-shared/api/types.ts";
 
 interface Props {
   connection: WifiSavedConnection;

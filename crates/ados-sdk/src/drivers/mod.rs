@@ -1,9 +1,7 @@
 //! Hardware driver traits for driver-layer plugins.
 //!
-//! Ports `ados.sdk.drivers`. A driver-plugin implements one of these traits and
-//! registers the instance with the host's peripheral manager from its
-//! `on_start` hook (via [`crate::context::PeripheralClient`]). The host owns
-//! discovery and arbitration; the driver answers `discover` honestly, opens
+//! Ports `ados.sdk.drivers`. A driver-plugin implements one of these traits
+//! for the device it owns: the driver answers `discover` honestly, opens
 //! sessions on demand, and yields samples until the session closes.
 //!
 //! Each trait mirrors the matching Python abstract base class method-for-method.
@@ -40,9 +38,8 @@ pub use payload_actuator::{
 /// `state_iterator` / `telemetry_iterator`. Boxed so the trait is object-safe.
 pub type SampleStream<T> = Pin<Box<dyn Stream<Item = DriverResult<T>> + Send>>;
 
-/// A unique, short reference id for a driver instance the host records. The
-/// peripheral manager never sees the live driver object; it routes by this id.
-/// Mirrors `_driver_ref`: `driver_id` else the type name.
+/// A unique, short reference id for a driver instance within one plugin
+/// process: the driver's `driver_id`, else its type name.
 pub trait DriverRef {
     /// A stable id for this driver instance within one plugin process.
     fn driver_id(&self) -> &str;

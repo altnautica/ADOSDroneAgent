@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { engineContext } from "@/hooks/use-gamepad";
 import { tipsArmState, tourAirborne } from "@/lib/controller-tour";
 import { whenSatisfied } from "@/lib/pad/gesture-engine";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { feedbackAlert } from "@/shared/hud/pilot-feedback";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { feedbackAlert } from "@ados/web-shared/hud/pilot-feedback.ts";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 

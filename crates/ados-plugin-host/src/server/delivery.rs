@@ -318,50 +318,6 @@ impl<H: HostServices> Connection<H> {
     }
 }
 
-/// One connection's subscription state, borrowed together so a token
-/// adoption can prune it in one place.
-pub(super) struct Subscriptions<'a> {
-    pub(super) events: &'a mut Vec<String>,
-    pub(super) mavlink: &'a mut Vec<String>,
-    pub(super) vision: &'a mut Vec<String>,
-    pub(super) detections: &'a mut Vec<String>,
-    pub(super) button: &'a mut bool,
-    pub(super) msp: &'a mut bool,
-    pub(super) aux: &'a mut bool,
-    pub(super) display_zone: &'a mut bool,
-    pub(super) telemetry: &'a mut bool,
-}
-
-/// The per-subscription forwarder tasks of one connection, each tagged with
-/// the subscribe method that armed it, so a revoke can stop exactly the
-/// streams it no longer covers.
-#[derive(Default)]
-pub(super) struct Forwarders(pub(super) Vec<(Method, JoinHandle<()>)>);
-
-impl Forwarders {
-    pub(super) fn push(&mut self, method: Method, task: JoinHandle<()>) {
-        self.0.push((method, task));
-    }
-
-    /// Abort and drop every forwarder whose method `revoked` selects.
-    pub(super) fn abort_where(&mut self, revoked: impl Fn(Method) -> bool) {
-        self.0.retain(|(method, task)| {
-            if revoked(*method) {
-                task.abort();
-                false
-            } else {
-                true
-            }
-        });
-    }
-
-    pub(super) fn abort_all(self) {
-        for (_, task) in self.0 {
-            task.abort();
-        }
-    }
-}
-
 /// One subscribed MAVLink frame to push, tagged with the subscription's
 /// msg_name. The per-subscription forwarder builds these into the merged
 /// delivery channel the connection's select loop drains.

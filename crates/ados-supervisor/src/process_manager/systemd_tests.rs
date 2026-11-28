@@ -12,6 +12,16 @@ fn only_a_reported_state_is_a_verdict() {
     assert_eq!(is_active_verdict("  \n"), None);
 }
 
+#[test]
+fn a_start_or_restart_in_flight_is_a_transition() {
+    assert_eq!(transitioning_verdict("activating\n"), Some(true));
+    assert_eq!(transitioning_verdict("deactivating"), Some(true));
+    assert_eq!(transitioning_verdict("active"), Some(false));
+    assert_eq!(transitioning_verdict("inactive"), Some(false));
+    assert_eq!(transitioning_verdict("failed"), Some(false));
+    assert_eq!(transitioning_verdict(""), None);
+}
+
 /// `systemctl show` for a unit still holding its runtime record. The clean
 /// shape is a run that exited 0 while something referenced the unit.
 #[test]

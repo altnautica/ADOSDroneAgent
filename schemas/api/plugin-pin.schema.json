@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The version auto-update now holds the plugin at (`null`: unpinned).",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "pinned_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "plugin_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "ok",
+    "plugin_id",
+    "pinned_version"
+  ],
+  "title": "PluginPin",
+  "type": "object"
+}

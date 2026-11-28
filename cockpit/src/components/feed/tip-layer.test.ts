@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TipLayer } from "@/components/feed/tip-layer";
-import tipsJson from "@/shared/cockpit-spec/tips.json";
+import tipsJson from "@ados/web-shared/cockpit-spec/tips.json";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStore } from "@/stores/nav-store";
 import { useTipsStore } from "@/stores/tips-store";

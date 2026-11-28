@@ -3,7 +3,7 @@
 use super::*;
 
 /// Read the current camera state, staleness-gated through the shared
-/// [`ados_video::camera_state::read_effective_state`] reader.
+/// [`ados_protocol::camera_state::read_effective_state`] reader.
 ///
 /// A lingering sidecar from a stopped pipeline must not keep advertising a
 /// camera as ready, so an un-refreshed file reads as unknown rather than as its

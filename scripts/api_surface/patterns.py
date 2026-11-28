@@ -26,11 +26,19 @@ CLIENTS = [
     ("agent dashboard", REPO / "dashboard" / "src", {".ts", ".tsx"}),
     ("agent cockpit", REPO / "cockpit" / "src", {".ts", ".tsx"}),
     ("ados CLI", REPO / "src" / "ados" / "cli", {".py"}),
+    # The TUI root covers its REST client (`rest.rs`) too.
     ("ados TUI", REPO / "crates" / "ados-tui" / "src", {".rs"}),
-    # The REST client module only: the rest of the protocol crate is IPC, relay
-    # and codec code whose `/api/...` strings are forwarded paths, not calls.
-    ("Rust REST client", REPO / "crates" / "ados-protocol" / "src" / "rest.rs", {".rs"}),
 ]
+
+# The client families a CI job may name with `--require <family>`: each one's
+# roots must exist, in any checkout. A client repository's own CI checks out
+# the agent beside itself, outside the monorepo, where an absent root would
+# otherwise be skipped and the job would pass having scanned nothing of it.
+REQUIRE_FAMILIES = {
+    "gcs": ("Mission Control",),
+    "android": ("Android GCS app", "Android GCS core", "Android GCS feature"),
+    "mcp": ("ADOS-MCP",),
+}
 
 # Present only in the full monorepo checkout.
 MONOREPO_MARKER = MONOREPO / ".gitmodules"
@@ -138,6 +146,12 @@ KOTLIN_STRING = re.compile(r'"((?:\\.|\$\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|[^"\\])*
 KOTLIN_CONST = re.compile(r'\bval\s+([A-Z][A-Z0-9_]*)\s*=\s*"((?:api/|whep|hls/)[^"$]*)"')
 KOTLIN_PATH = re.compile(r"^(?:api/|whep(?:/|$)|hls/)[^\s]*$")
 KOTLIN_REF = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+# A file-local helper that returns a path PREFIX its callers extend
+# (`private fun stepPath(w: String, s: String) =` with the string on the same
+# or the next line). The prefix is no route of its own, so its declaration is
+# not a call site; each `"${stepPath(w, s)}/run"` is resolved with the helper's
+# body spliced in, so the full path the caller builds is what gets checked.
+KOTLIN_PATH_HELPER = re.compile(r"\bprivate\s+fun\s+([a-z]\w*)\s*\([^()]*\)\s*=\s*(.*)$")
 # The verb a Kotlin call site states beyond `"POST", "api/..."` on one line:
 # the client's own helpers (`get(path)` and `bytes(path)` are GETs, the plugin
 # API's `post(path)` a POST), or a verb argument alone on the line above the

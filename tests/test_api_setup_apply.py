@@ -372,7 +372,8 @@ def test_apply_advanced_surfaces_a_failed_log_level_persist() -> None:
 
 def test_setters_report_a_failed_write_instead_of_success() -> None:
     from ados.setup.models import UiApplyRequest, WfbApplyRequest
-    from ados.setup.profile import apply_profile, apply_ui, apply_wfb
+    from ados.setup.profile import apply_profile
+    from ados.setup.sections import apply_ui, apply_wfb
     from ados.setup.service import apply_cloud_choice
 
     failing = _facade(save_result=False)

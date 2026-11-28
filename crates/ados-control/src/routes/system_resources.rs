@@ -11,14 +11,44 @@
 //! the stable scalars (`cpu_count`, the `*_total_*` capacities) are the
 //! contract.
 
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use axum::Json;
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
 const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
+
+/// `GET /api/system`: the host resource snapshot. Every reading is null in the
+/// degraded shape, which alone carries `available: false`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SystemResources {
+    pub cpu_percent: Option<f64>,
+    #[schemars(with = "Option<u64>")]
+    pub cpu_count: Value,
+    pub memory_total_mb: Option<i64>,
+    pub memory_used_mb: Option<i64>,
+    pub memory_available_mb: Option<i64>,
+    pub memory_cache_mb: Option<i64>,
+    pub memory_percent: Option<f64>,
+    pub swap_total_mb: Option<i64>,
+    pub swap_used_mb: Option<i64>,
+    pub swap_percent: Option<f64>,
+    pub disk_total_gb: Option<f64>,
+    pub disk_used_gb: Option<f64>,
+    pub disk_percent: Option<f64>,
+    /// Degrees C per sensor, keyed by sensor name.
+    #[schemars(with = "BTreeMap<String, f64>")]
+    pub temperatures: Value,
+    /// `false` on the degraded shape; absent when the readings are real.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub available: Option<bool>,
+}
 
 /// `GET /api/system`. Guaranteed 200: degrades to the null shape rather than a
 /// 500 when neither the store nor the host read yields a usable snapshot.
@@ -28,21 +58,18 @@ const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 /// not the running collector — it falls back to a direct host read (`hw_local`)
 /// shaped as the same signal map, so the surface reports real numbers instead of
 /// the all-zero default. Only when both are empty does it serve the degraded shape.
-pub async fn get_system_resources(State(state): State<AppState>) -> Json<Value> {
+pub async fn get_system_resources(State(state): State<AppState>) -> Json<SystemResources> {
     let signals = match state.logd.latest_hw_signals().await {
         Some(s) => s,
-        None => crate::hw_local::collect_signals(),
+        None => ados_control_core::hw_local::collect_signals(),
     };
-    match derive_system(&signals) {
-        Some(body) => Json(body),
-        None => Json(degraded()),
-    }
+    Json(derive_system(&signals).unwrap_or_else(degraded))
 }
 
 /// Map merged hardware signals to the `/api/system` 14-field shape, or `None`
 /// when an essential field is missing (memory total + available, aggregate CPU,
 /// filesystem total + used — the same essential set as `derive_resources`).
-fn derive_system(signals: &Map<String, Value>) -> Option<Value> {
+fn derive_system(signals: &Map<String, Value>) -> Option<SystemResources> {
     let total = signal_num(signals, "mem.total_bytes")?;
     let avail = signal_num(signals, "mem.avail_bytes")?;
     let cpu = signal_num(signals, "cpu.util.all")?;
@@ -71,22 +98,23 @@ fn derive_system(signals: &Map<String, Value>) -> Option<Value> {
         0.0
     };
 
-    Some(json!({
-        "cpu_percent": round1(cpu),
-        "cpu_count": cpu_count(),
-        "memory_total_mb": round_int(total / BYTES_PER_MB),
-        "memory_used_mb": round_int(used / BYTES_PER_MB),
-        "memory_available_mb": round_int(avail / BYTES_PER_MB),
-        "memory_cache_mb": round_int(cache / BYTES_PER_MB),
-        "memory_percent": memory_percent,
-        "swap_total_mb": round_int(swap_total / BYTES_PER_MB),
-        "swap_used_mb": round_int(swap_used / BYTES_PER_MB),
-        "swap_percent": swap_percent,
-        "disk_total_gb": round1(disk_total / BYTES_PER_GB),
-        "disk_used_gb": round1(disk_used / BYTES_PER_GB),
-        "disk_percent": disk_percent,
-        "temperatures": temperatures(signals, std::path::Path::new(THERMAL_ROOT)),
-    }))
+    Some(SystemResources {
+        cpu_percent: Some(round1(cpu)),
+        cpu_count: cpu_count(),
+        memory_total_mb: Some(round_int(total / BYTES_PER_MB)),
+        memory_used_mb: Some(round_int(used / BYTES_PER_MB)),
+        memory_available_mb: Some(round_int(avail / BYTES_PER_MB)),
+        memory_cache_mb: Some(round_int(cache / BYTES_PER_MB)),
+        memory_percent: Some(memory_percent),
+        swap_total_mb: Some(round_int(swap_total / BYTES_PER_MB)),
+        swap_used_mb: Some(round_int(swap_used / BYTES_PER_MB)),
+        swap_percent: Some(swap_percent),
+        disk_total_gb: Some(round1(disk_total / BYTES_PER_GB)),
+        disk_used_gb: Some(round1(disk_used / BYTES_PER_GB)),
+        disk_percent: Some(disk_percent),
+        temperatures: temperatures(signals, std::path::Path::new(THERMAL_ROOT)),
+        available: None,
+    })
 }
 
 /// The per-sensor temperature map, built from the `thermal.<sensor>_c` signals:
@@ -165,24 +193,24 @@ fn thermal_zones(root: &std::path::Path) -> Map<String, Value> {
 /// AND no psutil). All fields null + `available: false` so the dashboard renders
 /// "—" rather than misleading zeros. The native reaches this only when the store
 /// is unreachable (it has no psutil to fall back to).
-fn degraded() -> Value {
-    json!({
-        "cpu_percent": Value::Null,
-        "cpu_count": Value::Null,
-        "memory_total_mb": Value::Null,
-        "memory_used_mb": Value::Null,
-        "memory_available_mb": Value::Null,
-        "memory_cache_mb": Value::Null,
-        "memory_percent": Value::Null,
-        "swap_total_mb": Value::Null,
-        "swap_used_mb": Value::Null,
-        "swap_percent": Value::Null,
-        "disk_total_gb": Value::Null,
-        "disk_used_gb": Value::Null,
-        "disk_percent": Value::Null,
-        "temperatures": {},
-        "available": false,
-    })
+fn degraded() -> SystemResources {
+    SystemResources {
+        cpu_percent: None,
+        cpu_count: Value::Null,
+        memory_total_mb: None,
+        memory_used_mb: None,
+        memory_available_mb: None,
+        memory_cache_mb: None,
+        memory_percent: None,
+        swap_total_mb: None,
+        swap_used_mb: None,
+        swap_percent: None,
+        disk_total_gb: None,
+        disk_used_gb: None,
+        disk_percent: None,
+        temperatures: Value::Object(Map::new()),
+        available: Some(false),
+    }
 }
 
 /// The logical CPU count: the total online
@@ -197,10 +225,10 @@ fn cpu_count() -> Value {
             if n > 0 {
                 json!(n)
             } else {
-                crate::hw_local::cpu_count_fallback()
+                ados_control_core::hw_local::cpu_count_fallback()
             }
         }
-        Err(_) => crate::hw_local::cpu_count_fallback(),
+        Err(_) => ados_control_core::hw_local::cpu_count_fallback(),
     }
 }
 
@@ -285,9 +313,10 @@ mod tests {
         // Assert against the real host read rather than a fixture: a fixture
         // would prove the mapping and say nothing about whether the fallback
         // actually populates the fields the mapping needs.
-        let signals = crate::hw_local::collect_signals();
+        let signals = ados_control_core::hw_local::collect_signals();
         let body = derive_system(&signals)
             .expect("the direct host read must satisfy the essential signal set");
+        let body = serde_json::to_value(body).unwrap();
         for field in ["memory_total_mb", "cpu_percent", "disk_total_gb"] {
             assert!(
                 body.get(field).is_some_and(|v| !v.is_null()),
@@ -310,7 +339,7 @@ mod tests {
             ("thermal.cpu_thermal_c", 47.5),
             ("thermal.primary_c", 47.5),
         ]);
-        let v = derive_system(&s).expect("essentials present");
+        let v = serde_json::to_value(derive_system(&s).expect("essentials present")).unwrap();
         assert_eq!(v["cpu_percent"], json!(12.3));
         assert_eq!(v["memory_total_mb"], json!(4096));
         assert_eq!(v["memory_used_mb"], json!(3072));
@@ -339,7 +368,7 @@ mod tests {
 
     #[test]
     fn degraded_shape_is_all_null_plus_available_false() {
-        let d = degraded();
+        let d = serde_json::to_value(degraded()).unwrap();
         assert_eq!(d["cpu_percent"], Value::Null);
         assert_eq!(d["available"], json!(false));
         assert_eq!(d["temperatures"], json!({}));

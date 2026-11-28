@@ -134,9 +134,15 @@ pub(super) async fn run_direct(
     // config replies correlate by request id inside the tunnel, so one ingress
     // serves the whole fleet the same way the RPC response ingest does. Built
     // unconditionally and harmless when the channel is opted out — nothing is
-    // bound to the ingress port then, so a frame is counted and dropped.
-    let config_tunnel_ingest =
-        Arc::new(ados_protocol::config_tunnel_ingest::ConfigTunnelIngest::at_configured_port());
+    // bound to the ingress port then, so a frame is counted and dropped. A
+    // malformed `radio.tunnel` is logged by the reader; the hand-off then
+    // targets the default port, where the tunnel service binds too.
+    let config_tunnel_ingest = Arc::new(
+        ados_protocol::config_tunnel_ingest::ConfigTunnelIngest::new(
+            ados_config::tunnel_ingress::ingress_port()
+                .unwrap_or(ados_protocol::config_tunnel_ingest::DEFAULT_INGRESS_PORT),
+        ),
+    );
     // This node's own installed plugins and their contract versions, read once.
     // The identity consumer compares a peer's advertised inventory against this
     // so an upgrade-mixed pair (each half on a different plugin build) is

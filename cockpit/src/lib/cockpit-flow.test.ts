@@ -18,9 +18,9 @@ import {
   modeResultText,
   visibleBanner,
 } from "@/lib/cockpit-flow";
-import layoutJson from "@/shared/cockpit-spec/layout.json";
-import { parsePilotState, type PilotState } from "@/shared/hud/cockpit-frames";
-import { chipFacts, flightStateChip } from "@/shared/hud/flight-state";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
+import { parsePilotState, type PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { chipFacts, flightStateChip } from "@ados/web-shared/hud/flight-state.ts";
 
 const PILOT_FRAME = JSON.parse(
   readFileSync(path.resolve(__dirname, "../../../crates/ados-control/tests/fixtures/pilot-frame.json"), "utf8"),

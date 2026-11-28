@@ -104,7 +104,7 @@ fn surfaces_quiet_before_arming_are_not_watched() {
     w.airborne(copter::GUIDED);
     run_with(&mut w, 12_000, &[(PHONE, "android")]);
     assert!(!returned(&w), "mode {}", w.mode);
-    assert_eq!(w.p.failsafe.instances.unrecovered(), None);
+    assert_eq!(w.p.fs.timers.instances.unrecovered(), None);
 
     let mut w = grounded();
     hb(&mut w, PHONE, "android");
@@ -225,7 +225,7 @@ fn bye_while_disarmed_is_honoured() {
     w.airborne(copter::GUIDED);
     w.run(15_000);
     assert_eq!(w.mode, copter::GUIDED);
-    assert_eq!(w.p.failsafe.instances.unrecovered(), None);
+    assert_eq!(w.p.fs.timers.instances.unrecovered(), None);
 }
 
 /// The last instance saying `bye` in flight counts as silence.
@@ -280,7 +280,7 @@ fn a_bye_is_honoured_only_after_a_takeover() {
     );
     run_with(&mut w, 15_000, &[(TAB, "mc")]);
     assert!(!returned(&w), "mode {}", w.mode);
-    assert_eq!(w.p.failsafe.instances.unrecovered(), None);
+    assert_eq!(w.p.fs.timers.instances.unrecovered(), None);
 }
 
 /// A tab that fired first never masks the phone's own silence later, and the
@@ -291,13 +291,13 @@ fn fired_state_is_kept_per_instance() {
     hb(&mut w, TAB, "mc");
     run_with(&mut w, 11_000, &[(PHONE, "android")]);
     assert!(returned(&w), "the tab fired");
-    assert_eq!(w.p.failsafe.instances.unrecovered(), Some("mc"));
+    assert_eq!(w.p.fs.timers.instances.unrecovered(), Some("mc"));
     // The operator takes the vehicle back from the return.
     act(&mut w, PHONE, "android", "take_control");
     w.run(200);
     assert_eq!(w.mode, copter::GUIDED);
     run_with(&mut w, 2_000, &[(PHONE, "android")]);
-    assert_eq!(w.p.failsafe.instances.unrecovered(), Some("mc"));
+    assert_eq!(w.p.fs.timers.instances.unrecovered(), Some("mc"));
     w.sent.clear();
     w.run(11_000);
     assert!(returned(&w), "the phone's own loss fires: mode {}", w.mode);

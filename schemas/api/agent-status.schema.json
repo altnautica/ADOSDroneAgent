@@ -1,0 +1,190 @@
+{
+  "$defs": {
+    "SystemHealth": {
+      "description": "The host health block `/api/status` and `/api/status/full` carry. An\nunmeasured field is null, never `0.0`.",
+      "properties": {
+        "cpu_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "disk_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "memory_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "temperature": {
+          "description": "The primary thermal zone, degrees C.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "timestamp": {
+          "description": "Request time, ISO-8601 UTC.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cpu_percent",
+        "memory_percent",
+        "disk_percent",
+        "temperature",
+        "timestamp"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": true,
+  "description": "The `GET /api/status` body. The body mixes snake_case and camelCase keys,\nso each camelCase field carries its own rename. `board` is the HAL board\ndict the detector persists (its shape belongs to the detector); the camera\nand reconciler sidecar folds, whose key sets depend on what is fresh on the\nnode, ride in the flattened `extras` map.",
+  "properties": {
+    "board": true,
+    "dependencies": {
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "description": "`{binary: found on PATH}` for the video pipeline's external tools.",
+      "type": "object"
+    },
+    "fcCommandDownGated": {
+      "type": "boolean"
+    },
+    "fcFirmware": {
+      "type": "string"
+    },
+    "fcLinkHint": {
+      "type": "string"
+    },
+    "fcMspArmed": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "fcReachable": {
+      "type": "boolean"
+    },
+    "fcSource": {
+      "type": "string"
+    },
+    "fcVariant": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fc_baud": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "fc_connected": {
+      "type": "boolean"
+    },
+    "fc_port": {
+      "type": "string"
+    },
+    "hasAccelerator": {
+      "type": "boolean"
+    },
+    "health": {
+      "$ref": "#/$defs/SystemHealth"
+    },
+    "heartbeatAgeS": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "host_kind": {
+      "type": "string"
+    },
+    "mavlinkAlive": {
+      "type": "boolean"
+    },
+    "npuTops": {
+      "format": "double",
+      "type": "number"
+    },
+    "perceptionOffloadTarget": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "perceptionTier": {
+      "type": "string"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "role": {
+      "description": "The ground-station mesh role; null on every other profile.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "share_on_lan": {
+      "type": "boolean"
+    },
+    "sim": {
+      "type": "boolean"
+    },
+    "transportOpen": {
+      "type": "boolean"
+    },
+    "uptime_seconds": {
+      "description": "The service uptime from the router snapshot, else the process uptime.",
+      "format": "double",
+      "type": "number"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "uptime_seconds",
+    "profile",
+    "role",
+    "host_kind",
+    "share_on_lan",
+    "board",
+    "health",
+    "fc_connected",
+    "fc_port",
+    "sim",
+    "fc_baud",
+    "transportOpen",
+    "mavlinkAlive",
+    "heartbeatAgeS",
+    "fcSource",
+    "fcLinkHint",
+    "fcCommandDownGated",
+    "fcVariant",
+    "fcMspArmed",
+    "fcFirmware",
+    "fcReachable",
+    "npuTops",
+    "hasAccelerator",
+    "perceptionTier",
+    "perceptionOffloadTarget",
+    "dependencies"
+  ],
+  "title": "AgentStatus",
+  "type": "object"
+}

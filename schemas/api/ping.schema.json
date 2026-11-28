@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/ping`: the agent's wall-clock millisecond stamp.",
+  "properties": {
+    "pong": {
+      "format": "uint128",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "pong"
+  ],
+  "title": "Ping",
+  "type": "object"
+}

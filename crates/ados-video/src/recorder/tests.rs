@@ -1,5 +1,6 @@
 use super::capture::segment_path;
 use super::*;
+use serde_json::json;
 use std::path::Path;
 use tokio::sync::Mutex;
 
@@ -129,6 +130,10 @@ async fn start_and_stop_full_cycle_against_a_fake_ffmpeg() {
     std::env::set_var("PATH", &combined);
 
     let started = rec.start(Some("cycle")).await.expect("start succeeds");
+    // Sorted keys: the bytes the route's `json!` body had.
+    let wire = serde_json::to_string(&started).unwrap();
+    assert_eq!(wire, serde_json::to_value(&started).unwrap().to_string());
+    let started = serde_json::to_value(started).unwrap();
     assert!(rec.is_active().await, "a capture is in flight after start");
     // The start body shape.
     let started_name = started["filename"].as_str().unwrap().to_string();
@@ -147,6 +152,9 @@ async fn start_and_stop_full_cycle_against_a_fake_ffmpeg() {
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
     let stopped = rec.stop().await.expect("stop succeeds");
+    let wire = serde_json::to_string(&stopped).unwrap();
+    assert_eq!(wire, serde_json::to_value(&stopped).unwrap().to_string());
+    let stopped = serde_json::to_value(stopped).unwrap();
     if let Some(p) = path_save {
         std::env::set_var("PATH", p);
     } else {
@@ -193,7 +201,8 @@ async fn a_chatty_ffmpeg_keeps_recording() {
     };
     std::env::set_var("PATH", &combined);
 
-    let started = rec.start(Some("chatty")).await.expect("start succeeds");
+    let started =
+        serde_json::to_value(rec.start(Some("chatty")).await.expect("start succeeds")).unwrap();
     let out_path = std::path::PathBuf::from(started["path"].as_str().unwrap());
     let mut written = false;
     for _ in 0..100 {
@@ -258,7 +267,7 @@ async fn the_capture_is_muxed_as_a_fragmented_mp4() {
     let mut busy_retries = 0;
     let started = loop {
         match rec.start(Some("frag")).await {
-            Ok(started) => break started,
+            Ok(started) => break serde_json::to_value(started).unwrap(),
             Err(e) if e.message.contains("Text file busy") && busy_retries < 20 => {
                 busy_retries += 1;
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -338,7 +347,7 @@ async fn an_interrupted_capture_continues_in_a_new_segment() {
     let mut busy_retries = 0;
     let started = loop {
         match rec.start(Some("seg")).await {
-            Ok(started) => break started,
+            Ok(started) => break serde_json::to_value(started).unwrap(),
             Err(e) if e.message.contains("Text file busy") && busy_retries < 20 => {
                 busy_retries += 1;
                 tokio::time::sleep(Duration::from_millis(20)).await;
@@ -361,7 +370,7 @@ async fn an_interrupted_capture_continues_in_a_new_segment() {
     }
     assert!(seen, "a new segment starts after the capture exits");
 
-    let stopped = rec.stop().await.expect("stop succeeds");
+    let stopped = serde_json::to_value(rec.stop().await.expect("stop succeeds")).unwrap();
     assert_eq!(stopped["filename"].as_str().unwrap(), first);
     assert_eq!(stopped["segments"], json!([first, second]));
     assert_eq!(stopped["interrupted_count"], 1);

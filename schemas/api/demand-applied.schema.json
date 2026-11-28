@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/vision/demand` answer: the lease state the engine applied.\nFields in sorted wire order.",
+  "properties": {
+    "camera_id": {
+      "type": "string"
+    },
+    "detecting": {
+      "type": "boolean"
+    },
+    "kind": {
+      "description": "`detection`, `depth` or `surfaces`.",
+      "type": "string"
+    },
+    "until_ms": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "camera_id",
+    "detecting",
+    "kind",
+    "until_ms"
+  ],
+  "title": "DemandApplied",
+  "type": "object"
+}

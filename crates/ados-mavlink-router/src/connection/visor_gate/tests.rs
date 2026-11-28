@@ -327,7 +327,7 @@ async fn link(
     let conn = FcConnection::new(cfg, state, params);
     let (tx, rx) = std::sync::mpsc::channel();
     conn.connected.store(true, Ordering::Relaxed);
-    *conn.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
+    *conn.io.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
     (conn, rx)
 }
 
@@ -429,7 +429,8 @@ async fn a_visor_writes_a_client_disarm_to_the_fc() {
 #[tokio::test]
 async fn an_msp_board_on_a_visor_gets_client_bytes_untouched() {
     let (conn, rx) = link("visor").await;
-    *conn.fc_variant.lock().await = Some("betaflight".into());
+    conn.identity
+        .send_modify(|id| id.fc_variant = Some("betaflight".into()));
     // MSP framing is not MAVLink: the filter must not strip it, even when the
     // bytes happen to look like a MAVLink arm frame.
     let msp = b"$M<\x00\x6c\x6c".to_vec();

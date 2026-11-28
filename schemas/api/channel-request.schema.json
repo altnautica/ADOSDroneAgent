@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/wfb/channel` request body: a single required channel number.",
+  "properties": {
+    "channel": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "channel"
+  ],
+  "title": "ChannelRequest",
+  "type": "object"
+}

@@ -18,7 +18,7 @@ vi.mock("@/lib/kiosk", () => ({ isKiosk: () => kiosk.on }));
 vi.mock("@/hooks/use-status-poll", () => ({ useStatusPoll: () => undefined }));
 vi.mock("@/hooks/use-flight-telemetry", () => ({ useFlightTelemetryPoll: () => undefined, useFlightTelemetryFast: () => undefined }));
 vi.mock("@/components/shell/menu-rail", () => ({ MenuRail: () => createElement("nav", { "data-testid": "menu-rail" }) }));
-vi.mock("@/shared/use-profile", () => ({ useNodeIdentity: () => ({ profile: "drone", role: null }) }));
+vi.mock("@ados/web-shared/use-profile.ts", () => ({ useNodeIdentity: () => ({ profile: "drone", role: null }) }));
 vi.mock("@/nav/registry", () => {
   const feed = { id: "feed", title: "Feed", kind: "tab", fullBleed: true, render: () => createElement(screen.body!) };
   return { getScreen: () => feed, homeTabFor: () => "feed", tabScreens: () => [feed] };

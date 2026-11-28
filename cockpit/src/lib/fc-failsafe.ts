@@ -7,10 +7,10 @@
 // has not left it since. Once the mode changes, a later return to it is the
 // flight controller's own.
 
-import { FC_FAILSAFE_MODES } from "@/shared/hud/fc-failsafe-modes";
+import { FC_FAILSAFE_MODES } from "@ados/web-shared/hud/fc-failsafe-modes.ts";
 import { useFlightStore } from "@/stores/flight-store";
 
-export { FC_FAILSAFE_MODES, FC_LAND_MODES, FC_RETURN_MODES } from "@/shared/hud/fc-failsafe-modes";
+export { FC_FAILSAFE_MODES, FC_LAND_MODES, FC_RETURN_MODES } from "@ados/web-shared/hud/fc-failsafe-modes.ts";
 
 /** The flight controller's recovery holds, the one set every surface reads:
  *  each return and landing mode, Brake, and the hold modes of every family

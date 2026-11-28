@@ -78,6 +78,7 @@ jobs:
   matrix:
     name: load matrix
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     outputs:
       include: ${{ steps.load.outputs.include }}
     steps:
@@ -111,6 +112,7 @@ jobs:
     name: build (${{ matrix.flavor }})
     needs: matrix
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
     container: ${{ matrix.container }}
     # Force bash for every run step: some container bases (e.g. debian:bookworm)
     # resolve the default `run` shell to dash, which rejects `set -o pipefail`.
@@ -296,6 +298,7 @@ jobs:
     # every fresh install fetches, from a single-row build.
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
     steps:
       - uses: actions/download-artifact@v4
         with:

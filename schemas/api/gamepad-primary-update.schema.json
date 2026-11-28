@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `gamepads/primary` request body: a required, non-empty `device_id`.",
+  "properties": {
+    "device_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "device_id"
+  ],
+  "title": "GamepadPrimaryUpdate",
+  "type": "object"
+}

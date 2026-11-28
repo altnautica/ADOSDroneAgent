@@ -103,7 +103,7 @@ impl FcConnection {
         if table.iter().any(|&(id, _)| id == MSG_EXTENDED_SYS_STATE) {
             return;
         }
-        let linked = self.mavlink_alive().await;
+        let linked = self.mavlink_alive();
         // The landed stamp is aged on the clock it was taken on: the vehicle
         // state's (ADOS time).
         let (now, arriving) = {
@@ -112,10 +112,7 @@ impl FcConnection {
             (now, s.landed_state_at(now).is_some())
         };
         let (due, first) = {
-            let mut req = self
-                .landed_state_req
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut req = crate::connection::locked(&self.sched.landed_state_req);
             if self.retarget(RequestLane::Landed, fc) {
                 req.retarget();
             }

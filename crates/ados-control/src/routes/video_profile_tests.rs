@@ -3,7 +3,16 @@ use ados_video::profile::lease::LeaseView;
 use ados_video::profile::EncoderSettings;
 use axum::body::Body;
 use axum::http::Request;
+use serde_json::json;
 use tower::util::ServiceExt;
+
+/// The typed body as the JSON value clients read, checked for sorted key
+/// order (its pre-typing wire bytes).
+fn applied_body(applied: &EncoderState) -> Value {
+    let typed = super::applied_body(applied);
+    crate::routes::wire::assert_sorted_wire(&typed);
+    serde_json::to_value(typed).unwrap()
+}
 
 fn hero_state() -> EncoderState {
     EncoderState::new(
@@ -219,7 +228,7 @@ fn a_release_query_needs_a_valid_holder() {
 /// Send one request through a freshly built router on a node of `profile`.
 async fn send(profile: &str, method: &str, uri: &str, body: &str) -> (StatusCode, String) {
     let (_dir, state) = crate::routes::recording_route_tests::state_for_profile(profile);
-    let router = crate::routes::build_router(state, false);
+    let router = crate::routes::build_router(crate::front::FrontState::new(state), false);
     let request = Request::builder()
         .method(method)
         .uri(uri)

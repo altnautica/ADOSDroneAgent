@@ -47,9 +47,9 @@
 
 use std::path::{Path, PathBuf};
 
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use ados_config::mac_pin::MAC_PINS_STATE;
 use ados_macpin::engine::{read_state, state_json_to_camel};
@@ -71,20 +71,30 @@ pub(crate) fn state_file_path() -> PathBuf {
 /// state file (nothing tracked yet) yields `{"version": 1, "adapters": []}`; a
 /// present but unreadable or malformed one is a `503`. A pure read — no live
 /// enumeration, no command, no mutation.
-pub async fn get_mac_adapters() -> Response {
-    match adapters_view(&state_file_path()) {
-        Some(view) => Json(view).into_response(),
-        None => crate::routes::detail(
+#[allow(clippy::result_large_err)]
+pub async fn get_mac_adapters() -> Result<Json<MacAdapters>, Response> {
+    adapters_view(&state_file_path()).map(Json).ok_or_else(|| {
+        ados_control_core::routes::detail(
             axum::http::StatusCode::SERVICE_UNAVAILABLE,
             "the MAC-pin state file could not be read",
-        ),
-    }
+        )
+    })
+}
+
+/// `GET /api/v1/network/mac/adapters`. Fields in sorted wire order.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct MacAdapters {
+    /// Per-adapter verdicts in the camelCase shape the MAC-pin engine projects
+    /// (the same rows the heartbeat carries).
+    pub adapters: Vec<Value>,
+    /// The state file's schema version (1 when absent).
+    pub version: Value,
 }
 
 /// The adapter-read logic against an explicit state-file path. The public handler
 /// resolves the path from the env / default; this takes it directly so a test can
 /// point it at a temp file without mutating process-global env.
-fn adapters_view(state_path: &Path) -> Option<Value> {
+fn adapters_view(state_path: &Path) -> Option<MacAdapters> {
     let raw = read_state(state_path);
     // No state file is the fresh-node fact "nothing tracked yet"; a file that
     // exists but cannot be read or parsed is not, and an empty list would hide
@@ -101,13 +111,22 @@ fn adapters_view(state_path: &Path) -> Option<Value> {
         .cloned()
         .unwrap_or(Value::from(1));
     let adapters: Vec<Value> = state_json_to_camel(raw.as_ref());
-    Some(json!({ "version": version, "adapters": adapters }))
+    Some(MacAdapters { adapters, version })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The typed view as the JSON value clients read, checked for sorted key
+    /// order (its pre-typing wire bytes).
+    fn adapters_view(state_path: &Path) -> Option<Value> {
+        super::adapters_view(state_path).map(|typed| {
+            crate::routes::wire::assert_sorted_wire(&typed);
+            serde_json::to_value(typed).unwrap()
+        })
+    }
 
     /// The served view for a readable state file.
     fn body(view: Option<Value>) -> Value {

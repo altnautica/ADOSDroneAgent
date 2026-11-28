@@ -12,7 +12,6 @@ import { SelectSettingRow } from "@/components/ui/setting-row";
 import { getTelemetry } from "@/lib/api";
 import {
   ARMED_POLL_MS,
-  ID_BOUNDS,
   MAVLINK_KEYS,
   MAVLINK_SOURCES,
   NETWORK_TARGET_EXAMPLE,
@@ -26,9 +25,10 @@ import {
   transportFields,
   writeMavlinkLeaf,
   type MavlinkSource,
-} from "@/lib/settings/mavlink";
-import { useResource } from "@/shared/use-resource";
-import type { AgentConfig } from "@/shared/api/types";
+} from "@ados/web-shared/settings/mavlink.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
+import { numberBound, useConfigSchema } from "@ados/web-shared/config-schema.ts";
+import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
 import { LeafNumberRow, LeafTextRow, PendingLeafBar, SectionGroup } from "./section-kit";
 import { useAgentConfig, useArmedConfirm, useGuardedLeaf } from "./section-hooks";
@@ -46,6 +46,7 @@ export function MavlinkSection() {
   const leaf = useGuardedLeaf(
     useCallback((key: string, value: string) => writeMavlinkLeaf(key, value, confirmArmed), [confirmArmed]),
   );
+  const { schema } = useConfigSchema();
 
   if (!ready) return <EmptyNote>{t("settings.shared.readingConfig")}</EmptyNote>;
   if (config == null) return <EmptyNote>{t("settings.mavlink.readFailed")}</EmptyNote>;
@@ -121,7 +122,7 @@ export function MavlinkSection() {
         <SelectSettingRow<string>
           title={t("settings.mavlink.baudRate")}
           summary={t("settings.mavlink.baudRateHint")}
-          options={baudOptions(baud)}
+          options={baudOptions(baud, numberBound(schema, MAVLINK_KEYS.baudRate))}
           value={String(baud)}
           onSelect={(o) => {
             if (Number(o) !== baud) void write(MAVLINK_KEYS.baudRate, Number(o));
@@ -136,18 +137,16 @@ export function MavlinkSection() {
         </p>
         <LeafNumberRow
           title={t("settings.mavlink.systemId")}
-          value={mav.system_id ?? ID_BOUNDS.min}
-          min={ID_BOUNDS.min}
-          max={ID_BOUNDS.max}
-          enabled={editable && mav.system_id != null}
+          path={MAVLINK_KEYS.systemId}
+          value={mav.system_id}
+          enabled={editable}
           onCommit={(next) => write(MAVLINK_KEYS.systemId, next)}
         />
         <LeafNumberRow
           title={t("settings.mavlink.componentId")}
-          value={mav.component_id ?? ID_BOUNDS.min}
-          min={ID_BOUNDS.min}
-          max={ID_BOUNDS.max}
-          enabled={editable && mav.component_id != null}
+          path={MAVLINK_KEYS.componentId}
+          value={mav.component_id}
+          enabled={editable}
           onCommit={(next) => write(MAVLINK_KEYS.componentId, next)}
         />
       </SectionGroup>

@@ -11,9 +11,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 
-/// Default on-disk location. The state dir is created at install time.
-pub const DEFAULT_PARAMS_PATH: &str = "/var/lib/ados/params.json";
-
 #[derive(Debug, Clone)]
 struct Entry {
     value: f64,
@@ -70,9 +67,10 @@ impl ParamCache {
         }
     }
 
-    /// Create a cache at the default path.
+    /// Create a cache at the shared location (`ADOS_PARAMS_JSON` or the state
+    /// dir default), the file the control front reads.
     pub fn default_path() -> Self {
-        Self::new(DEFAULT_PARAMS_PATH)
+        Self::new(ados_protocol::state_paths::params_json())
     }
 
     /// Number of cached parameters.

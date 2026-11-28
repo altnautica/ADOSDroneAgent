@@ -57,5 +57,8 @@ crates/target/
 target/
 **/*.rs.bk
 
+# npm workspace (web-shared, dashboard, cockpit) installs at the repo root
+node_modules/
+
 # Local omp agent tooling directory (not part of the project)
 .omp/

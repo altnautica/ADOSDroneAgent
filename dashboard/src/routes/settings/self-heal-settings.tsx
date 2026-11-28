@@ -55,8 +55,6 @@ export function SelfHealSettings() {
                 label={t("settingsMore.selfHeal.failThresholdLabel")}
                 hint={t("settingsMore.selfHeal.failThresholdHint")}
                 value={selfheal.fail_threshold}
-                integer
-                min={1}
               />
             </div>
             <ConfigNumberField
@@ -65,8 +63,6 @@ export function SelfHealSettings() {
               label={t("settingsMore.selfHeal.cooldownLabel")}
               hint={t("settingsMore.selfHeal.cooldownHint")}
               value={selfheal.cooldown_s}
-              integer
-              min={0}
             />
           </CardContent>
         </Card>

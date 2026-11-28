@@ -42,8 +42,8 @@ fn the_ingress_port_agrees_with_what_the_plane_consumers_forward_to() {
     let dir = tempfile::tempdir().unwrap();
     let path = write_file(&dir, "config.yaml", text);
     assert_eq!(
-        TunnelChannelConfig::load_from(&path).rx_port,
-        ados_protocol::config_tunnel_ingest::ingress_port_from_yaml(text)
+        Ok(TunnelChannelConfig::load_from(&path).rx_port),
+        ados_config::tunnel_ingress::ingress_port_from(&path)
     );
     assert_eq!(
         TunnelChannelConfig::default().rx_port,

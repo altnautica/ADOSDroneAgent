@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /pair/revoke/{device_id}`: whether the relay's approval was revoked.",
+  "properties": {
+    "device_id": {
+      "type": "string"
+    },
+    "revoked": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "device_id",
+    "revoked"
+  ],
+  "title": "PairRevoked",
+  "type": "object"
+}

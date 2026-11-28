@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use ados_protocol::rest::RestError;
+use crate::rest::RestError;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };

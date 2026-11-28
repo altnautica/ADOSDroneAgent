@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A model download that started, fields in sorted-key order.",
+  "properties": {
+    "model_id": {
+      "type": "string"
+    },
+    "status": {
+      "description": "Always `started`.",
+      "type": "string"
+    },
+    "status_url": {
+      "description": "Where to poll the download's progress.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "model_id",
+    "status",
+    "status_url"
+  ],
+  "title": "ModelDownloadStarted",
+  "type": "object"
+}

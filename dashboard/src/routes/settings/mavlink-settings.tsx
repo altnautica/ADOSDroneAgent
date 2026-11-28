@@ -8,35 +8,13 @@ import {
   ReadRow,
 } from "@/components/settings/config-fields";
 import { useConfig } from "@/hooks/use-config";
-
-// Example endpoint values, not copy.
-const NETWORK_TARGET_EXAMPLE = "udp:127.0.0.1:14550";
-const SERIAL_PORT_EXAMPLE = "/dev/ttyACM0";
-// The fastest UART rate the supported USB-serial bridges and SBC UARTs run.
-const MAX_BAUD = 3_000_000;
-
-const SOURCE_OPTIONS = [
-  {
-    value: "auto" as const,
-    labelKey: "settings.mavlink.sourceAutoLabel",
-    descriptionKey: "settings.mavlink.sourceAutoDescription",
-  },
-  {
-    value: "serial" as const,
-    labelKey: "settings.mavlink.sourceSerialLabel",
-    descriptionKey: "settings.mavlink.sourceSerialDescription",
-  },
-  {
-    value: "udp" as const,
-    labelKey: "settings.mavlink.sourceUdpLabel",
-    descriptionKey: "settings.mavlink.sourceUdpDescription",
-  },
-  {
-    value: "tcp" as const,
-    labelKey: "settings.mavlink.sourceTcpLabel",
-    descriptionKey: "settings.mavlink.sourceTcpDescription",
-  },
-] as const;
+import {
+  MAVLINK_SOURCES,
+  NETWORK_TARGET_EXAMPLE,
+  SERIAL_PORT_EXAMPLE,
+  SOURCE_LABEL,
+  toSource,
+} from "@ados/web-shared/settings/mavlink.ts";
 
 export function MavlinkSettings() {
   const { t } = useTranslation();
@@ -64,7 +42,7 @@ export function MavlinkSettings() {
     );
   }
 
-  const source = mav.source ?? "auto";
+  const source = toSource(mav.source);
   const isNetwork = source === "udp" || source === "tcp";
   const endpoints = mav.endpoints ?? [];
 
@@ -82,16 +60,16 @@ export function MavlinkSettings() {
           <ConfigEnumField
             configKey="mavlink.source"
             value={source}
-            options={SOURCE_OPTIONS.map((o) => ({
-              value: o.value,
-              label: t(o.labelKey),
-              description: t(o.descriptionKey),
+            options={MAVLINK_SOURCES.map((value) => ({
+              value,
+              label: t(SOURCE_LABEL[value].labelKey),
+              description: t(SOURCE_LABEL[value].descriptionKey),
             }))}
             columns={2}
             confirm={(next) => ({
               title: t("settings.mavlink.sourceConfirmTitle"),
               description: t("settings.mavlink.sourceConfirmBody", {
-                source: t(SOURCE_OPTIONS.find((o) => o.value === next)?.labelKey ?? "settings.shared.unknown"),
+                source: t(SOURCE_LABEL[next].labelKey),
               }),
             })}
           />
@@ -120,9 +98,6 @@ export function MavlinkSettings() {
             label={t("settings.mavlink.baudRate")}
             hint={t("settings.mavlink.baudRateHint")}
             value={mav.baud_rate}
-            integer
-            min={1200}
-            max={MAX_BAUD}
             disabled={source === "auto" || isNetwork}
           />
         </CardContent>
@@ -142,18 +117,12 @@ export function MavlinkSettings() {
             id="mavlink-system-id"
             label={t("settings.mavlink.systemId")}
             value={mav.system_id}
-            integer
-            min={1}
-            max={255}
           />
           <ConfigNumberField
             configKey="mavlink.component_id"
             id="mavlink-component-id"
             label={t("settings.mavlink.componentId")}
             value={mav.component_id}
-            integer
-            min={1}
-            max={255}
           />
         </CardContent>
       </Card>

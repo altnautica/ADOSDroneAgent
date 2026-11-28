@@ -10,16 +10,14 @@ use std::time::SystemTime;
 
 use axum::extract::State;
 use axum::Json;
-use serde_json::Value;
 
-use crate::battery::epoch_ms;
-use crate::state::AppState;
+use ados_control_core::battery::engine::BatteryHealth;
+use ados_control_core::battery::epoch_ms;
+use ados_control_core::state::AppState;
 
-pub async fn get_battery(State(state): State<AppState>) -> Json<Value> {
+pub async fn get_battery(State(state): State<AppState>) -> Json<BatteryHealth> {
     let now_ms = epoch_ms(SystemTime::now());
-    let engine = state.battery.lock();
-    // Plain structs with string keys: serialising to a `Value` cannot fail.
-    Json(serde_json::to_value(engine.snapshot(now_ms)).unwrap_or_default())
+    Json(state.battery.lock().snapshot(now_ms))
 }
 
 #[cfg(test)]
@@ -27,17 +25,21 @@ mod tests {
     use std::collections::BTreeSet;
     use std::sync::Arc;
 
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     use super::*;
-    use crate::battery::{BatteryConfig, BatteryEngine};
-    use crate::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
-    use crate::state::PairingPaths;
+    use ados_control_core::battery::{BatteryConfig, BatteryEngine};
+    use ados_control_core::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
+    use ados_control_core::state::PairingPaths;
+
+    async fn body_of(state: AppState) -> Value {
+        serde_json::to_value(get_battery(State(state)).await.0).unwrap()
+    }
 
     /// An `AppState` whose only live part is the given battery engine.
     fn app_state(dir: &std::path::Path, engine: BatteryEngine) -> AppState {
         AppState::new(
-            Arc::new(crate::auth::PairingState::with_path(
+            Arc::new(ados_control_core::auth::PairingState::with_path(
                 dir.join("pairing.json"),
             )),
             StateIpcClient::disconnected(),
@@ -53,10 +55,12 @@ mod tests {
                 mesh_role: dir.join("mesh-role"),
                 relay_secret: dir.join("relay-secret"),
             },
-            Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+            Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
                 dir.join("dashboard-pin.json"),
             )),
-            Arc::new(crate::mcp::McpTokenStore::with_path(dir.join("mcp.json"))),
+            Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
+                dir.join("mcp.json"),
+            )),
         )
         .with_battery(Arc::new(parking_lot::Mutex::new(engine)))
     }
@@ -87,7 +91,7 @@ mod tests {
             }),
         );
         let dir = tempfile::tempdir().unwrap();
-        let Json(body) = get_battery(State(app_state(dir.path(), engine))).await;
+        let body = body_of(app_state(dir.path(), engine)).await;
 
         assert_eq!(
             keys(&body),
@@ -164,7 +168,7 @@ mod tests {
     async fn an_engine_with_no_samples_answers_stale_and_empty() {
         let dir = tempfile::tempdir().unwrap();
         let engine = BatteryEngine::new(BatteryConfig::default());
-        let Json(body) = get_battery(State(app_state(dir.path(), engine))).await;
+        let body = body_of(app_state(dir.path(), engine)).await;
         assert_eq!(body["enabled"], json!(true));
         assert_eq!(body["stale"], json!(true));
         assert_eq!(body["updated_at_ms"], json!(0));

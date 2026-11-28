@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The relay's live link state.",
+  "properties": {
+    "broker_connected": {
+      "description": "The broker session is confirmed up. `None` when no session is running\n(unpaired, local-only, or no broker in this posture).",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "cloud_url_set": {
+      "default": false,
+      "description": "A cloud URL is configured. Without one the relay is local-only.",
+      "type": "boolean"
+    },
+    "generated_at_ms": {
+      "description": "The writer's clock at write time (epoch ms).",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "last_heartbeat_error": {
+      "description": "The transport error of the last POST that got no answer at all.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "last_heartbeat_ok_ms": {
+      "description": "When the last `/agent/status` POST was answered with a 2xx (epoch ms).",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "last_heartbeat_status": {
+      "description": "The HTTP status of the last `/agent/status` answer, 2xx or not.",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "paired": {
+      "default": false,
+      "description": "The node holds a pairing key.",
+      "type": "boolean"
+    },
+    "version": {
+      "default": 0,
+      "description": "The sidecar schema version (absent means `0`, an older writer).",
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "generated_at_ms",
+    "paired",
+    "cloud_url_set",
+    "broker_connected",
+    "last_heartbeat_ok_ms",
+    "last_heartbeat_status",
+    "last_heartbeat_error"
+  ],
+  "title": "CloudLink",
+  "type": "object"
+}

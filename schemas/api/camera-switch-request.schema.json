@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST .../camera/switch` request body. A required `camera_id` (1..=32 chars).\nThe valid form is a small positive integer encoded as a string (so the wire contract\nstays symmetrical with a future named-source variant).",
+  "properties": {
+    "camera_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "camera_id"
+  ],
+  "title": "CameraSwitchRequest",
+  "type": "object"
+}

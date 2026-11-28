@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import layersJson from "@/shared/cockpit-spec/layers.json";
-import { chipTexts } from "@/shared/hud/layer-engine";
+import layersJson from "@ados/web-shared/cockpit-spec/layers.json";
+import { chipTexts } from "@ados/web-shared/hud/layer-engine.ts";
 import {
   batchStage,
   DETECTION_DIM_ALPHA,

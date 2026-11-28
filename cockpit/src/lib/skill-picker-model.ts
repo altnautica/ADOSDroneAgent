@@ -2,7 +2,7 @@
 // Tweak panel's visible parameters and the D-pad step of one parameter.
 
 import type { ParamValue, PluginSkillCategory, Skill, SkillParam } from "@/lib/skills";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const TAB_IDS: readonly PluginSkillCategory[] = ["behavior", "camera", "navigation", "utility"];
 

@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 use ados_protocol::armed::{vehicle_treated_as_armed, ARMED_STATE_MAX_AGE};
 use serde_json::{json, Value};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 /// The sidecar file name under the run directory, named once with the view the
 /// cloud heartbeat reads (`ados_protocol::fleet_identity`).
@@ -346,10 +346,10 @@ pub fn spawn_applier(state: AppState, ground_station: bool) {
             tick.tick().await;
             let armed = judge.armed(state.state.snapshot_at(), Instant::now());
             apply_tick(&state.paths.run_dir, armed, |unit| async move {
-                crate::probe::status_only(
+                ados_control_core::probe::status_only(
                     "systemctl",
                     &["--no-block", "try-restart", &unit],
-                    crate::probe::PROBE_TIMEOUT,
+                    ados_control_core::probe::PROBE_TIMEOUT,
                 )
                 .await
             })

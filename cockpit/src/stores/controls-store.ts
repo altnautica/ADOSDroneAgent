@@ -34,8 +34,8 @@ import {
   type PadBinding,
   type StickMode,
 } from "@/lib/pad/ds4-map";
-import { ApiError, apiFetch } from "@/shared/api-fetch";
-import { specText } from "@/shared/hud/spec-text";
+import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 export const CONTROLS_KEY = "ados-cockpit-controls";
 export const GS_INPUT_PATH = "/api/v1/ground-station/input";

@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { MENU_ORDER, menuEntries, type MenuInputs } from "@/lib/quick-menu-model";
-import layoutJson from "@/shared/cockpit-spec/layout.json";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
 
 const base: MenuInputs = { onFeed: true, movedCount: 0, cameraCount: 1, panelCount: 0, setupNeeded: false, setupOffered: false, knownOnGround: true, kiosk: false };
 

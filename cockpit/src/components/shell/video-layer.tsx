@@ -12,11 +12,11 @@ import { VideoStatsReadout } from "@/components/feed/video-stats-readout";
 import { linkHasNoRf, VIDEO_NOTE_TOP, videoNote } from "@/lib/flight-layout";
 import { useChromeScale } from "@/lib/ui-scale";
 import { isVideoDebug } from "@/lib/utils";
-import { specText } from "@/shared/hud/spec-text";
-import { useVideoTransport } from "@/shared/use-video-transport";
-import { useProfile } from "@/shared/use-profile";
-import type { VideoStats } from "@/shared/video-stats";
-import type { VideoTransportSnapshot } from "@/shared/video-transport";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { useVideoTransport } from "@ados/web-shared/use-video-transport.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
+import type { VideoStats } from "@ados/web-shared/video-stats.ts";
+import type { VideoTransportSnapshot } from "@ados/web-shared/video-transport.ts";
 import { useFeedStore } from "@/stores/feed-store";
 import { useStatusStore } from "@/stores/status-store";
 

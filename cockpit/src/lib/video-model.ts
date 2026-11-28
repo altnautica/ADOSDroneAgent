@@ -4,8 +4,8 @@
 // the live data plane, so a draft only goes out through a slide, and never
 // while the vehicle is armed (see `radio-gate`).
 
-import { apiFetch } from "@/shared/api-fetch";
-import type { VideoConfigPatch } from "@/shared/api/wfb";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import type { VideoConfigPatch } from "@ados/web-shared/api/wfb.ts";
 
 import type { RadioWriteBlock } from "./radio-gate";
 

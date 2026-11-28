@@ -3,11 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { SCREEN_TABLE } from "@/nav/screen-table";
-import "@/shared/i18n";
-import { setupText } from "@/shared/setup-wizard/strings";
-import type { SetupStatus, SetupStep, StepState, Wizard } from "@/shared/setup-wizard/types";
-import type { FcSetupController } from "@/shared/setup-wizard/use-fc-setup";
-import { WizardView, type WizardViewProps } from "@/shared/setup-wizard/wizard-view";
+import "@ados/web-shared/i18n.ts";
+import { setupText } from "@ados/web-shared/setup-wizard/strings.ts";
+import type { SetupStatus, SetupStep, StepState, Wizard } from "@ados/web-shared/setup-wizard/types.ts";
+import type { FcSetupController } from "@ados/web-shared/setup-wizard/use-fc-setup.ts";
+import { WizardView, type WizardViewProps } from "@ados/web-shared/setup-wizard/wizard-view.tsx";
 
 function controller(over: Partial<FcSetupController>): FcSetupController {
   return {

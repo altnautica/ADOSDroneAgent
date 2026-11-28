@@ -3,9 +3,9 @@
 // point is. On the Launch sheet while the pilot reports a check, and over the
 // video while the route is too tight.
 
-import type { RouteCheck } from "@/shared/hud/cockpit-frames";
-import { routeCheckReport } from "@/shared/hud/route-check";
-import { severityTextColor } from "@/shared/hud/status-pill";
+import type { RouteCheck } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { routeCheckReport } from "@ados/web-shared/hud/route-check.ts";
+import { severityTextColor } from "@ados/web-shared/hud/status-pill.ts";
 import { cn } from "@/lib/utils";
 
 const SEVERITY = { ok: "ok", warn: "warning", critical: "critical" } as const;

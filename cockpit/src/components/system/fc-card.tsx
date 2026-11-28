@@ -8,12 +8,12 @@ import { useTranslation } from "react-i18next";
 
 import { EmptyNote, Row, SectionHeader } from "@/components/ui/data";
 import { fcView } from "@/lib/home-panels";
-import { apiFetch } from "@/shared/api-fetch";
-import { mspVariantLabel } from "@/shared/api/fc-firmware";
-import type { AgentHeartbeat, DashboardSnapshot } from "@/shared/api/types";
-import { DASH, fmtNum, fmtPct, fmtVoltage } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { mspVariantLabel } from "@ados/web-shared/api/fc-firmware.ts";
+import type { AgentHeartbeat, DashboardSnapshot } from "@ados/web-shared/api/types.ts";
+import { DASH, fmtNum, fmtPct, fmtVoltage } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 export function FcCard() {
   const { t } = useTranslation();

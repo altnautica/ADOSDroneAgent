@@ -38,7 +38,6 @@ use anyhow::Result;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::task::JoinHandle;
 
-use crate::frame_link::{Declarations, FrameLink, Wire};
 use crate::loopback_guard;
 use crate::manifest::PluginManifest;
 use crate::pic_gate::PicGate;
@@ -51,6 +50,7 @@ use crate::vehicle_events::VehicleArmedProbe;
 use crate::vision_client::VisionClient;
 use crate::{EventBus, PluginIpcServer, PluginSupervisor};
 use ados_protocol::armed::ArmedProbe;
+use ados_protocol::frame_link::{Declarations, FrameLink, Wire};
 use ados_protocol::plugin::TokenIssuer;
 
 mod startup;
@@ -161,28 +161,17 @@ async fn serve() -> Result<()> {
         "plugin host daemon starting"
     );
 
-    // The lifecycle controller refuses to grant a capability the default Rust
-    // host cannot back (its host method returns not_implemented regardless of
-    // wiring) so an operator never hands out a capability that can only error at
-    // call time. `require_signed=true` is the safe production default for the
-    // live install path. The board id and tier come from the HAL sidecar so the
+    // `require_signed=true` is the safe production default for the live
+    // install path. The board id and tier come from the HAL sidecar so the
     // cloud-relay install path applies the same `supported_boards` and
     // `min_tier` gates the LAN path does.
-    let ungrantable = RealHost::ungrantable_caps();
-    // Publish the same set for the LAN grant path, which runs in another
-    // process and cannot derive it; it refuses these grants too.
-    let ungrantable_sidecar = run.join(crate::realhost::UNGRANTABLE_CAPS_SIDECAR);
-    if let Err(e) = crate::realhost::write_ungrantable_caps(&ungrantable_sidecar, &ungrantable) {
-        tracing::warn!(path = %ungrantable_sidecar.display(), error = %e, "could not publish the ungrantable capability list");
-    }
     // The armed verdict from the autopilot heartbeats the host reads. Until
     // one arrives a vehicle node counts as armed.
     let vehicle_armed = Arc::new(VehicleArmedProbe::new(is_vehicle_profile(&profile)));
     let mut supervisor = PluginSupervisor::production(paths.clone(), board_id, version)
         .with_profile(profile)
         .with_board_tier(board_tier)
-        .with_accounts(crate::plugin_account::local_accounts())
-        .with_ungrantable_caps(ungrantable);
+        .with_accounts(crate::plugin_account::local_accounts());
     if let Err(e) = supervisor.discover() {
         tracing::error!(error = %e, "plugin discovery failed");
     }

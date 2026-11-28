@@ -16,11 +16,11 @@ import { ReconnectBackoff } from "@/lib/reconnect-backoff";
 import { useConfirmStore } from "@/stores/confirm-store";
 import { useInputStore } from "@/stores/input-store";
 import { useNavStore } from "@/stores/nav-store";
-import { useProfile } from "@/shared/use-profile";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
 import type { NavCommand } from "@/nav/navigator";
 import type { ButtonEvent } from "@/lib/types";
-import { WS_TICKET_PROTOCOL } from "@/shared/ws-ticket";
-import { mintWsTicket } from "@/shared/ws-ticket-mint";
+import { WS_TICKET_PROTOCOL } from "@ados/web-shared/ws-ticket.ts";
+import { mintWsTicket } from "@ados/web-shared/ws-ticket-mint.ts";
 
 /** The scope a `/ws/buttons` ticket must be minted for (matches the native
  *  `SCOPE_BUTTON_EVENTS` in crates/ados-control). */

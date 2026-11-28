@@ -34,12 +34,12 @@ pub use config::{mediamtx_config_yaml, ConfigParams};
 pub use manager::MediamtxManager;
 pub use net::{detect_lan_ips, physical_lan_interfaces, wait_for_tcp_port};
 
-/// mediamtx control-API port.
-pub const DEFAULT_API_PORT: u16 = 9997;
+/// mediamtx control-API port (the status readers probe it too).
+pub const DEFAULT_API_PORT: u16 = ados_protocol::video_status::MEDIAMTX_API_PORT;
 /// RTSP listener port (the encoder publishes `rtsp://localhost:8554/main`).
 pub const DEFAULT_RTSP_PORT: u16 = 8554;
-/// WebRTC (WHEP) listener port.
-pub const DEFAULT_WEBRTC_PORT: u16 = 8889;
+/// WebRTC (WHEP) listener port (the status readers probe it too).
+pub const DEFAULT_WEBRTC_PORT: u16 = ados_protocol::video_status::MEDIAMTX_WEBRTC_PORT;
 /// HLS-LL listener port (fallback when WebRTC is blocked).
 pub const DEFAULT_HLS_PORT: u16 = 8888;
 /// The single ICE host port WebRTC UDP+TCP candidates are pinned to.
@@ -56,10 +56,6 @@ pub const MAIN_PATH: &str = "main";
 /// a fixed sleep.
 pub const RTSP_BIND_TIMEOUT: Duration = Duration::from_secs(10);
 const RTSP_BIND_PROBE_INTERVAL: Duration = Duration::from_millis(50);
-
-/// API query budget: 2 s total, 0.5 s connect (mirrors the httpx Timeout).
-const API_TIMEOUT: Duration = Duration::from_secs(2);
-const API_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// mediamtx playback-server port. The playback server is the read side of the
 /// native recorder: `GET /list?path=<p>&start=&end=` enumerates the recorded

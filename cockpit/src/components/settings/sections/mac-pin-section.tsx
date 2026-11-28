@@ -17,11 +17,11 @@ import {
   adapterTone,
   runMacPinAction,
   type MacPinAction,
-} from "@/lib/settings/mac-pin";
+} from "@ados/web-shared/settings/mac-pin.ts";
 import { toneClass } from "@/lib/tone";
-import { getMacAdapters, pinMac, unpinMac, type MacAdapter } from "@/shared/api/mac-pin";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { useResource } from "@/shared/use-resource";
+import { getMacAdapters, pinMac, unpinMac, type MacAdapter } from "@ados/web-shared/api/mac-pin.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 import { SectionGroup } from "./section-kit";
 import { useAgentConfig, useLeafWriter } from "./section-hooks";

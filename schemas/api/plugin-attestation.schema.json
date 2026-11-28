@@ -1,0 +1,63 @@
+{
+  "$defs": {
+    "PluginAttestedFile": {
+      "description": "One attested file.",
+      "properties": {
+        "path": {
+          "description": "Archive-relative path.",
+          "type": "string"
+        },
+        "payload": {
+          "description": "True for a file fetched at install from a manifest-pinned payload;\nabsent otherwise.",
+          "type": "boolean"
+        },
+        "sha256": {
+          "description": "Lowercase hex sha256.",
+          "type": "string"
+        },
+        "unpacked_from": {
+          "description": "For a file unpacked from an archive payload: that payload's path.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unpacked_sha256": {
+          "description": "For a file unpacked from an archive payload: the archive's pinned\nsha256.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A plugin's install attestation on the wire: the archive `SIGNATURE` entry\nand every attested file's digest.",
+  "properties": {
+    "files": {
+      "items": {
+        "$ref": "#/$defs/PluginAttestedFile"
+      },
+      "type": "array"
+    },
+    "signature": {
+      "description": "The archive's `SIGNATURE` entry, verbatim; `null` for an unsigned\narchive.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "signature",
+    "files"
+  ],
+  "title": "PluginAttestation",
+  "type": "object"
+}

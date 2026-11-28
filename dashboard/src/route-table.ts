@@ -2,7 +2,7 @@ import { lazy, type ComponentType } from "react";
 
 import type { AllowedProfile } from "@/components/profile-gate";
 import type { HostKind } from "@/lib/node-identity";
-import type { GroundRole } from "@/shared/api/types";
+import type { GroundRole } from "@ados/web-shared/api/types.ts";
 
 import { HomeRoute } from "@/routes/home";
 

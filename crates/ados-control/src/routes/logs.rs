@@ -26,7 +26,7 @@ use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
-use crate::ipc::logd_client::LogdQueryClient;
+use ados_control_core::ipc::logd_client::LogdQueryClient;
 
 /// Hard ceiling on the page the route will request from the store.
 pub const MAX_LIMIT: i64 = 1000;
@@ -54,7 +54,7 @@ pub async fn get_logs(Query(q): Query<LogsQuery>) -> Response {
 
 async fn logs_from(client: &LogdQueryClient, q: LogsQuery) -> Response {
     if !(1..=MAX_LIMIT).contains(&q.limit) || q.offset < 0 {
-        return crate::routes::detail(
+        return ados_control_core::routes::detail(
             axum::http::StatusCode::UNPROCESSABLE_ENTITY,
             format!("limit must be 1..={MAX_LIMIT} and offset must be >= 0"),
         );
@@ -75,7 +75,7 @@ async fn logs_from(client: &LogdQueryClient, q: LogsQuery) -> Response {
     }
     let path = format!(
         "/v1/query?{}",
-        crate::ipc::logd_client::encode_query(&params)
+        ados_control_core::ipc::logd_client::encode_query(&params)
     );
     let empty = |warning: String| {
         Json(json!({
@@ -176,7 +176,7 @@ const TAIL_HEAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5)
 /// EventSource reconnects.
 pub async fn get_logs_stream(Query(q): Query<StreamQuery>) -> Response {
     let (mut tx, body) = http_body_util::channel::Channel::<bytes::Bytes>::new(16);
-    let socket = crate::ipc::logd_client::default_logd_socket();
+    let socket = ados_control_core::ipc::logd_client::default_logd_socket();
     tokio::spawn(async move { pump_tail(&socket, &q, &mut tx).await });
     axum::http::Response::builder()
         .header(axum::http::header::CONTENT_TYPE, "text/event-stream")
@@ -205,7 +205,7 @@ async fn pump_tail(
     let service = q.service.as_deref().filter(|s| !s.is_empty());
     let path = format!(
         "/v1/tail?{}",
-        crate::ipc::logd_client::encode_query(&params)
+        ados_control_core::ipc::logd_client::encode_query(&params)
     );
     let Some(mut body) = open_tail(socket, &path).await else {
         let _ = tx

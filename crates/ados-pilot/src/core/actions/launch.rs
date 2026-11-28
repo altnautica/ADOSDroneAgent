@@ -5,7 +5,7 @@ use ados_protocol::mavlink::ardupilotmega::MavCmd;
 use ados_protocol::pilot::{Owner, PlaceClass, Severity, VehicleClass};
 use serde_json::{json, Value};
 
-use super::{ActionRes, SKILL_START_MS, STEP_TIMEOUT_MS};
+use super::{ActionRes, Launcher, SKILL_START_MS, STEP_TIMEOUT_MS};
 use crate::core::Pilot;
 use crate::flows::{banner, Launch, LaunchStep};
 use crate::modes::{plane, Family};
@@ -103,19 +103,11 @@ impl Pilot {
 
     pub(super) fn start_launch(&mut self, l: Launch, now_ms: u64) -> ActionRes {
         self.launch_refusal(l.step == LaunchStep::Checks || !self.fc.armed, now_ms)?;
-        let mut l = Launch {
-            step: LaunchStep::Arm,
-            step_ms: now_ms,
-            cmd: None,
-            supervised: self
-                .supervised_liftoff_applies()
-                .then(crate::liftoff::Supervision::default),
-            ..l
-        };
+        let mut l = Launcher::arming(l, self.supervised_liftoff_applies(), now_ms);
         // A deliberate take-off ends a touchdown.
         self.touchdown = Default::default();
         self.arm_for_launch(&mut l, now_ms);
-        self.launch = Some(l);
+        self.launcher.set(l);
         Ok(())
     }
 
@@ -198,7 +190,7 @@ impl Pilot {
 
     /// Advance a running launch sequence (called every tick).
     pub(in crate::core) fn drive_launch(&mut self, now_ms: u64) {
-        let Some(mut l) = self.launch.take() else {
+        let Some(mut l) = self.launcher.take() else {
             return;
         };
         let class = self.fc.vehicle_class();
@@ -278,11 +270,7 @@ impl Pilot {
         if let Some(e) = &l.error {
             // A lift-off stopped on the ground has spun down and disarmed
             // (or handed the FC its Land): no hold is flown over it.
-            let stopped = l
-                .supervised
-                .as_ref()
-                .and_then(|s| s.liftoff.as_ref())
-                .is_some_and(|lo| lo.stopped().is_some());
+            let stopped = Launcher::stopped(&l);
             let reason = Self::liftoff_view(&l)
                 .filter(|v| v.phase == "stopped")
                 .map(|v| format!("{}. {}", v.text, v.detail))
@@ -301,7 +289,7 @@ impl Pilot {
                 return;
             }
         }
-        self.launch = Some(l);
+        self.launcher.set(l);
     }
 
     pub(super) fn launch_after(&mut self, l: &mut Launch, now_ms: u64) {
@@ -348,10 +336,7 @@ impl Pilot {
         let Some(p) = self.fc.fresh_local(now_ms) else {
             return;
         };
-        let start_d = l
-            .supervised
-            .as_ref()
-            .and_then(|s| s.liftoff.as_ref())
+        let start_d = Launcher::liftoff_of(l)
             .and_then(crate::liftoff::Liftoff::start)
             .map(|s| s.d);
         let goal_d = start_d
@@ -367,9 +352,9 @@ impl Pilot {
     /// ends. Only in the air: a mission that ended on the ground (a LAND item)
     /// needs nothing more.
     pub(in crate::core) fn when_done(&mut self, now_ms: u64) {
-        let Some(l) = &self.launch else { return };
+        let Some(l) = self.launcher.get() else { return };
         let Some(w) = l.when_done.clone() else { return };
-        self.launch = None;
+        self.launcher.clear();
         if !self.fc.armed || self.fc.landed() {
             return;
         }

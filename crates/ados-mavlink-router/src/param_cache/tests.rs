@@ -234,3 +234,13 @@ fn a_partial_fetch_never_prunes() {
     assert_eq!(c.get("STALE"), Some(1.0));
     assert_eq!(c.count(), 5);
 }
+
+#[test]
+fn the_default_cache_is_the_file_the_control_front_reads() {
+    // Writer and reader resolve through the one shared helper, so a relocated
+    // state dir (`ADOS_PARAMS_JSON`) moves both.
+    assert_eq!(
+        ParamCache::default_path().path,
+        ados_protocol::state_paths::params_json()
+    );
+}

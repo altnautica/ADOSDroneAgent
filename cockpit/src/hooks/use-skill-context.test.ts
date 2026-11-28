@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { skillContextNow } from "@/hooks/use-skill-context";
 import { BUILTIN_SKILL_BY_ID, resolveSkillState } from "@/lib/skills";
-import { specText } from "@/shared/hud/spec-text";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 import { useStatusStore } from "@/stores/status-store";

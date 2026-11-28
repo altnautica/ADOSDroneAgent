@@ -2,7 +2,7 @@
 //! router socket's v2 records, and the down-router send report.
 
 use super::*;
-use ados_plugin_host::frame_link::{FrameLink, Wire, LINK_DEPTH};
+use ados_protocol::frame_link::{FrameLink, Wire, LINK_DEPTH};
 use ados_protocol::ipc::IpcBroadcast;
 use ados_protocol::mavlink_socket::encode_record;
 

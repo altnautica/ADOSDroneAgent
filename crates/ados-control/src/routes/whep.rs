@@ -30,7 +30,7 @@ use http_body_util::Full;
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
 
-use crate::routes::detail;
+use ados_control_core::routes::detail;
 
 /// The loopback port mediamtx serves WHEP on. Read from `ados-video`, which owns
 /// the mediamtx config that binds it.
@@ -72,8 +72,8 @@ const STRIPPED_REQUEST_HEADERS: [&str; 17] = [
     "cookie",
     "x-ados-session",
     "x-ados-dashboard-session",
-    crate::serve::ONBOX_HEADER,
-    crate::mcp::MCP_SCOPES_HEADER,
+    ados_control_core::serve::ONBOX_HEADER,
+    ados_control_core::mcp::MCP_SCOPES_HEADER,
 ];
 
 /// `POST /whep`: the SDP offer for the requested leg.
@@ -223,7 +223,7 @@ pub(crate) async fn forward(
     });
     match tokio::time::timeout(HEAD_TIMEOUT, sender.send_request(upstream_request)).await {
         Ok(Ok(upstream)) => {
-            let mut response = crate::proxy::relay_response(upstream);
+            let mut response = ados_control_core::proxy::relay_response(upstream);
             if let Some(camera) = rewrite_for {
                 rewrite_location(response.headers_mut(), camera);
             }

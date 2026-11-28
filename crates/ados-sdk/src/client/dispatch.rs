@@ -255,19 +255,6 @@ pub(super) fn map_get_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     }
 }
 
-/// The catalog capability a `peripheral.register_driver` call of `kind` needs:
-/// camera and lidar have their own register caps; gimbal, GPS, ESC and payload
-/// actuators register as payload devices. `None` for a kind the host has no
-/// capability for.
-pub fn driver_kind_capability(kind: &str) -> Option<&'static str> {
-    match kind {
-        "camera" => Some("sensor.camera.register"),
-        "lidar" => Some("sensor.lidar.register"),
-        "gimbal" | "gps" | "esc" | "payload-actuator" => Some("sensor.payload.register"),
-        _ => None,
-    }
-}
-
 pub(super) fn map_get_i64(args: &Value, key: &str) -> Option<i64> {
     match args {
         Value::Map(entries) => entries

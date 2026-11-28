@@ -3,7 +3,7 @@
  * @description The sensing chip, the same words on every surface: what the
  * pilot sees obstacles with and the speed that still stops inside the range
  * it sees clear (`sensing`, "Sensing: 3D lidar · ≤ 4.2 m/s"). Nothing while
- * the pilot reports no sensing (an older agent).
+ * the pilot sees no obstacle sensor.
  *
  * @license GPL-3.0-only
  */

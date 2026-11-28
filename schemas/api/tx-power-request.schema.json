@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT /api/wfb/tx-power` request body: a single required TX power in dBm.",
+  "properties": {
+    "tx_power_dbm": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "tx_power_dbm"
+  ],
+  "title": "TxPowerRequest",
+  "type": "object"
+}

@@ -212,7 +212,9 @@ mod tests {
         assert!(drone.contains(&"disable ados-mediamtx-gs.service".to_string()));
         let gs = calls_for("ground_station");
         assert!(gs.contains(&"disable ados-video.service".to_string()));
-        assert!(gs.contains(&"enable ados-mediamtx-gs.service".to_string()));
+        assert!(gs.contains(&"enable ados-mesh-pairing.service".to_string()));
+        // A unit the supervisor manages has no enable link to create.
+        assert!(!gs.contains(&"enable ados-mediamtx-gs.service".to_string()));
     }
 
     #[test]
@@ -229,7 +231,7 @@ mod tests {
         );
         assert!(!started);
         assert!(!calls.contains(&"enable ados-kiosk.service".to_string()));
-        assert!(calls.contains(&"enable ados-wfb-rx.service".to_string()));
+        assert!(calls.contains(&"enable ados-mesh-pairing.service".to_string()));
     }
 
     /// A switch left `profile.conf` naming the old profile, which a later bare

@@ -11,8 +11,8 @@
 // spec does not list (an installed skill, `skill:<plugin>:<skill>`), which
 // fires as is.
 
-import ds4 from "@/shared/cockpit-spec/ds4.json";
-import layout from "@/shared/cockpit-spec/layout.json";
+import ds4 from "@ados/web-shared/cockpit-spec/ds4.json";
+import layout from "@ados/web-shared/cockpit-spec/layout.json";
 
 export type ControlId =
   | "stick_l"

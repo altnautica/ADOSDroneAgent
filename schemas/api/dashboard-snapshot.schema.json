@@ -1,0 +1,265 @@
+{
+  "$defs": {
+    "DashboardBattery": {
+      "description": "The battery block of the FC slice, as the router reported it.",
+      "properties": {
+        "remaining": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "voltage": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "voltage",
+        "remaining"
+      ],
+      "type": "object"
+    },
+    "DashboardCloud": {
+      "description": "The cloud slice: server posture, device id and the caller's pairing code.",
+      "properties": {
+        "drone_id": {
+          "type": "string"
+        },
+        "mode": {
+          "description": "`server.mode` from config; null when unreadable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pairing_code": {
+          "description": "The live pairing code, empty when this caller may not see one.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "drone_id",
+        "pairing_code"
+      ],
+      "type": "object"
+    },
+    "DashboardFc": {
+      "description": "The FC slice. Every heartbeat-derived field is null until a heartbeat is\nheard; the GPS fields are null until a fix is reported.",
+      "properties": {
+        "armed": {
+          "description": "Only what a heartbeat said: unheard is unknown, not disarmed.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "battery": {
+          "$ref": "#/$defs/DashboardBattery"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "fc_baud": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fc_port": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "firmware": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "firmware_id": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gps": {
+          "$ref": "#/$defs/DashboardGps"
+        },
+        "last_heartbeat": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rc": {
+          "description": "RC RSSI, 0-100 %; null when unknown.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "vehicle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vehicle_id": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "vehicle",
+        "vehicle_id",
+        "firmware",
+        "firmware_id",
+        "mode",
+        "armed",
+        "gps",
+        "battery",
+        "rc",
+        "fc_port",
+        "fc_baud",
+        "connected",
+        "last_heartbeat"
+      ],
+      "type": "object"
+    },
+    "DashboardGps": {
+      "description": "The GPS block of the FC slice.",
+      "properties": {
+        "fix_type": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "hdop": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "satellites_visible": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "fix_type",
+        "satellites_visible",
+        "hdop"
+      ],
+      "type": "object"
+    },
+    "DashboardVideo": {
+      "description": "The stream served at `main`: configured encoder settings, readiness and a\nmeasured bitrate.",
+      "properties": {
+        "bitrate_kbps": {
+          "description": "Measured off two live readings; null until then.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "codec": {
+          "description": "The live publisher's codec, else the configured one.",
+          "type": "string"
+        },
+        "fps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "glass_to_glass_ms": {
+          "description": "Always null: nothing measures it on the node.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "description": "`running`, `ready` or `no_camera`.",
+          "type": "string"
+        },
+        "target_bitrate_kbps": {
+          "description": "The configured target; null when unset.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "codec",
+        "width",
+        "height",
+        "fps",
+        "target_bitrate_kbps",
+        "state",
+        "bitrate_kbps",
+        "glass_to_glass_ms"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/dashboard/snapshot`: the agent webapp's one-pager poll.",
+  "properties": {
+    "cloud": {
+      "$ref": "#/$defs/DashboardCloud"
+    },
+    "fc": {
+      "$ref": "#/$defs/DashboardFc"
+    },
+    "video": {
+      "$ref": "#/$defs/DashboardVideo"
+    }
+  },
+  "required": [
+    "video",
+    "fc",
+    "cloud"
+  ],
+  "title": "DashboardSnapshot",
+  "type": "object"
+}

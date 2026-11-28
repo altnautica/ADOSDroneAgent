@@ -28,12 +28,12 @@ import {
   type LiveTail,
   type LogEntry,
   type LogLevel,
-} from "@/lib/logs-stream";
+} from "@ados/web-shared/logs-stream.ts";
 import { cn } from "@/lib/utils";
-import { apiFetch } from "@/shared/api-fetch";
-import { logsEmptyState } from "@/shared/api/logs-empty";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { logsEmptyState } from "@ados/web-shared/api/logs-empty.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const POLL_FALLBACK_MS = 2000;
 const POLL_BESIDE_STREAM_MS = 30_000;

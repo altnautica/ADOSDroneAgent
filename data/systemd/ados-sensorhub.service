@@ -48,6 +48,3 @@ CPUQuota=25%
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-sensorhub
-
-[Install]
-WantedBy=ados-supervisor.service

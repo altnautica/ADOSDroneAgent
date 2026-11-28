@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fail when a client calls an agent route the agent does not serve.
 
-There are seven clients of the agent's HTTP surface — Mission Control, the
-Android GCS, ADOS-MCP, the on-device dashboard SPA, the ``ados`` CLI, the
-``ados`` terminal UI and the shared Rust REST client it uses — and
+The agent's HTTP surface has many clients — Mission Control, the Android GCS,
+ADOS-MCP, the on-device dashboard and cockpit SPAs, the ``ados`` CLI and the
+``ados`` terminal UI with its REST client — and
 no build step ever compared any of them against the agent. A route renamed on
 one side therefore landed as a silent 404 in the others, discovered by an
 operator rather than by CI. Two such holes were live when this was written:
@@ -18,10 +18,14 @@ its HTTP method (``method: "PUT"``, ``request("POST", ...)``, ``client.put(``,
 a WebSocket URL), the (method, path) pair must be served too: a route that
 exists only for another method answers 405, which is the same silent break.
 
-    ADOSDroneAgent/.venv/bin/python scripts/check-api-surface.py
+    ADOSDroneAgent/.venv/bin/python scripts/check-api-surface.py [--require android|mcp|gcs]
 
-Exit 0 when every literal resolves, 1 otherwise. Needs no toolchain beyond
-CPython: it reads the committed table, so it runs before anything is built.
+A client root absent from a partial checkout is skipped, except inside the
+full monorepo or when its family is named with ``--require``: a client
+repository's CI passes ``--require`` so a misplaced checkout fails rather than
+scanning nothing. Exit 0 when every literal resolves, 1 otherwise. Needs no
+toolchain beyond CPython: it reads the committed table, so it runs before
+anything is built.
 """
 
 from __future__ import annotations
@@ -52,4 +56,4 @@ __all__ = [
 ]
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

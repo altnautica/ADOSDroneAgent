@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from ados.core.paths import DISPLAY_CONF_PATH
-from ados.hal.detect import detect_board, detect_board_profile
+from ados.hal.board import current_board, current_profile
 from ados.setup import display_install
 from ados.setup.models import (
     DisplayInstallRequest,
@@ -51,17 +51,17 @@ def _read_display_conf() -> dict[str, str] | None:
 async def get_display_options() -> DisplayOptionsResponse:
     """Return the supported displays for the active board plus the current state.
 
-    Reads ``displays.supported`` from the matched board profile (variant
-    applied, matched by device tree/stem like every other HAL consumer). A
-    variant renames the board (an 8-core ROCK 5C is served by the Lite YAML), so
-    matching loaded profiles by display name would miss it. Always includes a
-    synthetic ``{ id: "none" }`` option so the wizard can offer an explicit skip.
+    Reads ``displays.supported`` from the profile the board fingerprint names
+    (``/run/ados/board.json``, variant applied). A variant renames the board
+    (an 8-core ROCK 5C is served by the Lite YAML), so matching loaded
+    profiles by display name would miss it. Always includes a synthetic
+    ``{ id: "none" }`` option so the wizard can offer an explicit skip.
     """
-    board = detect_board()
-    board_id = board.name or ""
+    board = current_board()
+    board_id = board.name if board is not None else ""
     options: list[DisplayOption] = []
 
-    profile = detect_board_profile()
+    profile = current_profile()
     if profile is not None:
         for binding in profile.displays.supported:
             options.append(

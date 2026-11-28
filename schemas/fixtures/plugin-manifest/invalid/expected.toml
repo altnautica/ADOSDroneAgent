@@ -77,6 +77,9 @@ rule = "gcs.entrypoint is relative"
 [gcs-isolation-unknown]
 rule = "gcs isolation is iframe or inline"
 
+[gcs-panel-unknown-slot]
+rule = "a contribution slot is a host slot"
+
 [id-single-segment]
 rule = "id has at least two segments"
 
@@ -214,6 +217,18 @@ rule = "target_profiles is non-empty"
 
 [test-fixture-traversal]
 rule = "test_fixtures paths are relative"
+
+[tool-bad-name]
+rule = "a tool name is [a-z][a-z0-9_.-]{0,63}"
+
+[tool-flight-spelling]
+rule = "a tool safety class is one of the enum; flight is spelled flight_action"
+
+[tool-missing-safety-class]
+rule = "a tool declares its safety class"
+
+[tool-unknown-field]
+rule = "no unknown tool field"
 
 [top-level-not-mapping]
 rule = "the manifest top level is a mapping"

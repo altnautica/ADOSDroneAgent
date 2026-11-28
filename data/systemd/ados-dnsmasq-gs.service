@@ -38,6 +38,3 @@ MemoryMax=32M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-dnsmasq-gs
-
-[Install]
-WantedBy=ados-supervisor.service

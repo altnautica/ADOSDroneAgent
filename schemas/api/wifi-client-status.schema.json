@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/network/client/status`: the station state as the Wi-Fi\nmanager reports it (each field null when it does not say). Fields in\nsorted wire order.",
+  "properties": {
+    "bssid": true,
+    "connected": {
+      "type": "boolean"
+    },
+    "gateway": true,
+    "ip": true,
+    "security": true,
+    "signal": true,
+    "ssid": true
+  },
+  "required": [
+    "bssid",
+    "connected",
+    "gateway",
+    "ip",
+    "security",
+    "signal",
+    "ssid"
+  ],
+  "title": "WifiClientStatus",
+  "type": "object"
+}

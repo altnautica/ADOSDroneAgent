@@ -1,0 +1,153 @@
+{
+  "$defs": {
+    "CommandAck": {
+      "description": "The flight controller's `COMMAND_ACK` for the command, fields in sorted-key\norder. Only `observed` is present when no ACK arrived.",
+      "properties": {
+        "accepted": {
+          "description": "The result is `MAV_RESULT_ACCEPTED`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "observed": {
+          "description": "A matching ACK arrived within the retry window.",
+          "type": "boolean"
+        },
+        "result": {
+          "description": "The raw `MAV_RESULT`.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "result_name": {
+          "description": "The `MAV_RESULT` name (`ACCEPTED`, `DENIED`, ...).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "statustext": {
+          "description": "A `STATUSTEXT` the vehicle sent beside a refusal.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "observed"
+      ],
+      "type": "object"
+    },
+    "CommandStatus": {
+      "description": "Whether the command completed: `ok` only when the flight controller\nACCEPTED it, or the pilot ran its action.",
+      "enum": [
+        "ok",
+        "error"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/command` answer, fields in sorted-key order. Each command\nadds its own fields to `status` and `cmd`; a command the flight controller\nran carries `ack`, one the pilot ran carries `via` and `action`.",
+  "properties": {
+    "ack": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CommandAck"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "action": {
+      "description": "The pilot action the command ran as.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "alt_m": {
+      "description": "`reposition`: the height above home, metres.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "altitude": {
+      "description": "`takeoff`: the climb height, metres.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cmd": {
+      "description": "The command, by its canonical name.",
+      "type": "string"
+    },
+    "lat": {
+      "description": "`reposition`: the latitude, degrees.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "lon": {
+      "description": "`reposition`: the longitude, degrees.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "message": {
+      "description": "Why the command did not complete (`status` `error`).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mode": {
+      "description": "`mode`: the flight mode asked for, upper case.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "set": {
+      "description": "`ekfSourceSet`: the EKF source set selected.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "status": {
+      "$ref": "#/$defs/CommandStatus"
+    },
+    "via": {
+      "description": "`pilot` when the pilot ran the command.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "cmd",
+    "status"
+  ],
+  "title": "CommandAnswer",
+  "type": "object"
+}

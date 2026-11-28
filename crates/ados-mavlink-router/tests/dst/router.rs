@@ -119,7 +119,7 @@ impl Router {
     pub async fn open(&mut self) {
         let writer = Box::pin(FcWriter(self.outbox.clone()));
         self.fc.begin_session(writer, "sim:fc", 115_200).await;
-        self.session = Some(self.fc.link_session().await);
+        self.session = Some(self.fc.link_session());
     }
 
     /// The FC transport closed (read EOF).

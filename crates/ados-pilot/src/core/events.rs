@@ -4,6 +4,7 @@ use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavMessage, MavResult};
 use ados_protocol::pilot::{ControlMode, Mission, Owner, CLIENT_MODE_TOPIC};
 use serde_json::json;
 
+use super::actions::Launcher;
 use super::Pilot;
 use crate::events::{
     TOPIC_DETECTION, TOPIC_LIDAR, TOPIC_MAP_STATUS, TOPIC_NAV_STATE, TOPIC_OCCUPANCY, TOPIC_POSE,
@@ -201,7 +202,8 @@ impl Pilot {
             self.touchdown = Default::default();
             self.sup.stall.new_flight();
             self.lidar.new_flight();
-            self.failsafe
+            self.fs
+                .timers
                 .instances
                 .armed(now_ms, crate::link_watch::ARM_LIVE_MS);
         }
@@ -223,15 +225,12 @@ impl Pilot {
         if self.owner() != Owner::Tuning {
             self.set_owner(Owner::Idle, "disarmed");
         }
-        self.failsafe.reset_link();
+        self.fs.on_disarmed();
         self.landing = false;
         self.touchdown = Default::default();
         self.goto = None;
         self.swarm = None;
         self.mission_paused = false;
-        self.rth_deadline_ms = None;
-        self.low_batt_cancelled = false;
-        self.low_batt_action = None;
         self.hold_reason = None;
         self.fc_failsafe = false;
         self.failsafe_cause = None;
@@ -239,15 +238,12 @@ impl Pilot {
         self.drop_return();
         // A lift-off that stopped on the ground disarmed it on purpose: the
         // launch stays a few seconds more so every surface shows why.
-        if self.launch.as_ref().is_some_and(|l| {
-            l.step != crate::flows::LaunchStep::Arm
-                && !l
-                    .supervised
-                    .as_ref()
-                    .and_then(|s| s.liftoff.as_ref())
-                    .is_some_and(|lo| lo.stopped().is_some())
-        }) {
-            self.launch = None;
+        if self
+            .launcher
+            .get()
+            .is_some_and(|l| l.step != crate::flows::LaunchStep::Arm && !Launcher::stopped(l))
+        {
+            self.launcher.clear();
         }
     }
 
@@ -386,10 +382,10 @@ impl Pilot {
         if self.owner() != Owner::FcMode {
             self.set_owner(Owner::FcMode, "fc-mode");
         }
-        if self.launch.is_some()
+        if self.launcher.is_running()
             && !(fam == crate::modes::Family::Plane && mode == crate::modes::plane::TAKEOFF)
         {
-            self.launch = None;
+            self.launcher.clear();
         }
         if !operator && prev != mode {
             let name = fam.mode_name(mode);
@@ -399,7 +395,7 @@ impl Pilot {
                 &[("mode", json!(name)), ("cause", json!(cause))],
                 now_ms,
             ));
-        } else if !(self.low_batt_action.is_some() && self.mode_is_ours(mode, now_ms))
+        } else if !(self.fs.low_batt_action.is_some() && self.mode_is_ours(mode, now_ms))
             && !self
                 .banner
                 .as_ref()

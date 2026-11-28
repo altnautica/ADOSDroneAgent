@@ -92,6 +92,23 @@ fn vision_enabled_follows_the_vision_block() {
 }
 
 #[test]
+fn the_npu_sidecar_follows_the_vision_backend() {
+    let dir = tempfile::tempdir().unwrap();
+    let pc = dir.path().join("profile.conf");
+    let role = dir.path().join("mesh/role");
+    let load = |body: &str| {
+        let cfg = dir.path().join("config.yaml");
+        write(&cfg, body);
+        AgentConfig::load_from(&cfg, &pc, &role).npu_sidecar_wanted
+    };
+    // The backend defaults to `auto`, which an NPU board resolves to rknn.
+    assert!(load("agent:\n  profile: drone\n"));
+    assert!(load("vision:\n  backend: rknn\n"));
+    assert!(!load("vision:\n  backend: onnx\n"));
+    assert!(!load("vision:\n  backend: hailo\n"));
+}
+
+#[test]
 fn auto_falls_back_to_profile_conf() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("config.yaml");

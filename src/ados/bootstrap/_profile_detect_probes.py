@@ -153,15 +153,16 @@ def probe_i2c_oled(bus: int = _DEFAULT_I2C_BUS) -> tuple[int, int, bool]:
 
 
 def board_button_pins() -> list[int]:
-    """GPIO numbers the matched HAL board profile declares as front-panel
-    buttons: the ``buttons`` roles when present, else ``gpio_buttons``.
+    """GPIO numbers the board's HAL profile (the one the board fingerprint
+    names) declares as front-panel buttons: the ``buttons`` roles when
+    present, else ``gpio_buttons``.
 
     Empty when the board declares none or the HAL is unavailable.
     """
     try:
-        from ados.hal.detect import detect_board_profile
+        from ados.hal.board import current_profile
 
-        profile = detect_board_profile()
+        profile = current_profile()
     except Exception:
         return []
     if profile is None:

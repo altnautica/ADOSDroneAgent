@@ -1,0 +1,47 @@
+{
+  "$defs": {
+    "WifiConfiguredConnection": {
+      "description": "One saved Wi-Fi profile. Fields in sorted wire order.",
+      "properties": {
+        "autoconnect": {
+          "type": "boolean"
+        },
+        "device": {
+          "description": "The device it is active on; null when inactive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "autoconnect",
+        "device",
+        "name",
+        "type"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/network/client/configured`.",
+  "properties": {
+    "connections": {
+      "items": {
+        "$ref": "#/$defs/WifiConfiguredConnection"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "connections"
+  ],
+  "title": "WifiConfiguredList",
+  "type": "object"
+}

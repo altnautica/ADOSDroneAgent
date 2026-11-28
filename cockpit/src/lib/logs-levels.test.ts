@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { LOG_LEVELS, fmtLogTime, foldLevel } from "@/lib/logs-stream";
+import { LOG_LEVELS, fmtLogTime, foldLevel } from "@ados/web-shared/logs-stream.ts";
 
 describe("log levels and times", () => {
   it("offers only the levels the agent emits", () => {

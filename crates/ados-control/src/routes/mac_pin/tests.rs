@@ -1,5 +1,46 @@
 use super::*;
-use serde_json::Value;
+use axum::response::IntoResponse;
+use serde_json::{json, Value};
+
+/// The typed answers as the responses the routes serve, each checked for
+/// sorted key order (the pre-typing wire bytes).
+async fn post_mac_pin_at(config_path: &Path, state_path: &Path, req: MacPinRequest) -> Response {
+    super::post_mac_pin_at(config_path, state_path, req)
+        .await
+        .inspect(|Json(b)| crate::routes::wire::assert_sorted_wire(b))
+        .into_response()
+}
+
+async fn delete_mac_pin_at(
+    config_path: &Path,
+    state_path: &Path,
+    networkd_dir: &Path,
+    iface: &str,
+) -> Response {
+    super::delete_mac_pin_at(config_path, state_path, networkd_dir, iface)
+        .await
+        .inspect(|Json(b)| crate::routes::wire::assert_sorted_wire(b))
+        .into_response()
+}
+
+#[test]
+fn a_failed_unpin_keeps_its_wire_bytes() {
+    let body = MacUnpinned {
+        adapter_key: "usb-1".into(),
+        iface: "wlan0".into(),
+        link_error: Some("busy".into()),
+        message: Some("the adapter is still pinned for the next boot".into()),
+        note: "n".into(),
+        persist_error: Some("ro".into()),
+        removed_link_file: false,
+        removed_override: false,
+        status: "error".into(),
+    };
+    assert_eq!(
+        serde_json::to_string(&body).unwrap(),
+        r#"{"adapterKey":"usb-1","iface":"wlan0","link_error":"busy","message":"the adapter is still pinned for the next boot","note":"n","persist_error":"ro","removedLinkFile":false,"removedOverride":false,"status":"error"}"#
+    );
+}
 
 // ── MAC validation + normalisation ────────────────────────────────────────
 

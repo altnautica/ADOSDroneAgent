@@ -6,7 +6,7 @@
 
 import { create } from "zustand";
 
-import type { VideoTransportSnapshot } from "@/shared/video-transport";
+import type { VideoTransportSnapshot } from "@ados/web-shared/video-transport.ts";
 
 const IDLE_VIDEO: VideoTransportSnapshot = {
   state: "connecting",

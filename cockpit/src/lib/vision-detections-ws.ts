@@ -21,8 +21,8 @@ import type {
 } from "@/stores/detections-store";
 import { ReconnectBackoff } from "@/lib/reconnect-backoff";
 import { useDetectionsStore } from "@/stores/detections-store";
-import { WS_TICKET_PROTOCOL } from "@/shared/ws-ticket";
-import { mintWsTicket } from "@/shared/ws-ticket-mint";
+import { WS_TICKET_PROTOCOL } from "@ados/web-shared/ws-ticket.ts";
+import { mintWsTicket } from "@ados/web-shared/ws-ticket-mint.ts";
 
 /** The scope a `/api/vision/detections/ws` ticket must be minted for. Matches the
  *  route's `_WS_SCOPE` (`vision.detections`) so the agent validates it on

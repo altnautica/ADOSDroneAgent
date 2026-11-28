@@ -26,15 +26,17 @@ use std::time::Instant;
 use axum::extract::{Extension, State};
 use axum::Json;
 use parking_lot::Mutex;
-use serde_json::{json, Map, Value};
+use schemars::JsonSchema;
+use serde::Serialize;
+use serde_json::{Map, Value};
 
 use ados_protocol::pairing_posture::CallerClass;
+use ados_protocol::video_status;
 use ados_video::config::{CameraConfig, RosterVideoConfig};
-use ados_video::status_verdict;
 
-use crate::config::PairingConfig;
 use crate::routes::pairing;
-use crate::state::AppState;
+use ados_control_core::config::PairingConfig;
+use ados_control_core::state::AppState;
 
 /// The last `bytesReceived` reading of the live `main` path and when it was
 /// taken, so consecutive polls turn the cumulative counter into a rate. Cleared
@@ -46,16 +48,94 @@ static BITRATE_SAMPLE: Mutex<Option<(Instant, i64)>> = Mutex::new(None);
 /// publishes it divided by 100, so the unknown sentinel arrives as 655.35.
 const HDOP_UNKNOWN: f64 = 655.35;
 
+/// `GET /api/v1/dashboard/snapshot`: the agent webapp's one-pager poll.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DashboardSnapshot {
+    pub video: DashboardVideo,
+    pub fc: DashboardFc,
+    pub cloud: DashboardCloud,
+}
+
+/// The stream served at `main`: configured encoder settings, readiness and a
+/// measured bitrate.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DashboardVideo {
+    /// The live publisher's codec, else the configured one.
+    pub codec: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    /// The configured target; null when unset.
+    pub target_bitrate_kbps: Option<u32>,
+    /// `running`, `ready` or `no_camera`.
+    pub state: &'static str,
+    /// Measured off two live readings; null until then.
+    pub bitrate_kbps: Option<i64>,
+    /// Always null: nothing measures it on the node.
+    pub glass_to_glass_ms: Option<f64>,
+}
+
+/// The FC slice. Every heartbeat-derived field is null until a heartbeat is
+/// heard; the GPS fields are null until a fix is reported.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DashboardFc {
+    pub vehicle: Option<String>,
+    pub vehicle_id: Option<i64>,
+    pub firmware: Option<String>,
+    pub firmware_id: Option<i64>,
+    pub mode: Option<String>,
+    /// Only what a heartbeat said: unheard is unknown, not disarmed.
+    pub armed: Option<bool>,
+    pub gps: DashboardGps,
+    pub battery: DashboardBattery,
+    /// RC RSSI, 0-100 %; null when unknown.
+    pub rc: Option<i64>,
+    #[schemars(with = "Option<String>")]
+    pub fc_port: Value,
+    #[schemars(with = "Option<i64>")]
+    pub fc_baud: Value,
+    pub connected: bool,
+    pub last_heartbeat: Option<String>,
+}
+
+/// The GPS block of the FC slice.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DashboardGps {
+    pub fix_type: Option<i64>,
+    #[schemars(with = "Option<i64>")]
+    pub satellites_visible: Value,
+    pub hdop: Option<f64>,
+}
+
+/// The battery block of the FC slice, as the router reported it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DashboardBattery {
+    #[schemars(with = "Option<f64>")]
+    pub voltage: Value,
+    #[schemars(with = "Option<f64>")]
+    pub remaining: Value,
+}
+
+/// The cloud slice: server posture, device id and the caller's pairing code.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DashboardCloud {
+    /// `server.mode` from config; null when unreadable.
+    pub mode: Option<String>,
+    pub drone_id: String,
+    /// The live pairing code, empty when this caller may not see one.
+    pub pairing_code: String,
+}
+
 /// `GET /api/v1/dashboard/snapshot` → `{video, fc, cloud}`.
 pub async fn get_dashboard_snapshot(
     State(state): State<AppState>,
     caller: Option<Extension<CallerClass>>,
-) -> Json<Value> {
+) -> Json<DashboardSnapshot> {
     let paths = &state.pairing_paths;
 
-    let list = status_verdict::read_paths_list().await;
-    let main = list.as_ref().and_then(status_verdict::main_path);
-    let ready = main.is_some_and(status_verdict::path_ready);
+    let list = video_status::read_paths_list().await;
+    let main = list.as_ref().and_then(video_status::main_path);
+    let ready = main.is_some_and(video_status::path_ready);
     let config_text = std::fs::read_to_string(&paths.config).unwrap_or_default();
     let camera = RosterVideoConfig::from_text(&config_text).primary_camera();
     let stream_state = video_state(
@@ -84,13 +164,13 @@ pub async fn get_dashboard_snapshot(
     let pairing_code = pairing::code_for_caller(paths, caller)
         .await
         .unwrap_or_default();
-    let cloud = json!({
-        "mode": mode,
-        "drone_id": PairingConfig::load_from(&paths.config).agent.device_id,
-        "pairing_code": pairing_code,
-    });
+    let cloud = DashboardCloud {
+        mode,
+        drone_id: PairingConfig::load_from(&paths.config).agent.device_id,
+        pairing_code,
+    };
 
-    Json(json!({ "video": video, "fc": fc, "cloud": cloud }))
+    Json(DashboardSnapshot { video, fc, cloud })
 }
 
 /// Any V4L2 node enumerated: the cheap kernel-side check that tells a node with
@@ -132,7 +212,7 @@ fn video_slice(
     main: Option<&Map<String, Value>>,
     sample: &Mutex<Option<(Instant, i64)>>,
     now: Instant,
-) -> Value {
+) -> DashboardVideo {
     let mut codec = camera.codec.clone();
     let mut bitrate_kbps = None;
     match main.filter(|_| ready) {
@@ -164,16 +244,16 @@ fn video_slice(
             sample.lock().take();
         }
     }
-    json!({
-        "codec": codec,
-        "width": camera.width,
-        "height": camera.height,
-        "fps": camera.fps,
-        "target_bitrate_kbps": Some(camera.bitrate_kbps).filter(|k| *k > 0),
-        "state": state,
-        "bitrate_kbps": bitrate_kbps,
-        "glass_to_glass_ms": Value::Null,
-    })
+    DashboardVideo {
+        codec,
+        width: camera.width,
+        height: camera.height,
+        fps: camera.fps,
+        target_bitrate_kbps: Some(camera.bitrate_kbps).filter(|k| *k > 0),
+        state,
+        bitrate_kbps,
+        glass_to_glass_ms: None,
+    }
 }
 
 /// The rate between two `(when, bytesReceived)` readings in kbps, or `None` when
@@ -194,7 +274,7 @@ fn measured_kbps(last: (Instant, i64), current: (Instant, i64)) -> Option<i64> {
 /// until the first GPS_RAW_INT. Those defaults are not readings, so every
 /// heartbeat-derived field is null until `last_heartbeat` is set, and the GPS
 /// fields are null until a fix is reported.
-fn fc_slice(snapshot: Option<&Value>) -> Value {
+fn fc_slice(snapshot: Option<&Value>) -> DashboardFc {
     let vehicle = snapshot.and_then(Value::as_object);
     let field = |key: &str| vehicle.and_then(|m| m.get(key));
     let block = |key: &str| field(key).and_then(Value::as_object);
@@ -223,33 +303,38 @@ fn fc_slice(snapshot: Option<&Value>) -> Value {
 
     let (connected, fc_port, fc_baud) = pairing::fc_from_snapshot(snapshot);
 
-    json!({
-        "vehicle": enum_label(mav_type, mav_type_name, "vehicle"),
-        "vehicle_id": mav_type.and_then(enum_id),
-        "firmware": enum_label(autopilot, autopilot_name, "autopilot"),
-        "firmware_id": autopilot.and_then(enum_id),
-        "mode": heard_field("mode").and_then(Value::as_str).filter(|m| !m.is_empty()),
+    DashboardFc {
+        vehicle: enum_label(mav_type, mav_type_name, "vehicle"),
+        vehicle_id: mav_type.and_then(enum_id),
+        firmware: enum_label(autopilot, autopilot_name, "autopilot"),
+        firmware_id: autopilot.and_then(enum_id),
+        mode: heard_field("mode")
+            .and_then(Value::as_str)
+            .filter(|m| !m.is_empty())
+            .map(str::to_string),
         // Only what a heartbeat said: an FC that has not reported is not
         // "disarmed", it is unknown.
-        "armed": heard_field("armed").and_then(Value::as_bool),
-        "gps": {
-            "fix_type": fix_type,
-            "satellites_visible": gps_field("satellites").filter(|_| has_gps),
-            "hdop": gps_field("eph").filter(|_| has_gps).and_then(|e| hdop(&e)),
+        armed: heard_field("armed").and_then(Value::as_bool),
+        gps: DashboardGps {
+            fix_type,
+            satellites_visible: gps_field("satellites")
+                .filter(|_| has_gps)
+                .unwrap_or(Value::Null),
+            hdop: gps_field("eph").filter(|_| has_gps).and_then(|e| hdop(&e)),
         },
-        "battery": {
-            "voltage": battery_field("voltage"),
-            "remaining": battery_field("remaining"),
+        battery: DashboardBattery {
+            voltage: battery_field("voltage"),
+            remaining: battery_field("remaining"),
         },
-        "rc": block("rc")
+        rc: block("rc")
             .and_then(|m| m.get("rssi"))
             .and_then(Value::as_f64)
             .and_then(rc_rssi_percent),
-        "fc_port": fc_port,
-        "fc_baud": fc_baud,
-        "connected": connected,
-        "last_heartbeat": last_heartbeat,
-    })
+        fc_port,
+        fc_baud,
+        connected: connected == Value::Bool(true),
+        last_heartbeat: last_heartbeat.map(str::to_string),
+    }
 }
 
 /// A MAVLink enum value as its integer id, when it is numeric.

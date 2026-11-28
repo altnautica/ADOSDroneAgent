@@ -17,8 +17,8 @@ impl Pilot {
             Request::Input(i) if self.sim_speed.is_some_and(|s| (s - 1.0).abs() > 1e-3) => {
                 // An accelerated (or unpaced) simulation: no operator flies
                 // it. The link stays heard, so refusing is not a link loss.
-                self.failsafe.on_surface(now_ms);
-                self.failsafe.instances.heard(sid, &i.src, now_ms);
+                self.fs.timers.on_surface(now_ms);
+                self.fs.timers.instances.heard(sid, &i.src, now_ms);
                 Reply::Action(ActionResult {
                     name: "input".into(),
                     id: None,
@@ -29,8 +29,8 @@ impl Pilot {
             Request::Input(i) => {
                 // Every frame from an operator instance keeps its own
                 // link-loss watch alive.
-                self.failsafe.instances.heard(sid, &i.src, now_ms);
-                self.failsafe.instances.session(sid, i.session);
+                self.fs.timers.instances.heard(sid, &i.src, now_ms);
+                self.fs.timers.instances.session(sid, i.session);
                 // Only the owner's newer frames keep its sticks alive; a
                 // late, reordered or other surface's frame still shows the
                 // operator link is up.
@@ -39,33 +39,32 @@ impl Pilot {
                     .offer(&i.src, i.session, i.seq, i.axes, i.buttons, now_ms)
                 {
                     crate::flows::Accept::Accepted => {
-                        self.failsafe.on_input(now_ms);
-                        self.controller_lost_shown = false;
+                        self.fs.on_input(now_ms);
                     }
                     crate::flows::Accept::OtherSession | crate::flows::Accept::Stale => {
-                        self.failsafe.on_surface(now_ms);
+                        self.fs.timers.on_surface(now_ms);
                     }
                 }
                 Reply::None
             }
             Request::Release { src, session } => {
-                self.failsafe.on_surface(now_ms);
-                self.failsafe.instances.heard(sid, &src, now_ms);
+                self.fs.timers.on_surface(now_ms);
+                self.fs.timers.instances.heard(sid, &src, now_ms);
                 if self.sessions.release(&src, session, now_ms) && self.owner() == Owner::Pilot {
                     self.brake_hold(None);
                 }
                 Reply::None
             }
             Request::SessionTake { src, session } => {
-                self.failsafe.on_surface(now_ms);
-                self.failsafe.instances.heard(sid, &src, now_ms);
-                self.failsafe.instances.session(sid, session);
+                self.fs.timers.on_surface(now_ms);
+                self.fs.timers.instances.heard(sid, &src, now_ms);
+                self.fs.timers.instances.session(sid, session);
                 self.sessions.take(&src, session);
                 Reply::None
             }
             Request::Hb { src } => {
-                self.failsafe.on_surface(now_ms);
-                self.failsafe.instances.heard(sid, &src, now_ms);
+                self.fs.timers.on_surface(now_ms);
+                self.fs.timers.instances.heard(sid, &src, now_ms);
                 Reply::None
             }
             Request::Bye { src } => {
@@ -79,8 +78,8 @@ impl Pilot {
                 // talking): none of them starts or refreshes the operator
                 // link-loss timer.
                 if !matches!(a.src.as_str(), "plugin-host" | "router" | "setup" | "api") {
-                    self.failsafe.on_surface(now_ms);
-                    self.failsafe.instances.heard(sid, &a.src, now_ms);
+                    self.fs.timers.on_surface(now_ms);
+                    self.fs.timers.instances.heard(sid, &a.src, now_ms);
                 }
                 let res = self.action(&a.name, a.args.as_ref(), now_ms);
                 let result = ActionResult {
@@ -173,7 +172,7 @@ impl Pilot {
         // With no RC transmitter, a lost operator instance blocks a new
         // skill until it speaks again (or the vehicle lands).
         if !self.settings.pilot.rc_receiver.is_present() {
-            if let Some(src) = self.failsafe.instances.unrecovered() {
+            if let Some(src) = self.fs.timers.instances.unrecovered() {
                 tracing::info!(target: "ados_pilot", src, "lease_refused_link_loss_unrecovered");
                 return refuse("link_loss_unrecovered", None);
             }

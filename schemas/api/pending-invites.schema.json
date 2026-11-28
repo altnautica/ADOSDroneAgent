@@ -1,0 +1,44 @@
+{
+  "$defs": {
+    "PendingInvite": {
+      "description": "One pending phone invite.",
+      "properties": {
+        "expires_at_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "invite_id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "phone_fingerprint": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expires_at_ms",
+        "invite_id",
+        "label",
+        "phone_fingerprint"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /wfb/invite`: the pending invites, oldest first.",
+  "properties": {
+    "pending": {
+      "items": {
+        "$ref": "#/$defs/PendingInvite"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "pending"
+  ],
+  "title": "PendingInvites",
+  "type": "object"
+}

@@ -4,14 +4,14 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import i18n from "@/shared/i18n";
-import type { Resource } from "@/shared/use-resource";
+import i18n from "@ados/web-shared/i18n.ts";
+import type { Resource } from "@ados/web-shared/use-resource.ts";
 
 import { FAILED, answerReads, ok, renderScreen } from "./screen-test-kit";
 import { IoScreen } from "./io-screen";
 
 // vi.mock factories run before the static imports, so the kit is pulled in here.
-vi.mock("@/shared/use-resource", async () => ({ useResource: (await import("./screen-test-kit")).fakeUseResource }));
+vi.mock("@ados/web-shared/use-resource.ts", async () => ({ useResource: (await import("./screen-test-kit")).fakeUseResource }));
 
 const en = (key: string) => i18n.t(key as never) as unknown as string;
 

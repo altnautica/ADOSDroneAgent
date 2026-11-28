@@ -8,8 +8,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useStatus } from "@/hooks/use-status";
-import { uplinkKindLabel } from "@/lib/state-labels";
-import { fmtDbm } from "@/shared/format";
+import { uplinkKindLabel } from "@ados/web-shared/state-labels.ts";
+import { fmtDbm } from "@ados/web-shared/format.ts";
 
 export function NetworkPanel() {
   const { t } = useTranslation();

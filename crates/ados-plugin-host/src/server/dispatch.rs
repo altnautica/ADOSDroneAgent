@@ -4,31 +4,12 @@ use super::*;
 
 impl<H: HostServices> Connection<H> {
     /// Gate and route one request envelope.
-    #[allow(clippy::too_many_arguments)]
     pub(super) async fn handle_request<W: AsyncWriteExt + Unpin>(
         &self,
         write_half: &mut W,
         token: &mut CapabilityToken,
         env: Envelope,
-        subscriptions: &mut Vec<String>,
-        mavlink_subs: &mut Vec<String>,
-        mav_tx: &tokio::sync::mpsc::Sender<MavlinkDelivery>,
-        vision_subs: &mut Vec<String>,
-        vis_tx: &tokio::sync::mpsc::Sender<VisionDelivery>,
-        detection_subs: &mut Vec<String>,
-        det_tx: &tokio::sync::mpsc::Sender<DetectionDelivery>,
-        button_subscribed: &mut bool,
-        btn_tx: &tokio::sync::mpsc::Sender<Vec<u8>>,
-        msp_subscribed: &mut bool,
-        msp_tx: &tokio::sync::mpsc::Sender<Vec<u8>>,
-        aux_subscribed: &mut bool,
-        aux_tx: &tokio::sync::mpsc::Sender<(u8, Vec<u8>)>,
-        dz_subscribed: &mut bool,
-        dz_tx: &tokio::sync::mpsc::Sender<Vec<u8>>,
-        telemetry_subscribed: &mut bool,
-        tel_tx: &mpsc::Sender<Arc<Value>>,
-        forwarders: &mut Forwarders,
-        in_flight: &mut JoinSet<DetachedReply>,
+        state: &mut ConnState,
     ) -> Result<(), ServerError> {
         let req_id = env.request_id.clone();
         let expired_now = token.is_expired(now_secs());
@@ -67,21 +48,7 @@ impl<H: HostServices> Connection<H> {
                         .map(|c| Value::from(c.as_str()))
                         .collect();
                     *token = fresh;
-                    self.prune_revoked(
-                        token,
-                        Subscriptions {
-                            events: &mut *subscriptions,
-                            mavlink: &mut *mavlink_subs,
-                            vision: &mut *vision_subs,
-                            detections: &mut *detection_subs,
-                            button: &mut *button_subscribed,
-                            msp: &mut *msp_subscribed,
-                            aux: &mut *aux_subscribed,
-                            display_zone: &mut *dz_subscribed,
-                            telemetry: &mut *telemetry_subscribed,
-                        },
-                        &mut *forwarders,
-                    );
+                    self.prune_revoked(token, state);
                     let notice = Envelope {
                         version: PROTOCOL_VERSION,
                         kind: "event".to_string(),
@@ -115,34 +82,7 @@ impl<H: HostServices> Connection<H> {
             }
             Gate::UnknownMethod(msg) => send_error(write_half, &req_id, &msg).await,
             Gate::CapabilityDenied(msg) => send_error(write_half, &req_id, &msg).await,
-            Gate::Allow(method) => {
-                self.route(
-                    write_half,
-                    token,
-                    method,
-                    &env,
-                    subscriptions,
-                    mavlink_subs,
-                    mav_tx,
-                    vision_subs,
-                    vis_tx,
-                    detection_subs,
-                    det_tx,
-                    button_subscribed,
-                    btn_tx,
-                    msp_subscribed,
-                    msp_tx,
-                    aux_subscribed,
-                    aux_tx,
-                    dz_subscribed,
-                    dz_tx,
-                    telemetry_subscribed,
-                    tel_tx,
-                    forwarders,
-                    in_flight,
-                )
-                .await
-            }
+            Gate::Allow(method) => self.route(write_half, token, method, &env, state).await,
         }
     }
 
@@ -164,32 +104,13 @@ impl<H: HostServices> Connection<H> {
 
     /// Run a gated method. The event surface and ping are served in-process;
     /// every other method routes to the host facade.
-    #[allow(clippy::too_many_arguments)]
     pub(super) async fn route<W: AsyncWriteExt + Unpin>(
         &self,
         write_half: &mut W,
         token: &CapabilityToken,
         method: Method,
         env: &Envelope,
-        subscriptions: &mut Vec<String>,
-        mavlink_subs: &mut Vec<String>,
-        mav_tx: &tokio::sync::mpsc::Sender<MavlinkDelivery>,
-        vision_subs: &mut Vec<String>,
-        vis_tx: &tokio::sync::mpsc::Sender<VisionDelivery>,
-        detection_subs: &mut Vec<String>,
-        det_tx: &tokio::sync::mpsc::Sender<DetectionDelivery>,
-        button_subscribed: &mut bool,
-        btn_tx: &tokio::sync::mpsc::Sender<Vec<u8>>,
-        msp_subscribed: &mut bool,
-        msp_tx: &tokio::sync::mpsc::Sender<Vec<u8>>,
-        aux_subscribed: &mut bool,
-        aux_tx: &tokio::sync::mpsc::Sender<(u8, Vec<u8>)>,
-        dz_subscribed: &mut bool,
-        dz_tx: &tokio::sync::mpsc::Sender<Vec<u8>>,
-        telemetry_subscribed: &mut bool,
-        tel_tx: &mpsc::Sender<Arc<Value>>,
-        forwarders: &mut Forwarders,
-        in_flight: &mut JoinSet<DetachedReply>,
+        state: &mut ConnState,
     ) -> Result<(), ServerError> {
         match method {
             Method::Ping => {
@@ -203,20 +124,16 @@ impl<H: HostServices> Connection<H> {
             // to TELEMETRY_STATE_MAX_HZ, newest wins. The response names the
             // topic the snapshots arrive on.
             Method::TelemetrySubscribe => {
-                if *telemetry_subscribed {
-                    let result = Value::Map(vec![(
-                        Value::from("already_subscribed"),
-                        Value::Boolean(true),
-                    )]);
-                    return send_response(write_half, &env.request_id, result).await;
+                if state.subs.contains(&Subscription::Telemetry) {
+                    return already_subscribed(write_half, &env.request_id).await;
                 }
-                *telemetry_subscribed = true;
+                state.subs.arm(Subscription::Telemetry);
                 if let Some(rx) = self.host.telemetry_state_stream(&self.plugin_id) {
-                    forwarders.push(
+                    state.forwarders.push(
                         Method::TelemetrySubscribe,
                         tokio::spawn(pace_snapshots(
                             rx,
-                            tel_tx.clone(),
+                            state.subs.sinks.telemetry.clone(),
                             TELEMETRY_STATE_MIN_INTERVAL,
                         )),
                     );
@@ -270,14 +187,11 @@ impl<H: HostServices> Connection<H> {
                     &self.shared_topics,
                 ) {
                     Ok(pattern) => {
-                        if subscriptions.contains(&pattern) {
-                            let result = Value::Map(vec![(
-                                Value::from("already_subscribed"),
-                                Value::Boolean(true),
-                            )]);
-                            return send_response(write_half, &env.request_id, result).await;
+                        let sub = Subscription::Event(pattern);
+                        if state.subs.contains(&sub) {
+                            return already_subscribed(write_half, &env.request_id).await;
                         }
-                        if subscriptions.len() >= handlers::EVENT_MAX_SUBSCRIPTIONS {
+                        if state.subs.events().count() >= handlers::EVENT_MAX_SUBSCRIPTIONS {
                             return send_error(
                                 write_half,
                                 &env.request_id,
@@ -288,7 +202,7 @@ impl<H: HostServices> Connection<H> {
                             )
                             .await;
                         }
-                        subscriptions.push(pattern);
+                        state.subs.arm(sub);
                         let result =
                             Value::Map(vec![(Value::from("subscribed"), Value::Boolean(true))]);
                         send_response(write_half, &env.request_id, result).await
@@ -296,45 +210,29 @@ impl<H: HostServices> Connection<H> {
                     Err(e) => send_error(write_half, &env.request_id, &e.0).await,
                 }
             }
-            Method::MavlinkSubscribe => {
-                self.subscribe_mavlink(write_half, env, mavlink_subs, mav_tx, forwarders)
-                    .await
-            }
+            Method::MavlinkSubscribe => self.subscribe_mavlink(write_half, env, state).await,
             Method::VisionSubscribeFrames => {
-                self.subscribe_vision_frames(write_half, env, vision_subs, vis_tx, forwarders)
-                    .await
+                self.subscribe_vision_frames(write_half, env, state).await
             }
-            Method::ButtonSubscribe => {
-                self.subscribe_button(write_half, env, button_subscribed, btn_tx, forwarders)
-                    .await
-            }
-            Method::MspSubscribe => {
-                self.subscribe_msp(write_half, env, msp_subscribed, msp_tx, forwarders)
-                    .await
-            }
+            Method::ButtonSubscribe => self.subscribe_button(write_half, env, state).await,
+            Method::MspSubscribe => self.subscribe_msp(write_half, env, state).await,
             Method::RadioAuxStreamSubscribe => {
-                self.subscribe_aux_stream(write_half, env, aux_subscribed, aux_tx, forwarders)
-                    .await
+                self.subscribe_aux_stream(write_half, env, state).await
             }
             Method::DisplayZoneSubscribe => {
-                self.subscribe_display_zone(write_half, env, dz_subscribed, dz_tx, forwarders)
-                    .await
+                self.subscribe_display_zone(write_half, env, state).await
             }
             Method::VisionSubscribeDetections => {
-                self.subscribe_detections(write_half, env, detection_subs, det_tx, forwarders)
-                    .await
+                self.subscribe_detections(write_half, env, state).await
             }
-            // Host-coupled methods route to the facade. The three payload-gated
-            // methods (mavlink.send, mavlink.register_component,
-            // peripheral.register_driver) receive the token's granted caps and
-            // apply their capability gate inside the handler, after argument
-            // validation, exactly where the Python handlers apply it. NoopHost
-            // returns Ok(not_implemented) (mirroring the Python stub bodies); a
-            // real host returns Err(HostError) for a soft failure, which becomes
-            // the response envelope `error` field with the exact Python wire body.
-            // A slow forward runs detached; its reply lands through the loop.
+            // Host-coupled methods route to the facade. The payload-gated
+            // methods receive the token's granted caps and apply their
+            // capability gate inside the handler, after argument validation.
+            // A soft failure is an Err(HostError), which becomes the response
+            // envelope `error` field. A slow forward runs detached; its reply
+            // lands through the loop.
             other if runs_detached(other) => {
-                self.spawn_detached(write_half, in_flight, token, other, env)
+                self.spawn_detached(write_half, &mut state.in_flight, token, other, env)
                     .await
             }
             other => {

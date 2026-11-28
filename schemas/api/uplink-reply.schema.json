@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A successful handover: the radio service's resulting state and, when it\nreports one, its uplink record (both passed through).",
+  "properties": {
+    "ok": {
+      "description": "Always `true`.",
+      "type": "boolean"
+    },
+    "state": true,
+    "uplink": true
+  },
+  "required": [
+    "ok",
+    "state"
+  ],
+  "title": "UplinkReply",
+  "type": "object"
+}

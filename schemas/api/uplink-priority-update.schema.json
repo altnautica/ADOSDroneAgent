@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT .../network/priority` request body: the ordered uplink list. There is no\nschema pre-validation, so an empty (or non-string) list reaches the handler and is\nrejected by the guard below with a 400. The valid path is a non-empty list of\nstrings.",
+  "properties": {
+    "priority": {
+      "items": true,
+      "type": "array"
+    }
+  },
+  "required": [
+    "priority"
+  ],
+  "title": "UplinkPriorityUpdate",
+  "type": "object"
+}

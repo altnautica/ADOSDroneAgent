@@ -18,10 +18,10 @@ import { create } from "zustand";
 
 import { LEASE_OWNER } from "@/lib/lease-owner";
 import { isDemoMode } from "@/lib/utils";
-import { ApiError, apiFetch, errorDetail } from "@/shared/api-fetch";
-import { toast } from "@/shared/api/toast";
-import { createHeroHold, useHeroHold, VIDEO_PROFILE_PATH, type VideoProfileState } from "@/shared/hero-hold";
-import { useProfile } from "@/shared/use-profile";
+import { ApiError, apiFetch, errorDetail } from "@ados/web-shared/api-fetch.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { createHeroHold, useHeroHold, VIDEO_PROFILE_PATH, type VideoProfileState } from "@ados/web-shared/hero-hold.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
 
 export const STREAM_QUALITIES = ["auto", "high"] as const;
 export type StreamQuality = (typeof STREAM_QUALITIES)[number];

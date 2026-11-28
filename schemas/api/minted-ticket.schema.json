@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A minted ticket.",
+  "properties": {
+    "expires_at": {
+      "description": "Unix seconds.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "scope": {
+      "type": "string"
+    },
+    "ticket": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "ok",
+    "ticket",
+    "scope",
+    "expires_at"
+  ],
+  "title": "MintedTicket",
+  "type": "object"
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT .../network/modem` request body. The GET view reports the cap as `cap_mb`,\nso a client that round-trips the view sends `cap_mb` back. `cap_gb` wins when both\nare present; otherwise `cap_mb` is converted to `cap_gb` before it reaches the\nmanager (which persists in GB).",
+  "properties": {
+    "apn": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cap_gb": {
+      "default": null,
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cap_mb": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "enabled": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "title": "ModemConfigUpdate",
+  "type": "object"
+}

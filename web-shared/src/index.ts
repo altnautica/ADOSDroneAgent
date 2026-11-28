@@ -1,6 +1,6 @@
-// Canonical web code shared by the agent's dashboard and HDMI cockpit. This
-// tree is copied into each app's `src/shared/` by scripts/sync-web-shared.sh;
-// edit it here, never in a copy.
+// Canonical web code shared by the agent's dashboard and HDMI cockpit: the
+// @ados/web-shared npm workspace package, which both apps import as source
+// (`@ados/web-shared/<path>`).
 
 export { consumeUrlKey, getApiKey, invalidateApiKeyCache, setApiKey } from "./api-key";
 export { clearSession, getSession, onSessionChange, setSession } from "./session";

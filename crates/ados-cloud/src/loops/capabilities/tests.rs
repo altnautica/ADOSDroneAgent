@@ -91,6 +91,50 @@ fn an_unrecognised_verdict_is_dropped_rather_than_shipped() {
 }
 
 #[test]
+fn a_fresh_failover_verdict_rides_and_an_aged_or_unknown_one_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wfb_failover.json");
+    write(
+        dir.path(),
+        "wfb_failover.json",
+        r#"{"version":1,"state":"cloud_relay"}"#,
+    );
+    let got = capability_extras_in(dir.path(), NOW);
+    assert_eq!(got.get("wfbFailoverState"), Some(&json!("cloud_relay")));
+
+    // A state the auto-pair loop never writes is dropped, not mapped to local.
+    write(
+        dir.path(),
+        "wfb_failover.json",
+        r#"{"version":1,"state":"failed"}"#,
+    );
+    assert!(!capability_extras_in(dir.path(), NOW).contains_key("wfbFailoverState"));
+
+    // A file the loop stopped refreshing is a stopped loop, not a verdict.
+    write(
+        dir.path(),
+        "wfb_failover.json",
+        r#"{"version":1,"state":"local"}"#,
+    );
+    let aged = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(aged)
+        .unwrap();
+    assert!(!capability_extras_in(dir.path(), NOW).contains_key("wfbFailoverState"));
+}
+
+#[test]
+fn only_a_named_server_posture_is_reported() {
+    assert_eq!(cloud_posture("cloud"), Some("cloud"));
+    assert_eq!(cloud_posture("self_hosted"), Some("self_hosted"));
+    assert_eq!(cloud_posture("local"), Some("local"));
+    assert_eq!(cloud_posture(""), None);
+}
+
+#[test]
 fn a_detected_camera_behind_a_failed_pipeline_reads_error_not_ready() {
     let dir = tempfile::tempdir().unwrap();
     write(

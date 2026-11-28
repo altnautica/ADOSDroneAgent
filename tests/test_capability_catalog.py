@@ -66,7 +66,6 @@ def test_high_risk_caps_match_spec():
         "mavlink.component.vio",
         "estimator.pose.inject",
         "process.spawn",
-        "mission.write",
     }
     for cap_id in expected_high_or_critical:
         meta = CAPABILITY_CATALOG[cap_id]

@@ -18,7 +18,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { cn } from "@/lib/utils";
-import type { HardwareCheckItem } from "@/shared/agent-api.generated";
+import type { HardwareCheckItem } from "@ados/web-shared/agent-api.generated.ts";
 
 interface HardwareItemListProps {
   items: HardwareCheckItem[];

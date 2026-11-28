@@ -1,0 +1,285 @@
+{
+  "$defs": {
+    "ApView": {
+      "description": "The AP leg of the aggregate network view.",
+      "properties": {
+        "channel": {
+          "description": "The AP channel; `null` beside `configError`.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "client_uplink_active": {
+          "description": "The guard's client-uplink flag, passed through; `null` when absent."
+        },
+        "connected_clients": {
+          "description": "The associated station MACs while the AP runs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "description": "The hostapd unit's state; `null` when the probe got no answer.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "gateway": {
+          "description": "The AP gateway while the AP runs, else `null`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interface": {
+          "description": "The resolved AP interface; `null` beside `configError`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "running": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "ssid": {
+          "description": "The resolved SSID; `null` beside `configError`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standdown_reason": {
+          "description": "`unknown` when the guard has not reported.",
+          "type": "string"
+        },
+        "standing_down": {
+          "type": "boolean"
+        },
+        "wifi_phy_count": {
+          "description": "The guard's Wi-Fi phy count, passed through; `null` when absent."
+        }
+      },
+      "required": [
+        "channel",
+        "connected_clients",
+        "enabled",
+        "gateway",
+        "interface",
+        "running",
+        "ssid"
+      ],
+      "type": "object"
+    },
+    "EthernetLeg": {
+      "description": "The `ethernet` leg of the aggregate network view, for the board's wired\nport.",
+      "properties": {
+        "available": {
+          "description": "Always `true`: the leg is `null` when the board has no wired port.",
+          "type": "boolean"
+        },
+        "gateway": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "iface": {
+          "type": "string"
+        },
+        "ip": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "link": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "speed_mbps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "available",
+        "gateway",
+        "iface",
+        "ip",
+        "link",
+        "speed_mbps"
+      ],
+      "type": "object"
+    },
+    "ModemView": {
+      "description": "The modem view: the configured legs from the modem config file and the\nusage legs from the data-cap tracker. The connectivity legs are not probed\non this front and are always `null`.",
+      "properties": {
+        "apn": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cap_mb": {
+          "description": "The data cap in MB; `null` when none is configured.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "connected": {
+          "type": "null"
+        },
+        "data_used_mb": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "iface": {
+          "type": "null"
+        },
+        "ip": {
+          "type": "null"
+        },
+        "operator": {
+          "type": "null"
+        },
+        "percent": {
+          "description": "Cap used, in percent (two decimals).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "signal_quality": {
+          "type": "null"
+        },
+        "state": {
+          "type": "null"
+        },
+        "technology": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "apn",
+        "cap_mb",
+        "connected",
+        "data_used_mb",
+        "enabled",
+        "iface",
+        "ip",
+        "operator",
+        "percent",
+        "signal_quality",
+        "state",
+        "technology"
+      ],
+      "type": "object"
+    },
+    "WifiClientLeg": {
+      "description": "The Wi-Fi client leg of the aggregate network view. The live legs are the\nnet daemon's station status, passed through; each is `null` when the daemon\ndid not report it.",
+      "properties": {
+        "connected": {
+          "description": "`null` when the station state is unknown.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "enabled_on_boot": {
+          "type": "boolean"
+        },
+        "ip": true,
+        "signal": true,
+        "ssid": true
+      },
+      "required": [
+        "connected",
+        "enabled_on_boot",
+        "ip",
+        "signal",
+        "ssid"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /network`: the aggregate uplink view. The per-uplink legs are the\nprobe and daemon views of each link.",
+  "properties": {
+    "active_uplink": {
+      "description": "The selected uplink interface; `null` when there is none or it is\nunknown."
+    },
+    "ap": {
+      "$ref": "#/$defs/ApView",
+      "description": "The AP view; its config-derived fields are `null` beside `configError`."
+    },
+    "configError": {
+      "description": "The config load fault; present only when `config.yaml` is malformed.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ethernet": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EthernetLeg"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The wired port view; `null` when the board has none."
+    },
+    "modem_4g": {
+      "$ref": "#/$defs/ModemView"
+    },
+    "priority": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "share_uplink": {
+      "description": "Absent when the config cannot be loaded.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "wifi_client": {
+      "$ref": "#/$defs/WifiClientLeg"
+    }
+  },
+  "required": [
+    "active_uplink",
+    "ap",
+    "ethernet",
+    "modem_4g",
+    "priority",
+    "wifi_client"
+  ],
+  "title": "GroundStationNetwork",
+  "type": "object"
+}

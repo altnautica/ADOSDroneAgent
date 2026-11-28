@@ -1,0 +1,251 @@
+//! Ground-station primary-gamepad write route.
+//!
+//! - **`PUT /api/v1/ground-station/gamepads/primary`** — select the primary
+//!   gamepad the PIC arbiter binds to. The body is `{"device_id"}`; the route
+//!   returns `{"primary_id": <device_id>, "result": null}`.
+//!
+//! ## Why this forwards to the input command socket (the live-primary owner)
+//!
+//! The running primary-gamepad selection is owned by the `ados-input` daemon's
+//! hotplug tracker: it is the value the 1 Hz hotplug poll consults so it does not
+//! re-promote a different device when the selected one is present. The native
+//! front has no in-process tracker, and writing only the on-disk
+//! `ground-station-input.json` sidecar would leave the running daemon's primary
+//! stale until its next restart. So the front forwards a `set_primary` op to the
+//! daemon's command socket at `/run/ados/hid-cmd.sock`; the daemon applies it to
+//! the running tracker and persists the sidecar in lockstep. This is the
+//! command-socket forward the sibling network/radio write routes use; the socket
+//! and its `set_primary` op are owned by the `ados-input` daemon.
+//!
+//! ## Response shape + the degrade posture
+//!
+//! On a successful apply the body is `{"primary_id": <device_id>, "result":
+//! null}` — `primary_id` echoes the request's `device_id`, and `result` is
+//! always null. The daemon's `set_primary` reply may carry a `persist_error` field
+//! when the running primary updated but the sidecar write failed; the route still
+//! reports success (the running state is the authority, regardless of the
+//! persist outcome). An unreachable command socket → the
+//! `500 E_GAMEPAD_PRIMARY_FAILED` error-object body.
+//!
+//! ## The profile gate
+//!
+//! Like every ground-station route, this first gates on the resolved profile
+//! being a ground station and returns
+//! `404 {"detail":{"error":{"code":"E_PROFILE_MISMATCH"}}}` on a drone.
+
+use std::path::{Path, PathBuf};
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::Json;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use ados_control_core::state::AppState;
+
+// ---------------------------------------------------------------------------
+// Profile gate: ground-station profile only.
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// The input command socket seam.
+// ---------------------------------------------------------------------------
+
+/// The `ados-input` daemon's command socket (`<run dir>/hid-cmd.sock`), which
+/// applies the `set_primary` op through the running hotplug tracker (the single
+/// owner of the live primary) and persists the sidecar.
+fn hid_cmd_sock(run_dir: &Path) -> PathBuf {
+    run_dir.join(ados_protocol::paths::HID_CMD_SOCK)
+}
+
+/// The outcome of a `set_primary` command-socket round-trip: the daemon's reply
+/// object on `ok:true`, or `None` when the socket was unreachable / replied
+/// unparseably / replied `ok:false` (a transport-level failure the front maps to
+/// the `E_GAMEPAD_PRIMARY_FAILED` 500).
+async fn set_primary_cmd(socket: &Path, device_id: &str) -> Option<Value> {
+    let request = json!({"op": "set_primary", "device_id": device_id});
+    let obj = ados_control_core::ipc::cmd::roundtrip_object(
+        socket,
+        &request,
+        ados_control_core::ipc::cmd::QUICK,
+    )
+    .await
+    .ok()?;
+    // A transport-level failure (`ok:false`, e.g. a missing-device-id reply the
+    // front never sends, or an encode fault) is treated as unavailable — the
+    // apply did not succeed, which maps to the 500 error path.
+    if obj.get("ok") == Some(&Value::Bool(false)) {
+        return None;
+    }
+    Some(Value::Object(obj))
+}
+
+// ---------------------------------------------------------------------------
+// PUT /api/v1/ground-station/gamepads/primary
+// ---------------------------------------------------------------------------
+
+/// The `gamepads/primary` request body: a required, non-empty `device_id`.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct GamepadPrimaryUpdate {
+    pub device_id: String,
+}
+
+/// `PUT /api/v1/ground-station/gamepads/primary` → `{"primary_id", "result"}`.
+///
+/// Gates on the ground-station profile (404 on a drone), forwards a `set_primary`
+/// op to the `ados-input` daemon command socket (applying it to the running
+/// tracker + persisting the sidecar), and returns `{"primary_id": <device_id>,
+/// "result": null}`. An unreachable socket → `500 E_GAMEPAD_PRIMARY_FAILED`.
+pub async fn put_gamepad_primary(
+    State(state): State<AppState>,
+    Json(update): Json<GamepadPrimaryUpdate>,
+) -> crate::routes::wire::Reply<GamepadPrimarySet> {
+    match set_primary_cmd(&hid_cmd_sock(&state.paths.run_dir), &update.device_id).await {
+        // The daemon may report a persist_error, but the running primary
+        // updated, so the route still reports success with result: null — the
+        // running state is the authority regardless of the persist outcome.
+        Some(_reply) => Ok(Json(GamepadPrimarySet {
+            primary_id: update.device_id,
+            result: (),
+        })),
+        None => Err(ados_control_core::routes::error::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "E_GAMEPAD_PRIMARY_FAILED",
+            "input command socket unavailable",
+        )),
+    }
+}
+
+/// `PUT /gamepads/primary`: the controller now primary. `result` is always
+/// `null`.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct GamepadPrimarySet {
+    pub primary_id: String,
+    pub result: (),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::response::Response;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::UnixListener;
+
+    /// Read a response body as JSON.
+    async fn body_json(resp: Response) -> Value {
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    /// Stand up a one-shot `set_primary` command socket that replies with
+    /// `canned` to the first request, returning the socket path (the spawned task
+    /// keeps the listener alive until it serves the single request).
+    async fn fake_hid_socket(dir: &std::path::Path, canned: Value) -> PathBuf {
+        let sock = dir.join("hid-cmd.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf).await;
+                let mut body = serde_json::to_vec(&canned).unwrap();
+                body.push(b'\n');
+                let _ = stream.write_all(&body).await;
+                let _ = stream.flush().await;
+            }
+        });
+        sock
+    }
+
+    // ── the command-socket round-trip ─────────────────────────────────────────
+
+    #[tokio::test]
+    async fn set_primary_cmd_reads_the_daemon_ack() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = fake_hid_socket(
+            dir.path(),
+            json!({"ok": true, "primary_id": "usb:045e:028e:event3"}),
+        )
+        .await;
+        let reply = set_primary_cmd(&sock, "usb:045e:028e:event3")
+            .await
+            .unwrap();
+        assert_eq!(
+            reply.get("primary_id").and_then(Value::as_str),
+            Some("usb:045e:028e:event3")
+        );
+    }
+
+    #[tokio::test]
+    async fn set_primary_cmd_accepts_a_persist_error_ack() {
+        // The daemon reports the running primary updated but the sidecar write
+        // failed (`persist_error`); the apply still succeeded, so the round-trip
+        // is a Some(reply) and the route reports success.
+        let dir = tempfile::tempdir().unwrap();
+        let sock = fake_hid_socket(
+            dir.path(),
+            json!({"ok": true, "primary_id": "usb:7", "persist_error": "EPERM"}),
+        )
+        .await;
+        assert!(set_primary_cmd(&sock, "usb:7").await.is_some());
+    }
+
+    #[tokio::test]
+    async fn set_primary_cmd_treats_ok_false_as_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = fake_hid_socket(
+            dir.path(),
+            json!({"ok": false, "error": "E_MISSING_DEVICE_ID"}),
+        )
+        .await;
+        assert!(set_primary_cmd(&sock, "usb:7").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn set_primary_cmd_is_none_on_an_unreachable_socket() {
+        // No listener bound → connect fails → None.
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("hid-cmd.sock");
+        assert!(set_primary_cmd(&sock, "usb:7").await.is_none());
+    }
+
+    // ── the success body shape ────────────────────────────────────────────────
+
+    #[test]
+    fn the_success_body_echoes_the_device_id_with_null_result() {
+        // The route's success envelope is {"primary_id": <device_id>, "result":
+        // null}. Built from the same json! the handler returns so the contract is
+        // pinned field-by-field without a live ground-station profile.
+        let device_id = "usb:045e:028e:event3";
+        let body = json!({"primary_id": device_id, "result": Value::Null});
+        assert_eq!(
+            body,
+            json!({"primary_id": "usb:045e:028e:event3", "result": null})
+        );
+    }
+
+    // ── the unavailable posture ───────────────────────────────────────────────
+
+    #[tokio::test]
+    async fn unavailable_socket_is_the_500_error_object() {
+        let resp = ados_control_core::routes::error::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "E_GAMEPAD_PRIMARY_FAILED",
+            "input command socket unavailable",
+        );
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = body_json(resp).await;
+        assert_eq!(
+            body,
+            json!({
+                "detail": {
+                    "error": {
+                        "code": "E_GAMEPAD_PRIMARY_FAILED",
+                        "message": "input command socket unavailable"
+                    }
+                }
+            })
+        );
+    }
+}

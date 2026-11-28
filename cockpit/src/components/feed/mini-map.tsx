@@ -50,10 +50,10 @@ import {
 import { useTrackStore } from "@/stores/track-store";
 import { cn } from "@/lib/utils";
 import { useMissionRoute } from "@/lib/mission-route";
-import { specText } from "@/shared/hud/spec-text";
-import { fmtDistance } from "@/shared/hud/format";
-import { setupText } from "@/shared/setup-wizard/strings";
-import tokens from "@/shared/cockpit-spec/tokens.json";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { fmtDistance } from "@ados/web-shared/hud/format.ts";
+import { setupText } from "@ados/web-shared/setup-wizard/strings.ts";
+import tokens from "@ados/web-shared/cockpit-spec/tokens.json";
 
 const VIEW = 100;
 const PAD = 12;

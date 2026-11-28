@@ -255,7 +255,8 @@ async fn serve() -> Result<()> {
     // passed as an empty string, so the "a configured passphrase wins" branch
     // was unreachable from the path that actually runs: a fleet that set one
     // shared credential got a different generated value on every box instead.
-    let configured_ap_passphrase = ados_protocol::ap_country::configured_hotspot_password();
+    // A malformed `network.hotspot` is logged by the reader and reads as unset.
+    let configured_ap_passphrase = ados_config::hotspot::hotspot_password().unwrap_or_default();
     let hostapd = Arc::new(Mutex::new(HostapdManager::new(
         &device_id,
         None,

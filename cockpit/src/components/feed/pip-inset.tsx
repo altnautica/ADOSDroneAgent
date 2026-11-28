@@ -6,7 +6,7 @@
 // swaps the inset with the main video; the old main then stays in the inset.
 // Sizes are CSS px; the grid's class scale applies around it.
 
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
 
@@ -14,7 +14,7 @@ import { VideoLayer } from "@/components/shell/video-layer";
 import { cameraLabel, resolveLegVideoUrls } from "@/lib/feed-legs";
 import { legCameraWord } from "@/lib/sensor-words";
 import type { RosterCamera } from "@/lib/types";
-import type { VideoTransportSnapshot } from "@/shared/video-transport";
+import type { VideoTransportSnapshot } from "@ados/web-shared/video-transport.ts";
 import { useCameraHealthStore } from "@/hooks/use-camera-health";
 import { useFeedStore } from "@/stores/feed-store";
 

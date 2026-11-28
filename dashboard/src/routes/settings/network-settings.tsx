@@ -10,11 +10,11 @@ import { Switch } from "@/components/ui/switch";
 import { WifiPanel } from "@/components/wifi/wifi-panel";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useStatus } from "@/hooks/use-status";
-import { postApply } from "@/shared/api/apply-actions";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { getWifiStatus } from "@/shared/api/wifi";
-import { hotspotSharesRadio, resolveHotspotSsid } from "@/shared/api/hotspot";
-import { getGsNetwork } from "@/shared/api/uplink";
+import { postApply } from "@ados/web-shared/api/apply-actions.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { getWifiStatus } from "@ados/web-shared/api/wifi.ts";
+import { hotspotSharesRadio, resolveHotspotSsid } from "@ados/web-shared/api/hotspot.ts";
+import { getGsNetwork } from "@ados/web-shared/api/uplink.ts";
 
 export function NetworkSettings() {
   const { t } = useTranslation();

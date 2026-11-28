@@ -170,15 +170,6 @@ pub struct PluginSupervisor {
     /// Payload transport; the live HTTPS client is built on first use.
     download: Option<Arc<dyn DownloadSource>>,
     installs: Vec<PluginInstall>,
-    /// Capabilities the active host runtime cannot back: their host method
-    /// returns the `not_implemented` shape no matter what, so granting one buys
-    /// the operator nothing but a surprise error at call time. The controller
-    /// refuses to grant these (an honest refuse-at-install). Populated from
-    /// [`RealHost::ungrantable_caps`](crate::realhost::RealHost::ungrantable_caps)
-    /// by the daemons that wire the default Rust host; empty by default so a
-    /// caller with a different host (e.g. tests, or a future fully-wired host)
-    /// imposes no refusal.
-    ungrantable_caps: BTreeSet<String>,
     /// The enrolled signer keys an archive signature verifies against.
     trusted_keys_dir: PathBuf,
     /// The signer revocation list (`None` reads the default path).
@@ -215,7 +206,6 @@ impl PluginSupervisor {
             backend,
             download: None,
             installs: Vec::new(),
-            ungrantable_caps: BTreeSet::new(),
             trusted_keys_dir: PathBuf::from(PLUGIN_KEYS_DIR),
             revocations_path: None,
             accounts,
@@ -376,17 +366,6 @@ impl PluginSupervisor {
     /// The layout this controller writes to.
     pub fn paths(&self) -> &Paths {
         &self.paths
-    }
-
-    /// Declare the capabilities the active host runtime cannot back, so the
-    /// controller refuses to grant them ([`grant_permission`](Self::grant_permission)
-    /// returns an error naming the cap). The daemons pass
-    /// [`RealHost::ungrantable_caps`](crate::realhost::RealHost::ungrantable_caps);
-    /// see that method for why a cap shared with a wired surface is never in the
-    /// set.
-    pub fn with_ungrantable_caps(mut self, caps: BTreeSet<String>) -> Self {
-        self.ungrantable_caps = caps;
-        self
     }
 
     /// Declare the current board's compute tier so the `compatibility.min_tier`

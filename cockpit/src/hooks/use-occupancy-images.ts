@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import type { OccupancyGrid } from "@/shared/hud/local-frame";
+import type { OccupancyGrid } from "@ados/web-shared/hud/local-frame.ts";
 import {
   FREE_ALPHA,
   OCCUPIED_ALPHA,
@@ -14,7 +14,7 @@ import {
   recolourOccupancy,
   withAlpha,
   type Rgba,
-} from "@/shared/hud/occupancy-bitmap";
+} from "@ados/web-shared/hud/occupancy-bitmap.ts";
 
 /** Decoded tiles kept across renders; bounded like the grid itself. */
 const CACHE_LIMIT = 600;

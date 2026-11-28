@@ -56,9 +56,9 @@ pub(super) fn spawn_heartbeat(
                     let api_key = api_key.expect("should_emit gates on api_key being Some");
                     let (board_name, board_tier, board_soc, board_arch, board_npu_tops) =
                         board_base();
-                    // Where the vision engine's detector runs, read live the way
+                    // What the vision engine runs, read live the way
                     // `/api/status` reads it, so both report the same tier.
-                    let live_detector = ados_protocol::vision_detector::query_live_detector(
+                    let vision = ados_protocol::vision_detector::query_engine(
                         &ados_protocol::paths::run_dir().join(ados_protocol::paths::VISION_SOCK),
                     )
                     .await;
@@ -79,7 +79,8 @@ pub(super) fn spawn_heartbeat(
                         board_soc,
                         board_arch,
                         board_npu_tops,
-                        live_detector,
+                        vision,
+                        cloud_posture: config.server.mode.clone(),
                         video,
                     };
                     // Live status (resources + FC link + service fleet) built in

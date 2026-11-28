@@ -5,7 +5,7 @@
 // picked box. Kept DOM-free so every rule is unit-tested.
 
 import type { InstalledExtension, TargetAction } from "@/lib/extensions";
-import { pushGhostSample, type GhostSample } from "@/shared/hud/target-layout";
+import { pushGhostSample, type GhostSample } from "@ados/web-shared/hud/target-layout.ts";
 import {
   followedRect,
   type DesignatedRef,
@@ -13,8 +13,8 @@ import {
   type ResolvedTargets,
   type TargetBatch,
   type TargetDetection,
-} from "@/shared/hud/target-state";
-import type { VideoFeedState } from "@/shared/video-transport";
+} from "@ados/web-shared/hud/target-state.ts";
+import type { VideoFeedState } from "@ados/web-shared/video-transport.ts";
 import type { CockpitDetectionBatch } from "@/stores/detections-store";
 
 /** The resolver input for one video: the batch picked for it (already matched

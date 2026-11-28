@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/v1/security/api-key/rotate` answer: the new key, shown once.\nFields in sorted wire order.",
+  "properties": {
+    "api_key": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "rotated_at": {
+      "description": "RFC 3339 UTC stamp of the rotation.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "api_key",
+    "ok",
+    "rotated_at"
+  ],
+  "title": "ApiKeyRotated",
+  "type": "object"
+}

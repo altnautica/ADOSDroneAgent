@@ -1,8 +1,55 @@
 {
+  "$defs": {
+    "SystemHealth": {
+      "description": "The host health block `/api/status` and `/api/status/full` carry. An\nunmeasured field is null, never `0.0`.",
+      "properties": {
+        "cpu_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "disk_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "memory_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "temperature": {
+          "description": "The primary thermal zone, degrees C.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "timestamp": {
+          "description": "Request time, ISO-8601 UTC.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cpu_percent",
+        "memory_percent",
+        "disk_percent",
+        "temperature",
+        "timestamp"
+      ],
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "StatusFullResponse",
+  "additionalProperties": true,
   "description": "The consolidated status body. Field order is the wire order.",
-  "type": "object",
   "properties": {
     "board": true,
     "capture_storage": {
@@ -33,8 +80,8 @@
       ]
     },
     "fc_baud": {
-      "type": "integer",
-      "format": "int64"
+      "format": "int64",
+      "type": "integer"
     },
     "fc_connected": {
       "type": "boolean"
@@ -51,13 +98,15 @@
     "hasAccelerator": {
       "type": "boolean"
     },
-    "health": true,
+    "health": {
+      "$ref": "#/$defs/SystemHealth"
+    },
     "heartbeatAgeS": {
+      "format": "double",
       "type": [
         "number",
         "null"
-      ],
-      "format": "double"
+      ]
     },
     "lora": {
       "type": "boolean"
@@ -70,8 +119,8 @@
       "description": "The swarm neighbour table, omitted when no swarm bus has published one."
     },
     "npuTops": {
-      "type": "number",
-      "format": "double"
+      "format": "double",
+      "type": "number"
     },
     "perceptionOffloadTarget": {
       "type": [
@@ -106,8 +155,8 @@
       "type": "boolean"
     },
     "services": {
-      "type": "array",
-      "items": true
+      "items": true,
+      "type": "array"
     },
     "sim": {
       "type": "boolean"
@@ -118,15 +167,14 @@
     },
     "uptime_seconds": {
       "description": "The service uptime from the router snapshot, else the process uptime.",
-      "type": "number",
-      "format": "double"
+      "format": "double",
+      "type": "number"
     },
     "version": {
       "type": "string"
     },
     "video": true
   },
-  "additionalProperties": true,
   "required": [
     "version",
     "uptime_seconds",
@@ -166,5 +214,7 @@
     "relaySecretPresent",
     "plugin_loopback_guard",
     "fc_identity"
-  ]
+  ],
+  "title": "StatusFull",
+  "type": "object"
 }

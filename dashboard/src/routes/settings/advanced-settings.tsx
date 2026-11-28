@@ -11,9 +11,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useConfig } from "@/hooks/use-config";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
-import { advancedSectionSchema, postApply } from "@/shared/api/apply-actions";
+import { advancedSectionSchema, postApply } from "@ados/web-shared/api/apply-actions.ts";
 import { issueMessage } from "@/lib/validation-message";
-import { toast, toastFromError } from "@/shared/api/toast";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 
 const LOG_LEVELS = ["debug", "info", "warning", "error", "critical"] as const;
 type LogLevel = (typeof LOG_LEVELS)[number];

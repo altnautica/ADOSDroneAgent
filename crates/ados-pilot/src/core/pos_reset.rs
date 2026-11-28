@@ -26,10 +26,11 @@ use ados_protocol::mavlink::ardupilotmega::MavCmd;
 use ados_protocol::pilot::{Owner, VehicleClass};
 use serde_json::json;
 
+use super::actions::Launcher;
 use super::Pilot;
 use crate::fc::pos_reset::PosReset;
 use crate::fc::MASK_VELOCITY;
-use crate::flows::{banner, LaunchStep};
+use crate::flows::banner;
 use crate::geo;
 
 /// HOME_POSITION's message id, asked for again after a reset.
@@ -76,20 +77,12 @@ impl Pilot {
         // The FC's own take-off (GUIDED's take-off submode) and the
         // supervised lift-off's attitude targets fly no position target a
         // reset moves; the lift-off's climb after its hand-over does.
-        let fc_takes_off = self.launch.as_mut().is_some_and(|l| {
+        let fc_takes_off = self.launcher.get_mut().is_some_and(|l| {
             if l.after == "goto" {
                 l.after = "hold".into();
                 l.goto = None;
             }
-            let positioned = l
-                .supervised
-                .as_ref()
-                .and_then(|s| s.liftoff.as_ref())
-                .is_some_and(|lo| lo.handed_over());
-            matches!(
-                l.step,
-                LaunchStep::Checks | LaunchStep::Arm | LaunchStep::Takeoff
-            ) && !positioned
+            Launcher::taking_off(l) && !Launcher::handed_over(l)
         });
         if !fc_takes_off {
             let m = self
@@ -158,12 +151,7 @@ impl Pilot {
         {
             add3(p);
         }
-        if let Some(lo) = self
-            .launch
-            .as_mut()
-            .and_then(|l| l.supervised.as_mut())
-            .and_then(|s| s.liftoff.as_mut())
-        {
+        if let Some(lo) = self.launcher.liftoff_mut() {
             lo.rebase(d);
         }
         // The touchdown's floor, so a step on the ground is no climb, and the

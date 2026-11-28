@@ -23,14 +23,14 @@ use std::time::Duration;
 use anyhow::{anyhow, Context, Result};
 use tokio::sync::oneshot;
 
-use crate::auth::PairingState;
-use crate::ipc::logd_client::{default_logd_socket, LogdQueryClient};
-use crate::ipc::mavlink_client::{default_mavlink_socket, MavlinkIpcClient};
-use crate::ipc::state_client::{default_state_socket, StateIpcClient};
-use crate::ipc::swarm_client::{default_swarm_socket, SwarmIpcClient};
 use crate::routes::build_router;
-use crate::serve::{bind_tcp, bind_unix, serve_tcp, serve_unix, tcp_app, unix_app};
-use crate::state::{AppState, PairingPaths};
+use ados_control_core::auth::PairingState;
+use ados_control_core::ipc::logd_client::{default_logd_socket, LogdQueryClient};
+use ados_control_core::ipc::mavlink_client::{default_mavlink_socket, MavlinkIpcClient};
+use ados_control_core::ipc::state_client::{default_state_socket, StateIpcClient};
+use ados_control_core::ipc::swarm_client::{default_swarm_socket, SwarmIpcClient};
+use ados_control_core::serve::{bind_tcp, bind_unix, serve_tcp, serve_unix, tcp_app, unix_app};
+use ados_control_core::state::{AppState, PairingPaths};
 
 mod signals;
 mod startup;
@@ -116,7 +116,7 @@ async fn serve() -> Result<()> {
         return apply_config_side_effects(Path::new(&old));
     }
     tracing::info!(
-        socket = %crate::paths::control_socket().display(),
+        socket = %ados_control_core::paths::control_socket().display(),
         "control API starting"
     );
     match crate::run_daemon().await {
@@ -153,13 +153,13 @@ pub async fn run_daemon() -> Result<()> {
     // Not on a ground station running on somebody's own computer with sharing
     // off: that front answers loopback only, so advertising it would put a node
     // in the fleet's discovered list whose pairing front nothing else can reach.
-    let advertise = crate::serve::BindScope::for_host(
+    let advertise = ados_control_core::serve::BindScope::for_host(
         ados_protocol::host_kind::read_host_kind(),
-        crate::config::host_section(&paths.config_path).share_on_lan,
-    ) == crate::serve::BindScope::All;
+        ados_control_core::config::host_section(&paths.config_path).share_on_lan,
+    ) == ados_control_core::serve::BindScope::All;
     let advert = if advertise {
         crate::mdns::advertise(
-            &crate::state::PairingPaths {
+            &ados_control_core::state::PairingPaths {
                 config: paths.config_path.clone(),
                 pairing_json: paths.pairing_path.clone(),
                 wfb_key_dir: paths.wfb_key_dir.clone(),

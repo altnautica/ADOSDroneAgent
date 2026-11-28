@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT .../ui/buttons` request body: an optional\nopaque mapping of action bindings.",
+  "properties": {
+    "mapping": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": null,
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "title": "ButtonsUpdate",
+  "type": "object"
+}

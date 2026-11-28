@@ -21,12 +21,12 @@ import {
   liveView,
   type BatteryAnomaly,
   type BatteryPackDetail,
-} from "@/lib/settings/battery";
+} from "@ados/web-shared/settings/battery.ts";
 import { toneClass } from "@/lib/tone";
 import { cn } from "@/lib/utils";
-import { DASH, fmtNum, fmtRelativeTime, fmtVoltage } from "@/shared/format";
-import { useResource } from "@/shared/use-resource";
-import type { AgentConfig } from "@/shared/api/types";
+import { DASH, fmtNum, fmtRelativeTime, fmtVoltage } from "@ados/web-shared/format.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
+import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
 import { LeafNumberRow, SectionGroup } from "./section-kit";
 import { useAgentConfig, useLeafWriter } from "./section-hooks";
@@ -224,10 +224,8 @@ function Thresholds() {
             key={f.key}
             title={t(f.labelKey)}
             summary={t(f.hintKey)}
-            value={typeof value === "number" ? value : f.min}
-            enabled={typeof value === "number"}
-            min={f.min}
-            max={f.max}
+            path={`battery.${f.key}`}
+            value={typeof value === "number" ? value : null}
             step={f.step}
             onCommit={(next) => save(`battery.${f.key}`, next)}
           />

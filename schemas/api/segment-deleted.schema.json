@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`DELETE /recording/{segment}`: the removed file.",
+  "properties": {
+    "deleted": {
+      "description": "Always `true`.",
+      "type": "boolean"
+    },
+    "filename": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "deleted",
+    "filename"
+  ],
+  "title": "SegmentDeleted",
+  "type": "object"
+}

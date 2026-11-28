@@ -79,7 +79,7 @@ import { connectPilotLink, pilotLinkSource } from "@/lib/pilot-link";
 import { useFeedHeroHold } from "@/lib/stream-quality";
 import { useChromeScale } from "@/lib/ui-scale";
 import { isDemoMode } from "@/lib/utils";
-import { useProfile } from "@/shared/use-profile";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 import { useFeedStore } from "@/stores/feed-store";

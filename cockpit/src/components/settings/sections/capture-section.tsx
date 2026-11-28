@@ -21,14 +21,14 @@ import {
   toDraft,
   type ExposureDraft,
   type ExposureMode,
-} from "@/lib/settings/capture";
-import { apiFetch } from "@/shared/api-fetch";
-import { putCaptureExposure } from "@/shared/api/capture";
-import { STORAGE_PATH, type StorageStatus } from "@/shared/api/sensors";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { fmtNum } from "@/shared/format";
-import { useResource } from "@/shared/use-resource";
-import "@/shared/i18n";
+} from "@ados/web-shared/settings/capture.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { putCaptureExposure } from "@ados/web-shared/api/capture.ts";
+import { STORAGE_PATH, type StorageStatus } from "@ados/web-shared/api/sensors.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { fmtNum } from "@ados/web-shared/format.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
+import "@ados/web-shared/i18n.ts";
 
 import { ApplyBar, SectionGroup } from "./section-kit";
 

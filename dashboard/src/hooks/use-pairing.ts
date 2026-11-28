@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import i18n from "@/shared/i18n";
-import { apiFetch } from "@/shared/api-fetch";
+import i18n from "@ados/web-shared/i18n.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 /** `GET /api/pairing/info`. A node has one owner: `owner_id`/`paired_at` are
  *  set only while paired, `pairing_code` only while unpaired (and only to a

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `bluetooth/pair` request body: a required, non-empty `mac`.",
+  "properties": {
+    "mac": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "mac"
+  ],
+  "title": "BluetoothPairRequest",
+  "type": "object"
+}

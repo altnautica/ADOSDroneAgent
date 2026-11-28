@@ -12,9 +12,9 @@ import {
   type ClockStatus,
   type RateVerdict,
   type SensorsStatus,
-} from "@/shared/api/sensors";
-import { fmtNum } from "@/shared/format";
-import { parseSensorsHealth } from "@/shared/hud/sensor-health";
+} from "@ados/web-shared/api/sensors.ts";
+import { fmtNum } from "@ados/web-shared/format.ts";
+import { parseSensorsHealth } from "@ados/web-shared/hud/sensor-health.ts";
 import { SensorHealthView } from "./sensor-health-card";
 
 const VERDICT_VARIANT: Record<RateVerdict, BadgeProps["variant"]> = {

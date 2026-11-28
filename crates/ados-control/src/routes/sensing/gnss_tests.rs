@@ -4,7 +4,8 @@ use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 
-async fn json_of(r: Response) -> (StatusCode, Value) {
+async fn json_of(r: impl IntoResponse) -> (StatusCode, Value) {
+    let r = r.into_response();
     let status = r.status();
     let bytes = axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap();
     (status, serde_json::from_slice(&bytes).unwrap())

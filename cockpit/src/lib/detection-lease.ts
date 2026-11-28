@@ -6,7 +6,7 @@
 // which the overlay shows instead of an empty frame that looks broken.
 
 import type { DetectionDemandResponse } from "@/lib/api";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** Lease length per request, seconds. */
 export const LEASE_HOLD_S = 6;

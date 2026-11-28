@@ -5,14 +5,14 @@
 import { useCallback } from "react";
 
 import { Tile, TileGrid } from "@/components/ui/data";
-import { buildTiles } from "@/lib/status-tiles";
-import type { Tone } from "@/lib/tone";
-import { apiFetch } from "@/shared/api-fetch";
-import type { SetupStatus } from "@/shared/agent-api.generated";
-import type { AgentHeartbeat, DashboardSnapshot } from "@/shared/api/types";
-import type { Severity } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { buildTiles } from "@ados/web-shared/status-tiles.ts";
+import type { Tone } from "@ados/web-shared/tone.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
+import type { AgentHeartbeat, DashboardSnapshot } from "@ados/web-shared/api/types.ts";
+import type { Severity } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const SEVERITY_TONE: Record<Severity, Tone | undefined> = {
   ok: "ok",

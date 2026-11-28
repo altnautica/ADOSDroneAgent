@@ -1,7 +1,7 @@
 //! Wi-Fi page data: scan results, saved networks, the join request body and
 //! the classification of a refused join.
 
-use ados_protocol::rest::RestError;
+use crate::rest::RestError;
 use serde_json::{json, Map, Value};
 
 use crate::symbols::Symbols;

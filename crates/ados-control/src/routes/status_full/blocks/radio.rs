@@ -1,8 +1,7 @@
 //! WFB status view: the same store-first / sidecar-fallback read /api/wfb uses.
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 use ados_protocol::paths;
-use ados_protocol::wfb_status::WfbStatusConfig;
 use serde_json::Map;
 use serde_json::Value;
 
@@ -15,7 +14,7 @@ use serde_json::Value;
 /// Returns the finalized `/api/wfb` body as a map, or `None` when no source has
 /// a usable body.
 pub(crate) async fn wfb_status_view(state: &AppState) -> Option<Map<String, Value>> {
-    let cfg = WfbStatusConfig::load(&state.pairing_paths.config);
+    let cfg = ados_config::wfb_status::load(&state.pairing_paths.config).unwrap_or_default();
     let store = latest_wfb_status(state).await;
     match crate::routes::wfb::choose_wfb_status(
         store,

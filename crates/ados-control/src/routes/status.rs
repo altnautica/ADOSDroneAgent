@@ -37,19 +37,22 @@
 //! `fc_connected:false` with a zero-valued health block and an empty board, and
 //! telemetry returns `{}`.
 
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::State;
 use axum::Json;
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 mod helpers;
 mod perception;
 mod telemetry;
-pub use helpers::*;
+pub(crate) use helpers::*;
 pub(crate) use perception::*;
 pub(crate) use telemetry::*;
 
@@ -192,6 +195,84 @@ pub(crate) const VIDEO_DEPENDENCIES: [&str; 5] = [
     "gst-launch-1.0",
 ];
 
+/// The `GET /api/status` body. The body mixes snake_case and camelCase keys,
+/// so each camelCase field carries its own rename. `board` is the HAL board
+/// dict the detector persists (its shape belongs to the detector); the camera
+/// and reconciler sidecar folds, whose key sets depend on what is fresh on the
+/// node, ride in the flattened `extras` map.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct AgentStatus {
+    pub(crate) version: String,
+    /// The service uptime from the router snapshot, else the process uptime.
+    #[schemars(with = "f64")]
+    pub(crate) uptime_seconds: Value,
+    pub(crate) profile: String,
+    /// The ground-station mesh role; null on every other profile.
+    pub(crate) role: Option<String>,
+    pub(crate) host_kind: &'static str,
+    pub(crate) share_on_lan: bool,
+    pub(crate) board: Value,
+    pub(crate) health: SystemHealth,
+    pub(crate) fc_connected: bool,
+    #[schemars(with = "String")]
+    pub(crate) fc_port: Value,
+    pub(crate) sim: bool,
+    #[schemars(with = "i64")]
+    pub(crate) fc_baud: Value,
+    #[serde(rename = "transportOpen")]
+    pub(crate) transport_open: bool,
+    #[serde(rename = "mavlinkAlive")]
+    pub(crate) mavlink_alive: bool,
+    #[serde(rename = "heartbeatAgeS")]
+    #[schemars(with = "Option<f64>")]
+    pub(crate) heartbeat_age_s: Value,
+    #[serde(rename = "fcSource")]
+    #[schemars(with = "String")]
+    pub(crate) fc_source: Value,
+    #[serde(rename = "fcLinkHint")]
+    #[schemars(with = "String")]
+    pub(crate) fc_link_hint: Value,
+    #[serde(rename = "fcCommandDownGated")]
+    pub(crate) fc_command_down_gated: bool,
+    #[serde(rename = "fcVariant")]
+    #[schemars(with = "Option<String>")]
+    pub(crate) fc_variant: Value,
+    #[serde(rename = "fcMspArmed")]
+    #[schemars(with = "Option<bool>")]
+    pub(crate) fc_msp_armed: Value,
+    #[serde(rename = "fcFirmware")]
+    #[schemars(with = "String")]
+    pub(crate) fc_firmware: Value,
+    #[serde(rename = "fcReachable")]
+    pub(crate) fc_reachable: bool,
+    #[serde(rename = "npuTops")]
+    pub(crate) npu_tops: f64,
+    #[serde(rename = "hasAccelerator")]
+    pub(crate) has_accelerator: bool,
+    #[serde(rename = "perceptionTier")]
+    pub(crate) perception_tier: &'static str,
+    #[serde(rename = "perceptionOffloadTarget")]
+    pub(crate) perception_offload_target: Option<String>,
+    /// `{binary: found on PATH}` for the video pipeline's external tools.
+    pub(crate) dependencies: BTreeMap<String, bool>,
+    /// The camera and reconciler sidecar folds.
+    #[serde(flatten)]
+    pub(crate) extras: Map<String, Value>,
+}
+
+/// The host health block `/api/status` and `/api/status/full` carry. An
+/// unmeasured field is null, never `0.0`.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct SystemHealth {
+    pub cpu_percent: Option<f64>,
+    pub memory_percent: Option<f64>,
+    pub disk_percent: Option<f64>,
+    /// The primary thermal zone, degrees C.
+    pub temperature: Option<f64>,
+    /// Request time, ISO-8601 UTC.
+    pub timestamp: String,
+}
+
 /// `GET /api/status` → agent status: version, uptime, board, health, the node's
 /// profile and mesh role, the FC connection triple, and the dependency map.
 ///
@@ -202,7 +283,7 @@ pub(crate) const VIDEO_DEPENDENCIES: [&str; 5] = [
 /// sidecar the detector persists. Both degrade in place (health to its
 /// zero-valued default, board to `{}`) rather than failing — guaranteed-200,
 /// never 500.
-pub async fn get_status(State(state): State<AppState>) -> Json<Value> {
+pub async fn get_status(State(state): State<AppState>) -> Json<AgentStatus> {
     let snapshot = state.state.snapshot();
 
     // FC connection triple + uptime from the snapshot extras. Absent snapshot →
@@ -210,9 +291,9 @@ pub async fn get_status(State(state): State<AppState>) -> Json<Value> {
     let (fc_connected, fc_port, fc_baud, snapshot_uptime) = fc_from_snapshot(snapshot.as_ref());
     let uptime = snapshot_uptime.unwrap_or_else(|| json!(state.process_uptime_seconds()));
 
-    let dependencies: Map<String, Value> = VIDEO_DEPENDENCIES
+    let dependencies: BTreeMap<String, bool> = VIDEO_DEPENDENCIES
         .iter()
-        .map(|name| (name.to_string(), json!(binary_on_path(name))))
+        .map(|name| (name.to_string(), binary_on_path(name)))
         .collect();
 
     // Health from the store's most-recent hardware snapshots (the collector
@@ -225,14 +306,14 @@ pub async fn get_status(State(state): State<AppState>) -> Json<Value> {
     let signals = match state.logd.latest_hw_signals().await {
         Some(s) => Some(s),
         None => {
-            let local = crate::hw_local::collect_signals();
+            let local = ados_control_core::hw_local::collect_signals();
             (!local.is_empty()).then_some(local)
         }
     };
     let health = derive_health(signals.as_ref());
     let board = read_board(&state.board_path);
     let board = if board.as_object().map(Map::is_empty).unwrap_or(false) {
-        crate::hw_local::host_board()
+        ados_control_core::hw_local::host_board()
     } else {
         board
     };
@@ -257,64 +338,58 @@ pub async fn get_status(State(state): State<AppState>) -> Json<Value> {
     // other profile), resolved exactly as `/api/pairing/info` resolves them, so
     // the two never disagree about what this node is.
     let paths = &state.pairing_paths;
-    let (profile, role) = crate::profile::current_profile_and_role_at(
-        &crate::config::PairingConfig::cached(&paths.config)
+    let (profile, role) = ados_control_core::profile::current_profile_and_role_at(
+        &ados_control_core::config::PairingConfig::cached(&paths.config)
             .agent
             .profile,
         &paths.profile_conf,
         &paths.mesh_role,
     );
 
-    let mut body = json!({
-        "version": state.agent_version(),
-        "uptime_seconds": uptime,
-        "profile": profile,
-        "role": role,
-        "host_kind": ados_protocol::host_kind::read_host_kind().as_str(),
-        "share_on_lan": crate::config::host_section(&paths.config).share_on_lan,
-        "board": board,
-        "health": health,
-        "fc_connected": fc_connected,
-        "fc_port": fc_port,
-        "sim": ados_config::simulation::simulation_enabled(),
-        "fc_baud": fc_baud,
-        "transportOpen": liveness.transport_open,
-        "mavlinkAlive": liveness.mavlink_alive,
-        "heartbeatAgeS": liveness.heartbeat_age_s,
-        "fcSource": liveness.fc_source,
-        "fcLinkHint": liveness.fc_link_hint,
-        "fcCommandDownGated": liveness.fc_command_down_gated,
-        "fcVariant": liveness.fc_variant,
-        "fcMspArmed": liveness.fc_msp_armed,
-        "fcFirmware": liveness.fc_firmware,
-        "fcReachable": fc_reachable,
-        "npuTops": npu_tops,
-        "hasAccelerator": has_accelerator,
-        "perceptionTier": perception_tier,
-        "perceptionOffloadTarget": match &offload_target {
-            Some(t) => Value::String(t.clone()),
-            None => Value::Null,
-        },
-        "dependencies": Value::Object(dependencies),
-    });
-
     // Fold in the camera presence + USB-recovery keys (the same `cameraState` /
     // `cameraUsbRecovery` the cloud heartbeat and the consolidated status carry),
-    // present only when their sidecars are fresh + valid.
-    if let Some(obj) = body.as_object_mut() {
-        for (key, value) in crate::routes::status_full::read_camera_status(&state.paths.run_dir) {
-            obj.insert(key, value);
-        }
-        // The reconciler verdicts ride the same seam: `managementLink`,
-        // `mgmtLinkMode`, `usbRehomeState`, `wifiPowersave`. Both status routes
-        // fold them so a GCS on either endpoint sees the same reading.
-        for (key, value) in crate::routes::status_full::read_reconciler_status(&state.paths.run_dir)
-        {
-            obj.insert(key, value);
-        }
-    }
+    // present only when their sidecars are fresh + valid. The reconciler
+    // verdicts ride the same seam: `managementLink`, `mgmtLinkMode`,
+    // `usbRehomeState`, `wifiPowersave`. Both status routes fold them so a GCS
+    // on either endpoint sees the same reading.
+    let extras: Map<String, Value> =
+        crate::routes::status_full::read_camera_status(&state.paths.run_dir)
+            .into_iter()
+            .chain(crate::routes::status_full::read_reconciler_status(
+                &state.paths.run_dir,
+            ))
+            .collect();
 
-    Json(body)
+    Json(AgentStatus {
+        version: state.agent_version(),
+        uptime_seconds: uptime,
+        profile,
+        role,
+        host_kind: ados_protocol::host_kind::read_host_kind().as_str(),
+        share_on_lan: ados_control_core::config::host_section(&paths.config).share_on_lan,
+        board,
+        health,
+        fc_connected: fc_connected == json!(true),
+        fc_port,
+        sim: ados_config::simulation::simulation_enabled(),
+        fc_baud,
+        transport_open: liveness.transport_open,
+        mavlink_alive: liveness.mavlink_alive,
+        heartbeat_age_s: liveness.heartbeat_age_s,
+        fc_source: liveness.fc_source,
+        fc_link_hint: liveness.fc_link_hint,
+        fc_command_down_gated: liveness.fc_command_down_gated,
+        fc_variant: liveness.fc_variant,
+        fc_msp_armed: liveness.fc_msp_armed,
+        fc_firmware: liveness.fc_firmware,
+        fc_reachable,
+        npu_tops,
+        has_accelerator,
+        perception_tier,
+        perception_offload_target: offload_target,
+        dependencies,
+        extras,
+    })
 }
 
 /// `GET /api/telemetry` → the vehicle-state dict from the live snapshot, with the
@@ -350,19 +425,16 @@ pub async fn get_telemetry(State(state): State<AppState>) -> Json<Value> {
 ///
 /// Shared with the consolidated `/api/status/full` route, which carries the same
 /// `health` block sourced from the same store signals.
-pub(crate) fn derive_health(signals: Option<&Map<String, Value>>) -> Value {
-    let cpu = signals.and_then(|s| signal_num(s, "cpu.util.all"));
-    let mem = signals.and_then(memory_percent);
-    let disk = signals.and_then(disk_percent);
-    let temp = signals.and_then(|s| signal_num(s, "thermal.primary_c"));
-
-    json!({
-        "cpu_percent": cpu.map(round1).map(Value::from).unwrap_or(Value::Null),
-        "memory_percent": mem.map(round1).map(Value::from).unwrap_or(Value::Null),
-        "disk_percent": disk.map(round1).map(Value::from).unwrap_or(Value::Null),
-        "temperature": temp.map(Value::from).unwrap_or(Value::Null),
-        "timestamp": iso8601_utc_now(),
-    })
+pub(crate) fn derive_health(signals: Option<&Map<String, Value>>) -> SystemHealth {
+    SystemHealth {
+        cpu_percent: signals
+            .and_then(|s| signal_num(s, "cpu.util.all"))
+            .map(round1),
+        memory_percent: signals.and_then(memory_percent).map(round1),
+        disk_percent: signals.and_then(disk_percent).map(round1),
+        temperature: signals.and_then(|s| signal_num(s, "thermal.primary_c")),
+        timestamp: iso8601_utc_now(),
+    }
 }
 
 #[cfg(test)]

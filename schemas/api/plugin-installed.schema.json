@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The install response, in the field order clients parse.",
+  "properties": {
+    "granted": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "job_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "permissions_requested": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "plugin_id": {
+      "type": "string"
+    },
+    "risk": {
+      "type": "string"
+    },
+    "sha256": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "signer_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "ok",
+    "plugin_id",
+    "version",
+    "signer_id",
+    "risk",
+    "permissions_requested",
+    "granted",
+    "job_id"
+  ],
+  "title": "PluginInstalled",
+  "type": "object"
+}

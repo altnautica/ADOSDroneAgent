@@ -7,7 +7,7 @@
 import { useEffect } from "react";
 
 import { CockpitShell } from "@/components/shell/cockpit-shell";
-import { ErrorBoundary } from "@/shared/error-boundary";
+import { ErrorBoundary } from "@ados/web-shared/error-boundary.tsx";
 import { useButtons } from "@/hooks/use-buttons";
 import { useGamepad } from "@/hooks/use-gamepad";
 import { useAppearance } from "@/hooks/use-appearance";
@@ -15,7 +15,7 @@ import { ControllerTour } from "@/components/controls/controller-tour";
 import { ToastHost } from "@/components/ui/toast";
 import { watchFullscreenExit } from "@/lib/fullscreen";
 import { useInputSourceTracking } from "@/stores/input-store";
-import { useWakeLock } from "@/shared/wake-lock";
+import { useWakeLock } from "@ados/web-shared/wake-lock.ts";
 import { activeScreenId, useNavStore } from "@/stores/nav-store";
 
 /** The shell plus the hooks that feed it.

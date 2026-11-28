@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`{ok, plugin_id, services}`: the readiness of each declared service, as\nthe plugin host probes it.",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "plugin_id": {
+      "type": "string"
+    },
+    "services": {
+      "description": "The plugin host's per-service probe results (empty when none run here)."
+    }
+  },
+  "required": [
+    "ok",
+    "plugin_id",
+    "services"
+  ],
+  "title": "PluginReadiness",
+  "type": "object"
+}

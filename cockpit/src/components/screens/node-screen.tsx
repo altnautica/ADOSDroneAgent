@@ -25,10 +25,10 @@ import {
   type NodeJob,
   type OffloadSession,
 } from "@/lib/node-api";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { DASH, fmtInt } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { DASH, fmtInt } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const STATUS_POLL_MS = 2000;
 const JOBS_POLL_MS = 3000;

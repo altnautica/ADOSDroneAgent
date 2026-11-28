@@ -22,7 +22,7 @@ Type=simple
 User=root
 # The native display writer renders the panel. ConditionPathExists gates the
 # unit on a recognized display surface, and the binary is provisioned by the
-# installer before the unit is enabled, so a direct exec is correct: when the
+# installer before the unit starts, so a direct exec is correct: when the
 # binary is somehow absent the unit fails loudly rather than silently degrading.
 ExecStart=/opt/ados/bin/ados-display
 Restart=always
@@ -35,6 +35,3 @@ MemoryMax=48M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-oled
-
-[Install]
-WantedBy=ados-supervisor.service

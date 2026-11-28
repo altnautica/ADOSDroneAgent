@@ -20,12 +20,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::{extract::State, Json};
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::ipc::logd_client::HwRow;
-use crate::state::AppState;
+use ados_control_core::ipc::logd_client::HwRow;
+use ados_control_core::state::AppState;
 
 mod janitor;
 mod rate;
@@ -63,7 +65,39 @@ const CRITICAL_KB_S: f64 = 1_000.0;
 /// space it needs, which is the step that turned wear into an unbootable card.
 const CRITICAL_FS_USED_PCT: f64 = 90.0;
 
-pub async fn get_storage_diagnostics(State(state): State<AppState>) -> Response {
+/// `GET /api/diag/storage`: the storage-wear verdict and the facts behind it.
+/// `throttle`, `store`, `filesystem` and `janitor` are the per-source fact
+/// blocks; each says why a reading is absent rather than reporting a zero.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct StorageDiagnostics {
+    /// `critical`, `wearing`, `ok` or `unknown`.
+    pub verdict: &'static str,
+    pub reason: String,
+    pub write: StorageWriteRate,
+    pub throttle: Value,
+    pub store: Value,
+    pub filesystem: Value,
+    /// The janitor's last pass; the route always carries it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub janitor: Option<Value>,
+}
+
+/// The sustained write rate, or why it could not be measured.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct StorageWriteRate {
+    pub kb_per_s: Option<f64>,
+    pub gb_per_day: Option<f64>,
+    pub window_s: Option<f64>,
+    pub device: Option<String>,
+    /// Where the number came from (`none` when there is no number).
+    pub source: &'static str,
+    pub reason: Option<String>,
+}
+
+#[allow(clippy::result_large_err)]
+pub async fn get_storage_diagnostics(
+    State(state): State<AppState>,
+) -> Result<Json<StorageDiagnostics>, Response> {
     // Take the direct measurement first. It costs one window of wall clock and
     // it is the reading that does not depend on anything else on the box being
     // alive, which is the whole point of it.
@@ -80,22 +114,19 @@ pub async fn get_storage_diagnostics(State(state): State<AppState>) -> Response 
             live.as_ref().map(|(a, b, w)| (a.as_str(), b.as_str(), *w)),
             ados_config::log_store::store_enabled(),
         );
-        if let Some(obj) = body.as_object_mut() {
-            obj.insert(
-                "janitor".to_string(),
-                janitor_facts(&ados_protocol::paths::janitor_json(), now_unix()),
-            );
-        }
+        body.janitor = Some(janitor_facts(
+            &ados_protocol::paths::janitor_json(),
+            now_unix(),
+        ));
         body
     })
     .await;
-    match assembled {
-        Ok(body) => Json(body).into_response(),
-        Err(e) => crate::routes::detail(
+    assembled.map(Json).map_err(|e| {
+        ados_control_core::routes::detail(
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("storage diagnostics failed: {e}"),
-        ),
-    }
+        )
+    })
 }
 
 /// Assemble the verdict from the four independent inputs, kept as one pure
@@ -111,7 +142,7 @@ pub fn build(
     fs: Option<(u64, u64)>,
     live: Option<(&str, &str, f64)>,
     store_enabled: bool,
-) -> Value {
+) -> StorageDiagnostics {
     // Prefer the reading this process took itself.
     //
     // The store used to be the only source, which made the tool that diagnosed
@@ -149,14 +180,15 @@ pub fn build(
 
     let (verdict, reason) = verdict(&write, &filesystem, &throttle);
 
-    json!({
-        "verdict": verdict,
-        "reason": reason,
-        "write": write.to_json(),
-        "throttle": throttle,
-        "store": store,
-        "filesystem": filesystem,
-    })
+    StorageDiagnostics {
+        verdict,
+        reason,
+        write: write.to_wire(),
+        throttle,
+        store,
+        filesystem,
+        janitor: None,
+    }
 }
 
 /// A number that may not exist, carrying why when it does not. The pair travels
@@ -183,15 +215,15 @@ impl Measurement {
         }
     }
 
-    fn to_json(&self) -> Value {
-        json!({
-            "kb_per_s": self.kb_s.map(round1),
-            "gb_per_day": self.kb_s.map(|k| round1(k * 86_400.0 / 1_048_576.0)),
-            "window_s": self.window_s.map(round1),
-            "device": self.device,
-            "source": self.source,
-            "reason": self.reason,
-        })
+    fn to_wire(&self) -> StorageWriteRate {
+        StorageWriteRate {
+            kb_per_s: self.kb_s.map(round1),
+            gb_per_day: self.kb_s.map(|k| round1(k * 86_400.0 / 1_048_576.0)),
+            window_s: self.window_s.map(round1),
+            device: self.device.clone(),
+            source: self.source,
+            reason: self.reason.clone(),
+        }
     }
 }
 

@@ -25,10 +25,10 @@ import {
   sendFcReposition,
 } from "@/lib/fly-here";
 import { distanceMeters, type LatLon } from "@/lib/minimap-geometry";
-import { toast } from "@/shared/api/toast";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
-import { refusalText } from "@/shared/hud/refusal";
-import { specText } from "@/shared/hud/spec-text";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { sendPilotAction } from "@/lib/pilot-link";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
 import { useFlightStore } from "@/stores/flight-store";

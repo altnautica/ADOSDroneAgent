@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/pairing/claim` request body: a single `user_id` string.",
+  "properties": {
+    "user_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "user_id"
+  ],
+  "title": "ClaimRequest",
+  "type": "object"
+}

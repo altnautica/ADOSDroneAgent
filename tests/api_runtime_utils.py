@@ -46,8 +46,6 @@ class ApiRuntimeTestDouble:
     ) -> None:
         self.config = config or ADOSConfig()
         self.state_client = _StateClientStub(state)
-        self.board_name = "test"
-        self.model_manager = None
         self.pairing_manager = MagicMock()
         self.pairing_manager.is_paired = False
         # The setup-status builder reads the live pairing code when the

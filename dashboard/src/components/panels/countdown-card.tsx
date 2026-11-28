@@ -9,7 +9,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CountdownButton, CountdownCardModel } from "@/lib/countdown-card";
 import type { ActionResult } from "@/lib/pilot-action";
-import { refusalText } from "@/shared/hud/refusal";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 
 export interface CountdownCardProps {
   card: CountdownCardModel;

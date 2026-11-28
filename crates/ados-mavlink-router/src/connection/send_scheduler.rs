@@ -21,7 +21,7 @@ use ados_protocol::mavlink::ardupilotmega::{
 use ados_protocol::mavlink::{self, MavHeader};
 
 use super::transport::write_then_flush;
-use super::FcConnection;
+use super::{FcConnection, LinkIo};
 
 /// Adaptive stream-request cadence.
 const STREAM_MIN: Duration = Duration::from_secs(10);
@@ -255,6 +255,88 @@ fn tx_is_stalled(bytes: u64, state: &mut TxLiveness, at: Instant, stall: Duratio
     at.saturating_duration_since(state.last_progress_at) >= stall
 }
 
+impl LinkIo {
+    /// Write `data` under the writer lock, bounded by `budget` inside it (see
+    /// [`FcConnection::send_bytes_bounded`]). A failed or timed-out write
+    /// drops the writer and asks for a reconnect of the link it failed on.
+    async fn write_bounded(&self, data: &[u8], budget: Duration) -> bool {
+        let mut guard = self.writer.lock().await;
+        let Some(w) = guard.as_mut() else {
+            return false;
+        };
+        match tokio::time::timeout(budget, write_then_flush(w, data)).await {
+            Ok(Ok(())) => {
+                // The delta the TX watchdog reads. Bumped only on a completed
+                // write-and-flush, so the counter means bytes handed to the
+                // transport rather than bytes a caller offered.
+                self.tx_bytes
+                    .fetch_add(data.len() as u64, Ordering::Relaxed);
+                true
+            }
+            Ok(Err(e)) => {
+                // The generation is read under the writer lock, so it names
+                // the link this write actually failed on.
+                let failed_gen = self.link_gen();
+                *guard = None;
+                drop(guard);
+                tracing::warn!(error = %e, "fc_write_failed");
+                self.request_reconnect(failed_gen);
+                false
+            }
+            Err(_) => {
+                // The stream may carry a partial frame. Re-open rather than
+                // write the next frame onto it.
+                let failed_gen = self.link_gen();
+                *guard = None;
+                drop(guard);
+                tracing::warn!(
+                    budget_ms = budget.as_millis() as u64,
+                    "fc_write_timed_out_reconnecting"
+                );
+                self.request_reconnect(failed_gen);
+                false
+            }
+        }
+    }
+
+    /// One watchdog tick (see [`FcConnection::tick_tx_watchdog`]). The
+    /// writer, the byte count and the reference sample are read together
+    /// under the writer lock, so a write that finished while the tick waited
+    /// for the lock counts.
+    async fn tick_watchdog(&self, transport_open: bool) {
+        let mut writer = self.writer.lock().await;
+        let now = Instant::now();
+        let bytes = self.tx_bytes.load(Ordering::Relaxed);
+        let mut sample = super::locked(&self.tx_liveness);
+
+        // Nothing is expected to move with no writer installed: the link is
+        // down, or this is the deliberately command-down-gated MAVLink-over-ELRS
+        // lane, which installs no writer by design. Re-arm so a writer that
+        // appears later is judged over a full window rather than inheriting a
+        // stale one.
+        if !transport_open || writer.is_none() {
+            sample.rearm(bytes, now);
+            return;
+        }
+        if !tx_is_stalled(bytes, &mut sample, now, FC_TX_STALL) {
+            return;
+        }
+        *writer = None;
+        let failed_gen = self.link_gen();
+        // Re-arm so the replacement writer gets its own full window instead of
+        // being torn down again on the next tick.
+        sample.rearm(bytes, now);
+        drop(sample);
+        drop(writer);
+        tracing::warn!(
+            stall_ms = FC_TX_STALL.as_millis() as u64,
+            tx_bytes = bytes,
+            "fc_tx_stalled_reconnecting"
+        );
+        self.request_reconnect(failed_gen);
+    }
+}
+
 impl FcConnection {
     pub(super) fn next_seq(&self) -> u8 {
         self.seq.fetch_add(1, Ordering::Relaxed)
@@ -306,50 +388,14 @@ impl FcConnection {
             );
             return false;
         }
-        let mut guard = self.writer.lock().await;
-        let Some(w) = guard.as_mut() else {
-            return false;
-        };
-        match tokio::time::timeout(budget, write_then_flush(w, data)).await {
-            Ok(Ok(())) => {
-                // The delta the TX watchdog reads. Bumped only on a completed
-                // write-and-flush, so the counter means bytes handed to the
-                // transport rather than bytes a caller offered.
-                self.tx_bytes
-                    .fetch_add(data.len() as u64, Ordering::Relaxed);
-                true
-            }
-            Ok(Err(e)) => {
-                // The generation is read under the writer lock, so it names
-                // the link this write actually failed on.
-                let failed_gen = self.link_gen();
-                *guard = None;
-                drop(guard);
-                tracing::warn!(error = %e, "fc_write_failed");
-                self.request_reconnect(failed_gen);
-                false
-            }
-            Err(_) => {
-                // The stream may carry a partial frame. Re-open rather than
-                // write the next frame onto it.
-                let failed_gen = self.link_gen();
-                *guard = None;
-                drop(guard);
-                tracing::warn!(
-                    budget_ms = budget.as_millis() as u64,
-                    "fc_write_timed_out_reconnecting"
-                );
-                self.request_reconnect(failed_gen);
-                false
-            }
-        }
+        self.io.write_bounded(data, budget).await
     }
 
     /// Monotonic count of bytes this process has successfully written to the
     /// flight controller since start. The quantity the TX watchdog takes deltas
     /// of; also the honest answer to "is the host->FC direction moving".
     pub fn tx_bytes(&self) -> u64 {
-        self.tx_bytes.load(Ordering::Relaxed)
+        self.io.tx_bytes.load(Ordering::Relaxed)
     }
 
     /// One tick of the FC writer's TX-liveness watchdog. Call at ~1 Hz.
@@ -363,41 +409,7 @@ impl FcConnection {
     /// companion heartbeat guarantees on any live link — and tears the writer
     /// down when it does not, so the run loop rebuilds the link.
     pub async fn tick_tx_watchdog(&self) {
-        let now = Instant::now();
-        let bytes = self.tx_bytes.load(Ordering::Relaxed);
-
-        // Nothing is expected to move with no writer installed: the link is
-        // down, or this is the deliberately command-down-gated MAVLink-over-ELRS
-        // lane, which installs no writer by design. Re-arm so a writer that
-        // appears later is judged over a full window rather than inheriting a
-        // stale one.
-        if !self.transport_open() || self.writer.lock().await.is_none() {
-            self.tx_liveness.lock().await.rearm(bytes, now);
-            return;
-        }
-
-        let stalled = {
-            let mut state = self.tx_liveness.lock().await;
-            tx_is_stalled(bytes, &mut state, now, FC_TX_STALL)
-        };
-        if !stalled {
-            return;
-        }
-
-        let failed_gen = {
-            let mut writer = self.writer.lock().await;
-            *writer = None;
-            self.link_gen()
-        };
-        tracing::warn!(
-            stall_ms = FC_TX_STALL.as_millis() as u64,
-            tx_bytes = bytes,
-            "fc_tx_stalled_reconnecting"
-        );
-        self.request_reconnect(failed_gen);
-        // Re-arm so the replacement writer gets its own full window instead of
-        // being torn down again on the next tick.
-        self.tx_liveness.lock().await.rearm(bytes, now);
+        self.io.tick_watchdog(self.transport_open()).await;
     }
 
     /// Serialise `msg` with this node's identity and write it to the FC,
@@ -457,10 +469,10 @@ impl FcConnection {
 
 mod client;
 mod landed_request;
-pub(super) use landed_request::LandedStateRequest;
+use landed_request::LandedStateRequest;
 mod sensor_sends;
 mod ticks;
-pub(super) use ticks::RequestTargets;
+pub(crate) use ticks::Scheduler;
 mod stream_watch;
 pub(super) use stream_watch::StreamWatch;
 

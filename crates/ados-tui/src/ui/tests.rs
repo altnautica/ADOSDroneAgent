@@ -161,7 +161,7 @@ fn a_failed_poll_takes_the_verdict_line_over_the_last_snapshot() {
 
 #[test]
 fn no_agent_names_the_host_and_the_retry_key_not_the_transport_error() {
-    let refused = ados_protocol::rest::RestError::Transport(
+    let refused = crate::rest::RestError::Transport(
         "http://127.0.0.1:1/api/v1/setup/status: Connection refused".into(),
     );
     let mut app = test_app();

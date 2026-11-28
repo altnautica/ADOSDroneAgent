@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // vi.mock calls below are hoisted above this import.
-import { MspFcClient } from "@/shared/api/msp/fc-settings";
+import { MspFcClient } from "@ados/web-shared/api/msp/fc-settings.ts";
 
 // The FC's reply to the armed-state read, per test: a status payload, or a
 // thrown error (an FC that did not answer).
 let statusReply: Uint8Array | Error = new Uint8Array(16);
 const sent: Uint8Array[] = [];
 
-vi.mock("@/shared/ws-ticket-mint", () => ({
+vi.mock("@ados/web-shared/ws-ticket-mint.ts", () => ({
   mintWsTicket: async () => null,
 }));
 
-vi.mock("@/shared/api/msp/transport", () => ({
+vi.mock("@ados/web-shared/api/msp/transport.ts", () => ({
   mavlinkWsUrl: () => "ws://test/",
   WebSocketTransport: class {
     async connect() {}
@@ -25,7 +25,7 @@ vi.mock("@/shared/api/msp/transport", () => ({
   },
 }));
 
-vi.mock("@/shared/api/msp/serial-queue", () => ({
+vi.mock("@ados/web-shared/api/msp/serial-queue.ts", () => ({
   MspSerialQueue: class {
     async send() {
       if (statusReply instanceof Error) throw statusReply;

@@ -2,7 +2,7 @@
 // the "Targets unavailable" rule.
 
 import type { DetectorState } from "@/lib/detection-lease";
-import type { Point } from "@/shared/hud/target-layout";
+import type { Point } from "@ados/web-shared/hud/target-layout.ts";
 import { targetsUnavailable, type BatchStage } from "@/stores/detections-store";
 
 interface LayoutBox {

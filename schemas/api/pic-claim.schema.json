@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /pic/claim`: the arbiter's outcome, always at HTTP 200. A grant\ncarries `claimed_by`, `claim_counter`, the per-mode flag (`idempotent`,\n`forced` with `previous_pic`, or `transferred_from`) and the RC-lane\n`injector_ticket`; a soft reject carries `error`, `current_pic`,\n`needs_confirm` and `status`. The holder fields pass through from the\narbiter.",
+  "properties": {
+    "claim_counter": true,
+    "claimed": {
+      "type": "boolean"
+    },
+    "claimed_by": true,
+    "current_pic": true,
+    "error": true,
+    "forced": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "idempotent": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "injector_ticket": {
+      "description": "The RC-lane attestation for the holder; absent on an unpaired node.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "needs_confirm": true,
+    "previous_pic": true,
+    "status": true,
+    "transferred_from": true
+  },
+  "required": [
+    "claimed"
+  ],
+  "title": "PicClaim",
+  "type": "object"
+}

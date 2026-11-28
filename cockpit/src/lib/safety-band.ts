@@ -1,7 +1,7 @@
 // The flight screen's clock format (battery time to reserve, flight timer).
 // Unknown is always a dash, never a fabricated value.
 
-import { DASH } from "@/shared/format";
+import { DASH } from "@ados/web-shared/format.ts";
 
 /** `m:ss`, or `h:mm:ss` past an hour. */
 export function fmtClock(seconds: number | null): string {

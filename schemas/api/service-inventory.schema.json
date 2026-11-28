@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "ProcessMetrics": {
+      "description": "The serving process's own metrics.",
+      "properties": {
+        "cpu_percent": {
+          "description": "Always `0.0`: a stateless request has no prior sample to diff against.",
+          "format": "double",
+          "type": "number"
+        },
+        "memory_mb": {
+          "format": "double",
+          "type": "number"
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pid",
+        "cpu_percent",
+        "memory_mb"
+      ],
+      "type": "object"
+    },
+    "ServiceUnit": {
+      "description": "One `ados-*.service` unit as systemd reports it.",
+      "properties": {
+        "active": {
+          "description": "`state == \"active\"`.",
+          "type": "boolean"
+        },
+        "load_state": {
+          "type": "string"
+        },
+        "memory_mb": {
+          "description": "The unit's grouped PSS in MiB; null when nothing was measured.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The unit basename without `.service`.",
+          "type": "string"
+        },
+        "pid": {
+          "description": "Always null: the list does not resolve MainPIDs.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "The systemd ActiveState.",
+          "type": "string"
+        },
+        "sub_state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "active",
+        "state",
+        "sub_state",
+        "pid",
+        "load_state",
+        "memory_mb"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/services`: the `ados-*` unit inventory and this process's metrics.",
+  "properties": {
+    "process": {
+      "$ref": "#/$defs/ProcessMetrics"
+    },
+    "services": {
+      "items": {
+        "$ref": "#/$defs/ServiceUnit"
+      },
+      "type": "array"
+    },
+    "systemd_available": {
+      "description": "False only when `systemctl` could not be reached.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "services",
+    "systemd_available",
+    "process"
+  ],
+  "title": "ServiceInventory",
+  "type": "object"
+}

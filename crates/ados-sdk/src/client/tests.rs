@@ -1,37 +1,6 @@
 use super::*;
 use std::sync::atomic::AtomicUsize;
 
-#[test]
-fn driver_kinds_map_to_catalog_caps() {
-    for kind in [
-        "camera",
-        "lidar",
-        "gimbal",
-        "gps",
-        "esc",
-        "payload-actuator",
-    ] {
-        let cap = driver_kind_capability(kind).expect(kind);
-        assert!(
-            ados_protocol::capabilities::is_known_agent_capability(cap),
-            "{kind} maps to {cap}, which is not in the catalog"
-        );
-    }
-    assert_eq!(driver_kind_capability("sonar"), None);
-}
-
-#[tokio::test]
-async fn driver_kind_unknown_is_refused_before_sending() {
-    // Not connected: a send would answer NotConnected, so an Rpc error
-    // proves the refusal came first.
-    let client = PluginIpcClient::new("com.example.demo", "tok", "/run/ados/plugins/x.sock");
-    let err = client
-        .peripheral_register_driver("sonar", "ref-1")
-        .await
-        .unwrap_err();
-    assert!(matches!(err, ClientError::Rpc(m) if m.contains("sonar")));
-}
-
 fn batch_for(camera_id: &str) -> ados_protocol::framebus::DetectionBatch {
     ados_protocol::framebus::DetectionBatch {
         v: ados_protocol::framebus::VISION_DETECTION_VERSION,

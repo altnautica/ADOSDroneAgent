@@ -1,5 +1,5 @@
-import { ApiError, isAuthChallenge } from "@/shared/api-fetch";
-import i18n from "@/shared/i18n";
+import { ApiError, isAuthChallenge } from "@ados/web-shared/api-fetch.ts";
+import i18n from "@ados/web-shared/i18n.ts";
 
 /**
  * The agent's own words when it answered and refused, or `null` when it did not

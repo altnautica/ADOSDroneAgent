@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `GET /api/commands` catalog: each dispatchable command's description,\nby name.",
+  "properties": {
+    "commands": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "commands"
+  ],
+  "title": "CommandCatalog",
+  "type": "object"
+}

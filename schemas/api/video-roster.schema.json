@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/video/roster`: one row per camera leg, each the leg's\n`cameras[]` config keys as configured plus the runtime `state`, `live` and\n`device_path`.",
+  "properties": {
+    "cameras": {
+      "items": true,
+      "type": "array"
+    }
+  },
+  "required": [
+    "cameras"
+  ],
+  "title": "VideoRoster",
+  "type": "object"
+}

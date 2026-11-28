@@ -71,145 +71,6 @@ fn host_with_fc() -> RealHost {
     host
 }
 
-// ---- unimplemented-method / ungrantable-cap invariants ----------
-
-/// The method name carried in a `not_implemented` result, if it is one.
-fn not_implemented_method(r: &Result<HostResult, HostError>) -> Option<String> {
-    let Ok(Value::Map(m)) = r else {
-        return None;
-    };
-    let is_ni = m
-        .iter()
-        .find(|(k, _)| k.as_str() == Some("error"))
-        .and_then(|(_, v)| v.as_str())
-        == Some("not_implemented");
-    if !is_ni {
-        return None;
-    }
-    m.iter()
-        .find(|(k, _)| k.as_str() == Some("method"))
-        .and_then(|(_, v)| v.as_str())
-        .map(str::to_string)
-}
-
-#[test]
-fn all_dispatch_methods_is_exhaustive() {
-    // The local ALL_DISPATCH_METHODS list must cover every generated
-    // PLUGIN->HOST method and carry no extras, so ungrantable_caps() reasons
-    // over the full set. Host->plugin methods (tool.invoke) are excluded —
-    // the host issues them, it does not dispatch them from a plugin request.
-    use crate::dispatch::HOST_TO_PLUGIN_METHODS;
-    use ados_protocol::dispatch::DISPATCH_METHODS;
-    assert_eq!(
-        ALL_DISPATCH_METHODS.len(),
-        DISPATCH_METHODS.len() - HOST_TO_PLUGIN_METHODS.len()
-    );
-    for row in DISPATCH_METHODS {
-        if HOST_TO_PLUGIN_METHODS.contains(&row.method) {
-            continue;
-        }
-        assert!(
-            ALL_DISPATCH_METHODS
-                .iter()
-                .any(|m| m.wire_name() == row.method),
-            "generated method {} missing from ALL_DISPATCH_METHODS",
-            row.method
-        );
-    }
-}
-
-#[test]
-fn unimplemented_methods_match_reality() {
-    // Every method declared unimplemented must actually return the
-    // not_implemented shape (with its own method name) from a freshly-built
-    // host, with no MAVLink / vision client wired. The async vision methods
-    // are exercised in their own test (they need an executor); the
-    // synchronous methods are checked directly here.
-    let host = RealHost::new();
-    let empty = Value::Map(vec![]);
-    for method in RealHost::UNIMPLEMENTED_HOST_METHODS {
-        use crate::dispatch::Method;
-        let r = match method {
-            Method::MissionWrite => host.mission_write("p", &empty),
-            Method::RecordingStart => host.recording_start("p", &empty),
-            Method::RecordingStop => host.recording_stop("p", &empty),
-            Method::CameraClaim => host.camera_claim("p", &empty),
-            Method::CameraRelease => host.camera_release("p", &empty),
-            Method::CameraGetFrame => host.camera_get_frame("p", &empty),
-            Method::PeripheralRegisterDriver => {
-                host.peripheral_register_driver("p", &empty, &BTreeSet::new())
-            }
-            Method::PeripheralUnregisterDriver => host.peripheral_unregister_driver("p", &empty),
-            other => panic!("unexpected method in the unimplemented list: {other:?}"),
-        };
-        assert_eq!(
-            not_implemented_method(&r).as_deref(),
-            Some(method.wire_name()),
-            "{} must return not_implemented from a fresh host",
-            method.wire_name()
-        );
-    }
-}
-
-#[test]
-fn implemented_methods_are_not_not_implemented() {
-    // A representative set of WIRED host methods must NOT report
-    // not_implemented even on a fresh host: telemetry.extend validates and
-    // succeeds, and config.get reads the store. If one of these regressed into
-    // a stub, this would catch it and the ungrantable set would need updating.
-    let host = RealHost::new();
-    let extend = map(&[("channel", Value::from("c")), ("data", map(&[]))]);
-    assert!(not_implemented_method(&host.telemetry_extend("p", &extend)).is_none());
-    let cfg = map(&[("key", Value::from("k"))]);
-    assert!(not_implemented_method(&host.config_get("p", &cfg)).is_none());
-}
-
-#[test]
-fn ungrantable_caps_are_the_dead_capabilities() {
-    // The caps that gate only the unimplemented methods (and the driver-kind
-    // caps checked inside the unimplemented driver registration), and nothing
-    // a wired surface needs.
-    let ungrantable = RealHost::ungrantable_caps();
-    let expected: BTreeSet<String> = [
-        "mission.write",
-        "recording.write",
-        "sensor.camera.register",
-        "sensor.depth.register",
-        "sensor.imu.register",
-        "sensor.lidar.register",
-        "sensor.payload.register",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    assert_eq!(ungrantable, expected);
-    // A cap that gates a wired method must never be refused: mavlink.read
-    // gates mavlink.subscribe, which is served via the stream method.
-    assert!(!ungrantable.contains("mavlink.read"));
-    assert!(!ungrantable.contains("vision.frame.read"));
-}
-
-#[tokio::test]
-async fn vision_methods_are_not_in_the_unimplemented_set() {
-    // The vision request methods return not_implemented only on a host with no
-    // vision client wired (a deployment state, like an unwired mavlink.send),
-    // so their caps are NOT permanently ungrantable. Confirm they are absent
-    // from the unimplemented list even though a bare host does return
-    // not_implemented for them.
-    use crate::dispatch::Method;
-    assert!(!RealHost::UNIMPLEMENTED_HOST_METHODS.contains(&Method::VisionRegisterModel));
-    assert!(!RealHost::UNIMPLEMENTED_HOST_METHODS.contains(&Method::VisionInfer));
-    assert!(!RealHost::UNIMPLEMENTED_HOST_METHODS.contains(&Method::VisionPublishDetection));
-    // And a bare host does degrade them to not_implemented, which is why they
-    // must be excluded by deployment, not by capability.
-    let host = RealHost::new();
-    let empty = Value::Map(vec![]);
-    assert_eq!(
-        not_implemented_method(&host.vision_infer("p", &empty).await).as_deref(),
-        Some("vision.infer")
-    );
-}
-
 // ---- ComponentRegistrar -----------------------------------------
 
 #[test]
@@ -1671,32 +1532,6 @@ async fn vision_methods_proxy_to_a_wired_engine() {
     let _ = std::fs::remove_file(&sock);
 }
 
-#[test]
-fn stubbed_methods_inherit_not_implemented() {
-    let host = RealHost::new();
-    for (got, name) in [
-        (
-            host.mission_write("p", &Value::Map(vec![])),
-            "mission.write",
-        ),
-        (
-            host.recording_start("p", &Value::Map(vec![])),
-            "recording.start",
-        ),
-        (
-            host.recording_stop("p", &Value::Map(vec![])),
-            "recording.stop",
-        ),
-    ] {
-        let m = ok_map(got);
-        assert_eq!(
-            field(&m, "error").and_then(Value::as_str),
-            Some("not_implemented")
-        );
-        assert_eq!(field(&m, "method").and_then(Value::as_str), Some(name));
-    }
-}
-
 // ---- display.page.set ------------------------------------------------
 
 #[test]
@@ -2676,7 +2511,7 @@ fn command_target_comes_from_args_then_the_observed_autopilot() {
 async fn guided_setpoint_global_int_builds_and_decodes() {
     // A global-int setpoint with a commanded position decodes back to msg 86
     // with the scaled lat/lon and altitude intact.
-    use crate::frame_link::{FrameLink, Wire, LINK_DEPTH};
+    use ados_protocol::frame_link::{FrameLink, Wire, LINK_DEPTH};
     use ados_protocol::ipc::IpcBroadcast;
     use ados_protocol::mavlink::{parse_v2, MavMessage};
 
@@ -2808,7 +2643,7 @@ async fn mavlink_tunnel_send_frame_reaches_the_router_and_round_trips_the_payloa
     // builds the TUNNEL (385) frame and writes it; the router side reads it
     // back, the classifier recovers the private payload_type off the wire,
     // and the application payload round-trips byte-for-byte.
-    use crate::frame_link::{FrameLink, Wire, LINK_DEPTH};
+    use ados_protocol::frame_link::{FrameLink, Wire, LINK_DEPTH};
     use ados_protocol::ipc::IpcBroadcast;
     use ados_protocol::mavlink::{tunnel_payload_type, MSG_ID_TUNNEL};
 

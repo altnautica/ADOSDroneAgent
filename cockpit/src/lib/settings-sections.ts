@@ -4,8 +4,8 @@
 // This module is the catalogue and its visibility rule; the page components
 // are bound lazily in `components/settings/sections/registry.ts`.
 
-import type { GroundRole } from "@/shared/api/types";
-import type { AgentProfile } from "@/shared/use-profile";
+import type { GroundRole } from "@ados/web-shared/api/types.ts";
+import type { AgentProfile } from "@ados/web-shared/use-profile.ts";
 
 export const SETTINGS_SECTION_IDS = [
   "profile",

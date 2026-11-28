@@ -10,11 +10,11 @@ import { useMemo, useState } from "react";
 import { useNavStatus, type NavStatusBody } from "@/hooks/use-nav-status";
 import { useNow } from "@/hooks/use-now";
 import { useVehicleTelemetry, type VehicleTelemetry } from "@/hooks/use-vehicle-telemetry";
-import { skillDetailFromState, skillStateTopic } from "@/shared/hud/skill-detail";
-import { apiFetch } from "@/shared/api-fetch";
-import { chipInputs, freshLocalPos } from "@/shared/hud/chip-inputs";
-import { parseArFrame, parsePilotState, type PilotState } from "@/shared/hud/cockpit-frames";
-import { flightStateChip, type ChipView } from "@/shared/hud/flight-state";
+import { skillDetailFromState, skillStateTopic } from "@ados/web-shared/hud/skill-detail.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { chipInputs, freshLocalPos } from "@ados/web-shared/hud/chip-inputs.ts";
+import { parseArFrame, parsePilotState, type PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { flightStateChip, type ChipView } from "@ados/web-shared/hud/flight-state.ts";
 
 export interface ChipSources {
   /** The last nav-status body received (kept across failed reads). */

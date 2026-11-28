@@ -4,8 +4,8 @@
 import { memo } from "react";
 
 import { cn } from "@/lib/utils";
-import type { GlyphLayout } from "@/shared/hud/target-layout";
-import type { TagTone, TargetKind } from "@/shared/hud/target-state";
+import type { GlyphLayout } from "@ados/web-shared/hud/target-layout.ts";
+import type { TagTone, TargetKind } from "@ados/web-shared/hud/target-state.ts";
 
 const STROKE: Record<TargetKind, string> = {
   CANDIDATE: "var(--hud-ink)",

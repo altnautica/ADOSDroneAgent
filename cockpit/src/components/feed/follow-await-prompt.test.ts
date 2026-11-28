@@ -33,8 +33,8 @@ vi.mock("@/stores/voice-store", () => ({ speak: () => {} }));
 
 import { FollowAwaitPrompt } from "@/components/feed/follow-await-prompt";
 import { widthClassFor, type WidthClass } from "@/lib/cockpit-layout";
-import { parseFollowState } from "@/shared/hud/nav-types";
-import { specText } from "@/shared/hud/spec-text";
+import { parseFollowState } from "@ados/web-shared/hud/nav-types.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 

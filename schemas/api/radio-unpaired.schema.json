@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/wfb/pair/unpair` answer. Fields in sorted wire order.",
+  "properties": {
+    "paired": {
+      "type": "boolean"
+    },
+    "role": {
+      "description": "The bind role the node held: `drone` or `gs`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "paired",
+    "role"
+  ],
+  "title": "RadioUnpaired",
+  "type": "object"
+}

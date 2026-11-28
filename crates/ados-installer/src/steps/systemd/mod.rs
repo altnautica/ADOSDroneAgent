@@ -39,6 +39,7 @@ mod render;
 mod teardown;
 
 pub use capture_root::*;
+pub(crate) use enable::prune_stale_supervisor_wants;
 use enable::*;
 pub use hardening::*;
 pub(crate) use lists::*;
@@ -95,6 +96,14 @@ impl Step for Systemd {
 
         // 1. Deploy the unit files (Required — no units, no agent).
         let systemd_src = source.join("data/systemd");
+        // Keep the units as they are now, so a rollback of this run puts them
+        // back with the binaries they were written for.
+        crate::rollback::units::snapshot_for_run(
+            &systemd_src,
+            Path::new(SYSTEMD_DIR),
+            Path::new(crate::rollback::units::UNITS_SNAPSHOT_DIR),
+            Path::new(crate::rollback::snapshots::RUN_RECORD),
+        );
         let count = match deploy_units(&systemd_src) {
             Ok(n) => n,
             Err(e) => return StepOutcome::Failed(e.to_string()),

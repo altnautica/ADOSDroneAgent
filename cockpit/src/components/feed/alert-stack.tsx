@@ -13,8 +13,8 @@ import { CHROME_TOKENS } from "@/lib/chrome-tokens";
 import { ALERT_TINT_PCT, labelPx } from "@/lib/flight-layout";
 import { useChromeScale } from "@/lib/ui-scale";
 import { cn } from "@/lib/utils";
-import { specText } from "@/shared/hud/spec-text";
-import { severityTextColor, type AlertLevel } from "@/shared/hud/status-pill";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { severityTextColor, type AlertLevel } from "@ados/web-shared/hud/status-pill.ts";
 
 const MAX_VISIBLE = 3;
 

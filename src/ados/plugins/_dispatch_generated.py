@@ -20,20 +20,12 @@ REQUIRED_CAP: dict[str, str | None] = {
     "telemetry.subscribe": "telemetry.read",
     "telemetry.extend": "telemetry.extend",
     "mission.read": "mission.read",
-    "mission.write": "mission.write",
-    "recording.start": "recording.write",
-    "recording.stop": "recording.write",
     "mavlink.subscribe": "mavlink.read",
     "mavlink.send": "mavlink.write",
     "msp.subscribe": "msp.read",
     "msp.send": "msp.write",
     "mavlink.tunnel.send": "mavlink.tunnel",
     "mavlink.register_component": None,
-    "peripheral.register_driver": None,
-    "peripheral.unregister_driver": None,
-    "camera.claim": "sensor.camera.register",
-    "camera.release": "sensor.camera.register",
-    "camera.get_frame": "sensor.camera.register",
     "video.source.set": "video.source.set",
     "video.whep.offer": "video.whep.relay",
     "video.whep.close": "video.whep.relay",
@@ -78,8 +70,6 @@ REQUIRED_CAP: dict[str, str | None] = {
 INLINE_GATED: frozenset[str] = frozenset(
     {
         "mavlink.register_component",
-        "peripheral.register_driver",
-        "peripheral.unregister_driver",
     }
 )
 

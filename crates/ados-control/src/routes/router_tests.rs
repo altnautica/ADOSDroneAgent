@@ -61,7 +61,7 @@ async fn sentinel_every_table_row_reaches_a_handler() {
             REACHED.into_response()
         }))
         .fallback(|| async { SENTINEL })
-        .with_state(state);
+        .with_state(crate::front::FrontState::new(state));
     assert!(!table.is_empty());
     for row in &table {
         let uri = concrete(row.path);
@@ -82,7 +82,7 @@ async fn sentinel_every_table_row_reaches_a_handler() {
 /// The HID writes are registered, and so native, only when hid-rust is on.
 #[test]
 fn the_hid_rows_follow_the_hid_flag() {
-    let claim = |table: &[table::NativeRoute]| {
+    let claim = |table: &[ados_control_core::routes::table::NativeRoute]| {
         table
             .iter()
             .any(|r| r.path == "/api/v1/ground-station/pic/claim")
@@ -219,7 +219,7 @@ const SELF_GATED: &[&str] = &[
 async fn drone_gets_the_profile_mismatch_golden_on_every_gated_route() {
     let (_dir, state) = recording_route_tests::state_for_profile("drone");
     let (_, table) = build(true);
-    let app = build_router(state, true);
+    let app = build_router(crate::front::FrontState::new(state), true);
     let mut checked = 0;
     for row in table.iter().filter(|r| {
         r.path.starts_with("/api/v1/ground-station/")
@@ -252,7 +252,7 @@ async fn drone_gets_the_profile_mismatch_golden_on_every_gated_route() {
 #[tokio::test]
 async fn ground_station_passes_the_gate() {
     let (_dir, state) = recording_route_tests::state_for_profile("ground_station");
-    let app = build_router(state, false);
+    let app = build_router(crate::front::FrontState::new(state), false);
     let request = Request::builder()
         .uri("/api/v1/ground-station/tiles")
         .body(Body::empty())
@@ -265,4 +265,16 @@ async fn ground_station_passes_the_gate() {
         !String::from_utf8_lossy(&bytes).contains("E_PROFILE_MISMATCH"),
         "a ground station was refused by its own gate"
     );
+}
+
+#[test]
+fn the_route_table_projection_labels_websockets() {
+    let rows = super::native_route_table();
+    assert!(rows
+        .iter()
+        .any(|(m, p)| m == "WS" && *p == "/api/v1/ground-station/ws/uplink"));
+    assert!(rows.iter().any(|(m, p)| m == "POST" && *p == "/whep"));
+    assert!(!rows
+        .iter()
+        .any(|(_, p)| *p == "/api/v1/ground-station/captive-token"));
 }

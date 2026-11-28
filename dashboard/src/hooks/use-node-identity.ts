@@ -3,8 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useNodeProfile } from "@/hooks/use-node-profile";
 import type { PairingInfo } from "@/hooks/use-pairing";
 import { groundRoleFrom } from "@/lib/node-identity";
-import type { GroundRole, Profile } from "@/shared/api/types";
-import { apiFetch } from "@/shared/api-fetch";
+import type { GroundRole, Profile } from "@ados/web-shared/api/types.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 export interface NodeIdentity {
   /** Resolved profile: `auto` until the agent first answers, `unknown` for a

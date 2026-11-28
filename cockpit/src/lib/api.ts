@@ -1,9 +1,9 @@
 // Typed helpers over the agent REST surface on the same origin (:8080). The
 // transport (credentials, errors) is the shared `apiFetch`.
 
-import type { StatusFull } from "@/shared/agent-api.generated";
-import { apiFetch } from "@/shared/api-fetch";
-import { radioFleetApplyOf } from "@/shared/hud/status-pill";
+import type { StatusFull } from "@ados/web-shared/agent-api.generated.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { radioFleetApplyOf } from "@ados/web-shared/hud/status-pill.ts";
 import { LEASE_OWNER } from "@/lib/lease-owner";
 import { fcFamilyOf } from "@/nav/navigator";
 import type {

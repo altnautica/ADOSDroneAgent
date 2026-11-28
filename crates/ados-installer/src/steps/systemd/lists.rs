@@ -2,16 +2,17 @@
 //! (`ados_protocol::units`), shared with the runtime profile switch
 //! (`ados-supervisor switch-profile`); order follows the table.
 //!
-//! - `universal_units`: enable-linked on every install;
-//! - `profile_enable_units`: enable-linked for the profile (the START half is
-//!   the `start` step's job);
+//! - `universal_units`: enable-linked on every install (only units whose file
+//!   has an `[Install]` section; the supervisor's start brings up the rest);
+//! - `profile_enable_units`: enable-linked for the profile, on the same rule
+//!   (the START half is the `start` step's job);
 //! - `other_profile_units`: the other profile's units, disabled by the systemd
 //!   step (`disable_other_profile_units`) and stopped by the start step with
 //!   the supervisor down (`cycle_supervisor`);
 //! - `start_units`: kicked by the `start` step with `--no-block`;
-//! - `health_units`: required enabled by the health gate. Every one is also
-//!   enable-linked by the systemd step, so completeness never demands a unit
-//!   the installer does not create.
+//! - `health_units`: required deployed (enabled or static) by the health gate.
+//!   Each is either enable-linked by the systemd step or brought up by the
+//!   supervisor's start, so completeness never demands a unit nothing starts.
 
 pub(crate) use ados_protocol::units::{
     health_units, other_profile_units, profile_enable_units, start_units, universal_units,
@@ -48,42 +49,27 @@ mod tests {
     /// edit that changes what an install does is a visible test change.
     #[test]
     fn installer_lists_unchanged() {
+        // Only the units that still carry an `[Install]` section: the rows
+        // the supervisor manages come up from its start, not an enable link.
         assert_eq!(
             universal_units(HOST),
             [
-                // Formerly enabled by their own calls, ahead of the list.
                 "ados-supervisor.service",
-                "ados-control.service",
                 "ados-fbcon-detach.service",
                 "ados-display-probe.service",
                 "ados-camera-probe.service",
                 "ados-usb-otg-host.service",
                 "ados-plugin-host.service",
-                "ados-gpio.service",
-                "ados-crsf.service",
-                "ados-tunnel-config.service",
-                "ados-lora.service",
             ]
         );
-        const GS_ENABLE: [&str; 12] = [
-            "ados-wfb-rx.service",
+        const GS_ENABLE: [&str; 4] = [
             "ados-mesh-pairing.service",
-            "ados-mediamtx-gs.service",
-            "ados-oled.service",
-            "ados-oled-i2c.service",
-            "ados-hostapd.service",
-            "ados-dnsmasq-gs.service",
-            "ados-setup-captive.service",
             "ados-kiosk.service",
             "ados-input.service",
             "ados-pic.service",
-            "ados-uplink-router.service",
         ];
         assert_eq!(profile_enable_units("ground_station", HOST), GS_ENABLE);
-        assert_eq!(
-            profile_enable_units("drone", HOST),
-            ["ados-vision-hailo.service"]
-        );
+        assert!(profile_enable_units("drone", HOST).is_empty());
         assert!(profile_enable_units("workstation", HOST).is_empty());
         assert!(profile_enable_units("compute", HOST).is_empty());
 
@@ -133,14 +119,22 @@ mod tests {
             start_units("drone", HOST),
             ["ados-control.service", "ados-plugin-host.service"]
         );
-        let gs_start: Vec<&str> = ["ados-control.service", "ados-plugin-host.service"]
-            .into_iter()
-            .chain(
-                GS_ENABLE
-                    .into_iter()
-                    .filter(|u| *u != "ados-oled-i2c.service"),
-            )
-            .collect();
+        let gs_start: Vec<&str> = [
+            "ados-control.service",
+            "ados-plugin-host.service",
+            "ados-wfb-rx.service",
+            "ados-mesh-pairing.service",
+            "ados-mediamtx-gs.service",
+            "ados-oled.service",
+            "ados-hostapd.service",
+            "ados-dnsmasq-gs.service",
+            "ados-setup-captive.service",
+            "ados-kiosk.service",
+            "ados-input.service",
+            "ados-pic.service",
+            "ados-uplink-router.service",
+        ]
+        .into();
         assert_eq!(start_units("ground_station", HOST), gs_start);
 
         assert_eq!(health_units("drone", HOST), ["ados-supervisor.service"]);
@@ -165,15 +159,7 @@ mod tests {
     fn visor_lists() {
         assert_eq!(
             profile_enable_units("visor", HOST),
-            [
-                "ados-oled.service",
-                "ados-oled-i2c.service",
-                "ados-hostapd.service",
-                "ados-dnsmasq-gs.service",
-                "ados-input.service",
-                "ados-pic.service",
-                "ados-uplink-router.service",
-            ]
+            ["ados-input.service", "ados-pic.service"]
         );
         assert_eq!(
             sorted(other_profile_units("visor", HOST)),
@@ -227,9 +213,10 @@ mod tests {
     }
 
     #[test]
-    fn every_started_or_expected_unit_is_enabled() {
-        // A unit started or health-checked but not enabled would not come
-        // back after a reboot.
+    fn every_started_or_expected_unit_comes_back_after_a_reboot() {
+        // A unit started or health-checked must come back after a reboot:
+        // through its enable link, or the supervisor's start of the rows the
+        // install brings up on this profile.
         for host in [
             ados_protocol::host_kind::HostKind::Appliance,
             ados_protocol::host_kind::HostKind::Personal,
@@ -241,7 +228,13 @@ mod tests {
                     .iter()
                     .chain(&health_units(profile, host))
                 {
-                    assert!(enabled.contains(unit), "{unit} on {profile} on {host}");
+                    let by_supervisor = ados_protocol::units::find(unit).is_some_and(|u| {
+                        u.category.is_some() && u.install != ados_protocol::units::Install::None
+                    });
+                    assert!(
+                        enabled.contains(unit) || by_supervisor,
+                        "{unit} on {profile} on {host}"
+                    );
                 }
             }
         }
@@ -268,11 +261,7 @@ mod tests {
         let personal = HostKind::Personal;
         assert_eq!(
             profile_enable_units("ground_station", personal),
-            [
-                "ados-wfb-rx.service",
-                "ados-mesh-pairing.service",
-                "ados-mediamtx-gs.service",
-            ]
+            ["ados-mesh-pairing.service"]
         );
         assert_eq!(
             health_units("ground_station", personal),

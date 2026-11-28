@@ -44,7 +44,9 @@ fn a_projected_snapshot_carries_the_live_fields_and_fits() {
         "memoryPercent": 48.0,
         "diskPercent": 31.25,
         "temperature": 52.0,
-        "fcConnected": true,
+        "fcReachable": true,
+        // The heartbeat-gated field is not the FC verdict on this lane.
+        "fcConnected": false,
         "mavlinkAlive": false,
         "fcVariant": "betaflight",
         "fcFirmware": "betaflight",

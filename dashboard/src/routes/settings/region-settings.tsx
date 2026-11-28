@@ -17,10 +17,10 @@ import {
   normalizeRegion,
   regionFromConfig,
   regionLabel,
-} from "@/shared/api/region";
-import { postRegion } from "@/shared/api/setup-actions";
-import { toast, toastFromError } from "@/shared/api/toast";
-import type { RegulatoryMode } from "@/shared/api/types";
+} from "@ados/web-shared/api/region.ts";
+import { postRegion } from "@ados/web-shared/api/setup-actions.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import type { RegulatoryMode } from "@ados/web-shared/api/types.ts";
 
 const MODE_OPTIONS = [
   {

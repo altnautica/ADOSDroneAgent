@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# Build the on-screen ground-station cockpit SPA and stage the output where
-# the Python wheel can pick it up.
+# Build the on-screen ground-station cockpit SPA and stage the output as the
+# committed bundle the agent serves.
 #
-# Local dev usage:
+# Usage:
 #   scripts/build-cockpit.sh
-#
-# CI usage (run before `uv build --wheel`):
-#   scripts/build-cockpit.sh
-#   uv build --wheel
 #
 # The Vite build outputs to ADOSDroneAgent/cockpit/dist/. This script clears
-# the staging path src/ados/cockpit/static/ and copies the build output in so
-# setuptools picks it up via the ados.cockpit package-data glob in
-# pyproject.toml. This is a separate bundle from the laptop dashboard
+# src/ados/cockpit/static/ and copies the build output in. That directory is
+# committed: both install channels carry it in the source tree (the edge
+# clone, the stable release's deploy bundle), and the installer's ui_bundles
+# step stages it into /opt/ados/share/cockpit, where ados-control serves it.
+# This is a separate bundle from the laptop dashboard
 # (scripts/build-dashboard.sh); touching one does not require the other.
 #
 # Exits 0 on success, non-zero on failure.
@@ -33,11 +31,10 @@ if ! command -v npm >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "[build-cockpit] checking the shared web code copy"
-bash "${repo_root}/scripts/sync-web-shared.sh" --check
-
-echo "[build-cockpit] installing dependencies"
-( cd "${cockpit_src}" && npm ci --no-audit --no-fund )
+# One npm workspace (web-shared, dashboard, cockpit) with its lockfile at the
+# repo root; the cockpit imports web-shared as the @ados/web-shared package.
+echo "[build-cockpit] installing workspace dependencies"
+( cd "${repo_root}" && npm ci --no-audit --no-fund )
 
 echo "[build-cockpit] building production bundle"
 ( cd "${cockpit_src}" && npm run build )

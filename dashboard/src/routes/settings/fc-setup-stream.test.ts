@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { useFcSetup } from "@/shared/setup-wizard/use-fc-setup";
+import { useFcSetup } from "@ados/web-shared/setup-wizard/use-fc-setup.ts";
 
 // The first render, before any effect runs: the stream has not opened yet.
 function firstRender(stream: boolean): string {

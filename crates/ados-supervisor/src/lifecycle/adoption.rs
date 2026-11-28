@@ -1,10 +1,11 @@
-//! Periodic adoption of units systemd already runs.
+//! Periodic adoption of installer-started units systemd already runs.
 
 use super::*;
 
 impl Supervisor {
-    /// Promote gate-allowed catalog rows that are already `active` into the
-    /// supervised set, so the monitor's death detection covers them.
+    /// Promote gate-allowed, installer-started catalog rows that are already
+    /// `active` into the supervised set, so the monitor's death detection
+    /// covers them.
     ///
     /// Only ever promotes: a row that is not active stays `Stopped` and is
     /// never started here. That is what makes the sweep safe — a unit the
@@ -17,6 +18,7 @@ impl Supervisor {
             .iter()
             .filter(|spec| {
                 matches!(spec.state, ServiceState::Stopped | ServiceState::Idle)
+                    && installer_started(spec.name)
                     && !SELF_TERMINATING_UNITS.contains(&spec.name)
                     && gate_allows(spec, &self.config)
             })

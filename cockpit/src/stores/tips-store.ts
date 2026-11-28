@@ -18,7 +18,7 @@ import {
   type TipDecision,
   type TipsContext,
   type TipsState,
-} from "@/shared/hud/tips";
+} from "@ados/web-shared/hud/tips.ts";
 
 export const TIPS_KEY = "ados-cockpit-tips";
 

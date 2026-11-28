@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/dashboard/pin/verify` body.",
+  "properties": {
+    "pin": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "pin"
+  ],
+  "title": "VerifyRequest",
+  "type": "object"
+}

@@ -21,6 +21,26 @@ fn units_are_exactly_the_shipped_unit_files() {
     assert_eq!(table, shipped(), "UNITS drifted from data/systemd");
 }
 
+/// `wanted_by` is the unit file's `[Install] WantedBy=`, so the enable lists
+/// never name a unit `systemctl enable` has nothing to link for.
+#[test]
+fn wanted_by_matches_each_unit_files_install_section() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/systemd");
+    for u in UNITS {
+        let body = std::fs::read_to_string(dir.join(u.name))
+            .unwrap_or_else(|e| panic!("read {}: {e}", u.name));
+        let shipped = body
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("WantedBy="))
+            .map(str::trim);
+        assert_eq!(u.wanted_by, shipped, "{}", u.name);
+        // A unit the supervisor manages is never pulled up with it.
+        if u.category.is_some() {
+            assert_ne!(u.wanted_by, Some("ados-supervisor.service"), "{}", u.name);
+        }
+    }
+}
+
 #[test]
 fn no_retired_unit_is_shipped() {
     let shipped = shipped();

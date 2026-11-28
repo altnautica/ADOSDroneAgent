@@ -15,7 +15,7 @@
 // own.
 
 import type { ActionResult } from "@/lib/pilot-link";
-import type { FollowPromptAction } from "@/shared/hud/follow-prompt";
+import type { FollowPromptAction } from "@ados/web-shared/hud/follow-prompt.ts";
 
 export const FOLLOW_ME_PLUGIN_ID = "com.altnautica.follow-me";
 

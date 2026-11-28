@@ -39,7 +39,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use crate::process::ManagedProcess;
@@ -191,7 +190,10 @@ impl GroundStationRecorder {
     /// Raises a [`RecorderError`] (with the Python error code) when start cannot
     /// proceed: already recording (409), ffmpeg missing / dir unwritable / spawn
     /// failed (503), or the volume is full (507).
-    pub async fn start(&self, filename_hint: Option<&str>) -> Result<Value, RecorderError> {
+    pub async fn start(
+        &self,
+        filename_hint: Option<&str>,
+    ) -> Result<RecordingStarted, RecorderError> {
         let mut inner = self.inner.lock().await;
 
         // Already recording → 409, the same guard the Python recorder applied
@@ -260,11 +262,11 @@ impl GroundStationRecorder {
             "recording started"
         );
 
-        Ok(json!({
-            "filename": filename,
-            "started_at": now_iso8601(),
-            "path": output_path.to_string_lossy(),
-        }))
+        Ok(RecordingStarted {
+            filename,
+            path: output_path.to_string_lossy().into_owned(),
+            started_at: now_iso8601(),
+        })
     }
 
     /// Gracefully stop the in-flight recording.
@@ -276,7 +278,7 @@ impl GroundStationRecorder {
     /// total over every segment, `segments` every segment file name in order.
     /// Raises a [`RecorderError`] (`E_RECORDING_NOT_ACTIVE`, 409) when no
     /// recording is active.
-    pub async fn stop(&self) -> Result<Value, RecorderError> {
+    pub async fn stop(&self) -> Result<RecordingStopped, RecorderError> {
         let mut inner = self.inner.lock().await;
         if !inner.wanted {
             return Err(RecorderError::new(
@@ -329,15 +331,39 @@ impl GroundStationRecorder {
             "recording stopped"
         );
 
-        Ok(json!({
-            "filename": filename,
-            "stopped_at": now_iso8601(),
-            "duration_seconds": round2(duration),
-            "size_bytes": size_bytes,
-            "segments": segment_names,
-            "interrupted_count": interrupted_count,
-        }))
+        Ok(RecordingStopped {
+            duration_seconds: round2(duration),
+            filename,
+            interrupted_count,
+            segments: segment_names,
+            size_bytes,
+            stopped_at: now_iso8601(),
+        })
     }
+}
+
+/// A started recording. Fields in sorted wire order (the order the route's
+/// `json!` body serialized them in).
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+pub struct RecordingStarted {
+    pub filename: String,
+    pub path: String,
+    /// ISO-8601 UTC timestamp.
+    pub started_at: String,
+}
+
+/// A stopped recording: `filename` is the first segment, `size_bytes` the total
+/// over every segment, `segments` every segment file name in order. Fields in
+/// sorted wire order.
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+pub struct RecordingStopped {
+    pub duration_seconds: f64,
+    pub filename: String,
+    pub interrupted_count: u32,
+    pub segments: Vec<String>,
+    pub size_bytes: u64,
+    /// ISO-8601 UTC timestamp.
+    pub stopped_at: String,
 }
 
 #[cfg(test)]

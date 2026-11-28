@@ -4,8 +4,8 @@
 // `sensors` while the pilot frame is fresh, and a stream leg's camera state
 // from the sensors route's `health.cameras`.
 
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
 import {
   cameraForLeg,
   cameraTabWord,
@@ -14,7 +14,7 @@ import {
   type CameraHealth,
   type SensorHealth,
   type SensorWord,
-} from "@/shared/hud/sensor-health";
+} from "@ados/web-shared/hud/sensor-health.ts";
 
 type StampedPilot = { data: Pick<PilotState, "sensors">; at: number } | null;
 

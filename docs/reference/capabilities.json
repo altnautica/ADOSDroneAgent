@@ -362,15 +362,6 @@
     },
     {
       "category": "flight_control",
-      "description": "Lets the plugin upload new missions, edit waypoints, or change fence and rally definitions. Used by mission-planner and pattern-generator plugins.",
-      "enforced": true,
-      "id": "mission.write",
-      "label": "Upload or modify mission plans on the agent",
-      "risk": "high",
-      "side": "agent"
-    },
-    {
-      "category": "flight_control",
       "description": "Lets the plugin upload, edit, or replace missions in the GCS planner. Used by pattern generators and mission-template plugins.",
       "enforced": null,
       "id": "mission.write",
@@ -470,66 +461,12 @@
     },
     {
       "category": "data_network",
-      "description": "Lets the plugin save video, telemetry, or analysis outputs into the agent's recording store so the GCS and post-flight tools can find them.",
-      "enforced": true,
-      "id": "recording.write",
-      "label": "Write recordings into the agent recording store",
-      "risk": "low",
-      "side": "agent"
-    },
-    {
-      "category": "data_network",
       "description": "Lets the plugin write recordings (video, telemetry CSV, analysis output) into the GCS recording library so the operator can replay them later.",
       "enforced": null,
       "id": "recording.write",
       "label": "Save recordings to the GCS library",
       "risk": "low",
       "side": "gcs"
-    },
-    {
-      "category": "hardware",
-      "description": "Lets the plugin declare a camera device the rest of the agent and the GCS can address (live preview, recording, mission usage).",
-      "enforced": false,
-      "id": "sensor.camera.register",
-      "label": "Register a camera as a system sensor",
-      "risk": "medium",
-      "side": "agent"
-    },
-    {
-      "category": "hardware",
-      "description": "Lets the plugin declare a depth-camera or stereo sensor. Downstream services can consume depth maps for obstacle avoidance and SLAM.",
-      "enforced": false,
-      "id": "sensor.depth.register",
-      "label": "Register a depth sensor as a system sensor",
-      "risk": "medium",
-      "side": "agent"
-    },
-    {
-      "category": "hardware",
-      "description": "Lets the plugin declare a secondary IMU device the rest of the agent can address. Often paired with VIO and odometry workflows.",
-      "enforced": false,
-      "id": "sensor.imu.register",
-      "label": "Register an auxiliary IMU as a system sensor",
-      "risk": "medium",
-      "side": "agent"
-    },
-    {
-      "category": "hardware",
-      "description": "Lets the plugin declare a LiDAR device. Downstream services can consume point clouds for mapping and obstacle avoidance.",
-      "enforced": false,
-      "id": "sensor.lidar.register",
-      "label": "Register a LiDAR as a system sensor",
-      "risk": "medium",
-      "side": "agent"
-    },
-    {
-      "category": "hardware",
-      "description": "Lets the plugin declare a payload device (sprayer, dropper, sampler) so missions and the GCS can address it.",
-      "enforced": false,
-      "id": "sensor.payload.register",
-      "label": "Register a payload device as a system sensor",
-      "risk": "medium",
-      "side": "agent"
     },
     {
       "category": "data_network",

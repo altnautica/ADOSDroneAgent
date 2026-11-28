@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /pic/heartbeat`: the held claim, refreshed. The holder fields pass\nthrough from the arbiter.",
+  "properties": {
+    "claim_counter": true,
+    "claimed_by": true,
+    "injector_ticket": {
+      "description": "The RC-lane attestation for the holder; absent on an unpaired node.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "last_heartbeat_ts": true,
+    "ok": {
+      "description": "Always `true`.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "claim_counter",
+    "claimed_by",
+    "last_heartbeat_ts",
+    "ok"
+  ],
+  "title": "PicHeartbeat",
+  "type": "object"
+}

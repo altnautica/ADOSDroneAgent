@@ -1,0 +1,66 @@
+{
+  "$defs": {
+    "BboxBody": {
+      "description": "A pixel-space box the operator picked (origin top-left, in the frame's own\nresolution), matching `ados_protocol::framebus::BoundingBox`.",
+      "properties": {
+        "height": {
+          "format": "float",
+          "type": "number"
+        },
+        "width": {
+          "format": "float",
+          "type": "number"
+        },
+        "x": {
+          "format": "float",
+          "type": "number"
+        },
+        "y": {
+          "format": "float",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/vision/designate` body.",
+  "properties": {
+    "bbox": {
+      "$ref": "#/$defs/BboxBody",
+      "description": "The box to lock onto."
+    },
+    "camera_id": {
+      "description": "The camera whose tracker to lock.",
+      "type": "string"
+    },
+    "class_label": {
+      "default": null,
+      "description": "Optional label/confidence carried through to the seeded detection. The\noperator's pick overrides the auto-lock regardless of confidence.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "confidence": {
+      "default": null,
+      "format": "float",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "camera_id",
+    "bbox"
+  ],
+  "title": "DesignateBody",
+  "type": "object"
+}

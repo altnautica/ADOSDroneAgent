@@ -54,17 +54,19 @@
 
 use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use ados_protocol::pairing_posture::CallerClass;
 
-use crate::config::PairingConfig;
-use crate::pairing_store::{self, PairingDoc};
-use crate::profile::current_profile_and_role_at;
-use crate::routes::detail;
-use crate::state::{AppState, PairingPaths};
+use ados_control_core::config::PairingConfig;
+use ados_control_core::pairing_store::{self, PairingDoc};
+use ados_control_core::profile::current_profile_and_role_at;
+use ados_control_core::routes::detail;
+use ados_control_core::state::{AppState, PairingPaths};
 
 mod accept;
 mod claim;
@@ -99,6 +101,60 @@ fn may_see_code(caller: Option<Extension<CallerClass>>) -> bool {
     )
 }
 
+/// `GET /api/pairing/info`: the node-identity probe. Every field is present
+/// even when null; the GCS keys off exact field presence.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PairingInfo {
+    pub device_id: String,
+    pub name: String,
+    pub version: String,
+    /// The board sidecar's `name`, `unknown` before the first detect.
+    pub board: String,
+    pub paired: bool,
+    pub radio_paired: bool,
+    pub radio_peer_device_id: Option<String>,
+    /// Null when paired, or for a caller off the device's own networks.
+    pub pairing_code: Option<String>,
+    pub owner_id: Option<String>,
+    pub paired_at: Option<f64>,
+    /// The resolvable mDNS host name, `""` when the host has none.
+    pub mdns_host: String,
+    pub profile: String,
+    pub role: Option<String>,
+    pub runtime_mode: &'static str,
+    pub bind_state: Option<BindStateView>,
+    /// Reserved for a future in-process radio reader; always null today.
+    pub radio: Value,
+    pub fc_connected: bool,
+    #[schemars(with = "Option<String>")]
+    pub fc_port: Value,
+    #[schemars(with = "Option<i64>")]
+    pub fc_baud: Value,
+}
+
+/// The folded WFB bind-session snapshot, as the supervisor's sentinel
+/// carries it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct BindStateView {
+    #[schemars(with = "String")]
+    pub state: Value,
+    #[schemars(with = "Option<String>")]
+    pub phase: Value,
+    pub active: bool,
+    #[schemars(with = "Option<String>")]
+    pub error: Value,
+    #[schemars(with = "Option<String>")]
+    pub finished_at: Value,
+    #[schemars(with = "Option<String>")]
+    pub fingerprint: Value,
+}
+
+/// `GET /api/pairing/code` while unpaired.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PairingCode {
+    pub code: String,
+}
+
 /// `GET /api/pairing/info` → the 19-field node-identity probe.
 ///
 /// Doubles as the Mission Control "probe" endpoint when an operator pastes a
@@ -106,10 +162,11 @@ fn may_see_code(caller: Option<Extension<CallerClass>>) -> bool {
 /// off exact field presence), so `bind_state` and `radio` serialize as JSON
 /// `null`, never omitted. Each underlying read is guarded so a partially
 /// configured agent answers 200 with a usable shape rather than 500.
+#[allow(clippy::result_large_err)]
 pub async fn get_pairing_info(
     State(state): State<AppState>,
     caller: Option<Extension<CallerClass>>,
-) -> Response {
+) -> Result<Json<PairingInfo>, Response> {
     let paths = &state.pairing_paths;
 
     // Device identity + profile, from the cached config snapshot (one parse per
@@ -136,14 +193,14 @@ pub async fn get_pairing_info(
     // Cloud-pair state off pairing.json. Absent is unpaired; unreadable is not.
     let doc = match PairingDoc::read(&paths.pairing_json) {
         Ok(doc) => doc,
-        Err(reason) => return pairing_unreadable(&reason),
+        Err(reason) => return Err(pairing_unreadable(&reason)),
     };
 
     // Radio-pair signal: the same predicate `GET /api/wfb/pair` answers from —
     // this role's own key file, exactly 64 bytes, with a readable fingerprint.
     let radio_paired = ados_protocol::pair_proof::role_key_fingerprint(
         &paths.wfb_key_dir,
-        crate::wfb_pair_state::bind_role_for(&profile),
+        ados_control_core::wfb_pair_state::bind_role_for(&profile),
     )
     .is_some();
 
@@ -162,38 +219,37 @@ pub async fn get_pairing_info(
         code_for_caller(paths, caller).await
     };
 
-    Json(json!({
-        "device_id": device_id,
-        "name": name,
-        "version": state.agent_version(),
+    Ok(Json(PairingInfo {
+        device_id,
+        name,
+        version: state.agent_version(),
         // The native surface has no in-process HAL detect, so the board name is
         // read live off the `name` field of the board sidecar
         // (`/run/ados/board.json`) the detector persists — the same on-disk source
         // the status route's board block reads. Defaults to "unknown" when the
         // sidecar is absent (a fresh boot before the first status write).
-        "board": crate::state::board_name(&state.board_path),
-        "paired": doc.is_paired(),
-        "radio_paired": radio_paired,
-        "radio_peer_device_id": radio_peer_device_id,
-        "pairing_code": pairing_code,
-        "owner_id": doc.info_owner_id(),
-        "paired_at": doc.info_paired_at(),
-        "mdns_host": mdns_host,
-        "profile": profile,
-        "role": role,
+        board: ados_control_core::state::board_name(&state.board_path),
+        paired: doc.is_paired(),
+        radio_paired,
+        radio_peer_device_id,
+        pairing_code,
+        owner_id: doc.info_owner_id(),
+        paired_at: doc.info_paired_at(),
+        mdns_host,
         // Native-vs-packaged badge, computed in process from the installed
         // binaries for this profile (cached for a few seconds), so it stays
         // true with no Python process running.
-        "runtime_mode": crate::runtime_mode::current_in(&profile, &state.bin_dir),
-        "bind_state": bind_state,
+        runtime_mode: ados_control_core::runtime_mode::current_in(&profile, &state.bin_dir),
+        profile,
+        role,
+        bind_state,
         // Reserved for a future in-process radio reader; always null today (the
         // GCS falls back to radio_paired).
-        "radio": Value::Null,
-        "fc_connected": fc_connected,
-        "fc_port": fc_port,
-        "fc_baud": fc_baud,
+        radio: Value::Null,
+        fc_connected: fc_connected == Value::Bool(true),
+        fc_port,
+        fc_baud,
     }))
-    .into_response()
 }
 
 /// `GET /api/pairing/code` → `{"code": <code>}` while unpaired; 409
@@ -203,28 +259,29 @@ pub async fn get_pairing_info(
 /// one when there is none or it has outlived `pairing_store::CODE_TTL_SECONDS`,
 /// the same rule the Python `get_or_create_code` applies, so every surface shows
 /// one code. Paired agents 409.
+#[allow(clippy::result_large_err)]
 pub async fn get_pairing_code(
     State(state): State<AppState>,
     caller: Option<Extension<CallerClass>>,
-) -> Response {
+) -> Result<Json<PairingCode>, Response> {
     if !may_see_code(caller) {
-        return detail(
+        return Err(detail(
             StatusCode::FORBIDDEN,
             "The pairing code is only served on the device's own networks.",
-        );
+        ));
     }
     match live_code(&state.pairing_paths).await {
-        Ok(Some(code)) => (StatusCode::OK, Json(json!({ "code": code }))).into_response(),
-        Ok(None) => detail(StatusCode::CONFLICT, "Already paired"),
-        Err(CodeError::Unreadable(reason)) => pairing_unreadable(&reason),
+        Ok(Some(code)) => Ok(Json(PairingCode { code })),
+        Ok(None) => Err(detail(StatusCode::CONFLICT, "Already paired")),
+        Err(CodeError::Unreadable(reason)) => Err(pairing_unreadable(&reason)),
         // A code that could not be persisted is refused: an in-memory one is
         // not what the device holds and would change on every call.
         Err(CodeError::Persist(e)) => {
             tracing::warn!(error = %e, "pairing code persist failed");
-            detail(
+            Err(detail(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Failed to persist a pairing code",
-            )
+            ))
         }
     }
 }
@@ -299,16 +356,10 @@ fn truthy(v: &Value) -> bool {
 /// file (no bind has run) or a sentinel with no `state` → `null`. Each field is
 /// read by key with a missing field tolerated. Only six fields are emitted, each
 /// as JSON null when absent in the sentinel.
-fn read_bind_state(paths: &PairingPaths) -> Value {
-    let Ok(text) = std::fs::read_to_string(&paths.bind_state) else {
-        return Value::Null;
-    };
-    let Ok(sess) = serde_json::from_str::<Value>(&text) else {
-        return Value::Null;
-    };
-    let Some(obj) = sess.as_object() else {
-        return Value::Null;
-    };
+fn read_bind_state(paths: &PairingPaths) -> Option<BindStateView> {
+    let text = std::fs::read_to_string(&paths.bind_state).ok()?;
+    let sess = serde_json::from_str::<Value>(&text).ok()?;
+    let obj = sess.as_object()?;
     // Best-effort schema-drift signal (never reject): warn when the sentinel was
     // written by an agent with a different schema version, then read anyway. The
     // writer const lives in the supervisor crate, so compare against the shared
@@ -323,16 +374,17 @@ fn read_bind_state(paths: &PairingPaths) -> Value {
         .map(|v| !v.is_null() && v != &json!("") && v != &json!(false))
         .unwrap_or(false);
     if !state_truthy {
-        return Value::Null;
+        return None;
     }
-    json!({
-        "state": obj.get("state").cloned().unwrap_or(Value::Null),
-        "phase": obj.get("phase").cloned().unwrap_or(Value::Null),
+    let field = |key: &str| obj.get(key).cloned().unwrap_or(Value::Null);
+    Some(BindStateView {
+        state: field("state"),
+        phase: field("phase"),
         // `bool(sess.get("active", False))` → a missing/falsey active is false.
-        "active": obj.get("active").and_then(Value::as_bool).unwrap_or(false),
-        "error": obj.get("error").cloned().unwrap_or(Value::Null),
-        "finished_at": obj.get("finished_at").cloned().unwrap_or(Value::Null),
-        "fingerprint": obj.get("fingerprint").cloned().unwrap_or(Value::Null),
+        active: obj.get("active").and_then(Value::as_bool).unwrap_or(false),
+        error: field("error"),
+        finished_at: field("finished_at"),
+        fingerprint: field("fingerprint"),
     })
 }
 

@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 import { CaptureView } from "@/components/panels/capture-panel";
 import { LoraView } from "@/components/panels/lora-panel";
 import { SensorsView } from "@/components/panels/sensors-panel";
 import { ProfileGateView } from "@/components/profile-gate";
-import { captureErrorCode, markCapture, startCapture, type CaptureState } from "@/shared/api/capture";
+import { captureErrorCode, markCapture, startCapture, type CaptureState } from "@ados/web-shared/api/capture.ts";
 import {
   loraChips,
   meterTone,
@@ -17,8 +17,8 @@ import {
   type LoraRegionRow,
   type LoraRule,
   type LoraStatus,
-} from "@/shared/api/lora";
-import { rateVerdict, type SensorsStatus } from "@/shared/api/sensors";
+} from "@ados/web-shared/api/lora.ts";
+import { rateVerdict, type SensorsStatus } from "@ados/web-shared/api/sensors.ts";
 import { ROUTES } from "@/route-table";
 
 const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);

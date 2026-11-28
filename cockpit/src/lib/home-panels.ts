@@ -3,8 +3,8 @@
 // wording and the video pipeline's idle reason. Kept out of React so each rule
 // is testable on its own.
 
-import { mspVariant, type MspVariant } from "@/shared/api/fc-firmware";
-import type { FcSnapshot } from "@/shared/api/types";
+import { mspVariant, type MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
+import type { FcSnapshot } from "@ados/web-shared/api/types.ts";
 
 /** One sparkline sample, keyed by epoch seconds. */
 export interface TimePoint {

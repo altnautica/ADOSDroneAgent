@@ -11,7 +11,7 @@ import {
   setupOfferUid,
 } from "@/lib/aircraft-setup";
 import { useNavStore } from "@/stores/nav-store";
-import type { SetupStatus, Wizard } from "@/shared/setup-wizard/types";
+import type { SetupStatus, Wizard } from "@ados/web-shared/setup-wizard/types.ts";
 
 const mem = new Map<string, string>();
 vi.stubGlobal("localStorage", {
@@ -60,7 +60,7 @@ describe("aircraft setup offer", () => {
 
 describe("aircraft setup offer text", () => {
   it("uses the spec's setup banner strings", async () => {
-    const { default: strings } = await import("@/shared/cockpit-spec/setup-strings.json");
+    const { default: strings } = await import("@ados/web-shared/cockpit-spec/setup-strings.json");
     const s = (strings as { strings: Record<string, string> }).strings;
     expect(s["setup.banner.title"]).toBe("Set up this aircraft");
     expect(s["setup.banner.open"]).toBe("Open");

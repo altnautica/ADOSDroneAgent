@@ -16,7 +16,7 @@ import {
   type ScreenAction,
 } from "@/nav/navigator";
 import { SCREEN_TABLE, TAB_ORDER } from "@/nav/screen-table";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
 import { useDirtyStore } from "@/stores/dirty-store";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";

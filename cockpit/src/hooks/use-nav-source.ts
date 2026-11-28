@@ -5,10 +5,10 @@
 import { useEffect } from "react";
 
 import { useNow } from "@/hooks/use-now";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
 import { loadEkfSourceParams, navSourceInput } from "@/lib/ekf-sources";
-import { resolveNavSource, type NavSourceResult } from "@/shared/hud/nav-source";
-import type { NavState } from "@/shared/hud/nav-types";
+import { resolveNavSource, type NavSourceResult } from "@ados/web-shared/hud/nav-source.ts";
+import type { NavState } from "@ados/web-shared/hud/nav-types.ts";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore, type Stamped } from "@/stores/nav-stream-store";
 import { useStatusStore } from "@/stores/status-store";

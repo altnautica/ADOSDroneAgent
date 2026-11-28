@@ -4,14 +4,28 @@ Re-exports the stable surface that hardware-driver and feature plugins
 consume. Plugin code should import from this package, not from internal
 agent modules.
 
-Today this surface covers the driver-layer base classes for camera,
-gimbal, LiDAR, GPS, ESC, and payload actuator hardware. More surface
-(plugin context, event helpers, MAVLink component helpers) lands here
-as the host APIs stabilise.
+The surface covers the plugin context handed to every lifecycle hook
+(:class:`PluginContext` and its capability-gated facade types, for
+annotating ``ctx``), the test harness, and the driver-layer base classes
+for camera, gimbal, LiDAR, GPS, ESC, and payload actuator hardware.
 """
 
 from __future__ import annotations
 
+from ados.plugins.ipc.context import (
+    ButtonClient,
+    ConfigClient,
+    EventsClient,
+    FlightClient,
+    LifecycleClient,
+    MavlinkClient,
+    MspClient,
+    PluginContext,
+    ProcessClient,
+    TelemetryClient,
+    ToolsClient,
+    VideoClient,
+)
 from ados.sdk.cameras import (
     CAMERA_SELECTOR_AUTO,
     CAMERA_SELECTOR_BINDING,
@@ -95,6 +109,19 @@ from ados.sdk.vision import (
 )
 
 __all__ = [
+    # Plugin context and its facades
+    "PluginContext",
+    "ButtonClient",
+    "ConfigClient",
+    "EventsClient",
+    "FlightClient",
+    "LifecycleClient",
+    "MavlinkClient",
+    "MspClient",
+    "ProcessClient",
+    "TelemetryClient",
+    "ToolsClient",
+    "VideoClient",
     # Camera binding (the camera-selector resolver)
     "CAMERA_SELECTOR_CONTROL",
     "CAMERA_SELECTOR_BINDING",

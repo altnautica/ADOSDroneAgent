@@ -6,12 +6,12 @@
 use ados_protocol::mavlink::ardupilotmega::MavCmd;
 use ados_protocol::pilot::{Readiness, Severity, VehicleClass};
 
-use super::STEP_TIMEOUT_MS;
+use super::{Launcher, STEP_TIMEOUT_MS};
 use crate::core::Pilot;
 use crate::fc::MASK_POS_VEL_YAW;
 use crate::fc_profile::Firmware;
 use crate::flows::{Launch, LaunchStep};
-use crate::liftoff::prep::{self, PrepCmd, Prepared, FRESH_MS, SPINDOWN_MS, TAKEOFF_TIMEOUT_MS};
+use crate::liftoff::prep::{self, PrepCmd, FRESH_MS, SPINDOWN_MS, TAKEOFF_TIMEOUT_MS};
 use crate::liftoff::{Cmd, Inputs, Liftoff, Stop};
 
 impl Pilot {
@@ -38,16 +38,13 @@ impl Pilot {
         })
     }
 
-    /// Before arming: the FC set up for the lift-off ([`prep::Prep`]).
-    /// `Ok(true)` once it reports the setup.
+    /// Before arming: the FC set up for the lift-off
+    /// ([`Launcher::prepare`]). `Ok(true)` once it reports the setup.
     pub(super) fn liftoff_prepared(&mut self, l: &mut Launch, now_ms: u64) -> Result<bool, String> {
-        let Some(s) = l.supervised.as_mut() else {
-            return Ok(true);
-        };
         let p = &self.fc.params;
-        match s.prep.step(now_ms, |n| p.get(n).copied())? {
-            Prepared::Ready => Ok(true),
-            Prepared::Pending(cmds) => {
+        match Launcher::prepare(l, now_ms, |n| p.get(n).copied())? {
+            None => Ok(true),
+            Some(cmds) => {
                 self.liftoff_send(&cmds);
                 Ok(false)
             }
@@ -77,7 +74,7 @@ impl Pilot {
             let _ = self.drive_liftoff(l, now_ms);
             return;
         }
-        let lifting = l.supervised.as_ref().is_some_and(|s| s.liftoff.is_some());
+        let lifting = Launcher::liftoff_of(l).is_some();
         if !lifting {
             if !self.in_guided() {
                 if elapsed > STEP_TIMEOUT_MS {
@@ -105,16 +102,8 @@ impl Pilot {
             l.step_ms = now_ms;
             return;
         }
-        let handed_over = l
-            .supervised
-            .as_ref()
-            .and_then(|s| s.liftoff.as_ref())
-            .is_some_and(Liftoff::handed_over);
-        let stopped = l
-            .supervised
-            .as_ref()
-            .and_then(|s| s.liftoff.as_ref())
-            .is_some_and(|lo| lo.stopped().is_some());
+        let handed_over = Launcher::handed_over(l);
+        let stopped = Launcher::stopped(l);
         let height = self.agl(now_ms).unwrap_or(0.0);
         if handed_over && height >= 0.9 * l.alt_m {
             l.step = LaunchStep::After;
@@ -248,25 +237,6 @@ impl Pilot {
             motors: prep::motors(&self.fc.rates, |n| p.get(n).copied(), now_ms),
             agl: self.fc.rangefinder_agl(now_ms),
         }
-    }
-
-    /// The operator paused or stopped while the lift-off is still on the
-    /// ground: it stops and disarms instead of the action's usual hold.
-    /// `true` when it took the action.
-    pub(super) fn liftoff_operator_stop(&mut self) -> bool {
-        let Some(lo) = self
-            .launch
-            .as_mut()
-            .and_then(|l| l.supervised.as_mut())
-            .and_then(|s| s.liftoff.as_mut())
-        else {
-            return false;
-        };
-        if !lo.on_ground() {
-            return false;
-        }
-        lo.stop(Stop::Operator);
-        true
     }
 
     /// The surfaces' view of the lift-off, with the imbalance added to a

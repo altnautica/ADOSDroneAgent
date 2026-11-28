@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useNow } from "@/hooks/use-now";
 import { restartElapsedS, restartPhase } from "@/lib/restart-pending";
-import { toast } from "@/shared/api/toast";
+import { toast } from "@ados/web-shared/api/toast.ts";
 import { useUiStore } from "@/stores/ui-store";
 
 /** Whether the tab is hidden now, and how long it was hidden since `since`

@@ -99,7 +99,9 @@ pub use ipc::{
 use lease::{LeaseTable, LeaseView, MonotonicClock, SystemClock};
 
 /// Which attention profile the encoder is running.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum VideoProfile {
     /// The operator's selected aircraft: the full `video.camera` settings.

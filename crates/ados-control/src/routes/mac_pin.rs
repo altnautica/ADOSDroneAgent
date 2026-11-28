@@ -65,16 +65,16 @@ use std::path::{Path, PathBuf};
 
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use ados_config::mac_pin::{ados_pin_layout, MAC_PINS_STATE};
 use ados_macpin::engine::PinLayout;
 
-use crate::config_store::{section_path, update_config};
-use crate::state::AppState;
+use ados_control_core::config_store::{section_path, update_config};
+use ados_control_core::state::AppState;
 
 mod pin;
 
@@ -249,10 +249,10 @@ fn config_remove_override(config_path: &Path, iface: &str) -> Result<bool, Strin
 /// strategy here is a separate decision from making the call non-blocking.
 #[cfg(target_os = "linux")]
 async fn default_route_iface() -> Option<String> {
-    let out = crate::probe::capture(
+    let out = ados_control_core::probe::capture(
         "ip",
         &["route", "get", "1.1.1.1"],
-        crate::probe::PROBE_TIMEOUT,
+        ados_control_core::probe::PROBE_TIMEOUT,
     )
     .await;
     parse_route_get_dev(out.text())
@@ -339,7 +339,7 @@ fn link_path(dir: &Path, key: &str) -> PathBuf {
 /// E_UNKNOWN_ADAPTER` response when the state file does not know it.
 fn adapter_key_or_400(state_path: &Path, iface: &str) -> Result<String, Box<Response>> {
     ados_macpin::engine::adapter_key_for_iface(state_path, iface).ok_or_else(|| {
-        Box::new(crate::routes::error::coded(
+        Box::new(ados_control_core::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_UNKNOWN_ADAPTER",
             format!(
@@ -363,10 +363,11 @@ const NOTE_UNPIN: &str =
 /// override / absent `.link` are reported as `false`. A config the store refuses adds
 /// `persist_error`; a `.link` that exists but could not be removed adds `link_error`. An
 /// interface the state file does not know is `400 E_UNKNOWN_ADAPTER`.
+#[allow(clippy::result_large_err)]
 pub async fn delete_mac_pin(
     State(state): State<AppState>,
     AxumPath(iface): AxumPath<String>,
-) -> Response {
+) -> Result<Json<MacUnpinned>, Response> {
     delete_mac_pin_at(
         &state.pairing_paths.config,
         &state_file_path(),
@@ -376,19 +377,40 @@ pub async fn delete_mac_pin(
     .await
 }
 
+/// `DELETE /api/v1/network/mac/{iface}` answer. `status` is `error` (with
+/// `message`) while the pin is still in force. Fields in sorted wire order.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct MacUnpinned {
+    #[serde(rename = "adapterKey")]
+    pub adapter_key: String,
+    pub iface: String,
+    /// Why an existing `.link` could not be removed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    pub note: String,
+    /// Why the config store refused the override removal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub persist_error: Option<String>,
+    #[serde(rename = "removedLinkFile")]
+    pub removed_link_file: bool,
+    #[serde(rename = "removedOverride")]
+    pub removed_override: bool,
+    pub status: String,
+}
+
 /// The unpin logic against explicit config, state-file and networkd-dir paths.
 /// The public handler resolves them from the app state / env; this takes them
 /// directly so a test can point them at temp paths.
+#[allow(clippy::result_large_err)]
 async fn delete_mac_pin_at(
     config_path: &Path,
     state_path: &Path,
     networkd_dir: &Path,
     iface: &str,
-) -> Response {
-    let key = match adapter_key_or_400(state_path, iface) {
-        Ok(k) => k,
-        Err(resp) => return *resp,
-    };
+) -> Result<Json<MacUnpinned>, Response> {
+    let key = adapter_key_or_400(state_path, iface).map_err(|resp| *resp)?;
     // Pop the override. A config the store refuses (or cannot write) leaves the
     // pin in place, so the body says so rather than reporting a clean unpin.
     let (removed_override, persist_error) = match config_remove_override(config_path, &key) {
@@ -412,24 +434,17 @@ async fn delete_mac_pin_at(
     // The top-level status is the body-level failure convention other consumers
     // (the cloud dispatcher) read: a pin still in force is not an ok unpin.
     let failed = persist_error.is_some() || link_error.is_some();
-    let mut body = json!({
-        "status": if failed { "error" } else { "ok" },
-        "iface": iface,
-        "adapterKey": key,
-        "removedOverride": removed_override,
-        "removedLinkFile": removed_link,
-        "note": NOTE_UNPIN,
-    });
-    if let Some(e) = persist_error {
-        body["persist_error"] = json!(e);
-    }
-    if let Some(e) = link_error {
-        body["link_error"] = json!(e);
-    }
-    if failed {
-        body["message"] = json!("the adapter is still pinned for the next boot");
-    }
-    Json(body).into_response()
+    Ok(Json(MacUnpinned {
+        adapter_key: key,
+        iface: iface.to_string(),
+        link_error,
+        message: failed.then(|| "the adapter is still pinned for the next boot".to_string()),
+        note: NOTE_UNPIN.to_string(),
+        persist_error,
+        removed_link_file: removed_link,
+        removed_override,
+        status: if failed { "error" } else { "ok" }.into(),
+    }))
 }
 
 #[cfg(test)]

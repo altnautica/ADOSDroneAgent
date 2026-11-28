@@ -1,5 +1,5 @@
 use super::*;
-use crate::routes::nav::LidarStatus;
+use ados_control_core::nav::LidarStatus;
 use std::time::Duration;
 
 const NO_LIDAR: LidarView = LidarView {

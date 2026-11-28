@@ -10,6 +10,12 @@ use super::*;
 /// each off the profiles it does not serve.
 pub(crate) const SENSOR_PLANE_UNITS: [&str; 3] = ["ados-clock", "ados-sensorhub", "ados-gnss"];
 
+/// The RKNN inference sidecar. It serves the `rknn` vision backend (`auto`
+/// resolves to it on an NPU board), and its unit skips on a board without the
+/// NPU runtime library, so the hardware pass starts it whenever the configured
+/// backend can use it and the unit's own condition is the hardware check.
+const NPU_SIDECAR_UNIT: &str = "ados-vision-rknn";
+
 impl Supervisor {
     /// Detect connected hardware and start the matching units.
     pub(super) async fn detect_and_start_hardware(&mut self) {
@@ -17,6 +23,9 @@ impl Supervisor {
             if self.index_of(name).is_some() {
                 self.start_service(name).await;
             }
+        }
+        if self.config.npu_sidecar_wanted && self.index_of(NPU_SIDECAR_UNIT).is_some() {
+            self.start_service(NPU_SIDECAR_UNIT).await;
         }
 
         // Start the video service when video is enabled and a camera source

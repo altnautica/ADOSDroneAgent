@@ -16,14 +16,14 @@
 
 import { ReconnectBackoff } from "@/lib/reconnect-backoff";
 import { layerFrames } from "@/lib/layer-frames";
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import {
   parseArFrame,
   parseDepthFrame,
   parseObstaclesFrame,
   parsePilotState,
   parseSurfacesFrame,
-} from "@/shared/hud/cockpit-frames";
+} from "@ados/web-shared/hud/cockpit-frames.ts";
 import {
   parseFollowEvent,
   parseFollowState,
@@ -32,9 +32,9 @@ import {
   parseNavScan,
   parseNavState,
   parseOccupancyLive,
-} from "@/shared/hud/nav-types";
-import { WS_TICKET_PROTOCOL } from "@/shared/ws-ticket";
-import { mintWsTicket } from "@/shared/ws-ticket-mint";
+} from "@ados/web-shared/hud/nav-types.ts";
+import { WS_TICKET_PROTOCOL } from "@ados/web-shared/ws-ticket.ts";
+import { mintWsTicket } from "@ados/web-shared/ws-ticket-mint.ts";
 import { useNavStreamStore, type NavFrame } from "@/stores/nav-stream-store";
 
 /** The scope a `/api/v1/nav/stream` ticket is minted for. */

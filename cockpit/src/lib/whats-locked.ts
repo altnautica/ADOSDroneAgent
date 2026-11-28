@@ -5,9 +5,9 @@
 // moving to look, searching) carries the seconds left of its search budget;
 // holding for the operator reads `Waiting for you`. Pure.
 
-import { classWord, FOLLOW_FRESH_MS, holdReasonWord, type DesignatedRef, type TargetDetection } from "@/shared/hud/target-state";
-import type { FollowEvent, FollowState } from "@/shared/hud/nav-types";
-import { specText } from "@/shared/hud/spec-text";
+import { classWord, FOLLOW_FRESH_MS, holdReasonWord, type DesignatedRef, type TargetDetection } from "@ados/web-shared/hud/target-state.ts";
+import type { FollowEvent, FollowState } from "@ados/web-shared/hud/nav-types.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** How long the chip keeps the re-acquired word. */
 export const REACQUIRED_WORD_MS = 4000;

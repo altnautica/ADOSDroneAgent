@@ -17,12 +17,15 @@
 //! the camera roster reconciles. `assignments` is always `{}`: role bindings
 //! live in the roster (`GET /api/video/roster`), not here. Guaranteed 200.
 
-use ados_video::mediamtx::DEFAULT_WEBRTC_PORT;
-use ados_video::status_verdict::{
+use std::collections::BTreeMap;
+
+use ados_protocol::video_status::{
     main_path, mediamtx_whep_serving, path_ready, read_paths_list, read_pipeline_outcome,
 };
+use ados_video::mediamtx::DEFAULT_WEBRTC_PORT;
 use axum::Json;
-use serde_json::{json, Map, Value};
+use serde::Serialize;
+use serde_json::{json, Map, Number, Value};
 
 use crate::routes::camera_config::discovered_camera_entries;
 use crate::routes::status::{binary_path, VIDEO_DEPENDENCIES};
@@ -32,9 +35,68 @@ const PRIMARY_WHEP_URL: &str = "/whep";
 /// The primary stream's HLS playlist on this front.
 const PRIMARY_HLS_URL: &str = "/hls/main/index.m3u8";
 
+/// `GET /api/video`. Fields of every object here are in sorted wire order.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoStatus {
+    pub cameras: DiscoveredCameras,
+    /// Per media tool, whether it is installed and where.
+    pub dependencies: BTreeMap<String, VideoDependency>,
+    /// Per camera frame-bus feed counters, from a fresh pipeline sidecar.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub framebus: Option<Value>,
+    /// The primary HLS playlist, only while `main` is live.
+    pub hls_url: Option<String>,
+    pub mediamtx: MediamtxStatus,
+    pub state: VideoPipelineState,
+    /// The primary WHEP endpoint, only while `main` is live.
+    pub whep_url: Option<String>,
+}
+
+/// The cameras the HAL enumeration found, as its discovery sidecar lists them.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct DiscoveredCameras {
+    /// Always empty: role bindings live in the roster.
+    pub assignments: BTreeMap<String, String>,
+    /// The discovery sidecar's camera entries.
+    pub cameras: Vec<Map<String, Value>>,
+}
+
+/// Whether the primary `main` stream is live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VideoPipelineState {
+    Running,
+    NotInitialized,
+}
+
+/// mediamtx as seen from this node. The stream fields are present only while
+/// `main` is live.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct MediamtxStatus {
+    /// Readers attached to `main`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readers: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ready: Option<bool>,
+    pub running: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream_name: Option<String>,
+    /// `main`'s tracks as mediamtx reports them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracks: Option<Value>,
+    pub webrtc_port: u16,
+}
+
+/// One media tool on `PATH`.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoDependency {
+    pub found: bool,
+    pub path: Option<String>,
+}
+
 /// `GET /api/video` → `{state, cameras, mediamtx, whep_url, hls_url, dependencies,
 /// framebus?}`.
-pub async fn get_video_status() -> Json<Value> {
+pub async fn get_video_status() -> Json<VideoStatus> {
     let list = read_paths_list().await;
     // An answering management API proves mediamtx is up. When it does not answer
     // (down, or the ground-station mediamtx credentialing it), a bound WHEP
@@ -48,9 +110,7 @@ pub async fn get_video_status() -> Json<Value> {
     );
     // The frame-bus feed counters (frames skipped on the way to the encoder),
     // when a fresh pipeline sidecar carries them.
-    if let Some(feeds) = read_pipeline_outcome().framebus {
-        body["framebus"] = feeds;
-    }
+    body.framebus = read_pipeline_outcome().framebus;
     Json(body)
 }
 
@@ -60,86 +120,122 @@ fn build_video_status(
     paths_list: Option<&Value>,
     mediamtx_running: bool,
     cameras: Vec<Map<String, Value>>,
-    dependencies: Value,
-) -> Value {
-    let cameras = json!({"cameras": cameras, "assignments": {}});
+    dependencies: BTreeMap<String, VideoDependency>,
+) -> VideoStatus {
+    let cameras = DiscoveredCameras {
+        assignments: BTreeMap::new(),
+        cameras,
+    };
     match paths_list.and_then(main_path).filter(|p| path_ready(p)) {
-        Some(main) => json!({
-            "state": "running",
-            "cameras": cameras,
-            "mediamtx": {
-                "running": true,
-                "stream_name": "main",
-                "ready": true,
-                "tracks": main.get("tracks").cloned().unwrap_or_else(|| json!([])),
-                "readers": main.get("readers").and_then(Value::as_array).map_or(0, Vec::len),
-                "webrtc_port": DEFAULT_WEBRTC_PORT,
+        Some(main) => VideoStatus {
+            cameras,
+            dependencies,
+            framebus: None,
+            hls_url: Some(PRIMARY_HLS_URL.into()),
+            mediamtx: MediamtxStatus {
+                readers: Some(
+                    main.get("readers")
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len),
+                ),
+                ready: Some(true),
+                running: true,
+                stream_name: Some("main".into()),
+                tracks: Some(main.get("tracks").cloned().unwrap_or_else(|| json!([]))),
+                webrtc_port: DEFAULT_WEBRTC_PORT,
             },
-            "whep_url": PRIMARY_WHEP_URL,
-            "hls_url": PRIMARY_HLS_URL,
-            "dependencies": dependencies,
-        }),
-        None => json!({
-            "state": "not_initialized",
-            "cameras": cameras,
-            "mediamtx": {"running": mediamtx_running, "webrtc_port": DEFAULT_WEBRTC_PORT},
-            "whep_url": Value::Null,
-            "hls_url": Value::Null,
-            "dependencies": dependencies,
-        }),
+            state: VideoPipelineState::Running,
+            whep_url: Some(PRIMARY_WHEP_URL.into()),
+        },
+        None => VideoStatus {
+            cameras,
+            dependencies,
+            framebus: None,
+            hls_url: None,
+            mediamtx: MediamtxStatus {
+                readers: None,
+                ready: None,
+                running: mediamtx_running,
+                stream_name: None,
+                tracks: None,
+                webrtc_port: DEFAULT_WEBRTC_PORT,
+            },
+            state: VideoPipelineState::NotInitialized,
+            whep_url: None,
+        },
     }
 }
 
 /// `{name: {found, path}}` for each media tool, resolved on `PATH`.
-fn dependencies() -> Value {
-    let mut out = Map::new();
-    for name in VIDEO_DEPENDENCIES {
-        let path = binary_path(name);
-        out.insert(
-            name.to_string(),
-            json!({
-                "found": path.is_some(),
-                "path": path.map(|p| p.to_string_lossy().into_owned()),
-            }),
-        );
-    }
-    Value::Object(out)
+fn dependencies() -> BTreeMap<String, VideoDependency> {
+    VIDEO_DEPENDENCIES
+        .iter()
+        .map(|name| {
+            let path = binary_path(name);
+            (
+                name.to_string(),
+                VideoDependency {
+                    found: path.is_some(),
+                    path: path.map(|p| p.to_string_lossy().into_owned()),
+                },
+            )
+        })
+        .collect()
+}
+
+/// `GET /api/video/cameras`: the discovered devices in the compact
+/// enumeration shape.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoCameraList {
+    /// Always empty: role bindings live in the roster.
+    pub assignments: BTreeMap<String, String>,
+    pub cameras: Vec<VideoCameraRow>,
+}
+
+/// One discovered device. A field the sidecar lacks reads as `""` / `0`.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoCameraRow {
+    pub device_path: String,
+    pub height: Number,
+    pub label: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub width: Number,
 }
 
 /// `GET /api/video/cameras` →
 /// `{cameras: [{device_path, type, label, width, height}], assignments: {}}`.
-pub async fn get_video_camera_list() -> Json<Value> {
+pub async fn get_video_camera_list() -> Json<VideoCameraList> {
     Json(camera_list(&discovered_camera_entries()))
 }
 
 /// Project discovered devices into the compact enumeration rows. A field the
 /// sidecar lacks reads as the HAL default (`""` / `0`).
-fn camera_list(entries: &[Map<String, Value>]) -> Value {
+fn camera_list(entries: &[Map<String, Value>]) -> VideoCameraList {
     let text = |c: &Map<String, Value>, key: &str| {
         c.get(key)
-            .filter(|v| v.is_string())
-            .cloned()
-            .unwrap_or_else(|| json!(""))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
     };
-    let number = |c: &Map<String, Value>, key: &str| {
-        c.get(key)
-            .filter(|v| v.is_number())
-            .cloned()
-            .unwrap_or_else(|| json!(0))
+    let number = |c: &Map<String, Value>, key: &str| match c.get(key) {
+        Some(Value::Number(n)) => n.clone(),
+        _ => Number::from(0),
     };
-    let cameras: Vec<Value> = entries
+    let cameras = entries
         .iter()
-        .map(|c| {
-            json!({
-                "device_path": text(c, "device_path"),
-                "type": text(c, "type"),
-                "label": text(c, "name"),
-                "width": number(c, "width"),
-                "height": number(c, "height"),
-            })
+        .map(|c| VideoCameraRow {
+            device_path: text(c, "device_path"),
+            height: number(c, "height"),
+            label: text(c, "name"),
+            kind: text(c, "type"),
+            width: number(c, "width"),
         })
         .collect();
-    json!({"cameras": cameras, "assignments": {}})
+    VideoCameraList {
+        assignments: BTreeMap::new(),
+        cameras,
+    }
 }
 
 #[cfg(test)]
@@ -152,7 +248,15 @@ mod tests {
             {"name": "eo_wide", "ready": true, "source": {"type": "rpiCameraSource"},
              "tracks": ["H264"], "readers": []},
         ]});
-        let body = build_video_status(Some(&list), true, vec![], json!({}));
+        let body = build_video_status(Some(&list), true, vec![], BTreeMap::new());
+        let wire = serde_json::to_string(&body).unwrap();
+        assert_eq!(
+            wire,
+            format!(
+                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"dependencies":{{}},"hls_url":null,"mediamtx":{{"running":true,"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"state":"not_initialized","whep_url":null}}"#
+            )
+        );
+        let body = serde_json::to_value(&body).unwrap();
         assert_eq!(body["state"], "not_initialized");
         assert_eq!(body["whep_url"], Value::Null);
         assert_eq!(body["hls_url"], Value::Null);
@@ -166,11 +270,41 @@ mod tests {
             {"name": "main", "ready": true, "source": {"type": "rtspSession"},
              "tracks": ["H264"], "readers": [{"type": "webRTCSession"}]},
         ]});
-        let body = build_video_status(Some(&list), true, vec![], json!({}));
+        let mut deps = BTreeMap::new();
+        deps.insert(
+            "ffmpeg".to_string(),
+            VideoDependency {
+                found: false,
+                path: None,
+            },
+        );
+        let mut body = build_video_status(Some(&list), true, vec![], deps);
+        body.framebus = Some(json!({"cam0": {"written": 1}}));
+        assert_eq!(
+            serde_json::to_string(&body).unwrap(),
+            format!(
+                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"dependencies":{{"ffmpeg":{{"found":false,"path":null}}}},"framebus":{{"cam0":{{"written":1}}}},"hls_url":"/hls/main/index.m3u8","mediamtx":{{"readers":1,"ready":true,"running":true,"stream_name":"main","tracks":["H264"],"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"state":"running","whep_url":"/whep"}}"#
+            )
+        );
+        let body = serde_json::to_value(&body).unwrap();
         assert_eq!(body["state"], "running");
         assert_eq!(body["whep_url"], "/whep");
         assert_eq!(body["hls_url"], "/hls/main/index.m3u8");
         assert_eq!(body["mediamtx"]["readers"], 1);
         assert_eq!(body["mediamtx"]["tracks"], json!(["H264"]));
+    }
+
+    #[test]
+    fn the_camera_list_keeps_its_wire_bytes() {
+        let Value::Object(entry) = json!({"device_path": "/dev/video0", "type": "csi",
+            "name": "imx219", "width": 1920, "height": 1080.5})
+        else {
+            unreachable!()
+        };
+        let list = camera_list(&[entry, Map::new()]);
+        assert_eq!(
+            serde_json::to_string(&list).unwrap(),
+            r#"{"assignments":{},"cameras":[{"device_path":"/dev/video0","height":1080.5,"label":"imx219","type":"csi","width":1920},{"device_path":"","height":0,"label":"","type":"","width":0}]}"#
+        );
     }
 }

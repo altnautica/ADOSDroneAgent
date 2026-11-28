@@ -12,9 +12,9 @@ import {
   setMavZoomRate,
   useMavCameraStore,
 } from "@/lib/camera-actions";
-import { onToast, type ToastMessage } from "@/shared/api/toast";
-import { refusalText } from "@/shared/hud/refusal";
-import { specText } from "@/shared/hud/spec-text";
+import { onToast, type ToastMessage } from "@ados/web-shared/api/toast.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 import { useExtensionsStore } from "@/stores/extensions-store";
 import { useFeedStore } from "@/stores/feed-store";

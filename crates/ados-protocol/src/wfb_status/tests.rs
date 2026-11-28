@@ -178,29 +178,6 @@ fn a_stored_event_older_than_the_ceiling_reads_stale() {
 }
 
 #[test]
-fn the_config_slice_defaults_when_the_file_or_section_is_missing() {
-    let dir = tempfile::tempdir().unwrap();
-    let missing = dir.path().join("nope.yaml");
-    assert_eq!(WfbStatusConfig::load(&missing).channel, 149);
-
-    let cfg_path = dir.path().join("config.yaml");
-    std::fs::write(&cfg_path, "agent:\n  name: x\n").unwrap();
-    assert_eq!(WfbStatusConfig::load(&cfg_path).channel, 149);
-
-    std::fs::write(
-        &cfg_path,
-        "video:\n  wfb:\n    channel: 157\n    tx_power_dbm: 10\n",
-    )
-    .unwrap();
-    let cfg = WfbStatusConfig::load(&cfg_path);
-    assert_eq!(cfg.channel, 157);
-    assert_eq!(cfg.tx_power_dbm, json!(10));
-    // An absent key is the schema default the radio runs at, not null.
-    assert_eq!(cfg.topology, json!("host_vbus"));
-    assert_eq!(cfg.tx_power_max_dbm, json!(15));
-}
-
-#[test]
 fn a_regulatory_reading_is_served_inside_its_window_and_falls_due_after_it() {
     // The radio panel polls this route about once a second and each poll
     // used to fork `iw` twice, inline, on the reactor. One reading serves

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { rigRejection, sensorTone } from "@/lib/sensors-model";
-import { ApiError } from "@/shared/api-fetch";
-import { parseRigFile } from "@/shared/api/sensors";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import { parseRigFile } from "@ados/web-shared/api/sensors.ts";
 
 describe("sensor stream tone", () => {
   it("colours a stream by its rate against the expected rate", () => {

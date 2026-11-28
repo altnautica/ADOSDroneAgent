@@ -4,6 +4,8 @@ import path from "node:path";
 import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
+import { flattenConfigSchema, numberBound } from "@ados/web-shared/config-schema.ts";
+
 import { exposureError, gainError } from "./exposure-draft";
 
 const t = ((key: string) => key) as unknown as TFunction;
@@ -29,8 +31,12 @@ describe("settings validation", () => {
     expect(src).toMatch(/\{expErr \?\? gainErr\}/);
   });
 
-  it("bounds the MAVLink baud above as well as below", () => {
-    expect(read("routes/settings/mavlink-settings.tsx")).toMatch(/max=\{MAX_BAUD\}/);
+  it("bounds the MAVLink baud above as well as below, from the schema", () => {
+    const schema = flattenConfigSchema(JSON.parse(read("../../schemas/agent-config.schema.json")));
+    const bound = numberBound(schema, "mavlink.baud_rate");
+    expect(bound?.min).toBeDefined();
+    expect(bound?.max).toBeDefined();
+    expect(read("routes/settings/mavlink-settings.tsx")).not.toMatch(/\b(min|max)=\{/);
   });
 
   it("a FC transport change waits for a confirm, and arrows never select", () => {

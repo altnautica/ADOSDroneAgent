@@ -10,8 +10,8 @@ import { act } from "react-dom/test-utils";
 import { createRoot } from "react-dom/client";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-import i18n from "@/shared/i18n";
-import en from "@/shared/locales/en.json";
+import i18n from "@ados/web-shared/i18n.ts";
+import en from "@ados/web-shared/locales/en.json";
 import { ROOT_FONT } from "@/lib/ui-scale";
 import { SCREEN_TABLE } from "@/nav/screen-table";
 import { useSettingsStore } from "@/stores/settings-store";
@@ -20,7 +20,7 @@ import { MenuRail } from "./menu-rail";
 
 const TABS = SCREEN_TABLE.filter((s) => s.kind === "tab");
 
-vi.mock("@/shared/use-profile", () => ({ useNodeIdentity: () => ({ profile: "drone", role: null }) }));
+vi.mock("@ados/web-shared/use-profile.ts", () => ({ useNodeIdentity: () => ({ profile: "drone", role: null }) }));
 vi.mock("@/nav/registry", () => ({
   tabScreens: () => TABS.map((s) => ({ ...s, title: i18n.t(s.labelKey) })),
 }));

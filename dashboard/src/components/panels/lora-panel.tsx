@@ -13,7 +13,7 @@ import { resourceQueryOptions, useResource } from "@/hooks/use-resource";
 import { useNodeProfile } from "@/hooks/use-node-profile";
 import { useSnapshot } from "@/hooks/use-snapshot";
 import { useConfig } from "@/hooks/use-config";
-import { loraSourceLabel, loraTransportLabel } from "@/lib/state-labels";
+import { loraSourceLabel, loraTransportLabel } from "@ados/web-shared/state-labels.ts";
 import {
   CRSF_STATUS_PATH,
   crsfLaneEnabled,
@@ -33,10 +33,10 @@ import {
   type LoraRegionRow,
   type LoraRule,
   type LoraStatus,
-} from "@/shared/api/lora";
-import { regionFromConfig } from "@/shared/api/region";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { ApiError } from "@/shared/api-fetch";
+} from "@ados/web-shared/api/lora.ts";
+import { regionFromConfig } from "@ados/web-shared/api/region.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
 
 const FOLLOW_COUNTRY = "";
 

@@ -5,13 +5,13 @@
 // components in components/feed/cockpit render them.
 
 import { BANNERS } from "@/lib/cockpit-spec";
-import layoutJson from "@/shared/cockpit-spec/layout.json";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { countdownS } from "@/shared/hud/format";
-import { missionStallVoiceKey } from "@/shared/hud/mission-stall";
-import { refusalText } from "@/shared/hud/refusal";
-import { hasSpecText, specText } from "@/shared/hud/spec-text";
-import { STORAGE_CRIT_PCT, STORAGE_WARN_PCT } from "@/shared/hud/status-pill";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { countdownS } from "@ados/web-shared/hud/format.ts";
+import { missionStallVoiceKey } from "@ados/web-shared/hud/mission-stall.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { hasSpecText, specText } from "@ados/web-shared/hud/spec-text.ts";
+import { STORAGE_CRIT_PCT, STORAGE_WARN_PCT } from "@ados/web-shared/hud/status-pill.ts";
 
 export type HoldId = keyof typeof layoutJson.holds_ms;
 

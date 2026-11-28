@@ -1,0 +1,79 @@
+{
+  "$defs": {
+    "ModelDownloadState": {
+      "description": "Where a model download stands.",
+      "enum": [
+        "idle",
+        "downloading",
+        "completed",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "ModelDownloadStatus": {
+      "description": "One model download's progress on the wire, fields in sorted-key order.",
+      "properties": {
+        "bytes_downloaded": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "description": "Why the download failed; `null` otherwise.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "eta_seconds": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "percent": {
+          "description": "Completion in percent, one decimal, capped at 100.",
+          "format": "double",
+          "type": "number"
+        },
+        "speed_bps": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/ModelDownloadState"
+        },
+        "total_bytes": {
+          "description": "The download's size; 0 while unknown.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes_downloaded",
+        "error",
+        "eta_seconds",
+        "percent",
+        "speed_bps",
+        "state",
+        "total_bytes"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Whether a model is installed and its download's progress, fields in\nsorted-key order.",
+  "properties": {
+    "download": {
+      "$ref": "#/$defs/ModelDownloadStatus"
+    },
+    "installed": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "download",
+    "installed"
+  ],
+  "title": "VisionModelStatus",
+  "type": "object"
+}

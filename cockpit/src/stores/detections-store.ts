@@ -15,7 +15,7 @@
 
 import { create } from "zustand";
 
-import layersJson from "@/shared/cockpit-spec/layers.json";
+import layersJson from "@ados/web-shared/cockpit-spec/layers.json";
 
 /** A batch older than this draws at half alpha (`layers.json` `staleness`,
  *  the same clock every layer ages on). */

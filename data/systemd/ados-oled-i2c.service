@@ -35,6 +35,3 @@ MemoryMax=48M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-oled-i2c
-
-[Install]
-WantedBy=ados-supervisor.service

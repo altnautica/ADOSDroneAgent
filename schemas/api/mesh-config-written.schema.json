@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`PUT /mesh/config`: the resolved transport after the merge, and whether any\nfield was supplied.",
+  "properties": {
+    "applied": {
+      "type": "boolean"
+    },
+    "carrier": {
+      "type": "string"
+    },
+    "channel": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "mesh_id": {
+      "description": "The configured mesh id; `null` when none is pinned."
+    }
+  },
+  "required": [
+    "applied",
+    "carrier",
+    "channel",
+    "mesh_id"
+  ],
+  "title": "MeshConfigWritten",
+  "type": "object"
+}

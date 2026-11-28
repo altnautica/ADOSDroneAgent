@@ -11,7 +11,7 @@
 // a matching SLAM pose and a planar scan of a 6 m room; Navigation reports
 // external nav; the map status climbs. Loaded only when `isDemoMode()`.
 
-import { isRecoveryPhase, type FollowPhase } from "@/shared/hud/nav-types";
+import { isRecoveryPhase, type FollowPhase } from "@ados/web-shared/hud/nav-types.ts";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
 const TICK_MS = 100;

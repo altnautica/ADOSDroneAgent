@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/v1/gnss/rtcm` answer: the bytes went on the sensor bus as this\nmany `GPS_RTCM_DATA` fragments. Fields in sorted wire order.",
+  "properties": {
+    "fragments": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ok": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "fragments",
+    "ok"
+  ],
+  "title": "RtcmAccepted",
+  "type": "object"
+}

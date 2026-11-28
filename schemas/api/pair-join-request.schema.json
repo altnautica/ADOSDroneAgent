@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST .../pair/join` body.",
+  "properties": {
+    "code": {
+      "description": "The six-digit code the receiver shows while its window is open.",
+      "type": "string"
+    },
+    "receiver_host": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "receiver_port": {
+      "default": null,
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "code"
+  ],
+  "title": "PairJoinRequest",
+  "type": "object"
+}

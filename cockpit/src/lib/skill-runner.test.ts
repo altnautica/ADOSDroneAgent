@@ -5,11 +5,11 @@ import type { ActionResult } from "@/lib/pilot-link";
 import { bypassesBusy, executeSkill, isSkillBusy, requestSkill, useSkillBusyStore } from "@/lib/skill-runner";
 import { forgetCommandedModes } from "@/lib/fc-failsafe";
 import { BUILTIN_SKILL_BY_ID, resolveSkillState, type Skill, type SkillContext } from "@/lib/skills";
-import { onToast } from "@/shared/api/toast";
+import { onToast } from "@ados/web-shared/api/toast.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
 import { usePreflightStore } from "@/stores/preflight-store";
 import { LAUNCH } from "@/lib/cockpit-flow";
-import { refusalText } from "@/shared/hud/refusal";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 
 const ctxNow = vi.hoisted(() => ({ ctx: { fcConnected: true, live: true, armed: true } as SkillContext }));
 vi.mock("@/hooks/use-skill-context", () => ({ skillContextNow: () => ctxNow.ctx }));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { crsfLaneEnabled } from "@/shared/api/lora";
+import { crsfLaneEnabled } from "@ados/web-shared/api/lora.ts";
 
 describe("crsfLaneEnabled", () => {
   it("reads the RC lane status only when the lane is configured on", () => {

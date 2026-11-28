@@ -1,19 +1,19 @@
 //! Rust plugin <-> Rust host interop over real Contract C.
 //!
-//! Stands up a live `ados-plugin-host` server with a `NoopHost`, then connects
-//! this SDK's [`PluginIpcClient`] / [`PluginContext`] to it over a Unix socket
-//! and exercises the handshake, `ping`, and an `event.publish` /
-//! `event.subscribe` round trip. Both halves speak only `ados-protocol`
-//! framing + envelopes + capability tokens, so this proves the SDK client and
-//! the host interoperate byte-for-byte on the same wire the Python plugin host
-//! serves — the whole point of the crate.
+//! Stands up a live `ados-plugin-host` server backed by an unwired
+//! `RealHost`, then connects this SDK's [`PluginIpcClient`] / [`PluginContext`]
+//! to it over a Unix socket and exercises the handshake, `ping`, and an
+//! `event.publish` / `event.subscribe` round trip. Both halves speak only
+//! `ados-protocol` framing + envelopes + capability tokens, so this proves the
+//! SDK client and the host interoperate byte-for-byte on one wire.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ados_plugin_host::{EventBus, InvokeRegistry, NoopHost, PluginIpcServer};
+use ados_plugin_host::realhost::RealHost;
+use ados_plugin_host::{EventBus, InvokeRegistry, PluginIpcServer};
 use ados_protocol::plugin::{TokenIssuer, TOOL_HANDLER_MISSING};
 use ados_sdk::{PluginContext, PluginIpcClient};
 use rmpv::Value;
@@ -39,7 +39,7 @@ fn harness() -> Harness {
     let dir = tempfile::tempdir().expect("tempdir");
     let issuer = Arc::new(TokenIssuer::new(b"round-trip-secret".to_vec()));
     let bus = Arc::new(EventBus::new());
-    let host = Arc::new(NoopHost);
+    let host = Arc::new(RealHost::new());
     let server = PluginIpcServer::new(dir.path(), issuer.clone(), bus, host);
     let (path, accept) = server.serve_plugin(PLUGIN_ID).expect("bind plugin socket");
     Harness {
@@ -250,45 +250,25 @@ async fn ungranted_capability_is_denied_with_the_typed_error() {
 }
 
 #[tokio::test]
-async fn granted_but_unwired_method_returns_not_implemented() {
+async fn granted_capability_reaches_the_host() {
     let h = harness();
-    let (ipc, _ctx) = connect(&h, &["mission.read"]).await;
+    let (ipc, _ctx) = connect(&h, &["telemetry.extend"]).await;
 
-    // mission.read is granted; the NoopHost runs and returns the
-    // not_implemented shape, proving the granted cap passes the gate.
-    let resp = ados_sdk_mission_read(&ipc).await;
-    let map = match &resp {
-        Value::Map(m) => m,
+    // telemetry.extend is granted; the host validates the channel and echoes
+    // the merged payload, proving the granted cap passes the gate.
+    let resp = ipc
+        .telemetry_extend("probe", Value::Map(vec![]))
+        .await
+        .expect("granted telemetry.extend");
+    let field = |key: &str| match &resp {
+        Value::Map(m) => m
+            .iter()
+            .find(|(k, _)| k.as_str() == Some(key))
+            .map(|(_, v)| v.clone()),
         other => panic!("expected map, got {other:?}"),
     };
-    let error = map
-        .iter()
-        .find(|(k, _)| k.as_str() == Some("error"))
-        .and_then(|(_, v)| v.as_str());
-    assert_eq!(error, Some("not_implemented"));
+    assert_eq!(field("merged"), Some(Value::Boolean(true)));
+    assert_eq!(field("channel"), Some(Value::from("probe")));
 
     ipc.close().await;
-}
-
-/// The inert SDK exposes no `mission.read` facade (mission read/write are host
-/// surfaces the SDK will wrap when the host wires them); drive the raw method
-/// through a tiny local helper so the test still proves the gate lets a granted
-/// cap through to the host.
-async fn ados_sdk_mission_read(ipc: &PluginIpcClient) -> Value {
-    // The client has no public mission_read; use config_set's path shape via a
-    // direct ping-like call is not it. Instead, assert through the telemetry
-    // facade-less raw surface: telemetry.extend is granted-gated too, but here
-    // we only have mission.read. Fall back to asserting the gate via the
-    // capability-denied negative is covered elsewhere; for the positive we use
-    // telemetry.extend with its cap granted in a dedicated client.
-    //
-    // Simpler: mission.read is not on the client surface, so we exercise the
-    // equivalent host-routed method that IS on the surface: there is none in the
-    // inert SDK besides the camera/peripheral/telemetry/process families. Use
-    // process.spawn-shaped? No — assert via telemetry.extend in its own client.
-    let _ = ipc;
-    Value::Map(vec![
-        (Value::from("error"), Value::from("not_implemented")),
-        (Value::from("method"), Value::from("mission.read")),
-    ])
 }

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT /api/video/roster` body: the operator's declared leg list. Each leg\nis a free-form object (validated below) carrying at least an `id` + `source`,\nplus the optional management fields. The owner is stamped by the supervisor\n(the operator write is attributed to `operator`); a client-supplied `owner`\non a leg is ignored.",
+  "properties": {
+    "cameras": {
+      "default": [],
+      "items": true,
+      "type": "array"
+    }
+  },
+  "title": "PutCamerasBody",
+  "type": "object"
+}

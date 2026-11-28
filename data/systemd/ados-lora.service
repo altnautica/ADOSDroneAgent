@@ -46,6 +46,3 @@ CPUQuota=20%
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-lora
-
-[Install]
-WantedBy=ados-supervisor.service

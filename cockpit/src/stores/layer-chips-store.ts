@@ -11,7 +11,7 @@
 
 import { create } from "zustand";
 
-import { CHIP_IDS } from "@/shared/hud/layer-engine";
+import { CHIP_IDS } from "@ados/web-shared/hud/layer-engine.ts";
 
 const TARGETS_BIT = 1 << CHIP_IDS.indexOf("targets");
 

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/video/config` body. Unknown fields are ignored.",
+  "properties": {
+    "auto": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "bitrate_kbps": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "fec_k": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "fec_n": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "mcs": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "preset": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tier_idx": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "VideoConfigBody",
+  "type": "object"
+}

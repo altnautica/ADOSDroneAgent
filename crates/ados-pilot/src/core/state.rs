@@ -133,7 +133,8 @@ impl Pilot {
         let window = u64::from(self.settings.pilot.link_loss_s) * 1000;
         let link_loss_in_s = if self.fc.armed && !self.fc.landed() {
             let per_instance = !self.settings.pilot.rc_receiver.is_present();
-            self.failsafe
+            self.fs
+                .timers
                 .link_countdown_s(now_ms, window, per_instance)
                 .map(wire)
         } else {
@@ -162,7 +163,7 @@ impl Pilot {
             .sessions
             .owner
             .as_ref()
-            .and(self.failsafe.input_age_ms(now_ms));
+            .and(self.fs.timers.input_age_ms(now_ms));
         s.hold_reason = self.hold_reason.clone();
         s.avoid_state = avoid_state;
         s.min_clearance_m = min_clearance_m;
@@ -190,7 +191,7 @@ impl Pilot {
         });
         s.input_session = self.sessions.owner.clone();
         s.gate = self.sessions.gate(now_ms);
-        s.sequence = self.launch.as_ref().map(|l| Sequence {
+        s.sequence = self.launcher.get().map(|l| Sequence {
             step: l.step.as_str().to_owned(),
             after: l.after.clone(),
             error: l.error.clone(),
@@ -201,6 +202,7 @@ impl Pilot {
             ..b
         });
         s.rth_countdown_s = self
+            .fs
             .rth_deadline_ms
             .map(|d| d.saturating_sub(now_ms) as f64 / 1000.0);
         s.mission_stall = self.mission_stall_wire(now_ms);
@@ -234,8 +236,8 @@ impl Pilot {
         s.failsafe_cause = self.failsafe_cause.map(str::to_owned);
         s.position_unverified = self.position_unverified(now_ms);
         s.pose_uncertainty_m = self.pose_uncertainty_m(now_ms);
-        s.low_battery_action = self.low_batt_action.map(str::to_owned);
-        s.battery_reserve = self.sup.energy.reserve.map(|r| r.wire());
+        s.low_battery_action = self.fs.low_batt_action.map(str::to_owned);
+        s.battery_reserve = self.fs.energy.reserve.map(|r| r.wire());
         s.return_route = self.return_route_wire();
         s.overhead_ahead = self.overhead_ahead(now_ms);
         if owner == Owner::Tuning {

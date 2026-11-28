@@ -9,11 +9,11 @@
 // countdowns read the last polled frame minus its age, so they keep counting
 // between polls. Null with nothing to show.
 
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { launchLiftoffLine, liftoffLineText } from "@/shared/hud/liftoff";
-import { countdownS } from "@/shared/hud/format";
-import { missionStallOverlay, stallShadowsBanner, type MissionStallOverlay } from "@/shared/hud/mission-stall";
-import { hasSpecText, specText } from "@/shared/hud/spec-text";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { launchLiftoffLine, liftoffLineText } from "@ados/web-shared/hud/liftoff.ts";
+import { countdownS } from "@ados/web-shared/hud/format.ts";
+import { missionStallOverlay, stallShadowsBanner, type MissionStallOverlay } from "@ados/web-shared/hud/mission-stall.ts";
+import { hasSpecText, specText } from "@ados/web-shared/hud/spec-text.ts";
 
 export interface CountdownButton {
   /** The pilot action the button sends. */

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT /api/plugins/{plugin_id}/config` body. `value` is any JSON value\n(a bool for a skill toggle, a number for a follow distance), deserialized\nstraight into an `rmpv::Value` so it round-trips to the daemon losslessly.",
+  "properties": {
+    "key": {
+      "description": "The config key to write (e.g. `active`, `follow_distance_m`).",
+      "type": "string"
+    },
+    "scope": {
+      "default": null,
+      "description": "`drone` (per-drone, the default) or `global`. Absent/empty → drone.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "value": {
+      "description": "The new value. Any JSON scalar/array/object."
+    }
+  },
+  "required": [
+    "key",
+    "value"
+  ],
+  "title": "PutConfigBody",
+  "type": "object"
+}

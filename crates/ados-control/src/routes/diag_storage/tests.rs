@@ -1,6 +1,17 @@
 use super::*;
 use serde_json::Map;
 
+/// The verdict as the JSON the route serves (without the janitor block).
+fn build(
+    rows: Option<&[HwRow]>,
+    store_dir: &Path,
+    fs: Option<(u64, u64)>,
+    live: Option<(&str, &str, f64)>,
+    store_enabled: bool,
+) -> Value {
+    serde_json::to_value(super::build(rows, store_dir, fs, live, store_enabled)).unwrap()
+}
+
 /// Build a window of snapshots one second apart carrying a write counter that
 /// advances by `per_tick` sectors.
 fn rows_with_counter(count: usize, per_tick: f64, device: &str) -> Vec<HwRow> {

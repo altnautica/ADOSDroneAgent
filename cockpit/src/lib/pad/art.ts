@@ -4,11 +4,11 @@
 // surface), plus the hit areas and leader-line anchors. Also the pad-kind
 // detection and the colours the drawing uses (`tokens.json` controller.*).
 
-import ds4Art from "@/shared/cockpit-spec/ds4-art.json";
-import ds4Hotspots from "@/shared/cockpit-spec/ds4-hotspots.json";
-import genericArt from "@/shared/cockpit-spec/gamepad-generic-art.json";
-import genericHotspots from "@/shared/cockpit-spec/gamepad-generic-hotspots.json";
-import tokens from "@/shared/cockpit-spec/tokens.json";
+import ds4Art from "@ados/web-shared/cockpit-spec/ds4-art.json";
+import ds4Hotspots from "@ados/web-shared/cockpit-spec/ds4-hotspots.json";
+import genericArt from "@ados/web-shared/cockpit-spec/gamepad-generic-art.json";
+import genericHotspots from "@ados/web-shared/cockpit-spec/gamepad-generic-hotspots.json";
+import tokens from "@ados/web-shared/cockpit-spec/tokens.json";
 
 import type { PadKind } from "@/lib/pad/bindings";
 import type { ControlId } from "@/lib/pad/ds4-map";

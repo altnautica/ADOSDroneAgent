@@ -8,16 +8,16 @@ import { useTranslation } from "react-i18next";
 import { EmptyNote, Row } from "@/components/ui/data";
 import { SelectSettingRow, SwitchSettingRow } from "@/components/ui/setting-row";
 import {
-  CACHE_BOUNDS,
-  CONFIDENCE_PCT_BOUNDS,
+  CACHE_STEP_MB,
+  CONFIDENCE_SCALE,
   VISION_BACKENDS,
   VISION_KEYS,
   confidenceToPct,
   pctToConfidence,
   toBackend,
   type VisionBackend,
-} from "@/lib/settings/vision";
-import type { AgentConfig } from "@/shared/api/types";
+} from "@ados/web-shared/settings/vision.ts";
+import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
 import { LeafNumberRow, SectionGroup } from "./section-kit";
 import { useAgentConfig, useLeafWriter } from "./section-hooks";
@@ -66,31 +66,27 @@ export function VisionSection() {
             <LeafNumberRow
               title={t("settingsMore.vision.confidenceLabel")}
               summary={t("settingsMore.vision.confidenceHint")}
-              value={confidenceToPct(vision.confidence_threshold ?? 0)}
-              enabled={vision.confidence_threshold != null}
-              min={CONFIDENCE_PCT_BOUNDS.min}
-              max={CONFIDENCE_PCT_BOUNDS.max}
+              path={VISION_KEYS.confidence}
+              scale={CONFIDENCE_SCALE}
+              value={vision.confidence_threshold == null ? null : confidenceToPct(vision.confidence_threshold)}
               format={(pct) => `${pct}%`}
               onCommit={(pct) => save(VISION_KEYS.confidence, pctToConfidence(pct))}
             />
             <LeafNumberRow
               title={t("settingsMore.vision.wholeFrameConfLabel")}
               summary={t("settingsMore.vision.wholeFrameConfHint")}
-              value={confidenceToPct(vision.whole_frame_conf ?? 0)}
-              enabled={vision.whole_frame_conf != null}
-              min={CONFIDENCE_PCT_BOUNDS.min}
-              max={CONFIDENCE_PCT_BOUNDS.max}
+              path={VISION_KEYS.wholeFrameConf}
+              scale={CONFIDENCE_SCALE}
+              value={vision.whole_frame_conf == null ? null : confidenceToPct(vision.whole_frame_conf)}
               format={(pct) => `${pct}%`}
               onCommit={(pct) => save(VISION_KEYS.wholeFrameConf, pctToConfidence(pct))}
             />
             <LeafNumberRow
               title={t("settingsMore.vision.cacheLabel")}
               summary={t("settingsMore.vision.cacheHint")}
-              value={vision.models_cache_max_mb ?? CACHE_BOUNDS.min}
-              enabled={vision.models_cache_max_mb != null}
-              min={CACHE_BOUNDS.min}
-              max={CACHE_BOUNDS.max}
-              step={CACHE_BOUNDS.step}
+              path={VISION_KEYS.cacheMb}
+              value={vision.models_cache_max_mb}
+              step={CACHE_STEP_MB}
               onCommit={(next) => save(VISION_KEYS.cacheMb, next)}
             />
             {vision.models_dir ? <Row label={t("settingsMore.vision.modelsDir")} value={vision.models_dir} /> : null}

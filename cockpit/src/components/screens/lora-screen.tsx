@@ -15,9 +15,9 @@ import { useNow } from "@/hooks/use-now";
 import { FOLLOW_COUNTRY, regionApplyBlock, regionBody } from "@/lib/lora-model";
 import { getArmedReading, isArmedRefusal, radioWriteBlock } from "@/lib/radio-gate";
 import { loraRuleKey, loraSourceKey, loraTransportKey } from "@/lib/screen-words";
-import type { Tone } from "@/lib/tone";
-import type { AgentConfig } from "@/shared/api/types";
-import { apiFetch } from "@/shared/api-fetch";
+import type { Tone } from "@ados/web-shared/tone.ts";
+import type { AgentConfig } from "@ados/web-shared/api/types.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import {
   CRSF_STATUS_PATH,
   crsfLaneEnabled,
@@ -38,13 +38,13 @@ import {
   type LoraStatus,
   type MeterTone,
   type LoraRule,
-} from "@/shared/api/lora";
-import { regionFromConfig } from "@/shared/api/region";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { DASH } from "@/shared/format";
-import "@/shared/i18n";
-import { useProfile } from "@/shared/use-profile";
-import { useResource } from "@/shared/use-resource";
+} from "@ados/web-shared/api/lora.ts";
+import { regionFromConfig } from "@ados/web-shared/api/region.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { DASH } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const METER_TONE: Record<MeterTone, Tone> = { neutral: "ok", warn: "warn", error: "err" };
 

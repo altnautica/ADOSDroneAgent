@@ -43,10 +43,10 @@ use std::time::{Duration, Instant};
 
 use ados_protocol::aux_egress::{AuxEgress, AuxEgressError};
 use ados_protocol::aux_mux::AuxChannel;
+use ados_protocol::camera_state::{read_effective_state, CAMERA_STATE_LIVE_S};
 use ados_protocol::ipc::supervise::RETRY_INTERVAL;
 use ados_protocol::node_status::{NodeIdentity, NodeStatus};
 use ados_protocol::paths;
-use ados_video::camera_state::{read_effective_state, CAMERA_STATE_LIVE_S};
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -169,12 +169,11 @@ fn project(
         .with_agent(Some(uptime_s), Some(version))
         .with_board(board_name.as_deref(), board_soc.as_deref(), *board_tier)
         .with_fc(
-            // Prefer the honest connected-or-reachable verdict so an MSP
-            // flight controller relayed over the aux lane reads the same way
-            // it already does on a direct connection; fall back to the raw
-            // heartbeat-gated field for the narrow window before every node
-            // has rolled the router build that publishes fc_reachable.
-            bool_of("fcReachable").or_else(|| bool_of("fcConnected")),
+            // The honest connected-or-reachable verdict, so an MSP flight
+            // controller relayed over the aux lane reads the same way it does
+            // on a direct connection. The router publishes it on every
+            // snapshot; absent means no FC state was read this tick.
+            bool_of("fcReachable"),
             bool_of("mavlinkAlive"),
             str_of("fcVariant"),
             str_of("fcFirmware"),

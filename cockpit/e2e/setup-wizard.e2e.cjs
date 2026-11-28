@@ -206,7 +206,7 @@ const CASES = {
 
 async function mock(page, focus, profile) {
   // Only the agent's own routes: a Vite dev server also serves source modules
-  // under `/src/shared/api/`, which must load as usual.
+  // (the app's and web-shared's), which must load as usual.
   await page.route((url) => url.pathname.startsWith("/api/"), (route) => {
     const p = new URL(route.request().url()).pathname;
     const json = (b, s = 200) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });

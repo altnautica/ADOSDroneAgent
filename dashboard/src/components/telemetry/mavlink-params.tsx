@@ -14,9 +14,9 @@ import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useResource } from "@/hooks/use-resource";
 import { useSnapshot } from "@/hooks/use-snapshot";
-import { ApiError, apiFetch } from "@/shared/api-fetch";
-import { resolveFirmwareType } from "@/shared/api/fc-firmware";
-import { loadParamMetadata } from "@/shared/api/param-metadata";
+import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { resolveFirmwareType } from "@ados/web-shared/api/fc-firmware.ts";
+import { loadParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
 import {
   buildRows,
   paramWriteBlock,
@@ -24,8 +24,8 @@ import {
   filterRows,
   type FilterState,
   type ParamRow,
-} from "@/shared/api/params";
-import { toast } from "@/shared/api/toast";
+} from "@ados/web-shared/api/params.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
 import { cn } from "@/lib/utils";
 import { useParamsStore } from "@/stores/params-store";
 

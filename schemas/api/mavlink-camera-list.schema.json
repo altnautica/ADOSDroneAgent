@@ -1,0 +1,117 @@
+{
+  "$defs": {
+    "MavlinkCamera": {
+      "description": "One advertised camera, as the list reports it. Fields are in sorted-key\norder, the order the list has always served them in.",
+      "properties": {
+        "cam_definition_uri": {
+          "description": "The camera definition file URI; empty when the camera has none.",
+          "type": "string"
+        },
+        "can_capture_image": {
+          "description": "`CAMERA_CAP_FLAGS_CAPTURE_IMAGE`: a capture is accepted.",
+          "type": "boolean"
+        },
+        "can_capture_video": {
+          "description": "`CAMERA_CAP_FLAGS_CAPTURE_VIDEO`.",
+          "type": "boolean"
+        },
+        "can_focus": {
+          "description": "`CAMERA_CAP_FLAGS_HAS_BASIC_FOCUS`.",
+          "type": "boolean"
+        },
+        "can_zoom": {
+          "description": "`CAMERA_CAP_FLAGS_HAS_BASIC_ZOOM`: a zoom is accepted.",
+          "type": "boolean"
+        },
+        "component_id": {
+          "description": "The MAVLink component the camera answers from; the address a capture or\nzoom names.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "firmware_version": {
+          "description": "`firmware_version` as sent: `(dev << 24) | (patch << 16) | (minor << 8) | major`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "flags": {
+          "description": "The raw `CAMERA_CAP_FLAGS` bitmask.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "focal_length_mm": {
+          "description": "Focal length in millimetres (the message's `f32`, widened); `null` when\nthe camera does not say.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "has_video_stream": {
+          "description": "`CAMERA_CAP_FLAGS_HAS_VIDEO_STREAM`.",
+          "type": "boolean"
+        },
+        "lens_id": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "resolution_h": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resolution_v": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vendor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cam_definition_uri",
+        "can_capture_image",
+        "can_capture_video",
+        "can_focus",
+        "can_zoom",
+        "component_id",
+        "firmware_version",
+        "flags",
+        "focal_length_mm",
+        "has_video_stream",
+        "lens_id",
+        "model",
+        "resolution_h",
+        "resolution_v",
+        "vendor"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The cameras the flight controller's system advertises.",
+  "properties": {
+    "cameras": {
+      "items": {
+        "$ref": "#/$defs/MavlinkCamera"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "cameras"
+  ],
+  "title": "MavlinkCameraList",
+  "type": "object"
+}

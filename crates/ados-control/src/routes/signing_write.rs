@@ -47,7 +47,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
@@ -55,9 +55,9 @@ use time::OffsetDateTime;
 use ados_protocol::mavlink::ardupilotmega::{MavMessage, SETUP_SIGNING_DATA};
 use ados_protocol::mavlink::{self, MavHeader};
 
-use crate::ipc::{AckStream, FrameRead};
-use crate::routes::detail;
-use crate::state::AppState;
+use ados_control_core::ipc::{AckStream, FrameRead};
+use ados_control_core::routes::detail;
+use ados_control_core::state::AppState;
 
 mod frames;
 
@@ -90,7 +90,7 @@ const TEN_US_PER_SECOND: f64 = 100_000.0;
 /// exactly 64 lowercase hex chars (NEVER logged); the three target/link fields fall
 /// back to their documented defaults when omitted. The numeric fields are bounded in
 /// the handler, so an out-of-range value is a 400, not a clamp.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct EnrollRequest {
     /// The 32-byte MAVLink signing key as 64 lowercase hex chars. Sensitive: never
     /// logged, and the parsed bytes are zeroized before the route returns.
@@ -111,6 +111,28 @@ pub struct EnrollRequest {
     pub agent_holds_key: bool,
 }
 
+/// `POST /api/mavlink/signing/enroll-fc` on success: the key went out twice.
+/// `key_id` is the first 8 hex chars of sha256(key), never the key;
+/// `enrolled_at` is ISO-8601 UTC at seconds precision.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct EnrollAnswer {
+    pub sent: bool,
+    /// A frame from the target signed with the new key was seen.
+    pub verified: bool,
+    pub key_id: String,
+    pub enrolled_at: String,
+    /// The agent kept the key for its own frames (`mavlink.agent_signing`).
+    pub agent_holds_key: bool,
+}
+
+/// `POST /api/mavlink/signing/disable-on-fc` on success: the clear went out.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct DisableAnswer {
+    pub sent: bool,
+    /// An unsigned frame from the target was seen after the clear.
+    pub verified: bool,
+}
+
 /// `POST /api/mavlink/signing/enroll-fc` → push a 32-byte signing key to the FC.
 ///
 /// Gates on the FC being connected (`503` when not), parses+validates the hex key
@@ -122,32 +144,46 @@ pub struct EnrollRequest {
 /// `503 "MAVLink command link unavailable"`; any other failure is
 /// `500 "enrollment failed"`. The parsed key bytes are zeroized before the
 /// route returns on every path.
-pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequest>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn enroll_fc(
+    State(state): State<AppState>,
+    Json(req): Json<EnrollRequest>,
+) -> Result<Json<EnrollAnswer>, Response> {
     if !state.fc_connected() {
-        return detail(StatusCode::SERVICE_UNAVAILABLE, "FC not connected");
+        return Err(detail(StatusCode::SERVICE_UNAVAILABLE, "FC not connected"));
     }
 
     // Parse + validate the field bounds, then the
     // hex. A bad body is a 400 before any send.
-    let fc = crate::fc_target::fc_target(&state);
+    let fc = ados_control_core::fc_target::fc_target(&state);
     let target_system = match bounded_u8(req.target_system.unwrap_or(i64::from(fc.0)), 1, 255) {
         Ok(v) => v,
-        Err(()) => return detail(StatusCode::BAD_REQUEST, "target_system out of range"),
+        Err(()) => {
+            return Err(detail(
+                StatusCode::BAD_REQUEST,
+                "target_system out of range",
+            ))
+        }
     };
     let target_component = match bounded_u8(req.target_component.unwrap_or(i64::from(fc.1)), 0, 255)
     {
         Ok(v) => v,
-        Err(()) => return detail(StatusCode::BAD_REQUEST, "target_component out of range"),
+        Err(()) => {
+            return Err(detail(
+                StatusCode::BAD_REQUEST,
+                "target_component out of range",
+            ))
+        }
     };
     if !(0..=255).contains(&req.link_id) {
-        return detail(StatusCode::BAD_REQUEST, "link_id out of range");
+        return Err(detail(StatusCode::BAD_REQUEST, "link_id out of range"));
     }
 
     // A non-64-char or non-hex body is a 400 carrying the exact error message
     // clients show. The returned bytes are sensitive.
     let mut key = match parse_key_hex(&req.key_hex) {
         Ok(bytes) => bytes,
-        Err(msg) => return detail(StatusCode::BAD_REQUEST, msg),
+        Err(msg) => return Err(detail(StatusCode::BAD_REQUEST, msg)),
     };
 
     // Build the SETUP_SIGNING frame once (the same bytes are sent twice). The
@@ -160,7 +196,10 @@ pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequ
         Err(()) => {
             zeroize(&mut key);
             tracing::error!("signing enroll frame serialize failed");
-            return detail(StatusCode::INTERNAL_SERVER_ERROR, "enrollment failed");
+            return Err(detail(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "enrollment failed",
+            ));
         }
     };
 
@@ -171,10 +210,10 @@ pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequ
         Err(e) => {
             zeroize(&mut key);
             tracing::warn!(error = %e, "signing enroll connect failed");
-            return detail(
+            return Err(detail(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "MAVLink command link unavailable",
-            );
+            ));
         }
     };
 
@@ -183,10 +222,10 @@ pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequ
     if let Err(e) = stream.write_frame(&frame).await {
         zeroize(&mut key);
         tracing::warn!(error = %e, "signing enroll send (1/2) failed");
-        return detail(
+        return Err(detail(
             StatusCode::SERVICE_UNAVAILABLE,
             "MAVLink command link unavailable",
-        );
+        ));
     }
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     if let Err(e) = stream.write_frame(&frame).await {
@@ -198,7 +237,7 @@ pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequ
         // Report the ambiguity instead, and hand back the fingerprint so the
         // GCS can name the key the operator must keep.
         tracing::error!(error = %e, key_id = %key_id, "signing enroll send (2/2) failed after first frame was sent");
-        return (
+        return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({
                 "detail": "enrollment may have partially applied: the first SETUP_SIGNING frame \
@@ -209,7 +248,7 @@ pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequ
                 "key_id": key_id,
             })),
         )
-            .into_response();
+            .into_response());
     }
 
     let verified = observe(&mut stream, VERIFY_WINDOW, |f| {
@@ -223,17 +262,13 @@ pub async fn enroll_fc(State(state): State<AppState>, Json(req): Json<EnrollRequ
 
     // Log the fingerprint only, never the key.
     tracing::info!(key_id = %key_id, link_id = req.link_id, target_system, verified, agent_holds_key, "signing enroll sent");
-    (
-        StatusCode::OK,
-        Json(json!({
-            "sent": true,
-            "verified": verified,
-            "key_id": key_id,
-            "enrolled_at": enrolled_at,
-            "agent_holds_key": agent_holds_key,
-        })),
-    )
-        .into_response()
+    Ok(Json(EnrollAnswer {
+        sent: true,
+        verified,
+        key_id,
+        enrolled_at,
+        agent_holds_key,
+    }))
 }
 
 /// The agent-held key file, beside the agent config.
@@ -249,7 +284,7 @@ fn agent_key_path(state: &AppState) -> std::path::PathBuf {
 /// Store the enrolled key for the router when `mavlink.agent_signing` is on.
 /// Returns whether the key is now held by the agent.
 fn store_agent_key(state: &AppState, key: &[u8]) -> bool {
-    let config = crate::config::load_config_object(&state.pairing_paths.config);
+    let config = ados_control_core::config::load_config_object(&state.pairing_paths.config);
     let enabled = config
         .pointer("/mavlink/agent_signing")
         .and_then(serde_json::Value::as_bool)
@@ -278,7 +313,7 @@ fn delete_agent_key(state: &AppState) {
 
 /// The optional `POST .../disable-on-fc` body: the same target an enrolment names,
 /// so an FC enrolled at a system id other than 1 is the one that gets cleared.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct DisableRequest {
     #[serde(default)]
     pub target_system: Option<i64>,
@@ -299,17 +334,18 @@ pub struct DisableRequest {
 /// it is dropped and `verified` stays false. A socket failure is
 /// `503 "MAVLink command link unavailable"`; any other failure is
 /// `500 "disable failed"`.
+#[allow(clippy::result_large_err)]
 pub async fn disable_on_fc(
     State(state): State<AppState>,
     body: Option<Json<DisableRequest>>,
-) -> Response {
+) -> Result<Json<DisableAnswer>, Response> {
     if !state.fc_connected() {
-        return detail(StatusCode::SERVICE_UNAVAILABLE, "FC not connected");
+        return Err(detail(StatusCode::SERVICE_UNAVAILABLE, "FC not connected"));
     }
-    let fc = crate::fc_target::fc_target(&state);
+    let fc = ados_control_core::fc_target::fc_target(&state);
     let (target_system, target_component) = match disable_target(body.map(|Json(b)| b), fc) {
         Ok(t) => t,
-        Err(msg) => return detail(StatusCode::BAD_REQUEST, msg),
+        Err(msg) => return Err(detail(StatusCode::BAD_REQUEST, msg)),
     };
 
     let zero_key = [0u8; SIGNING_KEY_LEN];
@@ -317,7 +353,7 @@ pub async fn disable_on_fc(
         Ok(bytes) => bytes,
         Err(()) => {
             tracing::error!("signing disable frame serialize failed");
-            return detail(StatusCode::INTERNAL_SERVER_ERROR, "disable failed");
+            return Err(detail(StatusCode::INTERNAL_SERVER_ERROR, "disable failed"));
         }
     };
 
@@ -325,18 +361,18 @@ pub async fn disable_on_fc(
         Ok(s) => s,
         Err(e) => {
             tracing::warn!(error = %e, "signing disable connect failed");
-            return detail(
+            return Err(detail(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "MAVLink command link unavailable",
-            );
+            ));
         }
     };
     if let Err(e) = stream.write_frame(&frame).await {
         tracing::warn!(error = %e, "signing disable send failed");
-        return detail(
+        return Err(detail(
             StatusCode::SERVICE_UNAVAILABLE,
             "MAVLink command link unavailable",
-        );
+        ));
     }
     delete_agent_key(&state);
 
@@ -350,11 +386,10 @@ pub async fn disable_on_fc(
         verified,
         "signing disable sent"
     );
-    (
-        StatusCode::OK,
-        Json(json!({ "sent": true, "verified": verified })),
-    )
-        .into_response()
+    Ok(Json(DisableAnswer {
+        sent: true,
+        verified,
+    }))
 }
 
 /// Read FC frames off `stream` until one satisfies `matches` or `window` closes.

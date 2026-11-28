@@ -27,9 +27,9 @@ import {
   type PluginManifestSummary,
   type PluginSource,
   type RiskLevel,
-} from "@/shared/api/plugin-install";
-import { toast } from "@/shared/api/toast";
-import "@/shared/i18n";
+} from "@ados/web-shared/api/plugin-install.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import "@ados/web-shared/i18n.ts";
 
 const RISK_CLASS: Record<RiskLevel, string> = {
   low: "border-ok/50 text-ok",

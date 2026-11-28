@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { formatParamValue } from "@/shared/api/params";
+import { formatParamValue } from "@ados/web-shared/api/params.ts";
 
 interface Props {
   /** Enum code → label. */

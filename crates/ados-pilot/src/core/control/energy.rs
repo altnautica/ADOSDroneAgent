@@ -206,11 +206,11 @@ impl Pilot {
         now_ms: u64,
     ) -> Reserve {
         if let Some(s) = self.fc.battery_current_a {
-            self.sup.energy.sample(s, now_ms);
+            self.fs.energy.sample(s, now_ms);
         }
         let local = self.fc.fresh_local(now_ms);
         let v_now = local.map_or(0.0, |l| l.vn.hypot(l.ve));
-        self.sup.energy.sample_speed(v_now, now_ms);
+        self.fs.energy.sample_speed(v_now, now_ms);
         // The countdown and the way flown on through it: none once the FC
         // returns or lands, else all of it, running or not. Counting only
         // what is left of a running one made the need fall as it ran, so a
@@ -229,7 +229,7 @@ impl Pilot {
         let way = Way {
             len_m: back_m + v_now * countdown_s,
             h_m: self.fc.ekf_height(now_ms).unwrap_or(0.0),
-            v_ret_mps: v_ret_mps(wp_mps, self.sup.energy.flown_mps()),
+            v_ret_mps: v_ret_mps(wp_mps, self.fs.energy.flown_mps()),
             v_dn_mps: get("WP_SPD_DN")
                 .or_else(|| get("WPNAV_SPEED_DN").map(|cm| cm / 100.0))
                 .unwrap_or(V_DN_DEFAULT_MPS),
@@ -246,7 +246,7 @@ impl Pilot {
             short: false,
             return_s: t,
         };
-        let (Some(c), Some(i)) = (get("BATT_CAPACITY"), self.sup.energy.current_a(now_ms)) else {
+        let (Some(c), Some(i)) = (get("BATT_CAPACITY"), self.fs.energy.current_a(now_ms)) else {
             return floor;
         };
         let keep = keep_mah(c, low_pct, get("BATT_CRT_MAH"));

@@ -20,30 +20,29 @@ log = get_logger("setup.hardware_check")
 
 
 def _check_board() -> HardwareCheckItem:
-    try:
-        from ados.hal.detect import detect_board
+    from ados.hal.board import current_board
 
-        info = detect_board()
-        detail = (
-            f"{info.name} ({info.model}). "
-            f"{info.cpu_cores} cores, {info.ram_mb} MB RAM, tier {info.tier}."
-        )
-        return HardwareCheckItem(
-            id="board",
-            label="Companion compute",
-            required=True,
-            state="ok",
-            detail=detail,
-        )
-    except Exception as exc:  # pragma: no cover - HAL failure is non-fatal
+    info = current_board()
+    if info is None:
         return HardwareCheckItem(
             id="board",
             label="Companion compute",
             required=True,
             state="warning",
-            detail=f"Could not fingerprint board: {exc}",
-            fix_hint="Check that /proc/device-tree/model is readable.",
+            detail="The board fingerprint is not published yet.",
+            fix_hint="Start the agent: its supervisor publishes /run/ados/board.json at startup.",
         )
+    detail = (
+        f"{info.name} ({info.model}). "
+        f"{info.cpu_cores} cores, {info.ram_mb} MB RAM, tier {info.tier}."
+    )
+    return HardwareCheckItem(
+        id="board",
+        label="Companion compute",
+        required=True,
+        state="ok",
+        detail=detail,
+    )
 
 
 _FIRMWARE_NAMES = {

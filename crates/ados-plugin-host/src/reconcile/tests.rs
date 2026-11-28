@@ -103,7 +103,7 @@ async fn tampered_binary_stops_plugin() {
             &socket_dir,
             issuer,
             Arc::new(crate::EventBus::new()),
-            Arc::new(crate::NoopHost),
+            Arc::new(crate::realhost::RealHost::new()),
         )
         .with_token_mint(mint.clone()),
     );

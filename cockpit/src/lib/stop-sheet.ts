@@ -3,7 +3,7 @@
 // labelled `stop.hold_label` at rest that counts down (`hold.keep_holding`)
 // while held.
 
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 export function stopSheetTitle(): string {
   return specText("cockpit.estop");

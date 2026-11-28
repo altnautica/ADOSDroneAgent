@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`DELETE /wfb/pair/{device_id}`: the released drone and the fleet roster\nafter the release.",
+  "properties": {
+    "device_id": {
+      "type": "string"
+    },
+    "released": {
+      "description": "Always `true`.",
+      "type": "boolean"
+    },
+    "slots": {
+      "description": "The remaining slot table.",
+      "items": true,
+      "type": "array"
+    }
+  },
+  "required": [
+    "device_id",
+    "released",
+    "slots"
+  ],
+  "title": "SlotReleased",
+  "type": "object"
+}

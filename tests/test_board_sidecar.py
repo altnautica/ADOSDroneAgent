@@ -94,21 +94,19 @@ def test_the_declared_document_reports_a_real_accelerator():
     assert plain["has_accelerator"] is False
 
 
-def test_the_document_carries_the_profile_stem_button_and_encoder_pins():
-    from ados.hal.detect import _board_from_profile, _load_board_profiles
+def test_the_profiles_carry_the_button_and_encoder_pins_the_document_publishes():
+    from ados.hal.detect import load_board_profile
 
-    profiles = {p.stem: p for p in _load_board_profiles()}
-    cm5 = _board_from_profile(profiles["cm5"], "Raspberry Pi CM5", 4096, 4).to_dict()
-    assert cm5["profile"] == "cm5"
-    assert cm5["buttons"] is None
-    assert cm5["encoder"] is None
+    cm5 = load_board_profile("cm5")
+    assert cm5 is not None and cm5.buttons is None and cm5.encoder is None
 
-    rpi4 = _board_from_profile(profiles["rpi4b"], "", 4096, 4).to_dict()
-    assert rpi4["profile"] == "rpi4b"
-    assert rpi4["buttons"] == {"up": 5, "down": 6, "select": 13, "back": 19}
+    rpi4 = load_board_profile("rpi4b")
+    assert rpi4 is not None and rpi4.buttons is not None
+    assert rpi4.buttons.model_dump() == {"up": 5, "down": 6, "select": 13, "back": 19}
 
-    rock5c = _board_from_profile(profiles["rock-5c-lite"], "", 16000, 8).to_dict()
-    assert rock5c["encoder"] == {"a": 130, "b": 133, "sw": 140}
+    rock5c = load_board_profile("rock-5c-lite")
+    assert rock5c is not None and rock5c.encoder is not None
+    assert rock5c.encoder.model_dump() == {"a": 130, "b": 133, "sw": 140}
 
 
 def test_python_no_longer_writes_the_sidecar():
@@ -119,9 +117,11 @@ def test_python_no_longer_writes_the_sidecar():
     not grow one back. Mentions of the path in comments and the generated
     contract table are fine; a WRITE through `BOARD_JSON` is not.
     """
+    import ados.hal.board as board
     import ados.hal.detect as detect
 
     assert not hasattr(detect, "persist_board_sidecar")
+    assert not hasattr(board, "persist_board_sidecar")
 
     write_calls = re.compile(
         r"BOARD_JSON[^\n]*\.(write_text|write_bytes|open)\("

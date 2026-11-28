@@ -11,15 +11,19 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from ._bounds import U16_MAX
+from ._hints import REBOOT_MODEL
 
 
 class RestApiConfig(BaseModel):
+    # The HTTP listener binds these at startup.
+    model_config = REBOOT_MODEL
+
     enabled: bool = True
     # IPv4 wildcard. See EndpointConfig.host comment — the actual
     # listener binds dual-stack via a separate helper that creates
     # both AF_INET and AF_INET6 sockets at startup.
     host: str = "0.0.0.0"
-    port: int = Field(default=8080, ge=0, le=U16_MAX)
+    port: int = Field(default=8080, ge=1, le=U16_MAX)
 
 
 class ApiConfig(BaseModel):

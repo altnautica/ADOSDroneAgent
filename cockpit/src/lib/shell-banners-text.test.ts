@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/shared/hud/spec-text", () => ({
+vi.mock("@ados/web-shared/hud/spec-text.ts", () => ({
   specText: (key: string, args: Record<string, unknown> = {}) => `<${key}${JSON.stringify(args)}>`,
 }));
 
 import { shellBanners } from "@/lib/shell-banners";
-import strings from "@/shared/cockpit-spec/setup-strings.json";
+import strings from "@ados/web-shared/cockpit-spec/setup-strings.json";
 
 describe("agent-offline banner text", () => {
   it("comes from the spec string", () => {

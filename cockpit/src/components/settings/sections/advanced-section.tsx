@@ -17,12 +17,12 @@ import {
   logLevelFrom,
   overrideRequest,
   type LogLevel,
-} from "@/lib/settings/advanced";
-import { sectionVerdict } from "@/lib/settings/apply-form";
+} from "@ados/web-shared/settings/advanced.ts";
+import { sectionVerdict } from "@ados/web-shared/settings/apply-form.ts";
 import { useConfigStore } from "@/stores/config-store";
-import { postApply } from "@/shared/api/apply-actions";
-import { toast } from "@/shared/api/toast";
-import "@/shared/i18n";
+import { postApply } from "@ados/web-shared/api/apply-actions.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import "@ados/web-shared/i18n.ts";
 import { SectionGroup } from "./section-kit";
 import { toastActionError, useAgentConfig } from "./section-hooks";
 

@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { OnScreenKeyboard } from "@/components/settings/on-screen-keyboard";
 import { OnScreenNumpad } from "@/components/settings/on-screen-numpad";
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 export function KeyboardPanel({
   value,

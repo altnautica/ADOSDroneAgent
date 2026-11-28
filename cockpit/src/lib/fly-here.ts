@@ -6,17 +6,17 @@
 // flying. On the ground the same gesture opens the Launch sheet with the
 // point as its go-to.
 
-import layoutJson from "@/shared/cockpit-spec/layout.json";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { flyHereOffered, type FlyHereFc, type FlyHereReason } from "@/shared/hud/fly-here-offer";
-import { CHIP_STALE_AFTER_MS } from "@/shared/hud/flight-state";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { flyHereOffered, type FlyHereFc, type FlyHereReason } from "@ados/web-shared/hud/fly-here-offer.ts";
+import { CHIP_STALE_AFTER_MS } from "@ados/web-shared/hud/flight-state.ts";
 import { isValidFix, latLonToEN, type LatLon, type MapView } from "@/lib/minimap-geometry";
 import type { VehicleState } from "@/lib/types";
 import { ackText } from "@/lib/mav-result";
 import { sendCommand, type CommandResponse } from "@/lib/api";
-import { ApiError, errorDetail, isAuthChallenge } from "@/shared/api-fetch";
-import { refusalText } from "@/shared/hud/refusal";
-import { hasSpecText, specText } from "@/shared/hud/spec-text";
+import { ApiError, errorDetail, isAuthChallenge } from "@ados/web-shared/api-fetch.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { hasSpecText, specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** Press this long on a map, without moving, to pick a point
  *  (`layout.json` `map_long_press_ms`). */

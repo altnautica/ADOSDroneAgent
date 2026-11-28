@@ -20,35 +20,46 @@
 //! shipped wire form a GCS already parses, so it stays fixed.
 
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde_json::{json, Value};
+use schemars::JsonSchema;
+use serde::Serialize;
+
+/// The `501` body of `POST /api/can/passthrough`. Field order is the wire
+/// order (`error` then `message`).
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CanPassthroughUnavailable {
+    pub error: &'static str,
+    pub message: &'static str,
+}
 
 /// `POST /api/can/passthrough` → `501` with the fixed not-implemented envelope.
 ///
 /// The envelope key order (`error` then `message`) is load-bearing: it is the
 /// byte form already on the wire, so it is pinned rather than left to chance.
-pub async fn can_passthrough() -> Response {
-    let body: Value = json!({
-        "error": "not_implemented",
-        "message": "CAN passthrough planned for future agent-side support",
-    });
-    (StatusCode::NOT_IMPLEMENTED, Json(body)).into_response()
+pub async fn can_passthrough() -> (StatusCode, Json<CanPassthroughUnavailable>) {
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        Json(CanPassthroughUnavailable {
+            error: "not_implemented",
+            message: "CAN passthrough planned for future agent-side support",
+        }),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use axum::body::to_bytes;
+    use axum::response::IntoResponse;
     use http::header::CONTENT_TYPE;
-
+    use serde_json::Value;
     /// The handler answers `501` with the exact not-implemented envelope: the two
     /// keys `error` and `message`, in that order. Asserting on the serialized
     /// bytes pins both the field order and the compact JSON form (no inter-token
     /// spaces) the GCS parses.
     #[tokio::test]
     async fn passthrough_is_the_fixed_501_envelope() {
-        let resp = can_passthrough().await;
+        let resp = can_passthrough().await.into_response();
         // 501 Not Implemented: a planned surface, distinguishable from a missing
         // route's 404.
         assert_eq!(resp.status(), StatusCode::NOT_IMPLEMENTED);

@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "McpTokenStatus": {
+      "description": "One minted token's metadata. No secret.",
+      "properties": {
+        "allowed_nodes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "created_at": {
+          "description": "Unix seconds (fractional) the token was minted.",
+          "format": "double",
+          "type": "number"
+        },
+        "expired": {
+          "type": "boolean"
+        },
+        "expires_at": {
+          "description": "Unix milliseconds the token expires.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "label": {
+          "type": "string"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "scopes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "token_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed_nodes",
+        "created_at",
+        "expired",
+        "expires_at",
+        "label",
+        "revoked",
+        "scopes",
+        "token_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/mcp/status`: the accept-flag posture and the minted-token\nregistry. Fields in sorted wire order.",
+  "properties": {
+    "accept_enabled": {
+      "description": "Whether the LAN edge honours a minted token (`mcp.token_accept_enabled`).",
+      "type": "boolean"
+    },
+    "any_minted": {
+      "type": "boolean"
+    },
+    "tokens": {
+      "items": {
+        "$ref": "#/$defs/McpTokenStatus"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "accept_enabled",
+    "any_minted",
+    "tokens"
+  ],
+  "title": "McpStatus",
+  "type": "object"
+}

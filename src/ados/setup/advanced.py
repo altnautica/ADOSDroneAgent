@@ -7,7 +7,7 @@ Persists the two advanced controls the operator can change:
   ``/etc/ados/config.yaml`` via the runtime's ``write_config``. It takes
   effect the next time a service (re)starts.
 * ``board_override`` is written to ``/etc/ados/board_override`` (the file
-  ``ados.hal.detect`` and the Rust board-sidecar writer both read to force a
+  the Rust board-sidecar writer reads, at the next supervisor start, to force a
   HAL board profile). The accepted value is the board-profile YAML filename
   STEM (``cubie-a7s``, ``rock-5c-lite``) — the one grammar every consumer of
   that file agrees on. Clearing it removes the file so detection falls back to
@@ -38,7 +38,7 @@ def board_override_path() -> Path:
     """Path of the board-override file the HAL detector reads.
 
     Defaults to ``ADOS_ETC_DIR / "board_override"`` (``/etc/ados`` in
-    production, the same file ``ados.hal.detect`` reads). The directory
+    production, the same file the board-sidecar writer reads). The directory
     honors the ``ADOS_ETC_DIR`` environment override so tests and dev
     sandboxes can redirect the write off the real ``/etc``.
     """

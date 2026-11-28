@@ -152,8 +152,8 @@ pub struct VideoOrchestrator {
     /// holds its PID and pushes nothing, and the health check used to accept
     /// exactly that as healthy.
     pub(crate) cloud_push_progress: ProgressTracker,
-    /// When the current one-shot SEI tap session began, or `None` when no tap
-    /// is running. A `--once` tap is expected to EXIT, so `!is_running()` is
+    /// When the current SEI tap session began, or `None` when no tap is
+    /// running. A session's `ffmpeg` is expected to EXIT, so `!is_running()` is
     /// its correct respawn trigger — but a session that never returns (an RTSP
     /// connect that blocks forever) stays `is_running()` and the exit check can
     /// never fire, so latency telemetry stops silently. This bounds one
@@ -241,7 +241,14 @@ pub struct VideoOrchestrator {
     /// the error state retries at once instead of on the next health tick.
     pub(crate) camera_plugged: Arc<Notify>,
 
-    pub(crate) python_executable: String,
+    /// The camera probe a discovery runs ([`discover::probe_host`]; tests
+    /// substitute a fixed roster).
+    pub(crate) camera_probe: discover::CameraProbe,
+    /// The SEI tap's `ffmpeg` (tests substitute a stand-in).
+    pub(crate) sei_tap_program: &'static str,
+    /// The sim-clock relay follower the SEI tap reads ADOS time from, started
+    /// with the first tap session on a node following the simulator's clock.
+    pub(crate) sei_clock: Option<Arc<ados_protocol::simclock::SimFeed>>,
     pub(crate) env: EncoderEnv,
 
     /// Override for the camera-state sidecar path. `None` ⇒ the canonical
@@ -369,7 +376,9 @@ impl VideoOrchestrator {
             last_discovery_at: None,
             restart_lock: Arc::new(Mutex::new(())),
             camera_plugged: Arc::new(Notify::new()),
-            python_executable: discover::python_executable(),
+            camera_probe: discover::probe_host,
+            sei_tap_program: "ffmpeg",
+            sei_clock: None,
             env,
             camera_state_path: None,
             presence_sources: crate::camera_presence::PresenceSources::system(),

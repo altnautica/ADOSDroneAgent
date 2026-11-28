@@ -5,16 +5,13 @@
 //! runner's connection, verifies a per-process capability token at the `hello`
 //! handshake, then gates every request on its required capability before
 //! routing. The wire — length-prefixed msgpack envelopes and the pipe-delimited
-//! HMAC capability token — lives in the `ados-protocol` crate, which is
-//! byte-parity tested against the Python supervisor. This crate composes that
-//! wire; it re-implements none of it.
+//! HMAC capability token — lives in the `ados-protocol` crate. This crate
+//! composes that wire; it re-implements none of it.
 //!
 //! Scope: the server, the dispatch table, the capability gate, the in-process
-//! event bus, and the host-service facade. The full event/ping surface is
-//! wired; the 17 host-coupled methods route to a [`host::HostServices`] trait
-//! whose default [`host::NoopHost`] returns the `not_implemented` shape,
-//! mirroring the Python `_handle_*` stub bodies until the agent's service
-//! surfaces expose stable hooks (the real wiring is [`realhost::RealHost`]).
+//! event bus, and the host-service facade. The event/ping surface is served
+//! in-process; every host-coupled method routes to the
+//! [`host::HostServices`] trait, which [`realhost::RealHost`] implements.
 //! Plugin lifecycle (install / enable / disable / remove / archive / signing /
 //! state) lives here too, in the modules below; the plugin SDK ships as the
 //! separate `ados-sdk` crate.
@@ -24,7 +21,7 @@
 //!   producing the exact wire error strings.
 //! - [`handlers`] — the in-process event bus, topic matching, the per-topic
 //!   publish/subscribe checks, and host-method routing.
-//! - [`host`] — the [`host::HostServices`] facade trait and [`host::NoopHost`].
+//! - [`host`] — the [`host::HostServices`] facade trait.
 //! - [`server`] — the per-plugin socket server: handshake, dispatch loop, and
 //!   event push path.
 //!
@@ -38,8 +35,19 @@
 //! - [`systemd`] — the per-plugin unit + slice string builders.
 //! - [`supervisor`] — the lifecycle controller tying the above together.
 //! - [`errors`] — the lifecycle error hierarchy.
+//!
+//! The `host` feature (on by default) adds the running daemon: `realhost`, the
+//! host services wired to the agent's other services (video, mDNS, parameter
+//! validation), and `daemon`. Without it the crate is the plugin lifecycle
+//! library alone: a consumer that only installs, updates or revokes plugins (the
+//! cloud relay) builds with `default-features = false` and links none of those
+//! services.
 
 pub mod archive;
+// Most argument helpers serve the host methods in `realhost`; the lifecycle
+// build without the `host` feature uses only the few the control socket and
+// the event bus read.
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 mod args;
 pub mod attestation;
 pub mod auto_update;
@@ -47,13 +55,12 @@ pub mod backend;
 pub mod button_client;
 pub mod control;
 pub mod control_client;
-#[cfg(unix)]
+#[cfg(all(unix, feature = "host"))]
 pub mod daemon;
 pub mod dispatch;
 pub mod download;
 pub mod errors;
 pub mod event_export;
-pub mod frame_link;
 pub mod handlers;
 pub mod host;
 pub mod inventory;
@@ -63,6 +70,7 @@ pub mod manifest;
 pub mod pic_gate;
 pub mod pilot_client;
 pub mod plugin_account;
+#[cfg(feature = "host")]
 pub mod realhost;
 pub mod reconcile;
 pub mod sandbox;
@@ -93,7 +101,7 @@ pub use errors::{
     SupervisorError,
 };
 pub use handlers::{Event, EventBus};
-pub use host::{FlightServices, HostResult, HostServices, NoopHost};
+pub use host::{FlightServices, HostResult, HostServices};
 pub use invoke::{InvokeRegistry, InvokeRequest, DEFAULT_INVOKE_TIMEOUT};
 pub use manifest::{AgentRuntime, PluginManifest};
 pub use reconcile::{PluginReconciler, ReconcileReport};
@@ -201,12 +209,8 @@ mod capability_enforcement_guard {
         // metadata that understates the protection actually in place -- the
         // safe direction, but still a surface saying something untrue about
         // itself, and one a reader would use to decide what to audit.
-        // A cap that gates only methods this host answers `not_implemented`
-        // grants nothing, so the catalog may declare it unenforced.
-        let ungrantable = crate::realhost::RealHost::ungrantable_caps();
         let under: Vec<String> = actually_gated()
             .into_iter()
-            .filter(|c| !ungrantable.contains(c))
             .filter(|c| {
                 ados_protocol::capabilities::get_agent_capability(c).is_some_and(|m| !m.enforced)
             })

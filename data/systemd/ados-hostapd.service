@@ -51,6 +51,3 @@ MemoryMax=32M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-hostapd
-
-[Install]
-WantedBy=ados-supervisor.service

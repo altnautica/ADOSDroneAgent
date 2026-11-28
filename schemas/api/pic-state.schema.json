@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /pic`: the arbiter's state fields as `ados-pic` reports them, each\n`null` when the arbiter did not report it.",
+  "properties": {
+    "claim_counter": true,
+    "claimed_by": true,
+    "claimed_since": true,
+    "primary_gamepad_id": true,
+    "state": true
+  },
+  "required": [
+    "claim_counter",
+    "claimed_by",
+    "claimed_since",
+    "primary_gamepad_id",
+    "state"
+  ],
+  "title": "PicState",
+  "type": "object"
+}

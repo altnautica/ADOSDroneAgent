@@ -5,7 +5,6 @@ use ados_protocol::pilot::{Mission, Owner, VehicleClass};
 
 use super::super::Pilot;
 use super::ActionRes;
-use crate::flows::LaunchStep;
 
 impl Pilot {
     /// The router's mission state, or `None` while it is unknown. A
@@ -20,12 +19,7 @@ impl Pilot {
         }
         self.sup.stall.on_mission(m.as_ref());
         self.mission = m;
-        if completed
-            && self
-                .launch
-                .as_ref()
-                .is_some_and(|l| l.after == "mission" && l.step == LaunchStep::Done)
-        {
+        if completed && self.launcher.done_into("mission") {
             self.when_done(now_ms);
         }
     }
@@ -42,14 +36,12 @@ impl Pilot {
     }
 
     pub(super) fn do_pause(&mut self, now_ms: u64) -> ActionRes {
-        if let Some(l) = &self.launch {
-            if l.step != LaunchStep::Done {
-                self.launch = None;
-                if self.fc.armed && self.fc.landed() {
-                    let m = self.tx().arm(false, false);
-                    self.mav(m);
-                    return Ok(());
-                }
+        if self.launcher.unfinished() {
+            self.launcher.clear();
+            if self.fc.armed && self.fc.landed() {
+                let m = self.tx().arm(false, false);
+                self.mav(m);
+                return Ok(());
             }
         }
         if !self.fc.armed {

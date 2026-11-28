@@ -4,7 +4,7 @@
 
 import { usePilot } from "@/hooks/use-pilot";
 import { useSkillContext } from "@/hooks/use-skill-context";
-import { skillDetail } from "@/shared/hud/skill-detail";
+import { skillDetail } from "@ados/web-shared/hud/skill-detail.ts";
 import { resolveSkillState, type Skill, type SkillContext, type SkillState } from "@/lib/skills";
 import { useExtensionsStore } from "@/stores/extensions-store";
 

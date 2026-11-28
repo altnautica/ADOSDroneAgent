@@ -19,6 +19,7 @@ use super::presence::PresenceFlags;
 
 /// The consolidated status body. Field order is the wire order.
 #[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "StatusFull")]
 pub struct StatusFullResponse {
     pub(crate) version: String,
     /// The service uptime from the router snapshot, else the process uptime.
@@ -33,7 +34,7 @@ pub struct StatusFullResponse {
     pub(crate) perception_tier: String,
     #[serde(rename = "perceptionOffloadTarget")]
     pub(crate) perception_offload_target: Option<String>,
-    pub(crate) health: Value,
+    pub(crate) health: crate::routes::status::SystemHealth,
     pub(crate) fc_connected: bool,
     #[schemars(with = "String")]
     pub(crate) fc_port: Value,

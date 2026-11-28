@@ -13,11 +13,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LEASE_OWNER } from "@/lib/lease-owner";
 import { FEED_HOLDER, streamQualityOf, useFeedHeroHold, useStreamQualityStore } from "@/lib/stream-quality";
-import { ApiError, apiFetch } from "@/shared/api-fetch";
-import { HERO_LEASE_S, HERO_RELEASE_GRACE_MS, HERO_RENEW_MS, VIDEO_PROFILE_PATH } from "@/shared/hero-hold";
-import { invalidateProfile } from "@/shared/use-profile";
+import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { HERO_LEASE_S, HERO_RELEASE_GRACE_MS, HERO_RENEW_MS, VIDEO_PROFILE_PATH } from "@ados/web-shared/hero-hold.ts";
+import { invalidateProfile } from "@ados/web-shared/use-profile.ts";
 
-vi.mock("@/shared/api-fetch", async (importOriginal) => ({
+vi.mock("@ados/web-shared/api-fetch.ts", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   apiFetch: vi.fn(),
 }));

@@ -1,5 +1,5 @@
 use super::*;
-use crate::routes::nav::LidarStatus;
+use ados_control_core::nav::LidarStatus;
 use std::time::Duration;
 
 fn paths(dir: &std::path::Path) -> SensingPaths {
@@ -513,4 +513,29 @@ fn a_stale_vision_sidecar_is_ignored() {
     assert_eq!(front["state"], "live");
     assert_eq!(front["fps"], Value::Null);
     assert_eq!(front["age_ms"], Value::Null);
+}
+
+/// Scans that keep arriving with nothing in them are a lidar that sees
+/// nothing, never a healthy one: `GET /api/v1/sensors` judges them
+/// `no_returns` without a pilot, and one return ends it.
+#[test]
+fn scans_without_a_return_read_no_returns_on_the_sensors_route() {
+    use ados_control_core::nav::{NavHub, NAVIGATION_ID, TOPIC_SCAN};
+    let hub = NavHub::new();
+    let scan = |ranges: Vec<f64>| {
+        json!({"frame": "body_frd", "angle_start_rad": 0.0,
+               "angle_increment_rad": std::f64::consts::TAU / 360.0, "ranges_m": ranges})
+    };
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_millis(1300) {
+        hub.ingest(TOPIC_SCAN, NAVIGATION_ID, 1, scan(vec![0.0; 360]));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(lidar_state(&hub.lidar_view(), &THRESHOLDS), "no_returns");
+    let mut one = vec![0.0; 360];
+    one[90] = 3.2;
+    hub.ingest(TOPIC_SCAN, NAVIGATION_ID, 1, scan(one));
+    // One return ends it (the rate over real sleeps may read degraded).
+    assert_ne!(lidar_state(&hub.lidar_view(), &THRESHOLDS), "no_returns");
+    assert_eq!(hub.lidar_view().empty_ms, None);
 }

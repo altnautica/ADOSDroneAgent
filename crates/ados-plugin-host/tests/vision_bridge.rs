@@ -14,7 +14,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ados_plugin_host::host::{FlightServices, HostError, HostResult, HostServices};
+#[path = "support/stub_host.rs"]
+mod stub_host;
 use ados_plugin_host::{EventBus, PluginIpcServer};
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
 use ados_protocol::framebus::{
@@ -22,120 +23,11 @@ use ados_protocol::framebus::{
 };
 use ados_protocol::plugin::{Envelope, TokenIssuer, PROTOCOL_VERSION};
 use rmpv::Value;
+use stub_host::StubHost;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
-use tokio::sync::broadcast;
 
 const PLUGIN_ID: &str = "com.example.vision";
-
-/// A host that hands out a vision frame-descriptor stream and answers the three
-/// request methods with a fixed marker so the route is observable end-to-end.
-struct VisionTestHost {
-    frames: broadcast::Sender<Vec<u8>>,
-    detections: broadcast::Sender<Vec<u8>>,
-    /// The `embeddings` flag of every detection subscribe the server routed.
-    detection_embeddings: std::sync::Mutex<Vec<bool>>,
-}
-
-impl VisionTestHost {
-    fn new() -> Self {
-        let (frames, _rx) = broadcast::channel(256);
-        let (detections, _drx) = broadcast::channel(256);
-        Self {
-            frames,
-            detections,
-            detection_embeddings: std::sync::Mutex::new(Vec::new()),
-        }
-    }
-
-    /// Publish a frame descriptor as if the vision engine pushed it.
-    fn push(&self, descriptor: &FrameDescriptor) {
-        let _ = self.frames.send(descriptor.to_msgpack().unwrap());
-    }
-
-    /// Publish a detection batch as if the vision engine pushed it.
-    fn push_detection(&self, batch: &DetectionBatch) {
-        let _ = self.detections.send(batch.to_msgpack().unwrap());
-    }
-}
-
-impl FlightServices for VisionTestHost {}
-
-impl HostServices for VisionTestHost {
-    fn vision_subscribe_stream(
-        &self,
-        _plugin_id: &str,
-        _camera_id: &str,
-    ) -> Option<broadcast::Receiver<Vec<u8>>> {
-        Some(self.frames.subscribe())
-    }
-
-    fn vision_subscribe_detection_stream(
-        &self,
-        _plugin_id: &str,
-        _camera_id: &str,
-        embeddings: bool,
-    ) -> Option<broadcast::Receiver<Vec<u8>>> {
-        self.detection_embeddings.lock().unwrap().push(embeddings);
-        Some(self.detections.subscribe())
-    }
-
-    async fn vision_register_model(
-        &self,
-        _plugin_id: &str,
-        _args: &Value,
-    ) -> Result<HostResult, HostError> {
-        Ok(Value::Map(vec![(
-            Value::from("registered"),
-            Value::Boolean(true),
-        )]))
-    }
-
-    async fn vision_designate_track(
-        &self,
-        _plugin_id: &str,
-        args: &Value,
-    ) -> Result<HostResult, HostError> {
-        // Echo the camera_id back and report a fixed assigned track id, so the
-        // designate route is observable end-to-end.
-        let camera_id = match args {
-            Value::Map(m) => m
-                .iter()
-                .find(|(k, _)| k.as_str() == Some("camera_id"))
-                .and_then(|(_, v)| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-            _ => String::new(),
-        };
-        Ok(Value::Map(vec![
-            (Value::from("designated"), Value::Boolean(true)),
-            (Value::from("track_id"), Value::from(42u64)),
-            (Value::from("camera_id"), Value::from(camera_id.as_str())),
-        ]))
-    }
-
-    async fn vision_request_detection(
-        &self,
-        plugin_id: &str,
-        args: &Value,
-    ) -> Result<HostResult, HostError> {
-        // Echo the lease back with the plugin the host attributed it to.
-        let camera_id = match args {
-            Value::Map(m) => m
-                .iter()
-                .find(|(k, _)| k.as_str() == Some("camera_id"))
-                .and_then(|(_, v)| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-            _ => String::new(),
-        };
-        Ok(Value::Map(vec![
-            (Value::from("camera_id"), Value::from(camera_id.as_str())),
-            (Value::from("detecting"), Value::Boolean(true)),
-            (Value::from("owner"), Value::from(plugin_id)),
-        ]))
-    }
-}
 
 fn caps(items: &[&str]) -> BTreeSet<String> {
     items.iter().map(|s| s.to_string()).collect()
@@ -195,7 +87,7 @@ fn args_bytes(env: &Envelope, key: &str) -> Option<Vec<u8>> {
 
 struct Harness {
     issuer: Arc<TokenIssuer>,
-    host: Arc<VisionTestHost>,
+    host: Arc<StubHost>,
     path: std::path::PathBuf,
     _accept: tokio::task::JoinHandle<()>,
     _dir: tempfile::TempDir,
@@ -205,7 +97,7 @@ fn harness() -> Harness {
     let dir = tempfile::tempdir().expect("tempdir");
     let issuer = Arc::new(TokenIssuer::new(b"vision-bridge-secret".to_vec()));
     let bus = Arc::new(EventBus::new());
-    let host = Arc::new(VisionTestHost::new());
+    let host = Arc::new(StubHost::new());
     let server = PluginIpcServer::new(dir.path(), issuer.clone(), bus, host.clone());
     let (path, accept) = server.serve_plugin(PLUGIN_ID).expect("bind plugin socket");
     Harness {
@@ -293,7 +185,7 @@ async fn subscribe_frames_then_descriptors_arrive_as_vision_deliver() {
     // The engine pushes a descriptor; let the forwarder arm first.
     tokio::time::sleep(Duration::from_millis(50)).await;
     let descriptor = sample_descriptor();
-    h.host.push(&descriptor);
+    let _ = h.host.frames.send(descriptor.to_msgpack().unwrap());
 
     // The next push from the server must be a vision.deliver carrying the same
     // descriptor bytes.
@@ -463,10 +355,10 @@ async fn register_model_routes_to_the_host() {
 }
 
 #[tokio::test]
-async fn infer_falls_back_to_not_implemented_default() {
+async fn infer_without_an_engine_answers_not_implemented() {
     let h = harness();
-    // The test host overrides register_model but not infer, so infer hits the
-    // trait default that returns the not_implemented shape.
+    // The stub scripts register_model but not infer, so infer reaches the
+    // unwired host, which has no engine and answers the not_implemented shape.
     let token = h
         .issuer
         .mint(PLUGIN_ID, &caps(&["vision.model.register"]), 600)

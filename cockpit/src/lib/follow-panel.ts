@@ -17,12 +17,12 @@ import {
   RANGE_CUE_ORDER,
   type IntervalBar,
   type PhaseTone,
-} from "@/shared/hud/follow-chrome";
-import { followHeightLine, overheadAheadLine, type FollowHeightLine } from "@/shared/hud/follow-height";
-import { isRecoveryPhase, type FollowState } from "@/shared/hud/nav-types";
-import type { OverheadAhead } from "@/shared/hud/pilot-fields";
-import { FOLLOW_FRESH_MS, formatRange, rangeInterval } from "@/shared/hud/target-state";
-import { specText } from "@/shared/hud/spec-text";
+} from "@ados/web-shared/hud/follow-chrome.ts";
+import { followHeightLine, overheadAheadLine, type FollowHeightLine } from "@ados/web-shared/hud/follow-height.ts";
+import { isRecoveryPhase, type FollowState } from "@ados/web-shared/hud/nav-types.ts";
+import type { OverheadAhead } from "@ados/web-shared/hud/pilot-fields.ts";
+import { FOLLOW_FRESH_MS, formatRange, rangeInterval } from "@ados/web-shared/hud/target-state.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const DASH = "—";
 

@@ -3,7 +3,7 @@
 // directions go out through a guarded button; this module builds the request
 // and says why it cannot go.
 
-import type { GnssBase } from "@/shared/api/sensors";
+import type { GnssBase } from "@ados/web-shared/api/sensors.ts";
 
 export type BaseRequest =
   | { mode: "off" }

@@ -1,56 +1,38 @@
-"""Dashboard packaging contract.
+"""Operator UI bundle contract.
 
-The browser dashboard ships as a Vite-built SPA staged into
-``src/ados/dashboard/static/``. ``scripts/build-dashboard.sh`` copies
-the ``dashboard/dist/`` Vite output into the staging path before
-``uv build --wheel`` runs, so the wheel always carries the built
-artifacts. The staging path is named ``static/`` rather than ``dist/``
-because the top-level ``.gitignore`` excludes any ``dist/`` directory
-as a build artifact convention; using ``static/`` lets the placeholder
-files ride into git like any other source.
-
-This test enforces the contract that the staged static directory
-exists and is non-empty whenever the wheel is being built or tests run.
+The dashboard and cockpit SPAs ship as committed build output under
+``src/ados/dashboard/static/`` and ``src/ados/cockpit/static/``
+(``scripts/build-dashboard.sh``, ``scripts/build-cockpit.sh``). The
+installer's ``ui_bundles`` step stages them from the source tree into
+``/opt/ados/share/{dashboard,cockpit}``, where the native HTTP front serves
+them. They are not Python package data: the agent wheel carries neither.
+The staging path is named ``static/`` rather than ``dist/`` because the
+top-level ``.gitignore`` excludes ``dist/`` directories.
 """
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
-DASHBOARD_PKG = Path(__file__).resolve().parent.parent / "src" / "ados" / "dashboard"
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+BUNDLES = ("dashboard", "cockpit")
 
 
-def test_dashboard_package_marker_exists() -> None:
-    """src/ados/dashboard/__init__.py must exist so setuptools registers
-    the package and picks up the package-data glob.
-    """
-    init = DASHBOARD_PKG / "__init__.py"
-    assert init.is_file(), f"missing dashboard package marker at {init}"
+@pytest.mark.parametrize("name", BUNDLES)
+def test_committed_bundle_has_an_entry(name: str) -> None:
+    """The installer stages ``static/`` only when it holds an index.html."""
+    index = REPO / "src" / "ados" / name / "static" / "index.html"
+    assert index.is_file(), f"missing committed {name} bundle entry at {index}"
+    assert index.stat().st_size > 0, f"{name} index.html is empty"
 
 
-def test_dashboard_static_directory_exists() -> None:
-    """src/ados/dashboard/static/ must exist with at least an
-    index.html so the FastAPI StaticFiles mount can serve the dashboard
-    root. CI builds overwrite this with the real Vite output; the
-    placeholder ships in the source tree so editable installs are never
-    broken.
-    """
-    static = DASHBOARD_PKG / "static"
-    assert static.is_dir(), f"missing dashboard static directory at {static}"
-    index = static / "index.html"
-    assert index.is_file(), f"missing dashboard index.html at {index}"
-    assert index.stat().st_size > 0, "dashboard index.html is empty"
-
-
-def test_dashboard_resolves_via_importlib_resources() -> None:
-    """The FastAPI mount uses importlib.resources.files() to locate the
-    static directory. This test mirrors that resolution path so a
-    packaging regression fails here instead of at runtime on the agent.
-    """
-    from importlib.resources import files
-
-    import ados.dashboard as pkg
-
-    static = Path(str(files(pkg))) / "static"
-    assert static.is_dir(), f"importlib.resources can't reach static at {static}"
-    assert (static / "index.html").is_file()
+@pytest.mark.parametrize("name", BUNDLES)
+def test_bundle_is_not_a_python_package(name: str) -> None:
+    """Neither bundle rides in the wheel: no package marker, no package-data."""
+    assert not (REPO / "src" / "ados" / name / "__init__.py").exists()
+    setuptools = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["setuptools"]
+    assert f"ados.{name}" not in setuptools.get("package-data", {})
+    assert f"ados.{name}*" in setuptools["packages"]["find"]["exclude"]

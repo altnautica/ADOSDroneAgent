@@ -55,8 +55,3 @@ MemoryMax=384M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-control
-
-[Install]
-# The installer enables it on every install. Wanted by the supervisor (which
-# it is PartOf) so a supervisor restart cycles it with the set.
-WantedBy=ados-supervisor.service

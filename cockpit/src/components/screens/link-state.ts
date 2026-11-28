@@ -2,7 +2,7 @@
 // so it is unit-testable. Covers every state the drone radio daemon and the
 // ground-station receiver write to `GET /api/wfb`.
 
-import type { Tone } from "@/lib/tone";
+import type { Tone } from "@ados/web-shared/tone.ts";
 
 /** Tone per link state. The receiver's `active` means it is decoding, the
  *  same as the drone's `connected`. */

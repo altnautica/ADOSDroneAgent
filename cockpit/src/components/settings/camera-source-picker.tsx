@@ -10,8 +10,8 @@ import { OnScreenKeyboard } from "@/components/settings/on-screen-keyboard";
 import { SegmentedPicker } from "@/components/settings/widgets";
 import { CAMERA_SOURCE_HINTS, cameraSourceOptions, isOtherSource, OTHER_SOURCE } from "@/lib/camera-source";
 import { getVideoCameras } from "@/lib/video-model";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const CAMERAS_POLL_MS = 15_000;
 

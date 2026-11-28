@@ -6,7 +6,7 @@ import {
   removePluginPath,
   type PluginManifestSummary,
   type RiskLevel,
-} from "@/shared/api/plugin-install";
+} from "@ados/web-shared/api/plugin-install.ts";
 
 function manifest(risk: RiskLevel, permRisk?: RiskLevel): PluginManifestSummary {
   return {

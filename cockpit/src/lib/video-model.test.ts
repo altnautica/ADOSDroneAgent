@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { armedRefusalText, radioWriteBlock } from "@/lib/radio-gate";
-import { ApiError } from "@/shared/api-fetch";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
 import { draftPatch, fecRedundancyPct, parseCameras, parseLatency, parseVideoConfig, tuneBlock } from "@/lib/video-model";
 
 const CFG = parseVideoConfig({

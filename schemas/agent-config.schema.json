@@ -28,12 +28,14 @@
             "visor"
           ],
           "title": "Profile",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true
         },
         "tier": {
           "default": "auto",
           "title": "Tier",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true
         }
       },
       "title": "AgentConfig",
@@ -206,8 +208,8 @@
       "properties": {
         "bitrate_kbps": {
           "default": 4000,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 50000,
+          "minimum": 250,
           "title": "Bitrate Kbps",
           "type": "integer"
         },
@@ -239,15 +241,15 @@
         },
         "fps": {
           "default": 30,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 120,
+          "minimum": 1,
           "title": "Fps",
           "type": "integer"
         },
         "height": {
           "default": 720,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 2160,
+          "minimum": 120,
           "title": "Height",
           "type": "integer"
         },
@@ -270,8 +272,12 @@
         },
         "rotation": {
           "default": 0,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ],
           "title": "Rotation",
           "type": "integer"
         },
@@ -296,8 +302,8 @@
         },
         "width": {
           "default": 1280,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 3840,
+          "minimum": 160,
           "title": "Width",
           "type": "integer"
         }
@@ -517,8 +523,12 @@
         },
         "rotation": {
           "default": 0,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ],
           "title": "Rotation",
           "type": "integer"
         },
@@ -942,7 +952,8 @@
         }
       },
       "title": "DiscoveryConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "DisplayConfig": {
       "description": "Effective local-display primary path for the ground-station profile.\n\n``type`` is the operator-set selection. ``auto`` lets the agent pick\nthe strongest local renderer at runtime (HDMI > SPI LCD > none).\nExplicit values short-circuit detection: ``hdmi`` keeps the OLED /\nSPI LCD services from grabbing the panel on boards where the\noperator wants the Chromium kiosk to own the screen, ``lcd`` keeps\nthe kiosk off boards that boot with both an HDMI sink and an SPI\nLCD wired, ``none`` disables all local-display services entirely\n(headless deployment).\n\nThere is deliberately no ``detected_type`` field. One existed, documented\nas \"populated by the heartbeat enrichment helper\" \u2014 but no such helper was\never written, nothing assigned it, and it read ``null`` on every node\nforever while three places described it as live. A read-only field that is\nalways null is a lying surface; what the agent actually detected belongs in\nruntime status, not in the config file the operator edits.",
@@ -956,7 +967,8 @@
             "none"
           ],
           "title": "Type",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true
         }
       },
       "title": "DisplayConfig",
@@ -1219,7 +1231,8 @@
             "force_off"
           ],
           "title": "Cloud Uplink",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true
         },
         "display": {
           "$ref": "#/$defs/DisplayConfig"
@@ -1270,12 +1283,14 @@
             "receiver"
           ],
           "title": "Role",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true
         },
         "share_uplink": {
           "default": false,
           "title": "Share Uplink",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true
         },
         "ui": {
           "$ref": "#/$defs/GroundStationUiConfig"
@@ -1318,7 +1333,8 @@
         }
       },
       "title": "GroundStationUiConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "HardwareConfig": {
       "properties": {
@@ -1348,8 +1364,8 @@
       "properties": {
         "channel": {
           "default": 6,
-          "maximum": 255,
-          "minimum": 0,
+          "maximum": 196,
+          "minimum": 1,
           "title": "Channel",
           "type": "integer"
         },
@@ -1584,7 +1600,8 @@
         }
       },
       "title": "KioskConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "LogStoreConfig": {
       "description": "The durable local logging and telemetry store \u2014 the black box.\n\n**Off by default, deliberately.** Measured on a drone, the node wrote\n904 KB/s with the store running and 49 KB/s with it stopped: the store is\nroughly 96% of everything reaching the card, and the largest single lump of\nspace it occupies. Cards were filling and corrupting, and nodes were being\nreflashed, largely because of it.\n\nTurning it off is a real capability regression and is not dressed up as\nanything else: while it is off the node has no durable flight recorder, and\n``journalctl`` is the log of record. That is why the persistent journal is\nkept \u2014 with the store gone it is the only thing that survives a reboot.\n\nTurning it back on is this one key plus a restart, never a reinstall: the\nbinary is installed either way and the installer reconciles the unit to\nmatch on the next run.",
@@ -1607,20 +1624,27 @@
         },
         "keep_count": {
           "default": 5,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 100,
+          "minimum": 1,
           "title": "Keep Count",
           "type": "integer"
         },
         "level": {
           "default": "info",
+          "enum": [
+            "debug",
+            "info",
+            "warning",
+            "error",
+            "critical"
+          ],
           "title": "Level",
           "type": "string"
         },
         "max_size_mb": {
           "default": 50,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 4096,
+          "minimum": 1,
           "title": "Max Size Mb",
           "type": "integer"
         },
@@ -1632,7 +1656,8 @@
         }
       },
       "title": "LoggingConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "LoraConfig": {
       "properties": {
@@ -1998,15 +2023,15 @@
         },
         "baud_rate": {
           "default": 57600,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 3000000,
+          "minimum": 1200,
           "title": "Baud Rate",
           "type": "integer"
         },
         "component_id": {
           "default": 191,
           "maximum": 255,
-          "minimum": 0,
+          "minimum": 1,
           "title": "Component Id",
           "type": "integer"
         },
@@ -2074,7 +2099,7 @@
         "system_id": {
           "default": 1,
           "maximum": 255,
-          "minimum": 0,
+          "minimum": 1,
           "title": "System Id",
           "type": "integer"
         },
@@ -2085,7 +2110,8 @@
         }
       },
       "title": "MavlinkConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "McpConfig": {
       "description": "The AI control surface's posture, read by the LAN auth edge.\n\nOff by default, so the MCP token path stays inert until an operator opts\nin.",
@@ -2154,7 +2180,8 @@
         }
       },
       "title": "MeshConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "MgmtFailoverConfig": {
       "description": "Onboard-WiFi reach-back when the wired management link goes down.",
@@ -2299,7 +2326,8 @@
         }
       },
       "title": "NetworkConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "PairRearmConfig": {
       "description": "Re-arm of the auto-pair window when a paired link stays dead.\n\nRead by the supervisor's pair-proof machine and the pair write route.",
@@ -2343,8 +2371,8 @@
         },
         "beacon_interval": {
           "default": 30,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 3600,
+          "minimum": 5,
           "title": "Beacon Interval",
           "type": "integer"
         },
@@ -2355,8 +2383,8 @@
         },
         "heartbeat_interval": {
           "default": 60,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 3600,
+          "minimum": 5,
           "title": "Heartbeat Interval",
           "type": "integer"
         },
@@ -2367,7 +2395,8 @@
         }
       },
       "title": "PairingConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "PilotConfig": {
       "description": "Stick profile, height reference, obstacle handling and limits.",
@@ -2870,7 +2899,8 @@
         }
       },
       "title": "RemoteAccessConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "RestApiConfig": {
       "properties": {
@@ -2887,13 +2917,14 @@
         "port": {
           "default": 8080,
           "maximum": 65535,
-          "minimum": 0,
+          "minimum": 1,
           "title": "Port",
           "type": "integer"
         }
       },
       "title": "RestApiConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "SecurityConfig": {
       "properties": {
@@ -3069,6 +3100,10 @@
         },
         "mqtt_transport": {
           "default": "websockets",
+          "enum": [
+            "tcp",
+            "websockets"
+          ],
           "title": "Mqtt Transport",
           "type": "string"
         },
@@ -3083,7 +3118,8 @@
         }
       },
       "title": "ServerConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "SimulationConfig": {
       "description": "Whether this node is running against a simulator.\n\nSet by whoever wires the node to a simulated flight controller and camera.\nThe status routes report it as ``sim`` so a ground station can mark the node\nas simulated. Off unless set explicitly.",
@@ -3202,8 +3238,8 @@
         },
         "default_spacing": {
           "default": 10,
-          "maximum": 9223372036854775807,
-          "minimum": -9223372036854775808,
+          "maximum": 10000,
+          "minimum": 1,
           "title": "Default Spacing",
           "type": "integer"
         },
@@ -3261,43 +3297,44 @@
         }
       },
       "title": "SwarmConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "SwarmFlockConfig": {
       "description": "Olfati-Saber alpha-lattice flocking weights.\n\nThe three gains are integer PERCENTAGES of the underlying float\nweight (``cohesion = 40`` means 0.40): the GCS config primitives\ncarry no float field, so expressing them as bounded integers keeps\none validation path on both sides. A consumer divides by 100.",
       "properties": {
         "alignment": {
           "default": 60,
-          "maximum": 9223372036854775807,
-          "minimum": -9223372036854775808,
+          "maximum": 200,
+          "minimum": 0,
           "title": "Alignment",
           "type": "integer"
         },
         "cohesion": {
           "default": 40,
-          "maximum": 9223372036854775807,
-          "minimum": -9223372036854775808,
+          "maximum": 200,
+          "minimum": 0,
           "title": "Cohesion",
           "type": "integer"
         },
         "neighbors": {
           "default": 7,
-          "maximum": 9223372036854775807,
-          "minimum": -9223372036854775808,
+          "maximum": 24,
+          "minimum": 1,
           "title": "Neighbors",
           "type": "integer"
         },
         "radius_m": {
           "default": 30,
-          "maximum": 9223372036854775807,
-          "minimum": -9223372036854775808,
+          "maximum": 500,
+          "minimum": 1,
           "title": "Radius M",
           "type": "integer"
         },
         "separation_gain": {
           "default": 150,
-          "maximum": 9223372036854775807,
-          "minimum": -9223372036854775808,
+          "maximum": 200,
+          "minimum": 0,
           "title": "Separation Gain",
           "type": "integer"
         }
@@ -3310,15 +3347,15 @@
       "properties": {
         "hard_m": {
           "default": 4,
-          "maximum": 9223372036854775807,
-          "minimum": -9223372036854775808,
+          "maximum": 200,
+          "minimum": 1,
           "title": "Hard M",
           "type": "integer"
         },
         "radius_m": {
           "default": 8,
-          "maximum": 9223372036854775807,
-          "minimum": -9223372036854775808,
+          "maximum": 200,
+          "minimum": 1,
           "title": "Radius M",
           "type": "integer"
         }
@@ -3650,7 +3687,8 @@
         }
       },
       "title": "VideoConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "VisionConfig": {
       "properties": {
@@ -3764,7 +3802,7 @@
         },
         "models_cache_max_mb": {
           "default": 500,
-          "maximum": 4294967295,
+          "maximum": 1000000,
           "minimum": 0,
           "title": "Models Cache Max Mb",
           "type": "integer"
@@ -3872,7 +3910,8 @@
         }
       },
       "title": "VisionConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "VisionDepthConfig": {
       "description": "The monocular depth model behind the depth and surfaces layers. It runs\non a camera only while a depth or surfaces lease is held there. With no\nblock the engine looks for the default model in ``models_dir``.",
@@ -4246,8 +4285,8 @@
         },
         "channel": {
           "default": 149,
-          "maximum": 255,
-          "minimum": 0,
+          "maximum": 196,
+          "minimum": 1,
           "title": "Channel",
           "type": "integer"
         },
@@ -4258,15 +4297,15 @@
         },
         "fec_k": {
           "default": 8,
-          "maximum": 255,
-          "minimum": 0,
+          "maximum": 32,
+          "minimum": 1,
           "title": "Fec K",
           "type": "integer"
         },
         "fec_n": {
           "default": 12,
-          "maximum": 255,
-          "minimum": 0,
+          "maximum": 32,
+          "minimum": 1,
           "title": "Fec N",
           "type": "integer"
         },
@@ -4286,18 +4325,22 @@
         },
         "hop_loss_threshold_percent": {
           "default": 10.0,
+          "maximum": 100,
+          "minimum": 0,
           "title": "Hop Loss Threshold Percent",
           "type": "number"
         },
         "hop_period_seconds": {
           "default": 60,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 3600,
+          "minimum": 5,
           "title": "Hop Period Seconds",
           "type": "integer"
         },
         "hop_rssi_threshold_dbm": {
           "default": -75.0,
+          "maximum": 0,
+          "minimum": -100,
           "title": "Hop Rssi Threshold Dbm",
           "type": "number"
         },
@@ -4308,7 +4351,7 @@
         },
         "mcs_index": {
           "default": 1,
-          "maximum": 255,
+          "maximum": 11,
           "minimum": 0,
           "title": "Mcs Index",
           "type": "integer"
@@ -4399,15 +4442,15 @@
         },
         "tx_power_dbm": {
           "default": 5,
-          "maximum": 127,
-          "minimum": -128,
+          "maximum": 30,
+          "minimum": 1,
           "title": "Tx Power Dbm",
           "type": "integer"
         },
         "tx_power_max_dbm": {
           "default": 15,
-          "maximum": 127,
-          "minimum": -128,
+          "maximum": 30,
+          "minimum": 1,
           "title": "Tx Power Max Dbm",
           "type": "integer"
         },
@@ -4436,13 +4479,14 @@
         "listen_port": {
           "default": 5800,
           "maximum": 65535,
-          "minimum": 0,
+          "minimum": 1,
           "title": "Listen Port",
           "type": "integer"
         }
       },
       "title": "WfbReceiverConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "WfbRelayConfig": {
       "description": "Relay-role WFB forwarder settings.\n\nOn `relay` nodes, `wfb_rx -f` resolves the receiver via mDNS on the\nbatman-adv interface and forwards fragments to its UDP listen port.",
@@ -4455,13 +4499,14 @@
         "receiver_port": {
           "default": 5800,
           "maximum": 65535,
-          "minimum": 0,
+          "minimum": 1,
           "title": "Receiver Port",
           "type": "integer"
         }
       },
       "title": "WfbRelayConfig",
-      "type": "object"
+      "type": "object",
+      "x-reboot": true
     },
     "WifiClientConfig": {
       "properties": {
@@ -4538,7 +4583,7 @@
       "properties": {
         "cooldown_s": {
           "default": 60,
-          "maximum": 4294967295,
+          "maximum": 86400,
           "minimum": 0,
           "title": "Cooldown S",
           "type": "integer"
@@ -4550,8 +4595,8 @@
         },
         "fail_threshold": {
           "default": 2,
-          "maximum": 4294967295,
-          "minimum": 0,
+          "maximum": 1000,
+          "minimum": 1,
           "title": "Fail Threshold",
           "type": "integer"
         }

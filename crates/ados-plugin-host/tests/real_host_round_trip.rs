@@ -1,10 +1,10 @@
 //! End-to-end Unix-socket round trips through the plugin host with a `RealHost`.
 //!
-//! Where `round_trip.rs` proves the wire and gate against the unwired
-//! [`NoopHost`], this proves the real facades end to end: a client speaking
-//! Contract C handshakes and exercises telemetry, config, camera, MAVLink, and
-//! process-spawn against a live [`PluginIpcServer`] backed by [`RealHost`]. The
-//! responses are the exact Python wire shapes and error bodies.
+//! Where `round_trip.rs` proves the wire and gate, this proves the real
+//! facades end to end: a client speaking Contract C handshakes and exercises
+//! telemetry, config, camera, MAVLink, and process-spawn against a live
+//! [`PluginIpcServer`] backed by [`RealHost`]. The responses are the exact
+//! wire shapes and error bodies.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -215,15 +215,15 @@ async fn config_set_then_get_round_trips() {
 }
 
 #[tokio::test]
-async fn camera_claim_answers_not_implemented_without_a_capture_pipeline() {
-    // Nothing feeds this host camera buffers, so a claim is never acknowledged.
+async fn removed_camera_methods_are_unknown() {
+    // The host has no camera claim or frame pull: the gate refuses the name
+    // before any capability check.
     let h = harness(RealHost::new(), &[PLUGIN_A]);
-    let (mut a, token_a) = hello(&h, PLUGIN_A, &["sensor.camera.register"]).await;
+    let (mut a, token_a) = hello(&h, PLUGIN_A, &[]).await;
     let claim = map(&[("device_path", Value::from("/dev/video0"))]);
     send(&mut a, &request("camera.claim", &token_a, claim)).await;
     let resp = recv(&mut a).await;
-    assert_eq!(args_bool(&resp, "claimed"), None);
-    assert_eq!(args_str(&resp, "error"), Some("not_implemented"));
+    assert_eq!(resp.error.as_deref(), Some("unknown method camera.claim"));
 }
 
 #[tokio::test]

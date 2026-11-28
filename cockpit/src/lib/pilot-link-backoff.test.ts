@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { connectPilotLink } from "@/lib/pilot-link";
 
-vi.mock("@/shared/ws-ticket-mint", () => ({ mintWsTicket: async () => null }));
+vi.mock("@ados/web-shared/ws-ticket-mint.ts", () => ({ mintWsTicket: async () => null }));
 
 let dials = 0;
 class RefusingSocket {

@@ -30,15 +30,16 @@ import {
   visibleSections,
   type SettingsSectionId,
 } from "@/lib/settings-sections";
-import { specText } from "@/shared/hud/spec-text";
-import { useNodeIdentity, type NodeIdentityLite } from "@/shared/use-profile";
-import "@/shared/i18n";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { useNodeIdentity, type NodeIdentityLite } from "@ados/web-shared/use-profile.ts";
+import "@ados/web-shared/i18n.ts";
 
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { EmptyNote, ErrorNote, StaleBadge } from "@/components/ui/data";
 import { PathRow } from "@/components/settings/settings-rows";
 import { LeafEditor } from "@/components/settings/leaf-editor";
 import { useConfigStore, useConfigSubscription, type WriteResult } from "@/stores/config-store";
+import { useConfigSchema, type ConfigSchema } from "@ados/web-shared/config-schema.ts";
 import { useTipsStore } from "@/stores/tips-store";
 import type { ScreenAction } from "@/nav/navigator";
 import type { AgentConfig, ConfigValue } from "@/lib/types";
@@ -64,6 +65,10 @@ export function SettingsScreen({
   const stale = useConfigStore((s) => s.stale);
   const refresh = useConfigStore((s) => s.refresh);
   const write = useConfigStore((s) => s.write);
+  // Field bounds, enum values, secrets and restart flags come from the agent's
+  // config schema; the tree waits for it rather than guess a field's secrecy.
+  const schemaState = useConfigSchema();
+  const schema = schemaState.schema;
 
   const mode = path[0] ?? "~";
   const rest = path.slice(1);
@@ -114,10 +119,18 @@ export function SettingsScreen({
     ) : (
       <EmptyNote>{t("common.loading")}</EmptyNote>
     );
+  } else if (schema == null) {
+    body = schemaState.error ? (
+      <ErrorNote onRetry={schemaState.reload}>{t("cockpit.readFailed.config")}</ErrorNote>
+    ) : (
+      <EmptyNote>{t("common.loading")}</EmptyNote>
+    );
   } else if (mode === "@") {
-    body = <LeafEditor path={rest} config={config} write={write} onDone={back} />;
+    body = <LeafEditor path={rest} config={config} schema={schema} write={write} onDone={back} />;
   } else if (mode === "~") {
-    body = <CuratedGroupView groupId={rest} config={config} onDrill={drill} onEdit={edit} write={write} />;
+    body = (
+      <CuratedGroupView groupId={rest} config={config} schema={schema} onDrill={drill} onEdit={edit} write={write} />
+    );
   } else {
     // raw: "#" (root) or "#<dotpath>". The root leads with the curated groups,
     // so the Settings root itself lists each setting group once.
@@ -125,7 +138,7 @@ export function SettingsScreen({
     body = (
       <>
         {rest === "" ? <CuratedGroups config={config} onGroup={onGroup} /> : null}
-        <RawView dotpath={rest} config={config} onDrill={drill} onEdit={edit} write={write} />
+        <RawView dotpath={rest} config={config} schema={schema} onDrill={drill} onEdit={edit} write={write} />
       </>
     );
   }
@@ -326,12 +339,14 @@ function SectionBody({
 function CuratedGroupView({
   groupId,
   config,
+  schema,
   onDrill,
   onEdit,
   write,
 }: {
   groupId: string;
   config: AgentConfig;
+  schema: ConfigSchema;
   onDrill: (p: string) => void;
   onEdit: (p: string) => void;
   write: (p: string, v: string) => Promise<WriteResult>;
@@ -355,7 +370,7 @@ function CuratedGroupView({
   return (
     <div className="flex flex-col gap-[0.3rem]">
       {present.map((p) => (
-        <PathRow key={p} path={p} config={config} onDrill={onDrill} onEdit={onEdit} write={write} />
+        <PathRow key={p} path={p} config={config} schema={schema} onDrill={onDrill} onEdit={onEdit} write={write} />
       ))}
     </div>
   );
@@ -366,12 +381,14 @@ function CuratedGroupView({
 function RawView({
   dotpath,
   config,
+  schema,
   onDrill,
   onEdit,
   write,
 }: {
   dotpath: string;
   config: AgentConfig;
+  schema: ConfigSchema;
   onDrill: (p: string) => void;
   onEdit: (p: string) => void;
   write: (p: string, v: string) => Promise<WriteResult>;
@@ -390,6 +407,7 @@ function RawView({
             key={childPath}
             path={childPath}
             config={config}
+            schema={schema}
             onDrill={onDrill}
             onEdit={onEdit}
             write={write}

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /mesh/routes`: the routes, aliased to the neighbour list.",
+  "properties": {
+    "routes": true
+  },
+  "required": [
+    "routes"
+  ],
+  "title": "MeshRoutes",
+  "type": "object"
+}

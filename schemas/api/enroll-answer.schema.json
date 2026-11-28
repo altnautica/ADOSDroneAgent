@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/mavlink/signing/enroll-fc` on success: the key went out twice.\n`key_id` is the first 8 hex chars of sha256(key), never the key;\n`enrolled_at` is ISO-8601 UTC at seconds precision.",
+  "properties": {
+    "agent_holds_key": {
+      "description": "The agent kept the key for its own frames (`mavlink.agent_signing`).",
+      "type": "boolean"
+    },
+    "enrolled_at": {
+      "type": "string"
+    },
+    "key_id": {
+      "type": "string"
+    },
+    "sent": {
+      "type": "boolean"
+    },
+    "verified": {
+      "description": "A frame from the target signed with the new key was seen.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "sent",
+    "verified",
+    "key_id",
+    "enrolled_at",
+    "agent_holds_key"
+  ],
+  "title": "EnrollAnswer",
+  "type": "object"
+}

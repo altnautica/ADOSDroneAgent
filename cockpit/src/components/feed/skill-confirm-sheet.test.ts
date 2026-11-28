@@ -16,7 +16,7 @@ vi.mock("@/stores/voice-store", () => ({ speak: () => {} }));
 
 import { SkillConfirmSheet } from "@/components/feed/skill-confirm-sheet";
 import { BUILTIN_SKILL_BY_ID } from "@/lib/skills";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

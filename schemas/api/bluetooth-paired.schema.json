@@ -1,0 +1,52 @@
+{
+  "$defs": {
+    "BluetoothDevice": {
+      "description": "One bonded Bluetooth device.",
+      "properties": {
+        "connected": {
+          "description": "The link state; `null` when `bluetoothctl info` did not say.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "mac": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "description": "Always `bluetooth`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connected",
+        "device_id",
+        "mac",
+        "name",
+        "type"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /bluetooth/paired`: the bonded Bluetooth devices.",
+  "properties": {
+    "devices": {
+      "items": {
+        "$ref": "#/$defs/BluetoothDevice"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "devices"
+  ],
+  "title": "BluetoothPaired",
+  "type": "object"
+}

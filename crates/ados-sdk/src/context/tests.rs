@@ -15,7 +15,6 @@ fn static_config_is_read_synchronously() {
         Some(&Value::from("ironbow"))
     );
     assert!(ctx.config.static_get("missing").is_none());
-    // peripherals is the same client as peripheral_manager.
     assert_eq!(ctx.plugin_id, "com.example.demo");
     assert_eq!(ctx.agent_id, "agent-1");
     assert_eq!(ctx.plugin_version, "1.0.0");

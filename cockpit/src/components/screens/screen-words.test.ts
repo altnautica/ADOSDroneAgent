@@ -7,8 +7,8 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import i18n from "@/shared/i18n";
-import type * as ProfileModule from "@/shared/use-profile";
+import i18n from "@ados/web-shared/i18n.ts";
+import type * as ProfileModule from "@ados/web-shared/use-profile.ts";
 import { parsePeripherals } from "@/lib/peripherals";
 import type * as ConfigStoreModule from "@/stores/config-store";
 
@@ -22,9 +22,9 @@ import { SensorsScreen } from "./sensors-screen";
 import { SystemScreen } from "./system-screen";
 
 // vi.mock factories run before the static imports, so the kit is pulled in here.
-vi.mock("@/shared/use-resource", async () => ({ useResource: (await import("./screen-test-kit")).fakeUseResource }));
+vi.mock("@ados/web-shared/use-resource.ts", async () => ({ useResource: (await import("./screen-test-kit")).fakeUseResource }));
 const profile = vi.hoisted(() => ({ now: "drone" }));
-vi.mock("@/shared/use-profile", async (orig) => ({
+vi.mock("@ados/web-shared/use-profile.ts", async (orig) => ({
   ...(await orig<typeof ProfileModule>()),
   useProfile: () => profile.now,
 }));

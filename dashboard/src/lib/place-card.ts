@@ -10,12 +10,12 @@
 // "No RC" badge and the line saying what stops the drone.
 
 import type { ActionResult } from "@/lib/pilot-action";
-import { PLACE_CLASSES, type PilotState, type PlaceClass } from "@/shared/hud/cockpit-frames";
-import { refusalText } from "@/shared/hud/refusal";
-import { noRcChipText, noRcStripText } from "@/shared/hud/no-rc";
-import { confinedChipText, placeClassAction, placeClassLabel, routeCheckReport, type RouteCheckReport } from "@/shared/hud/route-check";
-import { specText } from "@/shared/hud/spec-text";
-import { placeExplainLine, type PlaceMargins } from "@/shared/place-class";
+import { PLACE_CLASSES, type PilotState, type PlaceClass } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { noRcChipText, noRcStripText } from "@ados/web-shared/hud/no-rc.ts";
+import { confinedChipText, placeClassAction, placeClassLabel, routeCheckReport, type RouteCheckReport } from "@ados/web-shared/hud/route-check.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { placeExplainLine, type PlaceMargins } from "@ados/web-shared/place-class.ts";
 
 export interface PlaceOption {
   cls: PlaceClass;

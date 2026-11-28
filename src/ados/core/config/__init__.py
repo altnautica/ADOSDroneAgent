@@ -46,6 +46,7 @@ import yaml
 from ados.core.paths import CONFIG_YAML
 
 from ._defaults import packaged_defaults
+from ._degrade import validate_degrading
 from ._lock import shared_config_lock
 from ._migrators import _deep_merge, apply_migrations
 from ._yaml import StringTimestampLoader
@@ -114,6 +115,7 @@ __all__ = [
     # root
     "ADOSConfig",
     "SECRET_PATHS",
+    "config_errors",
     "load_config",
     # agent
     "AgentConfig",
@@ -215,6 +217,32 @@ def _note_pending(applied: list[str]) -> None:
     )
 
 
+# The leaves the last load had to reset to their defaults, one message each.
+_CONFIG_ERRORS: list[str] = []
+_ERRORS_LOGGED: frozenset[str] = frozenset()
+
+
+def config_errors() -> list[str]:
+    """What the last :func:`load_config` refused in ``config.yaml``: one
+    ``<dotted.key>: <reason> (got <value>); using the default`` per leaf it
+    reset. Empty when the file validated."""
+    return list(_CONFIG_ERRORS)
+
+
+def _note_errors(errors: list[str]) -> None:
+    global _CONFIG_ERRORS, _ERRORS_LOGGED
+    _CONFIG_ERRORS = errors
+    if not errors or frozenset(errors) == _ERRORS_LOGGED:
+        return
+    _ERRORS_LOGGED = frozenset(errors)
+    import logging as _logging
+
+    _logging.getLogger("ados.core.config").warning(
+        "config.yaml holds values the config model refuses; their defaults are in use: "
+        + "; ".join(errors)
+    )
+
+
 def load_config(path: str | Path | None = None) -> ADOSConfig:
     """Load config from YAML file, merging with defaults.
 
@@ -235,6 +263,11 @@ def load_config(path: str | Path | None = None) -> ADOSConfig:
     the same lock the native writers take — on a bounded deadline, so it
     cannot interleave with a writer's read-modify-write window and cannot
     delay a unit's start if the lock is unavailable.
+
+    A leaf the model refuses (a value outside its bounds, an unknown enum
+    value) falls back to its default instead of failing the whole load, so
+    one stale value cannot keep a unit down; :func:`config_errors` reports
+    what was reset.
     """
     candidates: list[Path] = []
     if path:
@@ -254,4 +287,6 @@ def load_config(path: str | Path | None = None) -> ADOSConfig:
     _note_pending(apply_migrations(raw))
 
     merged = _deep_merge(packaged_defaults(), raw)
-    return ADOSConfig(**merged)
+    config, errors = validate_degrading(ADOSConfig, merged, packaged_defaults())
+    _note_errors(errors)
+    return config

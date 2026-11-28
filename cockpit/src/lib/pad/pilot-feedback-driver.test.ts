@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { PilotFeedback, type RumblePattern } from "@/lib/pad/rumble";
-import { CHIP_STALE_AFTER_MS } from "@/shared/hud/flight-state";
+import { CHIP_STALE_AFTER_MS } from "@ados/web-shared/hud/flight-state.ts";
 
 const FRAME = { owner: "pilot", profile: "normal", armed: true, input_session: { src: "gs", session: 7, label: "GS" } };
 

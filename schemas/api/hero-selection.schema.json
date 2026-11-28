@@ -1,0 +1,62 @@
+{
+  "$defs": {
+    "HeroSlot": {
+      "description": "One slot's outcome. A `pending` row is a drone still being called when the\nreport was cut; it is neither a success nor a failure yet.",
+      "properties": {
+        "device_id": {
+          "type": "string"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "pending": {
+          "type": "boolean"
+        },
+        "profile": {
+          "description": "The video profile the slot was asked for.",
+          "type": "string"
+        },
+        "slot": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "device_id",
+        "error",
+        "ok",
+        "pending",
+        "profile",
+        "slot"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /fleet/hero`: the selected hero and one row per registered slot, in\nslot order. The status is 200 when every drone confirmed, 502 when the\nhero's own promotion failed, 207 when only demotions failed or are pending.",
+  "properties": {
+    "hero": {
+      "type": "string"
+    },
+    "slots": {
+      "items": {
+        "$ref": "#/$defs/HeroSlot"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "hero",
+    "slots"
+  ],
+  "title": "HeroSelection",
+  "type": "object"
+}

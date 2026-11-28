@@ -11,11 +11,13 @@
 //! It also restores the agent wheel and config snapshots this run took (see
 //! [`snapshots`]): the wheel of the version the run replaced is reinstalled and
 //! `/etc/ados/config.yaml` goes back to its pre-migration copy, before the units
-//! restart. Systemd units are not restored. Only what THIS run replaced is
+//! restart. The systemd units go back to their pre-run state too (see
+//! [`units`]), then systemd reloads. Only what THIS run replaced is
 //! touched: a `.prev` left by an earlier upgrade of a binary this run did not
 //! replace is not restored, and a snapshot record from another run is ignored.
 
 pub mod snapshots;
+pub mod units;
 
 use std::path::{Path, PathBuf};
 
@@ -195,6 +197,8 @@ pub struct RollbackReport {
     pub wheel_restored: Option<PathBuf>,
     /// The pre-migration config copy put back.
     pub config_restored: Option<PathBuf>,
+    /// The systemd unit snapshot put back.
+    pub units_restored: Option<PathBuf>,
 }
 
 impl RollbackReport {
@@ -229,6 +233,9 @@ impl RollbackReport {
         if let Some(c) = &self.config_restored {
             parts.push(format!("config restored from {}", c.display()));
         }
+        if let Some(u) = &self.units_restored {
+            parts.push(format!("systemd units restored from {}", u.display()));
+        }
         parts.join("; ")
     }
 }
@@ -252,9 +259,10 @@ pub fn restore_replaced(replaced: &[PathBuf]) -> RollbackReport {
     report
 }
 
-/// Roll back a failed install: restore every binary this run replaced and the
-/// agent wheel and config snapshots it took, then restart the enabled or active
-/// units that run the restored binaries ([`restart_plan`] orders them).
+/// Roll back a failed install: restore every binary this run replaced, the
+/// agent wheel and config snapshots and the systemd units it changed, then
+/// restart the enabled or active units that run the restored binaries
+/// ([`restart_plan`] orders them).
 pub fn roll_back(replaced: &[PathBuf]) -> RollbackReport {
     let mut report = restore_replaced(replaced);
     let snaps = read_run_snapshots(Path::new(RUN_RECORD));
@@ -262,6 +270,13 @@ pub fn roll_back(replaced: &[PathBuf]) -> RollbackReport {
     report.wheel_restored = restored.wheel;
     report.config_restored = restored.config;
     report.failed.extend(restored.failed);
+    if let Some(snap) = &snaps.units {
+        match units::restore_units(Path::new(UNIT_DIRS[0]), snap) {
+            Ok(()) => report.units_restored = Some(snap.clone()),
+            Err(e) => report.failed.push((snap.clone(), e.to_string())),
+        }
+        let _ = ados_term::exec::run("systemctl", &["daemon-reload"]);
+    }
     let is_active =
         |unit: &str| ados_term::exec::run_ok("systemctl", &["is-active", "--quiet", unit]);
     let units = read_units(UNIT_DIRS);

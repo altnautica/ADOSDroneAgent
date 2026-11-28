@@ -13,11 +13,11 @@ import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { armedRefusalText, getArmedReading, radioWriteBlock } from "@/lib/radio-gate";
 import { txAdapterMissing, txPowerBlock, txPowerBounds } from "@/lib/transmit-model";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { getWfbStatus, setWfbTxPower } from "@/shared/api/wfb";
-import { DASH, fmtBitrate, fmtInt, fmtNum } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { getWfbStatus, setWfbTxPower } from "@ados/web-shared/api/wfb.ts";
+import { DASH, fmtBitrate, fmtInt, fmtNum } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const WFB_POLL_MS = 2_000;
 const ARMED_POLL_MS = 1_000;

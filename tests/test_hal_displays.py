@@ -28,7 +28,7 @@ from ados.hal.detect import (
     DisplayGpio,
     DisplaysSection,
     DisplayTouch,
-    _load_board_profiles,
+    load_board_profiles,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -60,7 +60,7 @@ class TestDisplaysDefaultEmpty:
 
     def test_all_existing_profiles_carry_displays_section(self):
         """Every YAML on disk parses cleanly and exposes ``displays``."""
-        profiles = _load_board_profiles()
+        profiles = load_board_profiles()
         assert profiles, "expected at least one board profile to load"
         for profile in profiles:
             assert isinstance(profile.displays, DisplaysSection)

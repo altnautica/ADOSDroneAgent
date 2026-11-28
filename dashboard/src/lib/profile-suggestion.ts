@@ -1,9 +1,9 @@
 // The redetect answer: the profile (and ground role) the hardware points at,
 // offered as a suggestion the operator applies through the usual confirm.
 
-import { profileLabel, roleLabel } from "@/lib/enum-labels";
-import type { ApplyProfile } from "@/shared/api/apply-actions";
-import type { GroundRole } from "@/shared/api/types";
+import { profileLabel, roleLabel } from "@ados/web-shared/enum-labels.ts";
+import type { ApplyProfile } from "@ados/web-shared/api/apply-actions.ts";
+import type { GroundRole } from "@ados/web-shared/api/types.ts";
 
 export interface ProfileSuggestion {
   detected: ApplyProfile;

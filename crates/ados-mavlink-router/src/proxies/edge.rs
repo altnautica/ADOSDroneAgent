@@ -79,7 +79,7 @@ pub(super) async fn forward_client_bytes(
     ep: Option<&crate::routing::Endpoint>,
     link: crate::follow_beacon::LinkId,
 ) {
-    if fc.fc_variant().await.is_some() {
+    if fc.is_msp_fc() {
         let _ = fc.send_client_bytes(data, origin, None).await;
         return;
     }

@@ -14,11 +14,11 @@ import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { Dot, EmptyNote, ErrorNote, Row, SectionHeader, StaleBadge, Tile, TileGrid } from "@/components/ui/data";
 import { meshViewKind } from "@/lib/ground-station";
 import { roleWordKey } from "@/lib/profile-words";
-import type { Tone } from "@/lib/tone";
-import { apiFetch } from "@/shared/api-fetch";
-import { DASH, fmtInt, fmtTq } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import type { Tone } from "@ados/web-shared/tone.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { DASH, fmtInt, fmtTq } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 import { useStatusStore } from "@/stores/status-store";
 
 /** One `mesh-state` neighbour (crates/ados-groundlink mesh/state.rs). */

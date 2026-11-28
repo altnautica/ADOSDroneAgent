@@ -256,9 +256,15 @@ limiter, pairing gate, MCP-scope admission.
 | GET | `/api/vision/capabilities` |  |
 | POST | `/api/vision/demand` |  |
 | POST | `/api/vision/designate` |  |
+| GET | `/api/vision/detections/latest` |  |
+| GET | `/api/vision/detections/ws` |  |
 | DELETE | `/api/vision/detector` |  |
 | PUT | `/api/vision/detector` |  |
+| GET | `/api/vision/models` |  |
 | POST | `/api/vision/models/upload` |  |
+| POST | `/api/vision/models/{model_id}/download` |  |
+| GET | `/api/vision/models/{model_id}/status` |  |
+| POST | `/api/vision/plugin-models/{plugin_id}/deliver` |  |
 | GET | `/api/vision/status` |  |
 | GET | `/api/wfb` |  |
 | POST | `/api/wfb/channel` |  |
@@ -276,7 +282,7 @@ limiter, pairing gate, MCP-scope admission.
 | DELETE | `/whep/{session_id}` |  |
 | PATCH | `/whep/{session_id}` |  |
 
-251 native routes.
+257 native routes.
 
 ## Residual — FastAPI behind the front's proxy, same :8080
 
@@ -320,14 +326,8 @@ known feature, not on this profile) rather than `404`.
 | POST | `/api/v1/setup/skip` |  |
 | GET | `/api/v1/setup/status` |  |
 | POST | `/api/v1/setup/step/{step_id}/skip` |  |
-| GET | `/api/vision/detections/latest` |  |
-| WS | `/api/vision/detections/ws` |  |
-| GET | `/api/vision/models` |  |
-| POST | `/api/vision/models/{model_id}/download` |  |
-| GET | `/api/vision/models/{model_id}/status` |  |
-| POST | `/api/vision/plugin-models/{plugin_id}/deliver` |  |
 
-39 residual routes.
+33 residual routes.
 
 ## Front fallback — `ados-control` on :8080, outside the route table
 

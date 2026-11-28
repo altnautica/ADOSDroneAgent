@@ -19,8 +19,9 @@ import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { toggleView } from "@/lib/config-toggle";
 import { useConfig } from "@/hooks/use-config";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
-import { putConfigChecked } from "@/shared/api/apply-actions";
-import { toast, toastFromError } from "@/shared/api/toast";
+import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
+import { numberBound, useConfigSchema } from "@ados/web-shared/config-schema.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 
 /** A read-only label/value row for facts the operator cannot change. */
 export function ReadRow({
@@ -125,18 +126,27 @@ export function ConfigToggle({
   );
 }
 
-/** A numeric config key with a dirty-tracked Save button. Keeps the draft on
- * failure so the operator can retry. `check` adds a cross-field rule (its
- * message blocks Save); with `confirm`, Save waits for a yes. */
+/** The tighter of a schema bound and a narrowing one (`pick` is Math.max for
+ *  a floor, Math.min for a ceiling). */
+function tighter(a: number | undefined, b: number | undefined, pick: (x: number, y: number) => number) {
+  if (a === undefined) return b;
+  return b === undefined ? a : pick(a, b);
+}
+
+/** A numeric config key with a dirty-tracked Save button. Its bounds and
+ * integer rule come from the config schema at `configKey`; `min`/`max` only
+ * narrow them (a cross-field rule such as critical below low). Keeps the
+ * draft on failure so the operator can retry. `check` adds a cross-field rule
+ * (its message blocks Save); with `confirm`, Save waits for a yes. */
 export function ConfigNumberField({
   configKey,
   id,
   label,
   hint,
   value,
-  integer = true,
-  min,
-  max,
+  integer: integerHint = true,
+  min: narrowMin,
+  max: narrowMax,
   disabled = false,
   check,
   confirm,
@@ -146,6 +156,7 @@ export function ConfigNumberField({
   label: string;
   hint?: string;
   value: number | undefined;
+  /** Whole numbers only, for a key the schema does not describe. */
   integer?: boolean;
   min?: number;
   max?: number;
@@ -155,6 +166,11 @@ export function ConfigNumberField({
 }) {
   const { t } = useTranslation();
   const config = useConfig();
+  const { schema } = useConfigSchema();
+  const bound = numberBound(schema, configKey);
+  const integer = bound ? bound.int : integerHint;
+  const min = tighter(bound?.min, narrowMin, Math.max);
+  const max = tighter(bound?.max, narrowMax, Math.min);
   const current = value === undefined ? "" : String(value);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

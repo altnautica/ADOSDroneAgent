@@ -43,15 +43,15 @@ use std::path::{Path, PathBuf};
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::config_store::{section_path, update_config};
-use crate::routes::detail;
-use crate::routes::service_control::restart_unit;
-use crate::state::AppState;
+use ados_control_core::config_store::{section_path, update_config};
+use ados_control_core::routes::detail;
+use ados_control_core::service_control::restart_unit;
+use ados_control_core::state::AppState;
 
 /// The unit that runs the vision engine; restarting it reloads the detector.
 const VISION_UNIT: &str = "ados-vision";
@@ -62,21 +62,38 @@ const MODEL_SUFFIXES: [&str; 4] = ["rknn", "onnx", "tflite", "hef"];
 /// The `PUT /api/vision/detector` body: the model to make active, plus an
 /// optional explicit path for a sideloaded model the engine cannot resolve from
 /// the registry id alone.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct DetectorBody {
     pub model_id: String,
     #[serde(default)]
     pub model_path: Option<String>,
 }
 
+/// `PUT` / `DELETE /api/vision/detector` answer: the detector config written,
+/// and whether the engine restarted onto it (`status` `ok`, `200`) or not
+/// (`status` `error`, `502`). Fields in sorted wire order.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct DetectorApplied {
+    pub enabled: bool,
+    /// `null` after a `DELETE`.
+    pub model_id: Option<String>,
+    /// Absent after a `DELETE`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_path: Option<String>,
+    /// The engine unit's restart result.
+    pub restart: Value,
+    pub status: String,
+}
+
 /// `PUT /api/vision/detector` → write the active detector + restart the engine.
+#[allow(clippy::result_large_err)]
 pub async fn put_detector(
     State(state): State<AppState>,
     Json(req): Json<DetectorBody>,
-) -> Response {
+) -> Result<(StatusCode, Json<DetectorApplied>), Response> {
     let model_id = req.model_id.trim().to_string();
     if model_id.is_empty() {
-        return detail(StatusCode::BAD_REQUEST, "model_id is required");
+        return Err(detail(StatusCode::BAD_REQUEST, "model_id is required"));
     }
 
     let supplied = req
@@ -88,29 +105,27 @@ pub async fn put_detector(
     let dir = crate::routes::vision_upload::models_dir();
     if let Some(task) = registry_task(&dir, &model_id).filter(|t| t != "detection") {
         let msg = format!("model {model_id} is a {task} model, not a detector");
-        return detail(StatusCode::UNPROCESSABLE_ENTITY, msg);
+        return Err(detail(StatusCode::UNPROCESSABLE_ENTITY, msg));
     }
     let resolved = supplied.or_else(|| {
         resolve_installed_model(&dir, &model_id).map(|p| p.to_string_lossy().into_owned())
     });
     let Some(model_path) = resolved else {
         let msg = format!("model {model_id} is not installed; download or upload it first");
-        return detail(StatusCode::CONFLICT, msg);
+        return Err(detail(StatusCode::CONFLICT, msg));
     };
 
     if let Err(msg) = write_detector_block(&state.paths.config, &model_id, &model_path) {
-        return detail(StatusCode::INTERNAL_SERVER_ERROR, msg);
+        return Err(detail(StatusCode::INTERNAL_SERVER_ERROR, msg));
     }
 
     let restart = restart_unit(VISION_UNIT).await;
-    restart_reply(
-        json!({
-            "model_id": model_id,
-            "model_path": model_path,
-            "enabled": true,
-        }),
+    Ok(restart_reply(
+        Some(model_id),
+        Some(model_path),
+        true,
         restart,
-    )
+    ))
 }
 
 /// The registry cache the model manager keeps in the models dir.
@@ -173,32 +188,39 @@ fn resolve_installed_model(dir: &Path, id: &str) -> Option<PathBuf> {
 /// restarted onto the new config, `502 {status:"error", ..}` when it did not.
 /// The config is written either way, but the running engine keeps its old
 /// model until a restart succeeds, so a failed restart is not a success.
-fn restart_reply(mut body: Value, restart: Value) -> Response {
+fn restart_reply(
+    model_id: Option<String>,
+    model_path: Option<String>,
+    enabled: bool,
+    restart: Value,
+) -> (StatusCode, Json<DetectorApplied>) {
     let restarted = restart.get("status").and_then(|s| s.as_str()) == Some("ok");
-    body["status"] = json!(if restarted { "ok" } else { "error" });
-    body["restart"] = restart;
     let status = if restarted {
         StatusCode::OK
     } else {
         StatusCode::BAD_GATEWAY
     };
-    (status, Json(body)).into_response()
+    let body = DetectorApplied {
+        enabled,
+        model_id,
+        model_path,
+        restart,
+        status: if restarted { "ok" } else { "error" }.into(),
+    };
+    (status, Json(body))
 }
 
 /// `DELETE /api/vision/detector` → remove the active detector + restart the engine.
-pub async fn delete_detector(State(state): State<AppState>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn delete_detector(
+    State(state): State<AppState>,
+) -> Result<(StatusCode, Json<DetectorApplied>), Response> {
     if let Err(msg) = remove_detector_block(&state.paths.config) {
-        return detail(StatusCode::INTERNAL_SERVER_ERROR, msg);
+        return Err(detail(StatusCode::INTERNAL_SERVER_ERROR, msg));
     }
 
     let restart = restart_unit(VISION_UNIT).await;
-    restart_reply(
-        json!({
-            "model_id": Value::Null,
-            "enabled": false,
-        }),
-        restart,
-    )
+    Ok(restart_reply(None, None, false, restart))
 }
 
 /// Surgically write `vision.detector.{model_id, model_path, enabled}`,
@@ -245,18 +267,30 @@ fn remove_detector_block(config_path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     /// The engine keeps its old model until a restart succeeds, so a detector
     /// write whose restart failed is not a success.
     #[test]
     fn a_failed_engine_restart_is_not_reported_as_success() {
-        let failed = restart_reply(
-            json!({"model_id": "yolov8n", "enabled": true}),
+        let (status, Json(failed)) = restart_reply(
+            Some("yolov8n".into()),
+            Some("/m/yolov8n.rknn".into()),
+            true,
             json!({"status": "error", "message": "restart not confirmed"}),
         );
-        assert_eq!(failed.status(), StatusCode::BAD_GATEWAY);
-        let ok = restart_reply(json!({"model_id": "yolov8n"}), json!({"status": "ok"}));
-        assert_eq!(ok.status(), StatusCode::OK);
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        // The bytes the `json!` body had: sorted keys, `model_path` present.
+        assert_eq!(
+            serde_json::to_string(&failed).unwrap(),
+            r#"{"enabled":true,"model_id":"yolov8n","model_path":"/m/yolov8n.rknn","restart":{"message":"restart not confirmed","status":"error"},"status":"error"}"#
+        );
+        let (status, Json(cleared)) = restart_reply(None, None, false, json!({"status": "ok"}));
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::to_string(&cleared).unwrap(),
+            r#"{"enabled":false,"model_id":null,"restart":{"status":"ok"},"status":"ok"}"#
+        );
     }
 
     fn read_yaml(path: &Path) -> serde_norway::Value {

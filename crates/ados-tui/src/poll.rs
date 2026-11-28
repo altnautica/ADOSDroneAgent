@@ -17,7 +17,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ados_protocol::rest::{RestClient, RestError};
+use crate::rest::{RestClient, RestError};
 use serde_json::Value;
 
 use crate::model::{present, Dashboard, History, ProfileRoutes, RouteSet, CAPTURE_STATE_PATH};

@@ -62,9 +62,9 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::config_store::{section_path, update_config, ConfigWriteError};
-use crate::ipc::cmd::{self, CmdFailure};
-use crate::routes::detail;
+use ados_control_core::config_store::{section_path, update_config, ConfigWriteError};
+use ados_control_core::ipc::cmd::{self, CmdFailure};
+use ados_control_core::routes::detail;
 
 // ---------------------------------------------------------------------------
 // Standard WFB-ng channels (frequency lookup + the invalid-channel guard).
@@ -138,7 +138,7 @@ async fn radio_cmd_roundtrip(socket: &Path, request: &Value) -> Result<Value, Cm
 // ---------------------------------------------------------------------------
 
 /// The `POST /api/wfb/channel` request body: a single required channel number.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ChannelRequest {
     pub channel: i64,
 }
@@ -150,27 +150,44 @@ pub struct ChannelRequest {
 /// `ok: true` is `202 {"status":"initiated","target_channel":<echoed>,
 /// "frequency_mhz":<derived>}`; a reply with `ok: false` is the `409
 /// hop_refused` body; an unreachable socket is the no-manager `503`.
-pub async fn set_wfb_channel(Json(req): Json<ChannelRequest>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn set_wfb_channel(
+    Json(req): Json<ChannelRequest>,
+) -> Result<(StatusCode, Json<ChannelHopStarted>), Response> {
     set_wfb_channel_at(&radio_cmd_sock(), req.channel).await
+}
+
+/// `POST /api/wfb/channel` answer (`202`): the hop the radio started. Fields in
+/// sorted wire order.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct ChannelHopStarted {
+    pub frequency_mhz: i64,
+    /// Always `initiated`: the hop commits only after the ground station acks.
+    pub status: String,
+    pub target_channel: i64,
 }
 
 /// The channel-write logic against an explicit radio command socket path. The
 /// public handler resolves the path from the runtime dir; this takes it directly
 /// so a test can point it at a temp socket without mutating process-global env.
-async fn set_wfb_channel_at(socket: &Path, channel: i64) -> Response {
+#[allow(clippy::result_large_err)]
+async fn set_wfb_channel_at(
+    socket: &Path,
+    channel: i64,
+) -> Result<(StatusCode, Json<ChannelHopStarted>), Response> {
     // 1. The channel must be a standard WFB channel. An unknown channel is the
     //    400 with the valid-channel list rendered as `[a, b, ...]`.
     let ch = match ados_protocol::wfb_status::get_channel(channel) {
         Some(ch) => ch,
         None => {
-            return detail(
+            return Err(detail(
                 StatusCode::BAD_REQUEST,
                 format!(
                     "Invalid channel {}. Valid channels: {}",
                     channel,
                     valid_channels_repr()
                 ),
-            );
+            ));
         }
     };
 
@@ -180,7 +197,7 @@ async fn set_wfb_channel_at(socket: &Path, channel: i64) -> Response {
     let request = json!({"op": "hop", "channel": channel});
     match radio_cmd_roundtrip(socket, &request).await {
         Ok(reply) => channel_reply_response(&reply, channel, ch.frequency_mhz),
-        Err(failure) => radio_failure_response(failure),
+        Err(failure) => Err(radio_failure_response(failure)),
     }
 }
 
@@ -189,7 +206,12 @@ async fn set_wfb_channel_at(socket: &Path, channel: i64) -> Response {
 /// from it); anything else is the `409 hop_refused` body with the reply's
 /// `error` text (or the default `"hop refused"`). Factored out so the
 /// reply→response mapping is testable without the socket.
-fn channel_reply_response(reply: &Value, requested_channel: i64, frequency_mhz: i64) -> Response {
+#[allow(clippy::result_large_err)]
+fn channel_reply_response(
+    reply: &Value,
+    requested_channel: i64,
+    frequency_mhz: i64,
+) -> Result<(StatusCode, Json<ChannelHopStarted>), Response> {
     if reply.get("ok") == Some(&Value::Bool(true)) {
         // The radio validated the hop and has started it; it commits only after
         // the ground station acks the announce, so nothing here is the operating
@@ -200,15 +222,14 @@ fn channel_reply_response(reply: &Value, requested_channel: i64, frequency_mhz: 
             .unwrap_or(requested_channel);
         let frequency = ados_protocol::wfb_status::get_channel(target)
             .map_or(frequency_mhz, |c| c.frequency_mhz);
-        return (
+        return Ok((
             StatusCode::ACCEPTED,
-            Json(json!({
-                "status": "initiated",
-                "target_channel": target,
-                "frequency_mhz": frequency,
-            })),
-        )
-            .into_response();
+            Json(ChannelHopStarted {
+                frequency_mhz: frequency,
+                status: "initiated".into(),
+                target_channel: target,
+            }),
+        ));
     }
 
     // ok != true: the radio refused the hop. The 409 carries an
@@ -218,11 +239,11 @@ fn channel_reply_response(reply: &Value, requested_channel: i64, frequency_mhz: 
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .unwrap_or("hop refused");
-    (
+    Err((
         StatusCode::CONFLICT,
         Json(json!({"detail": {"error": "hop_refused", "message": message}})),
     )
-        .into_response()
+        .into_response())
 }
 
 // ---------------------------------------------------------------------------
@@ -230,7 +251,7 @@ fn channel_reply_response(reply: &Value, requested_channel: i64, frequency_mhz: 
 // ---------------------------------------------------------------------------
 
 /// The `PUT /api/wfb/tx-power` request body: a single required TX power in dBm.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct TxPowerRequest {
     pub tx_power_dbm: i64,
 }
@@ -248,7 +269,10 @@ const TX_POWER_DEFAULT_CEILING: i64 = 15;
 /// returns `{requested_dbm, effective_dbm, tx_power_max_dbm}`. A reply with
 /// `ok: false` is the `500 apply_failed`; an unreachable socket is the
 /// no-manager `503` (no persist). Never panics on an absent socket.
-pub async fn set_wfb_tx_power(Json(req): Json<TxPowerRequest>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn set_wfb_tx_power(
+    Json(req): Json<TxPowerRequest>,
+) -> Result<Json<TxPowerApplied>, Response> {
     set_wfb_tx_power_at(
         &wfb_cmd_sock(),
         &ados_protocol::paths::config_path(),
@@ -257,27 +281,46 @@ pub async fn set_wfb_tx_power(Json(req): Json<TxPowerRequest>) -> Response {
     .await
 }
 
+/// `PUT /api/wfb/tx-power` answer. Fields in sorted wire order.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct TxPowerApplied {
+    /// The dBm the driver settled on; `null` when it rejected every ramp step.
+    pub effective_dbm: Option<i64>,
+    /// Why the accepted value was not saved (absent when it was).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub persist_error: Option<String>,
+    /// Whether the value survives a restart.
+    pub persisted: bool,
+    pub requested_dbm: i64,
+    pub tx_power_max_dbm: i64,
+}
+
 /// The tx-power-write logic against an explicit radio command socket + config
 /// path. The public handler resolves both from the runtime/etc dirs; this takes
 /// them directly so a test can point them at temp paths without mutating env.
-async fn set_wfb_tx_power_at(socket: &Path, config_path: &Path, requested: i64) -> Response {
+#[allow(clippy::result_large_err)]
+async fn set_wfb_tx_power_at(
+    socket: &Path,
+    config_path: &Path,
+    requested: i64,
+) -> Result<Json<TxPowerApplied>, Response> {
     let ceiling = configured_tx_power_ceiling(config_path);
 
     // 1. Below the floor → 400 below_floor.
     if requested < TX_POWER_FLOOR {
-        return (
+        return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({"detail": {"error": "below_floor", "min": TX_POWER_FLOOR}})),
         )
-            .into_response();
+            .into_response());
     }
     // 2. Above the configured ceiling → 400 above_ceiling.
     if requested > ceiling {
-        return (
+        return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({"detail": {"error": "above_ceiling", "max": ceiling}})),
         )
-            .into_response();
+            .into_response());
     }
 
     // 3. Forward to the radio command socket. The front has no in-process manager,
@@ -289,17 +332,19 @@ async fn set_wfb_tx_power_at(socket: &Path, config_path: &Path, requested: i64) 
             Ok(eff) => eff,
             Err(TxPowerRefusal::Refused(message)) => {
                 // ok: false → the 500 apply_failed body.
-                return (
+                return Err((
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!({"detail": {"error": "apply_failed", "message": message}})),
                 )
-                    .into_response();
+                    .into_response());
             }
             // Neither ok:true nor ok:false: the apply is unconfirmed, so nothing
             // is persisted.
-            Err(TxPowerRefusal::Unreadable) => return radio_failure_response(CmdFailure::BadReply),
+            Err(TxPowerRefusal::Unreadable) => {
+                return Err(radio_failure_response(CmdFailure::BadReply))
+            }
         },
-        Err(failure) => return radio_failure_response(failure),
+        Err(failure) => return Err(radio_failure_response(failure)),
     };
 
     // 4. Persist the accepted value so it survives a restart, regardless of the
@@ -316,16 +361,13 @@ async fn set_wfb_tx_power_at(socket: &Path, config_path: &Path, requested: i64) 
         );
     }
 
-    let mut body = json!({
-        "requested_dbm": requested,
-        "effective_dbm": effective,
-        "tx_power_max_dbm": ceiling,
-        "persisted": persist.is_ok(),
-    });
-    if let Err(e) = persist {
-        body["persist_error"] = json!(e.to_string());
-    }
-    (StatusCode::OK, Json(body)).into_response()
+    Ok(Json(TxPowerApplied {
+        effective_dbm: effective.as_i64(),
+        persist_error: persist.as_ref().err().map(ToString::to_string),
+        persisted: persist.is_ok(),
+        requested_dbm: requested,
+        tx_power_max_dbm: ceiling,
+    }))
 }
 
 /// Why a `set_tx_power` reply does not confirm the apply.

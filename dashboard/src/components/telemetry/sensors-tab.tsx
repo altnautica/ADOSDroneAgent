@@ -6,8 +6,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useSnapshot } from "@/hooks/use-snapshot";
 import { hdopOrNull, useVehicleTelemetry } from "@/hooks/use-vehicle-telemetry";
-import { resolveFirmwareType } from "@/shared/api/fc-firmware";
-import { fmtNum, fmtPct, fmtVoltage } from "@/shared/format";
+import { resolveFirmwareType } from "@ados/web-shared/api/fc-firmware.ts";
+import { fmtNum, fmtPct, fmtVoltage } from "@ados/web-shared/format.ts";
 
 export function SensorsTab() {
   // Route by FC family. A Betaflight/iNav FC speaks MSP: the agent decodes no

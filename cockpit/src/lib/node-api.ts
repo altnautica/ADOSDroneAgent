@@ -4,7 +4,7 @@
 // coerced defensively; a field the node does not send reads null, never a
 // made-up value.
 
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 export const RECONSTRUCT_ID = "com.altnautica.reconstruct";
 const BASE = `/api/plugins/${RECONSTRUCT_ID}/x/api/compute`;

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/fleet/enrollment`: whether this device is enrolled in a fleet.",
+  "properties": {
+    "enrolled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "enrolled"
+  ],
+  "title": "FleetEnrollment",
+  "type": "object"
+}

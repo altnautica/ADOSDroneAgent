@@ -17,11 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ados.core.logging import get_logger
-from ados.plugins.ipc._device_clients import (
-    _CameraClient,
-    _PeripheralManagerClient,
-    _VideoClient,
-)
+from ados.plugins.ipc._device_clients import VideoClient
 
 if TYPE_CHECKING:
     from ados.plugins.ipc_client import PluginIpcClient
@@ -38,7 +34,9 @@ def _matches(pattern: str, topic: str) -> bool:
 # ---------------------------------------------------------------------
 
 
-class _EventsClient:
+class EventsClient:
+    """``ctx.events`` facade: publish to and subscribe on the host event bus."""
+
     def __init__(self, ipc: PluginIpcClient) -> None:
         self._ipc = ipc
 
@@ -53,7 +51,7 @@ class _EventsClient:
         await self._ipc.event_subscribe(topic_pattern, callback)
 
 
-class _MAVLinkClient:
+class MavlinkClient:
     """``ctx.mavlink`` facade: MAVLink read and write through the host's
     router, gated by ``mavlink.read`` / ``mavlink.write`` and the component
     reservations."""
@@ -79,7 +77,7 @@ class _MAVLinkClient:
         return await self._ipc.mavlink_register_component(comp_id, kind)
 
 
-class _MspClient:
+class MspClient:
     """``ctx.msp`` facade: the raw MSP byte plane to a Betaflight / iNav /
     KISS flight controller.
 
@@ -101,7 +99,7 @@ class _MspClient:
         await self._ipc.msp_subscribe(callback)
 
 
-class _ButtonClient:
+class ButtonClient:
     """``ctx.buttons`` facade.
 
     A node plugin that drives an on-device workflow from the front panel — a
@@ -136,7 +134,7 @@ class _ButtonClient:
         return await self._ipc.button_subscribe()
 
 
-class _FlightClient:
+class FlightClient:
     """``ctx.flight`` facade.
 
     A flight-behavior plugin (e.g. Follow Me, Orbit) commands the vehicle in
@@ -283,7 +281,9 @@ class _FlightClient:
         return await self._ipc.flight_rate_setpoint_send(setpoint)
 
 
-class _TelemetryClient:
+class TelemetryClient:
+    """``ctx.telemetry`` facade: extend the heartbeat with a plugin channel."""
+
     def __init__(self, ipc: PluginIpcClient) -> None:
         self._ipc = ipc
 
@@ -291,10 +291,12 @@ class _TelemetryClient:
         return await self._ipc.telemetry_extend(channel, payload)
 
 
-class _ConfigClient:
-    """Live config kv with per-drone or global scope.
+class ConfigClient:
+    """``ctx.config`` facade: live config kv with per-drone or global scope.
 
-    Read order: drone scope (when bound) -> global -> default.
+    Read order: drone scope (when bound) -> global -> default. The
+    manifest-supplied static dict is ``ctx.static_config``; :meth:`static`
+    reads it too.
     """
 
     def __init__(self, ipc: PluginIpcClient, static_config: dict) -> None:
@@ -312,7 +314,9 @@ class _ConfigClient:
         return await self._ipc.config_set(key, value, scope=scope)
 
 
-class _ProcessClient:
+class ProcessClient:
+    """``ctx.process`` facade: authorize a sandboxed vendor-binary spawn."""
+
     def __init__(self, ipc: PluginIpcClient) -> None:
         self._ipc = ipc
 
@@ -325,7 +329,7 @@ class _ProcessClient:
         return await self._ipc.process_spawn(basename, args=args, env=env)
 
 
-class _LifecycleClient:
+class LifecycleClient:
     """Subscribe to GCS-side mount events.
 
     ``on_pause`` fires when the operator switches away from the drone
@@ -357,7 +361,7 @@ class _LifecycleClient:
 # ---------------------------------------------------------------------
 
 
-class _ToolsClient:
+class ToolsClient:
     """``ctx.tools`` facade: register MCP tool handlers.
 
     A plugin declares its tools in the manifest (``agent.contributes.tools``)
@@ -394,11 +398,11 @@ class _ToolsClient:
 class PluginContext:
     """The object handed to every lifecycle hook on the plugin class.
 
-    v1.0 shipped a thin shape with identity and ``events`` only;
-    reference plugins compensated by hand-injecting internal handles.
-    v1.1 fills the SDK: every host-facing surface is a
-    capability-gated facade on this class. Plugins program against
-    the typed interface; the IPC client is an implementation detail.
+    Every host-facing surface is a capability-gated facade on this class.
+    Plugins program against the typed interface; the IPC client is an
+    implementation detail. ``config`` is the live kv (:class:`ConfigClient`)
+    and ``static_config`` the manifest-supplied dict, the same split as the
+    Rust SDK's ``ctx.config``.
     """
 
     def __init__(
@@ -406,7 +410,7 @@ class PluginContext:
         *,
         plugin_id: str,
         plugin_version: str,
-        config: dict,
+        static_config: dict,
         ipc: PluginIpcClient,
         agent_id: str = "",
         data_dir: Path | None = None,
@@ -415,28 +419,26 @@ class PluginContext:
     ) -> None:
         self.plugin_id = plugin_id
         self.plugin_version = plugin_version
-        self.config = config
+        self.static_config: dict = dict(static_config or {})
         self.agent_id = agent_id
         self.data_dir = data_dir
         self.config_dir = config_dir
         self.temp_dir = temp_dir
         self.log = get_logger(f"plugin.{plugin_id}")
-        self.events = _EventsClient(ipc)
-        self.mavlink = _MAVLinkClient(ipc)
-        self.peripheral_manager = _PeripheralManagerClient(ipc)
-        self.msp = _MspClient(ipc)
-        self.camera = _CameraClient(ipc)
+        self.events = EventsClient(ipc)
+        self.mavlink = MavlinkClient(ipc)
+        self.msp = MspClient(ipc)
         # Video-source facade: a camera / pod driver declares the pipeline's
         # stream sources (the host forwards to the supervisor, which persists the
         # list + restarts the pipeline). The host gates the video-source cap.
-        self.video = _VideoClient(ipc)
+        self.video = VideoClient(ipc)
         # Flight facade: a flight-behavior plugin commands guided-mode setpoints
         # through a scoped sender (the host gates the flight-command cap and
         # forwards to the MAVLink router) rather than raw MAVLink writes.
-        self.flight = _FlightClient(ipc)
+        self.flight = FlightClient(ipc)
         # Front-panel buttons: the on-device input surface, for a plugin whose
         # operator has no screen. Read-only push stream.
-        self.buttons = _ButtonClient(ipc)
+        self.buttons = ButtonClient(ipc)
         # Vision engine facade: frame subscription (shared-memory ring),
         # model registration, inference, detection publishing, and
         # visual-odometry pose injection. The host gates the vision caps.
@@ -445,13 +447,13 @@ class PluginContext:
         from ados.sdk.vision import VisionClient
 
         self.vision = VisionClient(ipc)
-        self.telemetry = _TelemetryClient(ipc)
-        self.config_kv = _ConfigClient(ipc, config)
-        self.process = _ProcessClient(ipc)
-        self.lifecycle = _LifecycleClient(ipc)
+        self.telemetry = TelemetryClient(ipc)
+        self.config = ConfigClient(ipc, self.static_config)
+        self.process = ProcessClient(ipc)
+        self.lifecycle = LifecycleClient(ipc)
         # MCP tool facade: register a handler for each tool the plugin declares
         # in its manifest, so an AI client can invoke it via the MCP surface.
-        self.tools = _ToolsClient(ipc)
+        self.tools = ToolsClient(ipc)
         self._ipc = ipc
 
     async def ping_supervisor(self) -> dict:
@@ -459,18 +461,18 @@ class PluginContext:
 
 
 __all__ = [
+    "ButtonClient",
+    "ConfigClient",
+    "EventsClient",
+    "FlightClient",
+    "LifecycleClient",
+    "MavlinkClient",
+    "MspClient",
     "PluginContext",
+    "ProcessClient",
+    "TelemetryClient",
+    "ToolsClient",
+    "VideoClient",
     "VisionClient",
-    "_EventsClient",
-    "_MAVLinkClient",
-    "_MspClient",
-    "_PeripheralManagerClient",
-    "_VideoClient",
-    "_FlightClient",
-    "_TelemetryClient",
-    "_ConfigClient",
-    "_ProcessClient",
-    "_LifecycleClient",
-    "_ToolsClient",
     "_matches",
 ]

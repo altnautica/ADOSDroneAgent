@@ -133,9 +133,3 @@ pub(super) fn is_executable_file(path: &std::path::Path) -> bool {
 pub(super) fn is_executable_file(path: &std::path::Path) -> bool {
     path.is_file()
 }
-
-/// Process uptime: seconds since this daemon started, the fallback the status
-/// route uses when the snapshot carries no `service_uptime`.
-pub fn process_uptime_seconds(started: Instant) -> f64 {
-    started.elapsed().as_secs_f64()
-}

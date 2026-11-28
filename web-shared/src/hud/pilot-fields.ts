@@ -123,8 +123,8 @@ export interface Sensing {
   speedLimitMps: number;
 }
 
-/** `sensing` from the pilot frame, or null when absent (an older agent),
- *  malformed or of a tier this surface does not know. */
+/** `sensing` from the pilot frame, or null when absent (no obstacle sensor
+ *  seen), malformed or of a tier this surface does not know. */
 export function parseSensing(raw: unknown): Sensing | null {
   const o = obj(raw);
   if (!o) return null;
@@ -140,8 +140,8 @@ export function parseSensing(raw: unknown): Sensing | null {
 export const GOAL_KINDS = ["follow_intent", "follow", "orbit", "position", "vantage"] as const;
 export type GoalKind = (typeof GOAL_KINDS)[number];
 
-/** `goal_kind` from the pilot frame, or null when absent (no skill goal, an
- *  older agent) or of a kind this surface does not know. */
+/** `goal_kind` from the pilot frame, or null when absent (no skill goal) or
+ *  of a kind this surface does not know. */
 export function parseGoalKind(raw: unknown): GoalKind | null {
   return GOAL_KINDS.find((k) => k === raw) ?? null;
 }
@@ -196,7 +196,7 @@ function maybePair(v: unknown): [number, number] | null {
 }
 
 /** `movers` from the pilot frame: every well-formed entry, an empty list when
- *  absent (an older agent, or nothing tracked). An unknown kind reads `unknown`. */
+ *  absent (nothing tracked). An unknown kind reads `unknown`. */
 export function parseMovers(raw: unknown): Mover[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((r): Mover[] => {
@@ -331,8 +331,7 @@ function pair(v: unknown): [number, number] {
   return Array.isArray(v) ? [num(v[0]) ?? 0, num(v[1]) ?? 0] : [0, 0];
 }
 
-/** `stick` from the pilot frame, or null while the sticks do not fly (or
- *  from an older agent). */
+/** `stick` from the pilot frame, or null while the sticks do not fly. */
 export function parseStickCommand(raw: unknown): StickCommand | null {
   const o = obj(raw);
   const inputAgeMs = o ? num(o.input_age_ms) : null;

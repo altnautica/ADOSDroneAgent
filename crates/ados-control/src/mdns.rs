@@ -42,9 +42,9 @@ use std::time::Duration;
 
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 
-use crate::config::PairingConfig;
-use crate::pairing_store::PairingDoc;
-use crate::state::PairingPaths;
+use ados_control_core::config::PairingConfig;
+use ados_control_core::pairing_store::PairingDoc;
+use ados_control_core::state::PairingPaths;
 
 /// The service type the GCS Add-a-Node card browses.
 const PAIRING_SERVICE: &str = "_ados._tcp.local.";
@@ -158,7 +158,7 @@ fn read_identity(paths: &PairingPaths, board_path: &std::path::Path) -> AdvertId
     } else {
         cfg.agent.name.clone()
     };
-    let (profile, role) = crate::profile::current_profile_and_role_at(
+    let (profile, role) = ados_control_core::profile::current_profile_and_role_at(
         &cfg.agent.profile,
         &paths.profile_conf,
         &paths.mesh_role,
@@ -166,8 +166,8 @@ fn read_identity(paths: &PairingPaths, board_path: &std::path::Path) -> AdvertId
     AdvertIdentity {
         device_id: cfg.agent.device_id.clone(),
         name,
-        board: crate::state::board_name(board_path),
-        version: crate::state::agent_version(),
+        board: ados_control_core::state::board_name(board_path),
+        version: ados_control_core::state::agent_version(),
         profile,
         role,
     }

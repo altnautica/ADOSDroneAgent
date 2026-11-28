@@ -30,6 +30,18 @@ def is_test_source(file: Path, root: Path) -> bool:
     return any(part in TEST_DIRS for part in file.relative_to(root).parts[:-1])
 
 
+# A generated mirror of the agent's contract (`agent-api.generated.ts`, its
+# Kotlin twin). Its route table lists what the agent serves, every WebSocket
+# and stream route included, rather than calling anything; it is pinned to the
+# codegen by sha256 instead.
+GENERATED_FILE = re.compile(r"\.generated\.(ts|kt)$")
+
+
+def is_generated_source(file: Path) -> bool:
+    """Whether ``file`` is a codegen mirror rather than hand-written client code."""
+    return bool(GENERATED_FILE.search(file.name))
+
+
 def logical_line(lines: list[str], index: int) -> tuple[str, int]:
     """``lines[index]`` joined with the lines an open interpolation spills onto.
 

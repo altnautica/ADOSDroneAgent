@@ -71,6 +71,19 @@ pub(super) async fn send_response<W: AsyncWriteExt + Unpin>(
     write_frame(write_half, &env).await
 }
 
+/// Answer a subscribe for a stream this connection already armed:
+/// `{"already_subscribed": true}`. Re-arming would duplicate every push.
+pub(super) async fn already_subscribed<W: AsyncWriteExt + Unpin>(
+    write_half: &mut W,
+    request_id: &str,
+) -> Result<(), ServerError> {
+    let result = Value::Map(vec![(
+        Value::from("already_subscribed"),
+        Value::Boolean(true),
+    )]);
+    send_response(write_half, request_id, result).await
+}
+
 /// Send a `response` envelope with the `error` field set.
 pub(super) async fn send_error<W: AsyncWriteExt + Unpin>(
     write_half: &mut W,

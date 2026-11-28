@@ -38,6 +38,3 @@ MemoryMax=512M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-vision-rknn
-
-[Install]
-WantedBy=ados-supervisor.service

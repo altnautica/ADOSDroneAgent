@@ -1275,7 +1275,7 @@
     "voice.rth": "Returning home",
     "voice.waypoint_skipped": "Waypoint skipped",
     "voice.waypoint_unreachable": "Waypoint unreachable. Skipped.",
-    "voice.setting": "Voice prompts",
+    "voice.setting": "Spoken prompts",
     "cockpit.exit_cockpit": "Exit cockpit",
     "cockpit.connecting": "Connecting to the vehicle…",
     "cockpit.unknown_node.title": "Node not found",

@@ -34,13 +34,13 @@ import {
   useParamDrafts,
   type FcIdentity,
 } from "@/lib/fc-config";
-import { loadParamMetadata, type ParamMetadata } from "@/shared/api/param-metadata";
-import { buildRows, categoryCounts, filterRows, formatParamValue, paramWriteBlock, type ParamRow } from "@/shared/api/params";
-import { toast } from "@/shared/api/toast";
-import { DASH, fmtNum, fmtPct, fmtVoltage } from "@/shared/format";
+import { loadParamMetadata, type ParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
+import { buildRows, categoryCounts, filterRows, formatParamValue, paramWriteBlock, type ParamRow } from "@ados/web-shared/api/params.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { DASH, fmtNum, fmtPct, fmtVoltage } from "@ados/web-shared/format.ts";
 import { mavFixWord, mavHdop } from "@/lib/mav-gps";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const PARAMS_POLL_MS = 10_000;
 const TELEMETRY_POLL_MS = 1000;

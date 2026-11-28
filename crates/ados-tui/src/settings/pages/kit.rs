@@ -3,7 +3,7 @@
 //! error bodies the network and radio routes answer with, the setup-status
 //! subscription, and UTC timestamps.
 
-use ados_protocol::rest::RestError;
+use crate::rest::RestError;
 use serde_json::Value;
 
 use crate::app::{Core, Hit, ARMED_REFUSAL};

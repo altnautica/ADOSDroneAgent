@@ -7,7 +7,7 @@ import {
   type HTMLAttributes,
 } from "react";
 
-import i18n from "@/shared/i18n";
+import i18n from "@ados/web-shared/i18n.ts";
 import { cn } from "@/lib/utils";
 
 export const Dialog = DialogPrimitive.Root;

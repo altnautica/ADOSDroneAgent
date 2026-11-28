@@ -1,0 +1,56 @@
+{
+  "$defs": {
+    "PinLockScope": {
+      "description": "Whose lockout a locked PIN status describes.",
+      "oneOf": [
+        {
+          "const": "node",
+          "description": "Every caller is locked out.",
+          "type": "string"
+        },
+        {
+          "const": "peer",
+          "description": "Only this caller is locked out.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/dashboard/pin/status`.",
+  "properties": {
+    "locked": {
+      "type": "boolean"
+    },
+    "locked_until": {
+      "description": "The lockout expiry (unix seconds) while locked; null otherwise so the\nclient does not render a stale countdown.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pin_set": {
+      "type": "boolean"
+    },
+    "scope": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PinLockScope"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Null while unlocked."
+    }
+  },
+  "required": [
+    "pin_set",
+    "locked",
+    "locked_until",
+    "scope"
+  ],
+  "title": "DashboardPinStatus",
+  "type": "object"
+}

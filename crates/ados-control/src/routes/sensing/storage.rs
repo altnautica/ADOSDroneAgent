@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 use ados_config::capture_storage::{list_volumes_live, Volume, SIDECAR_MAX_AGE};
 
 use super::{fresh_map, with_present, SensingPaths};
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 /// The profiles that record capture sessions.
 pub(crate) const CAPTURE_PROFILES: &[&str] = &["drone", "visor"];

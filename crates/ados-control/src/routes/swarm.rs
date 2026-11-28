@@ -37,7 +37,7 @@ use axum::extract::State;
 use axum::Json;
 use serde_json::{json, Value};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 /// How old the held table may be and still be served: the bus's own bound for a
 /// neighbour it has stopped hearing.
@@ -120,9 +120,9 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    use crate::auth::PairingState;
-    use crate::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
-    use crate::state::PairingPaths;
+    use ados_control_core::auth::PairingState;
+    use ados_control_core::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
+    use ados_control_core::state::PairingPaths;
 
     /// An `AppState` for a handler test: a disconnected swarm client (the test primes
     /// it directly) and inert paths/clients for everything else. Mirrors the harness
@@ -144,10 +144,10 @@ mod tests {
             LogdQueryClient::new(dir.join("absent-logd.sock")),
             dir.join("board.json"),
             pairing_paths,
-            Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+            Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
                 dir.join("dashboard-pin.json"),
             )),
-            Arc::new(crate::mcp::McpTokenStore::with_path(
+            Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
                 dir.join("mcp-token.json"),
             )),
         )

@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// Assign a tier from available RAM. Must agree with `detect_tier` in
-/// `src/ados/hal/detect.py`:
+/// Assign a tier from available RAM:
 /// <512 MB = 1, <2048 = 2, <=4096 = 3, else 4.
 pub fn detect_tier(ram_mb: i64) -> i64 {
     if ram_mb < 512 {
@@ -18,8 +17,7 @@ pub fn detect_tier(ram_mb: i64) -> i64 {
 }
 
 /// The first profile with a pattern contained in `model_string`,
-/// case-insensitively. First-match over the filename-ordered list, matching the
-/// Python `_match_profile`.
+/// case-insensitively. First-match over the filename-ordered list.
 pub fn match_profile<'a>(
     profiles: &'a [BoardProfile],
     model_string: &str,
@@ -46,8 +44,8 @@ pub fn select_variant(profile: &BoardProfile, cpu_cores: i64) -> Option<&BoardVa
     })
 }
 
-/// Resolve the board profile for these facts, mirroring the Python
-/// `_resolve_profile_match` exactly.
+/// Resolve the board profile for these facts. This is the node's one board
+/// resolver; Python reads its result from the sidecar (`ados.hal.board`).
 ///
 /// Order: the operator's `/etc/ados/board_override` stem, then the device-tree
 /// `compatible` first token (which uniquely identifies a board), then the model
@@ -124,8 +122,7 @@ pub fn resolve_profile<'a>(
 }
 
 /// Build the fingerprint from a matched profile, keeping the detected model
-/// string and applying the matching same-device-tree variant. Mirrors the
-/// Python `_board_from_profile`.
+/// string and applying the matching same-device-tree variant.
 pub(super) fn from_profile(
     profile: &BoardProfile,
     model_string: &str,

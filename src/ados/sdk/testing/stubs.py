@@ -42,11 +42,20 @@ class FakeIpcClient:
     a canned response (seed one with :meth:`set_response`).
     """
 
-    def __init__(self, *, plugin_id: str, granted_capabilities: set[str]) -> None:
+    def __init__(
+        self,
+        *,
+        plugin_id: str,
+        granted_capabilities: set[str],
+        live_config: dict[str, Any] | None = None,
+    ) -> None:
         self.plugin_id = plugin_id
         self._granted = set(granted_capabilities)
         self._subs: dict[str, list[EventCallback]] = {}
         self.published: list[tuple[str, dict[str, Any]]] = []
+        # The live kv behind ``ctx.config.get`` / ``set`` (ungated, as on the
+        # host). One store: the drone/global scope split is the host's.
+        self.config_store: dict[str, Any] = dict(live_config or {})
         # Vision (and any other generic-RPC) bookkeeping.
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self._responses: dict[str, dict[str, Any]] = {}
@@ -87,6 +96,15 @@ class FakeIpcClient:
 
     async def close(self) -> None:
         return None
+
+    async def config_get(self, key: str, default: Any = None) -> Any:
+        return self.config_store.get(key, default)
+
+    async def config_set(
+        self, key: str, value: Any, scope: str = "drone"
+    ) -> dict[str, Any]:
+        self.config_store[key] = value
+        return {"ok": True, "scope": scope}
 
     async def deliver(self, topic: str, payload: dict[str, Any]) -> int:
         """Inject an event from the harness as if a peer had published it.

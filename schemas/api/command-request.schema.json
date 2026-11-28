@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/command` request body. `args` defaults to an empty list when omitted.",
+  "properties": {
+    "args": {
+      "default": [],
+      "items": true,
+      "type": "array"
+    },
+    "cmd": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "cmd"
+  ],
+  "title": "CommandRequest",
+  "type": "object"
+}

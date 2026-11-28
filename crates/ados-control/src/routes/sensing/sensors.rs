@@ -21,8 +21,8 @@ use ados_sensorbus::rig::{self, RigSummary};
 use super::clock::{clock_body, source_sigma};
 use super::health::{health_body, HealthInputs};
 use super::{fresh_map, with_present, SensingPaths, FRESH};
-use crate::routes::nav::{LidarView, NavKind};
-use crate::state::AppState;
+use ados_control_core::nav::{LidarView, NavKind};
+use ados_control_core::state::AppState;
 
 /// The flight-controller link as the sensors table reports it.
 #[derive(Debug, Clone, PartialEq)]

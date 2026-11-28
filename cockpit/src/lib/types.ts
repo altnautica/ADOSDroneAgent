@@ -3,8 +3,8 @@
 // panel can never disagree with the on-board TFT/OLED. Fields the agent may
 // send as null are typed nullable; unknown extras are tolerated.
 
-import type { UplinkWire } from "@/shared/api/uplink-handover";
-import type { PairRearm, RadioFleetApply } from "@/shared/hud/status-pill";
+import type { UplinkWire } from "@ados/web-shared/api/uplink-handover.ts";
+import type { PairRearm, RadioFleetApply } from "@ados/web-shared/hud/status-pill.ts";
 
 /** The WFB radio link view (the `link` block of the GS status composite). */
 export interface LinkView {

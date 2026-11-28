@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A plugin's effective per-drone config, fields in sorted-key order.",
+  "properties": {
+    "plugin_id": {
+      "type": "string"
+    },
+    "values": {
+      "additionalProperties": true,
+      "description": "The global keys with this drone's own keys over them, exactly what the\nplugin reads; the values are the plugin's own.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "plugin_id",
+    "values"
+  ],
+  "title": "PluginConfig",
+  "type": "object"
+}

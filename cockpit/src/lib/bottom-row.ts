@@ -9,11 +9,11 @@
 
 import { LOCAL_POSITION_FRESH_MS } from "@/lib/local-minimap";
 import type { VehicleState } from "@/lib/types";
-import { haversineM } from "@/shared/format";
-import { bottomRowAgl, type BottomRowAgl } from "@/shared/hud/chip-inputs";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { CHIP_STALE_AFTER_MS } from "@/shared/hud/flight-state";
-import { fmtDistance, fmtSigned1 } from "@/shared/hud/format";
+import { haversineM } from "@ados/web-shared/format.ts";
+import { bottomRowAgl, type BottomRowAgl } from "@ados/web-shared/hud/chip-inputs.ts";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { CHIP_STALE_AFTER_MS } from "@ados/web-shared/hud/flight-state.ts";
+import { fmtDistance, fmtSigned1 } from "@ados/web-shared/hud/format.ts";
 
 const finite = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
 

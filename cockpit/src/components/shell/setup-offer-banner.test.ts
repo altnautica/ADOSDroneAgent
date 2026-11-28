@@ -12,8 +12,8 @@ import { SetupOfferBanner } from "@/components/shell/setup-offer-banner";
 import type * as AircraftSetup from "@/lib/aircraft-setup";
 import { useSetupOfferStore } from "@/stores/setup-offer-store";
 
-vi.mock("@/shared/use-profile", () => ({ useProfile: () => "drone" }));
-vi.mock("@/shared/setup-wizard/client", () => ({ fetchSetupStatus: () => Promise.resolve({ uid: "fc-1" }) }));
+vi.mock("@ados/web-shared/use-profile.ts", () => ({ useProfile: () => "drone" }));
+vi.mock("@ados/web-shared/setup-wizard/client.ts", () => ({ fetchSetupStatus: () => Promise.resolve({ uid: "fc-1" }) }));
 vi.mock("@/lib/aircraft-setup", async (orig) => ({
   ...(await orig<typeof AircraftSetup>()),
   setupOfferUid: (status: { uid?: string } | null) => status?.uid ?? null,

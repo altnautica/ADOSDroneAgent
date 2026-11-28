@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/mavlink/signing/disable-on-fc` on success: the clear went out.",
+  "properties": {
+    "sent": {
+      "type": "boolean"
+    },
+    "verified": {
+      "description": "An unsigned frame from the target was seen after the clear.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "sent",
+    "verified"
+  ],
+  "title": "DisableAnswer",
+  "type": "object"
+}

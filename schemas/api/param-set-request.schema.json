@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/params/{name}` request body. A single required numeric `value` to\nwrite to the FC.",
+  "properties": {
+    "value": {
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "value"
+  ],
+  "title": "ParamSetRequest",
+  "type": "object"
+}

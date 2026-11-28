@@ -5,7 +5,7 @@
 import { useTranslation } from "react-i18next";
 
 import { SelectSettingRow, SwitchSettingRow } from "@/components/ui/setting-row";
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 import { COCKPIT_THEMES, useSettingsStore, type CockpitTheme } from "@/stores/settings-store";
 
 const THEME_KEY = {

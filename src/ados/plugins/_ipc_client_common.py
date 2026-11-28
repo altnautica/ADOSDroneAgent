@@ -67,24 +67,6 @@ DELIVERY_QUEUE_MAX = 1024
 #: visible without one log line per frame.
 DELIVERY_DROP_LOG_EVERY = 100
 
-#: The catalog capability each ``peripheral.register_driver`` kind needs.
-_DRIVER_KIND_CAPS = {
-    "camera": "sensor.camera.register",
-    "lidar": "sensor.lidar.register",
-    "gimbal": "sensor.payload.register",
-    "gps": "sensor.payload.register",
-    "esc": "sensor.payload.register",
-    "payload-actuator": "sensor.payload.register",
-}
-
-
-def _driver_kind_capability(kind: str) -> str:
-    """The catalog cap for a driver kind; ``ValueError`` for an unknown kind."""
-    try:
-        return _DRIVER_KIND_CAPS[kind]
-    except KeyError:
-        raise ValueError(f"unknown driver kind: {kind}") from None
-
 
 class _IpcClientState:
     """Type-only view of the client state the method mixins share.

@@ -3,8 +3,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import i18n from "@/shared/i18n";
-import type * as ProfileModule from "@/shared/use-profile";
+import i18n from "@ados/web-shared/i18n.ts";
+import type * as ProfileModule from "@ados/web-shared/use-profile.ts";
 
 import { FAILED, answerReads, ok, renderScreen } from "./screen-test-kit";
 import { MeshScreen } from "./mesh-screen";
@@ -15,10 +15,10 @@ import { UplinkScreen } from "./uplink-screen";
 import { VideoScreen } from "./video-screen";
 
 // vi.mock factories run before the static imports, so the kit is pulled in here.
-vi.mock("@/shared/use-resource", async () => ({ useResource: (await import("./screen-test-kit")).fakeUseResource }));
+vi.mock("@ados/web-shared/use-resource.ts", async () => ({ useResource: (await import("./screen-test-kit")).fakeUseResource }));
 
 const profile = vi.hoisted(() => ({ now: null as string | null }));
-vi.mock("@/shared/use-profile", async (orig) => ({
+vi.mock("@ados/web-shared/use-profile.ts", async (orig) => ({
   ...(await orig<typeof ProfileModule>()),
   useProfile: () => profile.now,
 }));

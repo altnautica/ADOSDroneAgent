@@ -5,9 +5,9 @@
 
 import { getParams } from "@/lib/fc-config";
 import type { VehicleState } from "@/lib/types";
-import { EKF_FLAG, type NavSourceInput } from "@/shared/hud/nav-source";
-import type { NavState } from "@/shared/hud/nav-types";
-import { specText } from "@/shared/hud/spec-text";
+import { EKF_FLAG, type NavSourceInput } from "@ados/web-shared/hud/nav-source.ts";
+import type { NavState } from "@ados/web-shared/hud/nav-types.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
 export const EKF_SETS = [1, 2, 3] as const;

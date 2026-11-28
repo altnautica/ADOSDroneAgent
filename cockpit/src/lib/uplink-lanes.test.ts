@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fmtTq } from "@/shared/format";
+import { fmtTq } from "@ados/web-shared/format.ts";
 import { activeUplinkToken, ethernetLaneView, laneForToken, laneTone, uplinkTokenLabel } from "./uplink-lanes";
 
 describe("uplink lane tokens", () => {

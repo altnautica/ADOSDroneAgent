@@ -11,7 +11,7 @@ async fn guided_setpoint_frame_reaches_the_router_and_decodes() {
     // With a live mavlink client wired to a stub router socket, the handler
     // builds the SET_POSITION_TARGET_LOCAL_NED (84) frame and writes it; the
     // router side reads it back and it decodes to the same message + fields.
-    use crate::frame_link::{FrameLink, Wire, LINK_DEPTH};
+    use ados_protocol::frame_link::{FrameLink, Wire, LINK_DEPTH};
     use ados_protocol::ipc::IpcBroadcast;
     use ados_protocol::mavlink::{ardupilotmega, parse_v2, MavMessage};
 
@@ -70,8 +70,8 @@ async fn a_command_the_pic_gate_refuses_reports_pic_refused_and_is_never_queued(
     // With injector arbitration armed, the router drops the host's commands
     // while an operator holds PIC and says nothing back. The plugin must read
     // that refusal, not `sent: true`, and the frame must not be queued.
-    use crate::frame_link::{FrameLink, Wire, LINK_DEPTH};
     use crate::pic_gate::PicGate;
+    use ados_protocol::frame_link::{FrameLink, Wire, LINK_DEPTH};
     use ados_protocol::ipc::IpcBroadcast;
 
     let dir = tempfile::tempdir().unwrap();

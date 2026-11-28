@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "ParamProgress": {
+      "description": "The sweep's progress bar: parameters landed against the advertised total.",
+      "properties": {
+        "expected": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "got": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected",
+        "got"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The cached FC parameter list and the sweep progress around it, fields in\nsorted-key order.",
+  "properties": {
+    "cached": {
+      "description": "How many parameters have landed in the cache.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "count": {
+      "description": "The FC-advertised total when known, else `cached`.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "params": {
+      "additionalProperties": {
+        "format": "double",
+        "type": "number"
+      },
+      "description": "Each cached parameter's value by name, in the JSON number form the\nrouter cached it in.",
+      "type": "object"
+    },
+    "priming": {
+      "description": "The `PARAM_REQUEST_LIST` sweep is in flight.",
+      "type": "boolean"
+    },
+    "priming_send_failed": {
+      "description": "The sweep's send itself failed at the link layer.",
+      "type": "boolean"
+    },
+    "priming_timeout": {
+      "description": "The FC stayed silent past the sweep deadline.",
+      "type": "boolean"
+    },
+    "progress": {
+      "$ref": "#/$defs/ParamProgress"
+    }
+  },
+  "required": [
+    "cached",
+    "count",
+    "params",
+    "priming",
+    "priming_send_failed",
+    "priming_timeout",
+    "progress"
+  ],
+  "title": "ParamList",
+  "type": "object"
+}

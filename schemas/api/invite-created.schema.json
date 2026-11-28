@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /wfb/invite`: the new pending invite.",
+  "properties": {
+    "expires_at_ms": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "invite_id": {
+      "type": "string"
+    },
+    "phone_fingerprint": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "expires_at_ms",
+    "invite_id",
+    "phone_fingerprint"
+  ],
+  "title": "InviteCreated",
+  "type": "object"
+}

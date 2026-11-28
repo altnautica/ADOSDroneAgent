@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `pic/claim` request body: a required `client_id`, an optional `confirm_token`, and an\noptional `force` flag (defaulting false).",
+  "properties": {
+    "client_id": {
+      "type": "string"
+    },
+    "confirm_token": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "force": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "client_id"
+  ],
+  "title": "PicClaimRequest",
+  "type": "object"
+}

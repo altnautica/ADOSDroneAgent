@@ -104,7 +104,7 @@ async fn a_gated_source_installs_no_writer_and_suppresses_every_send_path() {
     assert!(c.command_down_gated());
     c.connected.store(true, Ordering::Relaxed);
     assert!(
-        c.writer.lock().await.is_none(),
+        c.io.writer.lock().await.is_none(),
         "the gated branch installs no writer"
     );
     c.send_heartbeat().await;
@@ -112,12 +112,12 @@ async fn a_gated_source_installs_no_writer_and_suppresses_every_send_path() {
     c.tick_streams().await;
     c.send_bytes(b"\xfd\x00\x00\x00").await;
     assert!(
-        c.writer.lock().await.is_none(),
+        c.io.writer.lock().await.is_none(),
         "no send path creates a writer for a gated source"
     );
     let signalled = tokio::time::timeout(
         Duration::from_millis(50),
-        c.reconnect_requested(c.link_gen()),
+        c.io.reconnect_requested(c.io.link_gen()),
     )
     .await
     .is_ok();
@@ -140,7 +140,7 @@ async fn an_ungated_source_writes_the_companion_heartbeat_to_the_fc() {
     assert!(!c.command_down_gated());
     let written = std::sync::Arc::new(AtomicUsize::new(0));
     c.connected.store(true, Ordering::Relaxed);
-    *c.writer.lock().await = Some(Box::pin(CountingWriter(written.clone())));
+    *c.io.writer.lock().await = Some(Box::pin(CountingWriter(written.clone())));
     c.send_heartbeat().await;
     assert!(
         written.load(Ordering::Relaxed) > 0,

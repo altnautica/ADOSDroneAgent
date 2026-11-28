@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { refusalDetail } from "@/lib/refusal";
-import { ApiError } from "@/shared/api-fetch";
-import i18n from "@/shared/i18n";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import i18n from "@ados/web-shared/i18n.ts";
 
 describe("refusal detail", () => {
   it("reads the fallback through the locale when the refusal carries no detail", () => {

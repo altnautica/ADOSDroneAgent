@@ -13,7 +13,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { hostKindFrom, type HostKind } from "@/lib/node-identity";
 
 interface StatusHostFields {

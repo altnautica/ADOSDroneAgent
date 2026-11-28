@@ -2,9 +2,9 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
-import { consumeUrlKey } from "./shared/api-key";
-import { probePairingInfo } from "./shared/use-profile";
-import { configureResource } from "./shared/use-resource";
+import { consumeUrlKey } from "@ados/web-shared/api-key.ts";
+import { probePairingInfo } from "@ados/web-shared/use-profile.ts";
+import { configureResource } from "@ados/web-shared/use-resource.ts";
 import { pollIntervalFor, useReachStore } from "./stores/reach-store";
 import "./styles/globals.css";
 

@@ -5,7 +5,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement, type ComponentType } from "react";
 
-import type { Resource } from "@/shared/use-resource";
+import type { Resource } from "@ados/web-shared/use-resource.ts";
 
 let queue: Partial<Resource<unknown>>[] = [];
 let fallback: Partial<Resource<unknown>> = {};

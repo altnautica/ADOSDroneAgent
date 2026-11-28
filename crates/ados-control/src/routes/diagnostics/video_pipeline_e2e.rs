@@ -33,7 +33,20 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
-use super::{build_video_diagnostics, VideoSample};
+use super::VideoSample;
+
+/// The typed body as the JSON value clients read, checked for sorted key order
+/// (its pre-typing wire bytes).
+fn build_video_diagnostics(
+    profile: &str,
+    role: &Option<String>,
+    s0: &VideoSample,
+    s1: &VideoSample,
+) -> Value {
+    let typed = super::build_video_diagnostics(profile, role, s0, s1);
+    crate::routes::wire::assert_sorted_wire(&typed);
+    serde_json::to_value(typed).unwrap()
+}
 
 /// Write a wfb-stats sidecar (`<dir>/wfb-stats.json`) with the given object body,
 /// the file the ground/drone wfb service publishes and the verifier samples.

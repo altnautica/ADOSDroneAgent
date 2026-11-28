@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { primaryBlock, setPrimaryPad } from "@/lib/io-primary";
-import { ApiError } from "@/shared/api-fetch";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
 
 describe("primary controller change", () => {
   it("is blocked while the arm state is armed or unknown", () => {

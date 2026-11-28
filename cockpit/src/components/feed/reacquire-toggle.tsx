@@ -3,7 +3,7 @@
 // awaiting the plugin's echo carries a 1 px dashed outline (13-hud-v2 §8.2
 // #2); a tap is the whole confirm.
 
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useSkillSetting } from "@/hooks/use-skill-setting";
 import type { Skill, SkillSetting } from "@/lib/skills";
 import { cn } from "@/lib/utils";

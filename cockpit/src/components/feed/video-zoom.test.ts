@@ -4,8 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { syncZoomToPlacement } from "@/components/feed/video-zoom";
-import { onToast } from "@/shared/api/toast";
-import { specText } from "@/shared/hud/spec-text";
+import { onToast } from "@ados/web-shared/api/toast.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 
 let toasts: string[] = [];

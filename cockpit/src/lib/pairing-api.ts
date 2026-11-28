@@ -4,8 +4,8 @@
 
 import type { BindSession } from "@/lib/bind-phase";
 import { isArmedRefusal, radioWriteBlock, type ArmedReading } from "@/lib/radio-gate";
-import { apiFetch } from "@/shared/api-fetch";
-import { withArmedRetry } from "@/shared/api/armed-retry";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 
 /** `POST /api/pairing/accept` body. */
 export interface AcceptCodeResponse {

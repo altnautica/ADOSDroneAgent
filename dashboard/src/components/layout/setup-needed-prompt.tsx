@@ -8,9 +8,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
-import { setupNeeded } from "@/shared/setup-wizard/parse";
-import { setupText } from "@/shared/setup-wizard/strings";
-import { useFcSetup } from "@/shared/setup-wizard/use-fc-setup";
+import { setupNeeded } from "@ados/web-shared/setup-wizard/parse.ts";
+import { setupText } from "@ados/web-shared/setup-wizard/strings.ts";
+import { useFcSetup } from "@ados/web-shared/setup-wizard/use-fc-setup.ts";
 
 const DISMISS_KEY = "ados-setup-banner-dismissed";
 const NEEDED_TEXT_KEY = "readiness.setup_needed";

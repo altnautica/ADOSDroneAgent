@@ -230,7 +230,7 @@ async def _run(
     ctx = PluginContext(
         plugin_id=plugin_id,
         plugin_version=manifest.version,
-        config=static_config,
+        static_config=static_config,
         ipc=ipc_client,  # type: ignore[arg-type]
         agent_id=agent_id,
         data_dir=data_dir,

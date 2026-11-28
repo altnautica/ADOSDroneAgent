@@ -10,7 +10,7 @@ import { FLIGHT_PX, type RightItem } from "@/lib/flight-layout";
 import type { RosterCamera } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { pressOrExplain } from "@/lib/zone-press";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 import { useExtensionsStore } from "@/stores/extensions-store";

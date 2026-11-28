@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use ados_protocol::rest::{RestClient, RestError};
+use crate::rest::{RestClient, RestError};
 use serde_json::Value;
 
 use crate::app::TabId;

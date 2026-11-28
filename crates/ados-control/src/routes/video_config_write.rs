@@ -30,24 +30,24 @@ use std::time::Duration;
 use ados_radio::bitrate::DEFAULT_TIERS;
 use ados_radio::config::link_preset_trio;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use serde_norway::Value as Yaml;
 
-use crate::config_store::{section_path, update_config};
-use crate::ipc::cmd;
-use crate::routes::detail;
-use crate::routes::video::{video_config_body, VideoConfig};
+use crate::routes::video::{video_config_body, VideoConfig, VideoConfigView};
 use crate::routes::wfb_write::wfb_cmd_sock;
+use ados_control_core::config_store::{section_path, update_config};
+use ados_control_core::ipc::cmd;
+use ados_control_core::routes::detail;
 
 /// How long one tuning op may take. An FEC / MCS / manual-tier change can respawn
 /// the transmitter before the radio replies, so this is longer than a pure read.
 const RADIO_TUNE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The `POST /api/video/config` body. Unknown fields are ignored.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 pub struct VideoConfigBody {
     #[serde(default)]
     bitrate_kbps: Option<i64>,
@@ -90,21 +90,29 @@ impl VideoConfigBody {
 
 /// `POST /api/video/config` → the config snapshot plus `warnings`; `422` on an
 /// out-of-range field.
-pub async fn post_video_config(Json(body): Json<VideoConfigBody>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn post_video_config(
+    Json(body): Json<VideoConfigBody>,
+) -> Result<Json<VideoConfigView>, Response> {
     apply_video_config(&wfb_cmd_sock(), &ados_protocol::paths::config_path(), &body).await
 }
 
 /// The write against an explicit radio socket and config path, so a test can
 /// point both at a temp dir.
-async fn apply_video_config(socket: &Path, config_path: &Path, body: &VideoConfigBody) -> Response {
+#[allow(clippy::result_large_err)]
+async fn apply_video_config(
+    socket: &Path,
+    config_path: &Path,
+    body: &VideoConfigBody,
+) -> Result<Json<VideoConfigView>, Response> {
     if let Err(message) = body.validate() {
-        return detail(StatusCode::UNPROCESSABLE_ENTITY, message);
+        return Err(detail(StatusCode::UNPROCESSABLE_ENTITY, message));
     }
     // The configured trio fills whatever half of a knob the request leaves out.
     // A malformed config has no trustworthy trio, so the write is refused.
     let (cfg_mcs, cfg_k, cfg_n) = match VideoConfig::load_from(config_path) {
         Ok(cfg) => cfg.data_plane(),
-        Err(e) => return detail(StatusCode::CONFLICT, format!("configError: {e}")),
+        Err(e) => return Err(detail(StatusCode::CONFLICT, format!("configError: {e}"))),
     };
     let mut warnings: Vec<String> = Vec::new();
     let mut persist: BTreeMap<&'static str, Yaml> = BTreeMap::new();
@@ -189,8 +197,8 @@ async fn apply_video_config(socket: &Path, config_path: &Path, body: &VideoConfi
     }
 
     let mut response = video_config_body(&VideoConfig::load_from(config_path));
-    response["warnings"] = json!(warnings);
-    (StatusCode::OK, Json(response)).into_response()
+    response.warnings = Some(warnings);
+    Ok(Json(response))
 }
 
 /// The auto/manual link-tier toggle. `auto: true` re-arms the adaptive
@@ -277,8 +285,22 @@ fn int(v: i64) -> Yaml {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::response::IntoResponse;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::UnixListener;
+
+    /// The write's answer as the response the route serves.
+    async fn apply_video_config(
+        socket: &Path,
+        config_path: &Path,
+        body: &VideoConfigBody,
+    ) -> Response {
+        let typed = super::apply_video_config(socket, config_path, body).await;
+        if let Ok(Json(view)) = &typed {
+            crate::routes::wire::assert_sorted_wire(view);
+        }
+        typed.into_response()
+    }
 
     /// A radio stub that answers every connection with `reply` and records the
     /// request lines it was sent.

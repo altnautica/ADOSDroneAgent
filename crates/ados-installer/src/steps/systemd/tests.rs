@@ -104,10 +104,12 @@ fn a_retired_unit_stuck_stopping_is_killed_then_cleared() {
 }
 
 #[test]
-fn hailo_unit_enabled_on_drone() {
-    assert!(profile_enable_units("drone", HOST).contains(&"ados-vision-hailo.service"));
-    assert!(!profile_enable_units("ground_station", HOST).contains(&"ados-vision-hailo.service"));
-    assert!(profile_enable_units("workstation", HOST).is_empty());
+fn hailo_unit_brought_up_on_drone() {
+    // No enable link: the supervisor's start brings it up on a drone.
+    let hailo = ados_protocol::units::find("ados-vision-hailo").unwrap();
+    assert_eq!(hailo.install, ados_protocol::units::Install::Profile);
+    assert!(hailo.on_profile("drone") && !hailo.on_profile("ground_station"));
+    assert!(!profile_enable_units("drone", HOST).contains(&"ados-vision-hailo.service"));
     // A ground station that was ever a drone tears the sidecar down.
     assert!(other_profile_units("ground_station", HOST).contains(&"ados-vision-hailo.service"));
     assert!(!other_profile_units("drone", HOST).contains(&"ados-vision-hailo.service"));
@@ -122,7 +124,49 @@ fn hailo_unit_enabled_on_drone() {
         body.contains("-m ados.services.vision.hailo_sidecar --socket /run/ados/vision-hailo.sock")
     );
     assert!(body.contains("PartOf=ados-supervisor.service\n"));
-    assert!(body.contains("WantedBy=ados-supervisor.service"));
+    // The supervisor's start is its gate, not an enable link on it.
+    assert!(!body.contains("WantedBy="));
+}
+
+#[cfg(unix)]
+#[test]
+fn stale_supervisor_links_survive_the_deploy_and_go_after_health() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    let dir = tmp.path().join("etc");
+    let wants = dir.join("ados-supervisor.service.wants");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::create_dir_all(&wants).unwrap();
+    std::fs::write(
+        src.join("ados-video.service"),
+        "[Unit]\nPartOf=ados-supervisor.service\n",
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("ados-plugin-host.service"),
+        "[Unit]\nPartOf=ados-supervisor.service\n[Install]\nWantedBy=ados-supervisor.service\n",
+    )
+    .unwrap();
+    for unit in ["ados-video.service", "ados-plugin-host.service"] {
+        std::os::unix::fs::symlink(dir.join(unit), wants.join(unit)).unwrap();
+    }
+
+    // The deploy runs before health: a failed run rolls back to a supervisor
+    // that still relies on the links, so the deploy leaves every one.
+    assert_eq!(deploy_units_in(&src, &dir).unwrap(), 2);
+    assert!(wants.join("ados-video.service").symlink_metadata().is_ok());
+
+    // Once health passed, the link of a unit no longer wanted goes.
+    assert_eq!(prune_stale_supervisor_wants_in(&dir), 1);
+    assert!(
+        wants.join("ados-video.service").symlink_metadata().is_err(),
+        "an upgraded node kept pulling the gated unit up with the supervisor"
+    );
+    assert!(wants
+        .join("ados-plugin-host.service")
+        .symlink_metadata()
+        .is_ok());
+    assert!(dir.join("ados-video.service").is_file());
 }
 
 #[test]

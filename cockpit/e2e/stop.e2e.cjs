@@ -159,7 +159,7 @@ async function openModeSheet(page) {
  *  1 s it counts down and sends nothing; held for 3.2 s it sends exactly one
  *  kill and closes. */
 async function stopHoldCase(browser) {
-  const text = require("../src/shared/cockpit-spec/setup-strings.json").strings;
+  const text = require("../../web-shared/src/cockpit-spec/setup-strings.json").strings;
   const sim = { pilot: PILOT_AIR, airborne: true };
   const { ctx, page } = await pilotPage(browser, { width: 1280, height: 800 }, sim);
   const kills = () => sentCount(sim, "kill", "killswitch");

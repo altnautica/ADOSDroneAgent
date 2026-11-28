@@ -26,9 +26,13 @@
 //! (serial / UDP / TCP / discovery) keeps its full command path.
 //!
 //! Split by concern: [`framing`] (MAVLink frame extraction), [`transport`]
-//! (serial discovery, TCP/UDP open, write/persist helpers) and
-//! [`send_scheduler`] (FC send paths and the periodic send cadences). This
-//! file owns the [`FcConnection`] state and the connect/read reconnect FSM.
+//! (serial discovery, TCP/UDP open, write/persist helpers), [`send_scheduler`]
+//! (FC send paths and the periodic send cadences, with the [`Scheduler`]
+//! group), [`link_state`] (the [`LinkIo`] write side and the [`FcIdentity`]
+//! of the open link), [`status`] (read-only accessors and the [`Liveness`]
+//! evidence), [`reader`] (the connect/read reconnect FSM) and [`ingest`]
+//! (the per-read work and the fan-out). This file owns the [`FcConnection`]
+//! fields and their construction.
 
 mod client_framer;
 pub(crate) use client_framer::{ClientFramer, ConnFramers};
@@ -44,7 +48,7 @@ pub mod swarm_setpoint;
 pub(crate) mod transport;
 mod visor_gate;
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use ados_protocol::mavlink::ardupilotmega::MavMessage;
@@ -63,12 +67,15 @@ use crate::state::{VehicleSource, VehicleState};
 use ados_protocol::hwcaps::is_rc_bridge_usb_id;
 use framing::count_msp_frame_starts;
 pub(crate) use framing::extract_frames;
-use send_scheduler::STREAM_DEFAULT;
 use transport::{
-    fc_variant_for_port, is_candidate_port, now_iso, open_serial, open_udp_listen, parse_net_spec,
-    probe_baud, same_device, split_serial, BoxedReadHalf, NetSpec, ParamPersister, ProbeOutcome,
-    UdpAdapter, BAUD_CANDIDATES, BAUD_FALLBACK,
+    is_candidate_port, now_iso, open_serial, open_udp_listen, parse_net_spec, probe_baud,
+    same_device, split_serial, BoxedReadHalf, NetSpec, ParamPersister, ProbeOutcome, UdpAdapter,
+    BAUD_CANDIDATES, BAUD_FALLBACK,
 };
+
+pub(crate) use link_state::{FcIdentity, LinkIo};
+pub(crate) use send_scheduler::Scheduler;
+pub(crate) use status::Liveness;
 
 /// Fixed interval between flight-controller reconnect attempts.
 ///
@@ -126,9 +133,6 @@ const FRAME_CHANNEL_CAP: usize = 1024;
 /// for this.
 const PARAM_SAVE_DEBOUNCE: Duration = Duration::from_secs(2);
 
-/// The FC serial link plus its shared state. Cheap to wrap in an `Arc`; every
-/// method takes `&self` and uses interior mutability so the run loop and the
-/// periodic sender tasks share one connection.
 /// The inter-arrival gap above which an ATTITUDE counts as late.
 ///
 /// Chosen as the period of the slowest cadence a rate loop could be closed at
@@ -138,6 +142,23 @@ const PARAM_SAVE_DEBOUNCE: Duration = Duration::from_secs(2);
 /// less safe.
 const ATTITUDE_DEADLINE: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// A `std::sync` lock that survives a poisoned holder: every value behind one
+/// here stays valid whatever panicked, and a panic on the FC path would take
+/// the link down with it.
+pub(crate) fn locked<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The FC serial link plus its shared state. Cheap to wrap in an `Arc`; every
+/// method takes `&self` and uses interior mutability so the run loop and the
+/// periodic sender tasks share one connection.
+///
+/// The per-link state is grouped by what drives it, each group with its own
+/// methods beside the code that uses it: [`LinkIo`] (the writer, the one
+/// async lock, with its TX watchdog and link generation), [`FcIdentity`]
+/// (what the open link is, published once per open), [`Liveness`] (the
+/// HEARTBEAT and MSP evidence) and [`Scheduler`] (the request cadences). No
+/// `std::sync` lock in them is held across an `.await`.
 pub struct FcConnection {
     cfg: MavlinkConfig,
     state: std::sync::Arc<Mutex<VehicleState>>,
@@ -166,25 +187,7 @@ pub struct FcConnection {
     // aux_uplink_consumer's) can install a fake writer and assert what
     // send_bytes actually wrote, the same way connection::send_scheduler's
     // own tests already do from inside this module.
-    pub(crate) writer: Mutex<Option<BoxedWriteHalf>>,
-    /// Raised by a write/flush failure or the TX watchdog to ask the run loop
-    /// to tear down the current link and re-open it (installing a fresh
-    /// writer). Carries the link generation the failure happened on, so a
-    /// failure recorded against a link that is already gone cannot tear down
-    /// its healthy replacement. `None` until the first failure.
-    reconnect: tokio::sync::watch::Sender<Option<u64>>,
-    /// Generation of the installed writer, bumped under the writer lock each
-    /// time the run loop installs one. See [`Self::reconnect`].
-    link_gen: AtomicU64,
-    /// Monotonic count of bytes successfully written to the flight controller.
-    ///
-    /// The quantity the TX watchdog takes deltas of. A live writer and an
-    /// unreturned future are not evidence that bytes are moving; a counter that
-    /// advances is, and the unconditional 1 Hz companion heartbeat is what makes
-    /// "flat" unambiguous rather than merely quiet.
-    tx_bytes: AtomicU64,
-    /// Reference sample for the TX watchdog's rolling window.
-    tx_liveness: Mutex<send_scheduler::TxLiveness>,
+    pub(crate) io: LinkIo,
     seq: AtomicU8,
     /// FC system id learned from inbound heartbeats (default 1 = ArduPilot).
     target_system: AtomicU8,
@@ -195,7 +198,7 @@ pub struct FcConnection {
     /// guess, and anything that must address the vehicle exactly (the fleet
     /// uplink filter, the swarm setpoint lane) refuses to act on it.
     fc_identity_latched: AtomicBool,
-    // pub(crate): same reasoning as `writer` above — a sibling module's tests
+    // pub(crate): same reasoning as `io` above — a sibling module's tests
     // need to mark a fake link live.
     pub(crate) connected: AtomicBool,
     /// Cumulative count of MAVLink frames decoded off the flight controller
@@ -224,15 +227,11 @@ pub struct FcConnection {
     /// endpoint never opens is an unreachable / wrong endpoint, not merely a
     /// silent FC. Set false the moment a transport opens; the run loop owns it.
     open_failed: AtomicBool,
-    port: Mutex<String>,
-    /// The FC firmware family identified from the opened port's USB descriptor
-    /// (`betaflight` / `inav`), or `None` for a MAVLink / unknown FC. An MSP FC
-    /// (Betaflight/iNav) is silent over USB until polled, so it never emits the
-    /// heartbeat the alive gate needs; the USB product string is the passive,
-    /// reliable signal that the attached FC is an MSP board. Recomputed on every
-    /// open, cleared on teardown.
-    fc_variant: Mutex<Option<String>>,
-    baud: AtomicU32,
+    /// What the open link is (port label, baud, serial device, MSP firmware
+    /// family), replaced whole on every open and cleared on teardown. Read
+    /// through `borrow`, so the forwarding path checks the firmware family
+    /// without an async lock or a copy.
+    identity: tokio::sync::watch::Sender<FcIdentity>,
     /// ADOS-time nanoseconds ([`Self::clock`]) of the vehicle's last streamed
     /// frame (any but its HEARTBEAT) or the link's open. An atomic: it is
     /// stamped per frame on the hottest path and read by the stream cadence.
@@ -245,9 +244,6 @@ pub struct FcConnection {
     /// the FC answers signed, so it has a signing key and drops the unsigned
     /// frames this router originates on every link but channel 0.
     fc_signed: AtomicBool,
-    /// The canonical device path of the open serial FC link (symlinks such as
-    /// `/dev/serial0` resolved). `None` for a network source or no link.
-    fc_device: Mutex<Option<String>>,
     /// How evenly ATTITUDE arrives from the flight controller.
     ///
     /// ATTITUDE specifically because it is the fastest thing the autopilot
@@ -256,40 +252,11 @@ pub struct FcConnection {
     /// loop over this link is viable. Measured always rather than behind a
     /// flag: the numbers are needed before anything is built on them, and a
     /// measurement taken only once someone remembers to ask has no history.
-    attitude_cadence: Mutex<crate::cadence::InboundCadence>,
-    /// Monotonic clock of the last decoded HEARTBEAT, distinct from
-    /// `last_msg_at` (which bumps on the vehicle's streamed frames and never
-    /// on a HEARTBEAT). `None` until the first HEARTBEAT decodes
-    /// on the current process. Drives the heartbeat-freshness gate that decides
-    /// whether the link is alive, not merely transport-open. Reset to `None` on
-    /// link teardown so a stale value from a prior session never reads as alive.
-    last_heartbeat_at: Mutex<Option<Instant>>,
-    /// Monotonic clock of the last time MSP frame starts were seen on the inbound
-    /// byte stream while no HEARTBEAT was decoding. Drives the `msp_detected`
-    /// link hint: an FC whose serial port is configured for MSP rather than
-    /// MAVLink emits these, so the agent can tell the operator the link speaks
-    /// the wrong protocol. `None` until MSP traffic is seen; cleared on a real
-    /// HEARTBEAT and on link teardown so it never carries across sessions.
-    last_msp_at: Mutex<Option<Instant>>,
-    /// True once the MSP-detected condition has been logged for the current MSP
-    /// episode, so the warning fires once per episode rather than every read.
-    msp_warned: AtomicBool,
-    /// The MSP FC's armed flag from the last status reply a proxy poller drew
-    /// (`MSP_STATUS(_EX)` / `MSP2_INAV_STATUS`), with when it was read. Observe-
-    /// only; cleared on teardown.
-    msp_armed: Mutex<Option<(bool, Instant)>>,
-    stream_interval: Mutex<Duration>,
-    last_stream_req: Mutex<Option<Instant>>,
-    param_priming: AtomicBool,
-    param_sweep_timed_out: AtomicBool,
-    param_sweep_send_failed: AtomicBool,
-    param_last_request: Mutex<Option<Instant>>,
-    param_sweep_started: Mutex<Option<Instant>>,
-    /// Param cache size as of the last time the sweep checked whether it was
-    /// due to send. Lets `tick_param_sweep` tell "genuinely stalled" apart
-    /// from "a client's own PARAM_REQUEST_LIST is actively feeding the
-    /// cache" — see the comment at its use site.
-    param_last_cached_count: AtomicUsize,
+    attitude_cadence: std::sync::Mutex<crate::cadence::InboundCadence>,
+    /// The FC's HEARTBEAT and MSP evidence on the current link.
+    liveness: Liveness,
+    /// The stream, banner, landed-state and parameter request cadences.
+    sched: Scheduler,
     /// The ground station's aux-uplink sender, when this node is relaying a
     /// linked drone rather than driving a local flight controller. `None` on
     /// a drone (which always has, or is trying to reach, a real FC writer)
@@ -312,15 +279,8 @@ pub struct FcConnection {
     routes: std::sync::Arc<crate::routing::RouteHub>,
     /// Agent-held signing of this router's own frames (`mavlink.agent_signing`).
     agent_signing: crate::signing::AgentSigning,
-    /// When the firmware banner was last requested (see
-    /// `tick_banner_request`); `None` before the first request.
-    last_banner_req: Mutex<Option<Instant>>,
     /// Capture marker and IMU-stream fallback state the stream cadence reads.
     sensor_streams: imu_fallback::SensorStreams,
-    /// Once-per-link-up EXTENDED_SYS_STATE request (`tick_landed_state_request`).
-    landed_state_req: std::sync::Mutex<send_scheduler::LandedStateRequest>,
-    /// Where each FC-addressed request lane last went (`send_scheduler::RequestTargets`).
-    request_targets: std::sync::Mutex<send_scheduler::RequestTargets>,
     /// Which requested streams arrive, per message id (`send_scheduler::StreamWatch`).
     stream_watch: send_scheduler::StreamWatch,
 }
@@ -359,11 +319,7 @@ impl FcConnection {
             frame_tx,
             client_tap,
             raw_tx,
-            writer: Mutex::new(None),
-            reconnect: tokio::sync::watch::channel(None).0,
-            link_gen: AtomicU64::new(0),
-            tx_bytes: AtomicU64::new(0),
-            tx_liveness: Mutex::new(send_scheduler::TxLiveness::new()),
+            io: LinkIo::new(),
             seq: AtomicU8::new(0),
             target_system: AtomicU8::new(1),
             target_component: AtomicU8::new(1),
@@ -375,118 +331,25 @@ impl FcConnection {
             opened_unproven: AtomicBool::new(false),
             link_proven: AtomicBool::new(false),
             open_failed: AtomicBool::new(false),
-            port: Mutex::new(String::new()),
-            fc_variant: Mutex::new(None),
-            baud: AtomicU32::new(0),
+            identity: tokio::sync::watch::channel(FcIdentity::default()).0,
             last_msg_at: AtomicU64::new(0),
             epoch: Instant::now(),
             clock,
             fc_signed: AtomicBool::new(false),
-            fc_device: Mutex::new(None),
-            attitude_cadence: Mutex::new(crate::cadence::InboundCadence::new(ATTITUDE_DEADLINE)),
-            last_heartbeat_at: Mutex::new(None),
-            last_msp_at: Mutex::new(None),
-            msp_warned: AtomicBool::new(false),
-            msp_armed: Mutex::new(None),
-            stream_interval: Mutex::new(STREAM_DEFAULT),
-            last_stream_req: Mutex::new(None),
-            param_priming: AtomicBool::new(false),
-            param_sweep_timed_out: AtomicBool::new(false),
-            param_sweep_send_failed: AtomicBool::new(false),
-            param_last_request: Mutex::new(None),
-            param_sweep_started: Mutex::new(None),
-            param_last_cached_count: AtomicUsize::new(0),
+            attitude_cadence: std::sync::Mutex::new(crate::cadence::InboundCadence::new(
+                ATTITUDE_DEADLINE,
+            )),
+            liveness: Liveness::default(),
+            sched: Scheduler::new(),
             aux_uplink: Mutex::new(None),
             injector_gate,
             gate_feed,
             param_persister: ParamPersister::new(),
             routes,
             agent_signing,
-            last_banner_req: Mutex::new(None),
             sensor_streams: imu_fallback::SensorStreams::default(),
-            landed_state_req: std::sync::Mutex::new(send_scheduler::LandedStateRequest::default()),
-            request_targets: std::sync::Mutex::new(send_scheduler::RequestTargets::default()),
             stream_watch: send_scheduler::StreamWatch::default(),
         })
-    }
-
-    /// Subscribe to the raw inbound frame stream (the MAVLink socket + proxies).
-    pub fn subscribe(&self) -> broadcast::Receiver<RxFrame> {
-        self.frame_tx.subscribe()
-    }
-
-    /// Subscribe to the client writes toward the FC (see `client_tap`).
-    pub fn subscribe_client_writes(&self) -> broadcast::Receiver<Bytes> {
-        self.client_tap.subscribe()
-    }
-
-    /// The route-aware forwarding hub.
-    pub fn routes(&self) -> &std::sync::Arc<crate::routing::RouteHub> {
-        &self.routes
-    }
-
-    /// Capture marker and IMU-stream fallback state (see [`imu_fallback`]).
-    pub fn sensor_streams(&self) -> &imu_fallback::SensorStreams {
-        &self.sensor_streams
-    }
-
-    /// The resolved agent profile this router runs under.
-    pub fn profile(&self) -> &str {
-        &self.cfg.profile
-    }
-
-    /// The FC frame source for the consumer of endpoint `labels[0]` (see
-    /// [`crate::routing::RouteHub::feed`]): the flat fan-out when route-aware
-    /// forwarding is off.
-    pub fn frame_feed(&self, labels: &[&str]) -> crate::routing::FrameFeed {
-        self.routes.feed(labels, self.subscribe())
-    }
-
-    /// The agent-held signing state.
-    pub fn agent_signing(&self) -> &crate::signing::AgentSigning {
-        &self.agent_signing
-    }
-
-    /// Subscribe to the raw inbound FC byte lane (populated only for an MSP FC).
-    pub fn subscribe_raw(&self) -> broadcast::Receiver<Bytes> {
-        self.raw_tx.subscribe()
-    }
-
-    /// Publish a frame that arrived from off-board onto the fan-out, as if it
-    /// had come off a local flight controller.
-    ///
-    /// This exists for a node that has no flight controller of its own but does
-    /// receive a vehicle's frames some other way — a ground station decoding
-    /// them off the radio's auxiliary lane. Publishing here is what makes every
-    /// existing consumer work unchanged: the IPC socket, the TCP and UDP
-    /// transports, and the WebSocket transport all read this one fan-out, so a
-    /// ground control station connected to such a node sees the vehicle exactly
-    /// as it would on a direct link.
-    ///
-    /// **It publishes and nothing else.** It deliberately does not stamp the
-    /// heartbeat clock, set the connected flag, learn a target system id, or
-    /// update the vehicle state, all of which the local read loop does for a
-    /// frame off a real link. Doing any of that here would make a node with no
-    /// flight controller report that it has one — the link surfaces would read
-    /// "connected" while `fc_port` named nothing, and an operator would be told
-    /// a vehicle is attached to the wrong box. Relaying someone else's frames
-    /// is not the same claim as having a flight controller, and this seam keeps
-    /// the two apart.
-    ///
-    /// Returns whether any consumer was subscribed. `false` means the frame was
-    /// dropped for want of a listener, which is a normal idle state (no ground
-    /// control station connected) and not an error. The frame is stamped with
-    /// the current host monotonic time, its receive time on this node.
-    pub fn inject_frame(&self, frame: Bytes) -> bool {
-        self.frame_tx.send(RxFrame::now(frame)).is_ok()
-    }
-
-    /// Whether the FC transport is open: the serial node / network socket has
-    /// been opened and not yet torn down. This is NOT proof the FC is talking —
-    /// see [`Self::mavlink_alive`]. Kept distinct so a consumer can render
-    /// "port open, no MAVLink" separately from "no port".
-    pub fn transport_open(&self) -> bool {
-        self.connected.load(Ordering::Relaxed)
     }
 }
 

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/v1/camera/mavlink/capture` body.",
+  "properties": {
+    "component_id": {
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "component_id"
+  ],
+  "title": "CaptureRequest",
+  "type": "object"
+}

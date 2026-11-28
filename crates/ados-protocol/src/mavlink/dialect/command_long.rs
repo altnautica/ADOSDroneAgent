@@ -5,12 +5,6 @@ use super::*;
 /// MAVLink message id of `COMMAND_LONG` (`0x4C`).
 pub const MSG_ID_COMMAND_LONG: u32 = 76;
 
-/// The `COMMAND_LONG` CRC_EXTRA, the message-definition seed the X.25 checksum
-/// folds in last. This is the value the canonical dialect carries for the message
-/// (the same value the generated codec and the reference Python encoder use);
-/// it is NOT the message id.
-pub const COMMAND_LONG_CRC_EXTRA: u8 = 152;
-
 /// Build a complete MAVLink v2 `COMMAND_LONG` frame for an ARBITRARY `command`
 /// id, returning the raw frame bytes ready to write to the MAVLink socket.
 ///
@@ -20,10 +14,10 @@ pub const COMMAND_LONG_CRC_EXTRA: u8 = 152;
 /// `COMMAND_LONG` payload (the seven `param`s as little-endian f32, then the
 /// `command` u16, then `target_system` / `target_component` / `confirmation` as
 /// u8, in wire order), MAVLink2 trailing-zero truncation, the v2 header (both the
-/// incompat and compat flags are 0), and the X.25 checksum folded with
-/// [`COMMAND_LONG_CRC_EXTRA`]. Identical on the wire to a `COMMAND_LONG` for a
-/// named id; the only difference is this accepts an id the enum has no variant
-/// for.
+/// incompat and compat flags are 0), and the X.25 checksum folded with the
+/// generated CRC_EXTRA ([`crate::mavlink::wire::msg::COMMAND_LONG`]). Identical
+/// on the wire to a `COMMAND_LONG` for a named id; the only difference is this
+/// accepts an id the enum has no variant for.
 ///
 /// `confirmation` is fixed at 0 (the command surface is fire-and-forget). The
 /// frame is unsigned (no MAVLink2 signature; incompat flags = 0).
@@ -70,7 +64,7 @@ pub fn build_command_long_v2(
     for &b in &frame[1..] {
         crc = x25_accumulate(b, crc);
     }
-    crc = x25_accumulate(COMMAND_LONG_CRC_EXTRA, crc);
+    crc = x25_accumulate(msg::COMMAND_LONG.crc_extra, crc);
     frame.push((crc & 0xFF) as u8);
     frame.push((crc >> 8) as u8);
 

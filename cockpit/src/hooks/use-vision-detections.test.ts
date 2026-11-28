@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { droneStatusFromFull, visionEngineRunning } from "@/lib/api";
-import type { StatusFull } from "@/shared/agent-api.generated";
+import type { StatusFull } from "@ados/web-shared/agent-api.generated.ts";
 
 import { hasLocalVision } from "./use-vision-detections";
 

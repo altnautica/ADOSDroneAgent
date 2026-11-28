@@ -5,7 +5,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { ReadErrorCard } from "@/components/read-error-card";
 import { RiskBadge } from "@/components/settings/risk-badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 interface DisplayOption {
   id: string;

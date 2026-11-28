@@ -3,7 +3,7 @@
 // its reason in the cockpit toast instead of doing nothing, on touch, pad and
 // kiosk alike. Available, the press runs the control.
 
-import { toast } from "@/shared/api/toast";
+import { toast } from "@ados/web-shared/api/toast.ts";
 
 export function pressOrExplain(reason: string | null | undefined, run: () => void): void {
   if (reason) toast.info(reason);

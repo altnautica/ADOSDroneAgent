@@ -262,7 +262,12 @@ async fn run_ground_station(
     // running (spawned by the receive chain), so the aux transmit ingress is a
     // plain UDP port. Resolved through the shared reader so an operator override
     // moves this writer with the radio instead of leaving it on a dead port.
-    let aux_tx_port = ados_protocol::aux_ports::AuxPorts::load().tx;
+    let aux_tx_port = ados_config::aux_ports::AuxPorts::load()
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "aux_ports_config_invalid_using_defaults");
+            ados_config::aux_ports::AuxPorts::default()
+        })
+        .tx;
     let transport = match AuxTunnelTransport::on_ground_station(aux_tx_port, cfg.rx_port).await {
         Ok(t) => Arc::new(t),
         Err(e) => {

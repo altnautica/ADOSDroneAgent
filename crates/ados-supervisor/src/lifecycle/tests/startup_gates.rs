@@ -301,3 +301,34 @@ async fn startup_clears_a_stale_failure_on_a_unit_it_leaves_off() {
         "the stale failed state of a unit left off was not cleared; calls={calls:?}"
     );
 }
+
+#[tokio::test]
+async fn startup_starts_the_installer_enabled_rows_its_gate_allows() {
+    // No unit is `WantedBy=` the supervisor, so start-up is what brings the
+    // enable-linked rows up, and the gate decides which: a lean headless drone
+    // runs the control front and leaves the RC lane down even though the
+    // installer enable-links both on every install.
+    let tmp = tempfile::tempdir().unwrap();
+    let pm = Arc::new(MockProcessManager::new());
+    let (mut sup, _) = drone_with_capture_fixture(tmp.path(), pm.clone());
+    sup.config.headless_mode = true;
+
+    sup.start().await;
+
+    let calls = pm.calls();
+    assert!(
+        calls.contains(&"start:ados-control".to_string()),
+        "calls={calls:?}"
+    );
+    assert!(
+        !calls.contains(&"start:ados-crsf".to_string()),
+        "a gated-off row was started; calls={calls:?}"
+    );
+
+    // On the full agent the same row comes up.
+    let tmp = tempfile::tempdir().unwrap();
+    let pm = Arc::new(MockProcessManager::new());
+    let (mut sup, _) = drone_with_capture_fixture(tmp.path(), pm.clone());
+    sup.start().await;
+    assert!(pm.calls().contains(&"start:ados-crsf".to_string()));
+}

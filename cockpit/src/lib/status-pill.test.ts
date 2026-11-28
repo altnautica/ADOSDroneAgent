@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fcPrearmItem, storageItem } from "@/lib/cockpit-flow";
-import { pillAlerts, pillSummary } from "@/shared/hud/status-pill";
+import { pillAlerts, pillSummary } from "@ados/web-shared/hud/status-pill.ts";
 import { useStatusPillStore } from "@/stores/status-pill-store";
 
 const none = { alerts: [], readiness: [], prearm: [] as string[], storagePct: 40 };

@@ -16,10 +16,9 @@ from ados.setup.network import apply_network
 from ados.setup.profile import (
     ARBITRATION_LEAF,
     apply_profile,
-    apply_ui,
-    apply_wfb,
     dispatch_profile_restart,
 )
+from ados.setup.sections import apply_ui, apply_wfb
 from ados.setup.service import apply_cloud_choice
 
 from ._common import log

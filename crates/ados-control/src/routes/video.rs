@@ -31,17 +31,19 @@ use std::time::{Duration, SystemTime};
 
 use axum::extract::State;
 use axum::Json;
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use ados_protocol::paths;
 use ados_protocol::sidecar::{file_age, read_fresh_at, Reading};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 mod config;
 mod latency;
 mod metrics;
 pub(crate) use config::*;
+pub use latency::VideoLatency;
 use latency::*;
 use metrics::*;
 
@@ -147,7 +149,7 @@ fn read_hop_supervisor_if_fresh(path: &Path, now: SystemTime) -> Option<Map<Stri
 /// Reads the store first; falls back to the live `lcd-latency.json` read when the
 /// store is unreachable, the SEI probe has produced no samples, or every sample
 /// in the store is older than `LATENCY_STALE_AFTER_S`. Guaranteed 200.
-pub async fn get_video_latency(State(state): State<AppState>) -> Json<Value> {
+pub async fn get_video_latency(State(state): State<AppState>) -> Json<VideoLatency> {
     if let Some(derived) = latest_video_latency(&state).await {
         return Json(derived);
     }
@@ -167,16 +169,65 @@ pub async fn get_video_latency(State(state): State<AppState>) -> Json<Value> {
 /// come from the controller sidecar files; an absent sidecar degrades each to
 /// the config-seeded stub. A malformed config is reported as `configError` with
 /// the config-derived values omitted, never as defaults. Guaranteed 200.
-pub async fn get_video_config(State(state): State<AppState>) -> Json<Value> {
+pub async fn get_video_config(State(state): State<AppState>) -> Json<VideoConfigView> {
     Json(video_config_body(&VideoConfig::load_from(
         &state.paths.config,
     )))
 }
 
+/// `GET /api/video/config` (and the `POST` write's answer): the encoder and
+/// radio config with the live adaptive, hopping and link blocks. A malformed
+/// config carries `configError` and omits `radio` / `encoder`. Fields of every
+/// object here are in sorted wire order.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoConfigView {
+    /// `available` (from config; absent on a config error) with the adaptive
+    /// controller's live fields from the fresh wfb stats sidecar.
+    pub adaptive: Map<String, Value>,
+    /// Why `config.yaml` could not be loaded.
+    #[serde(rename = "configError", skip_serializing_if = "Option::is_none")]
+    pub config_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encoder: Option<VideoEncoderConfig>,
+    /// The hop supervisor's snapshot while fresh, else the config-seeded stub
+    /// (null on a config error).
+    pub hopping: Value,
+    /// Live radio-link liveness from the wfb stats sidecar.
+    pub link: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radio: Option<VideoRadioConfig>,
+    /// The `POST` write's per-knob warnings; absent on the read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warnings: Option<Vec<String>>,
+}
+
+/// The configured radio (`video.wfb`).
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoRadioConfig {
+    pub band: String,
+    pub channel: u8,
+    pub fec_k: u8,
+    pub fec_n: u8,
+    pub mcs_index: u8,
+    /// `video.wfb.wfb_link_preset`.
+    pub preset: String,
+    pub tx_power_dbm: i8,
+}
+
+/// The configured encoder (`video.camera`).
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoEncoderConfig {
+    pub bitrate_kbps: u32,
+    pub codec: String,
+    pub fps: u32,
+    pub height: u32,
+    pub width: u32,
+}
+
 /// The `GET /api/video/config` body for a config load result. The config write
 /// route (`POST /api/video/config`) answers with this same body, re-read after
 /// it persists, plus its `warnings`.
-pub(crate) fn video_config_body(cfg: &Result<VideoConfig, String>) -> Value {
+pub(crate) fn video_config_body(cfg: &Result<VideoConfig, String>) -> VideoConfigView {
     let cfg = match cfg {
         Ok(cfg) => cfg,
         Err(e) => return video_config_error_body(e),
@@ -184,22 +235,22 @@ pub(crate) fn video_config_body(cfg: &Result<VideoConfig, String>) -> Value {
     let wfb = &cfg.wfb;
     let camera = &cfg.camera;
 
-    let radio = json!({
-        "channel": wfb.channel,
-        "band": wfb.band,
-        "mcs_index": wfb.mcs_index,
-        "fec_k": wfb.fec_k,
-        "fec_n": wfb.fec_n,
-        "tx_power_dbm": wfb.tx_power_dbm,
-        "preset": wfb.wfb_link_preset,
-    });
-    let encoder = json!({
-        "bitrate_kbps": camera.bitrate_kbps,
-        "width": camera.width,
-        "height": camera.height,
-        "fps": camera.fps,
-        "codec": camera.codec,
-    });
+    let radio = VideoRadioConfig {
+        band: wfb.band.clone(),
+        channel: wfb.channel,
+        fec_k: wfb.fec_k,
+        fec_n: wfb.fec_n,
+        mcs_index: wfb.mcs_index,
+        preset: wfb.wfb_link_preset.clone(),
+        tx_power_dbm: wfb.tx_power_dbm,
+    };
+    let encoder = VideoEncoderConfig {
+        bitrate_kbps: camera.bitrate_kbps,
+        codec: camera.codec.clone(),
+        fps: camera.fps,
+        height: camera.height,
+        width: camera.width,
+    };
 
     // Gated on the same freshness ceiling the `link` block below applies to this
     // same file. A stale snapshot's controller state describes a radio that may
@@ -225,27 +276,32 @@ pub(crate) fn video_config_body(cfg: &Result<VideoConfig, String>) -> Value {
 
     let link = link_snapshot(Some(i64::from(wfb.channel)), &wfb_stats_path());
 
-    json!({
-        "radio": radio,
-        "encoder": encoder,
-        "adaptive": Value::Object(adaptive),
-        "hopping": hopping,
-        "link": link,
-    })
+    VideoConfigView {
+        adaptive,
+        config_error: None,
+        encoder: Some(encoder),
+        hopping,
+        link,
+        radio: Some(radio),
+        warnings: None,
+    }
 }
 
 /// The body when `config.yaml` cannot be loaded: `configError` names the fault,
 /// the config-derived `radio` / `encoder` blocks are omitted, and the live
 /// sidecar blocks carry only what the sidecars say (no config-seeded stubs).
-fn video_config_error_body(error: &str) -> Value {
+fn video_config_error_body(error: &str) -> VideoConfigView {
     let mut adaptive = build_adaptive_block(false, read_stats_if_fresh(&wfb_stats_path()).as_ref());
     adaptive.remove("available");
-    json!({
-        "configError": error,
-        "adaptive": Value::Object(adaptive),
-        "hopping": fresh_hopping_snapshot().unwrap_or(Value::Null),
-        "link": link_snapshot(None, &wfb_stats_path()),
-    })
+    VideoConfigView {
+        adaptive,
+        config_error: Some(error.to_string()),
+        encoder: None,
+        hopping: fresh_hopping_snapshot().unwrap_or(Value::Null),
+        link: link_snapshot(None, &wfb_stats_path()),
+        radio: None,
+        warnings: None,
+    }
 }
 
 /// The hop-supervisor snapshot while fresh, with its schema-drift check.

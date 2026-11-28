@@ -509,7 +509,7 @@ description = "Camera discovery readiness AND the streaming pipeline's outcome f
 id = "cameras-discovered"
 version = 1
 path = "/run/ados/cameras-discovered.json"
-writer = "ados.hal.camera"
+writer = "ados-video"
 description = "Every camera the hardware layer discovered, with its device path and capabilities, for the camera-config route."
 
 [[sidecar]]

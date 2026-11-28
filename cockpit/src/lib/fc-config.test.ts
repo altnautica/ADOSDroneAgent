@@ -19,9 +19,9 @@ import {
   type ParamDraft,
   type ParamSetResponse,
 } from "@/lib/fc-config";
-import { armedWriteRefusal } from "@/shared/api/msp/fc-settings";
-import type { ParamMetadata } from "@/shared/api/param-metadata";
-import { paramWriteBlock } from "@/shared/api/params";
+import { armedWriteRefusal } from "@ados/web-shared/api/msp/fc-settings.ts";
+import type { ParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
+import { paramWriteBlock } from "@ados/web-shared/api/params.ts";
 
 describe("FC identity", () => {
   it("routes an ArduPilot copter to the MAVLink params and reads armed", () => {

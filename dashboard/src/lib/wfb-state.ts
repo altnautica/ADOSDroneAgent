@@ -1,5 +1,5 @@
 import type { BadgeVariant } from "@/components/ui/badge";
-import { wfbStateLabel } from "@/lib/state-labels";
+import { wfbStateLabel } from "@ados/web-shared/state-labels.ts";
 
 /** The WFB state badge, labelled through `wfbStateLabel`. `stale` is a known state: a warning, with the
  *  panel's values dimmed (`wfbStale`). */

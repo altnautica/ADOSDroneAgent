@@ -8,8 +8,8 @@
 //! sees the same timestamp on the same frame. Only the first: an SEI between
 //! two slices of one picture starts a new access unit, and a multi-slice frame
 //! would reach every decoder as several partial pictures. The payload is the
-//! one the ground-side parser (`ados.services.video.sei_parser`) reads: the
-//! ADOS latency UUID followed by the nanosecond timestamp, big-endian.
+//! one the latency tap's parser ([`crate::sei_tap::parse`]) reads: the ADOS
+//! latency UUID followed by the nanosecond timestamp, big-endian.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -35,7 +35,7 @@ const MAX_HELD_ZEROS: usize = 3;
 
 /// Insert H.264 emulation-prevention bytes (§7.4.1.1): after two emitted
 /// zeros, any byte `<= 0x03` gets a `0x03` in front of it.
-fn emulation_prevent(rbsp: &[u8], out: &mut Vec<u8>) {
+pub(crate) fn emulation_prevent(rbsp: &[u8], out: &mut Vec<u8>) {
     let mut zeros = 0usize;
     for &b in rbsp {
         if zeros >= 2 && b <= 0x03 {

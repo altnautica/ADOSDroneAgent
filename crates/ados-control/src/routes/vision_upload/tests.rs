@@ -290,42 +290,6 @@ fn a_failed_catalog_write_restores_the_previous_model() {
     );
 }
 
-#[test]
-fn models_dir_from_config_reads_vision_models_dir() {
-    // The upload resolves the models dir from `vision.models_dir` so it writes
-    // where the Python manager lists from. An override is honoured; a blank /
-    // absent field / unparseable file falls through to None (env / default).
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("config.yaml");
-
-    std::fs::write(&cfg, "vision:\n  models_dir: /var/ados/custom-models\n").unwrap();
-    assert_eq!(
-        models_dir_from_config_at(&cfg),
-        Some(PathBuf::from("/var/ados/custom-models"))
-    );
-
-    std::fs::write(&cfg, "vision:\n  models_dir: \"\"\n").unwrap();
-    assert_eq!(
-        models_dir_from_config_at(&cfg),
-        None,
-        "a blank dir falls through"
-    );
-
-    // The key lives under `vision`, not `system`.
-    std::fs::write(&cfg, "system:\n  models_dir: /var/ados/custom-models\n").unwrap();
-    assert_eq!(
-        models_dir_from_config_at(&cfg),
-        None,
-        "an absent field falls through"
-    );
-
-    assert_eq!(
-        models_dir_from_config_at(Path::new("/nonexistent/ados/config.yaml")),
-        None,
-        "a missing config falls through"
-    );
-}
-
 /// A multipart body with one part named `name` carrying `payload`.
 async fn one_part(name: &str, payload: &[u8]) -> Multipart {
     use axum::extract::FromRequest;

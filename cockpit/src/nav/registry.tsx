@@ -38,9 +38,9 @@ import {
 } from "@/nav/lazy-screens";
 import { DEFAULT_TAB_ID, homeTabId, tabVisibleFor, type FcFamily, type ScreenSpec } from "@/nav/navigator";
 import { SCREEN_TABLE } from "@/nav/screen-table";
-import i18n from "@/shared/i18n";
-import type { GroundRole } from "@/shared/api/types";
-import type { AgentProfile } from "@/shared/use-profile";
+import i18n from "@ados/web-shared/i18n.ts";
+import type { GroundRole } from "@ados/web-shared/api/types.ts";
+import type { AgentProfile } from "@ados/web-shared/use-profile.ts";
 
 /** Prefix on the detail-stack id for a Settings drill level. Everything after
  *  it is the drill path the Settings screen renders (`~`/`~group`/`#`/`#path`/

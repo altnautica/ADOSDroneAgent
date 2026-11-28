@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 const SRC = path.resolve(__dirname);
 const files = (readdirSync(SRC, { recursive: true }) as string[])
   .map((f) => f.split(path.sep).join("/"))
-  .filter((f) => /\.tsx?$/.test(f) && !f.startsWith("shared/") && !f.endsWith(".test.ts"));
+  .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"));
 const read = (f: string) => readFileSync(path.join(SRC, f), "utf8");
 
 describe("dashboard text contrast in both themes", () => {

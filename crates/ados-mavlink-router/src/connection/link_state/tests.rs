@@ -40,19 +40,21 @@ fn conn() -> std::sync::Arc<FcConnection> {
 async fn a_signing_fc_on_a_uart_flags_the_unsigned_command_risk() {
     let c = conn();
     // No open link: unmeasured.
-    assert_eq!(c.agent_commands_unsigned_rejected_risk().await, None);
+    assert_eq!(c.agent_commands_unsigned_rejected_risk(), None);
     c.connected.store(true, Ordering::Relaxed);
-    *c.fc_device.lock().await = Some("/dev/ttyAMA0".into());
+    c.identity
+        .send_modify(|id| id.fc_device = Some("/dev/ttyAMA0".into()));
     c.note_vehicle_frame(&[0xFD, 9, 0x00, 0]);
-    assert_eq!(c.agent_commands_unsigned_rejected_risk().await, Some(false));
+    assert_eq!(c.agent_commands_unsigned_rejected_risk(), Some(false));
     c.note_vehicle_frame(&[0xFD, 9, 0x01, 0]);
-    assert_eq!(c.agent_commands_unsigned_rejected_risk().await, Some(true));
+    assert_eq!(c.agent_commands_unsigned_rejected_risk(), Some(true));
     // The FC's own USB port is exempt from enforcement.
-    *c.fc_device.lock().await = Some("/dev/ttyACM0".into());
-    assert_eq!(c.agent_commands_unsigned_rejected_risk().await, Some(false));
+    c.identity
+        .send_modify(|id| id.fc_device = Some("/dev/ttyACM0".into()));
+    assert_eq!(c.agent_commands_unsigned_rejected_risk(), Some(false));
     // A network source has no device to judge.
-    *c.fc_device.lock().await = None;
-    assert_eq!(c.agent_commands_unsigned_rejected_risk().await, None);
+    c.identity.send_modify(|id| id.fc_device = None);
+    assert_eq!(c.agent_commands_unsigned_rejected_risk(), None);
 }
 
 #[tokio::test]

@@ -4,7 +4,7 @@
 //! permission the agent did not grant disables the plugin again, so it never
 //! runs half-granted.
 
-use ados_protocol::rest::RestError;
+use crate::rest::RestError;
 use serde_json::{json, Value};
 
 use super::state::{self, Perm};

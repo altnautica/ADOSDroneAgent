@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `501` body of `POST /api/can/passthrough`. Field order is the wire\norder (`error` then `message`).",
+  "properties": {
+    "error": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "error",
+    "message"
+  ],
+  "title": "CanPassthroughUnavailable",
+  "type": "object"
+}

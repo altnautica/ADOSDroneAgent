@@ -41,7 +41,6 @@ use ados_plugin_host::archive::ARCHIVE_MAX_BYTES;
 use ados_plugin_host::download::{
     fetch_capped, validate_download_url, verify_sha256, DownloadSource, HttpDownloadSource,
 };
-use ados_plugin_host::realhost::RealHost;
 use ados_plugin_host::{Paths, PluginStatus, PluginSupervisor};
 use serde::Deserialize;
 
@@ -198,8 +197,7 @@ pub fn install_node_extensions(
             let mut supervisor =
                 PluginSupervisor::production(target.paths, board_id, target.agent_version)
                     .with_profile(target.profile)
-                    .with_board_tier(board_tier)
-                    .with_ungrantable_caps(RealHost::ungrantable_caps());
+                    .with_board_tier(board_tier);
             let source = HttpDownloadSource::new();
             retire::retire_then_install(
                 &mut supervisor,

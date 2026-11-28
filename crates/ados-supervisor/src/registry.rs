@@ -157,11 +157,11 @@ pub struct ServiceSpec {
     /// Last monitor-driven retry of a parked service (cooldown bound).
     pub last_retry_at: Option<Instant>,
     /// Set when the adoption sweep promoted this row: the unit was brought up
-    /// by its own enablement (the installer enables it, `WantedBy=` the
-    /// supervisor or `multi-user.target`), not by this process. Sticky for the
-    /// life of the process, because a death-restart by the monitor does not
-    /// change what brings the unit up. Shutdown leaves an adopted unit to the
-    /// service manager (see `Supervisor::stop`).
+    /// by the installer (its `start --no-block` kick, or `WantedBy=` the
+    /// `multi-user.target`), not by this process. Sticky for the life of the
+    /// process, because systemd's restart of a dead unit does not change what
+    /// brings the unit up. Shutdown leaves an adopted unit to the service
+    /// manager (see `Supervisor::stop`).
     pub adopted: bool,
 }
 

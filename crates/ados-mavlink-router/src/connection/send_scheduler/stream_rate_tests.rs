@@ -145,7 +145,7 @@ async fn link(
     conn.latch_fc_identity(1, 1);
     let (tx, rx) = std::sync::mpsc::channel();
     conn.connected.store(true, Ordering::Relaxed);
-    *conn.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
+    *conn.io.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
     (conn, rx)
 }
 
@@ -243,7 +243,7 @@ async fn capture_end_restores_the_default_rate_of_every_capture_only_stream() {
     assert!(after.contains(&(24, 200_000.0)), "{after:?}");
     assert!(conn.sensor_streams().sensor_rates_hz().is_empty());
     // Nothing more to hand back on the next refresh.
-    *conn.last_stream_req.lock().await = None;
+    *conn.sched.last_stream_req.lock().unwrap() = None;
     conn.tick_streams().await;
     let next = intervals(&wrx);
     assert!(!next.is_empty() && !next.iter().any(|e| e.1 <= 0.0));

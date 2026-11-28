@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/wfb/pair/failover-status`. Fields in sorted wire order.",
+  "properties": {
+    "failover_state": {
+      "description": "`local`, `cloud_relay` or `failed`; `null` when unknown.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "stale": {
+      "description": "True when no current reading resolved the state.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "failover_state",
+    "stale"
+  ],
+  "title": "WfbFailover",
+  "type": "object"
+}

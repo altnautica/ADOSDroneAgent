@@ -10,15 +10,15 @@ import { useTranslation } from "react-i18next";
 
 import { ActionButton, EmptyNote, Row, SectionHeader } from "@/components/ui/data";
 import { videoIdleReason } from "@/lib/home-panels";
-import { apiFetch } from "@/shared/api-fetch";
-import type { SetupStatus } from "@/shared/agent-api.generated";
-import { capturedLabel, fetchSnapshot } from "@/shared/api/snapshot";
-import { toastFromError } from "@/shared/api/toast";
-import type { DashboardSnapshot } from "@/shared/api/types";
-import { fmtBitrate, fmtNum } from "@/shared/format";
-import "@/shared/i18n";
-import { useProfile } from "@/shared/use-profile";
-import { useResource } from "@/shared/use-resource";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
+import { capturedLabel, fetchSnapshot } from "@ados/web-shared/api/snapshot.ts";
+import { toastFromError } from "@ados/web-shared/api/toast.ts";
+import type { DashboardSnapshot } from "@ados/web-shared/api/types.ts";
+import { fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 import { useNavStore } from "@/stores/nav-store";
 
 interface WfbLite {

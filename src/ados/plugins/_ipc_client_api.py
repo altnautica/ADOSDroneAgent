@@ -9,7 +9,6 @@ from typing import Any
 from ados.plugins._dispatch_generated import REQUIRED_CAP
 from ados.plugins._ipc_client_common import (
     TELEMETRY_STATE_TOPIC,
-    _driver_kind_capability,
     _IpcClientState,
 )
 
@@ -204,64 +203,6 @@ class _PluginApiMixin(_IpcClientState):
                 "telemetry.extend",
                 capability="telemetry.extend",
                 args={"channel": channel, "payload": payload},
-            )
-        ).args
-
-    # ---- Peripheral manager ------------------------------------------
-
-    async def peripheral_register_driver(self, kind: str, driver_ref: str) -> dict:
-        capability = _driver_kind_capability(kind)
-        return (
-            await self._send_request(
-                "peripheral.register_driver",
-                capability=capability,
-                args={"kind": kind, "driver_ref": driver_ref},
-            )
-        ).args
-
-    async def peripheral_unregister_driver(self, handle_id: str) -> dict:
-        return (
-            await self._send_request(
-                "peripheral.unregister_driver",
-                capability="",
-                args={"handle_id": handle_id},
-            )
-        ).args
-
-    async def camera_claim(self, device_path: str, exclusive: bool = True) -> dict:
-        return (
-            await self._send_request(
-                "camera.claim",
-                capability="sensor.camera.register",
-                args={"device_path": device_path, "exclusive": exclusive},
-            )
-        ).args
-
-    async def camera_release(self, device_path: str) -> dict:
-        return (
-            await self._send_request(
-                "camera.release",
-                capability="sensor.camera.register",
-                args={"device_path": device_path},
-            )
-        ).args
-
-    async def camera_get_frame(
-        self,
-        device_path: str,
-        *,
-        format: str = "nv12",
-        timeout_ms: int = 1000,
-    ) -> dict:
-        return (
-            await self._send_request(
-                "camera.get_frame",
-                capability="sensor.camera.register",
-                args={
-                    "device_path": device_path,
-                    "format": format,
-                    "timeout_ms": int(timeout_ms),
-                },
             )
         ).args
 

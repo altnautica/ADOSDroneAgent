@@ -9,7 +9,7 @@ import type { RosterCamera } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { pressOrExplain } from "@/lib/zone-press";
 import { STREAM_QUALITIES, useStreamQualityStore } from "@/lib/stream-quality";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useFeedStore } from "@/stores/feed-store";
 import { useStatusStore } from "@/stores/status-store";
 

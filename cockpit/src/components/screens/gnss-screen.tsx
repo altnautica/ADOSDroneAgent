@@ -12,13 +12,13 @@ import { GuardedButton } from "@/components/ui/guarded-button";
 import { ListItem } from "@/components/ui/list-item";
 import { TextSettingRow } from "@/components/ui/setting-row";
 import { canTurnBaseOff, fixedRequest, surveyFraction, surveyRequest, type BaseRequest } from "@/lib/gnss-model";
-import { apiFetch } from "@/shared/api-fetch";
-import { GNSS_PATH, putGnssBase, type GnssStatus } from "@/shared/api/sensors";
-import { toast, toastFromError } from "@/shared/api/toast";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { GNSS_PATH, putGnssBase, type GnssStatus } from "@ados/web-shared/api/sensors.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { BASE_STATE_WORDS, FIX_WORDS, knownWord, RTK_WORDS } from "@/lib/mav-gps";
-import { DASH, fmtNum } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { DASH, fmtNum } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const GNSS_POLL_MS = 2_000;
 

@@ -1,6 +1,6 @@
 //! NPU provision: on an RKNN-class board, install the NPU inference runtime,
-//! provision the detector model, turn on the vision config, and enable the
-//! NPU sidecar unit — so a fresh install brings the on-board vision pipeline up
+//! provision the detector model and turn on the vision config, so a fresh
+//! install brings the on-board vision pipeline up
 //! with zero manual steps. On a CUDA-GPU board (a Jetson) it provisions the
 //! detector model and names the `onnx-cuda` vision backend, with no NPU runtime
 //! and no sidecar. Optional — a board without either is a clean `Skipped`, and
@@ -23,10 +23,11 @@
 //!   4. the vision config turned on (`vision.enabled = true`, `vision.backend`
 //!      = the fetched detector's runtime) via a real config load → merge → save
 //!      so no other config field is dropped; the fetch step reads that backend
-//!      to install the onnx-enabled vision build for an ONNX fallback,
-//!   5. the `ados-vision-rknn.service` unit ENABLED when the backend is `rknn`
-//!      (the START is the supervisor's job; the unit is PartOf the supervisor
-//!      and self-gates on the runtime library).
+//!      to install the onnx-enabled vision build for an ONNX fallback.
+//!
+//! The supervisor starts the `ados-vision-rknn.service` sidecar when
+//! `vision.backend` is `rknn` or `auto`; the unit skips on a board without the
+//! runtime library this step places.
 //!
 //! On a CUDA board only steps 3 and 4 run: the ONNX detector, and
 //! `vision.backend = onnx-cuda`, which the vision engine runs on ONNX Runtime's
@@ -37,8 +38,6 @@
 //! unit test exercises them without a board, the network, or an interpreter.
 
 use std::path::Path;
-
-use ados_term::exec;
 
 use crate::ctx::Ctx;
 use crate::graph::{Step, StepKind, StepOutcome};
@@ -104,21 +103,6 @@ pub fn board_accelerator(model: &str) -> Option<Accelerator> {
         Some(Accelerator::Cuda)
     } else {
         None
-    }
-}
-
-/// Enable the NPU sidecar unit (the START is the supervisor's job; the unit is
-/// PartOf the supervisor and self-gates on the runtime library). Returns an
-/// actionable error string when the enable fails.
-fn enable_sidecar_unit() -> Result<(), String> {
-    const UNIT: &str = "ados-vision-rknn.service";
-    let res = exec::run("systemctl", &["enable", UNIT]);
-    if res.success() {
-        Ok(())
-    } else if !res.spawned {
-        Err("systemctl is not available to enable the NPU sidecar unit".to_string())
-    } else {
-        Err(format!("enabling {UNIT} failed: {}", res.stderr.trim()))
     }
 }
 
@@ -191,20 +175,7 @@ impl Step for NpuProvision {
             Ok(b) => b,
             Err(e) => return StepOutcome::Failed(e),
         };
-        // 5. Enable the sidecar unit (the supervisor starts it) when the
-        //    detector runs on the NPU (`auto` resolves to it on an NPU board).
-        if accel == Accelerator::Rknn && matches!(backend.as_str(), "rknn" | "auto") {
-            if let Err(e) = enable_sidecar_unit() {
-                return StepOutcome::Failed(e);
-            }
-        } else {
-            tracing::info!(
-                backend = %backend,
-                "the vision backend does not use the NPU sidecar; the sidecar stays disabled"
-            );
-        }
-
-        tracing::info!(accelerator = ?accel, "inference path provisioned");
+        tracing::info!(accelerator = ?accel, backend = %backend, "inference path provisioned");
         StepOutcome::Ok
     }
 }

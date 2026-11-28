@@ -14,7 +14,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { getConfig } from "@/lib/api";
-import { ApiError, apiFetch } from "@/shared/api-fetch";
+import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
 import type { AgentConfig } from "@/lib/types";
 import { useReachStore } from "@/stores/reach-store";
 

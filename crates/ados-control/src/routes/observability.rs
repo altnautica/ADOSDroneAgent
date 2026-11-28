@@ -43,12 +43,12 @@ fn upstream_uri(uri: &Uri) -> Option<Uri> {
 /// `GET /api/v2/observability/{*upstream_path}` → the store's answer.
 pub async fn observability_proxy(mut request: Request) -> Response {
     let Some(uri) = upstream_uri(request.uri()) else {
-        return crate::routes::detail(StatusCode::NOT_FOUND, "Not Found");
+        return ados_control_core::routes::detail(StatusCode::NOT_FOUND, "Not Found");
     };
     *request.uri_mut() = uri;
-    crate::routes::plugins_proxy::strip_credentials(request.headers_mut());
-    crate::proxy::forward_plain(
-        &crate::ipc::logd_client::default_logd_socket(),
+    ados_control_plugins::routes::plugins_proxy::strip_credentials(request.headers_mut());
+    ados_control_core::proxy::forward_plain(
+        &ados_control_core::ipc::logd_client::default_logd_socket(),
         request,
         store_unavailable,
     )
@@ -96,15 +96,15 @@ mod tests {
             .header("x-ados-key", "secret-key")
             .header("x-ados-setup-token", "secret-setup")
             .header(
-                crate::dashboard_pin::DASHBOARD_SESSION_HEADER,
+                ados_control_core::dashboard_pin::DASHBOARD_SESSION_HEADER,
                 "secret-session",
             )
-            .header(crate::mcp::MCP_TOKEN_HEADER, "secret-mcp")
+            .header(ados_control_core::mcp::MCP_TOKEN_HEADER, "secret-mcp")
             .body(Body::empty())
             .unwrap();
         *request.uri_mut() = upstream_uri(request.uri()).unwrap();
-        crate::routes::plugins_proxy::strip_credentials(request.headers_mut());
-        let resp = crate::proxy::forward_plain(&sock, request, store_unavailable).await;
+        ados_control_plugins::routes::plugins_proxy::strip_credentials(request.headers_mut());
+        let resp = ados_control_core::proxy::forward_plain(&sock, request, store_unavailable).await;
         assert_eq!(resp.status(), StatusCode::OK);
         let head = server.await.unwrap();
         assert!(head.starts_with("GET /v1/query?limit=5 HTTP/1.1"), "{head}");
@@ -112,7 +112,8 @@ mod tests {
 
         let absent = dir.path().join("absent.sock");
         let request = Request::builder().uri("/v1/q").body(Body::empty()).unwrap();
-        let resp = crate::proxy::forward_plain(&absent, request, store_unavailable).await;
+        let resp =
+            ados_control_core::proxy::forward_plain(&absent, request, store_unavailable).await;
         assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

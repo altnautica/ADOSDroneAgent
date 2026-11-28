@@ -423,6 +423,7 @@ struct Connection<H: HostServices> {
     shared_topics: Arc<SharedTopics>,
 }
 
+mod conn_state;
 mod delivery;
 mod dispatch;
 mod handshake;
@@ -431,6 +432,7 @@ mod serve;
 mod subscribe;
 mod wire;
 
+use conn_state::*;
 use delivery::*;
 use dispatch::*;
 use wire::*;

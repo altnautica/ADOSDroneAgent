@@ -7,7 +7,7 @@
 import { useState } from "react";
 
 import { isLive as readIsLive } from "@/lib/freshness";
-import { INITIAL_LIVENESS, msSinceLive, nextLiveness, type LiveSample, type Liveness } from "@/shared/hud/vehicle-live";
+import { INITIAL_LIVENESS, msSinceLive, nextLiveness, type LiveSample, type Liveness } from "@ados/web-shared/hud/vehicle-live.ts";
 
 export interface VehicleRead {
   data: LiveSample | null | undefined;

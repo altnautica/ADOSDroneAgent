@@ -5,7 +5,7 @@
 //! succeeded; `rolled_back` names sections that succeeded and were then
 //! reverted because a later one failed.
 
-use ados_protocol::rest::RestError;
+use crate::rest::RestError;
 use serde_json::Value;
 
 use crate::app::Core;

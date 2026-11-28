@@ -85,26 +85,28 @@ impl Default for DaemonPaths {
         // `/etc/ados`.
         let control_socket = std::env::var("ADOS_CONTROL_SOCKET")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| crate::paths::control_socket());
+            .unwrap_or_else(|_| ados_control_core::paths::control_socket());
         let control_tcp_port = std::env::var("ADOS_CONTROL_PORT")
             .ok()
             .and_then(|s| s.parse().ok())
-            .unwrap_or(crate::paths::FRONT_TCP_PORT);
+            .unwrap_or(ados_control_core::paths::FRONT_TCP_PORT);
         let pairing_path = std::env::var("ADOS_PAIRING_JSON")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(crate::auth::DEFAULT_PAIRING_PATH));
+            .unwrap_or_else(|_| PathBuf::from(ados_control_core::auth::DEFAULT_PAIRING_PATH));
         // The dashboard-PIN record honours `ADOS_DASHBOARD_PIN_JSON` (the same
         // override the store's own `DashboardPin::new` reads), defaulting to
         // `/etc/ados/dashboard-pin.json`.
         let dashboard_pin_path = std::env::var("ADOS_DASHBOARD_PIN_JSON")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(crate::dashboard_pin::DEFAULT_DASHBOARD_PIN_PATH));
+            .unwrap_or_else(|_| {
+                PathBuf::from(ados_control_core::dashboard_pin::DEFAULT_DASHBOARD_PIN_PATH)
+            });
         // The MCP-token record honours `ADOS_MCP_TOKEN_JSON` (the same override the
         // store's own `McpTokenStore::new` reads), defaulting to
         // `/etc/ados/mcp-token.json`.
         let mcp_token_path = std::env::var("ADOS_MCP_TOKEN_JSON")
             .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(crate::mcp::DEFAULT_MCP_TOKEN_PATH));
+            .unwrap_or_else(|_| PathBuf::from(ados_control_core::mcp::DEFAULT_MCP_TOKEN_PATH));
         // The state socket resolves under `ADOS_RUN_DIR`, defaulting to
         // `/run/ados/state.sock`.
         let state_socket = default_state_socket();
@@ -129,9 +131,9 @@ impl Default for DaemonPaths {
         let run_dir = ados_protocol::paths::run_dir();
         let bind_state_path = run_dir.join(ados_protocol::paths::BIND_STATE_JSON);
         let board_path = run_dir.join(ados_protocol::paths::BOARD_JSON);
-        // The router's parameter cache honours `ADOS_PARAMS_JSON`, defaulting to
-        // `/var/lib/ados/params.json` — the file the router persists atomically.
-        let params_path = crate::param_store::default_params_path();
+        // The router's parameter cache, resolved by the one shared helper the
+        // router writes through (`ADOS_PARAMS_JSON`, else the state dir default).
+        let params_path = ados_protocol::state_paths::params_json();
         // The profile/role sentinels honour `ADOS_PROFILE_CONF` / `ADOS_MESH_ROLE`
         // (`ados_config::profile_conf_path` and `ados_config::mesh_role_path`),
         // defaulting to `/etc/ados/profile.conf` + `/etc/ados/mesh/role`.
@@ -156,7 +158,7 @@ impl Default for DaemonPaths {
             mesh_role_path,
             relay_secret_path: PathBuf::from(ados_protocol::relay_ticket::RELAY_SECRET_PATH),
             run_dir,
-            bin_dir: PathBuf::from(crate::runtime_mode::DEFAULT_BIN_DIR),
+            bin_dir: PathBuf::from(ados_control_core::runtime_mode::DEFAULT_BIN_DIR),
         }
     }
 }
@@ -164,8 +166,8 @@ impl Default for DaemonPaths {
 impl DaemonPaths {
     /// The node roots every route reads, built once from the resolved config
     /// path and run dir plus the persistent config directory.
-    pub fn node_paths(&self) -> crate::state::NodePaths {
-        crate::state::NodePaths {
+    pub fn node_paths(&self) -> ados_control_core::state::NodePaths {
+        ados_control_core::state::NodePaths {
             config: self.config_path.clone(),
             run_dir: self.run_dir.clone(),
             etc_dir: ados_protocol::paths::etc_dir(),

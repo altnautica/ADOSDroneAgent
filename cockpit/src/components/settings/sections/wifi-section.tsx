@@ -29,9 +29,9 @@ import {
   needsForce,
   targetForNetwork,
   type JoinState,
-} from "@/lib/settings/wifi";
-import type { WifiNetwork, WifiSavedConnection } from "@/shared/api/types";
-import { toast, toastFromError } from "@/shared/api/toast";
+} from "@ados/web-shared/settings/wifi.ts";
+import type { WifiNetwork, WifiSavedConnection } from "@ados/web-shared/api/types.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import {
   forgetWifi,
   getSavedWifi,
@@ -43,8 +43,8 @@ import {
   securityLabel,
   setWifiAutoconnect,
   signalToBars,
-} from "@/shared/api/wifi";
-import { useResource } from "@/shared/use-resource";
+} from "@ados/web-shared/api/wifi.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 import { SectionGroup, SlideConfirmDialog } from "./section-kit";
 

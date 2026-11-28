@@ -16,7 +16,7 @@ import { useExtensionsStore } from "@/stores/extensions-store";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore, type NavStreamState } from "@/stores/nav-stream-store";
 import { useStatusStore } from "@/stores/status-store";
-import { uplinkHeldReason, uplinkView } from "@/shared/api/uplink-handover";
+import { uplinkHeldReason, uplinkView } from "@ados/web-shared/api/uplink-handover.ts";
 
 export const RELAYED_LINK_REASON = "Commands go through the drone's link";
 

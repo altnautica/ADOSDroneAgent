@@ -51,7 +51,8 @@ async fn the_rig_write_validates_stores_then_reloads_the_hub() {
     let p = paths(dir.path());
     let calls = Calls::default();
     let put = |body: &'static [u8]| {
-        store_then_reload(p.clone(), move |p| put_rig_at(p, body), recorder(&calls))
+        let write = store_then_reload(p.clone(), move |p| put_rig_at(p, body), recorder(&calls));
+        async move { write.await.into_response() }
     };
 
     let ok = put(RIG.as_bytes()).await;
@@ -107,7 +108,10 @@ async fn the_lidar_add_creates_a_rig_then_refuses_a_second_lidar() {
     let dir = tempfile::tempdir().unwrap();
     let p = paths(dir.path());
     let calls = Calls::default();
-    let add = || store_then_reload(p.clone(), |p| add_lidar_at(p, "drone-7"), recorder(&calls));
+    let add = || {
+        let write = store_then_reload(p.clone(), |p| add_lidar_at(p, "drone-7"), recorder(&calls));
+        async move { write.await.into_response() }
+    };
 
     let ok = add().await;
     assert_eq!(ok.status(), StatusCode::OK);
@@ -134,7 +138,9 @@ async fn the_lidar_add_extends_a_stored_rig_and_refuses_a_bad_one() {
     std::fs::write(p.rig(), RIG).unwrap();
     let calls = Calls::default();
 
-    let ok = store_then_reload(p.clone(), |p| add_lidar_at(p, "unused"), recorder(&calls)).await;
+    let ok = store_then_reload(p.clone(), |p| add_lidar_at(p, "unused"), recorder(&calls))
+        .await
+        .into_response();
     assert_eq!(ok.status(), StatusCode::OK);
     let rig = read_rig(&p).unwrap();
     assert_eq!(rig.rig_id, "visor-pro-01");
@@ -145,6 +151,7 @@ async fn the_lidar_add_extends_a_stored_rig_and_refuses_a_bad_one() {
     // A sensor already named lidar0 that is not a lidar is refused.
     std::fs::write(p.rig(), RIG.replace("gnss0", "lidar0")).unwrap();
     let (resp, stored) = add_lidar_at(&p, "unused");
+    let resp = resp.into_response();
     assert!(!stored);
     assert_eq!(resp.status(), StatusCode::CONFLICT);
     assert_eq!(json_of(resp).await["error"], "E_RIG_ID_TAKEN");
@@ -152,6 +159,7 @@ async fn the_lidar_add_extends_a_stored_rig_and_refuses_a_bad_one() {
     // A stored rig that does not validate is left alone.
     std::fs::write(p.rig(), r#"{"rig_id":"x"}"#).unwrap();
     let (resp, stored) = add_lidar_at(&p, "unused");
+    let resp = resp.into_response();
     assert!(!stored);
     assert_eq!(resp.status(), StatusCode::CONFLICT);
     assert_eq!(json_of(resp).await["error"], "E_RIG_INVALID");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { txAdapterMissing, txPowerBlock, txPowerBounds } from "@/lib/transmit-model";
-import type { WfbStatus } from "@/shared/api/types";
+import type { WfbStatus } from "@ados/web-shared/api/types.ts";
 
 const wfb = (over: Partial<WfbStatus>): WfbStatus => ({ state: "active", interface: "wlan1", tx_power_max_dbm: 15, ...over }) as WfbStatus;
 

@@ -1,0 +1,39 @@
+{
+  "$defs": {
+    "ScannedDevice": {
+      "description": "One device a scan saw. The signal strength is not read and is always\n`null`.",
+      "properties": {
+        "mac": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "rssi": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "mac",
+        "name",
+        "rssi"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /bluetooth/scan`: the devices the scan saw.",
+  "properties": {
+    "devices": {
+      "items": {
+        "$ref": "#/$defs/ScannedDevice"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "devices"
+  ],
+  "title": "BluetoothScan",
+  "type": "object"
+}

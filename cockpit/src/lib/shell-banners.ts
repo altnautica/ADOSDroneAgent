@@ -2,8 +2,8 @@
 // stopped answering, or a drone's flight controller is not connected. Pure so
 // the rules are testable. The shell carries no locale, so the copy is here.
 
-import { specText } from "@/shared/hud/spec-text";
-import type { AgentProfile } from "@/shared/use-profile";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import type { AgentProfile } from "@ados/web-shared/use-profile.ts";
 import type { ReachRefusal } from "@/stores/reach-store";
 
 export type BannerSeverity = "err" | "warn";

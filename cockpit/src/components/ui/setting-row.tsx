@@ -14,7 +14,7 @@ import { Toggle } from "@/components/settings/widgets";
 import type { AnchorRect } from "@/lib/menu-placement";
 import { useWantsKeyboard } from "@/hooks/use-wants-keyboard";
 import { cn } from "@/lib/utils";
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 export function SettingRow({
   title,

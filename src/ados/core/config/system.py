@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 from ados.core.paths import FLIGHT_LOGS_DIR, PAIRING_JSON
 
 from ._bounds import I64_MAX, I64_MIN, U8_MAX, U32_MAX
+from ._hints import REBOOT_MODEL
 
 # The inference backends the native vision engine selects between. A closed
 # set: any other name used to fall through to the mock engine silently.
@@ -95,6 +96,9 @@ class VisionSubjectConfig(BaseModel):
 
 
 class VisionConfig(BaseModel):
+    # The vision engine reads its config when it starts.
+    model_config = REBOOT_MODEL
+
     enabled: bool = False
     backend: VisionBackend = "auto"
     # Bench aid for the mock backend: emit one synthetic moving `person`
@@ -107,7 +111,7 @@ class VisionConfig(BaseModel):
     confidence_threshold: float = Field(default=0.25, ge=0.05, le=1.0)
     whole_frame_conf: float = Field(default=0.45, ge=0.05, le=1.0)
     models_dir: str = "/opt/ados/models/vision"
-    models_cache_max_mb: int = Field(default=500, ge=0, le=U32_MAX)
+    models_cache_max_mb: int = Field(default=500, ge=0, le=1_000_000)
     registry_url: str = "https://raw.githubusercontent.com/altnautica/ADOSMissionControlGCS/main/public/models/registry.json"
     # Overrides `agent.profile` for the engine; unset follows it.
     profile: str | None = None
@@ -183,18 +187,22 @@ class SimulationConfig(BaseModel):
 
 
 class LoggingConfig(BaseModel):
-    level: str = "info"
-    max_size_mb: int = Field(default=50, ge=0, le=U32_MAX)
-    keep_count: int = Field(default=5, ge=0, le=U32_MAX)
+    model_config = REBOOT_MODEL
+
+    level: Literal["debug", "info", "warning", "error", "critical"] = "info"
+    max_size_mb: int = Field(default=50, ge=1, le=4096)
+    keep_count: int = Field(default=5, ge=1, le=100)
     flight_log_dir: str = str(FLIGHT_LOGS_DIR)
     store: LogStoreConfig = LogStoreConfig()
 
 
 class PairingConfig(BaseModel):
+    model_config = REBOOT_MODEL
+
     state_path: str = str(PAIRING_JSON)
     convex_url: str = ""  # Convex HTTP endpoint for cloud pairing
-    beacon_interval: int = Field(default=30, ge=0, le=U32_MAX)  # seconds
-    heartbeat_interval: int = Field(default=60, ge=0, le=U32_MAX)  # seconds
+    beacon_interval: int = Field(default=30, ge=5, le=3600)  # seconds
+    heartbeat_interval: int = Field(default=60, ge=5, le=3600)  # seconds
     # Cloud pair beacon publishes the unpaired agent's short-lived
     # pair code to ``convex_url`` so a GCS reached from any network
     # (e.g. command.altnautica.com) can claim by code. Loop runs only
@@ -206,6 +214,8 @@ class PairingConfig(BaseModel):
 
 
 class DiscoveryConfig(BaseModel):
+    model_config = REBOOT_MODEL
+
     mdns_enabled: bool = True
     service_type: str = "_ados._tcp.local."
 
@@ -224,14 +234,14 @@ class SwarmFlockConfig(BaseModel):
     one validation path on both sides. A consumer divides by 100.
     """
 
-    cohesion: int = Field(default=40, ge=I64_MIN, le=I64_MAX)
-    alignment: int = Field(default=60, ge=I64_MIN, le=I64_MAX)
-    separation_gain: int = Field(default=150, ge=I64_MIN, le=I64_MAX)
+    cohesion: int = Field(default=40, ge=0, le=200)
+    alignment: int = Field(default=60, ge=0, le=200)
+    separation_gain: int = Field(default=150, ge=0, le=200)
     # Neighbours beyond this range contribute nothing to the flocking
     # terms; ``neighbors`` further caps how many of the nearest ones
     # are weighted, so a dense cluster cannot dominate the solution.
-    radius_m: int = Field(default=30, ge=I64_MIN, le=I64_MAX)
-    neighbors: int = Field(default=7, ge=I64_MIN, le=I64_MAX)
+    radius_m: int = Field(default=30, ge=1, le=500)
+    neighbors: int = Field(default=7, ge=1, le=24)
 
 
 class SwarmSeparationConfig(BaseModel):
@@ -244,8 +254,8 @@ class SwarmSeparationConfig(BaseModel):
     before the hard floor does.
     """
 
-    radius_m: int = Field(default=8, ge=I64_MIN, le=I64_MAX)
-    hard_m: int = Field(default=4, ge=I64_MIN, le=I64_MAX)
+    radius_m: int = Field(default=8, ge=1, le=200)
+    hard_m: int = Field(default=4, ge=1, le=200)
 
     @model_validator(mode="after")
     def _hard_below_radius(self) -> SwarmSeparationConfig:
@@ -274,6 +284,9 @@ class SwarmTasksConfig(BaseModel):
 
 
 class SwarmConfig(BaseModel):
+    # The swarm bus reads its config when it starts.
+    model_config = REBOOT_MODEL
+
     enabled: bool = False
     wifi_direct: WifiDirectConfig = WifiDirectConfig()
     role: str = "auto"
@@ -283,7 +296,7 @@ class SwarmConfig(BaseModel):
     default_formation: Literal[
         "line", "column", "wedge", "grid", "circle"
     ] = "line"
-    default_spacing: int = Field(default=10, ge=I64_MIN, le=I64_MAX)
+    default_spacing: int = Field(default=10, ge=1, le=10_000)
     # The operator-commandable behaviour mode, set per node or fanned
     # across a selection from the GCS. Hard separation and operator
     # direct command are precedence LEVELS the runtime arbitrates into,

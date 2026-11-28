@@ -4,7 +4,7 @@
 // as "Other…" for a device the scan does not list.
 
 import type { VideoCamera } from "@/lib/video-model";
-import i18n from "@/shared/i18n";
+import i18n from "@ados/web-shared/i18n.ts";
 
 export const CAMERA_SOURCE_PATH = "video.camera.source";
 

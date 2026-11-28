@@ -58,6 +58,3 @@ CPUQuota=10%
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-swarmbus
-
-[Install]
-WantedBy=ados-supervisor.service

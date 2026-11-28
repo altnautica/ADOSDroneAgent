@@ -8,11 +8,11 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { EmptyNote, Row, StaleBadge } from "@/components/ui/data";
 import { SwitchSettingRow } from "@/components/ui/setting-row";
-import { MDNS_KEY, SETUP_STATUS_POLL_MS, mdnsNeedsGuard, reachFacts, reachKey } from "@/lib/settings/discovery";
-import type { SetupStatus } from "@/shared/agent-api.generated";
-import { apiFetch } from "@/shared/api-fetch";
-import { useResource } from "@/shared/use-resource";
-import type { AgentConfig } from "@/shared/api/types";
+import { MDNS_KEY, SETUP_STATUS_POLL_MS, mdnsNeedsGuard, reachFacts, reachKey } from "@ados/web-shared/settings/discovery.ts";
+import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
+import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
 import { PendingLeafBar, SectionGroup } from "./section-kit";
 import { useAgentConfig, useGuardedLeaf } from "./section-hooks";

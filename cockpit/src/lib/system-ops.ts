@@ -2,7 +2,7 @@
 // restart reply, and which confirm gesture each box-level action needs. Kept
 // apart from the screen so the rules are testable without a DOM.
 
-import type { Tone } from "@/lib/tone";
+import type { Tone } from "@ados/web-shared/tone.ts";
 
 export interface ServiceEntry {
   name: string;

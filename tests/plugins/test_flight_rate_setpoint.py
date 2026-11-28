@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from ados.plugins.ipc.context import _FlightClient
+from ados.plugins.ipc.context import FlightClient
 
 THROTTLE_IGNORE = 64
 RATES_IGNORED = 0b111
@@ -21,7 +21,7 @@ class _FakeIpc:
 
 def test_the_thrust_is_sent_unchanged() -> None:
     ipc = _FakeIpc()
-    reply = asyncio.run(_FlightClient(ipc).rate_setpoint(type_mask=RATES_IGNORED, thrust=0.37))
+    reply = asyncio.run(FlightClient(ipc).rate_setpoint(type_mask=RATES_IGNORED, thrust=0.37))
     assert reply == {"sent": True}
     assert ipc.sent[0]["thrust"] == 0.37
     assert ipc.sent[0]["type_mask"] == RATES_IGNORED
@@ -31,5 +31,5 @@ def test_an_omitted_thrust_is_left_to_the_host_not_defaulted() -> None:
     # The host requires a thrust unless the mask ignores throttle, so the
     # facade never fills one in: zero thrust would idle the motors.
     ipc = _FakeIpc()
-    asyncio.run(_FlightClient(ipc).rate_setpoint(type_mask=RATES_IGNORED | THROTTLE_IGNORE))
+    asyncio.run(FlightClient(ipc).rate_setpoint(type_mask=RATES_IGNORED | THROTTLE_IGNORE))
     assert "thrust" not in ipc.sent[0]

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { followActionForKey, FOLLOW_ACTION_KEYS, runFollowAction, type FollowActionDeps } from "./follow-actions";
-import { FOLLOW_PROMPT_ACTIONS } from "@/shared/hud/follow-prompt";
+import { FOLLOW_PROMPT_ACTIONS } from "@ados/web-shared/hud/follow-prompt.ts";
 
 function deps(over: Partial<FollowActionDeps> = {}): FollowActionDeps {
   return { put: vi.fn().mockResolvedValue({ ok: true }), flight: vi.fn(() => true), startPick: vi.fn(), seq: 0, ...over };

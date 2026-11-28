@@ -6,11 +6,11 @@
 // airframe balance warning or block carries "I rebalanced it".
 
 import type { ChecklistItem } from "@/lib/cockpit-flow";
-import { batteryFailsafeFixable } from "@/shared/hud/battery-failsafe-fix";
-import { airframeResettable } from "@/shared/hud/liftoff";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
-import { specText } from "@/shared/hud/spec-text";
+import { batteryFailsafeFixable } from "@ados/web-shared/hud/battery-failsafe-fix.ts";
+import { airframeResettable } from "@ados/web-shared/hud/liftoff.ts";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import type { Stamped } from "@/stores/nav-stream-store";
 
 export function pilotReadinessItems(pilot: Stamped<PilotState> | null, nowMs: number): ChecklistItem[] {

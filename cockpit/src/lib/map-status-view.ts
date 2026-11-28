@@ -4,8 +4,8 @@
 // Every row carries a text value (never colour alone) and a tone; an absent
 // field reads as a dash, never a made-up zero.
 
-import { specText } from "@/shared/hud/spec-text";
-import type { ImuFeed, MapPlacement, MapStatus, PoseProvider } from "@/shared/hud/nav-types";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import type { ImuFeed, MapPlacement, MapStatus, PoseProvider } from "@ados/web-shared/hud/nav-types.ts";
 
 /** `map_status` older than this is shown as stale. */
 export const MAP_STATUS_FRESH_MS = 5000;

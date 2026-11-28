@@ -33,6 +33,3 @@ MemoryMax=96M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-uplink-router
-
-[Install]
-WantedBy=ados-supervisor.service

@@ -1,11 +1,11 @@
 //! The browser dashboard (`/`) and the on-box cockpit (`/cockpit/`), served from
 //! their built bundles.
 //!
-//! Both are static single-page apps. The agent package ships them as
-//! `ados/dashboard/static` and `ados/cockpit/static`; this front finds them in the
-//! installed package (or at `ADOS_DASHBOARD_DIR` / `ADOS_COCKPIT_DIR`) and serves
-//! them itself, so the operator UI does not depend on the residual Python
-//! process.
+//! Both are static single-page apps, committed as build output in the agent
+//! repo. The installer stages them into `/opt/ados/share/dashboard` and
+//! `/opt/ados/share/cockpit`; this front serves them from there (or from
+//! `ADOS_DASHBOARD_DIR` / `ADOS_COCKPIT_DIR`), so the operator UI does not depend
+//! on the residual Python process or its virtualenv.
 //!
 //! - The dashboard is client-routed: a path that names no file and does not look
 //!   like an asset (no `.` in its last segment, not under `assets/`) gets
@@ -18,14 +18,13 @@
 //!   never keeps running a bundle the node stopped serving.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 
-use crate::routes::detail;
+use ados_control_core::routes::detail;
 
 /// Which bundle a request addresses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,60 +41,34 @@ impl Bundle {
         }
     }
 
-    fn package(self) -> &'static str {
+    /// The bundle's directory name under [`SHARE_DIR`].
+    fn dir(self) -> &'static str {
         match self {
             Bundle::Dashboard => "dashboard",
             Bundle::Cockpit => "cockpit",
         }
     }
-
-    fn cell(self) -> &'static OnceLock<PathBuf> {
-        static DASHBOARD: OnceLock<PathBuf> = OnceLock::new();
-        static COCKPIT: OnceLock<PathBuf> = OnceLock::new();
-        match self {
-            Bundle::Dashboard => &DASHBOARD,
-            Bundle::Cockpit => &COCKPIT,
-        }
-    }
 }
 
-/// The library dir of the agent's virtualenv, where the package is installed.
-const VENV_LIB: &str = "/opt/ados/venv/lib";
+/// Where the installer stages the bundles (its `env::SHARE_DIR`).
+const SHARE_DIR: &str = "/opt/ados/share";
 
-/// Find `ados/<package>/static` under `<lib>/python3*/site-packages`.
-fn find_in_venv(lib: &Path, package: &str) -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = std::fs::read_dir(lib)
-        .ok()?
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().starts_with("python3"))
-        .map(|e| {
-            e.path()
-                .join("site-packages/ados")
-                .join(package)
-                .join("static")
-        })
-        .filter(|p| p.join("index.html").is_file())
-        .collect();
-    // Two interpreters side by side only during an upgrade; the newest wins.
-    candidates.sort();
-    candidates.pop()
+/// The installed bundle under `share`, or `None` while it has no entry.
+fn installed_root(share: &Path, bundle: Bundle) -> Option<PathBuf> {
+    let root = share.join(bundle.dir());
+    root.join("index.html").is_file().then_some(root)
 }
 
-/// The bundle root: the env override when set, else the installed package. A
-/// found root is remembered for the life of the process; a missing one is
-/// looked up again on the next request, so a bundle installed after start is
-/// picked up.
+/// The bundle root: the env override when set, else the installed bundle. The
+/// lookup runs per request, so a bundle staged after start (or swapped by an
+/// upgrade) is served without a restart.
 fn bundle_root(bundle: Bundle) -> Option<PathBuf> {
     if let Ok(dir) = std::env::var(bundle.env()) {
         if !dir.trim().is_empty() {
             return Some(PathBuf::from(dir));
         }
     }
-    if let Some(found) = bundle.cell().get() {
-        return Some(found.clone());
-    }
-    let found = find_in_venv(Path::new(VENV_LIB), bundle.package())?;
-    Some(bundle.cell().get_or_init(|| found).clone())
+    installed_root(Path::new(SHARE_DIR), bundle)
 }
 
 /// Join a request-relative path onto `root`, or `None` when any segment could
@@ -425,13 +398,13 @@ mod tests {
     }
 
     #[test]
-    fn the_installed_bundle_is_found_in_the_venv() {
+    fn the_installed_bundle_is_found_in_the_share_dir() {
         let tmp = tempfile::tempdir().unwrap();
-        let static_dir = tmp
-            .path()
-            .join("python3.11/site-packages/ados/cockpit/static");
-        bundle(&static_dir);
-        assert_eq!(find_in_venv(tmp.path(), "cockpit"), Some(static_dir));
-        assert_eq!(find_in_venv(tmp.path(), "dashboard"), None);
+        let cockpit = tmp.path().join("cockpit");
+        bundle(&cockpit);
+        // A dashboard dir with no entry is not an installed bundle.
+        std::fs::create_dir_all(tmp.path().join("dashboard/assets")).unwrap();
+        assert_eq!(installed_root(tmp.path(), Bundle::Cockpit), Some(cockpit));
+        assert_eq!(installed_root(tmp.path(), Bundle::Dashboard), None);
     }
 }

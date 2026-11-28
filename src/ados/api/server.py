@@ -9,7 +9,6 @@ it forwards here over the internal Unix socket (see
 * ``/api/v1/display`` — the LCD/OLED display surface
 * ``/api/peripherals`` — the hardware scan
 * ``/api/v1/peripherals`` — the peripheral plugin registry
-* ``/api/vision`` — model delivery and the detection stream
 
 The front never forwards anything else, so a router mounted outside these
 prefixes would be unreachable. ``tests/api/test_residual_surface.py`` pins it.
@@ -29,8 +28,6 @@ from ados.api.routes import (
     peripherals,
     peripherals_v1,
     setup,
-    vision_detections,
-    vision_models,
 )
 from ados.api.runtime import ensure_api_runtime
 
@@ -69,9 +66,5 @@ def create_app(agent: Any) -> FastAPI:
     app.include_router(display.router, prefix="/api")
     app.include_router(peripherals.router, prefix="/api")
     app.include_router(peripherals_v1.router, prefix="/api")
-    app.include_router(vision_models.router, prefix="/api")
-    # Live vision-detection WebSocket bridge. Forwards the engine's
-    # detection-batch broadcast socket to the browser as JSON.
-    app.include_router(vision_detections.router, prefix="/api")
 
     return app

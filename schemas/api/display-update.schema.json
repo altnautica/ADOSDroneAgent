@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT .../display` request body: an optional\n`resolution`, `kiosk_enabled`, and `kiosk_target_url`.",
+  "properties": {
+    "kiosk_enabled": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "kiosk_target_url": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "resolution": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "DisplayUpdate",
+  "type": "object"
+}

@@ -8,10 +8,13 @@
 //!
 //! Only the subset those producers emit is understood: `type` (single or a
 //! list), `properties` + `required`, `additionalProperties`, `items`, `enum`,
-//! `const`, `anyOf`/`oneOf`, a single-element `allOf`, `$ref` into `$defs` or
-//! `definitions`, and the `true` schema. Annotation keywords are ignored. Any
-//! other keyword panics, so a producer change the emitter cannot express
-//! stops the codegen instead of generating a type that silently lies.
+//! `const`, `anyOf`/`oneOf` (a union of the members), a single-element
+//! `allOf`, `$ref` into the root's `$defs` or `definitions` (whatever the
+//! root's own shape: an object, a union, an array or a map), and the `true`
+//! schema. Annotation and bound keywords (formats, numeric ranges, item and
+//! length limits, patterns) are ignored. Any other keyword panics, so a
+//! producer change the emitter cannot express stops the codegen instead of
+//! generating a type that silently lies.
 
 use std::collections::BTreeMap;
 
@@ -43,6 +46,15 @@ const ANNOTATIONS: &[&str] = &[
     "readOnly",
     "writeOnly",
     "deprecated",
+    "minItems",
+    "maxItems",
+    "uniqueItems",
+    "minLength",
+    "maxLength",
+    "pattern",
+    "multipleOf",
+    "minProperties",
+    "maxProperties",
 ];
 
 /// Keywords this emitter turns into types.
@@ -75,6 +87,10 @@ pub(crate) fn emit_ts_api_types(schemas: &[ApiSchema<'_>], source: &str) -> Stri
                 .as_object()
                 .unwrap_or_else(|| panic!("{key} in {} is not an object", s.file));
             for (name, node) in found {
+                // A type that is also a route's root is emitted once, as that root.
+                if schemas.iter().any(|r| r.root == name) {
+                    continue;
+                }
                 let text = named(name, node, s.file, false);
                 match defs.get(name) {
                     Some((prev, prev_file)) if *prev != text => panic!(
@@ -117,12 +133,26 @@ fn named(name: &str, node: &Value, file: &str, root: bool) -> String {
             if let (true, Some(o)) = (root, obj) {
                 check_keywords(o, file, root);
             }
-            format!("export type {name} = {};\n", ts_type(node, file))
+            format!(
+                "export type {name} = {};\n",
+                ts_type(&without_defs(node), file)
+            )
         }
     }
 }
 
-fn has_union(o: &Map<String, Value>) -> bool {
+/// `node` without its `$defs` / `definitions`: a root's definitions are
+/// emitted as their own named types, so the root's own shape is typed alone.
+pub(crate) fn without_defs(node: &Value) -> Value {
+    let mut node = node.clone();
+    if let Some(o) = node.as_object_mut() {
+        o.remove("$defs");
+        o.remove("definitions");
+    }
+    node
+}
+
+pub(crate) fn has_union(o: &Map<String, Value>) -> bool {
     ["anyOf", "oneOf", "enum", "const", "$ref"]
         .iter()
         .any(|k| o.contains_key(*k))
@@ -156,7 +186,7 @@ fn members(o: &Map<String, Value>, props: &Map<String, Value>, file: &str) -> Ve
 }
 
 /// Whether `node` accepts any value (`true` or `{}`).
-fn is_any(node: &Value) -> bool {
+pub(crate) fn is_any(node: &Value) -> bool {
     match node {
         Value::Bool(b) => *b,
         Value::Object(o) => o.keys().all(|k| ANNOTATIONS.contains(&k.as_str())),
@@ -164,7 +194,7 @@ fn is_any(node: &Value) -> bool {
     }
 }
 
-fn check_keywords(o: &Map<String, Value>, file: &str, root: bool) {
+pub(crate) fn check_keywords(o: &Map<String, Value>, file: &str, root: bool) {
     for k in o.keys() {
         let root_only = root && (k == "$defs" || k == "definitions");
         if !root_only && !ANNOTATIONS.contains(&k.as_str()) && !TYPED.contains(&k.as_str()) {
@@ -273,7 +303,7 @@ fn literal(v: &Value, file: &str) -> String {
     }
 }
 
-fn ref_name(r: &str, file: &str) -> String {
+pub(crate) fn ref_name(r: &str, file: &str) -> String {
     r.strip_prefix("#/$defs/")
         .or_else(|| r.strip_prefix("#/definitions/"))
         .unwrap_or_else(|| panic!("unsupported $ref {r} in {file}"))
@@ -281,7 +311,7 @@ fn ref_name(r: &str, file: &str) -> String {
 }
 
 /// A property name, quoted unless it is a plain identifier.
-fn prop_key(key: &str) -> String {
+pub(crate) fn prop_key(key: &str) -> String {
     let mut chars = key.chars();
     let ident = chars
         .next()
@@ -337,6 +367,23 @@ mod tests {
              export interface Root {\n  a: string;\n  b: number | null;\n  c?: Leaf | null;\n  \
              d?: (string | null)[];\n  e?: unknown;\n  f?: Record<string, string>;\n  \
              g?: \"x\" | \"y\";\n  h?: Leaf;\n  \"kebab-key\"?: 3;\n  [key: string]: unknown;\n}\n\n\
+             export interface Leaf {\n  z: boolean;\n}\n"
+        );
+    }
+
+    #[test]
+    fn a_union_root_with_definitions_and_bounds() {
+        let schema = json!({
+            "oneOf": [
+                {"$ref": "#/$defs/Leaf"},
+                {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4}
+            ],
+            "$defs": {"Leaf": {"type": "object", "properties": {"z": {"type": "boolean"}}, "required": ["z"]}}
+        });
+        assert_eq!(
+            emit(&schema),
+            "// @generated by ados-capabilities-codegen from t.json. Do not edit by hand.\n\n\
+             export type Root = Leaf | string[];\n\n\
              export interface Leaf {\n  z: boolean;\n}\n"
         );
     }

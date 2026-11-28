@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useMspSettings } from "@/hooks/use-msp-settings";
-import type { MspFirmware, MspSetting } from "@/shared/api/msp/fc-settings";
-import { toast } from "@/shared/api/toast";
+import type { MspFirmware, MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
 import { cn } from "@/lib/utils";
 
 interface Props {

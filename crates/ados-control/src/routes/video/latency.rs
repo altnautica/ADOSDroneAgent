@@ -10,6 +10,40 @@ pub(super) const LATENCY_METRICS: [(&str, &str); 3] = [
     ("video.latency.samples", "samples"),
 ];
 
+/// `GET /api/video/latency`: the latest SEI-probe latency, or why there is
+/// none. `source` is `sei` (or the probe's own label) for a reading, and
+/// `stale`, `unavailable` or `read_failed` for the degraded shapes, which carry
+/// `latency_ms: null`. The reading fields are the probe's numbers as it wrote
+/// them (a number or null). Fields in sorted wire order.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoLatency {
+    /// Age in seconds of a stale reading (null when it cannot be established).
+    /// Present only on the `stale` shape.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub age_s: Option<Option<f64>>,
+    /// Absent on the `unavailable` and `read_failed` shapes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ewma_ms: Option<Value>,
+    pub latency_ms: Value,
+    /// Absent on the `unavailable` and `read_failed` shapes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub samples: Option<Value>,
+    pub source: Value,
+}
+
+impl VideoLatency {
+    /// A degraded shape with no reading fields.
+    fn bare(source: &str) -> Self {
+        Self {
+            age_s: None,
+            ewma_ms: None,
+            latency_ms: Value::Null,
+            samples: None,
+            source: json!(source),
+        }
+    }
+}
+
 /// Reconstruct the `/video/latency` route body from the store.
 ///
 /// Maps the `video.latency.*` metrics back to the route keys and reads the `source` off
@@ -23,7 +57,7 @@ pub(super) const LATENCY_METRICS: [(&str, &str); 3] = [
 /// made here too: the store query is a row-count page, not a time window, so the
 /// last sample the probe ever recorded stays inside it for as long as the box is
 /// quiet enough not to push it out.
-pub(super) async fn latest_video_latency(state: &AppState) -> Option<Value> {
+pub(super) async fn latest_video_latency(state: &AppState) -> Option<VideoLatency> {
     let names: Vec<&str> = LATENCY_METRICS.iter().map(|(m, _)| *m).collect();
     let metrics = latest_metrics(state, &names, LATENCY_STALE_AFTER_S).await;
     let glass = metric_value(metrics.as_ref(), "video.latency.glass_ms");
@@ -36,18 +70,19 @@ pub(super) async fn latest_video_latency(state: &AppState) -> Option<Value> {
         .await
         .unwrap_or_else(|| json!("sei"));
 
-    Some(json!({
-        "latency_ms": glass.map(Value::from).unwrap_or(Value::Null),
-        "ewma_ms": ewma.map(Value::from).unwrap_or(Value::Null),
-        "samples": samples.map(|s| json!(s as i64)).unwrap_or(Value::Null),
-        "source": source,
-    }))
+    Some(VideoLatency {
+        age_s: None,
+        ewma_ms: Some(ewma.map(Value::from).unwrap_or(Value::Null)),
+        latency_ms: glass.map(Value::from).unwrap_or(Value::Null),
+        samples: Some(samples.map(|s| json!(s as i64)).unwrap_or(Value::Null)),
+        source,
+    })
 }
 
 /// The live SEI-latency read: the file-backed fallback, resolving the
 /// runtime-dir-relative `lcd-latency.json` path. The projection itself lives in
 /// [`project_latency_live`] (path-injectable for tests).
-pub(super) fn read_latency_live() -> Value {
+pub(super) fn read_latency_live() -> VideoLatency {
     project_latency_live(&lcd_latency_path())
 }
 
@@ -56,7 +91,7 @@ pub(super) fn read_latency_live() -> Value {
 ///
 /// The registry window for `lcd-latency`. The producing tap rewrites the file
 /// once per second, and only on a poll where it actually parsed a new SEI marker
-/// (`_PERSIST_INTERVAL_S = 1.0` in `src/ados/services/video/sei_tap.py`), so a
+/// (`PERSIST_INTERVAL` in `ados_video::sei_tap`), so a
 /// probe that is genuinely in the byte path refreshes it ten times inside this
 /// window while a probe that has been switched off stops refreshing it
 /// immediately. The durable store's sidecar tailer applies the same registry
@@ -89,22 +124,22 @@ pub(super) fn secs(s: f64) -> Duration {
 /// The display service's framebuffer-writer counters live in their own
 /// `lcd-fb-stats.json`, so every body in this file is a latency snapshot;
 /// `latency_ms: null` is a running probe with no sample yet and reads as `"sei"`.
-pub(super) fn project_latency_live(path: &Path) -> Value {
+pub(super) fn project_latency_live(path: &Path) -> VideoLatency {
     let now = SystemTime::now();
     let window = Some(secs(LATENCY_STALE_AFTER_S));
     let map = match read_fresh_at::<Map<String, Value>>(path, window, now) {
         Reading::Fresh(map) => map,
-        Reading::Absent => return json!({"latency_ms": null, "source": "unavailable"}),
-        Reading::Malformed(_) => return json!({"latency_ms": null, "source": "read_failed"}),
+        Reading::Absent => return VideoLatency::bare("unavailable"),
+        Reading::Malformed(_) => return VideoLatency::bare("read_failed"),
         Reading::Stale(_) => {
             let age_s = file_age(path, now).map(|d| (d.as_secs_f64() * 10.0).round() / 10.0);
-            return json!({
-                "latency_ms": null,
-                "ewma_ms": null,
-                "samples": null,
-                "source": "stale",
-                "age_s": age_s,
-            });
+            return VideoLatency {
+                age_s: Some(age_s),
+                ewma_ms: Some(Value::Null),
+                latency_ms: Value::Null,
+                samples: Some(Value::Null),
+                source: json!("stale"),
+            };
         }
     };
     // `ewma_ms` prefers `latency_ewma_ms`, then `ewma_ms`. `source` defaults "sei".
@@ -118,10 +153,11 @@ pub(super) fn project_latency_live(path: &Path) -> Value {
         .cloned()
         .filter(|v| !v.is_null())
         .unwrap_or_else(|| json!("sei"));
-    json!({
-        "latency_ms": map.get("latency_ms").cloned().unwrap_or(Value::Null),
-        "ewma_ms": ewma,
-        "samples": map.get("samples").cloned().unwrap_or(Value::Null),
-        "source": source,
-    })
+    VideoLatency {
+        age_s: None,
+        ewma_ms: Some(ewma),
+        latency_ms: map.get("latency_ms").cloned().unwrap_or(Value::Null),
+        samples: Some(map.get("samples").cloned().unwrap_or(Value::Null)),
+        source,
+    }
 }

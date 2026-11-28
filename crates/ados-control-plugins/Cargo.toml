@@ -1,0 +1,48 @@
+[package]
+name = "ados-control-plugins"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The plugin domain of the agent's native HTTP front: the /api/plugins/* lifecycle, config, state, tool and passthrough routes over the plugin host."
+
+[dependencies]
+# The front's core: route builder, error bodies, the shared app state and its
+# plugin-host IPC clients.
+ados-control-core = { path = "../ados-control-core" }
+ados-protocol = { workspace = true }
+ados-config = { path = "../ados-config" }
+# The plugin lifecycle controller: install, grant, enable, disable and remove
+# through the same `PluginSupervisor` the cloud relay and the plugin-host
+# daemon use, and catalog/URL archive fetches through its allowlisted download
+# module (reqwest + rustls/ring).
+ados-plugin-host = { path = "../ados-plugin-host" }
+serde = { workspace = true }
+# The JSON Schemas of the route bodies (`ados_control_core::routes::api_schema`).
+schemars = { workspace = true }
+serde_json = { workspace = true }
+# Dynamic msgpack values for the plugin-host socket envelopes.
+rmpv = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+# The passthrough to a plugin's own HTTP API over its Unix socket.
+hyper = { workspace = true, features = ["client"] }
+hyper-util = { workspace = true }
+http-body-util = { workspace = true }
+# `multipart` reads an uploaded archive; `ws` serves the install job stream.
+axum = { workspace = true, features = ["ws", "multipart"] }
+http = { workspace = true }
+
+[dev-dependencies]
+ados-control-core = { path = "../ados-control-core", features = ["test-util"] }
+tempfile = "3"
+tower = { workspace = true, features = ["util"] }
+tokio = { workspace = true, features = ["test-util"] }
+# Builds `.adosplug` fixtures for the lifecycle route tests.
+zip = { workspace = true }

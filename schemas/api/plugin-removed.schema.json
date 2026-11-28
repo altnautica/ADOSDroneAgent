@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`{ok, warning}`: the plugin was removed.",
+  "properties": {
+    "ok": {
+      "type": "boolean"
+    },
+    "warning": {
+      "description": "Why the manifest could not be read when the install was removed\nwithout it; `null` on a normal remove.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "ok",
+    "warning"
+  ],
+  "title": "PluginRemoved",
+  "type": "object"
+}

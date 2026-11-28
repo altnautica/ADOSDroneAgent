@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A rate written to the gimbal manager, fields in sorted-key order.",
+  "properties": {
+    "accepted": {
+      "description": "Acceptance is not observed on this path: always `null`.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "hold_ms": {
+      "description": "The hold window this rate stops after unless renewed.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sent": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "accepted",
+    "hold_ms",
+    "sent"
+  ],
+  "title": "GimbalRateSent",
+  "type": "object"
+}

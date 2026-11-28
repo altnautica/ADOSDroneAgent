@@ -8,9 +8,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { apiFetch } from "@/shared/api-fetch";
-import { severityClasses } from "@/shared/format";
-import { serviceStateLabel, serviceStateTone } from "@/lib/state-labels";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { severityClasses } from "@ados/web-shared/format.ts";
+import { serviceStateLabel, serviceStateTone } from "@ados/web-shared/state-labels.ts";
 import { cn } from "@/lib/utils";
 
 interface ServiceDescriptor {

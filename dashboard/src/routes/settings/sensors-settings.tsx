@@ -17,10 +17,10 @@ import {
   putRig,
   type ClockStatus,
   type SensorsStatus,
-} from "@/shared/api/sensors";
-import { toast } from "@/shared/api/toast";
-import { ApiError, errorDetail } from "@/shared/api-fetch";
-import { fmtNum } from "@/shared/format";
+} from "@ados/web-shared/api/sensors.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { ApiError, errorDetail } from "@ados/web-shared/api-fetch.ts";
+import { fmtNum } from "@ados/web-shared/format.ts";
 
 function HubCard({ sensors }: { sensors: SensorsStatus | undefined }) {
   const { t } = useTranslation();

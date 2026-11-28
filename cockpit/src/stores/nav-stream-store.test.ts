@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { parseFollowState } from "@/shared/hud/nav-types";
+import { parseFollowState } from "@ados/web-shared/hud/nav-types.ts";
 import { ageOf, reduceNavFrame, useNavStreamStore } from "@/stores/nav-stream-store";
 
 const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1];

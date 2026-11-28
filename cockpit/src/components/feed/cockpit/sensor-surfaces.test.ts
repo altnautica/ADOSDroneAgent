@@ -12,8 +12,8 @@ import { BottomRow } from "@/components/feed/cockpit/cockpit-zones";
 import { ObstacleRadarCard } from "@/components/feed/cockpit/radar-cards";
 import { CameraSwitcher } from "@/components/feed/stream-tabs";
 import { useCameraHealthStore } from "@/hooks/use-camera-health";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { parseCameraHealth, type CameraHealth } from "@/shared/hud/sensor-health";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { parseCameraHealth, type CameraHealth } from "@ados/web-shared/hud/sensor-health.ts";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

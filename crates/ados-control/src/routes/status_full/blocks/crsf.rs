@@ -13,7 +13,8 @@ pub(crate) const CRSF_STATS_SIDECAR: &str = paths::CRSF_STATS_JSON;
 /// A CRSF sidecar not re-written within this window reads as absent, so a dead
 /// lane's lingering tmpfs file never keeps the status carrying a frozen state.
 /// One window for every reader of the sidecar: the ground-station CRSF route's.
-pub(crate) const CRSF_STATS_STALE: std::time::Duration = crate::routes::gs_crsf::CRSF_STATS_STALE;
+pub(crate) const CRSF_STATS_STALE: std::time::Duration =
+    ados_control_gs::routes::gs_crsf::CRSF_STATS_STALE;
 
 /// The CRSF RC-lane status block for the consolidated body, or `None` (the key
 /// omitted) when the lane service is not running, its sidecar is stale, or the

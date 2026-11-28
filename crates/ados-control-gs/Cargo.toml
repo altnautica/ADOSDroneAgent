@@ -1,0 +1,72 @@
+[package]
+name = "ados-control-gs"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The ground-station domain of the agent's native HTTP front: the /api/v1/ground-station/* routes, their WebSocket relays, and the fleet reconcilers a ground station runs."
+
+[features]
+# Test seams other crates' tests drive: the relay-lane test drone that answers
+# through the drone's real relay authorization. Never enabled by a production
+# build.
+test-util = ["dep:ados-mavlink-router"]
+
+[dependencies]
+# The front's core: route builder, profile gate, error bodies, the shared app
+# state, the IPC clients, the Wi-Fi command-socket client and the unit restart.
+ados-control-core = { path = "../ados-control-core" }
+# Shared wire contracts; the `mavlink` feature carries the codec the camera
+# switch builds its frames with.
+ados-protocol = { workspace = true, features = ["mavlink"] }
+ados-config = { path = "../ados-config" }
+ados-proc = { path = "../ados-proc" }
+# The fleet slot registry, the receive chains and the linked-peer window.
+ados-groundlink = { path = "../ados-groundlink" }
+# Gamepad enumeration and the primary-device sidecar the input reads serve.
+ados-hid = { path = "../ados-hid" }
+# The uplink manager's shapes the network reads project.
+ados-net = { path = "../ados-net" }
+# The radio's fleet and link-id tables.
+ados-radio = { path = "../ados-radio" }
+# The ground-station role table and the bind keys.
+ados-supervisor = { path = "../ados-supervisor" }
+# The neighbour staleness window the hero reconciler reads.
+ados-swarm = { workspace = true }
+# The ground-station recorder lifecycle.
+ados-video = { path = "../ados-video" }
+# The drone's relay authorization, for the `test-util` test drone only.
+ados-mavlink-router = { path = "../ados-mavlink-router", optional = true }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+# The JSON Schemas of the route bodies (`ados_control_core::routes::api_schema`).
+schemars = { workspace = true }
+serde_json = { workspace = true }
+serde_norway = { workspace = true }
+getrandom = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+# RFC 3339 stamps (factory reset) and the recordings clip `start` check.
+time = { version = "0.3", features = ["std", "formatting", "parsing"] }
+tokio = { workspace = true }
+tracing = { workspace = true }
+hyper = { workspace = true, features = ["client"] }
+hyper-util = { workspace = true }
+axum = { workspace = true, features = ["ws"] }
+http = { workspace = true }
+http-body-util = { workspace = true }
+bytes = { workspace = true }
+# The field tile packs (`*.pmtiles`) the tile routes serve.
+pmtiles = { workspace = true }
+
+[dev-dependencies]
+ados-control-core = { path = "../ados-control-core", features = ["test-util"] }
+ados-mavlink-router = { path = "../ados-mavlink-router" }
+tempfile = "3"
+tower = { workspace = true, features = ["util"] }
+tokio = { workspace = true, features = ["test-util"] }
+pmtiles = { workspace = true, features = ["write"] }

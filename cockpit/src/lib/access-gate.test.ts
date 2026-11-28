@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { canSubmitPin, fmtMMSS, lockRemainingS, pinFeedback, pinMismatch, type PinForm } from "@/lib/access-gate";
-import { splashMode } from "@/shared/api/pin";
+import { splashMode } from "@ados/web-shared/api/pin.ts";
 
 const form = (over: Partial<PinForm>): PinForm => ({ mode: "enter", pin: "", confirm: "", busy: false, locked: false, ...over });
 

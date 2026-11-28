@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use ados_plugin_host::frame_link::{FrameLink, Wire};
+use ados_protocol::frame_link::{FrameLink, Wire};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 

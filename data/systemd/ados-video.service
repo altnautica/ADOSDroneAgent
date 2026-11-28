@@ -2,9 +2,9 @@
 Description=ADOS Video Pipeline
 After=ados-mavlink.service
 PartOf=ados-supervisor.service
-# Video capture/encode runs on the air side only; the installer fetches the
-# binary on the drone profile, never on a ground station (a receiver), and only
-# enables this unit where it fetched it.
+# Video capture/encode runs on the camera-owning profiles; the installer
+# fetches the binary there, never on a ground station (a receiver), and the
+# supervisor starts this unit only on those profiles.
 #
 # A node without the binary skips the unit; the supervisor reports the skip as
 # idle with reason condition_unmet, so it stays visible in status, and the
@@ -67,6 +67,3 @@ LimitNOFILE=8192
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-video
-
-[Install]
-WantedBy=ados-supervisor.service

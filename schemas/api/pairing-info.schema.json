@@ -1,0 +1,165 @@
+{
+  "$defs": {
+    "BindStateView": {
+      "description": "The folded WFB bind-session snapshot, as the supervisor's sentinel\ncarries it.",
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "phase",
+        "active",
+        "error",
+        "finished_at",
+        "fingerprint"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/pairing/info`: the node-identity probe. Every field is present\neven when null; the GCS keys off exact field presence.",
+  "properties": {
+    "bind_state": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BindStateView"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "board": {
+      "description": "The board sidecar's `name`, `unknown` before the first detect.",
+      "type": "string"
+    },
+    "device_id": {
+      "type": "string"
+    },
+    "fc_baud": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "fc_connected": {
+      "type": "boolean"
+    },
+    "fc_port": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mdns_host": {
+      "description": "The resolvable mDNS host name, `\"\"` when the host has none.",
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "owner_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "paired": {
+      "type": "boolean"
+    },
+    "paired_at": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pairing_code": {
+      "description": "Null when paired, or for a caller off the device's own networks.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profile": {
+      "type": "string"
+    },
+    "radio": {
+      "description": "Reserved for a future in-process radio reader; always null today."
+    },
+    "radio_paired": {
+      "type": "boolean"
+    },
+    "radio_peer_device_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "role": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "runtime_mode": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "device_id",
+    "name",
+    "version",
+    "board",
+    "paired",
+    "radio_paired",
+    "radio_peer_device_id",
+    "pairing_code",
+    "owner_id",
+    "paired_at",
+    "mdns_host",
+    "profile",
+    "role",
+    "runtime_mode",
+    "bind_state",
+    "radio",
+    "fc_connected",
+    "fc_port",
+    "fc_baud"
+  ],
+  "title": "PairingInfo",
+  "type": "object"
+}

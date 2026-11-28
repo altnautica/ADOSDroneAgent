@@ -48,7 +48,7 @@ const IEEE80211_DIR: &str = "/sys/class/ieee80211";
 /// when no onboard WiFi resolves; the sidecar then reports `null`.
 fn ap_interface() -> Option<String> {
     ados_protocol::netif::resolve_ap_interface(
-        &ados_protocol::ap_country::configured_ap_interface(),
+        &crate::managers::hostapd::configured_ap_interface(),
         ados_protocol::netif::radio_interface().as_deref(),
     )
     .ok()
@@ -120,7 +120,7 @@ const HOTSPOT_ENABLED_FLAG: &str = "/etc/ados/hotspot-enabled";
 pub type ApIfaceResolver = Box<dyn Fn(&mut HostapdManager) + Send + Sync>;
 
 fn resolve_live(hostapd: &mut HostapdManager) {
-    hostapd.resolve_interface(&ados_protocol::ap_country::configured_ap_interface());
+    hostapd.resolve_interface(&crate::managers::hostapd::configured_ap_interface());
 }
 
 /// Reconciles the setup AP against the single-radio-plus-client-uplink guard.

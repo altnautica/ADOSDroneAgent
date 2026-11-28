@@ -2,8 +2,7 @@
 
 The :class:`PluginContext` exposed to plugin code wraps a
 :class:`PluginIpcClient` so plugin authors call simple methods
-(``ctx.events.publish(...)``, ``ctx.mavlink.send(...)``,
-``ctx.peripheral_manager.register_camera_driver(...)`` ) and the
+(``ctx.events.publish(...)``, ``ctx.mavlink.send(...)``) and the
 client serializes them as RPC envelopes to the supervisor's UDS.
 
 Public surface today:
@@ -11,8 +10,6 @@ Public surface today:
 * ``ctx.events.publish / subscribe`` — event bus.
 * ``ctx.mavlink.send / subscribe / register_component`` — MAVLink
   read and write through the host's router.
-* ``ctx.peripheral_manager.register_*_driver`` and ``camera.claim`` —
-  driver registration plus exclusive camera holds.
 * ``ctx.telemetry.extend`` — extend the heartbeat schema;
   ``subscribe_telemetry`` — the live vehicle-state stream.
 * ``ctx.config.get / set`` — per-drone or global kv.
@@ -42,9 +39,6 @@ from ados.plugins._ipc_client_common import (
 )
 from ados.plugins._ipc_client_common import (
     TELEMETRY_STATE_TOPIC as TELEMETRY_STATE_TOPIC,
-)
-from ados.plugins._ipc_client_common import (
-    _driver_kind_capability as _driver_kind_capability,
 )
 from ados.plugins._ipc_client_dispatch import _DeliveryMixin
 from ados.plugins.errors import CapabilityDenied, PluginError

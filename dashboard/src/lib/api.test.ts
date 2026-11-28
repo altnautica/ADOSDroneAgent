@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ApiError, isAuthChallenge } from "@/shared/api-fetch";
+import { ApiError, isAuthChallenge } from "@ados/web-shared/api-fetch.ts";
 import { refusalDetail } from "./refusal";
 
 describe("isAuthChallenge", () => {

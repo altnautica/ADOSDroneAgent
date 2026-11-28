@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT .../network/ethernet` request body. A required `mode` (`dhcp` | `static`)\nplus the static fields. There is no schema pre-validation, so a malformed `ip` (IPv4\nwith a CIDR suffix), `gateway` (IPv4) or `dns` (each IPv4) reaches the daemon's\n`nmcli` apply and surfaces as `E_ETHERNET_APPLY_FAILED` — the same posture the\npriority route documents.",
+  "properties": {
+    "dns": {
+      "default": null,
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "gateway": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ip": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mode": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "mode"
+  ],
+  "title": "EthernetConfigUpdate",
+  "type": "object"
+}

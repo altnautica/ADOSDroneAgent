@@ -23,10 +23,10 @@ import {
   uplinkCommit,
   uplinkReducer,
   type Label,
-} from "@/lib/settings/uplink";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { getGsNetwork, setShareUplink, setUplinkPriority, type GsNetworkView } from "@/shared/api/uplink";
-import { useResource } from "@/shared/use-resource";
+} from "@ados/web-shared/settings/uplink.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { getGsNetwork, setShareUplink, setUplinkPriority, type GsNetworkView } from "@ados/web-shared/api/uplink.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 import { ApplyBar, SectionGroup, SlideConfirmDialog } from "./section-kit";
 

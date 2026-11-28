@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { usePluginCatalog } from "@/hooks/use-plugin-catalog";
-import { type CatalogEntry, catalogView, installState } from "@/lib/plugin-catalog";
+import { type CatalogEntry, catalogView, installState } from "@ados/web-shared/plugin-catalog.ts";
 
 interface Props {
   /** Installed plugin id → installed version. */
@@ -47,8 +47,22 @@ export function RegistryGrid({ installedVersions, busy, onInstall }: Props) {
   const { t } = useTranslation();
   const catalog = usePluginCatalog();
 
-  const view = catalogView(catalog.data, catalog.error, catalog.isPending);
+  const failure = catalog.error
+    ? catalog.error instanceof Error && catalog.error.message
+      ? catalog.error.message
+      : t("extensions.catalog.requestFailed")
+    : null;
+  const view = catalogView(catalog.data ?? null, failure, !catalog.isPending);
   if (view.kind === "loading" || view.kind === "empty") return null;
+  // A fetch failure or a parse error is shown, never silently dropped.
+  const alert =
+    view.kind === "error"
+      ? t("extensions.catalog.loadFailed", { message: view.message })
+      : view.kind === "parseError"
+        ? t("extensions.catalog.parseFailed", { message: view.message })
+        : view.parseError
+          ? t("extensions.catalog.parseFailed", { message: view.parseError })
+          : null;
 
   return (
     <div className="space-y-2">
@@ -58,13 +72,13 @@ export function RegistryGrid({ installedVersions, busy, onInstall }: Props) {
           {t("extensions.catalog.subtitle")}
         </span>
       </div>
-      {(view.kind === "error" || view.parseError) && (
+      {alert && (
         <div
           role="alert"
           className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
           <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-          <span>{view.kind === "error" ? view.message : view.parseError}</span>
+          <span>{alert}</span>
           {view.kind === "error" && (
             <Button size="sm" variant="outline" className="ml-auto" onClick={() => void catalog.refetch()}>
               {t("common.retry")}

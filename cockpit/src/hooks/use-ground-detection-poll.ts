@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 
 import { connectGroundDetectionPoll } from "@/lib/vision-detections-poll";
-import { useProfile } from "@/shared/use-profile";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useStatusStore } from "@/stores/status-store";
 
 export function useGroundDetectionPoll(): void {

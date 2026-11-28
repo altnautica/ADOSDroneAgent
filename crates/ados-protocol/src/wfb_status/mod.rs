@@ -18,7 +18,8 @@
 //!
 //! ## Shape
 //!
-//! - [`WfbStatusConfig`] is the `video.wfb` slice the base block seeds from.
+//! - [`WfbStatusConfig`] is the `video.wfb` slice the base block seeds from
+//!   (loaded by `ados_config::wfb_status::load`).
 //! - [`wfb_base_block`] is the config-seeded zero default both read paths merge
 //!   the producer's payload over.
 //! - [`derive_wfb_status`] maps a stored `link.wfb_status` event body onto it;
@@ -128,11 +129,11 @@ pub fn get_channel(channel_number: i64) -> Option<WfbChannel> {
 // ---------------------------------------------------------------------------
 
 /// The `video.wfb` config slice the WFB status base block seeds from. These are
-/// configured values, not measurements: an absent file, section or key reads
-/// the schema default the radio itself runs at (channel 149, 5/15 dBm,
-/// `host_vbus`, MCS 1), so the base block never reports a channel or power the
-/// radio is not configured for.
-#[derive(Debug, Clone, serde::Serialize)]
+/// configured values, not measurements; the default is the schema default the
+/// radio itself runs at (channel 149, 5/15 dBm, `host_vbus`, MCS 1). Loaded by
+/// `ados_config::wfb_status::load`, which reports a malformed config as an
+/// error rather than this default.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct WfbStatusConfig {
     pub channel: i64,
     pub tx_power_dbm: Value,
@@ -149,45 +150,6 @@ impl Default for WfbStatusConfig {
             tx_power_max_dbm: json!(15),
             topology: json!("host_vbus"),
             mcs_index: json!(1),
-        }
-    }
-}
-
-impl WfbStatusConfig {
-    /// Load the `video.wfb` slice from a config path, defaulting every field when
-    /// the file / section / key is absent or unparseable. Takes the path rather
-    /// than resolving it, because the two callers resolve it differently (the
-    /// front from its pairing paths, the cloud relay from `ADOS_CONFIG`).
-    pub fn load(config_path: &Path) -> Self {
-        let text = match std::fs::read_to_string(config_path) {
-            Ok(t) => t,
-            Err(_) => return WfbStatusConfig::default(),
-        };
-        let root: Value = match serde_norway::from_str(&text) {
-            Ok(v) => v,
-            Err(_) => return WfbStatusConfig::default(),
-        };
-        let wfb = root
-            .get("video")
-            .filter(|v| v.is_object())
-            .and_then(|v| v.get("wfb"))
-            .filter(|v| v.is_object());
-        let Some(wfb) = wfb else {
-            return WfbStatusConfig::default();
-        };
-        let d = WfbStatusConfig::default();
-        WfbStatusConfig {
-            channel: wfb
-                .get("channel")
-                .and_then(json_to_i64)
-                .unwrap_or(d.channel),
-            tx_power_dbm: wfb.get("tx_power_dbm").cloned().unwrap_or(d.tx_power_dbm),
-            tx_power_max_dbm: wfb
-                .get("tx_power_max_dbm")
-                .cloned()
-                .unwrap_or(d.tx_power_max_dbm),
-            topology: wfb.get("topology").cloned().unwrap_or(d.topology),
-            mcs_index: wfb.get("mcs_index").cloned().unwrap_or(d.mcs_index),
         }
     }
 }

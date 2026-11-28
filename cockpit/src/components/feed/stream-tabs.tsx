@@ -8,7 +8,7 @@ import { cameraLabel } from "@/lib/feed-legs";
 import { legCameraWord } from "@/lib/sensor-words";
 import type { RosterCamera } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useFeedStore } from "@/stores/feed-store";
 
 export function CameraSwitcher({ cameras }: { cameras: RosterCamera[] }) {

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Whether the cloud relay's daily check may now update the plugin.",
+  "properties": {
+    "auto_update": {
+      "type": "boolean"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "plugin_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "ok",
+    "plugin_id",
+    "auto_update"
+  ],
+  "title": "PluginAutoUpdate",
+  "type": "object"
+}

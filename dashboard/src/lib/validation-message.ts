@@ -4,7 +4,7 @@
 
 import type { ParseKeys } from "i18next";
 
-import i18n from "@/shared/i18n";
+import i18n from "@ados/web-shared/i18n.ts";
 
 const FIELD_KEYS: Record<string, ParseKeys> = {
   "self_hosted.url": "settingsMore.validation.url",

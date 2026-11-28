@@ -1,6 +1,6 @@
 """Profile-aware hardware presence + readiness orchestrator.
 
-Composes the existing HAL probes (`ados.hal.detect`, `ados.hal.usb`,
+Composes the existing HAL probes (`ados.hal.board`, `ados.hal.usb`,
 `ados.hal.camera`, `ados.hal.modem`) and the bootstrap profile probes
 (`ados.bootstrap.profile_detect`) into a single per-component readout
 the onboarding wizard surfaces as the hardware-check step.

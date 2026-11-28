@@ -4,7 +4,7 @@ use super::*;
 
 /// The `POST /api/pairing/accept` request body: the code Mission Control
 /// generated.
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 pub struct AcceptCodeRequest {
     pub code: String,
 }
@@ -12,8 +12,8 @@ pub struct AcceptCodeRequest {
 /// The `POST /api/pairing/accept` reply. Every field is always present, null
 /// where it does not apply: `ok` carries the outcome, `error` + `message` a
 /// failure, the other three a success.
-#[derive(serde::Serialize, Default)]
-pub(super) struct AcceptCodeResponse {
+#[derive(serde::Serialize, schemars::JsonSchema, Default)]
+pub struct AcceptCodeResponse {
     pub(super) ok: bool,
     pub(super) error: Option<String>,
     pub(super) message: Option<String>,
@@ -51,19 +51,20 @@ pub(super) const ACCEPT_REGISTER_TIMEOUT: std::time::Duration = std::time::Durat
 ///
 /// A request that crossed the radio relay is refused, as `/claim` refuses one:
 /// accepting a code mints the master LAN key.
+#[allow(clippy::result_large_err)]
 pub async fn accept_pairing_code(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<AcceptCodeRequest>,
-) -> Response {
-    if headers.contains_key(crate::auth::RELAYED_HEADER) {
+) -> Result<Json<AcceptCodeResponse>, Response> {
+    if headers.contains_key(ados_control_core::auth::RELAYED_HEADER) {
         tracing::warn!("pairing_accept_relayed_refused");
-        return detail(
+        return Err(detail(
             StatusCode::FORBIDDEN,
             "A pairing code cannot be accepted over the radio relay.",
-        );
+        ));
     }
-    Json(accept_external_code(&state, &req.code).await).into_response()
+    Ok(Json(accept_external_code(&state, &req.code).await))
 }
 
 pub(super) async fn accept_external_code(state: &AppState, code: &str) -> AcceptCodeResponse {
@@ -143,7 +144,7 @@ pub(super) async fn accept_external_code(state: &AppState, code: &str) -> Accept
         "apiKey": api_key,
         "name": identity.agent.name,
         "version": state.agent_version(),
-        "board": crate::state::board_name(&state.board_path),
+        "board": ados_control_core::state::board_name(&state.board_path),
         "tier": board.get("tier").and_then(Value::as_i64).unwrap_or(0),
         "mdnsHost": ados_protocol::reach::mdns_hostname().unwrap_or_default(),
         "localIp": "",

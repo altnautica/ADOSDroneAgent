@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/pairing/claim` answer: the LAN key and the node identity.",
+  "properties": {
+    "api_key": {
+      "type": "string"
+    },
+    "device_id": {
+      "type": "string"
+    },
+    "mdns_host": {
+      "description": "The host name this node answers to; empty when it has none.",
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "api_key",
+    "device_id",
+    "name",
+    "mdns_host"
+  ],
+  "title": "ClaimAnswer",
+  "type": "object"
+}

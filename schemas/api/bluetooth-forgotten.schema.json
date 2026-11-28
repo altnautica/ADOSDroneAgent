@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`DELETE /bluetooth/{mac}`: whether the device was removed, and why not.",
+  "properties": {
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "forgotten": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "error",
+    "forgotten"
+  ],
+  "title": "BluetoothForgotten",
+  "type": "object"
+}

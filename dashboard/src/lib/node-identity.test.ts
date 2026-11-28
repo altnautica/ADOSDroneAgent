@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildBanners } from "@/shared/api/banners";
+import { buildBanners } from "@ados/web-shared/api/banners.ts";
 import { gateDecision, groundRoleFrom, meshReadEnabled } from "./node-identity";
 
 describe("gateDecision", () => {

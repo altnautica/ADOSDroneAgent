@@ -10,7 +10,7 @@ import type {
   BatteryRuleId,
   BatterySeverity,
 } from "@/hooks/use-battery-health";
-import { fmtNum, fmtRelativeTime, fmtVoltage } from "@/shared/format";
+import { fmtNum, fmtRelativeTime, fmtVoltage } from "@ados/web-shared/format.ts";
 import { cn } from "@/lib/utils";
 
 const RULE_LABEL = {

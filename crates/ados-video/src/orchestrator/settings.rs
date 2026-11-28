@@ -168,13 +168,13 @@ impl VideoOrchestrator {
     pub(super) async fn refresh_camera_state(&self) {
         self.persist_pipeline_outcome(match self.state {
             PipelineState::Running if self.first_packet_seen => {
-                crate::camera_state::PipelineOutcome::Streaming
+                ados_protocol::camera_state::PipelineOutcome::Streaming
             }
             PipelineState::Running | PipelineState::Starting => {
-                crate::camera_state::PipelineOutcome::Starting
+                ados_protocol::camera_state::PipelineOutcome::Starting
             }
-            PipelineState::Error => crate::camera_state::PipelineOutcome::Error,
-            PipelineState::Stopped => crate::camera_state::PipelineOutcome::Stopped,
+            PipelineState::Error => ados_protocol::camera_state::PipelineOutcome::Error,
+            PipelineState::Stopped => ados_protocol::camera_state::PipelineOutcome::Stopped,
         })
         .await;
     }

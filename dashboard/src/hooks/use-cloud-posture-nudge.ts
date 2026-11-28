@@ -12,8 +12,8 @@ import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast as sonnerToast } from "sonner";
 
-import i18n from "@/shared/i18n";
-import { apiFetch } from "@/shared/api-fetch";
+import i18n from "@ados/web-shared/i18n.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 const NUDGE_ID = "cloud_posture_default_changed";
 

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /wfb/receiver/relays`: the receiver loop's per-relay records, passed\nthrough; `null` under `stale: true` when nothing is current.",
+  "properties": {
+    "relays": true,
+    "stale": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "relays",
+    "stale"
+  ],
+  "title": "ReceiverRelays",
+  "type": "object"
+}

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { distanceFromHomeM, readoutParts, rowAgl } from "@/lib/bottom-row";
-import readoutCases from "@/shared/hud/fixtures/readout-cases.json";
+import readoutCases from "@ados/web-shared/hud/fixtures/readout-cases.json";
 import type { VehicleState } from "@/lib/types";
-import { CHIP_STALE_AFTER_MS } from "@/shared/hud/flight-state";
+import { CHIP_STALE_AFTER_MS } from "@ados/web-shared/hud/flight-state.ts";
 
 const pos = (lat: number | null, lon: number | null) => ({ lat, lon, alt_msl: null, alt_rel: 10, heading: null });
 const local = (x: number, y: number, age_ms = 100) => ({ x, y, z: -10, vx: 0, vy: 0, vz: 0, age_ms });

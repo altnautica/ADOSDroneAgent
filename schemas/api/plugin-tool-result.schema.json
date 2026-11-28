@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A tool's answer, fields in sorted-key order.",
+  "properties": {
+    "plugin_id": {
+      "type": "string"
+    },
+    "result": {
+      "description": "What the tool returned, as the plugin shapes it; `null` when it\nreturned nothing JSON can carry."
+    },
+    "tool": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "plugin_id",
+    "result",
+    "tool"
+  ],
+  "title": "PluginToolResult",
+  "type": "object"
+}

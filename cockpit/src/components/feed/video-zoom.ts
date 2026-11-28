@@ -4,8 +4,8 @@
 
 import { useEffect } from "react";
 
-import { toast } from "@/shared/api/toast";
-import { specText } from "@/shared/hud/spec-text";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 
 /** Reset the digital zoom while the video sits in the card, saying why. */

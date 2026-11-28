@@ -40,6 +40,18 @@ fn is_active_verdict(stdout: &str) -> Option<bool> {
     }
 }
 
+/// Map `systemctl is-active` output to whether systemd is moving the unit on
+/// its own: `activating` covers a start in progress and the automatic-restart
+/// wait, `deactivating` a stop that an automatic restart may follow. Every
+/// other state word is settled; empty output is no answer. Pure for testing.
+fn transitioning_verdict(stdout: &str) -> Option<bool> {
+    match stdout.trim() {
+        "" => None,
+        "activating" | "deactivating" | "reloading" => Some(true),
+        _ => Some(false),
+    }
+}
+
 fn ok(out: &Option<RunOutcome>) -> bool {
     out.as_ref().is_some_and(RunOutcome::success)
 }
@@ -271,6 +283,13 @@ impl ProcessManager for SystemdManager {
     async fn is_active(&self, unit: &str) -> Option<bool> {
         let out = run(&["is-active", unit], PROBE_TIMEOUT).await?;
         is_active_verdict(out.stdout())
+    }
+
+    /// `systemctl is-active <unit>` read for a state systemd is moving through
+    /// (see [`transitioning_verdict`]).
+    async fn transitioning(&self, unit: &str) -> Option<bool> {
+        let out = run(&["is-active", unit], PROBE_TIMEOUT).await?;
+        transitioning_verdict(out.stdout())
     }
 
     /// The work counter each judged unit publishes about its own lane (see

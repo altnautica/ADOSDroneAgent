@@ -1,12 +1,12 @@
-// Typed access to the cockpit spec (web-shared `cockpit-spec/`, synced into
-// `src/shared/cockpit-spec/`): the built-in skills, the layout, the views, the
+// Typed access to the cockpit spec (web-shared `cockpit-spec/`, imported from
+// the @ados/web-shared package): the built-in skills, the layout, the views, the
 // flight-state chip rules and the colour tokens. Every surface reads the same
 // files; this module is the one place the cockpit turns them into typed values.
 
-import builtinsJson from "@/shared/cockpit-spec/builtins.json";
-import flightStateJson from "@/shared/cockpit-spec/flight-state.json";
-import layoutJson from "@/shared/cockpit-spec/layout.json";
-import tokensJson from "@/shared/cockpit-spec/tokens.json";
+import builtinsJson from "@ados/web-shared/cockpit-spec/builtins.json";
+import flightStateJson from "@ados/web-shared/cockpit-spec/flight-state.json";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
+import tokensJson from "@ados/web-shared/cockpit-spec/tokens.json";
 
 export type BuiltinArmRequirement = "any" | "disarmed" | "armed" | "armed_landed" | "disarmed_or_landed";
 

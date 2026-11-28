@@ -11,10 +11,10 @@ import { RadioTower } from "lucide-react";
 import { Dot, Row, SectionHeader } from "@/components/ui/data";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { useNow } from "@/hooks/use-now";
-import { takeBackUplink, uplinkView } from "@/shared/api/uplink-handover";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { fmtRelativeTime } from "@/shared/format";
-import "@/shared/i18n";
+import { takeBackUplink, uplinkView } from "@ados/web-shared/api/uplink-handover.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { fmtRelativeTime } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
 import { useStatusStore } from "@/stores/status-store";
 
 export function UplinkHandoverSection() {

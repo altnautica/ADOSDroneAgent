@@ -12,9 +12,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError } from "@/shared/api-fetch";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { isSecured, joinWifi } from "@/shared/api/wifi";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { isSecured, joinWifi } from "@ados/web-shared/api/wifi.ts";
 
 interface Target {
   ssid: string;

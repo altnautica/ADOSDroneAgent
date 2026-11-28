@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST` body.",
+  "properties": {
+    "hold_ms": {
+      "default": null,
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "pitch_dps": {
+      "format": "float",
+      "type": "number"
+    },
+    "yaw_dps": {
+      "format": "float",
+      "type": "number"
+    }
+  },
+  "required": [
+    "pitch_dps",
+    "yaw_dps"
+  ],
+  "title": "RateRequest",
+  "type": "object"
+}

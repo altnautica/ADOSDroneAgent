@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST .../wfb/invite` body.",
+  "properties": {
+    "label": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "phone_pub_b64": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "phone_pub_b64"
+  ],
+  "title": "CreateInviteRequest",
+  "type": "object"
+}

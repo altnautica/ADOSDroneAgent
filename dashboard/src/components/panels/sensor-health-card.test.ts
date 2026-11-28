@@ -2,10 +2,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 import { SensorsView } from "@/components/panels/sensors-panel";
-import type { SensorsStatus } from "@/shared/api/sensors";
+import type { SensorsStatus } from "@ados/web-shared/api/sensors.ts";
 
 type Status = Omit<SensorsStatus, "health"> & { health?: unknown };
 

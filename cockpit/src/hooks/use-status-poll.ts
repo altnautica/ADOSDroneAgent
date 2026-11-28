@@ -23,8 +23,8 @@ import {
 } from "@/lib/api";
 import type { GsStatus } from "@/lib/types";
 import { pollIntervalMs, renderProfile } from "@/lib/render-profile";
-import { ApiError } from "@/shared/api-fetch";
-import { useProfile, type AgentProfile } from "@/shared/use-profile";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import { useProfile, type AgentProfile } from "@ados/web-shared/use-profile.ts";
 import { pollIntervalFor, useReachStore } from "@/stores/reach-store";
 import { useStatusStore } from "@/stores/status-store";
 

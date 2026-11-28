@@ -17,8 +17,8 @@ import { drawCentreMarks, HEADING_HALO, HEADING_HALO_PX } from "@/components/fee
 import { extNavLine } from "@/lib/ekf-sources";
 import { CARD_TITLE_BOTTOM_PX, northLabelY, svgTextUnits } from "@/lib/minimap-geometry";
 import type { VehicleState } from "@/lib/types";
-import tokensJson from "@/shared/cockpit-spec/tokens.json";
-import { specText } from "@/shared/hud/spec-text";
+import tokensJson from "@ados/web-shared/cockpit-spec/tokens.json";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { INITIAL_FLIGHT_STATE, useFlightStore } from "@/stores/flight-store";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

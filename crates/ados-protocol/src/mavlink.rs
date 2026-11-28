@@ -1,4 +1,5 @@
-//! MAVLink frame boundaries and header fields (always built), and with the
+//! MAVLink frame boundaries and header fields (always built), the generated
+//! wire table (CRC_EXTRA and payload lengths, always built), and with the
 //! `mavlink` feature the codec for the ardupilotmega dialect.
 //!
 //! The framing half reads headers only, so a service that merely forwards or
@@ -7,6 +8,8 @@
 
 mod frames;
 pub use frames::*;
+
+pub mod wire;
 
 #[cfg(feature = "mavlink")]
 mod dialect;

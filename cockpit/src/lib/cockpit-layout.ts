@@ -4,9 +4,9 @@
 // tv ≥ 1600 or the kiosk. The agent cockpit measures the viewport.
 
 import { LAYOUT_CLASSES, ON_SCREEN_STICKS, TOUCH_TARGET, WIDTH_CLASSES, type LayoutClassSpec } from "@/lib/cockpit-spec";
-import layoutJson from "@/shared/cockpit-spec/layout.json";
-import viewsJson from "@/shared/cockpit-spec/views.json";
-import { specText } from "@/shared/hud/spec-text";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
+import viewsJson from "@ados/web-shared/cockpit-spec/views.json";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** The window width class. `tv` is a large panel or the HDMI kiosk. */
 export type WidthClass = "compact" | "medium" | "expanded" | "tv";

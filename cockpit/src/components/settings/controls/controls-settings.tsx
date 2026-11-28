@@ -14,8 +14,8 @@ import { Lock } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { listCockpitActions, subscribeCockpitActions, cockpitActionsVersion } from "@/lib/cockpit-actions";
-import { specText } from "@/shared/hud/spec-text";
-import "@/shared/i18n";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import "@ados/web-shared/i18n.ts";
 import {
   conflictedControls,
   actionOffered,

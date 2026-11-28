@@ -1,6 +1,6 @@
 use super::handshake::*;
 use super::*;
-use crate::host::NoopHost;
+use crate::realhost::RealHost;
 use std::time::Duration;
 
 #[cfg(not(target_os = "macos"))]
@@ -21,7 +21,7 @@ async fn stop_plugin_removes_the_socket_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     let issuer = Arc::new(TokenIssuer::new(b"stop-plugin-secret".to_vec()));
     let bus = Arc::new(EventBus::new());
-    let host = Arc::new(NoopHost);
+    let host = Arc::new(RealHost::new());
     let server = PluginIpcServer::new(dir.path(), issuer, bus, host);
 
     let (path, accept) = server.serve_plugin("com.example.demo").expect("serve");
@@ -58,7 +58,7 @@ async fn serving_again_keeps_the_directory_a_running_unit_has_bound() {
         dir.path(),
         issuer,
         Arc::new(EventBus::new()),
-        Arc::new(NoopHost),
+        Arc::new(RealHost::new()),
     );
     let (path, accept) = server.serve_plugin("com.example.demo").expect("serve");
     assert_eq!(path, dir.path().join("com.example.demo").join("host.sock"));
@@ -87,7 +87,7 @@ async fn a_symlink_in_place_of_the_socket_dir_is_replaced_not_followed() {
         dir.path(),
         Arc::new(TokenIssuer::new(b"symlink-secret".to_vec())),
         Arc::new(EventBus::new()),
-        Arc::new(NoopHost),
+        Arc::new(RealHost::new()),
     );
     let (path, accept) = server.serve_plugin("com.example.demo").expect("serve");
     let socket_dir = path.parent().unwrap();
@@ -106,7 +106,7 @@ async fn tool_invoke_reaches_a_connected_plugin() {
     let dir = tempfile::tempdir().expect("tempdir");
     let issuer = Arc::new(TokenIssuer::new(b"invoke-secret".to_vec()));
     let bus = Arc::new(EventBus::new());
-    let host = Arc::new(NoopHost);
+    let host = Arc::new(RealHost::new());
     let server = PluginIpcServer::new(dir.path(), issuer.clone(), bus, host);
     let registry = server.invoke_registry();
 
@@ -215,7 +215,12 @@ async fn a_delivery_racing_a_partly_written_request_does_not_desync_the_session(
     let dir = tempfile::tempdir().expect("tempdir");
     let issuer = Arc::new(TokenIssuer::new(b"race-secret".to_vec()));
     let bus = Arc::new(EventBus::new());
-    let server = PluginIpcServer::new(dir.path(), issuer.clone(), bus.clone(), Arc::new(NoopHost));
+    let server = PluginIpcServer::new(
+        dir.path(),
+        issuer.clone(),
+        bus.clone(),
+        Arc::new(RealHost::new()),
+    );
     let plugin_id = "com.example.demo";
     let (path, accept) = server.serve_plugin(plugin_id).expect("serve");
     let mut stream = None;

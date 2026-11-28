@@ -5,7 +5,7 @@
 import { useTranslation } from "react-i18next";
 
 import { Dialog } from "@/components/ui/dialog";
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 import { useDirtyStore } from "@/stores/dirty-store";
 
 export function DirtyGuardDialog() {

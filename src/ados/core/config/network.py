@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from ._bounds import I64_MAX, U8_MAX, U32_MAX
+from ._hints import REBOOT_MODEL
 
 
 class WifiClientConfig(BaseModel):
@@ -44,7 +45,7 @@ class HotspotConfig(BaseModel):
     #
     # Set this in config.yaml only to pin a deliberate shared passphrase.
     password: str = ""
-    channel: int = Field(default=6, ge=0, le=U8_MAX)
+    channel: int = Field(default=6, ge=1, le=196)
     # Which radio the access point binds. Empty means "resolve it by driver",
     # which is what the agent does -- interface names are not stable across
     # boots, so naming one here pins the AP to whatever that name happens to
@@ -83,10 +84,10 @@ class WifiSelfHealConfig(BaseModel):
     enabled: bool = True
     # Consecutive failing checks before a re-association fires (a single failing
     # check can be a momentarily-busy gateway).
-    fail_threshold: int = Field(default=2, ge=0, le=U32_MAX)
+    fail_threshold: int = Field(default=2, ge=1, le=1000)
     # Quiet period after a heal, per connection, so a re-association in progress
     # is never re-fired on (anti-flap).
-    cooldown_s: int = Field(default=60, ge=0, le=U32_MAX)
+    cooldown_s: int = Field(default=60, ge=0, le=86_400)
 
 
 class RegulatoryConfig(BaseModel):
@@ -180,6 +181,9 @@ class WifiPowersaveConfig(_TickConfig):
 
 
 class NetworkConfig(BaseModel):
+    # The network managers read their config when they start.
+    model_config = REBOOT_MODEL
+
     wifi_client: WifiClientConfig = WifiClientConfig()
     cellular: CellularConfig = CellularConfig()
     hotspot: HotspotConfig = HotspotConfig()

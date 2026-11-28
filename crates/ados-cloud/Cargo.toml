@@ -24,15 +24,16 @@ ados-offload = { workspace = true }
 ados-config = { path = "../ados-config" }
 # The one bounded command runner (the enrichment probes).
 ados-proc = { path = "../ados-proc" }
-ados-plugin-host = { path = "../ados-plugin-host" }
+# The plugin lifecycle library only (install, update, revocation): without the
+# default `host` feature, so the relay links none of the running host's
+# services (the video pipeline among them).
+ados-plugin-host = { path = "../ados-plugin-host", default-features = false }
 # The board sidecar contract (`BoardFingerprint`) and its one reader.
 ados-hal-probe = { workspace = true }
 # The per-adapter stable-MAC verdicts the heartbeat's `macStability` block
 # carries. The projection lives in the crate that owns the state file so the
 # LAN status body and this heartbeat ship one shape, not two.
 ados-macpin = { workspace = true }
-# The camera-state sidecar reader lives beside its writer in ados-video.
-ados-video = { path = "../ados-video" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # JSON Schema of the heartbeat body (schemas/api/heartbeat.schema.json).

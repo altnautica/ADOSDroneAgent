@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/vision/designate` answer. Fields in sorted wire order.",
+  "properties": {
+    "camera_id": {
+      "type": "string"
+    },
+    "designated": {
+      "type": "boolean"
+    },
+    "track_id": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "camera_id",
+    "designated",
+    "track_id"
+  ],
+  "title": "Designated",
+  "type": "object"
+}

@@ -9,10 +9,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { useConfig } from "@/hooks/use-config";
 import { usePairingInfo } from "@/hooks/use-pairing";
-import { apiKeyView } from "@/lib/api-key-state";
-import { putConfigChecked } from "@/shared/api/apply-actions";
-import { fetchPinStatus } from "@/shared/api/pin";
-import { toast, toastFromError } from "@/shared/api/toast";
+import { apiKeyView } from "@ados/web-shared/settings/security.ts";
+import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
+import { fetchPinStatus } from "@ados/web-shared/api/pin.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 
 /** Read-only state row with a coloured badge. */
 function StateCard({
@@ -140,7 +140,7 @@ export function SecuritySettings() {
 
   const security = config.data?.security;
   const apiKey = apiKeyView({
-    pairing: pairing.data,
+    pairing: pairing.data ?? null,
     pairingError: pairing.isError,
     configuredApiKey: security?.api?.api_key,
   });

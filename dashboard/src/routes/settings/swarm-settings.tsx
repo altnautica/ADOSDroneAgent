@@ -10,58 +10,23 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { useConfig } from "@/hooks/use-config";
 import {
-  FLOCK_NEIGHBORS,
-  FLOCK_RADIUS_M,
-  GAIN_PCT,
-  SEPARATION_M,
+  FORMATIONS,
+  FORMATION_LABEL,
+  ROLE_PLACEHOLDER,
   SWARM_MODES,
   separationOrderOk,
   type SwarmBlock,
-} from "@/lib/swarm-fields";
-
-/** The built-in formation generators. A free-text name produced no
- * formation at all, so the model now rejects anything outside this set —
- * the field offers exactly what the agent accepts. */
-const FORMATION_OPTIONS = [
-  {
-    value: "line" as const,
-    labelKey: "settingsMore.swarm.formationLine",
-    descriptionKey: "settingsMore.swarm.formationLineDesc",
-  },
-  {
-    value: "column" as const,
-    labelKey: "settingsMore.swarm.formationColumn",
-    descriptionKey: "settingsMore.swarm.formationColumnDesc",
-  },
-  {
-    value: "wedge" as const,
-    labelKey: "settingsMore.swarm.formationWedge",
-    descriptionKey: "settingsMore.swarm.formationWedgeDesc",
-  },
-  {
-    value: "grid" as const,
-    labelKey: "settingsMore.swarm.formationGrid",
-    descriptionKey: "settingsMore.swarm.formationGridDesc",
-  },
-  {
-    value: "circle" as const,
-    labelKey: "settingsMore.swarm.formationCircle",
-    descriptionKey: "settingsMore.swarm.formationCircleDesc",
-  },
-] as const;
-
-/** Role placeholder is the config value itself, not copy. */
-const ROLE_PLACEHOLDER = "auto";
+} from "@ados/web-shared/settings/swarm.ts";
 
 function SwarmSection() {
   const { t } = useTranslation();
   const config = useConfig();
   const formationOptions = useMemo(
     () =>
-      FORMATION_OPTIONS.map((o) => ({
-        value: o.value,
-        label: t(o.labelKey),
-        description: t(o.descriptionKey),
+      FORMATIONS.map((value) => ({
+        value,
+        label: t(FORMATION_LABEL[value].labelKey),
+        description: t(FORMATION_LABEL[value].descriptionKey),
       })),
     [t],
   );
@@ -142,8 +107,6 @@ function SwarmSection() {
               label={t("settingsMore.swarm.spacingLabel")}
               hint={t("settingsMore.swarm.spacingHint")}
               value={swarm.default_spacing}
-              integer
-              min={1}
             />
           </div>
         </CardContent>
@@ -177,8 +140,6 @@ function SeparationCard({ swarm }: { swarm: SwarmBlock }) {
           label={t("settingsMore.swarm.separation.radiusLabel")}
           hint={t("settingsMore.swarm.separation.radiusHint")}
           value={radius}
-          min={SEPARATION_M.min}
-          max={SEPARATION_M.max}
           check={(n) => (separationOrderOk(n, hard) ? null : orderError)}
           confirm={confirm}
         />
@@ -188,8 +149,6 @@ function SeparationCard({ swarm }: { swarm: SwarmBlock }) {
           label={t("settingsMore.swarm.separation.hardLabel")}
           hint={t("settingsMore.swarm.separation.hardHint")}
           value={hard}
-          min={SEPARATION_M.min}
-          max={SEPARATION_M.max}
           check={(n) => (separationOrderOk(radius, n) ? null : orderError)}
           confirm={confirm}
         />
@@ -223,8 +182,6 @@ function FlockCard({ swarm }: { swarm: SwarmBlock }) {
                 label={t(`settingsMore.swarm.flock.${key}Label`)}
                 hint={t(`settingsMore.swarm.flock.${key}Hint`)}
                 value={value}
-                min={GAIN_PCT.min}
-                max={GAIN_PCT.max}
               />
             ))}
             <ConfigNumberField
@@ -233,8 +190,6 @@ function FlockCard({ swarm }: { swarm: SwarmBlock }) {
               label={t("settingsMore.swarm.flock.radiusLabel")}
               hint={t("settingsMore.swarm.flock.radiusHint")}
               value={f.radius_m}
-              min={FLOCK_RADIUS_M.min}
-              max={FLOCK_RADIUS_M.max}
             />
             <ConfigNumberField
               configKey="swarm.flock.neighbors"
@@ -242,8 +197,6 @@ function FlockCard({ swarm }: { swarm: SwarmBlock }) {
               label={t("settingsMore.swarm.flock.neighborsLabel")}
               hint={t("settingsMore.swarm.flock.neighborsHint")}
               value={f.neighbors}
-              min={FLOCK_NEIGHBORS.min}
-              max={FLOCK_NEIGHBORS.max}
             />
           </div>
         </details>

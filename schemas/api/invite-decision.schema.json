@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /wfb/invite/{id}/approve` and `/reject`: the decided invite.",
+  "properties": {
+    "invite_id": {
+      "type": "string"
+    },
+    "state": {
+      "description": "`approved` or `rejected`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "invite_id",
+    "state"
+  ],
+  "title": "InviteDecision",
+  "type": "object"
+}

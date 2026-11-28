@@ -24,6 +24,3 @@ MemoryMax=256M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-mediamtx-gs
-
-[Install]
-WantedBy=ados-supervisor.service

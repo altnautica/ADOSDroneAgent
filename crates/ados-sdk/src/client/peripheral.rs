@@ -1,4 +1,4 @@
-//! Peripheral drivers, cameras, buttons, GPIO, display and radio aux-stream calls.
+//! Camera controls, buttons, GPIO, display and radio aux-stream calls.
 
 use ados_protocol::camera_control::{
     CameraControlRequest, CameraControlResult, CAMERA_CONTROL_CAPABILITY, CAMERA_CONTROL_METHOD,
@@ -13,85 +13,6 @@ use super::*;
 const CAMERA_CONTROL_TIMEOUT: Duration = Duration::from_millis(ENGINE_WAIT_MS + 1_000);
 
 impl PluginIpcClient {
-    /// Register a driver of the given kind, referenced by an opaque id the host
-    /// records. The required cap comes from [`driver_kind_capability`]
-    /// (camera, lidar, or the payload cap for gimbal/gps/esc/payload-actuator);
-    /// an unknown kind is refused here and nothing is sent. Mirrors
-    /// `peripheral_register_driver`.
-    pub async fn peripheral_register_driver(
-        &self,
-        kind: &str,
-        driver_ref: &str,
-    ) -> Result<Value, ClientError> {
-        let cap = driver_kind_capability(kind)
-            .ok_or_else(|| ClientError::Rpc(format!("unknown driver kind: {kind}")))?;
-        let args = Value::Map(vec![
-            (Value::from("kind"), Value::from(kind)),
-            (Value::from("driver_ref"), Value::from(driver_ref)),
-        ]);
-        Ok(self
-            .send_request("peripheral.register_driver", cap, args)
-            .await?
-            .args)
-    }
-
-    /// Release a previously-registered driver by handle. Mirrors
-    /// `peripheral_unregister_driver`.
-    pub async fn peripheral_unregister_driver(
-        &self,
-        handle_id: &str,
-    ) -> Result<Value, ClientError> {
-        let args = Value::Map(vec![(Value::from("handle_id"), Value::from(handle_id))]);
-        Ok(self
-            .send_request("peripheral.unregister_driver", "", args)
-            .await?
-            .args)
-    }
-
-    /// Claim a `/dev/videoN` path, optionally exclusive. Mirrors `camera_claim`.
-    pub async fn camera_claim(
-        &self,
-        device_path: &str,
-        exclusive: bool,
-    ) -> Result<Value, ClientError> {
-        let args = Value::Map(vec![
-            (Value::from("device_path"), Value::from(device_path)),
-            (Value::from("exclusive"), Value::Boolean(exclusive)),
-        ]);
-        Ok(self
-            .send_request("camera.claim", "sensor.camera.register", args)
-            .await?
-            .args)
-    }
-
-    /// Release a previously-claimed camera path. Mirrors `camera_release`.
-    pub async fn camera_release(&self, device_path: &str) -> Result<Value, ClientError> {
-        let args = Value::Map(vec![(Value::from("device_path"), Value::from(device_path))]);
-        Ok(self
-            .send_request("camera.release", "sensor.camera.register", args)
-            .await?
-            .args)
-    }
-
-    /// Pull the latest captured frame from a claimed camera path. Mirrors
-    /// `camera_get_frame`.
-    pub async fn camera_get_frame(
-        &self,
-        device_path: &str,
-        format: &str,
-        timeout_ms: i64,
-    ) -> Result<Value, ClientError> {
-        let args = Value::Map(vec![
-            (Value::from("device_path"), Value::from(device_path)),
-            (Value::from("format"), Value::from(format)),
-            (Value::from("timeout_ms"), Value::from(timeout_ms)),
-        ]);
-        Ok(self
-            .send_request("camera.get_frame", "sensor.camera.register", args)
-            .await?
-            .args)
-    }
-
     /// Set exposure, gain (a multiplier, 1.0 is unity) or auto exposure on a
     /// `capture: true` camera the vision engine owns and return what the camera
     /// reads back. Gated on `camera.control.write`

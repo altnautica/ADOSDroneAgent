@@ -64,7 +64,7 @@
 //! degrades that block to an empty/default shape, never a 500. The route carries no path
 //! params and never mutates.
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 use ados_protocol::wfb_status::build_radio_block;
 use axum::extract::State;
 use axum::Json;
@@ -81,8 +81,6 @@ use std::time::SystemTime;
 mod blocks;
 mod presence;
 mod response;
-#[cfg(test)]
-mod schema_file;
 
 pub use response::StatusFullResponse;
 
@@ -104,7 +102,7 @@ pub(crate) use blocks::{
 pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullResponse> {
     let config_profile = config_agent_profile(&state.pairing_paths.config);
     let (resolved_profile, resolved_role) =
-        crate::profile::current_profile_and_role(&config_profile);
+        ados_control_core::profile::current_profile_and_role(&config_profile);
 
     // --- Agent info (same seams as /api/status) ---
     let snapshot = state.state.snapshot();
@@ -129,7 +127,7 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
     let signals = match state.logd.latest_hw_signals().await {
         Some(s) => Some(s),
         None => {
-            let local = crate::hw_local::collect_signals();
+            let local = ados_control_core::hw_local::collect_signals();
             (!local.is_empty()).then_some(local)
         }
     };
@@ -187,7 +185,8 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
         SystemTime::now(),
     );
     let lora = crate::routes::lora::lora_present(&state.pairing_paths.config, &resolved_profile);
-    let runtime_mode = crate::runtime_mode::current_in(&resolved_profile, &state.bin_dir);
+    let runtime_mode =
+        ados_control_core::runtime_mode::current_in(&resolved_profile, &state.bin_dir);
 
     // The sidecar folds, computed together with the services list above:
     // camera presence + USB recovery, the reconciler verdicts (management-link
@@ -273,7 +272,7 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
 /// gate the mesh block on the raw `"ground_station"` value. Defaults to `"auto"`
 /// (the Python `AgentConfig.profile` default) when the file is absent.
 fn config_agent_profile(config_path: &Path) -> String {
-    crate::config::PairingConfig::cached(config_path)
+    ados_control_core::config::PairingConfig::cached(config_path)
         .agent
         .profile
         .clone()

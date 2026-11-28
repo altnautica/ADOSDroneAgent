@@ -7,7 +7,7 @@
 
 import { LEASE_OWNER } from "@/lib/lease-owner";
 import { holdDetectionLease, type VisibilitySource } from "@/lib/video-detections";
-import layersJson from "@/shared/cockpit-spec/layers.json";
+import layersJson from "@ados/web-shared/cockpit-spec/layers.json";
 
 /** The primary camera's served id: the default for detections and layers. */
 export const DEFAULT_CAMERA_ID = "main";

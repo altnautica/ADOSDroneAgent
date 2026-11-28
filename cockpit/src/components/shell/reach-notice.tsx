@@ -17,7 +17,7 @@
 import { Suspense, lazy } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 import { useReachStore } from "@/stores/reach-store";
 
 // The PIN form carries the access locale, so it loads only when a refusal

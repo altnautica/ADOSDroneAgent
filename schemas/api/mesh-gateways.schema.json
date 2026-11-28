@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /mesh/gateways`: the gateway list and the selected gateway (`null`\nwhen none is selected), passed through from the snapshot.",
+  "properties": {
+    "gateways": true,
+    "selected": true
+  },
+  "required": [
+    "gateways",
+    "selected"
+  ],
+  "title": "MeshGateways",
+  "type": "object"
+}

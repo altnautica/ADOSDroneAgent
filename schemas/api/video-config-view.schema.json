@@ -1,0 +1,151 @@
+{
+  "$defs": {
+    "VideoEncoderConfig": {
+      "description": "The configured encoder (`video.camera`).",
+      "properties": {
+        "bitrate_kbps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "codec": {
+          "type": "string"
+        },
+        "fps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bitrate_kbps",
+        "codec",
+        "fps",
+        "height",
+        "width"
+      ],
+      "type": "object"
+    },
+    "VideoRadioConfig": {
+      "description": "The configured radio (`video.wfb`).",
+      "properties": {
+        "band": {
+          "type": "string"
+        },
+        "channel": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fec_k": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fec_n": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mcs_index": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "preset": {
+          "description": "`video.wfb.wfb_link_preset`.",
+          "type": "string"
+        },
+        "tx_power_dbm": {
+          "format": "int8",
+          "maximum": 127,
+          "minimum": -128,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "band",
+        "channel",
+        "fec_k",
+        "fec_n",
+        "mcs_index",
+        "preset",
+        "tx_power_dbm"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/video/config` (and the `POST` write's answer): the encoder and\nradio config with the live adaptive, hopping and link blocks. A malformed\nconfig carries `configError` and omits `radio` / `encoder`. Fields of every\nobject here are in sorted wire order.",
+  "properties": {
+    "adaptive": {
+      "additionalProperties": true,
+      "description": "`available` (from config; absent on a config error) with the adaptive\ncontroller's live fields from the fresh wfb stats sidecar.",
+      "type": "object"
+    },
+    "configError": {
+      "description": "Why `config.yaml` could not be loaded.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "encoder": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VideoEncoderConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "hopping": {
+      "description": "The hop supervisor's snapshot while fresh, else the config-seeded stub\n(null on a config error)."
+    },
+    "link": {
+      "description": "Live radio-link liveness from the wfb stats sidecar."
+    },
+    "radio": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VideoRadioConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "warnings": {
+      "description": "The `POST` write's per-knob warnings; absent on the read.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "adaptive",
+    "hopping",
+    "link"
+  ],
+  "title": "VideoConfigView",
+  "type": "object"
+}

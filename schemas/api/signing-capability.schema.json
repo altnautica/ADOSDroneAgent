@@ -1,0 +1,60 @@
+{
+  "$defs": {
+    "SigningReason": {
+      "description": "Why signing is or is not supported on the connected FC.",
+      "enum": [
+        "ok",
+        "fc_not_connected",
+        "firmware_not_supported",
+        "firmware_px4_no_persistent_store",
+        "msp_protocol"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/mavlink/signing/capability`: whether the connected FC supports\nMAVLink v2 signing.",
+  "properties": {
+    "agent_commands_unsigned_rejected_risk": {
+      "description": "Whether the FC will drop the agent's unsigned frames; null when there\nis no serial link to judge.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "firmware_name": {
+      "description": "The autopilot's display name; null before the first heartbeat.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "firmware_version": {
+      "description": "Always null: the GCS fills it from AUTOPILOT_VERSION.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reason": {
+      "$ref": "#/$defs/SigningReason"
+    },
+    "signing_params_present": {
+      "description": "Whether the cached param tree carries any `SIGNING_*` name\n(information only; it does not gate support).",
+      "type": "boolean"
+    },
+    "supported": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "supported",
+    "reason",
+    "firmware_name",
+    "firmware_version",
+    "signing_params_present",
+    "agent_commands_unsigned_rejected_risk"
+  ],
+  "title": "SigningCapability",
+  "type": "object"
+}

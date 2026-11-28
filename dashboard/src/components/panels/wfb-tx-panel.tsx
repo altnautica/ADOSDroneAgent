@@ -13,7 +13,7 @@ import { useWfb, WFB_POLL_MS } from "@/hooks/use-wfb";
 import { liveData } from "@/lib/freshness";
 import { cn } from "@/lib/utils";
 import { wfbStale, wfbStateBadge } from "@/lib/wfb-state";
-import { fmtBitrate, fmtNum } from "@/shared/format";
+import { fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
 
 export function WfbTxPanel() {
   const { t } = useTranslation();

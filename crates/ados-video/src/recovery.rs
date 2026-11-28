@@ -233,8 +233,8 @@ mod tests {
         o.mediamtx = mediamtx.with_ports(api_port, 18554, 18889, 18888);
         o.camera_state_path = Some(dir.path().join("camera-state.json"));
         o.video_streams_path = Some(dir.path().join("video-streams.json"));
-        // A one-shot SEI session that exits at once stands in for the Python tap.
-        o.python_executable = "true".to_string();
+        // A tap session whose program exits at once stands in for ffmpeg.
+        o.sei_tap_program = "true";
         // The radio RTP rides the encoder, so there is no separate wfb tap here.
         o.encoder_emits_wfb_rtp = true;
         o.state = PipelineState::Running;

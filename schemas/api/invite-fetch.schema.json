@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /wfb/invite/{id}`: the invite's state (`pending` at 202, `rejected`\nat 403, `expired` at 410), and once approved (200, served once) the\nground-role bundle sealed to the phone's key.",
+  "properties": {
+    "ciphertext_b64": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "gs_eph_pub_b64": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "nonce_b64": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "state": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "state"
+  ],
+  "title": "InviteFetch",
+  "type": "object"
+}

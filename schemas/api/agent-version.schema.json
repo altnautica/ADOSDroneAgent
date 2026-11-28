@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/version`: the wire-protocol version and the capability flags.",
+  "properties": {
+    "agent_version": {
+      "type": "string"
+    },
+    "api_version": {
+      "type": "string"
+    },
+    "capabilities": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "api_version",
+    "agent_version",
+    "capabilities"
+  ],
+  "title": "AgentVersion",
+  "type": "object"
+}

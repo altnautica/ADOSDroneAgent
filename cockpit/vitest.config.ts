@@ -6,17 +6,13 @@ import { defineConfig } from "vitest/config";
 // suites. These are DOM-free pure functions, so the node environment is enough
 // — no jsdom. The @ alias mirrors the app.
 //
-// web-shared/src/**/*.test.ts runs here, once, from its canonical location:
-// scripts/sync-web-shared.sh does not copy test files into the apps. The
-// shared files sit outside this package, so their bare imports are resolved
-// from the cockpit's node_modules.
+// web-shared/src/**/*.test.ts runs here too: the shared web code is the
+// @ados/web-shared workspace package, consumed as source, so its suites run
+// against the same resolved dependencies as the app.
 export default defineConfig({
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },
     dedupe: ["react", "react-i18next", "i18next", "zod"],
-  },
-  server: {
-    fs: { allow: [__dirname, path.resolve(__dirname, "../web-shared")] },
   },
   test: {
     environment: "node",

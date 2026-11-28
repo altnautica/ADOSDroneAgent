@@ -305,7 +305,7 @@ async def test_ctx_msp_sends_on_the_msp_write_capability(host) -> None:
 
     h, client = await _connected(host)
     try:
-        ctx = PluginContext(plugin_id="p", plugin_version="1.0.0", config={}, ipc=client)
+        ctx = PluginContext(plugin_id="p", plugin_version="1.0.0", static_config={}, ipc=client)
         await ctx.msp.send(b"$M<\x00\x64\x64")
         sent = [e for e in h.requests if e.method == "msp.send"]
         assert len(sent) == 1

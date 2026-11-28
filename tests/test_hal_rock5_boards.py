@@ -1,80 +1,25 @@
-"""ROCK 5B+ and ROCK 5C board profiles: detection and sensor bindings.
+"""ROCK 5B+ and ROCK 5C board profiles: sensor bindings.
 
-Detection runs the real pipeline over the device-tree strings the Radxa vendor
-kernel reports (``rk3588-rock-5b-plus.dts``, ``rk3588-rock-5b.dts``,
-``rk3588s-rock-5c.dts``); the bindings are asserted on the validated profile,
-the same object the services read.
+Which profile a board resolves to is the native resolver's job (the
+``ados-hal-probe`` board_sidecar tests cover the Radxa device-tree strings);
+the bindings are asserted on the validated profile, the same object the
+services read.
 """
 
 from __future__ import annotations
 
-from unittest.mock import patch
-
 import pytest
 
-from ados.hal.detect import (
-    BoardProfile,
-    _load_board_profiles,
-    detect_board,
-    detect_board_profile,
-    invalidate_board_info_cache,
-)
-
-
-@pytest.fixture(autouse=True)
-def _clear_board_cache():
-    invalidate_board_info_cache()
-    yield
-    invalidate_board_info_cache()
-
-
-def _resolve(compatible: str, model: str, cpu_cores: int = 8):
-    """Run detection over injected host facts; return (BoardInfo, BoardProfile)."""
-    with (
-        patch("ados.hal.detect._read_board_override", return_value=""),
-        patch("ados.hal.detect._read_device_compatible", return_value=compatible),
-        patch("ados.hal.detect._read_device_model", return_value=model),
-        patch("ados.hal.detect._read_cpuinfo_model", return_value=""),
-        patch("ados.hal.detect.platform.system", return_value="Linux"),
-        patch("ados.hal.detect.platform.machine", return_value="aarch64"),
-        patch("psutil.virtual_memory") as mock_mem,
-        patch("psutil.cpu_count", return_value=cpu_cores),
-    ):
-        mock_mem.return_value = type("VMem", (), {"total": 16 * 1024**3})()
-        return detect_board(force=True), detect_board_profile(force=True)
+from ados.hal.detect import BoardProfile, apply_variant, load_board_profile
 
 
 def _profile(stem: str) -> BoardProfile:
-    return next(p for p in _load_board_profiles() if p.stem == stem)
+    profile = load_board_profile(stem)
+    assert profile is not None
+    return profile
 
 
-class TestDetection:
-    @pytest.mark.parametrize(
-        "compatible,model",
-        [
-            ("radxa,rock-5b-plus", "Radxa ROCK 5B+"),
-            # Compatible node unreadable: the model string alone still resolves.
-            ("", "Radxa ROCK 5B+"),
-        ],
-    )
-    def test_rock_5b_plus_resolves_to_its_profile(self, compatible: str, model: str):
-        board, profile = _resolve(compatible, model)
-        assert board.profile == "rock-5b-plus"
-        assert board.name == "Radxa ROCK 5B+ (RK3588)"
-        assert board.soc == "RK3588"
-        assert board.has_accelerator
-        assert profile is not None and profile.stem == "rock-5b-plus"
-
-    @pytest.mark.parametrize(
-        "compatible,model",
-        [("radxa,rock-5b", "Radxa ROCK 5B"), ("", "Radxa ROCK 5B")],
-    )
-    def test_plain_rock_5b_is_not_the_5b_plus(self, compatible: str, model: str):
-        """The token rock-5b is a prefix of rock-5b-plus, never the reverse."""
-        board, _profile_ = _resolve(compatible, model)
-        assert board.profile != "rock-5b-plus"
-        assert board.profile == "generic-arm64"
-
+class TestRock5CVariants:
     @pytest.mark.parametrize(
         "cpu_cores,name,soc",
         [
@@ -82,15 +27,11 @@ class TestDetection:
             (6, "Radxa ROCK 5C Lite (RK3582)", "RK3582"),
         ],
     )
-    def test_rock_5c_resolves_to_the_shared_profile(
-        self, cpu_cores: int, name: str, soc: str
-    ):
-        board, profile = _resolve("radxa,rock-5c", "Radxa ROCK 5C", cpu_cores)
-        assert board.profile == "rock-5c-lite"
-        assert board.name == name
-        assert board.soc == soc
+    def test_both_bins_share_one_profile(self, cpu_cores: int, name: str, soc: str):
+        profile = apply_variant(_profile("rock-5c-lite"), cpu_cores)
+        assert profile.name == name
+        assert profile.soc == soc
         # The variant renames the part; the sensor bindings are the PCB's.
-        assert profile is not None
         assert profile.gnss is not None and profile.gnss.pps_gpio == 37
         assert profile.buttons is not None
         assert profile.battery_gauge is None

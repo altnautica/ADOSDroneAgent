@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`PUT /api/wfb/tx-power` answer. Fields in sorted wire order.",
+  "properties": {
+    "effective_dbm": {
+      "description": "The dBm the driver settled on; `null` when it rejected every ramp step.",
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "persist_error": {
+      "description": "Why the accepted value was not saved (absent when it was).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "persisted": {
+      "description": "Whether the value survives a restart.",
+      "type": "boolean"
+    },
+    "requested_dbm": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "tx_power_max_dbm": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "effective_dbm",
+    "persisted",
+    "requested_dbm",
+    "tx_power_max_dbm"
+  ],
+  "title": "TxPowerApplied",
+  "type": "object"
+}

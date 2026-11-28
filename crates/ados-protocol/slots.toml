@@ -1,0 +1,74 @@
+# The UI slots a plugin's GCS half can mount a contribution into: the single
+# source for the agent's manifest validators (Rust `ados_protocol::slots`,
+# Python `ados.plugins._slots_generated`), Mission Control's slot registry and
+# the TypeScript plugin SDK. `ados-capabilities-codegen` emits every copy.
+#
+# Each slot `a.b` is gated by the GCS capability `ui.slot.a-b`, which must
+# exist in capabilities.toml (the codegen refuses a slot without one).
+# `scope = "drone"` marks a slot bound to the selected drone (torn down and
+# re-mounted on a drone switch); `fleet` slots are fleet-wide.
+
+[[slot]]
+id = "fc.tab"
+scope = "fleet"
+description = "A tab in the flight-controller configuration view."
+
+[[slot]]
+id = "hardware.tab"
+scope = "fleet"
+description = "A tab in the hardware view."
+
+[[slot]]
+id = "mission.template"
+scope = "fleet"
+description = "A mission template in the planner."
+
+[[slot]]
+id = "map.overlay"
+scope = "fleet"
+description = "An overlay on the map surface."
+
+[[slot]]
+id = "video.overlay"
+scope = "fleet"
+description = "An overlay drawn over the live video."
+
+[[slot]]
+id = "notification.channel"
+scope = "fleet"
+description = "A notification channel."
+
+[[slot]]
+id = "settings.section"
+scope = "fleet"
+description = "A section in the plugin settings panel."
+
+[[slot]]
+id = "node.detail.tab"
+scope = "drone"
+description = "A tab on a node's detail panel, narrowed by profile."
+
+[[slot]]
+id = "cockpit.panel"
+scope = "drone"
+description = "The cockpit quick-settings surface."
+
+[[slot]]
+id = "cockpit.widget"
+scope = "drone"
+description = "A widget in one of the cockpit's widget zones."
+
+[[slot]]
+id = "flight.skill"
+scope = "drone"
+description = "A Skill in the cockpit Skill Bar (no iframe of its own)."
+
+[[slot]]
+id = "node.agent.page"
+scope = "drone"
+description = "A page in a node's Agent sidebar, narrowed by profile."
+
+[[slot]]
+id = "node.surface"
+scope = "drone"
+description = "A top-level node-detail surface for the profiles it declares."

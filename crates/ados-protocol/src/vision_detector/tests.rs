@@ -77,3 +77,39 @@ async fn the_query_asks_the_engine_and_an_absent_engine_reads_off() {
     let absent = dir.path().join("absent.sock");
     assert_eq!(query_live_detector(&absent).await, LiveDetector::Off);
 }
+
+#[test]
+fn the_engine_reading_carries_the_backend_and_the_loaded_detector() {
+    let mut with_model = reply(Some("rknn"), Some(true));
+    if let Value::Map(m) = &mut with_model {
+        m.push((Value::from("detector_model"), Value::from("yolov8n")));
+    }
+    assert_eq!(
+        EngineReading::from_reply(&with_model),
+        EngineReading {
+            detector: LiveDetector::Accelerator,
+            backend: Some("rknn".to_string()),
+            detector_model: Some("yolov8n".to_string()),
+        }
+    );
+    // An engine with no detector of its own names none.
+    assert_eq!(
+        EngineReading::from_reply(&reply(Some("mock"), Some(false))),
+        EngineReading {
+            detector: LiveDetector::Off,
+            backend: Some("mock".to_string()),
+            detector_model: None,
+        }
+    );
+}
+
+#[tokio::test]
+async fn an_absent_engine_gives_no_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vision.sock");
+    let engine = fake_engine(&path, reply(Some("onnx"), Some(true)));
+    let reading = query_engine(&path).await.expect("engine answered");
+    assert_eq!(reading.backend.as_deref(), Some("onnx"));
+    engine.await.unwrap();
+    assert_eq!(query_engine(&dir.path().join("absent.sock")).await, None);
+}

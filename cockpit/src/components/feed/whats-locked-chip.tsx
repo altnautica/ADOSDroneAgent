@@ -14,7 +14,7 @@ import { whatsLocked, type ChipTone } from "@/lib/whats-locked";
 import { DETECTION_STALE_MS, useDetectionsStore } from "@/stores/detections-store";
 import { useFeedStore } from "@/stores/feed-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const TONE: Record<ChipTone, string> = {
   track: "text-hud-track",

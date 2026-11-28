@@ -9,6 +9,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
@@ -114,6 +115,7 @@ jobs:
   # nobody can reproduce. Measure and add them on a quiet tree.
   types:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -196,6 +198,7 @@ jobs:
   # the dependencies are floor-only and every install takes the latest release.
   advisories:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -224,6 +227,7 @@ jobs:
   # is only worth switching on if the catalog is signed end to end.
   release-signatures:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -241,6 +245,7 @@ jobs:
   # surface that reports it.
   version-bumped:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -258,6 +263,7 @@ jobs:
   # one number; the release workflow runs the same check against the tag.
   version-sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 

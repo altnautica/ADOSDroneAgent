@@ -15,7 +15,7 @@ import type { InstalledExtension } from "@/lib/extensions";
 import { buildPluginFrameHtml } from "@/lib/plugin-frame";
 import { PROTOCOL_VERSION, createPluginHost, type RpcEnvelope } from "@/lib/plugin-host";
 import { cn } from "@/lib/utils";
-import { apiFetch, credentialHeaders } from "@/shared/api-fetch";
+import { apiFetch, credentialHeaders } from "@ados/web-shared/api-fetch.ts";
 import { useSettingsStore } from "@/stores/settings-store";
 
 /** A host → frame event a mount keeps current. */

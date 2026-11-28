@@ -135,7 +135,6 @@ impl PluginContext {
         static_config: BTreeMap<String, Value>,
     ) -> Self {
         let plugin_id = ipc.plugin_id().to_string();
-        let peripheral_manager = PeripheralClient { ipc: ipc.clone() };
         Self {
             plugin_id,
             plugin_version: plugin_version.into(),
@@ -145,8 +144,6 @@ impl PluginContext {
             mavlink: MavlinkClient { ipc: ipc.clone() },
             msp: MspClient { ipc: ipc.clone() },
             telemetry: TelemetryClient { ipc: ipc.clone() },
-            peripherals: peripheral_manager.clone(),
-            peripheral_manager,
             camera: CameraClient { ipc: ipc.clone() },
             vision: VisionClient::new(ipc.clone()),
             buttons: ButtonClient { ipc: ipc.clone() },

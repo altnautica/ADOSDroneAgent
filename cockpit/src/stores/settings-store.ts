@@ -7,8 +7,8 @@
 
 import { create } from "zustand";
 
-import type { MinimapPin } from "@/shared/hud/minimap-mode";
-import type { RadarScaleSetting } from "@/shared/hud/radar-scan";
+import type { MinimapPin } from "@ados/web-shared/hud/minimap-mode.ts";
+import type { RadarScaleSetting } from "@ados/web-shared/hud/radar-scan.ts";
 
 const PERSIST_KEY = "ados-cockpit-ui-scale";
 

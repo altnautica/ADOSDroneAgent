@@ -3,7 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { LEASE_OWNER, makeLeaseOwner } from "@/lib/lease-owner";
+import { LEASE_OWNER } from "@/lib/lease-owner";
+import { makeLeaseOwner } from "@ados/web-shared/lease-owner.ts";
 
 const src = (rel: string) => readFileSync(path.resolve(__dirname, "..", rel), "utf8");
 
@@ -12,8 +13,8 @@ describe("vision lease owner", () => {
     expect(LEASE_OWNER).toMatch(/^cockpit:[0-9a-f]{8}$/);
     let n = 0;
     const seq = () => ((n += 0.37) % 1);
-    const a = makeLeaseOwner(seq);
-    const b = makeLeaseOwner(seq);
+    const a = makeLeaseOwner("cockpit", seq);
+    const b = makeLeaseOwner("cockpit", seq);
     expect(a).not.toBe(b);
   });
 

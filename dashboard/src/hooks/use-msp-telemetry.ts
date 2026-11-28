@@ -15,11 +15,11 @@ import { useEffect, useState } from "react";
 /** Fixed pause before a dropped or failed MSP session is redialled. */
 const MSP_RECONNECT_MS = 3000;
 
-import type { MspVariant } from "@/shared/api/fc-firmware";
+import type { MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
 import {
   MspTelemetryClient,
   type MspTelemetrySnapshot,
-} from "@/shared/api/msp/msp-telemetry-poller";
+} from "@ados/web-shared/api/msp/msp-telemetry-poller.ts";
 
 /** True while the tab is visible; flips on `visibilitychange`. */
 function usePageVisible(): boolean {

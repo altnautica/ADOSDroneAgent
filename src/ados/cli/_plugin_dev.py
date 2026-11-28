@@ -58,9 +58,11 @@ def lint(archive_path: str, as_json: bool) -> None:
 @click.option(
     "--tests-dir",
     "tests_dir",
-    default="tests",
-    show_default=True,
-    help="Subdirectory under plugin_dir containing pytest tests.",
+    default=None,
+    help=(
+        "Subdirectory under plugin_dir containing pytest tests. Default: "
+        "tests, or agent/tests when plugin_dir has no tests directory."
+    ),
 )
 @click.option(
     "-k",
@@ -71,7 +73,7 @@ def lint(archive_path: str, as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True)
 def test_plugin(
     plugin_dir: str,
-    tests_dir: str,
+    tests_dir: str | None,
     expression: str | None,
     as_json: bool,
 ) -> None:
@@ -99,6 +101,8 @@ def test_plugin(
         _emit_err(as_json, EXIT_MANIFEST_INVALID, str(exc))
         sys.exit(EXIT_MANIFEST_INVALID)
 
+    if tests_dir is None:
+        tests_dir = "tests" if (plugin_root / "tests").is_dir() else "agent/tests"
     tests_path = plugin_root / tests_dir
     if not tests_path.is_dir():
         _emit_err(
@@ -120,10 +124,12 @@ def test_plugin(
             manifest.agent.test_fixtures
         )
 
-    cmd = [sys.executable, "-m", "pytest", str(tests_path)]
+    # Run from the tests' parent (the agent half of a hybrid plugin) so its
+    # modules import and its pytest config applies.
+    cmd = [sys.executable, "-m", "pytest", str(tests_path.resolve())]
     if expression:
         cmd.extend(["-k", expression])
-    rc = subprocess.call(cmd, env=env)
+    rc = subprocess.call(cmd, env=env, cwd=tests_path.resolve().parent)
     if rc == 0:
         _emit_ok(as_json, {"plugin_id": manifest.id})
         sys.exit(EXIT_OK)

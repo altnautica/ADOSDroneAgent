@@ -20,9 +20,9 @@ import { MODE_SHEET } from "@/lib/cockpit-spec";
 import { fcFamily, fcModesFor } from "@/lib/fc-modes";
 import { sendPilotAction } from "@/lib/pilot-link";
 import { cn } from "@/lib/utils";
-import { refusalText } from "@/shared/hud/refusal";
-import { specText } from "@/shared/hud/spec-text";
-import { useProfile } from "@/shared/use-profile";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
 import { useFlightStore } from "@/stores/flight-store";
 

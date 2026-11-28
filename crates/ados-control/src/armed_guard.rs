@@ -56,7 +56,7 @@ use serde_json::{json, Value};
 
 use ados_protocol::armed::vehicle_treated_as_armed;
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 /// The largest body the guard reads to look for the override. Every guarded
 /// route takes a small JSON object.
@@ -292,7 +292,7 @@ fn body_forces(body: Option<&Value>) -> bool {
 /// so a guarded request does not parse `config.yaml` on the reactor.
 fn profile_has_vehicle(state: &AppState) -> bool {
     matches!(
-        crate::vehicle_guard::node_profile(state).as_str(),
+        ados_control_core::vehicle_guard::node_profile(state).as_str(),
         "drone" | "ground-station"
     )
 }
@@ -313,7 +313,8 @@ pub fn armed_refusal() -> Response {
 /// The router layer. See the module docs.
 pub async fn armed_guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let raw_path = request.uri().path();
-    let path = crate::auth::decision_path(raw_path).unwrap_or_else(|_| raw_path.to_string());
+    let path =
+        ados_control_core::auth::decision_path(raw_path).unwrap_or_else(|_| raw_path.to_string());
     let method = request.method().as_str();
     let rule = body_rule(method, &path);
     if !is_guarded(method, &path) && rule.is_none() {
@@ -330,7 +331,7 @@ pub async fn armed_guard(State(state): State<AppState>, request: Request, next: 
     let bytes = match axum::body::to_bytes(body, OVERRIDE_BODY_LIMIT).await {
         Ok(bytes) => bytes,
         Err(_) => {
-            return crate::routes::detail(
+            return ados_control_core::routes::detail(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "Request body too large for this action.",
             )

@@ -1,8 +1,8 @@
 // What the Video page and panel show for each profile.
 
 import { DEFAULT_CAMERA_ID } from "@/lib/video-layer-lease";
-import type { Profile } from "@/shared/api/types";
-import { whepUrlFor } from "@/shared/whep";
+import type { Profile } from "@ados/web-shared/api/types.ts";
+import { whepUrlFor } from "@ados/web-shared/whep.ts";
 
 /** The long-range radio cards (Radio, Link tuning) belong to the nodes that
  *  carry a WFB radio: a visor has none. */

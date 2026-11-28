@@ -5,8 +5,8 @@
 import { describe, expect, it } from "vitest";
 
 import { pilotAxes, radialDeadzone } from "@/lib/pad/conditioning";
-import ds4 from "@/shared/cockpit-spec/ds4.json";
-import golden from "@/shared/cockpit-spec/stick-golden.json";
+import ds4 from "@ados/web-shared/cockpit-spec/ds4.json";
+import golden from "@ados/web-shared/cockpit-spec/stick-golden.json";
 
 describe("stick golden vectors", () => {
   it("uses the spec's default deadzone", () => {

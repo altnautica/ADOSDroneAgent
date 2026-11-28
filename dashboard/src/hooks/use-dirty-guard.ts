@@ -11,7 +11,7 @@ import { useEffect, useId, useSyncExternalStore } from "react";
 import { useBlocker } from "react-router-dom";
 
 import { dirtyRegistry } from "@/lib/dirty-registry";
-import i18n from "@/shared/i18n";
+import i18n from "@ados/web-shared/i18n.ts";
 
 export function useDirtyGuard(dirty: boolean) {
   const id = useId();

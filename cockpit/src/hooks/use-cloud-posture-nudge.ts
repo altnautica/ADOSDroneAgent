@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 export const CLOUD_NUDGE_ID = "cloud_posture_default_changed";
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clockText } from "@/lib/clock-text";
 import { linkStateKey, linkTone, regionLabelKey } from "./link-state";
-import { videoReceiveView } from "@/shared/api/video-receive";
+import { videoReceiveView } from "@ados/web-shared/api/video-receive.ts";
 
 describe("link state mapping", () => {
   it("renders the receiver's active state as connected", () => {

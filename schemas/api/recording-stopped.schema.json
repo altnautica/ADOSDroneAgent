@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A stopped recording: `filename` is the first segment, `size_bytes` the total\nover every segment, `segments` every segment file name in order. Fields in\nsorted wire order.",
+  "properties": {
+    "duration_seconds": {
+      "format": "double",
+      "type": "number"
+    },
+    "filename": {
+      "type": "string"
+    },
+    "interrupted_count": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "segments": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "size_bytes": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "stopped_at": {
+      "description": "ISO-8601 UTC timestamp.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "duration_seconds",
+    "filename",
+    "interrupted_count",
+    "segments",
+    "size_bytes",
+    "stopped_at"
+  ],
+  "title": "RecordingStopped",
+  "type": "object"
+}

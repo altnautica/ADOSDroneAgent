@@ -1,4 +1,10 @@
 use super::*;
+use axum::response::IntoResponse;
+
+/// The bind-state fold as the JSON `/api/pairing/info` serves.
+fn read_bind_state(paths: &PairingPaths) -> Value {
+    serde_json::to_value(super::read_bind_state(paths)).unwrap()
+}
 
 #[test]
 fn fc_triple_is_disconnected_with_nulls_when_the_snapshot_is_absent() {
@@ -100,22 +106,24 @@ async fn a_code_that_cannot_be_persisted_is_refused_not_served() {
     std::fs::create_dir(&ro).unwrap();
     std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o555)).unwrap();
     let state = AppState::new(
-        std::sync::Arc::new(crate::auth::PairingState::with_path(
+        std::sync::Arc::new(ados_control_core::auth::PairingState::with_path(
             ro.join("pairing.json"),
         )),
-        crate::ipc::StateIpcClient::disconnected(),
-        crate::ipc::MavlinkIpcClient::new(dir.path().join("absent-mavlink.sock")),
-        crate::ipc::LogdQueryClient::new(dir.path().join("absent-logd.sock")),
+        ados_control_core::ipc::StateIpcClient::disconnected(),
+        ados_control_core::ipc::MavlinkIpcClient::new(dir.path().join("absent-mavlink.sock")),
+        ados_control_core::ipc::LogdQueryClient::new(dir.path().join("absent-logd.sock")),
         dir.path().join("board.json"),
         test_paths(&ro),
-        std::sync::Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+        std::sync::Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
             dir.path().join("dashboard-pin.json"),
         )),
-        std::sync::Arc::new(crate::mcp::McpTokenStore::with_path(
+        std::sync::Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
             dir.path().join("mcp-token.json"),
         )),
     );
-    let resp = get_pairing_code(State(state), Some(Extension(CallerClass::OnBox))).await;
+    let resp = get_pairing_code(State(state), Some(Extension(CallerClass::OnBox)))
+        .await
+        .into_response();
     std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert!(!ro.join("pairing.json").exists());
@@ -123,18 +131,18 @@ async fn a_code_that_cannot_be_persisted_is_refused_not_served() {
 
 fn test_state(dir: &std::path::Path) -> AppState {
     AppState::new(
-        std::sync::Arc::new(crate::auth::PairingState::with_path(
+        std::sync::Arc::new(ados_control_core::auth::PairingState::with_path(
             dir.join("pairing.json"),
         )),
-        crate::ipc::StateIpcClient::disconnected(),
-        crate::ipc::MavlinkIpcClient::new(dir.join("absent-mavlink.sock")),
-        crate::ipc::LogdQueryClient::new(dir.join("absent-logd.sock")),
+        ados_control_core::ipc::StateIpcClient::disconnected(),
+        ados_control_core::ipc::MavlinkIpcClient::new(dir.join("absent-mavlink.sock")),
+        ados_control_core::ipc::LogdQueryClient::new(dir.join("absent-logd.sock")),
         dir.join("board.json"),
         test_paths(dir),
-        std::sync::Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+        std::sync::Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
             dir.join("dashboard-pin.json"),
         )),
-        std::sync::Arc::new(crate::mcp::McpTokenStore::with_path(
+        std::sync::Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
             dir.join("mcp-token.json"),
         )),
     )
@@ -158,6 +166,7 @@ async fn concurrent_claims_hand_out_one_key() {
             tokio::spawn(async move {
                 claim_pairing(State(state), HeaderMap::new(), claim_body(&format!("u{i}")))
                     .await
+                    .into_response()
                     .status()
             })
         })
@@ -178,8 +187,13 @@ async fn a_relayed_claim_is_refused_even_on_an_unpaired_node() {
     let dir = tempfile::tempdir().unwrap();
     let state = test_state(dir.path());
     let mut headers = HeaderMap::new();
-    headers.insert(crate::auth::RELAYED_HEADER, "1".parse().unwrap());
-    let resp = claim_pairing(State(state), headers, claim_body("radio")).await;
+    headers.insert(
+        ados_control_core::auth::RELAYED_HEADER,
+        "1".parse().unwrap(),
+    );
+    let resp = claim_pairing(State(state), headers, claim_body("radio"))
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     assert!(
         !dir.path().join("pairing.json").exists(),
@@ -196,7 +210,9 @@ async fn the_gate_sees_a_claim_and_an_unpair_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let state = test_state(dir.path());
     assert_eq!(state.pairing.current(), Pairing::Unpaired);
-    let resp = claim_pairing(State(state.clone()), HeaderMap::new(), claim_body("u")).await;
+    let resp = claim_pairing(State(state.clone()), HeaderMap::new(), claim_body("u"))
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
         .await
@@ -208,7 +224,7 @@ async fn the_gate_sees_a_claim_and_an_unpair_at_once() {
     assert_eq!(state.pairing.current(), Pairing::Paired(key.clone()));
     assert!(state.pairing.credential_valid(Some(&key)));
 
-    let resp = unpair(State(state.clone())).await;
+    let resp = unpair(State(state.clone())).await.into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(state.pairing.current(), Pairing::Unpaired);
     assert!(!state.pairing.credential_valid(Some(&key)));
@@ -225,7 +241,9 @@ async fn an_expired_code_is_replaced_and_a_live_one_is_kept() {
     )
     .unwrap();
     let caller = || Some(Extension(CallerClass::OnBox));
-    let resp = get_pairing_code(State(state.clone()), caller()).await;
+    let resp = get_pairing_code(State(state.clone()), caller())
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     let first = PairingDoc::read(&pairing).unwrap().pairing_code.unwrap();
     assert_ne!(first, "OLD234", "a day-old code is regenerated");
@@ -256,7 +274,9 @@ async fn a_live_code_without_a_pending_key_gets_one_and_keeps_the_code() {
         format!(r#"{{"pairing_code":"LIVE23","code_created_at":{fresh}}}"#),
     )
     .unwrap();
-    let resp = get_pairing_code(State(state), Some(Extension(CallerClass::OnBox))).await;
+    let resp = get_pairing_code(State(state), Some(Extension(CallerClass::OnBox)))
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     let doc = PairingDoc::read(&pairing).unwrap();
     assert_eq!(doc.pairing_code.as_deref(), Some("LIVE23"));
@@ -283,7 +303,9 @@ async fn a_malformed_accept_code_is_refused_with_every_field_and_no_write() {
     let state = test_state(dir.path());
     // Separators are dropped before the length check, so a 5-character
     // code is refused however it is punctuated.
-    let resp = accept_pairing_code(State(state), HeaderMap::new(), accept_req("ab-c 23")).await;
+    let resp = accept_pairing_code(State(state), HeaderMap::new(), accept_req("ab-c 23"))
+        .await
+        .into_response();
     let (status, body) = accept_body(resp).await;
     assert_eq!(status, StatusCode::OK, "the outcome travels in `ok`");
     assert_eq!(
@@ -305,8 +327,13 @@ async fn a_relayed_accept_is_refused_before_anything_is_minted() {
     let dir = tempfile::tempdir().unwrap();
     let state = test_state(dir.path());
     let mut headers = HeaderMap::new();
-    headers.insert(crate::auth::RELAYED_HEADER, "1".parse().unwrap());
-    let resp = accept_pairing_code(State(state), headers, accept_req("ABC234")).await;
+    headers.insert(
+        ados_control_core::auth::RELAYED_HEADER,
+        "1".parse().unwrap(),
+    );
+    let resp = accept_pairing_code(State(state), headers, accept_req("ABC234"))
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     assert!(!dir.path().join("pairing.json").exists());
 }
@@ -318,7 +345,9 @@ async fn a_paired_node_refuses_an_accept_and_keeps_its_key() {
     let pairing = dir.path().join("pairing.json");
     let before = r#"{"paired":true,"api_key":"ados_k","owner_id":"u1","paired_at":1.0}"#;
     std::fs::write(&pairing, before).unwrap();
-    let resp = accept_pairing_code(State(state), HeaderMap::new(), accept_req("ABC234")).await;
+    let resp = accept_pairing_code(State(state), HeaderMap::new(), accept_req("ABC234"))
+        .await
+        .into_response();
     let (_status, body) = accept_body(resp).await;
     assert_eq!(body["ok"], json!(false));
     assert_eq!(body["error"], json!("already_paired"));
@@ -340,6 +369,60 @@ fn a_backend_url_is_mapped_to_its_site_origin() {
         "https://convex-site.altnautica.com"
     );
     assert_eq!(convex_site_url("   "), "");
+}
+
+/// The typed `/api/pairing/info` body carries all 19 fields, nulls included,
+/// and a remote caller is never shown the code.
+#[tokio::test]
+async fn pairing_info_emits_every_field_even_when_null() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path());
+    let Ok(Json(info)) = get_pairing_info(State(state), None).await else {
+        panic!("an absent pairing file reads as unpaired");
+    };
+    let body = serde_json::to_value(info).unwrap();
+    let mut keys: Vec<&str> = body
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "bind_state",
+            "board",
+            "device_id",
+            "fc_baud",
+            "fc_connected",
+            "fc_port",
+            "mdns_host",
+            "name",
+            "owner_id",
+            "paired",
+            "paired_at",
+            "pairing_code",
+            "profile",
+            "radio",
+            "radio_paired",
+            "radio_peer_device_id",
+            "role",
+            "runtime_mode",
+            "version",
+        ]
+    );
+    assert_eq!(body["paired"], json!(false));
+    assert_eq!(body["pairing_code"], Value::Null);
+    assert_eq!(body["bind_state"], Value::Null);
+    assert_eq!(body["radio"], Value::Null);
+    assert_eq!(body["fc_connected"], json!(false));
+    assert_eq!(body["fc_port"], Value::Null);
+    assert_eq!(body["fc_baud"], Value::Null);
+    assert!(
+        !dir.path().join("pairing.json").exists(),
+        "a probe never writes"
+    );
 }
 
 fn test_paths(dir: &std::path::Path) -> PairingPaths {

@@ -64,10 +64,3 @@ WatchdogSec=30s
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-logd
-
-[Install]
-# Off by default: the installer enables (and unmasks) it only when
-# `logging.store.enabled` is set in config.yaml, and masks it otherwise. Wanted
-# by the supervisor (which it is PartOf) so the supervisor pulls it up and a
-# supervisor restart cycles it with the rest of the set.
-WantedBy=ados-supervisor.service

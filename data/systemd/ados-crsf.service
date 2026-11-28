@@ -55,9 +55,3 @@ CPUQuota=20%
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-crsf
-
-[Install]
-# Enable-linked cross-profile by the installer; systemd pulls it up with the
-# supervisor and the ConditionPathExists gate keeps it skipped until the
-# config opts the lane in.
-WantedBy=ados-supervisor.service

@@ -20,8 +20,8 @@ import { create } from "zustand";
 
 import { parseNavFrame } from "@/lib/nav-stream";
 import { ReconnectBackoff } from "@/lib/reconnect-backoff";
-import { WS_TICKET_PROTOCOL } from "@/shared/ws-ticket";
-import { mintWsTicket } from "@/shared/ws-ticket-mint";
+import { WS_TICKET_PROTOCOL } from "@ados/web-shared/ws-ticket.ts";
+import { mintWsTicket } from "@ados/web-shared/ws-ticket-mint.ts";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
 export const PILOT_STREAM_SCOPE = "pilot.control";

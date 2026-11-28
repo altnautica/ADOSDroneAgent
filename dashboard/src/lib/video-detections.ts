@@ -2,7 +2,7 @@
 // batch for the primary camera (`GET /api/vision/detections/latest`), placed in
 // the letterboxed video rect and drawn in the cockpit's corner-bracket style.
 
-import { bracketArm, bracketPath } from "@/shared/hud/target-state";
+import { bracketArm, bracketPath } from "@ados/web-shared/hud/target-state.ts";
 
 export interface VideoBox {
   key: string;

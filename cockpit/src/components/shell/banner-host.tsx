@@ -15,11 +15,11 @@ import { useCloudPostureNudge } from "@/hooks/use-cloud-posture-nudge";
 import { useChromeScale } from "@/lib/ui-scale";
 import { bannerTextStyle, shellBanners } from "@/lib/shell-banners";
 import { cn } from "@/lib/utils";
-import { useProfile } from "@/shared/use-profile";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useNavStore } from "@/stores/nav-store";
 import { useReachStore } from "@/stores/reach-store";
 import { useStatusStore } from "@/stores/status-store";
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 export function BannerHost({ fullBleed = false }: { fullBleed?: boolean }) {
   const { t } = useTranslation();

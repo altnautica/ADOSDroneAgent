@@ -5,13 +5,13 @@
 
 import { create } from "zustand";
 
-import { apiFetch } from "@/shared/api-fetch";
-import { mspVariant, resolveFirmwareType, type MspVariant } from "@/shared/api/fc-firmware";
-import { armedWriteRefusal } from "@/shared/api/msp/fc-settings";
-import type { FirmwareType, ParamMetadata } from "@/shared/api/param-metadata";
-import { formatParamValue } from "@/shared/api/params";
-import type { AgentHeartbeat, FcSnapshot } from "@/shared/api/types";
-import i18n from "@/shared/i18n";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { mspVariant, resolveFirmwareType, type MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
+import { armedWriteRefusal } from "@ados/web-shared/api/msp/fc-settings.ts";
+import type { FirmwareType, ParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
+import { formatParamValue } from "@ados/web-shared/api/params.ts";
+import type { AgentHeartbeat, FcSnapshot } from "@ados/web-shared/api/types.ts";
+import i18n from "@ados/web-shared/i18n.ts";
 
 // ── Agent reads ──────────────────────────────────────────────
 

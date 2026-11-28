@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /wfb`: the channel the radio is tuned to and its effective TX power,\neach `null` when the radio is not reporting it.",
+  "properties": {
+    "channel": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tx_power_dbm": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "channel",
+    "tx_power_dbm"
+  ],
+  "title": "GsWfbView",
+  "type": "object"
+}

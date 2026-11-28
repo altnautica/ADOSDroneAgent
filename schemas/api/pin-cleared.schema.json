@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/dashboard/pin/clear` on success.",
+  "properties": {
+    "ok": {
+      "description": "Always true.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok"
+  ],
+  "title": "PinCleared",
+  "type": "object"
+}

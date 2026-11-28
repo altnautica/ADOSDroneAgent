@@ -100,7 +100,10 @@ impl Supervisor {
         }
     }
 
-    /// Full startup: apply GS role, start core, detect + start hardware.
+    /// Full startup: apply the ground-station role, start core, start the
+    /// installer-enabled rows, then detect hardware and start what it finds.
+    /// Every unit this process gates comes up here and nowhere else: none is
+    /// `WantedBy=` the supervisor, so the gates below decide what runs.
     pub async fn start(&mut self) {
         tracing::info!("supervisor starting");
 
@@ -127,6 +130,27 @@ impl Supervisor {
             .map(|s| s.name)
             .collect();
         for name in core {
+            self.start_service(name).await;
+        }
+
+        // Then the rows the installer enables for this node: the native front,
+        // the opt-in lanes and the panel set. Nothing pulls these up with the
+        // supervisor any more (no unit is `WantedBy=` it), so this start is
+        // their gate: a row the profile, role or headless gate closes stays
+        // down even where its unit is enable-linked. Each unit still self-gates
+        // on its own condition. The radio unit waits for the adapter check in
+        // the hardware pass.
+        let enabled: Vec<&'static str> = self
+            .services
+            .iter()
+            .filter(|s| {
+                s.category != Category::Core
+                    && installer_started(s.name)
+                    && !RADIO_UNITS.contains(&s.name)
+            })
+            .map(|s| s.name)
+            .collect();
+        for name in enabled {
             self.start_service(name).await;
         }
 
@@ -212,19 +236,26 @@ impl Supervisor {
         tracing::info!("supervisor stopped");
     }
 
-    /// The service half of a monitor pass: detect deaths and stalls, auto-
-    /// restart, adopt units this process did not start, then retry every
-    /// parked service whose cooldown has elapsed. Restarts are held while
-    /// systemd stops or restarts the supervisor itself.
+    /// The service half of a monitor pass: detect deaths and stalls, adopt
+    /// installer-started units this process did not start, then settle every
+    /// parked service whose cooldown has elapsed.
+    ///
+    /// A death is recorded, never restarted here: every supervised unit runs
+    /// `Restart=always` with no start limit, so systemd is the one process-death
+    /// restarter. The parked pass marks a unit systemd brought back as running,
+    /// and starts one only when nothing is bringing it back (a start refused on
+    /// a failed dependency, a stop from outside). The work-proof restart of a
+    /// live but stalled unit stays here, since systemd cannot see a stall.
+    /// Starts are held while systemd stops or restarts the supervisor itself.
     ///
     /// Split out from [`monitor_pass`](Self::monitor_pass) so it is drivable
     /// without the network/hardware reconcilers, and stamps monitor progress
     /// per unit: a pass that walks 30-odd `systemctl` calls is advancing, and
     /// must keep the watchdog fed, while a pass stuck on any one of them is not.
     pub async fn reconcile_services(&mut self) {
-        // Snapshot the names + states we need so we can issue async restarts
+        // Snapshot the names + states we need so we can issue async probes
         // without holding an immutable borrow across the await.
-        let mut to_restart: Vec<&'static str> = Vec::new();
+        let mut watched: Vec<&'static str> = Vec::new();
         let now = Instant::now();
         // Latched once a death is seen while systemd cycles the supervisor, so
         // the rest of the pass holds without probing again.
@@ -233,13 +264,13 @@ impl Supervisor {
         for spec in &self.services {
             if matches!(spec.state, ServiceState::Running | ServiceState::Starting) {
                 // Checked below via is_active (needs await); collect names.
-                to_restart.push(spec.name);
+                watched.push(spec.name);
             }
         }
         let to_retry = self.parked_retries_due(now);
 
-        // Liveness check + auto-restart for running services.
-        for name in to_restart {
+        // Liveness check for running services.
+        for name in watched {
             let verdict = self.pm.is_active(name).await;
             self.progress.mark();
             let Some(i) = self.index_of(name) else {
@@ -260,13 +291,13 @@ impl Supervisor {
                     held = true;
                     tracing::info!(
                         service = name,
-                        "unit stopped while systemd cycles the supervisor; not restarting"
+                        "unit stopped while systemd cycles the supervisor; not a death"
                     );
                     continue;
                 }
                 // A unit declared to exit 0 when the node has nothing for it
                 // to run (`RestartPreventExitStatus=0`) and that did exactly
-                // that is idle, not dead: no failure, no restart.
+                // that is idle, not dead: no failure, and systemd leaves it be.
                 if self.services[i].nothing_to_run_ok
                     && self.pm.exited_cleanly(name).await == Some(true)
                 {
@@ -275,15 +306,11 @@ impl Supervisor {
                     self.set_state(i, ServiceState::Idle, "nothing_to_run");
                     continue;
                 }
-                tracing::warn!(service = name, "service died");
+                // systemd's `Restart=always` brings it back; the parked pass
+                // records when it has.
+                tracing::warn!(service = name, "service died; systemd restarts it");
                 self.work_proof.forget(name);
                 let _ = self.record_failure_and_emit(i, Instant::now(), "died");
-                let blocked = self.restart_blocked_by_bind(name).await;
-                if self.services[i].state != ServiceState::CrashLooping && !blocked {
-                    tracing::info!(service = name, "auto-restart");
-                    self.start_service(name).await;
-                    self.progress.mark();
-                }
                 continue;
             }
             // The unit is alive. For the lanes whose silence is invisible in
@@ -309,9 +336,9 @@ impl Supervisor {
             self.adopt_active_units().await;
         }
 
-        // Parked-service retry (bounded by the cooldown) and the one fresh start
-        // an idle row gets per config change. Held, like the auto-restart above,
-        // while systemd cycles the supervisor.
+        // Parked-service settle (bounded by the cooldown) and the one fresh
+        // start an idle row gets per config change. Held while systemd cycles
+        // the supervisor: both may start a unit.
         let to_wake = if held {
             Vec::new()
         } else {
@@ -324,13 +351,29 @@ impl Supervisor {
             return;
         }
         for name in to_retry {
-            if self.restart_blocked_by_bind(name).await {
+            let Some(i) = self.index_of(name) else {
+                continue;
+            };
+            self.services[i].last_retry_at = Some(Instant::now());
+            let verdict = self.pm.is_active(name).await;
+            self.progress.mark();
+            match verdict {
+                Some(true) => {
+                    tracing::info!(service = name, "service is back");
+                    self.set_state(i, ServiceState::Running, "restarted_by_systemd");
+                    continue;
+                }
+                // No verdict: settle it on a later pass.
+                None => continue,
+                Some(false) => {}
+            }
+            // A start or an automatic restart in flight is systemd's own.
+            if self.pm.transitioning(name).await == Some(true)
+                || self.restart_blocked_by_bind(name).await
+            {
                 continue;
             }
-            if let Some(i) = self.index_of(name) {
-                self.services[i].last_retry_at = Some(Instant::now());
-            }
-            tracing::info!(service = name, "parked retry");
+            tracing::info!(service = name, "parked start: nothing is bringing it back");
             self.start_service(name).await;
             self.progress.mark();
         }

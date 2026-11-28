@@ -151,7 +151,7 @@ impl World {
     pub async fn check(&mut self) {
         let now = self.now;
         let open = self.router.is_open();
-        let alive = self.router.fc.mavlink_alive().await;
+        let alive = self.router.fc.mavlink_alive();
         if alive && !self.live.alive {
             self.live.alive_since = now;
         }

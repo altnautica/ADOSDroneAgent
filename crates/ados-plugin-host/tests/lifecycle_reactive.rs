@@ -21,9 +21,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_plugin_host::realhost::RealHost;
 use ados_plugin_host::state::{self, PermissionGrant, PluginInstall, PluginSource, PluginStatus};
 use ados_plugin_host::token_secret::TokenMint;
-use ados_plugin_host::{EventBus, NoopHost, PluginIpcServer, PluginReconciler};
+use ados_plugin_host::{EventBus, PluginIpcServer, PluginReconciler};
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
 use ados_protocol::plugin::{CapabilityToken, Envelope, PROTOCOL_VERSION};
 use rmpv::Value;
@@ -149,7 +150,7 @@ struct Harness {
     socket_dir: std::path::PathBuf,
     state_path: std::path::PathBuf,
     secret_path: std::path::PathBuf,
-    reconciler: Arc<PluginReconciler<NoopHost>>,
+    reconciler: Arc<PluginReconciler<RealHost>>,
 }
 
 fn harness() -> Harness {
@@ -174,7 +175,7 @@ fn harness() -> Harness {
             &socket_dir,
             issuer,
             Arc::new(EventBus::new()),
-            Arc::new(NoopHost),
+            Arc::new(RealHost::new()),
         )
         .with_token_mint(mint.clone()),
     );
@@ -323,9 +324,9 @@ async fn a_revoke_changes_the_enforcement_decision_on_the_live_session() {
     send(&mut client, &request("hello", &token)).await;
     assert_eq!(arg_bool(&recv(&mut client).await, "ready"), Some(true));
 
-    // Granted: the gate lets the method through. (NoopHost answers
-    // `not_implemented`, which is a *route*, not a gate refusal — the point is
-    // that the capability check passed.)
+    // Granted: the gate lets the method through (the host has no MAVLink
+    // link, so the stream stays quiet; the point is that the capability check
+    // passed).
     send(&mut client, &request("mavlink.subscribe", &token)).await;
     let allowed = recv(&mut client).await;
     assert!(
@@ -495,7 +496,7 @@ async fn a_shared_topic_follows_its_owners_enable_and_disable() {
             &socket_dir,
             issuer,
             Arc::new(EventBus::new()),
-            Arc::new(NoopHost),
+            Arc::new(RealHost::new()),
         )
         .with_token_mint(mint.clone()),
     );

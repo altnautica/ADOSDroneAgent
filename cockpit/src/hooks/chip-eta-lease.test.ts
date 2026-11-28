@@ -13,9 +13,9 @@ import { LayerStack } from "@/components/feed/layers/layer-stack";
 import { useFlightChip } from "@/hooks/use-pilot";
 import { layerFrames } from "@/lib/layer-frames";
 import { connectNavStream } from "@/lib/nav-stream";
-import type { VideoFeedState } from "@/shared/video-transport";
+import type { VideoFeedState } from "@ados/web-shared/video-transport.ts";
 
-vi.mock("@/shared/ws-ticket-mint", () => ({ mintWsTicket: async () => null }));
+vi.mock("@ados/web-shared/ws-ticket-mint.ts", () => ({ mintWsTicket: async () => null }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

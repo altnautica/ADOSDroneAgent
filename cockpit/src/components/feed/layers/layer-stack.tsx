@@ -28,13 +28,13 @@ import { layerFrames } from "@/lib/layer-frames";
 import { setViewLease } from "@/lib/nav-stream";
 import { isVideoLost } from "@/lib/target-overlay";
 import { isDemoMode } from "@/lib/utils";
-import { apiFetch } from "@/shared/api-fetch";
-import { LayerEngine, type PaintStats } from "@/shared/hud/layer-engine";
-import type { VideoFeedState } from "@/shared/video-transport";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { LayerEngine, type PaintStats } from "@ados/web-shared/hud/layer-engine.ts";
+import type { VideoFeedState } from "@ados/web-shared/video-transport.ts";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 import { useLayerChipsStore } from "@/stores/layer-chips-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
-import { useNodeIdentity } from "@/shared/use-profile";
+import { useNodeIdentity } from "@ados/web-shared/use-profile.ts";
 
 import { useVisionEngine } from "./use-vision-engine";
 import { engineHasCamera } from "./vision-state";

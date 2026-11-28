@@ -34,6 +34,3 @@ CPUQuota=40%
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-pilot
-
-[Install]
-WantedBy=ados-supervisor.service

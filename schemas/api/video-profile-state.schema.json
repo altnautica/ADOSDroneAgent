@@ -1,0 +1,119 @@
+{
+  "$defs": {
+    "VideoProfile": {
+      "description": "Which attention profile the encoder is running.",
+      "oneOf": [
+        {
+          "const": "hero",
+          "description": "The operator's selected aircraft: the full `video.camera` settings.",
+          "type": "string"
+        },
+        {
+          "const": "thumbnail",
+          "description": "Every other registered aircraft: 320x180 / 1 fps / 50 kbps.",
+          "type": "string"
+        }
+      ]
+    },
+    "VideoProfileLease": {
+      "description": "One live hero lease. Fields in sorted wire order.",
+      "properties": {
+        "expires_in_s": {
+          "description": "Seconds until the lease ends; `null` for the vision tap's lease, which\nhas no expiry.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "holder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expires_in_s",
+        "holder"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The applied encoder state, as `GET`, `POST` and `DELETE\n/api/video/profile` report it. Fields in sorted wire order.",
+  "properties": {
+    "base_profile": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VideoProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the drone runs with no lease live. `null` only when the video\nservice predates leases."
+    },
+    "bitrate_kbps": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ceiling_deferred": {
+      "description": "True when the adaptive clamp was accepted but deliberately not pushed to\nthe encoder (too small to be worth a respawn); `bitrate_kbps` is then\nthe rate the encoder really runs.",
+      "type": "boolean"
+    },
+    "ceiling_kbps": {
+      "description": "The adaptive ladder's clamp; `null` when unclamped.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "encoder_respawns": {
+      "description": "Encoder-only respawns since the video service started.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fps": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "height": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "leases": {
+      "description": "The live hero leases.",
+      "items": {
+        "$ref": "#/$defs/VideoProfileLease"
+      },
+      "type": "array"
+    },
+    "profile": {
+      "$ref": "#/$defs/VideoProfile",
+      "description": "The effective profile: hero while any lease is live, else the base."
+    },
+    "width": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "base_profile",
+    "bitrate_kbps",
+    "ceiling_deferred",
+    "ceiling_kbps",
+    "encoder_respawns",
+    "fps",
+    "height",
+    "leases",
+    "profile",
+    "width"
+  ],
+  "title": "VideoProfileState",
+  "type": "object"
+}

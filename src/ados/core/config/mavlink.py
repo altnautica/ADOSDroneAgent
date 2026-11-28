@@ -6,7 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from ._bounds import U8_MAX, U16_MAX, U32_MAX
+from ._bounds import U8_MAX, U16_MAX
+from ._hints import REBOOT_MODEL
 
 
 class EndpointConfig(BaseModel):
@@ -24,6 +25,9 @@ class EndpointConfig(BaseModel):
 
 
 class MavlinkConfig(BaseModel):
+    # The router reads its FC transport when it starts.
+    model_config = REBOOT_MODEL
+
     # FC transport class the operator picked, surfaced as `fc_source` on the
     # status snapshot so the GCS/setup picker reflects the live choice:
     #   - `auto`   — discover + baud-probe any candidate serial port (the default)
@@ -33,9 +37,9 @@ class MavlinkConfig(BaseModel):
     # Default `auto` so an un-upgraded config behaves exactly as before.
     source: Literal["auto", "serial", "udp", "tcp"] = "auto"
     serial_port: str = ""
-    baud_rate: int = Field(default=57600, ge=0, le=U32_MAX)
-    system_id: int = Field(default=1, ge=0, le=U8_MAX)
-    component_id: int = Field(default=191, ge=0, le=U8_MAX)
+    baud_rate: int = Field(default=57600, ge=1200, le=3_000_000)
+    system_id: int = Field(default=1, ge=1, le=U8_MAX)
+    component_id: int = Field(default=191, ge=1, le=U8_MAX)
     # The default is also published in the schema (a factory default is not),
     # so a native reader of this slice can check its own default against it.
     endpoints: list[EndpointConfig] = Field(

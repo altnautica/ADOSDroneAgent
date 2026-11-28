@@ -47,6 +47,7 @@ async def test_the_process_exits_nonzero_when_the_http_server_dies(monkeypatch) 
         api=SimpleNamespace(rest=SimpleNamespace(host="127.0.0.1", port=0)),
     )
     monkeypatch.setattr(api_main, "load_config", lambda: config)
+    monkeypatch.setattr(api_main, "publish_config_status", lambda *a: None)
     monkeypatch.setattr(api_main, "configure_logging", lambda *a, **k: None)
     monkeypatch.setattr(api_main, "StateIPCClient", _IdleStateClient)
     monkeypatch.setattr(api_main.uvicorn, "Server", _DeadServer)
@@ -55,7 +56,7 @@ async def test_the_process_exits_nonzero_when_the_http_server_dies(monkeypatch) 
     monkeypatch.setitem(
         sys.modules,
         "ados.api.runtime",
-        SimpleNamespace(StandaloneApiRuntime=lambda *a: None),
+        SimpleNamespace(StandaloneApiRuntime=lambda *a, **k: None),
     )
     monkeypatch.setitem(
         sys.modules, "ados.api.server", SimpleNamespace(create_app=lambda _r: None)

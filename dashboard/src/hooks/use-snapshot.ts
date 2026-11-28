@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/shared/api-fetch";
-import type { DashboardSnapshot } from "@/shared/api/types";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import type { DashboardSnapshot } from "@ados/web-shared/api/types.ts";
 
 /** The live panels' default poll. */
 export const SNAPSHOT_POLL_MS = 1_000;

@@ -87,11 +87,6 @@ def test_existing_baseline_capabilities_preserved() -> None:
         "mavlink.component.peripheral",
         "telemetry.read",
         "telemetry.extend",
-        "sensor.camera.register",
-        "sensor.depth.register",
-        "sensor.lidar.register",
-        "sensor.imu.register",
-        "sensor.payload.register",
         "hardware.uart",
         "hardware.i2c",
         "hardware.spi",
@@ -100,12 +95,10 @@ def test_existing_baseline_capabilities_preserved() -> None:
         "hardware.usb.uvc",
         "hardware.camera.csi",
         "mission.read",
-        "mission.write",
         "network.outbound",
         "filesystem.host",
-        "recording.write",
     }
-    assert len(baseline_catalog) == 27
+    assert len(baseline_catalog) == 20
     assert baseline_catalog.issubset(AGENT_CAPABILITIES)
 
 

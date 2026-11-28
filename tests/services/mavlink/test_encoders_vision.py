@@ -16,9 +16,8 @@ from ados.services.mavlink.encoders import (
     encode_odometry,
     encode_vision_position_estimate,
 )
+from ados.services.mavlink.encoders._wire_generated import MESSAGES
 from ados.services.mavlink.encoders.vision import (
-    CRC_ODOMETRY,
-    CRC_VISION_POSITION_ESTIMATE,
     MSG_ID_ODOMETRY,
     MSG_ID_VISION_POSITION_ESTIMATE,
 )
@@ -114,14 +113,28 @@ def test_odometry_rejects_bad_q():
         )
 
 
-def test_crc_extra_matches_dialect():
-    """Any drift between these CRC_EXTRA constants and the generated
-    ardupilotmega dialect would make every frame fail a real receiver's
-    checksum."""
+def test_mavlink_wire_table_matches_pymavlink():
+    """The generated wire table (from the vendored MAVLink XML) must agree
+    with pymavlink's dialect on every message both define: a CRC_EXTRA
+    drift would make every frame fail a real receiver's checksum. pymavlink
+    may carry an older revision, which lacks some newer messages and later
+    extension fields, so the full length is only bounded below."""
     from pymavlink.dialects.v20 import ardupilotmega as ap
 
-    for mid, crc in (
-        (MSG_ID_VISION_POSITION_ESTIMATE, CRC_VISION_POSITION_ESTIMATE),
-        (MSG_ID_ODOMETRY, CRC_ODOMETRY),
-    ):
-        assert crc == ap.mavlink_map[mid].crc_extra
+    shared = [mid for mid in MESSAGES if mid in ap.mavlink_map]
+    assert MSG_ID_VISION_POSITION_ESTIMATE in shared
+    assert MSG_ID_ODOMETRY in shared
+    for mid in shared:
+        wire, ref = MESSAGES[mid], ap.mavlink_map[mid]
+        assert (wire.id, wire.name) == (mid, ref.msgname)
+        assert wire.crc_extra == ref.crc_extra, wire.name
+        assert wire.min_len <= ref.unpacker.size <= wire.max_len, wire.name
+
+
+def test_pack_v2_refuses_a_short_payload():
+    from ados.services.mavlink.encoders._framing import pack_v2
+
+    with pytest.raises(ValueError, match="ODOMETRY payload must be 233 bytes"):
+        pack_v2(msg_id=MSG_ID_ODOMETRY, payload=b"\x01" * 230, sys_id=1, comp_id=1, seq=0)
+    with pytest.raises(ValueError, match="not in the MAVLink wire table"):
+        pack_v2(msg_id=0xABCDE, payload=b"\x01", sys_id=1, comp_id=1, seq=0)

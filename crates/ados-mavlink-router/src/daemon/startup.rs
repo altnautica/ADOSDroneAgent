@@ -1,6 +1,6 @@
 //! Process setup: logging, the bind ports and the proxy posture.
 
-use ados_protocol::aux_ports::AuxPorts;
+use ados_config::aux_ports::AuxPorts;
 use serde_json::{json, Map, Value};
 use std::time::Duration;
 
@@ -37,7 +37,10 @@ const UDP_PROXY_PORTS: &[u16] = &[14550, 14551];
 /// carried nothing and nothing reported an error. Resolving from the shared
 /// reader moves all three together.
 pub(super) fn aux_ports() -> AuxPorts {
-    AuxPorts::load()
+    AuxPorts::load().unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "aux_ports_config_invalid_using_defaults");
+        AuxPorts::default()
+    })
 }
 
 /// Demo mode: drive synthetic telemetry instead of opening a serial FC. Enabled

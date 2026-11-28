@@ -1,4 +1,30 @@
 use super::*;
+use serde::Serialize;
+
+/// The served JSON of a section builder.
+fn as_json(section: impl Serialize) -> Value {
+    serde_json::to_value(section).unwrap()
+}
+
+fn derive_system(signals: &Map<String, Value>) -> Option<Value> {
+    super::derive_system(signals).map(as_json)
+}
+
+fn collect_system(signals: Option<&Map<String, Value>>) -> Value {
+    as_json(super::collect_system(signals))
+}
+
+fn collect_board(path: &Path) -> Value {
+    as_json(super::collect_board(path))
+}
+
+fn collect_device(path: &Path) -> Value {
+    as_json(super::collect_device(path))
+}
+
+fn collect_network() -> Value {
+    as_json(super::collect_network())
+}
 
 fn signals(pairs: &[(&str, f64)]) -> Map<String, Value> {
     pairs
@@ -206,7 +232,7 @@ fn log_lines_render_the_store_rows_oldest_first() {
 #[tokio::test]
 async fn an_unreadable_store_is_unknown_not_a_quiet_log() {
     let dir = tempfile::tempdir().unwrap();
-    let logd = crate::ipc::LogdQueryClient::new(dir.path().join("absent.sock"));
+    let logd = ados_control_core::ipc::LogdQueryClient::new(dir.path().join("absent.sock"));
     assert_eq!(collect_logs(&logd).await, Value::Null);
 }
 

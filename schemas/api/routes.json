@@ -1,0 +1,1751 @@
+{
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/_ws/ticket",
+      "request": "TicketRequest",
+      "response": "MintedTicket"
+    },
+    {
+      "method": "POST",
+      "path": "/api/can/passthrough",
+      "request": null,
+      "response": "CanPassthroughUnavailable"
+    },
+    {
+      "method": "GET",
+      "path": "/api/cloud/link",
+      "request": null,
+      "response": "CloudLink"
+    },
+    {
+      "method": "POST",
+      "path": "/api/command",
+      "request": "CommandRequest",
+      "response": "CommandAnswer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/commands",
+      "request": null,
+      "response": "CommandCatalog"
+    },
+    {
+      "method": "GET",
+      "path": "/api/config",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/config",
+      "request": "ConfigUpdate",
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/config/schema",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/dashboard/pin/clear",
+      "request": null,
+      "response": "PinCleared"
+    },
+    {
+      "method": "POST",
+      "path": "/api/dashboard/pin/set",
+      "request": "SetRequest",
+      "response": "PinSession"
+    },
+    {
+      "method": "GET",
+      "path": "/api/dashboard/pin/status",
+      "request": null,
+      "response": "DashboardPinStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/dashboard/pin/verify",
+      "request": "VerifyRequest",
+      "response": "PinSession"
+    },
+    {
+      "method": "GET",
+      "path": "/api/diag/storage",
+      "request": null,
+      "response": "StorageDiagnostics"
+    },
+    {
+      "method": "GET",
+      "path": "/api/diag/video",
+      "request": null,
+      "response": "VideoDiagnostics"
+    },
+    {
+      "method": "GET",
+      "path": "/api/fleet/enrollment",
+      "request": null,
+      "response": "FleetEnrollment"
+    },
+    {
+      "method": "GET",
+      "path": "/api/fleet/peers",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/logs",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/logs/push",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/logs/stream",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/mavlink/ports",
+      "request": null,
+      "response": "MavlinkPorts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mavlink/signing/capability",
+      "request": null,
+      "response": "SigningCapability"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mavlink/signing/counters",
+      "request": null,
+      "response": "SigningCounters"
+    },
+    {
+      "method": "POST",
+      "path": "/api/mavlink/signing/disable-on-fc",
+      "request": "DisableRequest",
+      "response": "DisableAnswer"
+    },
+    {
+      "method": "POST",
+      "path": "/api/mavlink/signing/enroll-fc",
+      "request": "EnrollRequest",
+      "response": "EnrollAnswer"
+    },
+    {
+      "method": "POST",
+      "path": "/api/mcp/revoke",
+      "request": "RevokeBody",
+      "response": "OkAck"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mcp/status",
+      "request": null,
+      "response": "McpStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/mcp/tokens",
+      "request": "MintBody",
+      "response": "McpMintedToken"
+    },
+    {
+      "method": "POST",
+      "path": "/api/pairing/accept",
+      "request": "AcceptCodeRequest",
+      "response": "AcceptCodeResponse"
+    },
+    {
+      "method": "POST",
+      "path": "/api/pairing/claim",
+      "request": "ClaimRequest",
+      "response": "ClaimAnswer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/pairing/code",
+      "request": null,
+      "response": "PairingCode"
+    },
+    {
+      "method": "GET",
+      "path": "/api/pairing/info",
+      "request": null,
+      "response": "PairingInfo"
+    },
+    {
+      "method": "POST",
+      "path": "/api/pairing/unpair",
+      "request": null,
+      "response": "UnpairAnswer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/params",
+      "request": null,
+      "response": "ParamList"
+    },
+    {
+      "method": "GET",
+      "path": "/api/params/{name}",
+      "request": null,
+      "response": "ParamValue"
+    },
+    {
+      "method": "POST",
+      "path": "/api/params/{name}",
+      "request": "ParamSetRequest",
+      "response": "ParamSetAnswer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ping",
+      "request": null,
+      "response": "Ping"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins",
+      "request": null,
+      "response": "PluginList"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/capability-token",
+      "request": null,
+      "response": "PluginCapabilityToken"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/install",
+      "request": null,
+      "response": "PluginInstalled"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/install_builtin",
+      "request": null,
+      "response": "PluginInstalled"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/install_from_url",
+      "request": null,
+      "response": "PluginInstalled"
+    },
+    {
+      "method": "WS",
+      "path": "/api/plugins/jobs/{job_id}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/parse",
+      "request": null,
+      "response": "PluginParsePreview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/parse_from_url",
+      "request": null,
+      "response": "PluginParsePreview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/signers",
+      "request": null,
+      "response": "PluginSigners"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/plugins/{plugin_id}",
+      "request": null,
+      "response": "PluginRemoved"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/{plugin_id}",
+      "request": null,
+      "response": "PluginDetail"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/{plugin_id}/attestation",
+      "request": null,
+      "response": "PluginAttestation"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/{plugin_id}/auto-update",
+      "request": null,
+      "response": "PluginAutoUpdate"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/{plugin_id}/config",
+      "request": null,
+      "response": "PluginConfig"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/plugins/{plugin_id}/config",
+      "request": "PutConfigBody",
+      "response": "PluginConfigSet"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/{plugin_id}/disable",
+      "request": null,
+      "response": "PluginOk"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/{plugin_id}/enable",
+      "request": null,
+      "response": "PluginOk"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/{plugin_id}/gcs/{*asset_path}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/{plugin_id}/grant",
+      "request": null,
+      "response": "PluginOk"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/{plugin_id}/locales/{lang}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/{plugin_id}/manifest",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/plugins/{plugin_id}/perms/{permission_id}",
+      "request": null,
+      "response": "PluginPermissionRevoked"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/{plugin_id}/pin",
+      "request": null,
+      "response": "PluginPin"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/{plugin_id}/readiness",
+      "request": null,
+      "response": "PluginReadiness"
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/{plugin_id}/state",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/{plugin_id}/tools/{tool}/invoke",
+      "request": "InvokeToolBody",
+      "response": "PluginToolResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/{plugin_id}/unpin",
+      "request": null,
+      "response": "PluginPin"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/plugins/{plugin_id}/x/{*rest}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/plugins/{plugin_id}/x/{*rest}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/plugins/{plugin_id}/x/{*rest}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/plugins/{plugin_id}/x/{*rest}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/plugins/{plugin_id}/x/{*rest}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/relay/peer-secret",
+      "request": "OfferedSecret",
+      "response": "PeerSecretAnswer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/services",
+      "request": null,
+      "response": "ServiceInventory"
+    },
+    {
+      "method": "POST",
+      "path": "/api/services/{name}/restart",
+      "request": null,
+      "response": "ServiceRestart"
+    },
+    {
+      "method": "GET",
+      "path": "/api/status",
+      "request": null,
+      "response": "AgentStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/api/status/full",
+      "request": null,
+      "response": "StatusFull"
+    },
+    {
+      "method": "GET",
+      "path": "/api/swarm/neighbors",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/system",
+      "request": null,
+      "response": "SystemResources"
+    },
+    {
+      "method": "GET",
+      "path": "/api/telemetry",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/time",
+      "request": null,
+      "response": "AgentTime"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/battery",
+      "request": null,
+      "response": "BatteryHealth"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/camera/mavlink",
+      "request": null,
+      "response": "MavlinkCameraList"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/camera/mavlink/capture",
+      "request": "CaptureRequest",
+      "response": "MavlinkCameraCommandResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/camera/mavlink/zoom",
+      "request": "ZoomRequest",
+      "response": "MavlinkCameraCommandResult"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/clock",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/dashboard/snapshot",
+      "request": null,
+      "response": "DashboardSnapshot"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/diagnostics",
+      "request": null,
+      "response": "DiagnosticsSnapshot"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/fc-setup",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/fc-setup/revert",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "WS",
+      "path": "/api/v1/fc-setup/stream",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/fc-setup/{wizard}/abort",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/fc-setup/{wizard}/resume",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/fc-setup/{wizard}/start",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/fc-setup/{wizard}/steps/{step}/actions/{action}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/fc-setup/{wizard}/steps/{step}/run",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/gimbal/rate",
+      "request": null,
+      "response": "GimbalRateAvailability"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/gimbal/rate",
+      "request": "RateRequest",
+      "response": "GimbalRateSent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/gnss",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/gnss/base",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/gnss/rtcm",
+      "request": null,
+      "response": "RtcmAccepted"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/bluetooth/pair",
+      "request": "BluetoothPairRequest",
+      "response": "BluetoothPairOutcome"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/bluetooth/paired",
+      "request": null,
+      "response": "BluetoothPaired"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/bluetooth/scan",
+      "request": "BluetoothScanRequest",
+      "response": "BluetoothScan"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/bluetooth/{mac}",
+      "request": null,
+      "response": "BluetoothForgotten"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/camera/switch",
+      "request": "CameraSwitchRequest",
+      "response": "CameraSwitchSent"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/crsf",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/crsf/channels",
+      "request": "CrsfChannelsBody",
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/crsf/params",
+      "request": "CrsfParamWriteBody",
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/display",
+      "request": null,
+      "response": "KioskDisplay"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/display",
+      "request": "DisplayUpdate",
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/factory-reset",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/fleet/hero",
+      "request": null,
+      "response": "HeroSelection"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/gamepads",
+      "request": null,
+      "response": "GamepadList"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/gamepads/primary",
+      "request": "GamepadPrimaryUpdate",
+      "response": "GamepadPrimarySet"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/input",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/input/bindings",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/mesh",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/mesh/config",
+      "request": null,
+      "response": "MeshConfigRead"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/mesh/config",
+      "request": "MeshConfigUpdate",
+      "response": "MeshConfigWritten"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/mesh/gateway_preference",
+      "request": "MeshGatewayPreferenceUpdate",
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/mesh/gateways",
+      "request": null,
+      "response": "MeshGateways"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/mesh/neighbors",
+      "request": null,
+      "response": "MeshNeighbors"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/mesh/routes",
+      "request": null,
+      "response": "MeshRoutes"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/modem-status",
+      "request": null,
+      "response": "ModemStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/network",
+      "request": null,
+      "response": "GroundStationNetwork"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/network/ap",
+      "request": "ApUpdate",
+      "response": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/network/client",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/network/client/join",
+      "request": "GsWifiJoinRequest",
+      "response": "WifiJoinResult"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/network/client/scan",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/network/ethernet",
+      "request": null,
+      "response": "EthernetRead"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/network/ethernet",
+      "request": "EthernetConfigUpdate",
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/network/modem",
+      "request": null,
+      "response": "ModemView"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/network/modem",
+      "request": "ModemConfigUpdate",
+      "response": "ModemView"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/network/priority",
+      "request": null,
+      "response": "UplinkPriority"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/network/priority",
+      "request": "UplinkPriorityUpdate",
+      "response": "UplinkPriority"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/network/share_uplink",
+      "request": "ShareUplinkUpdate",
+      "response": "ShareUplinkResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/pair/accept",
+      "request": "PairAcceptRequest",
+      "response": "PairWindowOpened"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/pair/approve/{device_id}",
+      "request": null,
+      "response": "PairInvite"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/pair/close",
+      "request": null,
+      "response": "PairWindowClosed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/pair/join",
+      "request": "PairJoinRequest",
+      "response": "PairJoined"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/pair/pending",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/pair/revoke/{device_id}",
+      "request": null,
+      "response": "PairRevoked"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/pic",
+      "request": null,
+      "response": "PicState"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/pic/claim",
+      "request": "PicClaimRequest",
+      "response": "PicClaim"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/pic/confirm-token",
+      "request": "PicConfirmTokenRequest",
+      "response": "PicConfirmToken"
+    },
+    {
+      "method": "WS",
+      "path": "/api/v1/ground-station/pic/events",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/pic/heartbeat",
+      "request": "PicHeartbeatRequest",
+      "response": "PicHeartbeat"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/pic/release",
+      "request": "PicReleaseRequest",
+      "response": "PicRelease"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/recording/clip",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/recording/list",
+      "request": null,
+      "response": "RecordingList"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/recording/segments",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/recording/start",
+      "request": "RecordingStartRequest",
+      "response": "RecordingStarted"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/recording/stop",
+      "request": null,
+      "response": "RecordingStopped"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/recording/{segment}",
+      "request": null,
+      "response": "SegmentDeleted"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/relay-proxy/{peer_device_id}/{*path}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/relay-proxy/{peer_device_id}/{*path}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/v1/ground-station/relay-proxy/{peer_device_id}/{*path}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/relay-proxy/{peer_device_id}/{*path}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/relay-proxy/{peer_device_id}/{*path}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/relayed/config",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/relayed/config",
+      "request": "RelayedConfigRequest",
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/relayed/status",
+      "request": null,
+      "response": "RelayedStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/role",
+      "request": null,
+      "response": "MeshRoleRead"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/role",
+      "request": "RoleChangeRequest",
+      "response": "RoleChange"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/status",
+      "request": null,
+      "response": "GroundStationStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/tiles",
+      "request": null,
+      "response": "TilePacks"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/tiles/{name}/{z}/{x}/{tile}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/ui",
+      "request": null,
+      "response": "PanelUiConfig"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/ui/buttons",
+      "request": "ButtonsUpdate",
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/ui/oled",
+      "request": "OledUpdate",
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/ui/screens",
+      "request": "ScreensUpdate",
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/uplink",
+      "request": null,
+      "response": "UplinkRead"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/uplink",
+      "request": null,
+      "response": "UplinkReply"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/wfb",
+      "request": null,
+      "response": "GsWfbView"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/wfb",
+      "request": null,
+      "response": "WfbChannelWrite"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/wfb/invite",
+      "request": null,
+      "response": "PendingInvites"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/wfb/invite",
+      "request": "CreateInviteRequest",
+      "response": "InviteCreated"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/wfb/invite/{id}",
+      "request": null,
+      "response": "InviteFetch"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/wfb/invite/{id}/approve",
+      "request": null,
+      "response": "InviteDecision"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/wfb/invite/{id}/reject",
+      "request": null,
+      "response": "InviteDecision"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/wfb/pair",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/ground-station/wfb/pair",
+      "request": "PairRequest",
+      "response": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/ground-station/wfb/pair/{device_id}",
+      "request": null,
+      "response": "SlotReleased"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/wfb/receiver/combined",
+      "request": null,
+      "response": "ReceiverCombined"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/wfb/receiver/relays",
+      "request": null,
+      "response": "ReceiverRelays"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/ground-station/wfb/relay/status",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "WS",
+      "path": "/api/v1/ground-station/ws/buttons",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "WS",
+      "path": "/api/v1/ground-station/ws/mesh",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "WS",
+      "path": "/api/v1/ground-station/ws/uplink",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/lora",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/lora",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/lora/beacons",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/lora/regions",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/map/live",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mission",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/nav/status",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "WS",
+      "path": "/api/v1/nav/stream",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/network/client",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/network/client/configured",
+      "request": null,
+      "response": "WifiConfiguredList"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/network/client/configured/{name}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/network/client/configured/{name}/autoconnect",
+      "request": "AutoconnectRequest",
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/network/client/join",
+      "request": "WifiJoinRequest",
+      "response": "WifiJoinResult"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/network/client/scan",
+      "request": null,
+      "response": "WifiScanList"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/network/client/status",
+      "request": null,
+      "response": "WifiClientStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/network/mac/adapters",
+      "request": null,
+      "response": "MacAdapters"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/network/mac/pin",
+      "request": "MacPinRequest",
+      "response": "MacPinned"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/network/mac/{iface}",
+      "request": null,
+      "response": "MacUnpinned"
+    },
+    {
+      "method": "WS",
+      "path": "/api/v1/pilot/stream",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/plugins/catalog",
+      "request": null,
+      "response": "PluginCatalog"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/radio/adapters",
+      "request": null,
+      "response": "RadioAdaptersBody"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/security/api-key",
+      "request": null,
+      "response": "OkAck"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/security/api-key/rotate",
+      "request": null,
+      "response": "ApiKeyRotated"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sensors",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/sensors/rig",
+      "request": null,
+      "response": "RigStored"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sensors/rig/lidar",
+      "request": null,
+      "response": "RigStored"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/storage",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/restart-supervisor",
+      "request": null,
+      "response": "SupervisorRestart"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/observability/{*upstream_path}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/version",
+      "request": null,
+      "response": "AgentVersion"
+    },
+    {
+      "method": "GET",
+      "path": "/api/video",
+      "request": null,
+      "response": "VideoStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/api/video/cameras",
+      "request": null,
+      "response": "VideoCameraList"
+    },
+    {
+      "method": "GET",
+      "path": "/api/video/config",
+      "request": null,
+      "response": "VideoConfigView"
+    },
+    {
+      "method": "POST",
+      "path": "/api/video/config",
+      "request": "VideoConfigBody",
+      "response": "VideoConfigView"
+    },
+    {
+      "method": "GET",
+      "path": "/api/video/latency",
+      "request": null,
+      "response": "VideoLatency"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/video/profile",
+      "request": null,
+      "response": "VideoProfileState"
+    },
+    {
+      "method": "GET",
+      "path": "/api/video/profile",
+      "request": null,
+      "response": "VideoProfileState"
+    },
+    {
+      "method": "POST",
+      "path": "/api/video/profile",
+      "request": null,
+      "response": "VideoProfileState"
+    },
+    {
+      "method": "POST",
+      "path": "/api/video/record/start",
+      "request": "RecordingStartRequest",
+      "response": "RecordingStarted"
+    },
+    {
+      "method": "POST",
+      "path": "/api/video/record/stop",
+      "request": null,
+      "response": "RecordingStopped"
+    },
+    {
+      "method": "GET",
+      "path": "/api/video/roster",
+      "request": null,
+      "response": "VideoRoster"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/video/roster",
+      "request": "PutCamerasBody",
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/video/snapshot",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/vision/capabilities",
+      "request": null,
+      "response": "VisionCapabilities"
+    },
+    {
+      "method": "POST",
+      "path": "/api/vision/demand",
+      "request": "DemandBody",
+      "response": "DemandApplied"
+    },
+    {
+      "method": "POST",
+      "path": "/api/vision/designate",
+      "request": "DesignateBody",
+      "response": "Designated"
+    },
+    {
+      "method": "GET",
+      "path": "/api/vision/detections/latest",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/vision/detections/ws",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/vision/detector",
+      "request": null,
+      "response": "DetectorApplied"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/vision/detector",
+      "request": "DetectorBody",
+      "response": "DetectorApplied"
+    },
+    {
+      "method": "GET",
+      "path": "/api/vision/models",
+      "request": null,
+      "response": "VisionModelList"
+    },
+    {
+      "method": "POST",
+      "path": "/api/vision/models/upload",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/vision/models/{model_id}/download",
+      "request": null,
+      "response": "ModelDownloadStarted"
+    },
+    {
+      "method": "GET",
+      "path": "/api/vision/models/{model_id}/status",
+      "request": null,
+      "response": "VisionModelStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/vision/plugin-models/{plugin_id}/deliver",
+      "request": null,
+      "response": "PluginModelsDelivered"
+    },
+    {
+      "method": "GET",
+      "path": "/api/vision/status",
+      "request": null,
+      "response": "VisionEngineStatus"
+    },
+    {
+      "method": "GET",
+      "path": "/api/wfb",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/wfb/channel",
+      "request": "ChannelRequest",
+      "response": "ChannelHopStarted"
+    },
+    {
+      "method": "GET",
+      "path": "/api/wfb/history",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/wfb/pair",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/wfb/pair/auto-pair",
+      "request": "AutoPairToggleRequest",
+      "response": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/wfb/pair/failover-status",
+      "request": null,
+      "response": "WfbFailover"
+    },
+    {
+      "method": "GET",
+      "path": "/api/wfb/pair/local-bind",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/wfb/pair/local-bind",
+      "request": "LocalBindRequest",
+      "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/wfb/pair/local-bind/cancel",
+      "request": null,
+      "response": "BindCancelled"
+    },
+    {
+      "method": "POST",
+      "path": "/api/wfb/pair/unpair",
+      "request": null,
+      "response": "RadioUnpaired"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/wfb/tx-power",
+      "request": "TxPowerRequest",
+      "response": "TxPowerApplied"
+    },
+    {
+      "method": "GET",
+      "path": "/healthz",
+      "request": null,
+      "response": "Healthz"
+    },
+    {
+      "method": "POST",
+      "path": "/whep",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/whep/{session_id}",
+      "request": null,
+      "response": null
+    },
+    {
+      "method": "PATCH",
+      "path": "/whep/{session_id}",
+      "request": null,
+      "response": null
+    }
+  ],
+  "schemas": {
+    "AcceptCodeRequest": "accept-code-request.schema.json",
+    "AcceptCodeResponse": "accept-code-response.schema.json",
+    "AgentStatus": "agent-status.schema.json",
+    "AgentTime": "agent-time.schema.json",
+    "AgentVersion": "agent-version.schema.json",
+    "ApUpdate": "ap-update.schema.json",
+    "ApiKeyRotated": "api-key-rotated.schema.json",
+    "AutoPairToggleRequest": "auto-pair-toggle-request.schema.json",
+    "AutoconnectRequest": "autoconnect-request.schema.json",
+    "BatteryHealth": "battery-health.schema.json",
+    "BindCancelled": "bind-cancelled.schema.json",
+    "BluetoothForgotten": "bluetooth-forgotten.schema.json",
+    "BluetoothPairOutcome": "bluetooth-pair-outcome.schema.json",
+    "BluetoothPairRequest": "bluetooth-pair-request.schema.json",
+    "BluetoothPaired": "bluetooth-paired.schema.json",
+    "BluetoothScan": "bluetooth-scan.schema.json",
+    "BluetoothScanRequest": "bluetooth-scan-request.schema.json",
+    "ButtonsUpdate": "buttons-update.schema.json",
+    "CameraSwitchRequest": "camera-switch-request.schema.json",
+    "CameraSwitchSent": "camera-switch-sent.schema.json",
+    "CanPassthroughUnavailable": "can-passthrough-unavailable.schema.json",
+    "CaptureRequest": "capture-request.schema.json",
+    "ChannelHopStarted": "channel-hop-started.schema.json",
+    "ChannelRequest": "channel-request.schema.json",
+    "ClaimAnswer": "claim-answer.schema.json",
+    "ClaimRequest": "claim-request.schema.json",
+    "CloudLink": "cloud-link.schema.json",
+    "CommandAnswer": "command-answer.schema.json",
+    "CommandCatalog": "command-catalog.schema.json",
+    "CommandRequest": "command-request.schema.json",
+    "ConfigUpdate": "config-update.schema.json",
+    "CreateInviteRequest": "create-invite-request.schema.json",
+    "CrsfChannelsBody": "crsf-channels-body.schema.json",
+    "CrsfParamWriteBody": "crsf-param-write-body.schema.json",
+    "DashboardPinStatus": "dashboard-pin-status.schema.json",
+    "DashboardSnapshot": "dashboard-snapshot.schema.json",
+    "DemandApplied": "demand-applied.schema.json",
+    "DemandBody": "demand-body.schema.json",
+    "DesignateBody": "designate-body.schema.json",
+    "Designated": "designated.schema.json",
+    "DetectorApplied": "detector-applied.schema.json",
+    "DetectorBody": "detector-body.schema.json",
+    "DiagnosticsSnapshot": "diagnostics-snapshot.schema.json",
+    "DisableAnswer": "disable-answer.schema.json",
+    "DisableRequest": "disable-request.schema.json",
+    "DisplayUpdate": "display-update.schema.json",
+    "EnrollAnswer": "enroll-answer.schema.json",
+    "EnrollRequest": "enroll-request.schema.json",
+    "EthernetConfigUpdate": "ethernet-config-update.schema.json",
+    "EthernetRead": "ethernet-read.schema.json",
+    "FleetEnrollment": "fleet-enrollment.schema.json",
+    "GamepadList": "gamepad-list.schema.json",
+    "GamepadPrimarySet": "gamepad-primary-set.schema.json",
+    "GamepadPrimaryUpdate": "gamepad-primary-update.schema.json",
+    "GimbalRateAvailability": "gimbal-rate-availability.schema.json",
+    "GimbalRateSent": "gimbal-rate-sent.schema.json",
+    "GroundStationNetwork": "ground-station-network.schema.json",
+    "GroundStationStatus": "ground-station-status.schema.json",
+    "GsWfbView": "gs-wfb-view.schema.json",
+    "GsWifiJoinRequest": "gs-wifi-join-request.schema.json",
+    "Healthz": "healthz.schema.json",
+    "HeroSelection": "hero-selection.schema.json",
+    "InviteCreated": "invite-created.schema.json",
+    "InviteDecision": "invite-decision.schema.json",
+    "InviteFetch": "invite-fetch.schema.json",
+    "InvokeToolBody": "invoke-tool-body.schema.json",
+    "KioskDisplay": "kiosk-display.schema.json",
+    "LocalBindRequest": "local-bind-request.schema.json",
+    "MacAdapters": "mac-adapters.schema.json",
+    "MacPinRequest": "mac-pin-request.schema.json",
+    "MacPinned": "mac-pinned.schema.json",
+    "MacUnpinned": "mac-unpinned.schema.json",
+    "MavlinkCameraCommandResult": "mavlink-camera-command-result.schema.json",
+    "MavlinkCameraList": "mavlink-camera-list.schema.json",
+    "MavlinkPorts": "mavlink-ports.schema.json",
+    "McpMintedToken": "mcp-minted-token.schema.json",
+    "McpStatus": "mcp-status.schema.json",
+    "MeshConfigRead": "mesh-config-read.schema.json",
+    "MeshConfigUpdate": "mesh-config-update.schema.json",
+    "MeshConfigWritten": "mesh-config-written.schema.json",
+    "MeshGatewayPreferenceUpdate": "mesh-gateway-preference-update.schema.json",
+    "MeshGateways": "mesh-gateways.schema.json",
+    "MeshNeighbors": "mesh-neighbors.schema.json",
+    "MeshRoleRead": "mesh-role-read.schema.json",
+    "MeshRoutes": "mesh-routes.schema.json",
+    "MintBody": "mint-body.schema.json",
+    "MintedTicket": "minted-ticket.schema.json",
+    "ModelDownloadStarted": "model-download-started.schema.json",
+    "ModemConfigUpdate": "modem-config-update.schema.json",
+    "ModemStatus": "modem-status.schema.json",
+    "ModemView": "modem-view.schema.json",
+    "OfferedSecret": "offered-secret.schema.json",
+    "OkAck": "ok-ack.schema.json",
+    "OledUpdate": "oled-update.schema.json",
+    "PairAcceptRequest": "pair-accept-request.schema.json",
+    "PairInvite": "pair-invite.schema.json",
+    "PairJoinRequest": "pair-join-request.schema.json",
+    "PairJoined": "pair-joined.schema.json",
+    "PairRequest": "pair-request.schema.json",
+    "PairRevoked": "pair-revoked.schema.json",
+    "PairWindowClosed": "pair-window-closed.schema.json",
+    "PairWindowOpened": "pair-window-opened.schema.json",
+    "PairingCode": "pairing-code.schema.json",
+    "PairingInfo": "pairing-info.schema.json",
+    "PanelUiConfig": "panel-ui-config.schema.json",
+    "ParamList": "param-list.schema.json",
+    "ParamSetAnswer": "param-set-answer.schema.json",
+    "ParamSetRequest": "param-set-request.schema.json",
+    "ParamValue": "param-value.schema.json",
+    "PeerSecretAnswer": "peer-secret-answer.schema.json",
+    "PendingInvites": "pending-invites.schema.json",
+    "PicClaim": "pic-claim.schema.json",
+    "PicClaimRequest": "pic-claim-request.schema.json",
+    "PicConfirmToken": "pic-confirm-token.schema.json",
+    "PicConfirmTokenRequest": "pic-confirm-token-request.schema.json",
+    "PicHeartbeat": "pic-heartbeat.schema.json",
+    "PicHeartbeatRequest": "pic-heartbeat-request.schema.json",
+    "PicRelease": "pic-release.schema.json",
+    "PicReleaseRequest": "pic-release-request.schema.json",
+    "PicState": "pic-state.schema.json",
+    "PinCleared": "pin-cleared.schema.json",
+    "PinSession": "pin-session.schema.json",
+    "Ping": "ping.schema.json",
+    "PluginAttestation": "plugin-attestation.schema.json",
+    "PluginAutoUpdate": "plugin-auto-update.schema.json",
+    "PluginCapabilityToken": "plugin-capability-token.schema.json",
+    "PluginCatalog": "plugin-catalog.schema.json",
+    "PluginConfig": "plugin-config.schema.json",
+    "PluginConfigSet": "plugin-config-set.schema.json",
+    "PluginDetail": "plugin-detail.schema.json",
+    "PluginInstalled": "plugin-installed.schema.json",
+    "PluginList": "plugin-list.schema.json",
+    "PluginModelsDelivered": "plugin-models-delivered.schema.json",
+    "PluginOk": "plugin-ok.schema.json",
+    "PluginParsePreview": "plugin-parse-preview.schema.json",
+    "PluginPermissionRevoked": "plugin-permission-revoked.schema.json",
+    "PluginPin": "plugin-pin.schema.json",
+    "PluginReadiness": "plugin-readiness.schema.json",
+    "PluginRemoved": "plugin-removed.schema.json",
+    "PluginSigners": "plugin-signers.schema.json",
+    "PluginToolResult": "plugin-tool-result.schema.json",
+    "PutCamerasBody": "put-cameras-body.schema.json",
+    "PutConfigBody": "put-config-body.schema.json",
+    "RadioAdaptersBody": "radio-adapters-body.schema.json",
+    "RadioUnpaired": "radio-unpaired.schema.json",
+    "RateRequest": "rate-request.schema.json",
+    "ReceiverCombined": "receiver-combined.schema.json",
+    "ReceiverRelays": "receiver-relays.schema.json",
+    "RecordingList": "recording-list.schema.json",
+    "RecordingStartRequest": "recording-start-request.schema.json",
+    "RecordingStarted": "recording-started.schema.json",
+    "RecordingStopped": "recording-stopped.schema.json",
+    "RelayedConfigRequest": "relayed-config-request.schema.json",
+    "RelayedStatus": "relayed-status.schema.json",
+    "RevokeBody": "revoke-body.schema.json",
+    "RigStored": "rig-stored.schema.json",
+    "RoleChange": "role-change.schema.json",
+    "RoleChangeRequest": "role-change-request.schema.json",
+    "RtcmAccepted": "rtcm-accepted.schema.json",
+    "ScreensUpdate": "screens-update.schema.json",
+    "SegmentDeleted": "segment-deleted.schema.json",
+    "ServiceInventory": "service-inventory.schema.json",
+    "ServiceRestart": "service-restart.schema.json",
+    "SetRequest": "set-request.schema.json",
+    "ShareUplinkResult": "share-uplink-result.schema.json",
+    "ShareUplinkUpdate": "share-uplink-update.schema.json",
+    "SigningCapability": "signing-capability.schema.json",
+    "SigningCounters": "signing-counters.schema.json",
+    "SlotReleased": "slot-released.schema.json",
+    "StatusFull": "status-full.schema.json",
+    "StorageDiagnostics": "storage-diagnostics.schema.json",
+    "SupervisorRestart": "supervisor-restart.schema.json",
+    "SystemResources": "system-resources.schema.json",
+    "TicketRequest": "ticket-request.schema.json",
+    "TilePacks": "tile-packs.schema.json",
+    "TxPowerApplied": "tx-power-applied.schema.json",
+    "TxPowerRequest": "tx-power-request.schema.json",
+    "UnpairAnswer": "unpair-answer.schema.json",
+    "UplinkPriority": "uplink-priority.schema.json",
+    "UplinkPriorityUpdate": "uplink-priority-update.schema.json",
+    "UplinkRead": "uplink-read.schema.json",
+    "UplinkReply": "uplink-reply.schema.json",
+    "VerifyRequest": "verify-request.schema.json",
+    "VideoCameraList": "video-camera-list.schema.json",
+    "VideoConfigBody": "video-config-body.schema.json",
+    "VideoConfigView": "video-config-view.schema.json",
+    "VideoDiagnostics": "video-diagnostics.schema.json",
+    "VideoLatency": "video-latency.schema.json",
+    "VideoProfileState": "video-profile-state.schema.json",
+    "VideoRoster": "video-roster.schema.json",
+    "VideoStatus": "video-status.schema.json",
+    "VisionCapabilities": "vision-capabilities.schema.json",
+    "VisionEngineStatus": "vision-engine-status.schema.json",
+    "VisionModelList": "vision-model-list.schema.json",
+    "VisionModelStatus": "vision-model-status.schema.json",
+    "WfbChannelWrite": "wfb-channel-write.schema.json",
+    "WfbFailover": "wfb-failover.schema.json",
+    "WifiClientStatus": "wifi-client-status.schema.json",
+    "WifiConfiguredList": "wifi-configured-list.schema.json",
+    "WifiJoinRequest": "wifi-join-request.schema.json",
+    "WifiJoinResult": "wifi-join-result.schema.json",
+    "WifiScanList": "wifi-scan-list.schema.json",
+    "ZoomRequest": "zoom-request.schema.json"
+  }
+}

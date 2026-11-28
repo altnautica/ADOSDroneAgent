@@ -1,6 +1,6 @@
 // The touch editor for a single config leaf. Reached by drilling to `@<dotpath>`.
-// It infers the widget from the JSON value + the schema hints (a `Literal` →
-// picker, a bool → On/Off, a number → numpad, a string → keyboard), shows the
+// It infers the widget from the JSON value + the config schema (an enum →
+// picker, a bool → On/Off, a number → numpad bounded by the schema, a string → keyboard), shows the
 // before → after, and writes through `PUT /api/config` on Save. A reboot-gated
 // or secret path takes a two-tap confirm; a reboot-gated path also raises the
 // pending-reboot banner (the honest surface — the change is never shown
@@ -21,14 +21,15 @@ import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { markRebootPending, type WriteResult } from "@/stores/config-store";
 import { useDirtyStore } from "@/stores/dirty-store";
 import type { AgentConfig, ConfigValue } from "@/lib/types";
+import { getAtPath, widgetKind, type WidgetKind } from "@/lib/settings-schema";
 import {
-  ENUM_OPTIONS,
-  NUMBER_BOUNDS,
-  getAtPath,
-  isRedacted,
-  leafKind,
+  enumOptions,
+  isSecret,
   needsReboot,
-} from "@/lib/settings-schema";
+  numberBound,
+  type ConfigSchema,
+  type NumberBound,
+} from "@ados/web-shared/config-schema.ts";
 import { cn } from "@/lib/utils";
 
 type EditorKind = "enum" | "toggle" | "number" | "text";
@@ -36,11 +37,13 @@ type EditorKind = "enum" | "toggle" | "number" | "text";
 export function LeafEditor({
   path,
   config,
+  schema,
   write,
   onDone,
 }: {
   path: string;
   config: AgentConfig | null;
+  schema: ConfigSchema;
   write: (path: string, value: string) => Promise<WriteResult>;
   onDone: () => void;
 }) {
@@ -53,15 +56,16 @@ export function LeafEditor({
     on: t("cockpit.settingsSections.leaf.on"),
     off: t("cockpit.settingsSections.leaf.off"),
   };
-  const redacted = isRedacted(path);
-  const reboot = needsReboot(path);
-  const kind = editorKind(current, path);
+  const redacted = isSecret(schema, path);
+  const reboot = needsReboot(schema, path);
+  const kind = editorKind(widgetKind(schema, path, current));
+  const bound = numberBound(schema, path);
 
   const [pending, setPending] = useState<string>(() => initialPending(kind, current, redacted));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const check = computeSaveValue(kind, path, pending, redacted);
+  const check = computeSaveValue(kind, bound, pending, redacted);
   const unchanged = redacted ? false : isUnchanged(kind, current, pending);
   const canSave = check.value != null && !unchanged;
   const owner = `settings-leaf:${path}`;
@@ -94,7 +98,7 @@ export function LeafEditor({
         <div className="min-w-0 flex-1">
           <div className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">{t("settings.shared.current")}</div>
           <div className="truncate font-mono text-[0.9rem] text-surface-foreground">
-            {displayLeaf(path, current, kind, words)}
+            {displayLeaf(redacted, current, kind, words)}
           </div>
         </div>
         <div className="text-muted-foreground">→</div>
@@ -129,7 +133,7 @@ export function LeafEditor({
         {path === CAMERA_SOURCE_PATH ? (
           <CameraSourcePicker value={pending} onChange={setPending} />
         ) : kind === "enum" ? (
-          <SegmentedPicker options={ENUM_OPTIONS[path] ?? []} value={pending || null} onSelect={setPending} />
+          <SegmentedPicker options={enumOptions(schema, path) ?? []} value={pending || null} onSelect={setPending} />
         ) : kind === "toggle" ? (
           <SegmentedPicker
             options={["true", "false"]}
@@ -138,7 +142,7 @@ export function LeafEditor({
             optionLabel={(o) => (o === "true" ? t("cockpit.settingsSections.leaf.on") : t("cockpit.settingsSections.leaf.off"))}
           />
         ) : kind === "number" ? (
-          <OnScreenNumpad value={pending} onChange={setPending} bound={NUMBER_BOUNDS[path]} />
+          <OnScreenNumpad value={pending} onChange={setPending} bound={bound} />
         ) : (
           <OnScreenKeyboard
             value={pending}
@@ -180,8 +184,7 @@ export function LeafEditor({
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-function editorKind(value: ConfigValue | undefined, path: string): EditorKind {
-  const k = leafKind(path, value);
+function editorKind(k: WidgetKind): EditorKind {
   return k === "list" ? "text" : k; // a list should never reach the editor, but degrade safely
 }
 
@@ -206,7 +209,7 @@ type LeafErrorKey = "enterNumber" | "validNumber" | "wholeNumber" | "minimum" | 
 
 function computeSaveValue(
   kind: EditorKind,
-  path: string,
+  bound: NumberBound | undefined,
   pending: string,
   redacted: boolean,
 ): { value: string | null; error?: { key: LeafErrorKey; n?: number } } {
@@ -216,7 +219,6 @@ function computeSaveValue(
     }
     const n = Number(pending);
     if (!Number.isFinite(n)) return { value: null, error: { key: "validNumber" } };
-    const bound = NUMBER_BOUNDS[path];
     if (bound?.int && !Number.isInteger(n)) return { value: null, error: { key: "wholeNumber" } };
     if (bound?.min != null && n < bound.min) return { value: null, error: { key: "minimum", n: bound.min } };
     if (bound?.max != null && n > bound.max) return { value: null, error: { key: "maximum", n: bound.max } };
@@ -239,8 +241,8 @@ interface LeafWords {
 }
 
 /** Display a stored leaf value (current) by kind. */
-function displayLeaf(path: string, value: ConfigValue | undefined, kind: EditorKind, w: LeafWords): string {
-  if (isRedacted(path)) return w.hidden;
+function displayLeaf(redacted: boolean, value: ConfigValue | undefined, kind: EditorKind, w: LeafWords): string {
+  if (redacted) return w.hidden;
   if (value === undefined) return "—";
   if (value === null) return w.unset;
   if (kind === "toggle") return value ? w.on : w.off;

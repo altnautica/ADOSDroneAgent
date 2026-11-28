@@ -90,14 +90,15 @@ fn base() -> HeartbeatBase {
         board_soc: "rk3582".to_string(),
         board_arch: "aarch64".to_string(),
         board_npu_tops: 6.0,
-        live_detector: LiveDetector::Off,
+        vision: None,
+        cloud_posture: "cloud".to_string(),
         video: VideoVerdict::default(),
     }
 }
 
 #[test]
 fn heartbeat_reports_running_video_state_from_the_shared_verdict() {
-    use ados_video::status_verdict::{build_video_block_with, PipelineSidecar};
+    use ados_protocol::video_status::{build_video_block_with, PipelineSidecar};
     // A drone whose pipeline says `streaming` behind a ready mediamtx: the
     // shared verdict is `running` with the same-origin WHEP path, and the
     // heartbeat carries exactly that.
@@ -324,7 +325,7 @@ fn cloud_beacon_carries_the_perception_tier() {
     // the accelerator + a `local` tier (pick_tier). The offload target is
     // absent (null-stripped) until a workstation is paired.
     let board = HeartbeatBase {
-        live_detector: LiveDetector::Accelerator,
+        vision: Some(engine(LiveDetector::Accelerator, "rknn")),
         ..base()
     };
     let v = build_payload(&board, None);
@@ -344,7 +345,7 @@ fn an_npu_board_running_the_onnx_backend_beacons_cpu() {
     // the detector runs on the CPU, so the beacon says `cpu` as
     // `/api/status` does, not the declaration's `local`.
     let board = HeartbeatBase {
-        live_detector: LiveDetector::Cpu,
+        vision: Some(engine(LiveDetector::Cpu, "onnx")),
         ..base()
     };
     let v = build_payload(&board, None);
@@ -358,7 +359,7 @@ fn a_cpu_board_with_vision_stopped_beacons_none() {
     // vision engine stopped: no detector runs, so the tier is `none`.
     let board = HeartbeatBase {
         board_npu_tops: 0.0,
-        live_detector: LiveDetector::Off,
+        vision: None,
         ..base()
     };
     let v = build_payload(&board, None);
@@ -404,4 +405,63 @@ fn enrichment_folds_over_the_native_base() {
     assert_eq!(obj["radio"]["freq_mhz"], 5745);
     assert_eq!(obj["radio"]["state"], "connected");
     assert_eq!(obj["wfbAdapterInjectionOk"], true);
+}
+
+fn engine(detector: LiveDetector, backend: &str) -> EngineReading {
+    EngineReading {
+        detector,
+        backend: Some(backend.to_string()),
+        detector_model: None,
+    }
+}
+
+#[test]
+fn the_vision_engine_reading_rides_as_backend_and_active_model() {
+    let running = HeartbeatBase {
+        vision: Some(EngineReading {
+            detector_model: Some("yolov8n".to_string()),
+            ..engine(LiveDetector::Accelerator, "rknn")
+        }),
+        ..base()
+    };
+    let v = build_payload(&running, None);
+    assert_eq!(v["visionBackend"], "rknn");
+    assert_eq!(v["visionActiveModel"], "yolov8n");
+
+    // An engine with no detector of its own: the backend, and a null model
+    // that survives the null-strip so the receiver clears the column.
+    let idle = HeartbeatBase {
+        vision: Some(engine(LiveDetector::Off, "mock")),
+        ..base()
+    };
+    let v = build_payload(&idle, None);
+    assert_eq!(v["visionBackend"], "mock");
+    assert!(v.as_object().unwrap()["visionActiveModel"].is_null());
+
+    // No answer from the engine: both keys present as null, never a remembered
+    // backend.
+    let v = build_payload(&base(), None);
+    let obj = v.as_object().unwrap();
+    assert!(obj["visionBackend"].is_null());
+    assert!(obj["visionActiveModel"].is_null());
+}
+
+#[test]
+fn the_server_posture_rides_as_cloud_posture() {
+    let v = build_payload(&base(), None);
+    assert_eq!(v["cloudPosture"], "cloud");
+    let self_hosted = HeartbeatBase {
+        cloud_posture: "self_hosted".to_string(),
+        ..base()
+    };
+    assert_eq!(
+        build_payload(&self_hosted, None)["cloudPosture"],
+        "self_hosted"
+    );
+    // A mode the receiver does not name is left out, not guessed.
+    let typo = HeartbeatBase {
+        cloud_posture: "clould".to_string(),
+        ..base()
+    };
+    assert!(build_payload(&typo, None).get("cloudPosture").is_none());
 }

@@ -115,12 +115,13 @@ version = {attr = "ados.__version__"}
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["ados*"]
+# The committed dashboard and cockpit bundles under src/ados/{dashboard,cockpit}/
+# are not Python packages: the installer stages them into /opt/ados/share.
+exclude = ["ados.dashboard*", "ados.cockpit*"]
 
 [tool.setuptools.package-data]
 "ados.hal" = ["boards/*.yaml"]
 "ados.core" = ["defaults.yaml"]
-"ados.dashboard" = ["static/**/*"]
-"ados.cockpit" = ["static/**/*"]
 "ados.data" = ["*.json"]
 "ados.plugins.builtin.geofence" = ["manifest.yaml"]
 "ados.plugins.builtin.mavlink_inspector" = ["manifest.yaml"]

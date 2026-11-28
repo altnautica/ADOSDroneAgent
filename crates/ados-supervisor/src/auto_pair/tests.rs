@@ -433,3 +433,61 @@ fn attempt_counter_flips_to_cloud_relay_then_resets_on_pair() {
         serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(parsed["state"], "local");
 }
+
+fn age_secs(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .elapsed()
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn backdate(path: &std::path::Path, secs: u64) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(secs))
+        .unwrap();
+}
+
+#[test]
+fn refresh_rewrites_the_current_state_and_waits_for_the_first_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wfb_failover.json");
+    let mut w = FailoverWriter::with_path(path.clone());
+
+    // Nothing synced yet: nothing to refresh, no file invented.
+    w.refresh();
+    assert!(!path.exists());
+
+    w.sync(FailoverState::CloudRelay);
+    backdate(&path, 60);
+    assert!(age_secs(&path) >= 60);
+    w.refresh();
+    assert!(
+        age_secs(&path) < 10,
+        "refresh brings the reading back into its window"
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(parsed["state"], "cloud_relay");
+}
+
+#[tokio::test]
+async fn a_long_wait_keeps_the_failover_reading_fresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wfb_failover.json");
+    let mut w = FailoverWriter::with_path(path.clone());
+    w.sync(FailoverState::Local);
+    backdate(&path, 60);
+    let out = refreshing(&mut w, async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        7
+    })
+    .await;
+    assert_eq!(out, 7);
+    assert!(age_secs(&path) < 10);
+}

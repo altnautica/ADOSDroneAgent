@@ -10,12 +10,12 @@ import {
 import { useNow } from "@/hooks/use-now";
 import { useQuery } from "@tanstack/react-query";
 import { resourceQueryOptions } from "@/hooks/use-resource";
-import { roleLabel } from "@/lib/enum-labels";
+import { roleLabel } from "@ados/web-shared/enum-labels.ts";
 import { meshReadEnabled } from "@/lib/node-identity";
 import { liveData } from "@/lib/freshness";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
-import { ApiError } from "@/shared/api-fetch";
-import { fmtPct } from "@/shared/format";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import { fmtPct } from "@ados/web-shared/format.ts";
 
 // GET /api/v1/ground-station/mesh — the relay/receiver poll loop's mesh-state
 // snapshot (crates/ados-groundlink mesh/state.rs), served only while fresh; the

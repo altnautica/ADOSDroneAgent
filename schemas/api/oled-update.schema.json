@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The `PUT .../ui/oled` request body: the optional OLED contrast. Unknown keys\nare a deserialization error, which the axum `Json` extractor answers `422`.",
+  "properties": {
+    "brightness": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "OledUpdate",
+  "type": "object"
+}

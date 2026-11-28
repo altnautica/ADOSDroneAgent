@@ -4,8 +4,26 @@
 use std::time::Duration;
 
 use super::*;
-use crate::ipc::state_client::STATE_STALE_AFTER;
-use crate::ipc::StateIpcClient;
+use ados_control_core::ipc::state_client::STATE_STALE_AFTER;
+use ados_control_core::ipc::StateIpcClient;
+use serde_json::json;
+
+/// The FC slice as the JSON the route serves.
+fn fc_slice(snapshot: Option<&Value>) -> Value {
+    serde_json::to_value(super::fc_slice(snapshot)).unwrap()
+}
+
+/// The video slice as the JSON the route serves.
+fn video_slice(
+    camera: &CameraConfig,
+    state: &'static str,
+    ready: bool,
+    main: Option<&Map<String, Value>>,
+    sample: &Mutex<Option<(Instant, i64)>>,
+    now: Instant,
+) -> Value {
+    serde_json::to_value(super::video_slice(camera, state, ready, main, sample, now)).unwrap()
+}
 
 fn flying() -> Value {
     json!({

@@ -80,7 +80,7 @@ pub(in crate::daemon) fn spawn_command_pumps(
                                 origin: crate::follow_beacon::Origin::of_ipc(&peer),
                                 id: crate::follow_beacon::LinkId::Ipc(peer.conn),
                             };
-                            for batch in visor_frames(&fc, &mut framers, peer.conn, payload).await {
+                            for batch in visor_frames(&fc, &mut framers, peer.conn, payload) {
                                 crate::follow_beacon::observe(beacon, &batch, fc.clock().now_ns());
                                 if let Some((ipc, cloud)) = &route_eps {
                                     let ep = if origin == ClientOrigin::Relayed { cloud } else { ipc };
@@ -137,7 +137,7 @@ pub(in crate::daemon) fn spawn_command_pumps(
                     cmd = msp_inbound.recv() => match cmd {
                         Some(InboundCommand { payload, peer }) => {
                             let origin = ClientOrigin::from_ipc_peer(&peer);
-                            for batch in visor_frames(&fc, &mut framers, peer.conn, payload).await {
+                            for batch in visor_frames(&fc, &mut framers, peer.conn, payload) {
                                 fc.send_client_raw(&batch, origin, peer.injector.as_ref()).await;
                             }
                         }
@@ -154,13 +154,13 @@ pub(in crate::daemon) fn spawn_command_pumps(
 /// controller the flight-action filter must see whole frames, so a frame a
 /// writer split across two payloads is reassembled per connection first;
 /// everywhere else the payload passes unchanged.
-async fn visor_frames(
+fn visor_frames(
     fc: &FcConnection,
     framers: &mut ConnFramers,
     conn: u64,
     payload: Vec<u8>,
 ) -> Vec<Vec<u8>> {
-    if fc.is_visor() && fc.fc_variant().await.is_none() {
+    if fc.is_visor() && !fc.is_msp_fc() {
         framers.push(conn, &payload)
     } else {
         vec![payload]

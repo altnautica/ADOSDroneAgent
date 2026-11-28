@@ -155,6 +155,12 @@ pub fn run(args: &Args) -> Result<ExitCode> {
     //     own). Best-effort: the daemons + the GCS work without it.
     install_cli(&source);
 
+    // 2c. Stage the dashboard and cockpit bundles the control surface serves.
+    //     Best-effort: without them the node runs and the UI answers 503.
+    for failure in crate::steps::ui_bundles::stage_all(&source, &paths.share_dir()) {
+        println!("  ui: could not stage {failure}");
+    }
+
     // 3. Identity + operator config + optional pairing material.
     let device_id = write_identity_and_config(args, &paths, &profile)?;
 

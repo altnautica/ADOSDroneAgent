@@ -26,12 +26,12 @@ import { useFcIdentity } from "@/hooks/use-fc-identity";
 import { useDraftGuard } from "@/hooks/use-draft-guard";
 import { useMspCli, useMspSettings, useMspTelemetry } from "@/hooks/use-msp";
 import { cliCommandRisk, mspSaveBlock, parseEntry, useMspDrafts } from "@/lib/fc-config";
-import type { MspVariant } from "@/shared/api/fc-firmware";
-import type { MspSetting } from "@/shared/api/msp/fc-settings";
-import { gpsFixLabel } from "@/shared/api/msp/telemetry-decoders";
-import { toast } from "@/shared/api/toast";
-import { DASH, fmtNum, fmtPct, fmtRelativeTime, fmtVoltage } from "@/shared/format";
-import "@/shared/i18n";
+import type { MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
+import type { MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
+import { gpsFixLabel } from "@ados/web-shared/api/msp/telemetry-decoders.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { DASH, fmtNum, fmtPct, fmtRelativeTime, fmtVoltage } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
 
 function fwLabel(fw: MspVariant): string {
   return fw === "betaflight" ? "Betaflight" : "iNav";

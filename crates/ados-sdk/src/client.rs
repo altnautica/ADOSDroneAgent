@@ -314,7 +314,6 @@ mod media;
 mod peripheral;
 mod transport;
 mod vision;
-pub use dispatch::driver_kind_capability;
 use dispatch::*;
 pub use media::WhepAnswer;
 

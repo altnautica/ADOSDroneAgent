@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 from api_surface.kotlin import kotlin_method, kotlin_paths
@@ -22,6 +23,7 @@ from api_surface.patterns import (
     MODULE_SPECIFIER,
     MONOREPO,
     MONOREPO_MARKER,
+    REQUIRE_FAMILIES,
     TRAILING_JUNK,
 )
 from api_surface.routes import (
@@ -32,10 +34,30 @@ from api_surface.routes import (
     resolves,
     served_paths,
 )
-from api_surface.sites import is_test_source, logical_line, stated_method, unserved_method
+from api_surface.sites import (
+    is_generated_source,
+    is_test_source,
+    logical_line,
+    stated_method,
+    unserved_method,
+)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Fail when a client calls an agent route the agent does not serve."
+    )
+    parser.add_argument(
+        "--require",
+        action="append",
+        default=[],
+        choices=sorted(REQUIRE_FAMILIES),
+        help="client family whose source roots must be present (repeatable); "
+        "a missing root then fails the check outside the monorepo too",
+    )
+    args = parser.parse_args(argv or [])
+    required = {name for family in args.require for name in REQUIRE_FAMILIES[family]}
+
     table = served_paths()
     failures: list[tuple[str, Path, int, str]] = []
     fragments: list[tuple[str, Path, int, str]] = []
@@ -45,9 +67,10 @@ def main() -> int:
     in_monorepo = MONOREPO_MARKER.is_file()
     for name, root, exts in CLIENTS:
         if not root.exists():
-            if in_monorepo:
+            if in_monorepo or name in required:
                 missing.append((name, root))
-                print(f"  MISSING {name}: {root} (monorepo checkout, root expected)")
+                why = "required by --require" if name in required else "monorepo checkout"
+                print(f"  MISSING {name}: {root} ({why}, root expected)")
             else:
                 print(f"  skip {name}: {root} not in this checkout")
             continue
@@ -60,6 +83,8 @@ def main() -> int:
         files = [root] if root.is_file() else sorted(root.rglob("*"))
         for file in files:
             if not file.is_file() or file.suffix not in exts or is_test_source(file, root):
+                continue
+            if is_generated_source(file):
                 continue
             if any(part in BUILD_DIRS for part in file.relative_to(root).parts[:-1]):
                 continue
@@ -195,10 +220,13 @@ def main() -> int:
             "base the client appends to, add the base to BASE_PREFIXES."
         )
     if missing:
-        print(f"\n{len(missing)} client root(s) missing from the monorepo checkout:\n")
+        print(f"\n{len(missing)} expected client root(s) missing:\n")
         for name, root in missing:
             print(f"  {name}: {root}")
-        print("\nA client moved its sources. Update CLIENTS to the new root.")
+        print(
+            "\nEither the client moved its sources (update CLIENTS to the new root) "
+            "or the checkout this job expected is not beside the agent."
+        )
     if failures or fragments or method_failures or missing:
         return 1
 

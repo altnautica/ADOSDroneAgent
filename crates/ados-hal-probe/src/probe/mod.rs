@@ -2,6 +2,7 @@
 //! independently; the public signatures here are the contract those fills must
 //! match.
 
+pub mod cameras;
 pub mod cpu;
 pub mod serial;
 pub mod soc;

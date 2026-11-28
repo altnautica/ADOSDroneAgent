@@ -14,37 +14,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ados_plugin_host::host::{FlightServices, HostServices};
+#[path = "../../ados-plugin-host/tests/support/stub_host.rs"]
+mod stub_host;
 use ados_plugin_host::{EventBus, PluginIpcServer};
 use ados_protocol::framebus::{FrameDescriptor, FrameFormat, FRAMEBUS_DESCRIPTOR_VERSION};
 use ados_protocol::plugin::TokenIssuer;
 use ados_sdk::PluginIpcClient;
 use rmpv::Value;
+use stub_host::StubHost;
 use tokio::sync::broadcast;
 
 const PLUGIN_ID: &str = "com.example.vision";
 
 fn caps(items: &[&str]) -> BTreeSet<String> {
     items.iter().map(|s| s.to_string()).collect()
-}
-
-/// A host that arms a vision frame-descriptor stream from a broadcast channel
-/// the test pushes descriptors into. Every other host method stays at the
-/// trait default, which is all the vision-delivery path needs.
-struct VisionStreamHost {
-    frames: broadcast::Sender<Vec<u8>>,
-}
-
-impl FlightServices for VisionStreamHost {}
-
-impl HostServices for VisionStreamHost {
-    fn vision_subscribe_stream(
-        &self,
-        _plugin_id: &str,
-        _camera_id: &str,
-    ) -> Option<broadcast::Receiver<Vec<u8>>> {
-        Some(self.frames.subscribe())
-    }
 }
 
 struct Harness {
@@ -59,10 +42,8 @@ fn harness() -> Harness {
     let dir = tempfile::tempdir().expect("tempdir");
     let issuer = Arc::new(TokenIssuer::new(b"vision-delivery-secret".to_vec()));
     let bus = Arc::new(EventBus::new());
-    let (frames, _rx) = broadcast::channel(64);
-    let host = Arc::new(VisionStreamHost {
-        frames: frames.clone(),
-    });
+    let host = Arc::new(StubHost::new());
+    let frames = host.frames.clone();
     let server = PluginIpcServer::new(dir.path(), issuer.clone(), bus, host);
     let (path, accept) = server.serve_plugin(PLUGIN_ID).expect("bind plugin socket");
     Harness {

@@ -6,16 +6,16 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Dot, Row, SectionHeader } from "@/components/ui/data";
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import {
   VIDEO_LATENCY_PATH,
   VIDEO_STATUS_PATH,
   videoReceiveView,
   type VideoLatencyWire,
   type VideoStatusWire,
-} from "@/shared/api/video-receive";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+} from "@ados/web-shared/api/video-receive.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 export function VideoReceiveSection() {
   const { t } = useTranslation();

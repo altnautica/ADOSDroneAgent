@@ -42,6 +42,3 @@ MemoryMax=64M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-wfb-relay
-
-[Install]
-WantedBy=ados-supervisor.service

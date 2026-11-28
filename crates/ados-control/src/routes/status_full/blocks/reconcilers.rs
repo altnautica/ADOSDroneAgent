@@ -53,7 +53,9 @@ pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String
     let mut out: Vec<(String, Value)> = Vec::new();
 
     // --- Management-link guardian → `managementLink` ---------------------------
-    if let Some(ml) = crate::sidecar::read_versioned(&run_dir.join("mgmt-link.json"), "mgmt-link") {
+    if let Some(ml) =
+        ados_control_core::sidecar::read_versioned(&run_dir.join("mgmt-link.json"), "mgmt-link")
+    {
         if sidecar_fresh(&ml, now, MGMT_LINK_FRESH_S) {
             // The GCS clamp accepts the block only on a known state, so an
             // unrecognised verdict is dropped here rather than shipped.
@@ -81,9 +83,10 @@ pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String
     }
 
     // --- Reach-back mode → `mgmtLinkMode` + the two failover scalars -----------
-    if let Some(mf) =
-        crate::sidecar::read_versioned(&run_dir.join("mgmt-failover.json"), "mgmt-failover")
-    {
+    if let Some(mf) = ados_control_core::sidecar::read_versioned(
+        &run_dir.join("mgmt-failover.json"),
+        "mgmt-failover",
+    ) {
         if sidecar_fresh(&mf, now, MGMT_FAILOVER_FRESH_S) {
             if let Some(mode) = mf.get("mgmt_link_mode").and_then(Value::as_str) {
                 if matches!(mode, "primary" | "wifi_heartbeat" | "none") {
@@ -109,7 +112,8 @@ pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String
     // `usbRehomeCooldownSeconds` fixed is what now tells an operator that a
     // radio has been failing for a while — a number that keeps moving, rather
     // than a state that says the vehicle gave up.
-    if let Some(ur) = crate::sidecar::read_versioned(&run_dir.join("usb-rehome.json"), "usb-rehome")
+    if let Some(ur) =
+        ados_control_core::sidecar::read_versioned(&run_dir.join("usb-rehome.json"), "usb-rehome")
     {
         if sidecar_fresh(&ur, now, USB_REHOME_FRESH_S) {
             if let Some(state) = ur.get("usb_rehome_state").and_then(Value::as_str) {
@@ -146,7 +150,7 @@ pub(crate) fn read_reconciler_status_in(run_dir: &Path, now: f64) -> Vec<(String
         std::time::SystemTime::now(),
     );
     if let Reading::Fresh(ps) = reading {
-        crate::sidecar::warn_on_version_drift(&ps, "wifi-powersave");
+        ados_control_core::sidecar::warn_on_version_drift(&ps, "wifi-powersave");
         if let Some(ifaces) = ps.get("interfaces").and_then(Value::as_object) {
             let rows: Vec<Value> = ifaces
                 .iter()

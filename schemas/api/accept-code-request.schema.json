@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/pairing/accept` request body: the code Mission Control\ngenerated.",
+  "properties": {
+    "code": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "code"
+  ],
+  "title": "AcceptCodeRequest",
+  "type": "object"
+}

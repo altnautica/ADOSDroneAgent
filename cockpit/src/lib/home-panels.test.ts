@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { cloudHeartbeat, fcView, pushSample, sparkPoints, videoIdleReason, type CloudLink } from "@/lib/home-panels";
-import type { FcSnapshot } from "@/shared/api/types";
+import type { FcSnapshot } from "@ados/web-shared/api/types.ts";
 
 describe("sparkline ring", () => {
   it("keeps one sample per second and bounds the ring", () => {

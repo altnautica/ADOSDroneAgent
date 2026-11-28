@@ -1,0 +1,39 @@
+{
+  "$defs": {
+    "PluginSigner": {
+      "description": "One trusted signer on the wire.",
+      "properties": {
+        "first_party": {
+          "type": "boolean"
+        },
+        "signer_id": {
+          "type": "string"
+        },
+        "spki_base64": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "signer_id",
+        "spki_base64",
+        "first_party"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`{signers: [...]}`: the signer keys this node trusts, sorted by id.",
+  "properties": {
+    "signers": {
+      "items": {
+        "$ref": "#/$defs/PluginSigner"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "signers"
+  ],
+  "title": "PluginSigners",
+  "type": "object"
+}

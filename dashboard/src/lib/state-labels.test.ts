@@ -15,9 +15,9 @@ import {
   uplinkKindLabel,
   videoStateLabel,
   wfbStateLabel,
-} from "@/lib/state-labels";
+} from "@ados/web-shared/state-labels.ts";
 import { issueMessage } from "@/lib/validation-message";
-import { cloudModeLabel, nodeSubject } from "@/lib/enum-labels";
+import { cloudModeLabel, nodeSubject } from "@ados/web-shared/enum-labels.ts";
 
 const src = (rel: string) => readFileSync(path.resolve(__dirname, "..", rel), "utf8");
 
@@ -55,7 +55,7 @@ describe("state codes read as words", () => {
     expect(lora).toContain("loraSourceLabel(status.region.source)");
     expect(lora).not.toContain('r.rules.join(",")');
     expect(src("components/panels/video-panel.tsx")).toContain("wfbStateLabel(wfbState)");
-    expect(src("lib/status-tiles.ts")).toContain("videoStateLabel(vState)");
+    expect(src("../../web-shared/src/status-tiles.ts")).toContain("videoStateLabel(vState)");
     expect(src("routes/settings/capture-settings.tsx")).toContain("storageStateLabel(s.capture.state)");
   });
 });
@@ -91,7 +91,7 @@ describe("sensor, uplink and radio codes read as words", () => {
 
   it("shows the words, not the codes, on the diagnostics, tiles, network and LoRa surfaces", () => {
     expect(src("routes/diagnostics-route.tsx")).toContain("tempSensorLabel(firstTemp[0])");
-    const tiles = src("lib/status-tiles.ts");
+    const tiles = src("../../web-shared/src/status-tiles.ts");
     expect(tiles).toContain("uplinkKindLabel(");
     expect(tiles).toContain("cloudModeLabel(cloudMode)");
     expect(src("components/panels/network-panel.tsx")).toContain("uplinkKindLabel(uplink)");

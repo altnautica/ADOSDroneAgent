@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST .../local-bind` body. `role` defaults to the node's own bind role.",
+  "properties": {
+    "peer_device_id": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "role": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "LocalBindRequest",
+  "type": "object"
+}

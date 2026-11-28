@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { addRow, buildDoc, missingLocked, moveRow, parseControlsDoc, satisfiesLocked, setRowAction } from "@/lib/pad/bindings";
 import { DEFAULT_BINDINGS, LOCKED_ACTIONS, STOP_HOLD_MS, type ControlId, type PadBinding } from "@/lib/pad/ds4-map";
-import layout from "@/shared/cockpit-spec/layout.json";
+import layout from "@ados/web-shared/cockpit-spec/layout.json";
 import { GestureEngine, type EngineContext, type EngineEvent, type PadFrame } from "@/lib/pad/gesture-engine";
 
 const ctx: EngineContext = { pickerOpen: false, landed: false, rthActive: false, vehicleVtol: false, nativeSafety: false };

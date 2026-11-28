@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ados_plugin_host::{EventBus, NoopHost, PluginIpcServer};
+use ados_plugin_host::realhost::RealHost;
+use ados_plugin_host::{EventBus, PluginIpcServer};
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
 use ados_protocol::plugin::{Envelope, TokenIssuer, PROTOCOL_VERSION};
 use rmpv::Value;
@@ -66,7 +67,9 @@ fn harness() -> Harness {
     let dir = tempfile::tempdir().expect("tempdir");
     let issuer = Arc::new(TokenIssuer::new(b"round-trip-secret".to_vec()));
     let bus = Arc::new(EventBus::new());
-    let host = Arc::new(NoopHost);
+    // No mission mirror beside this state socket, so mission.read answers
+    // the empty mirror.
+    let host = Arc::new(RealHost::new().with_vehicle_state_socket(dir.path().join("state.sock")));
     let server = PluginIpcServer::new(dir.path(), issuer.clone(), bus, host);
     let (path, accept) = server.serve_plugin(PLUGIN_ID).expect("bind plugin socket");
     Harness {
@@ -183,8 +186,8 @@ async fn bad_hmac_token_is_rejected_at_handshake() {
 #[tokio::test]
 async fn granted_cap_runs_the_handler() {
     let h = harness();
-    // mission.read requires the mission.read cap; granted -> the NoopHost runs
-    // and returns the not_implemented shape (handler ran, host is unwired).
+    // mission.read requires the mission.read cap; granted -> the host reads
+    // the (absent) mission mirror and answers it as empty.
     let token = h
         .issuer
         .mint(PLUGIN_ID, &caps(&["mission.read"]), 600)
@@ -203,8 +206,8 @@ async fn granted_cap_runs_the_handler() {
         resp.error, None,
         "granted cap must not produce a gate error"
     );
-    assert_eq!(args_str(&resp, "error"), Some("not_implemented"));
-    assert_eq!(args_str(&resp, "method"), Some("mission.read"));
+    assert_eq!(args_bool(&resp, "present"), Some(false));
+    assert_eq!(args_str(&resp, "error"), None);
 }
 
 #[tokio::test]

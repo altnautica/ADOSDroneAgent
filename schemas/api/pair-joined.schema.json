@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /pair/join`: the mesh this relay joined and the receiver it reached,\nas the pairing daemon reports them.",
+  "properties": {
+    "mesh_id": true,
+    "ok": {
+      "description": "Always `true`.",
+      "type": "boolean"
+    },
+    "receiver_host": true
+  },
+  "required": [
+    "mesh_id",
+    "ok",
+    "receiver_host"
+  ],
+  "title": "PairJoined",
+  "type": "object"
+}

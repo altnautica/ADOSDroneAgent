@@ -1,0 +1,71 @@
+{
+  "$defs": {
+    "GamepadRecord": {
+      "description": "One attached controller.",
+      "properties": {
+        "connected": {
+          "description": "Always `true`: only attached controllers are listed.",
+          "type": "boolean"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "product": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": {
+          "description": "Always `usb`.",
+          "type": "string"
+        },
+        "vendor": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connected",
+        "device_id",
+        "name",
+        "path",
+        "product",
+        "type",
+        "vendor"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /gamepads`: the attached controllers and the persisted primary.",
+  "properties": {
+    "devices": {
+      "items": {
+        "$ref": "#/$defs/GamepadRecord"
+      },
+      "type": "array"
+    },
+    "primary_id": {
+      "description": "The primary controller's device id; `null` when none is chosen.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "devices",
+    "primary_id"
+  ],
+  "title": "GamepadList",
+  "type": "object"
+}

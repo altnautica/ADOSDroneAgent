@@ -4,8 +4,8 @@
 // disabled first, so the operator sees why before sliding. The arm state comes
 // from the dashboard snapshot, which reports only what the heartbeat said.
 
-import { ApiError, apiFetch, errorDetail } from "@/shared/api-fetch";
-import type { DashboardSnapshot } from "@/shared/api/types";
+import { ApiError, apiFetch, errorDetail } from "@ados/web-shared/api-fetch.ts";
+import type { DashboardSnapshot } from "@ados/web-shared/api/types.ts";
 
 export const DASHBOARD_SNAPSHOT_PATH = "/api/v1/dashboard/snapshot";
 

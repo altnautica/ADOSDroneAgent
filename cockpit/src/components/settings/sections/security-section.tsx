@@ -27,23 +27,23 @@ import {
   type PinFormProblem,
   type PinState,
   type WsEnforceStep,
-} from "@/lib/settings/security";
-import { CLOSED_GATE, type ConfirmGate } from "@/lib/settings/apply-form";
+} from "@ados/web-shared/settings/security.ts";
+import { CLOSED_GATE, type ConfirmGate } from "@ados/web-shared/settings/apply-form.ts";
 import { cn } from "@/lib/utils";
-import { apiFetch } from "@/shared/api-fetch";
-import { getApiKey } from "@/shared/api-key";
-import { fetchPinStatus, lockMessage, setDashboardPin, PIN_MAX_LENGTH, type PinSubmitResult } from "@/shared/api/pin";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { getApiKey } from "@ados/web-shared/api-key.ts";
+import { fetchPinStatus, lockMessage, setDashboardPin, PIN_MAX_LENGTH, type PinSubmitResult } from "@ados/web-shared/api/pin.ts";
 import {
   clearApiKey,
   clearDashboardPin,
   rotateApiKey,
   rotatedOperatorKey,
   type RotatedApiKey,
-} from "@/shared/api/security";
-import { toast, toastFromError } from "@/shared/api/toast";
-import type { PairingInfoLite } from "@/shared/use-profile";
-import { useResource } from "@/shared/use-resource";
-import "@/shared/i18n";
+} from "@ados/web-shared/api/security.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import type { PairingInfoLite } from "@ados/web-shared/use-profile.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
+import "@ados/web-shared/i18n.ts";
 
 import { SectionGroup, SlideConfirmDialog } from "./section-kit";
 import { useAgentConfig, useLeafWriter } from "./section-hooks";

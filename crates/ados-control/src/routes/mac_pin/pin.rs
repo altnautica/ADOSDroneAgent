@@ -4,7 +4,7 @@ use super::*;
 
 /// The `POST /api/v1/network/mac/pin` request body: a required interface, an optional explicit
 /// MAC, and an optional live-apply flag (default false).
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MacPinRequest {
     pub iface: String,
     #[serde(default)]
@@ -32,26 +32,39 @@ pub(super) const NOTE_PINNED_NEXT_BOOT: &str =
 /// merges the override into the config, and (optionally + gated) re-tags the live
 /// interface. Degrades to the documented `400`/`500` error-object bodies on each
 /// guard; never panics on a seam fault.
+#[allow(clippy::result_large_err)]
 pub async fn post_mac_pin(
     State(state): State<AppState>,
     Json(req): Json<MacPinRequest>,
-) -> Response {
+) -> Result<Json<MacPinned>, Response> {
     post_mac_pin_at(&state.pairing_paths.config, &state_file_path(), req).await
+}
+
+/// `POST /api/v1/network/mac/pin` answer. Fields in sorted wire order.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct MacPinned {
+    #[serde(rename = "adapterKey")]
+    pub adapter_key: String,
+    #[serde(rename = "appliedLive")]
+    pub applied_live: bool,
+    pub iface: String,
+    pub mac: String,
+    pub note: String,
+    pub persisted: bool,
+    pub status: String,
 }
 
 /// The pin logic against explicit config + state-file paths. The public handler
 /// resolves both from the app state / env; this takes them directly so a test can
 /// point them at temp paths without mutating process-global env.
+#[allow(clippy::result_large_err)]
 pub(super) async fn post_mac_pin_at(
     config_path: &Path,
     state_path: &Path,
     req: MacPinRequest,
-) -> Response {
+) -> Result<Json<MacPinned>, Response> {
     // 0. The adapter's stable identity: overrides are keyed by it, never by name.
-    let key = match adapter_key_or_400(state_path, &req.iface) {
-        Ok(k) => k,
-        Err(resp) => return *resp,
-    };
+    let key = adapter_key_or_400(state_path, &req.iface).map_err(|resp| *resp)?;
     // 1. Resolve the MAC: the body value (trimmed) wins; an empty body MAC falls
     //    back to the state file's learner-proposed value for the interface.
     let mut mac = req.mac.as_deref().unwrap_or("").trim().to_string();
@@ -61,27 +74,31 @@ pub(super) async fn post_mac_pin_at(
         }
     }
     if mac.is_empty() {
-        return crate::routes::error::coded(
+        return Err(ados_control_core::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_NO_MAC",
             "provide a MAC, or pin a candidate that already has a proposed value",
-        );
+        ));
     }
 
     // 2. Validate against the 6-octet colon/dash form, then normalise to lowercase
     //    colon form.
     if !mac_is_valid(&mac) {
-        return crate::routes::error::coded(
+        return Err(ados_control_core::routes::error::coded(
             StatusCode::BAD_REQUEST,
             "E_BAD_MAC",
             format!("malformed MAC: {mac}"),
-        );
+        ));
     }
     let mac = normalise_mac(&mac);
 
     // 3. Merge the override into the config + persist. A fault is the E_PERSIST 500.
     if let Err(e) = config_set_override(config_path, &key, &mac) {
-        return crate::routes::error::coded(StatusCode::INTERNAL_SERVER_ERROR, "E_PERSIST", e);
+        return Err(ados_control_core::routes::error::coded(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "E_PERSIST",
+            e,
+        ));
     }
     let persisted = true;
 
@@ -107,19 +124,15 @@ pub(super) async fn post_mac_pin_at(
         }
     };
 
-    (
-        StatusCode::OK,
-        Json(json!({
-            "status": "ok",
-            "iface": req.iface,
-            "adapterKey": key,
-            "mac": mac,
-            "persisted": persisted,
-            "appliedLive": outcome.applied_live,
-            "note": outcome.note,
-        })),
-    )
-        .into_response()
+    Ok(Json(MacPinned {
+        adapter_key: key,
+        applied_live: outcome.applied_live,
+        iface: req.iface,
+        mac,
+        note: outcome.note,
+        persisted,
+        status: "ok".into(),
+    }))
 }
 
 /// The `apply_now` decision: refuse when the config flag is off, when the

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { canTurnBaseOff, surveyFraction, surveyRequest } from "@/lib/gnss-model";
-import type { GnssBase } from "@/shared/api/sensors";
+import type { GnssBase } from "@ados/web-shared/api/sensors.ts";
 
 const base = (over: Partial<GnssBase>): GnssBase => ({
   mode: "survey",

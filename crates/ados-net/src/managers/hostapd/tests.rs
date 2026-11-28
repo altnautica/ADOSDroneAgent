@@ -35,20 +35,6 @@ fn short_id_takes_four_hex_uppercased_and_pads() {
 }
 
 #[test]
-fn the_ap_country_follows_the_operators_pinned_region() {
-    // It was a hardcoded IN while the radio's own reconciler defaulted to
-    // US, so a stock box declared two different jurisdictions at once.
-    assert_eq!(ados_protocol::ap_country::from_yaml(""), "US");
-    assert_eq!(
-        ados_protocol::ap_country::from_yaml(
-            "network:\n  regulatory:\n    mode: region\n    region: IN\n"
-        ),
-        "IN",
-        "an operator who pins a region still gets it"
-    );
-}
-
-#[test]
 fn concurrent_first_boot_generation_converges_on_one_value() {
     // Several processes resolve this on a fresh boot — the native AP
     // manager, the Python one, and (before it was made read-only) a status

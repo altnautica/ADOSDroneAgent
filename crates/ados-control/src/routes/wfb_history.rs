@@ -12,9 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use ados_protocol::wfb_status::{
-    build_status_from_stats_file_at, now_unix_micros, WfbStatusConfig,
-};
+use ados_protocol::wfb_status::{build_status_from_stats_file_at, now_unix_micros};
 use serde_json::{json, Map, Value};
 
 /// How often the sampler reads the sidecar.
@@ -109,7 +107,8 @@ pub async fn run_sampler(config_path: PathBuf, run_dir: PathBuf) {
 async fn sample_once(config_path: &Path, sidecar: &Path) -> Value {
     let (config_path, sidecar) = (config_path.to_path_buf(), sidecar.to_path_buf());
     tokio::task::spawn_blocking(move || {
-        build_status_from_stats_file_at(&WfbStatusConfig::load(&config_path), &sidecar)
+        let cfg = ados_config::wfb_status::load(&config_path).unwrap_or_default();
+        build_status_from_stats_file_at(&cfg, &sidecar)
     })
     .await
     .unwrap_or(Value::Null)

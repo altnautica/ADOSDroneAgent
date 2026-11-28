@@ -12,7 +12,7 @@ import {
   rangeWord,
   type SensorsHealth,
   type SensorWord,
-} from "@/shared/hud/sensor-health";
+} from "@ados/web-shared/hud/sensor-health.ts";
 
 function Word({ w }: { w: SensorWord }) {
   return (

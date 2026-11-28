@@ -1,7 +1,7 @@
 //! `flight.rate_setpoint.send`: a plugin's thrust reaches the wire as thrust.
 
 use super::*;
-use crate::frame_link::{FrameLink, Wire, LINK_DEPTH};
+use ados_protocol::frame_link::{FrameLink, Wire, LINK_DEPTH};
 use ados_protocol::ipc::{InboundCommand, IpcBroadcast};
 use ados_protocol::mavlink::{parse_v2, MavMessage};
 use std::time::Duration;

@@ -7,8 +7,15 @@
 
 import { Delete, X } from "lucide-react";
 
-import type { NumberBound } from "@/lib/settings-schema";
 import { cn } from "@/lib/utils";
+
+/** The legal window the pad shows; an integer field hides the decimal point. */
+export interface PadBound {
+  min?: number;
+  max?: number;
+  step?: number;
+  int?: boolean;
+}
 
 function Key({
   children,
@@ -46,7 +53,7 @@ export function OnScreenNumpad({
 }: {
   value: string;
   onChange: (next: string) => void;
-  bound?: NumberBound;
+  bound?: PadBound;
 }) {
   const isInt = bound?.int ?? false;
   const allowSign = bound?.min == null || bound.min < 0;

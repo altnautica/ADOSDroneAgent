@@ -15,8 +15,8 @@ import {
   setShareUplink,
   setUplinkPriority,
   type GsNetworkView,
-} from "@/shared/api/uplink";
-import { toast, toastFromError } from "@/shared/api/toast";
+} from "@ados/web-shared/api/uplink.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 
 const POLL_MS = 5_000;
 

@@ -2,12 +2,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::http::Method;
-use serde_json::Value;
+use axum::response::IntoResponse;
+use serde_json::{json, Value};
 
 use super::*;
-use crate::auth::PairingState;
-use crate::security_state::SecurityState;
-use crate::state::PairingPaths;
+use ados_control_core::auth::PairingState;
+use ados_control_core::security_state::SecurityState;
+use ados_control_core::state::PairingPaths;
 
 const PAIRING_KEY: &str = "pairing-key-for-tests";
 const OLD_OPERATOR_KEY: &str = "operator-key-before-rotation";
@@ -39,15 +40,15 @@ fn node(dir: &Path) -> AppState {
     );
     AppState::new(
         pairing,
-        crate::ipc::StateIpcClient::disconnected(),
-        crate::ipc::MavlinkIpcClient::new(dir.join("absent-mavlink.sock")),
-        crate::ipc::LogdQueryClient::new(dir.join("absent-logd.sock")),
+        ados_control_core::ipc::StateIpcClient::disconnected(),
+        ados_control_core::ipc::MavlinkIpcClient::new(dir.join("absent-mavlink.sock")),
+        ados_control_core::ipc::LogdQueryClient::new(dir.join("absent-logd.sock")),
         dir.join("board.json"),
         test_paths(dir),
-        Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+        Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
             dir.join("dashboard-pin.json"),
         )),
-        Arc::new(crate::mcp::McpTokenStore::with_path(
+        Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
             dir.join("mcp-token.json"),
         )),
     )
@@ -91,7 +92,9 @@ fn config_text(dir: &Path) -> String {
 async fn rotate_returns_a_fresh_key_once_with_its_stamp() {
     let dir = tempfile::tempdir().unwrap();
     let state = paired_node(dir.path());
-    let resp = rotate_api_key(State(state), on_box(), HeaderMap::new()).await;
+    let resp = rotate_api_key(State(state), on_box(), HeaderMap::new())
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_of(resp).await;
     let object = body.as_object().unwrap();
@@ -116,7 +119,9 @@ async fn after_rotate_the_old_key_is_refused_and_the_new_one_accepted() {
     let state = paired_node(dir.path());
     assert!(state.pairing.credential_valid(Some(OLD_OPERATOR_KEY)));
 
-    let resp = rotate_api_key(State(state.clone()), on_box(), HeaderMap::new()).await;
+    let resp = rotate_api_key(State(state.clone()), on_box(), HeaderMap::new())
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     let body = body_of(resp).await;
     let new_key = body["api_key"].as_str().unwrap();
@@ -144,7 +149,9 @@ async fn back_to_back_rotations_each_take_effect_at_once() {
         // interval: the replacement key is the same length, so only the
         // route's own invalidation can surface it.
         assert!(state.pairing.credential_valid(Some(&previous)));
-        let resp = rotate_api_key(State(state.clone()), on_box(), HeaderMap::new()).await;
+        let resp = rotate_api_key(State(state.clone()), on_box(), HeaderMap::new())
+            .await
+            .into_response();
         assert_eq!(resp.status(), StatusCode::OK);
         let key = body_of(resp).await["api_key"].as_str().unwrap().to_string();
         assert!(
@@ -161,7 +168,9 @@ async fn clear_removes_the_operator_key_and_keeps_the_pairing_key() {
     let dir = tempfile::tempdir().unwrap();
     let state = paired_node(dir.path());
     assert!(state.pairing.credential_valid(Some(OLD_OPERATOR_KEY)));
-    let resp = clear_api_key(State(state.clone()), on_box(), HeaderMap::new()).await;
+    let resp = clear_api_key(State(state.clone()), on_box(), HeaderMap::new())
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(body_of(resp).await, json!({ "ok": true }));
 
@@ -177,7 +186,9 @@ async fn clear_removes_the_operator_key_and_keeps_the_pairing_key() {
 async fn clearing_an_unset_key_writes_nothing_and_answers_ok() {
     let dir = tempfile::tempdir().unwrap();
     let state = node(dir.path());
-    let resp = clear_api_key(State(state), on_box(), HeaderMap::new()).await;
+    let resp = clear_api_key(State(state), on_box(), HeaderMap::new())
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(body_of(resp).await, json!({ "ok": true }));
     assert!(!dir.path().join("config.yaml").exists());
@@ -191,10 +202,14 @@ async fn a_relayed_request_is_refused_and_changes_nothing() {
 
     // A radio-relayed request arrives on loopback, so it is classed on-box;
     // the relay marker alone must refuse it.
-    let rotate = rotate_api_key(State(state.clone()), on_box(), relayed()).await;
+    let rotate = rotate_api_key(State(state.clone()), on_box(), relayed())
+        .await
+        .into_response();
     assert_eq!(rotate.status(), StatusCode::FORBIDDEN);
     assert!(body_of(rotate).await.get("api_key").is_none());
-    let clear = clear_api_key(State(state.clone()), on_box(), relayed()).await;
+    let clear = clear_api_key(State(state.clone()), on_box(), relayed())
+        .await
+        .into_response();
     assert_eq!(clear.status(), StatusCode::FORBIDDEN);
 
     assert_eq!(config_text(dir.path()), before);
@@ -207,9 +222,13 @@ async fn a_remote_or_unclassified_caller_is_refused() {
     let state = paired_node(dir.path());
     let before = config_text(dir.path());
     for caller in [Some(Extension(CallerClass::Remote)), None] {
-        let rotate = rotate_api_key(State(state.clone()), caller, HeaderMap::new()).await;
+        let rotate = rotate_api_key(State(state.clone()), caller, HeaderMap::new())
+            .await
+            .into_response();
         assert_eq!(rotate.status(), StatusCode::FORBIDDEN);
-        let clear = clear_api_key(State(state.clone()), caller, HeaderMap::new()).await;
+        let clear = clear_api_key(State(state.clone()), caller, HeaderMap::new())
+            .await
+            .into_response();
         assert_eq!(clear.status(), StatusCode::FORBIDDEN);
     }
     assert_eq!(config_text(dir.path()), before);
@@ -220,13 +239,24 @@ async fn the_operator_lan_may_change_the_key() {
     let dir = tempfile::tempdir().unwrap();
     let state = paired_node(dir.path());
     let caller = Some(Extension(CallerClass::OperatorLan));
-    let resp = clear_api_key(State(state), caller, HeaderMap::new()).await;
+    let resp = clear_api_key(State(state), caller, HeaderMap::new())
+        .await
+        .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
 }
 
 #[test]
+fn the_rotate_answer_keeps_the_sorted_wire_order() {
+    crate::routes::wire::assert_sorted_wire(&ApiKeyRotated {
+        api_key: "ados_x".into(),
+        ok: true,
+        rotated_at: "2026-01-01T00:00:00Z".into(),
+    });
+}
+
+#[test]
 fn both_routes_are_registered_natively() {
-    let table = crate::routing::native_route_table();
+    let table = crate::routes::native_route_table();
     for (method, path) in [("POST", ROTATE_PATH), ("DELETE", CLEAR_PATH)] {
         assert!(
             table.iter().any(|(m, p)| m == method && *p == path),
@@ -237,6 +267,12 @@ fn both_routes_are_registered_natively() {
 
 #[test]
 fn no_mcp_token_scope_reaches_either_route() {
-    assert_eq!(crate::mcp::route_scope(&Method::POST, ROTATE_PATH), None);
-    assert_eq!(crate::mcp::route_scope(&Method::DELETE, CLEAR_PATH), None);
+    assert_eq!(
+        ados_control_core::mcp::route_scope(&Method::POST, ROTATE_PATH),
+        None
+    );
+    assert_eq!(
+        ados_control_core::mcp::route_scope(&Method::DELETE, CLEAR_PATH),
+        None
+    );
 }

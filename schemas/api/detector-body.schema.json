@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT /api/vision/detector` body: the model to make active, plus an\noptional explicit path for a sideloaded model the engine cannot resolve from\nthe registry id alone.",
+  "properties": {
+    "model_id": {
+      "type": "string"
+    },
+    "model_path": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "model_id"
+  ],
+  "title": "DetectorBody",
+  "type": "object"
+}

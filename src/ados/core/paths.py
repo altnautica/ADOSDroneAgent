@@ -194,7 +194,6 @@ PAIRING_JSON = (
     else ADOS_ETC_DIR / "pairing.json"
 )
 PROFILE_CONF = ADOS_ETC_DIR / "profile.conf"
-BOARD_OVERRIDE_PATH = ADOS_ETC_DIR / "board_override"
 DISPLAY_CONF_PATH = ADOS_ETC_DIR / "display.conf"
 AP_PASSPHRASE_PATH = ADOS_ETC_DIR / "ap-passphrase"
 # Stable-MAC pin verdicts per USB WiFi adapter. Written by the installer's

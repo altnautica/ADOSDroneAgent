@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "device_id": {
+      "default": null,
+      "description": "The drone the ticket is minted for. Optional only while exactly one\ndrone is registered.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "request": {
+      "description": "The config op to relay: `{\"op\":\"get\"}` or\n`{\"op\":\"put\",\"key\":\"…\",\"value\":\"…\"}`."
+    },
+    "timeout_ms": {
+      "default": null,
+      "description": "Per-request deadline in milliseconds; the daemon clamps it.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "request"
+  ],
+  "title": "RelayedConfigRequest",
+  "type": "object"
+}

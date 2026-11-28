@@ -33,6 +33,8 @@ pub struct RunSnapshots {
     pub wheel: Option<PathBuf>,
     /// The config as it was before this run migrated it.
     pub config: Option<PathBuf>,
+    /// The systemd units as they were before this run's systemd step.
+    pub units: Option<PathBuf>,
 }
 
 fn run_header() -> String {
@@ -85,6 +87,7 @@ pub fn read_run_snapshots(record: &Path) -> RunSnapshots {
         match line.split_once(' ') {
             Some((KIND_WHEEL, p)) => snaps.wheel = Some(PathBuf::from(p)),
             Some((KIND_CONFIG, p)) => snaps.config = Some(PathBuf::from(p)),
+            Some((super::units::KIND_UNITS, p)) => snaps.units = Some(PathBuf::from(p)),
             _ => {}
         }
     }
@@ -199,6 +202,7 @@ mod tests {
         let snaps = RunSnapshots {
             wheel: Some(dir.path().join("a.whl")),
             config: None,
+            units: None,
         };
         let out = restore_snapshots(&snaps, &dir.path().join("config.yaml"), |_| {
             Err("boom".to_string())

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import i18n from "@/shared/i18n";
+import i18n from "@ados/web-shared/i18n.ts";
 import {
   captureStateKey,
   hubTransportWord,

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/mavlink/signing/counters`: the observational signed-frame\ncounters. Nothing observes signed frames on the node, so `observed` is\nfalse and every count is null.",
+  "properties": {
+    "last_signed_rx_at": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "observed": {
+      "type": "boolean"
+    },
+    "rx_signed_count": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tx_signed_count": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "observed",
+    "tx_signed_count",
+    "rx_signed_count",
+    "last_signed_rx_at"
+  ],
+  "title": "SigningCounters",
+  "type": "object"
+}

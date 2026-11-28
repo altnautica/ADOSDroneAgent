@@ -1,6 +1,6 @@
-import i18n from "@/shared/i18n";
-import type { ParamMetadata } from "@/shared/api/param-metadata";
-import { formatParamValue } from "@/shared/api/params";
+import i18n from "@ados/web-shared/i18n.ts";
+import type { ParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
+import { formatParamValue } from "@ados/web-shared/api/params.ts";
 
 /** Current value decorated with its enum label or set bitmask flags, when
  *  the metadata names them. */

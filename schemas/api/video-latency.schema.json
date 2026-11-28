@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/video/latency`: the latest SEI-probe latency, or why there is\nnone. `source` is `sei` (or the probe's own label) for a reading, and\n`stale`, `unavailable` or `read_failed` for the degraded shapes, which carry\n`latency_ms: null`. The reading fields are the probe's numbers as it wrote\nthem (a number or null). Fields in sorted wire order.",
+  "properties": {
+    "age_s": {
+      "description": "Age in seconds of a stale reading (null when it cannot be established).\nPresent only on the `stale` shape.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "ewma_ms": {
+      "description": "Absent on the `unavailable` and `read_failed` shapes."
+    },
+    "latency_ms": true,
+    "samples": {
+      "description": "Absent on the `unavailable` and `read_failed` shapes."
+    },
+    "source": true
+  },
+  "required": [
+    "latency_ms",
+    "source"
+  ],
+  "title": "VideoLatency",
+  "type": "object"
+}

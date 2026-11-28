@@ -1,4 +1,4 @@
-// Voice prompts (Settings › Sound › Voice prompts, default on): spoken
+// Spoken prompts (Settings › Sound › Spoken prompts, default on): spoken
 // handovers, RTH, low battery and mission-state changes through the browser's
 // speech synthesis. Persisted to localStorage per surface.
 

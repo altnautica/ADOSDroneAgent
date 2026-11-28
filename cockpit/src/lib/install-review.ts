@@ -3,7 +3,7 @@
 // critical grant needs the "understood" switch, and a critical grant (or a
 // critical plugin) also waits out a cool-off. Pure, so the gate is testable.
 
-import { requiresCoolOff, type PluginManifestSummary } from "@/shared/api/plugin-install";
+import { requiresCoolOff, type PluginManifestSummary } from "@ados/web-shared/api/plugin-install.ts";
 
 export const COOL_OFF_SECONDS = 3;
 

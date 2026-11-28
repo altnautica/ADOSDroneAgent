@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`DELETE /api/v1/network/mac/{iface}` answer. `status` is `error` (with\n`message`) while the pin is still in force. Fields in sorted wire order.",
+  "properties": {
+    "adapterKey": {
+      "type": "string"
+    },
+    "iface": {
+      "type": "string"
+    },
+    "link_error": {
+      "description": "Why an existing `.link` could not be removed.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "note": {
+      "type": "string"
+    },
+    "persist_error": {
+      "description": "Why the config store refused the override removal.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "removedLinkFile": {
+      "type": "boolean"
+    },
+    "removedOverride": {
+      "type": "boolean"
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "adapterKey",
+    "iface",
+    "note",
+    "removedLinkFile",
+    "removedOverride",
+    "status"
+  ],
+  "title": "MacUnpinned",
+  "type": "object"
+}

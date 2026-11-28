@@ -211,7 +211,8 @@ impl Pilot {
     /// No operator surface heard from for `pilot.link_loss_s`.
     pub fn link_lost(&self, now_ms: u64) -> bool {
         let window = u64::from(self.settings.pilot.link_loss_s) * 1000;
-        self.failsafe
+        self.fs
+            .timers
             .surface_silence_ms(now_ms)
             .is_some_and(|s| s >= window)
     }

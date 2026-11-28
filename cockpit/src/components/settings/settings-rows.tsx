@@ -1,9 +1,9 @@
 // The 48px drill-down rows for the Settings tree. One `PathRow` renders any
-// config leaf or group from its JSON value + the schema hints: an object drills
+// config leaf or group from its JSON value + the config schema: an object drills
 // in, a safe boolean flips inline, a list is shown read-only (the config PUT
-// writes scalar leaves only), and every other scalar opens its touch editor. A
-// reboot-gated path carries a small "restart" chip so the operator sees the
-// cost before they open it.
+// writes scalar leaves only), a secret never shows its value, and every other
+// scalar opens its touch editor. A reboot-gated path carries a small "restart"
+// chip so the operator sees the cost before they open it.
 
 import { useState } from "react";
 import { ChevronRight, List } from "lucide-react";
@@ -11,15 +11,8 @@ import { useTranslation } from "react-i18next";
 
 import { markRebootPending, type WriteResult } from "@/stores/config-store";
 import type { AgentConfig, ConfigValue } from "@/lib/types";
-import {
-  formatDisplayValue,
-  getAtPath,
-  isGroup,
-  isReadOnly,
-  leafKind,
-  needsReboot,
-  prettify,
-} from "@/lib/settings-schema";
+import { formatDisplayValue, getAtPath, isGroup, isReadOnly, prettify, widgetKind } from "@/lib/settings-schema";
+import { isSecret, needsReboot, type ConfigSchema } from "@ados/web-shared/config-schema.ts";
 import { cn } from "@/lib/utils";
 import { Toggle } from "@/components/settings/widgets";
 
@@ -36,6 +29,7 @@ function RestartChip() {
 interface PathRowProps {
   path: string;
   config: AgentConfig | null;
+  schema: ConfigSchema;
   onDrill: (path: string) => void;
   onEdit: (path: string) => void;
   write: (path: string, value: string) => Promise<WriteResult>;
@@ -45,7 +39,7 @@ interface PathRowProps {
 
 /** Render one config path as a drill / toggle / editor row. Returns null when
  *  the path is absent on this profile (a curated leaf that does not exist). */
-export function PathRow({ path, config, onDrill, onEdit, write, label }: PathRowProps) {
+export function PathRow({ path, config, schema, onDrill, onEdit, write, label }: PathRowProps) {
   const { t } = useTranslation();
   const value = getAtPath(config, path);
   const [busy, setBusy] = useState(false);
@@ -55,8 +49,9 @@ export function PathRow({ path, config, onDrill, onEdit, write, label }: PathRow
   if (value === undefined) return null; // not present on this profile — skip
 
   const name = label ?? prettify(path.split(".").pop() ?? path);
-  const reboot = needsReboot(path);
-  const kind = leafKind(path, value);
+  const reboot = needsReboot(schema, path);
+  const kind = widgetKind(schema, path, value);
+  const secret = isSecret(schema, path);
 
   // ── an object → a group drill row ──
   if (isGroup(value)) {
@@ -107,7 +102,7 @@ export function PathRow({ path, config, onDrill, onEdit, write, label }: PathRow
           <div className="truncate text-[0.75rem] text-muted-foreground">{t("cockpit.settingsSections.tree.readOnly")}</div>
         </div>
         <span className="shrink-0 font-mono text-[0.82rem] text-muted-foreground">
-          {value === "" ? t("cockpit.settingsSections.tree.autoDetect") : formatDisplayValue(path, value)}
+          {value === "" ? t("cockpit.settingsSections.tree.autoDetect") : formatDisplayValue(secret, value)}
         </span>
       </div>
     );
@@ -165,7 +160,7 @@ export function PathRow({ path, config, onDrill, onEdit, write, label }: PathRow
             value === null || value === "" ? "text-muted-foreground" : "text-hud-primary",
           )}
         >
-          {formatDisplayValue(path, value)}
+          {formatDisplayValue(secret, value)}
         </span>
         <ChevronRight className="h-[1.2rem] w-[1.2rem] shrink-0 text-muted-foreground" aria-hidden />
       </div>

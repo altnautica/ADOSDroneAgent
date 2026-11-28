@@ -234,8 +234,8 @@ impl FcConnection {
     /// visor whose flight controller speaks MAVLink, `data` without its
     /// flight-action frames; elsewhere (and to an MSP board, which does not
     /// parse MAVLink frames) `data` unchanged.
-    pub(crate) async fn visor_admit<'a>(&self, data: &'a [u8]) -> Cow<'a, [u8]> {
-        if !self.is_visor() || self.fc_variant().await.is_some() {
+    pub(crate) fn visor_admit<'a>(&self, data: &'a [u8]) -> Cow<'a, [u8]> {
+        if !self.is_visor() || self.is_msp_fc() {
             return Cow::Borrowed(data);
         }
         let (kept, refused) = strip_flight_actions(data);

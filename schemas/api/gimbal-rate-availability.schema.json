@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Whether a surface should offer the rate pad.",
+  "properties": {
+    "available": {
+      "type": "boolean"
+    },
+    "reason": {
+      "description": "Why the pad is not offered; `null` when it is.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "available",
+    "reason"
+  ],
+  "title": "GimbalRateAvailability",
+  "type": "object"
+}

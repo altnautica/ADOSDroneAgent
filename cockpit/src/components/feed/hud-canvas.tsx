@@ -37,9 +37,9 @@ import {
   tapeTicks,
 } from "@/lib/hud-geometry";
 import type { VehicleState } from "@/lib/types";
-import { bearingDeg, haversineM } from "@/shared/format";
-import { fmtDistance, fmtSigned1 } from "@/shared/hud/format";
-import { specText } from "@/shared/hud/spec-text";
+import { bearingDeg, haversineM } from "@ados/web-shared/format.ts";
+import { fmtDistance, fmtSigned1 } from "@ados/web-shared/hud/format.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useFlightStore, type HomePoint } from "@/stores/flight-store";
 import { useSettingsStore, type AltRef } from "@/stores/settings-store";
 

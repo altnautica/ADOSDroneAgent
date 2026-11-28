@@ -6,6 +6,27 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.124.34] - 2026-11-28
+
+Release together with the follow-me 0.7.2, MAVLink gimbal v2 1.5.5, SIYI pod 0.6.5 and FLIR Lepton 1.4.5 extensions, with the bundled catalog pointing at them: earlier releases of those extensions use `ctx.config_kv` or the `flight` tool class, which this version refuses.
+
+### Changed
+- The native front is split by domain into `ados-control-core`, `ados-control-gs`, `ados-control-plugins` and `ados-control-flight`, composed by `ados-control`; one route table stays the single source.
+- `/api/vision` is served natively: the model list, download and status, plugin model delivery and the detection stream. Four Python prefixes remain (setup, both peripherals, display).
+- The video service discovers cameras natively (`ados-hal-probe` `probe::cameras`: rpicam and V4L2 with the unplugged-node filter) and writes the `cameras-discovered` sidecar itself; the Python discovery helper is gone.
+- The SEI latency tap runs inside the video service: one `ffmpeg` session copies `main` to Annex-B and the service parses the latency and frame-identity SEI, on wall time or on the simulator's clock. The latency file keeps its fields; the Python tap and parser are gone.
+- systemd is the only process-death restarter; services are no longer `WantedBy=` the supervisor, whose start decides which units come up for the profile. Upgrades remove the old enable links.
+- `FcConnection` holds one async lock (the writer); identity is published on a watch channel and liveness and scheduling state use plain locks, so the forwarding path takes no lock.
+- `ados-cloud` no longer links the video service or the plugin-host daemon; video status readers, frame-link and config readers moved to `ados-protocol` and `ados-config`.
+- The plugin host implements every host method itself; eight methods no plugin could use and seven capabilities that gated nothing are removed from the catalog and the SDKs.
+- ADOS Pilot's failsafes and launch are components (`Failsafes`, `Launcher`).
+- The dashboard and cockpit consume `@ados/web-shared` as an npm workspace package; the cockpit settings read bounds, reboot hints and secret fields from the config schema. The installer stages both bundles to `/opt/ados/share`.
+- Python reads the board from the native resolver's sidecar; an out-of-range value in `config.yaml` resets that value to its default instead of stopping a service.
+- Plugin manifests: tools declare one of six safety classes (`flight_action`, never `flight`) and contributions name real host slots; the Python SDK exposes `ctx.config` (live) and `ctx.static_config`.
+- MAVLink CRC_EXTRA and payload lengths come from the vendored dialect XML through the generator for Rust, Python and Mission Control.
+- Every native route records its request and response types; `schemas/api/routes.json` and per-type schemas generate TypeScript, zod and Kotlin for the clients.
+- The router, control front and plugin host share one parameter-cache path that honours `ADOS_PARAMS_JSON`.
+
 ## [0.124.33] - 2026-11-28
 
 ### Changed

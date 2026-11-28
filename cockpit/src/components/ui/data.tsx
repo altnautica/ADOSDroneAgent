@@ -9,8 +9,9 @@ import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { toneClass, toneDotClass, type Tone } from "@/lib/tone";
-import "@/shared/i18n";
+import { toneClass, toneDotClass } from "@/lib/tone";
+import type { Tone } from "@ados/web-shared/tone.ts";
+import "@ados/web-shared/i18n.ts";
 
 /** A small round status dot. */
 export function Dot({ tone }: { tone: Tone }) {

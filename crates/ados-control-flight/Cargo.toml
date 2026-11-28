@@ -1,0 +1,49 @@
+[package]
+name = "ados-control-flight"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The flight domain of the agent's native HTTP front: commands, FC parameters, the pilot and nav streams, the FC setup wizards, the gimbal rate pad, the MAVLink camera and the AR scene producer."
+
+[dependencies]
+# The front's core: route builder, error bodies, the shared app state, the IPC
+# clients, the nav hub and the FC target latch.
+ados-control-core = { path = "../ados-control-core" }
+# Shared wire contracts. The `mavlink` feature pulls in the ardupilotmega codec
+# the command, parameter and camera routes build their frames with (the same
+# codec the router serializes the FC send path with), so a frame this surface
+# writes to the MAVLink socket is byte-identical to one the router would have
+# written.
+ados-protocol = { workspace = true, features = ["mavlink"] }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+# The JSON Schemas of the route bodies (`ados_control_core::routes::api_schema`).
+schemars = { workspace = true }
+serde_json = { workspace = true }
+# Dynamic msgpack values for the pilot-socket envelopes.
+rmpv = { workspace = true }
+# The `ar` section of /etc/ados/config.yaml.
+serde_norway = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+# The `ws` feature serves the nav, pilot and fc-setup streams.
+axum = { workspace = true, features = ["ws"] }
+http = { workspace = true }
+# The vision model cache fetches the model registry, registry models and the
+# models plugins declare by reference, over HTTPS with the bundled roots, and
+# checks each against its pinned sha256.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "0.26"
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls-manual-roots-no-provider",
+] }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+ados-control-core = { path = "../ados-control-core", features = ["test-util"] }
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }

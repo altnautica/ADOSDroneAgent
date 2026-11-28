@@ -11,7 +11,7 @@ import { useRef } from "react";
 import { useFlyHere } from "@/hooks/use-fly-here";
 import { enToLatLon, offsetFromDrone, unprojectEN } from "@/lib/fly-here";
 import { latLonToEN, projectEN, type LatLon, type MapView } from "@/lib/minimap-geometry";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** The global minimap's Fly Here layer: an SVG over the map sharing its
  *  viewBox, so the picked marker sits where pressed. */

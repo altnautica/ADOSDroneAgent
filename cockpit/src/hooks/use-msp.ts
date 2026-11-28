@@ -6,12 +6,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { MspVariant } from "@/shared/api/fc-firmware";
-import { MspFcClient, type MspFirmware, type MspSetting } from "@/shared/api/msp/fc-settings";
-import { MspTelemetryClient, type MspTelemetrySnapshot } from "@/shared/api/msp/msp-telemetry-poller";
-import type { CliSettingChange } from "@/shared/api/msp/types";
-import { loadParamMetadata } from "@/shared/api/param-metadata";
-import i18n from "@/shared/i18n";
+import type { MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
+import { MspFcClient, type MspFirmware, type MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
+import { MspTelemetryClient, type MspTelemetrySnapshot } from "@ados/web-shared/api/msp/msp-telemetry-poller.ts";
+import type { CliSettingChange } from "@ados/web-shared/api/msp/types.ts";
+import { loadParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
+import i18n from "@ados/web-shared/i18n.ts";
 
 import { appendTranscript } from "@/lib/fc-config";
 

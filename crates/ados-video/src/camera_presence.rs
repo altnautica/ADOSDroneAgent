@@ -30,8 +30,8 @@ use std::time::{Duration, SystemTime};
 use ados_protocol::vision_status::{VisionStatus, VISION_STATUS_FILE};
 use serde::Serialize;
 
-use crate::camera_state::CameraState;
 use crate::config::{primary_leg_index, CameraLeg};
+use ados_protocol::camera_state::CameraState;
 
 /// How long the vision engine's status sidecar may go unwritten and still
 /// speak for its sources. The engine rewrites it about once a second; an

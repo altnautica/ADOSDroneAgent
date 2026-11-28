@@ -1,9 +1,8 @@
-// The semantic status tone every screen colours a state with, and the classes
-// that paint it. Text never relies on the colour alone: each caller pairs the
-// tone with a word or an icon.
+// The classes that paint the shared status tone (`@ados/web-shared/tone`).
+// Text never relies on the colour alone: each caller pairs the tone with a
+// word or an icon.
 
-/** A semantic status colour keyed off a link/service state string. */
-export type Tone = "ok" | "warn" | "err" | "muted";
+import type { Tone } from "@ados/web-shared/tone.ts";
 
 /** The text colour class for a tone. */
 export function toneClass(tone: Tone): string {

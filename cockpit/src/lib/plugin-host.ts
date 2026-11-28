@@ -7,7 +7,7 @@
 import type { InstalledExtension } from "@/lib/extensions";
 import { PLUGIN_CONFIG_WRITE_COMMAND, authorizeCall } from "@/lib/plugin-methods";
 import type { VehicleState } from "@/lib/types";
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { useDetectionsStore, type CockpitDetectionBatch } from "@/stores/detections-store";
 import { useFlightStore } from "@/stores/flight-store";
 

@@ -17,7 +17,7 @@ import { STREAM_INTERVAL_MS } from "@/lib/pad/ds4-map";
 import { PilotStreamer } from "@/lib/pad/pilot-stream";
 import { releasePilotInput, sendPilotInput } from "@/lib/pilot-link";
 import { cn } from "@/lib/utils";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useControlsStore } from "@/stores/controls-store";
 import { useInputStore } from "@/stores/input-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";

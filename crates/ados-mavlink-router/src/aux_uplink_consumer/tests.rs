@@ -90,7 +90,7 @@ async fn a_decoded_uplink_frame_is_injected_into_the_fc_writer() {
     let (fc, captured) = test_connection();
     fc.connected
         .store(true, std::sync::atomic::Ordering::Relaxed);
-    *fc.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+    *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
 
     let counters = AuxUplinkConsumerCounters::new();
     let frame = heartbeat_bytes();
@@ -122,7 +122,7 @@ async fn foreign_traffic_on_the_shared_lane_is_counted_not_alarmed() {
     let (fc, captured) = test_connection();
     fc.connected
         .store(true, std::sync::atomic::Ordering::Relaxed);
-    *fc.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+    *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
 
     let counters = AuxUplinkConsumerCounters::new();
     dispatch(
@@ -150,7 +150,7 @@ async fn a_batched_datagram_splits_into_separate_injections() {
     let (fc, captured) = test_connection();
     fc.connected
         .store(true, std::sync::atomic::Ordering::Relaxed);
-    *fc.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+    *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
 
     let counters = AuxUplinkConsumerCounters::new();
     let one = heartbeat_bytes();
@@ -217,7 +217,7 @@ async fn dispatch_to_fc(
     let (fc, captured) = test_connection();
     fc.connected
         .store(true, std::sync::atomic::Ordering::Relaxed);
-    *fc.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+    *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
     if let Some((sys, comp)) = fc_identity {
         fc.latch_fc_identity(sys, comp);
     }
@@ -312,13 +312,13 @@ fn stage(slot: u8) -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tmp.path().to_path_buf();
     config_with_slot(&dir, slot);
     std::env::set_var("ADOS_RUN_DIR", &dir);
-    std::env::set_var("ADOS_CONFIG_YAML", dir.join("config.yaml"));
+    std::env::set_var("ADOS_CONFIG", dir.join("config.yaml"));
     (tmp, dir)
 }
 
 fn unstage() {
     std::env::remove_var("ADOS_RUN_DIR");
-    std::env::remove_var("ADOS_CONFIG_YAML");
+    std::env::remove_var("ADOS_CONFIG");
 }
 
 #[allow(clippy::await_holding_lock)]
@@ -462,7 +462,7 @@ async fn an_unprovisioned_node_accepts_no_report() {
     )
     .unwrap();
     std::env::set_var("ADOS_RUN_DIR", &dir);
-    std::env::set_var("ADOS_CONFIG_YAML", dir.join("config.yaml"));
+    std::env::set_var("ADOS_CONFIG", dir.join("config.yaml"));
 
     let (fc, _captured) = test_connection();
     let counters = AuxUplinkConsumerCounters::new();
@@ -647,7 +647,7 @@ async fn a_wedged_fc_write_is_bounded_and_counted() {
     let (fc, _captured) = test_connection();
     fc.connected
         .store(true, std::sync::atomic::Ordering::Relaxed);
-    *fc.writer.lock().await = Some(Box::pin(StallingWriter));
+    *fc.io.writer.lock().await = Some(Box::pin(StallingWriter));
 
     let counters = AuxUplinkConsumerCounters::new();
     let datagram = aux_mux::encode(AuxChannel::Mavlink, &heartbeat_bytes()).unwrap();
@@ -683,7 +683,7 @@ async fn a_config_tunnel_frame_is_forwarded_to_the_local_service_and_not_to_the_
     let (fc, captured) = test_connection();
     fc.connected
         .store(true, std::sync::atomic::Ordering::Relaxed);
-    *fc.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+    *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
 
     // Stands in for the config-tunnel service's own loopback ingress.
     let service = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -731,7 +731,7 @@ async fn a_config_tunnel_frame_with_no_local_service_is_counted_not_lost() {
     let (fc, captured) = test_connection();
     fc.connected
         .store(true, std::sync::atomic::Ordering::Relaxed);
-    *fc.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+    *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
 
     let counters = AuxUplinkConsumerCounters::new();
     let datagram = aux_mux::encode(AuxChannel::ConfigTunnel, b"a-tunnel-frame").unwrap();
@@ -772,7 +772,7 @@ async fn an_application_datagram_is_recognised_and_never_reaches_the_flight_cont
         let (fc, captured) = test_connection();
         fc.connected
             .store(true, std::sync::atomic::Ordering::Relaxed);
-        *fc.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+        *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
 
         let counters = AuxUplinkConsumerCounters::new();
         let datagram = aux_mux::encode(channel, b"plugin-payload").unwrap();

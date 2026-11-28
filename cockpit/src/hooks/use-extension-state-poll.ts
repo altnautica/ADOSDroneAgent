@@ -11,7 +11,7 @@ import { useEffect } from "react";
 
 import { pollLoop } from "@/hooks/use-status-poll";
 import { flushQueuedStops } from "@/lib/skill-runner";
-import { ApiError, apiFetch } from "@/shared/api-fetch";
+import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { useExtensionsStore } from "@/stores/extensions-store";
 
 export const EXTENSION_STATE_POLL_MS = 750;

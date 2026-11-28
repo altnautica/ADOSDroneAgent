@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST .../pair/accept` body: how long the window stays open, 5..=300 s.",
+  "properties": {
+    "duration_s": {
+      "default": 60,
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "title": "PairAcceptRequest",
+  "type": "object"
+}

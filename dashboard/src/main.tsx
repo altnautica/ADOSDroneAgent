@@ -4,8 +4,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 
 import { App } from "./App";
-import { consumeUrlKey } from "./shared/api-key";
-import "@/shared/i18n";
+import { consumeUrlKey } from "@ados/web-shared/api-key.ts";
+import "@ados/web-shared/i18n.ts";
 import "./styles/globals.css";
 
 // Capture a one-shot ?ados_key=… URL parameter into localStorage before

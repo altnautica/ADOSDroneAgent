@@ -13,8 +13,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { navPilot } from "@/hooks/use-flight-chip";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useNavStatus } from "@/hooks/use-nav-status";
-import { useFcSetup } from "@/shared/setup-wizard/use-fc-setup";
-import { WizardView, type OpenStepRequest } from "@/shared/setup-wizard/wizard-view";
+import { useFcSetup } from "@ados/web-shared/setup-wizard/use-fc-setup.ts";
+import { WizardView, type OpenStepRequest } from "@ados/web-shared/setup-wizard/wizard-view.tsx";
 
 export function AircraftSetupSettings() {
   const setup = useFcSetup();

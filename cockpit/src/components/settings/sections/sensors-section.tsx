@@ -10,12 +10,12 @@ import { FileJson, Upload } from "lucide-react";
 import { ActionButton, EmptyNote, Row, StaleBadge } from "@/components/ui/data";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { getClock, getSensors, rigRejection } from "@/lib/sensors-model";
-import { CLOCK_POLL_MS, NO_RIG, SENSORS_POLL_MS, formatOffset, pickRig, rigPayload, type RigPick } from "@/lib/settings/sensors";
-import { formatSigma, putRig, type SensorsStatus } from "@/shared/api/sensors";
-import { toast } from "@/shared/api/toast";
-import { fmtNum } from "@/shared/format";
-import { useResource } from "@/shared/use-resource";
-import "@/shared/i18n";
+import { CLOCK_POLL_MS, NO_RIG, SENSORS_POLL_MS, formatOffset, pickRig, rigPayload, type RigPick } from "@ados/web-shared/settings/sensors.ts";
+import { formatSigma, putRig, type SensorsStatus } from "@ados/web-shared/api/sensors.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { fmtNum } from "@ados/web-shared/format.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
+import "@ados/web-shared/i18n.ts";
 
 import { SectionGroup } from "./section-kit";
 

@@ -12,13 +12,27 @@ description = "Native HTTP control surface: the same status/pairing/command API 
 # LAN-edge auth, the shared app state, and the route Router; the binary inits
 # logging + systemd notify and runs the lifecycle. The binary is the LAN front
 # on :8080 (the installer writes the front marker and enables its unit on every
-# install). Through ados-plugin-host it links rustls, whose `ring` provider
-# compiles C, so its release build cross-compiles with cargo-zigbuild.
+# install). Through its pairing-accept client and ados-control-plugins it links
+# rustls, whose `ring` provider compiles C, so its release build cross-compiles
+# with cargo-zigbuild.
 [[bin]]
 name = "ados-control"
 path = "src/main.rs"
 
 [dependencies]
+# The front's core: serve loop, LAN-edge auth, route table, residual proxy, the
+# shared app state and the route seams every domain builds on.
+ados-control-core = { path = "../ados-control-core" }
+# The ground-station domain: the `/api/v1/ground-station/*` routes and the
+# fleet reconcilers.
+ados-control-gs = { path = "../ados-control-gs" }
+# The plugin domain: the `/api/plugins/*` routes, the only part of the front
+# that links the plugin host.
+ados-control-plugins = { path = "../ados-control-plugins" }
+# The flight domain: commands, FC parameters, the pilot and nav streams, the
+# FC setup wizards, the gimbal rate pad, the MAVLink camera and the AR scene
+# producer.
+ados-control-flight = { path = "../ados-control-flight" }
 ados-lora = { workspace = true }
 ados-rtcm = { workspace = true }
 ados-swarm = { workspace = true }
@@ -40,12 +54,6 @@ ados-sensorbus = { path = "../ados-sensorbus" }
 # The Wi-Fi-client manager and its command-socket server, served in-process on
 # nodes that run no uplink daemon.
 ados-net = { path = "../ados-net" }
-# Gamepad enumeration + the primary-device sidecar reader, reused by the
-# ground-station input read routes so the native surface lists controllers off
-# the exact evdev seam + the `ground-station-input.json` `{primary}` file the
-# Python input service writes. The evdev dependency inside this crate is itself
-# Linux-target-gated, so a non-Linux dev build keeps the empty-list fallback.
-ados-hid = { path = "../ados-hid" }
 # The shared MAC-pin engine: the canonical .link filename, the .link removal, the
 # gated live re-tag, and the state/networkd paths the mac-pin write routes reuse,
 # so a pin the native surface writes resolves to the exact same .link + state the
@@ -81,11 +89,6 @@ ados-radio = { path = "../ados-radio" }
 # producer and the HTTP surface cannot drift apart on a contract Mission Control is
 # typed against. No radio code is reachable from here.
 ados-swarmbus = { path = "../ados-swarmbus" }
-# The plugin lifecycle controller: the native `/api/plugins/*` routes install,
-# grant, enable, disable and remove through the same `PluginSupervisor` the
-# cloud relay and the plugin-host daemon use, and fetch catalog/URL archives
-# through its allowlisted download module (reqwest + rustls/ring).
-ados-plugin-host = { path = "../ados-plugin-host" }
 # Non-poisoning blocking locks for the IPC snapshot cells. No guard crosses an
 # await; async coordination stays on `tokio::sync`.
 parking_lot = { workspace = true }
@@ -104,17 +107,10 @@ serde_norway = { workspace = true }
 # mint, matching the Python `secrets` source in format (the bytes are random
 # either way; the encoding + length + charset match byte-for-byte).
 getrandom = { workspace = true }
-# URL-safe base64 (no padding) for the API key body, mirroring Python
-# `secrets.token_urlsafe`.
-base64 = { workspace = true }
 hex = { workspace = true }
 # sha256 for the signing-enroll key fingerprint (the first 8 hex of sha256(key)
 # the route returns; the raw key never leaves the route, only this digest does).
 sha2 = { workspace = true }
-# HMAC-SHA256 for the proxied-route request signing gate: a verified hex digest
-# over the timestamp + body, compared in constant time. Same primitive the
-# ground-station WS ticket derives its key with.
-hmac = { workspace = true }
 # UTC clock for the signing-enroll `enrolled_at` ISO-8601 timestamp and the
 # MAVLink signing initial-timestamp (10us units since the 2015 signing epoch).
 # `parsing` validates the RFC 3339 `start` the recordings clip route forwards to
@@ -126,9 +122,6 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
-# Typed send-path errors for the MAVLink command socket client (an absent socket
-# vs a framing fault), so the command route maps each to the right HTTP status.
-thiserror = { workspace = true }
 # HTTP framework + per-connection serving. The same axum Router is served on the
 # trusted unix socket and the LAN TCP port; hyper + the tokio glue carry the
 # per-connection accept loop, http the request/response types. The `client`
@@ -136,30 +129,20 @@ thiserror = { workspace = true }
 # to forward un-migrated routes to the residual FastAPI over its internal Unix
 # socket (a per-request HTTP/1.1 handshake on a fresh `UnixStream`).
 hyper = { workspace = true, features = ["client"] }
-# The `ws` feature adds the native WebSocket extractor the ground-station relay
-# routes use (the uplink-matrix change stream + the PIC arbiter transition
-# stream), so those upgrades are served by the front directly rather than
-# proxied to the residual. The `multipart` feature adds the streaming multipart
+# The `ws` feature adds the native WebSocket extractor the nav, pilot and
+# fc-setup streams use, so those upgrades are served by the front directly
+# rather than proxied to the residual. The `multipart` feature adds the
+# streaming multipart
 # extractor the custom-model upload route reads the file + metadata parts with.
 axum = { workspace = true, features = ["ws", "multipart"] }
 tower = { workspace = true }
-tower-http = { workspace = true }
 hyper-util = { workspace = true }
 http = { workspace = true }
-# The edge's native-route matcher: the radix router axum itself routes on, so
-# the auth edge and the router agree on what a `{name}` / `{*name}` template
-# matches.
-matchit = { workspace = true }
 # Streaming request + response bodies for the reverse-proxy passthrough: the
 # front forwards the request body and relays the upstream response body without
 # buffering either, so a large upload or an SSE stream passes through unbroken.
 http-body-util = { workspace = true, features = ["channel"] }
 bytes = { workspace = true }
-# Raw IPV6_V6ONLY on the AF_INET6 listener so the dual-stack front opens one
-# AF_INET (0.0.0.0) and one AF_INET6 (::) socket on the same port without the two
-# contending for IPv4-mapped traffic. socket2 is pure Rust (libc only, no C
-# build), so it cross-compiles to the musl SBC target cleanly.
-socket2 = { version = "0.5", features = ["all"] }
 # Cross-platform host hardware read for the workstation / macOS fallback: when the
 # logging store has no merged snapshot (its collector is not running off-SBC), the
 # system + status routes read CPU/memory/disk/cores/board directly off this.
@@ -179,24 +162,18 @@ webpki-roots = "0.26"
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls-manual-roots-no-provider",
 ] }
-# Reads the ground station's field tile packs (`*.pmtiles`): the header for the
-# pack listing, and one tile per request through the async mmap backend.
-pmtiles = { workspace = true }
 
 [dev-dependencies]
+# The IPC snapshot seams the route tests prime without a socket.
+ados-control-core = { path = "../ados-control-core", features = ["test-util"] }
+# The relay-lane test drone the auto-pair end-to-end test drives.
+ados-control-gs = { path = "../ados-control-gs", features = ["test-util"] }
 tempfile = "3"
 # The integration tests drive the LAN-edge middleware with `tower::util::ServiceExt::oneshot`;
 # `util` is not a default tower feature, so enable it here for the test build only.
 tower = { workspace = true, features = ["util"] }
-# The drone's relay authorization, so the ground station's relayed callers are
-# tested against the real check a drone runs rather than a stub closure.
-ados-mavlink-router = { path = "../ados-mavlink-router" }
-# Paused-clock tests for the hero selection's report window.
+# Paused-clock tests (the gimbal rate lease, the video pipeline end to end).
 tokio = { workspace = true, features = ["test-util"] }
-# Builds `.adosplug` fixtures for the native plugin lifecycle route tests.
-zip = { workspace = true }
-# Writes small PMTiles fixtures for the field tile pack route tests.
-pmtiles = { workspace = true, features = ["write"] }
 
 # Linux-only edge: systemd readiness/watchdog notify + journald log layer for
 # the daemon, and the nix group-ownership helper for the trusted socket. Confined

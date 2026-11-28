@@ -18,12 +18,12 @@ import {
   sendFollowAction,
   type HomeStatusInputs,
 } from "@/lib/home-status";
-import { specText } from "@/shared/hud/spec-text";
-import { parsePilotState } from "@/shared/hud/cockpit-frames";
-import promptCases from "@/shared/hud/fixtures/follow-prompt-cases.json";
-import storageCases from "@/shared/hud/fixtures/storage-cases.json";
-import { parseFollowState } from "@/shared/hud/nav-types";
-import { INITIAL_LIVENESS, nextLiveness } from "@/shared/hud/vehicle-live";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { parsePilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import promptCases from "@ados/web-shared/hud/fixtures/follow-prompt-cases.json";
+import storageCases from "@ados/web-shared/hud/fixtures/storage-cases.json";
+import { parseFollowState } from "@ados/web-shared/hud/nav-types.ts";
+import { INITIAL_LIVENESS, nextLiveness } from "@ados/web-shared/hud/vehicle-live.ts";
 
 const FIXTURES = path.resolve(__dirname, "../../../crates/ados-control/tests/fixtures");
 const raw = JSON.parse(readFileSync(path.join(FIXTURES, "pilot-frame.json"), "utf8")) as Record<string, unknown>;

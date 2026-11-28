@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/mcp/tokens` answer: the token, shown once, and its expiry.",
+  "properties": {
+    "expires_at": {
+      "description": "Unix milliseconds.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "token": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "expires_at",
+    "token"
+  ],
+  "title": "McpMintedToken",
+  "type": "object"
+}

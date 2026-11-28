@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use ados_sensorbus::rig;
 
 use super::{write_atomic, SensingPaths};
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 /// The unit command that makes the hub service re-read the rig extrinsics.
 const RELOAD_HUB: [&str; 3] = ["--no-block", "reload-or-restart", "ados-sensorhub.service"];
@@ -39,8 +39,27 @@ const CONTRACT: &str = "ados.capture/1";
 /// The calibration version of a rig created from a template alone.
 const UNCALIBRATED: &str = "uncalibrated";
 
+/// A stored rig: its id and calibration version, plus the sensor the lidar add
+/// appended. Fields in sorted wire order.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct RigStored {
+    pub calib_version: String,
+    pub ok: bool,
+    pub rig_id: String,
+    /// The rig sensor entry the lidar add appended (a `rig.json` sensor).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sensor: Option<Value>,
+}
+
+/// A rig write's answer, and whether the rig landed on disk.
+pub(crate) type RigWrite = (Result<Json<RigStored>, Response>, bool);
+
 /// `PUT /api/v1/sensors/rig`: validate a contract `rig.json` and store it.
-pub async fn put_rig(State(state): State<AppState>, body: axum::body::Bytes) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn put_rig(
+    State(state): State<AppState>,
+    body: axum::body::Bytes,
+) -> Result<Json<RigStored>, Response> {
     store_then_reload(
         SensingPaths::from_state(&state),
         move |p| put_rig_at(p, &body),
@@ -50,8 +69,9 @@ pub async fn put_rig(State(state): State<AppState>, body: axum::body::Bytes) -> 
 }
 
 /// `POST /api/v1/sensors/rig/lidar`: add the C1 template lidar to the rig.
-pub async fn post_rig_lidar(State(state): State<AppState>) -> Response {
-    let device_id = crate::config::PairingConfig::cached(&state.pairing_paths.config)
+#[allow(clippy::result_large_err)]
+pub async fn post_rig_lidar(State(state): State<AppState>) -> Result<Json<RigStored>, Response> {
+    let device_id = ados_control_core::config::PairingConfig::cached(&state.pairing_paths.config)
         .agent
         .device_id
         .clone();
@@ -69,14 +89,20 @@ pub async fn post_rig_lidar(State(state): State<AppState>) -> Response {
 }
 
 async fn systemctl(program: &'static str, args: &'static [&'static str]) -> bool {
-    crate::probe::status_only(program, args, crate::probe::PROBE_TIMEOUT).await
+    ados_control_core::probe::status_only(program, args, ados_control_core::probe::PROBE_TIMEOUT)
+        .await
 }
 
 /// Run the write `store` off the reactor, then, when it stored the rig, have
 /// the hub service reload it through `run` (`systemctl` in production).
-pub(crate) async fn store_then_reload<S, F, Fut>(paths: SensingPaths, store: S, run: F) -> Response
+#[allow(clippy::result_large_err)]
+pub(crate) async fn store_then_reload<S, F, Fut>(
+    paths: SensingPaths,
+    store: S,
+    run: F,
+) -> Result<Json<RigStored>, Response>
 where
-    S: FnOnce(&SensingPaths) -> (Response, bool) + Send + 'static,
+    S: FnOnce(&SensingPaths) -> RigWrite + Send + 'static,
     F: FnOnce(&'static str, &'static [&'static str]) -> Fut,
     Fut: Future<Output = bool>,
 {
@@ -97,19 +123,19 @@ where
     resp
 }
 
-fn refuse(status: StatusCode, error: &str, detail: String) -> (Response, bool) {
+fn refuse(status: StatusCode, error: &str, detail: String) -> RigWrite {
     let body = Json(json!({"error": error, "detail": detail}));
-    ((status, body).into_response(), false)
+    (Err((status, body).into_response()), false)
 }
 
 /// Validate `doc` and store it; the flag is true when the rig landed on disk.
-/// `extra` joins the success body.
+/// `sensor` joins the success body.
 fn validate_and_store(
     paths: &SensingPaths,
     doc: &Value,
     invalid: StatusCode,
-    extra: Option<(&str, Value)>,
-) -> (Response, bool) {
+    sensor: Option<Value>,
+) -> RigWrite {
     let summary = match rig::validate(doc) {
         Ok(s) => s,
         Err(e) => return refuse(invalid, "E_RIG_INVALID", e),
@@ -122,16 +148,17 @@ fn validate_and_store(
             e.to_string(),
         );
     }
-    let mut ok =
-        json!({"ok": true, "rig_id": summary.rig_id, "calib_version": summary.calib_version});
-    if let Some((key, value)) = extra {
-        ok[key] = value;
-    }
-    (Json(ok).into_response(), true)
+    let ok = RigStored {
+        calib_version: summary.calib_version,
+        ok: true,
+        rig_id: summary.rig_id,
+        sensor,
+    };
+    (Ok(Json(ok)), true)
 }
 
 /// Validate and store a whole rig body.
-pub(crate) fn put_rig_at(paths: &SensingPaths, body: &[u8]) -> (Response, bool) {
+pub(crate) fn put_rig_at(paths: &SensingPaths, body: &[u8]) -> RigWrite {
     match serde_json::from_slice::<Value>(body) {
         Ok(doc) => validate_and_store(paths, &doc, StatusCode::BAD_REQUEST, None),
         Err(e) => refuse(
@@ -144,7 +171,7 @@ pub(crate) fn put_rig_at(paths: &SensingPaths, body: &[u8]) -> (Response, bool) 
 
 /// Add the C1 template lidar to the rig under `paths`; a new rig is named
 /// `rig_id`.
-pub(crate) fn add_lidar_at(paths: &SensingPaths, rig_id: &str) -> (Response, bool) {
+pub(crate) fn add_lidar_at(paths: &SensingPaths, rig_id: &str) -> RigWrite {
     let sensor = C1_SENSOR.clone();
     let doc = match std::fs::read_to_string(paths.rig()) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({
@@ -169,7 +196,7 @@ pub(crate) fn add_lidar_at(paths: &SensingPaths, rig_id: &str) -> (Response, boo
         paths,
         &doc,
         StatusCode::INTERNAL_SERVER_ERROR,
-        Some(("sensor", C1_SENSOR.clone())),
+        Some(C1_SENSOR.clone()),
     )
 }
 

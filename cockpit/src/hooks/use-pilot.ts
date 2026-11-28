@@ -10,10 +10,10 @@ import { usePageVisible } from "@/hooks/use-page-visible";
 import { layerFrames } from "@/lib/layer-frames";
 import { setChipEtaLease } from "@/lib/nav-stream";
 import { PILOT_SESSION } from "@/lib/pilot-link";
-import { chipInputs, freshLocalPos } from "@/shared/hud/chip-inputs";
-import type { ArFrame, PilotState } from "@/shared/hud/cockpit-frames";
-import { flightStateChip, type ChipView } from "@/shared/hud/flight-state";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
+import { chipInputs, freshLocalPos } from "@ados/web-shared/hud/chip-inputs.ts";
+import type { ArFrame, PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { flightStateChip, type ChipView } from "@ados/web-shared/hud/flight-state.ts";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore, type Stamped } from "@/stores/nav-stream-store";
 

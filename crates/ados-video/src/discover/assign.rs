@@ -1,17 +1,15 @@
 //! Settle the discovered primary against the camera roster.
 //!
-//! The Python probe ranks cameras (real cameras only, CSI then USB then IP)
-//! knowing nothing of the `cameras[]` roster. Two roster facts override that
+//! The probe's own pick (real cameras only, CSI then USB then IP) knows
+//! nothing of the `cameras[]` roster. Two roster facts override that
 //! ranking: a primary leg that names its local device gets that device when
 //! the probe found it, and a device a `capture: true` camera owns is never the
 //! primary, because the vision engine holds it open.
 
-use super::{DiscoveredCamera, DiscoveryResult, Primary};
+use super::{DiscoveredCamera, DiscoveryResult, Primary, ROLE_CAMERA};
 
-/// The probe's ranking of camera types (`CameraManager.auto_assign`).
+/// The probe's ranking of camera types.
 const TYPE_RANK: [&str; 3] = ["csi", "usb", "ip"];
-/// The probe's `hardware_role` for a real camera (codecs and ISPs are not).
-const CAMERA_ROLE: &str = "camera";
 
 /// Whether two device paths name the same node, following symlinks such as
 /// `/dev/v4l/by-id/...`.
@@ -57,7 +55,7 @@ impl DiscoveryResult {
             .iter()
             .find_map(|kind| {
                 self.cameras.iter().find(|c| {
-                    c.camera_type == *kind && c.hardware_role == CAMERA_ROLE && free(&c.device_path)
+                    c.camera_type == *kind && c.hardware_role == ROLE_CAMERA && free(&c.device_path)
                 })
             })
             .map(primary_of);

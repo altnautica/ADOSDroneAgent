@@ -80,7 +80,7 @@ class BoardProfile(BaseModel):
     reserved_gpio: list[ReservedGpio] = Field(default_factory=list)
 
     # The profile's YAML filename stem (``cubie-a7s``, ``rock-5c-lite``). Not a
-    # YAML key: ``_load_board_profiles`` stamps it from the file name, and it is
+    # YAML key: the profile loader stamps it from the file name, and it is
     # the ONE canonical token ``/etc/ados/board_override`` accepts.
     stem: str = ""
 

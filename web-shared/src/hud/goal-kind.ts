@@ -3,7 +3,7 @@
  * @description The goal chip, the same words on every surface: which goal
  * the flying skill sent the pilot (`goal_kind`) and, for a follow intent, the
  * viewpoint the pilot picked (`view`): "Follow intent · view 15° 8 m",
- * "Ring", "Orbit". Nothing while no skill goal is reported (an older agent).
+ * "Ring", "Orbit". Nothing while no skill goal is reported.
  *
  * @license GPL-3.0-only
  */

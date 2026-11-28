@@ -11,7 +11,7 @@
 //! ```
 
 fn main() {
-    let rows: Vec<String> = ados_control::routing::native_route_table()
+    let rows: Vec<String> = ados_control::routes::native_route_table()
         .into_iter()
         .map(|(method, path)| format!(r#"{{"method":"{method}","path":"{path}"}}"#))
         .collect();

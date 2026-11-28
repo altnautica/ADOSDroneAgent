@@ -2,7 +2,7 @@
 // persisted primary, which drives RC input), the HDMI kiosk display, and
 // Bluetooth discovery and pairing. Replies are coerced defensively.
 
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 const BASE = "/api/v1/ground-station";
 

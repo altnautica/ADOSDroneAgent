@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/shared/hud/spec-text", () => ({
+vi.mock("@ados/web-shared/hud/spec-text.ts", () => ({
   specText: (key: string, args: Record<string, unknown> = {}) => `<${key}${JSON.stringify(args)}>`,
 }));
 

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { RfLinkCard } from "@/components/pairing/rf-link-card";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
-import { withArmedRetry } from "@/shared/api/armed-retry";
+import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,7 +18,7 @@ import {
   useUnpair,
 } from "@/hooks/use-pairing";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
-import { nodeSubject } from "@/lib/enum-labels";
+import { nodeSubject } from "@ados/web-shared/enum-labels.ts";
 
 function MaskedCode({ code }: { code: string }) {
   return (

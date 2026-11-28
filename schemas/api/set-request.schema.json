@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/dashboard/pin/set` body. `current_pin` is only consulted for a\nCHANGE (a PIN is already set and the caller has no other authorization).",
+  "properties": {
+    "current_pin": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pin": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "pin"
+  ],
+  "title": "SetRequest",
+  "type": "object"
+}

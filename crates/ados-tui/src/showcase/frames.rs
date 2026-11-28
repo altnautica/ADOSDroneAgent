@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use ados_protocol::rest::RestError;
+use crate::rest::RestError;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

@@ -8,8 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useConfig } from "@/hooks/use-config";
-import { getMacAdapters, pinMac, unpinMac, type MacAdapter } from "@/shared/api/mac-pin";
-import { toast, toastFromError } from "@/shared/api/toast";
+import { getMacAdapters, pinMac, unpinMac, type MacAdapter } from "@ados/web-shared/api/mac-pin.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 
 const ADAPTERS_KEY = ["mac-adapters"] as const;
 

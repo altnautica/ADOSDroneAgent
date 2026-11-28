@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/wfb/channel` answer (`202`): the hop the radio started. Fields in\nsorted wire order.",
+  "properties": {
+    "frequency_mhz": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "status": {
+      "description": "Always `initiated`: the hop commits only after the ground station acks.",
+      "type": "string"
+    },
+    "target_channel": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "frequency_mhz",
+    "status",
+    "target_channel"
+  ],
+  "title": "ChannelHopStarted",
+  "type": "object"
+}

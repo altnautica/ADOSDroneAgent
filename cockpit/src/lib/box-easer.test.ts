@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { BoxEaser, easeTransform, IDENTITY, type BoxTransform, type FrameClock } from "@/lib/box-easer";
-import type { SmoothBox } from "@/shared/hud/box-smoothing";
+import type { SmoothBox } from "@ados/web-shared/hud/box-smoothing.ts";
 
 /** A frame clock the test steps by hand, 16 ms a frame. */
 function manualClock() {

@@ -24,6 +24,7 @@
 //! work, opens a bind window despite the paired-and-disarmed state. A key that
 //! has ever worked is latched for life and is never re-armed.
 
+use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -76,6 +77,25 @@ fn retry_backoff() -> Duration {
         .map(|_| (b[0] as u64) % (RETRY_BACKOFF_JITTER_SECS + 1))
         .unwrap_or(0);
     RETRY_BACKOFF + Duration::from_secs(jitter)
+}
+
+/// How often the failover sidecar is rewritten while the loop waits, inside its
+/// 10 s registry freshness window.
+const FAILOVER_REFRESH: Duration = Duration::from_secs(3);
+
+/// Await `fut`, rewriting the failover sidecar every [`FAILOVER_REFRESH`]
+/// meanwhile. A bind session or a retry sleep outlasts the freshness window,
+/// and a reader takes an aged file as a stopped loop.
+async fn refreshing<F: Future>(failover: &mut FailoverWriter, fut: F) -> F::Output {
+    tokio::pin!(fut);
+    let mut tick = tokio::time::interval(FAILOVER_REFRESH);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            out = &mut fut => return out,
+            _ = tick.tick() => failover.refresh(),
+        }
+    }
 }
 
 /// Consecutive failed bind attempts after which a rig with a cloud relay
@@ -346,7 +366,11 @@ async fn run_with_failover(
         // Ask the latch only when a bind could actually run. Stepping it without
         // an adapter would spend an episode on a window that cannot open.
         let rearm = if adapter_present {
-            run_latch(&mut latch, role, fingerprint.clone(), &orch, &events).await
+            refreshing(
+                &mut failover,
+                run_latch(&mut latch, role, fingerprint.clone(), &orch, &events),
+            )
+            .await
         } else {
             false
         };
@@ -374,9 +398,11 @@ async fn run_with_failover(
             // operator round-trip to the ground station's registry to source one
             // from. `None` leaves whatever slot the config already carries, which
             // is the right outcome for a rig re-binding to the same fleet.
-            match orch
-                .start_local_bind(role, None, "auto", None, cancel)
-                .await
+            match refreshing(
+                &mut failover,
+                orch.start_local_bind(role, None, "auto", None, cancel),
+            )
+            .await
             {
                 Ok(session) => {
                     let state = session.get("state").and_then(|s| s.as_str()).unwrap_or("");
@@ -430,9 +456,15 @@ async fn run_with_failover(
                 }
             }
         }
-        tokio::select! {
-            _ = shutdown.changed() => break,
-            _ = tokio::time::sleep(retry_backoff()) => {}
+        let stop = refreshing(&mut failover, async {
+            tokio::select! {
+                _ = shutdown.changed() => true,
+                _ = tokio::time::sleep(retry_backoff()) => false,
+            }
+        })
+        .await;
+        if stop {
+            break;
         }
     }
 }

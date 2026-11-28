@@ -15,7 +15,7 @@ import { getTelemetry } from "@/lib/api";
 import { pollIntervalMs, renderProfile } from "@/lib/render-profile";
 import type { VehicleState } from "@/lib/types";
 import { pollLoop } from "@/hooks/use-status-poll";
-import { nextNoFixSince } from "@/shared/hud/minimap-mode";
+import { nextNoFixSince } from "@ados/web-shared/hud/minimap-mode.ts";
 import { INITIAL_FLIGHT_STATE, useFlightStore, type HomePoint } from "@/stores/flight-store";
 
 export const FLIGHT_POLL_MS = 200;

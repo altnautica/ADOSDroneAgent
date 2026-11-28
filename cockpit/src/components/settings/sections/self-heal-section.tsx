@@ -7,8 +7,8 @@ import { useTranslation } from "react-i18next";
 
 import { EmptyNote } from "@/components/ui/data";
 import { SwitchSettingRow } from "@/components/ui/setting-row";
-import { COOLDOWN_BOUNDS, FAIL_THRESHOLD_BOUNDS, SELF_HEAL_KEYS, selfHealNeedsGuard } from "@/lib/settings/self-heal";
-import type { AgentConfig } from "@/shared/api/types";
+import { SELF_HEAL_KEYS, selfHealNeedsGuard } from "@ados/web-shared/settings/self-heal.ts";
+import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
 import { LeafNumberRow, PendingLeafBar, SectionGroup } from "./section-kit";
 import { useAgentConfig, useGuardedLeaf } from "./section-hooks";
@@ -46,19 +46,15 @@ export function SelfHealSection() {
             <LeafNumberRow
               title={t("settingsMore.selfHeal.failThresholdLabel")}
               summary={t("settingsMore.selfHeal.failThresholdHint")}
-              value={selfheal.fail_threshold ?? FAIL_THRESHOLD_BOUNDS.min}
-              enabled={selfheal.fail_threshold != null}
-              min={FAIL_THRESHOLD_BOUNDS.min}
-              max={FAIL_THRESHOLD_BOUNDS.max}
+              path={SELF_HEAL_KEYS.failThreshold}
+              value={selfheal.fail_threshold}
               onCommit={(next) => write(SELF_HEAL_KEYS.failThreshold, next)}
             />
             <LeafNumberRow
               title={t("settingsMore.selfHeal.cooldownLabel")}
               summary={t("settingsMore.selfHeal.cooldownHint")}
-              value={selfheal.cooldown_s ?? COOLDOWN_BOUNDS.min}
-              enabled={selfheal.cooldown_s != null}
-              min={COOLDOWN_BOUNDS.min}
-              max={COOLDOWN_BOUNDS.max}
+              path={SELF_HEAL_KEYS.cooldown}
+              value={selfheal.cooldown_s}
               step={5}
               onCommit={(next) => write(SELF_HEAL_KEYS.cooldown, next)}
             />

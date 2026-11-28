@@ -75,6 +75,22 @@ def test_subcommand_runs_pytest_and_reports_success(tmp_path: Path) -> None:
     assert payload["data"]["plugin_id"] == "com.example.cli"
 
 
+def test_subcommand_falls_back_to_the_agent_half_tests(tmp_path: Path) -> None:
+    """A hybrid plugin keeps its tests in agent/tests beside the module they
+    import; the default finds them and runs from the agent half."""
+    _write_plugin(tmp_path, with_tests=False)
+    agent = tmp_path / "agent"
+    (agent / "tests").mkdir(parents=True)
+    (agent / "hello_mod.py").write_text("VALUE = 3\n", encoding="utf-8")
+    (agent / "tests" / "test_agent.py").write_text(
+        "from hello_mod import VALUE\n\ndef test_value():\n    assert VALUE == 3\n",
+        encoding="utf-8",
+    )
+    runner = CliRunner()
+    result = runner.invoke(plugin_group, ["test", str(tmp_path), "--json"])
+    assert result.exit_code == 0, result.output
+
+
 def test_subcommand_propagates_pytest_failure(tmp_path: Path) -> None:
     _write_plugin(tmp_path, with_tests=False)
     tests_dir = tmp_path / "tests"

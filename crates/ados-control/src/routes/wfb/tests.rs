@@ -4,6 +4,14 @@ use super::*;
 // body is what they defend.
 use ados_protocol::wfb_status::{finalize_wfb_status, now_unix_micros, wfb_base_block};
 
+/// The typed failover body as the JSON value clients read, checked for sorted
+/// key order (its pre-typing wire bytes).
+fn failover_body(state: Option<&str>) -> Value {
+    let typed = super::failover_body(state);
+    crate::routes::wire::assert_sorted_wire(&typed);
+    serde_json::to_value(typed).unwrap()
+}
+
 /// The exact base block for an all-default
 /// config (no `video.wfb` fields, regulatory domain forced to a known value).
 /// Re-asserting the live `regulatory_domain` is stubbed out by overwriting it
@@ -316,7 +324,7 @@ fn snapshot(
     fingerprint: Value,
     role: &'static str,
 ) -> Map<String, Value> {
-    crate::wfb_pair_state::PairStatus {
+    ados_control_core::wfb_pair_state::PairStatus {
         paired,
         peer,
         paired_at: Value::Null,
@@ -338,7 +346,7 @@ fn the_pair_read_serves_the_fleet_slot_table() {
     let mut registry = FleetRegistry::default();
     registry.allocate("drone-a").unwrap();
     registry.allocate("drone-b").unwrap();
-    let slots = crate::routes::gs_wfb_pair::slot_table(&registry);
+    let slots = ados_control_gs::routes::gs_wfb_pair::slot_table(&registry);
 
     let body = pair_snapshot(
         snapshot(true, json!("drone-a"), json!("0123456789abcdef"), "gs"),
@@ -378,7 +386,7 @@ fn the_pair_read_never_serves_a_slots_relay_secret() {
 
     let body = pair_snapshot(
         snapshot(true, json!("drone-a"), Value::Null, "gs"),
-        crate::routes::gs_wfb_pair::slot_table(&registry),
+        ados_control_gs::routes::gs_wfb_pair::slot_table(&registry),
     );
     let rendered = serde_json::to_string(&body).unwrap();
     assert!(!secret.is_empty());

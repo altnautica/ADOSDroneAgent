@@ -13,7 +13,7 @@
 
 use std::collections::BTreeSet;
 
-use ados_control::routing::native_route_table;
+use ados_control::routes::native_route_table;
 
 const TABLE: &str = include_str!("../../../docs/api-surface.md");
 

@@ -8,7 +8,7 @@ import { create } from "zustand";
 
 import { getSensors } from "@/lib/sensors-model";
 import { pollLoop } from "@/hooks/use-status-poll";
-import { parseSensorsHealth, type CameraHealth } from "@/shared/hud/sensor-health";
+import { parseSensorsHealth, type CameraHealth } from "@ados/web-shared/hud/sensor-health.ts";
 
 export const CAMERA_HEALTH_POLL_MS = 2000;
 

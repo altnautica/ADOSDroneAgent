@@ -1,7 +1,7 @@
 """The residual app mounts nothing outside the front's permanent prefixes.
 
 The native front forwards only these prefixes (``PERMANENT_PYTHON_PREFIXES`` in
-``crates/ados-control/src/routing.rs``) and answers every other path itself, so
+``crates/ados-control-core/src/routing.rs``) and answers every other path itself, so
 a route mounted anywhere else could never be reached.
 """
 
@@ -14,7 +14,6 @@ from ados.api.server import create_app
 from tests.api_runtime_utils import build_api_runtime
 
 PERMANENT_PREFIXES = (
-    "/api/vision",
     "/api/v1/setup",
     "/api/peripherals",
     "/api/v1/peripherals",

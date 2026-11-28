@@ -1,65 +1,29 @@
 //! The route surface: one axum `Router` served on both listeners.
 //!
-//! Every native route is registered through the [`table::Routes`] builder in
-//! `register/`, one file per domain. The builder records each registration in
-//! the native route table as it adds it to the router, so the table the LAN-edge
-//! auth consults ([`crate::routing`]) and the router that serves are one list:
-//! a route cannot be served without being native, nor listed without being
-//! served. Every other path goes to the fallback dispatch.
+//! Every native route is registered through the
+//! [`Routes`](ados_control_core::routes::table::Routes) builder in `register/`,
+//! one file per domain. The builder records each registration in the native
+//! route table as it adds it to the router, so the table the LAN-edge auth
+//! consults ([`ados_control_core::routing`]) and the router that serves are one
+//! list: a route cannot be served without being native, nor listed without being
+//! served. Every other path goes to the fallback dispatch ([`non_native_fallback`]).
 //!
 //! Error bodies use the `{"detail": ...}` shapes clients parse on 4xx/5xx
-//! ([`error`]), NOT the logd read-API's `{"error": {...}}` envelope. The proxy
-//! fallback and the [`detail`] helper enforce that everywhere on this surface.
+//! ([`ados_control_core::routes::error`]), NOT the logd read-API's
+//! `{"error": {...}}` envelope.
 
 pub mod battery;
 pub mod camera_config;
-pub mod camera_mavlink;
 pub mod can;
 pub mod cloud_link;
-pub mod command;
 pub mod config_rw;
 pub mod config_schema;
 pub mod dashboard;
 pub mod dashboard_pin;
 pub mod diag_storage;
 pub mod diagnostics;
-pub mod error;
 pub mod fc_identity;
-pub mod fc_setup;
 pub mod fleet;
-pub mod gate;
-pub mod gimbal_rate;
-pub mod ground_station_uplink;
-pub mod gs_bluetooth;
-pub mod gs_camera_write;
-pub mod gs_cmd;
-pub mod gs_crsf;
-pub mod gs_factory_reset;
-pub mod gs_fleet_enroll;
-pub mod gs_fleet_hero;
-pub mod gs_fleet_slot;
-pub mod gs_gamepad_write;
-pub mod gs_input_native;
-pub mod gs_input_read;
-pub mod gs_mesh;
-pub mod gs_mesh_write;
-pub mod gs_network;
-pub mod gs_network_write;
-pub mod gs_pairing;
-pub mod gs_pic;
-pub mod gs_recording;
-pub mod gs_recording_list;
-pub mod gs_relay_proxy;
-pub mod gs_relayed_status;
-pub mod gs_status;
-pub mod gs_tiles;
-pub mod gs_tunnel_config;
-pub mod gs_ui_read;
-pub mod gs_ui_write;
-pub mod gs_wfb_invite;
-pub mod gs_wfb_pair;
-pub mod gs_wfb_write;
-pub mod gs_ws;
 pub mod hls;
 pub mod logs;
 pub mod logs_write;
@@ -68,28 +32,16 @@ pub mod mac_adapters;
 pub mod mac_pin;
 pub mod mavlink_ports;
 pub mod mcp;
-pub mod nav;
 pub mod network_client_read;
-pub mod network_write;
 pub mod observability;
 pub mod pairing;
-pub mod params;
-pub mod params_single;
-pub mod params_write;
 pub mod peer_backfill;
-pub mod pilot;
-pub mod plugins_config;
-pub mod plugins_lifecycle;
-pub mod plugins_proxy;
-pub mod plugins_state;
-pub mod plugins_tools;
 pub mod radio_adapters;
 pub mod radio_fleet_apply;
 pub mod reachable_addr;
 pub mod relay_secret;
 pub mod security_api_key;
 pub mod sensing;
-pub mod service_control;
 pub mod services;
 pub mod signing;
 pub mod signing_write;
@@ -99,13 +51,13 @@ pub mod status_full;
 pub mod swarm;
 pub mod system;
 pub mod system_resources;
-pub mod table;
 pub mod video;
 pub mod video_config_write;
 pub mod video_profile;
 pub mod video_snapshot;
 pub mod video_status;
 pub mod vision;
+pub mod vision_detections;
 pub mod vision_detector;
 pub mod vision_upload;
 pub mod wfb;
@@ -114,29 +66,29 @@ pub mod wfb_local_bind;
 pub mod wfb_pair_write;
 pub mod wfb_write;
 pub mod whep;
-pub mod ws_ticket;
+pub mod wire;
 
 mod register;
 
+#[cfg(test)]
+mod api_schema_file;
+
+use axum::extract::Request;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Router;
 
-use crate::proxy::non_native_fallback;
-use crate::state::AppState;
-use table::{NativeRoute, Routes};
+use ados_control_core::proxy::{default_internal_socket, proxy_with_socket};
+use ados_control_core::routes::detail;
+use ados_control_core::routes::table::{NativeRoute, Routes};
+use ados_control_core::routing::{self, RouteMode};
 
-/// Build the plain error response: `(status, {"detail": message})`. Every
-/// 4xx/5xx on this surface goes through this so the body shape never drifts to
-/// the logd `{"error":{...}}` envelope.
-pub fn detail(status: StatusCode, message: impl Into<String>) -> Response {
-    error::ApiError::detail(status, message).into_response()
-}
+use crate::front::FrontState;
 
 /// Every native route: the router (state not yet applied, no fallback) and the
 /// table of what it registers. The HID writes are included only when
 /// `hid_native` is set, because their daemons' sockets exist only then.
-pub fn build(hid_native: bool) -> (Router<AppState>, Vec<NativeRoute>) {
+pub fn build(hid_native: bool) -> (Router<FrontState>, Vec<NativeRoute>) {
     register::register_all(Routes::new(), hid_native).into_parts()
 }
 
@@ -146,37 +98,71 @@ pub fn describe(include_hid: bool) -> Vec<NativeRoute> {
     build(include_hid).1
 }
 
-/// Build the served Router for a given app state, and install its route table
+/// The full native route set as plain data, for the tools that enumerate it
+/// rather than query it: the `docs/api-surface.md` generator and the CI check
+/// that every client path literal resolves against a real route. The first field
+/// is the HTTP method, or `WS` for a route that only answers a WebSocket upgrade.
+/// It includes the hid-rust writes, which a hid-rust build serves.
+pub fn native_route_table() -> Vec<(String, &'static str)> {
+    describe(true)
+        .into_iter()
+        .map(|r| (r.label(), r.path))
+        .collect()
+}
+
+/// Build the served Router for a given front state, and install its route table
 /// as the one the LAN edge consults. The same Router is served on both edges;
 /// the auth/rate-limit layer is added per edge by the serve loop.
 ///
-/// Any path not registered here goes to the fallback
-/// ([`crate::proxy::non_native_fallback`]), which dispatches on
-/// [`crate::routing::classify`]: only the permanent-Python prefixes are
-/// forwarded to the residual app over its internal Unix socket; `/hls/*` is
-/// relayed to mediamtx, the operator UI is served from its bundles, and any
-/// other `/api` path is a `{"detail"}` 404.
-pub fn build_router(state: AppState, hid_native: bool) -> Router {
+/// Any path not registered here goes to [`non_native_fallback`].
+pub fn build_router(state: FrontState, hid_native: bool) -> Router {
     let (router, table) = build(hid_native);
-    crate::routing::install(table);
+    routing::install(table);
     // The armed interlock and the visor interlock wrap the native routes and
     // the fallback alike, so they run before either. The visor layer is the
     // outer one: a flight action on a visor is refused whatever the armed state.
     router
         .fallback(non_native_fallback)
         .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
+            state.app.clone(),
             crate::armed_guard::armed_guard,
         ))
         .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            crate::vehicle_guard::vehicle_guard,
+            state.app.clone(),
+            ados_control_core::vehicle_guard::vehicle_guard,
         ))
         // The ground-station gate (`gate::require_ground_station`) reads the
         // state from here: the route builder runs before the state exists.
-        .layer(axum::Extension(state.clone()))
+        .layer(axum::Extension(state.app.clone()))
         .with_state(state)
 }
+
+/// The router fallback for every request that matches no native route,
+/// dispatched on [`routing::classify`]: a permanent-Python path is forwarded to
+/// the residual app (resolving the socket path from the environment per
+/// request, so a unit override is honoured), `/hls/*` is relayed to mediamtx,
+/// the operator UI is served from its bundles, and anything else is a
+/// FastAPI-shaped 404 or 405.
+pub async fn non_native_fallback(request: Request) -> Response {
+    match routing::classify(request.method(), request.uri().path()) {
+        RouteMode::Residual => proxy_with_socket(&default_internal_socket(), request).await,
+        RouteMode::Hls => hls::proxy_hls(request).await,
+        RouteMode::OperatorUi => static_ui::serve(request).await,
+        RouteMode::Unrouted { other_method: true } => {
+            detail(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")
+        }
+        // A native template this node did not register (a profile-gated
+        // route), or an API path nothing serves.
+        RouteMode::Native
+        | RouteMode::Unrouted {
+            other_method: false,
+        } => detail(StatusCode::NOT_FOUND, "Not Found"),
+    }
+}
+
+#[cfg(test)]
+#[path = "caller_tests.rs"]
+mod caller_tests;
 
 #[cfg(test)]
 #[path = "router_tests.rs"]
@@ -185,3 +171,7 @@ mod router_tests;
 #[cfg(test)]
 #[path = "recording_route_tests.rs"]
 mod recording_route_tests;
+
+#[cfg(test)]
+#[path = "gs_auto_pair_e2e.rs"]
+mod gs_auto_pair_e2e;

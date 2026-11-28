@@ -5,7 +5,7 @@
 // when a later one fails. HTTP 200 does not mean applied: `overall` does. A
 // section can also succeed and still need a restart (`data.restart_required`).
 
-import type { ApplyResponse } from "@/shared/api/apply-actions";
+import type { ApplyResponse } from "@ados/web-shared/api/apply-actions.ts";
 
 export interface ApplyOutcome {
   ok: boolean;

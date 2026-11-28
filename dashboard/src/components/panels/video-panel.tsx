@@ -7,21 +7,21 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useSnapshot } from "@/hooks/use-snapshot";
 import { useStatus } from "@/hooks/use-status";
 import { useWfb } from "@/hooks/use-wfb";
-import { fmtBitrate, fmtNum } from "@/shared/format";
-import { capturedLabel, fetchSnapshot } from "@/shared/api/snapshot";
+import { fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
+import { capturedLabel, fetchSnapshot } from "@ados/web-shared/api/snapshot.ts";
 import { cn } from "@/lib/utils";
-import { wfbStateLabel } from "@/lib/state-labels";
+import { wfbStateLabel } from "@ados/web-shared/state-labels.ts";
 import { cameraVideoUrls, videoIdleDetailKey } from "@/lib/video-page";
 import { VideoDetections } from "@/components/panels/video-detections";
 import { CameraSelect, GimbalBadge, LayerToggles, VideoLayers } from "@/components/panels/video-layers";
 import { useResource } from "@/hooks/use-resource";
 import { cameraOptions, DEFAULT_CAMERA_ID, defaultLeasedLayers } from "@/lib/video-layer-lease";
 import { PANEL_HERO_HOLD, panelWantsHero } from "@/lib/video-hero-hold";
-import { useHeroHold } from "@/shared/hero-hold";
-import { useProfile } from "@/shared/use-profile";
-import { useVideoTransport } from "@/shared/use-video-transport";
-import type { TransportKind } from "@/shared/video-transport";
-import { useWakeLock } from "@/shared/wake-lock";
+import { useHeroHold } from "@ados/web-shared/hero-hold.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
+import { useVideoTransport } from "@ados/web-shared/use-video-transport.ts";
+import type { TransportKind } from "@ados/web-shared/video-transport.ts";
+import { useWakeLock } from "@ados/web-shared/wake-lock.ts";
 
 // Playback goes through the shared video transport: it reports `live` only
 // once a frame is presented, re-dials a frozen feed once and steps to the next

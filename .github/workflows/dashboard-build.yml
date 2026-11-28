@@ -13,7 +13,8 @@ on:
     paths:
       - "dashboard/**"
       - "web-shared/**"
-      - "scripts/sync-web-shared.sh"
+      - "package.json"
+      - "package-lock.json"
       - "src/ados/dashboard/static/**"
       - "scripts/build-dashboard.sh"
       - ".github/workflows/dashboard-build.yml"
@@ -21,7 +22,8 @@ on:
     paths:
       - "dashboard/**"
       - "web-shared/**"
-      - "scripts/sync-web-shared.sh"
+      - "package.json"
+      - "package-lock.json"
       - "src/ados/dashboard/static/**"
       - "scripts/build-dashboard.sh"
       - ".github/workflows/dashboard-build.yml"
@@ -29,24 +31,21 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
-
-      # dashboard/src/shared/ is a committed copy of web-shared/src/; a change
-      # to one without re-syncing the other ships divergent code.
-      - name: Shared web code in sync
-        run: bash scripts/sync-web-shared.sh --check
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: dashboard/package-lock.json
+          cache-dependency-path: package-lock.json
 
+      # One npm workspace (web-shared, dashboard, cockpit), installed at the
+      # repo root; the dashboard imports web-shared as @ados/web-shared.
       - name: Install dependencies
-        working-directory: dashboard
         run: npm ci --no-audit --no-fund
 
       - name: Type check

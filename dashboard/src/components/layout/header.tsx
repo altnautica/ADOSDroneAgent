@@ -13,8 +13,8 @@ import {
 } from "@/components/ui/tooltip";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
-import { fmtUptime } from "@/shared/format";
-import { profileLabel, roleLabel } from "@/lib/enum-labels";
+import { fmtUptime } from "@ados/web-shared/format.ts";
+import { profileLabel, roleLabel } from "@ados/web-shared/enum-labels.ts";
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/stores/ui-store";
 

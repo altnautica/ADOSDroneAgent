@@ -51,15 +51,16 @@ use std::fmt::Display;
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
-use serde_json::{json, Value};
+use serde::Serialize;
+use serde_json::Value;
 
 use ados_video::profile::lease::{check_lease_holder, lease_seconds_in_range, LEASE_DEFAULT_S};
 use ados_video::profile::{EncoderState, VideoProfile};
 
-use crate::routes::detail;
-use crate::state::AppState;
+use ados_control_core::routes::detail;
+use ados_control_core::state::AppState;
 
 /// A validated `POST /api/video/profile` body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,10 +73,47 @@ pub(crate) enum ProfileRequest {
     Release { holder: String },
 }
 
+/// The applied encoder state, as `GET`, `POST` and `DELETE
+/// /api/video/profile` report it. Fields in sorted wire order.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoProfileState {
+    /// What the drone runs with no lease live. `null` only when the video
+    /// service predates leases.
+    pub base_profile: Option<VideoProfile>,
+    pub bitrate_kbps: u32,
+    /// True when the adaptive clamp was accepted but deliberately not pushed to
+    /// the encoder (too small to be worth a respawn); `bitrate_kbps` is then
+    /// the rate the encoder really runs.
+    pub ceiling_deferred: bool,
+    /// The adaptive ladder's clamp; `null` when unclamped.
+    pub ceiling_kbps: Option<u32>,
+    /// Encoder-only respawns since the video service started.
+    pub encoder_respawns: u64,
+    pub fps: u32,
+    pub height: u32,
+    /// The live hero leases.
+    pub leases: Vec<VideoProfileLease>,
+    /// The effective profile: hero while any lease is live, else the base.
+    pub profile: VideoProfile,
+    pub width: u32,
+}
+
+/// One live hero lease. Fields in sorted wire order.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct VideoProfileLease {
+    /// Seconds until the lease ends; `null` for the vision tap's lease, which
+    /// has no expiry.
+    pub expires_in_s: Option<f64>,
+    pub holder: String,
+}
+
 /// `GET /api/video/profile` — this drone's current attention state.
-pub async fn get_video_profile(State(state): State<AppState>) -> Response {
-    if crate::routes::gate::is_ground_station(&state) {
-        return crate::routes::error::profile_mismatch();
+#[allow(clippy::result_large_err)]
+pub async fn get_video_profile(
+    State(state): State<AppState>,
+) -> Result<Json<VideoProfileState>, Response> {
+    if ados_control_core::routes::gate::is_ground_station(&state) {
+        return Err(ados_control_core::routes::error::profile_mismatch());
     }
     respond(
         ados_video::profile::state().await,
@@ -85,20 +123,21 @@ pub async fn get_video_profile(State(state): State<AppState>) -> Response {
 
 /// `POST /api/video/profile` — set the base profile, or create, renew or
 /// release a hero lease.
+#[allow(clippy::result_large_err)]
 pub async fn post_video_profile(
     State(state): State<AppState>,
     body: Option<Json<Value>>,
-) -> Response {
+) -> Result<Json<VideoProfileState>, Response> {
     // A ground station has no air-side encoder to retarget; the same
     // profile-mismatch shape every profile-gated route uses.
-    if crate::routes::gate::is_ground_station(&state) {
-        return crate::routes::error::profile_mismatch();
+    if ados_control_core::routes::gate::is_ground_station(&state) {
+        return Err(ados_control_core::routes::error::profile_mismatch());
     }
 
     let body = body.map(|Json(v)| v).unwrap_or(Value::Null);
     let request = match parse_post(&body) {
         Ok(request) => request,
-        Err(message) => return detail(StatusCode::BAD_REQUEST, message),
+        Err(message) => return Err(detail(StatusCode::BAD_REQUEST, message)),
     };
     let result = match &request {
         ProfileRequest::Set(profile) => ados_video::profile::set_profile(*profile).await,
@@ -115,16 +154,17 @@ pub async fn post_video_profile(
 
 /// `DELETE /api/video/profile?holder=<id>` — release that holder's lease.
 /// Idempotent: a holder that holds nothing still answers `200`.
+#[allow(clippy::result_large_err)]
 pub async fn delete_video_profile(
     State(state): State<AppState>,
     Query(query): Query<HashMap<String, String>>,
-) -> Response {
-    if crate::routes::gate::is_ground_station(&state) {
-        return crate::routes::error::profile_mismatch();
+) -> Result<Json<VideoProfileState>, Response> {
+    if ados_control_core::routes::gate::is_ground_station(&state) {
+        return Err(ados_control_core::routes::error::profile_mismatch());
     }
     let holder = match parse_release_query(&query) {
         Ok(holder) => holder,
-        Err(message) => return detail(StatusCode::BAD_REQUEST, message),
+        Err(message) => return Err(detail(StatusCode::BAD_REQUEST, message)),
     };
     let result = ados_video::profile::release_lease(&holder).await;
     if let Err(e) = &result {
@@ -179,45 +219,41 @@ fn parse_holder(raw: Option<&str>) -> Result<String, String> {
 }
 
 /// `200` with the applied state, or `503` when the video service did not answer.
-fn respond<E: Display>(result: Result<EncoderState, E>, unavailable: &str) -> Response {
+#[allow(clippy::result_large_err)]
+fn respond<E: Display>(
+    result: Result<EncoderState, E>,
+    unavailable: &str,
+) -> Result<Json<VideoProfileState>, Response> {
     match result {
-        Ok(applied) => (StatusCode::OK, Json(applied_body(&applied))).into_response(),
-        Err(e) => detail(
+        Ok(applied) => Ok(Json(applied_body(&applied))),
+        Err(e) => Err(detail(
             StatusCode::SERVICE_UNAVAILABLE,
             format!("{unavailable}: {e}"),
-        ),
+        )),
     }
 }
 
 /// The applied encoder state, as the route reports it.
-pub(crate) fn applied_body(applied: &EncoderState) -> Value {
-    json!({
-        // The effective profile: hero while any lease is live, else the base.
-        "profile": applied.profile.as_str(),
-        // What the drone runs with no lease live. `null` only when the video
-        // service predates leases.
-        "base_profile": applied.base_profile.map(VideoProfile::as_str),
-        "width": applied.width,
-        "height": applied.height,
-        "fps": applied.fps,
-        "bitrate_kbps": applied.bitrate_kbps,
-        // The adaptive ladder's clamp, surfaced so an operator seeing 1200 kbps
-        // on a hero can tell "the link is degraded" from "the wrong profile is
-        // live". `null` when unclamped.
-        "ceiling_kbps": applied.ceiling_kbps,
-        // True when that clamp has been ACCEPTED but deliberately not pushed to
-        // the encoder, because the change was too small to be worth the respawn
-        // it would cost. `bitrate_kbps` above is then the rate the encoder is
-        // really running, not the ceiling — reporting the ceiling as live would
-        // be reporting a value the encoder never received.
-        "ceiling_deferred": applied.ceiling_deferred,
-        // Encoder-only respawns since the video service started, so a respawn
-        // storm from an oscillating link is visible on this surface.
-        "encoder_respawns": applied.encoder_respawns,
-        // The live hero leases; `expires_in_s` is `null` for the vision tap's
-        // lease, which has no expiry.
-        "leases": applied.leases,
-    })
+pub(crate) fn applied_body(applied: &EncoderState) -> VideoProfileState {
+    VideoProfileState {
+        base_profile: applied.base_profile,
+        bitrate_kbps: applied.bitrate_kbps,
+        ceiling_deferred: applied.ceiling_deferred,
+        ceiling_kbps: applied.ceiling_kbps,
+        encoder_respawns: applied.encoder_respawns,
+        fps: applied.fps,
+        height: applied.height,
+        leases: applied
+            .leases
+            .iter()
+            .map(|l| VideoProfileLease {
+                expires_in_s: l.expires_in_s,
+                holder: l.holder.clone(),
+            })
+            .collect(),
+        profile: applied.profile,
+        width: applied.width,
+    }
 }
 
 #[cfg(test)]

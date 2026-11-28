@@ -28,12 +28,12 @@ import {
   type LinkPreset,
   type TuneDraft,
 } from "@/lib/video-model";
-import { capturedLabel, fetchSnapshot } from "@/shared/api/snapshot";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { setVideoConfig } from "@/shared/api/wfb";
-import { DASH, fmtBitrate, fmtNum } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { capturedLabel, fetchSnapshot } from "@ados/web-shared/api/snapshot.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { setVideoConfig } from "@ados/web-shared/api/wfb.ts";
+import { DASH, fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const CONFIG_POLL_MS = 15_000;
 const LATENCY_POLL_MS = 3_000;

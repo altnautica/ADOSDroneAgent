@@ -662,7 +662,7 @@ def test_derive_step_state_needs_action_when_required_missing() -> None:
 def test_run_hardware_check_drone_emits_required_items(monkeypatch) -> None:
     # Stub out the heavy probes so the test does not hit real hardware.
     monkeypatch.setattr(
-        "ados.hal.detect.detect_board",
+        "ados.hal.board.current_board",
         lambda force=False: type(
             "B",
             (),
@@ -698,7 +698,7 @@ def test_run_hardware_check_drone_emits_required_items(monkeypatch) -> None:
 
 def test_run_hardware_check_ground_relay_requires_mesh_dongle(monkeypatch) -> None:
     monkeypatch.setattr(
-        "ados.hal.detect.detect_board",
+        "ados.hal.board.current_board",
         lambda force=False: type(
             "B",
             (),

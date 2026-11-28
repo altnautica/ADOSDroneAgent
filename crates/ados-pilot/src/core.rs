@@ -32,10 +32,9 @@ use ados_protocol::pilot::{
 
 use crate::authority::Authority;
 use crate::config::Settings;
-use crate::failsafe::Failsafe;
 use crate::fc::{FcState, Tx};
 use crate::fixedwing::Fixedwing;
-use crate::flows::{HoldDetector, Launch, Sessions};
+use crate::flows::{HoldDetector, Sessions};
 use crate::geo::V2;
 use crate::modes::Family;
 use crate::obstacles::{Obstacles, Scratch};
@@ -144,11 +143,13 @@ pub struct Pilot {
     traj: crate::planner::TrajPlanner,
     plan_ms: u64,
     sessions: Sessions,
-    failsafe: Failsafe,
+    /// The pilot's own failsafes: timers, controller-lost latch and the
+    /// low-battery countdown ([`control::Failsafes`]).
+    fs: control::Failsafes,
     takeover: HoldDetector,
     mission_preempt: HoldDetector,
     land_protect: HoldDetector,
-    launch: Option<Launch>,
+    launcher: actions::Launcher,
     banner: Option<Banner>,
     hold_reason: Option<String>,
     goto: Option<[f32; 3]>,
@@ -176,16 +177,11 @@ pub struct Pilot {
     /// change. `None` while `fc_failsafe` is false.
     failsafe_cause: Option<&'static str>,
     take: take::Take,
-    rth_deadline_ms: Option<u64>,
     /// The proximity brake and no-progress rule over FC-flown missions and
     /// returns, and the return's land fallback.
     sup: control::Supervisor,
     /// The confined-place route check and cap ([`control::Route`]).
     route: control::Route,
-    low_batt_cancelled: bool,
-    /// The low-battery action counting down or taken (`land` / `rth`),
-    /// published as `low_battery_action`.
-    low_batt_action: Option<&'static str>,
     view: ViewDemand,
     scratch: HashMap<String, Scratch>,
     obstacles_ms: u64,
@@ -238,7 +234,6 @@ pub struct Pilot {
     /// Navigation's last `plugin.navigation.state` ([`position_check`]).
     extnav: Option<position_check::ExtNav>,
     last_tick_ms: Option<u64>,
-    controller_lost_shown: bool,
     /// Setup engine verdict: `None` unknown (no item), `Some(None)` complete,
     /// `Some(Some(need))` incomplete, with the step that settles it.
     pub setup_needed: Option<Option<crate::setup::SetupNeed>>,
@@ -286,12 +281,12 @@ impl Pilot {
             traj: crate::planner::TrajPlanner::new(),
             plan_ms: 0,
             sessions: Sessions::default(),
-            failsafe: Failsafe::default(),
+            fs: control::Failsafes::default(),
             takeover: HoldDetector::default(),
             brake_avoid: ados_protocol::pilot::AvoidState::Clear,
             mission_preempt: HoldDetector::default(),
             land_protect: HoldDetector::default(),
-            launch: None,
+            launcher: actions::Launcher::default(),
             banner: None,
             hold_reason: None,
             goto: None,
@@ -306,11 +301,8 @@ impl Pilot {
             fc_failsafe: false,
             failsafe_cause: None,
             take: take::Take::default(),
-            rth_deadline_ms: None,
             sup: control::Supervisor::default(),
             route: control::Route::default(),
-            low_batt_cancelled: false,
-            low_batt_action: None,
             view: ViewDemand::default(),
             scratch: HashMap::new(),
             obstacles_ms: 0,
@@ -335,7 +327,6 @@ impl Pilot {
             flow_check: Default::default(),
             extnav: None,
             last_tick_ms: None,
-            controller_lost_shown: false,
             setup_needed: None,
             setup_step: None,
             setup_abort: None,

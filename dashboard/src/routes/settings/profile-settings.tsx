@@ -11,19 +11,19 @@ import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useStatus } from "@/hooks/use-status";
-import { toast, toastFromError } from "@/shared/api/toast";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import {
   type ApplyPayload,
   type ApplyProfile,
   postApply,
   profileChangeNoteKeys,
   profileFromStatus,
-} from "@/shared/api/apply-actions";
-import { withArmedRetry } from "@/shared/api/armed-retry";
-import type { GroundRole } from "@/shared/api/types";
-import { apiFetch } from "@/shared/api-fetch";
-import { invalidateProfile } from "@/shared/use-profile";
-import { profileLabel, roleLabel } from "@/lib/enum-labels";
+} from "@ados/web-shared/api/apply-actions.ts";
+import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
+import type { GroundRole } from "@ados/web-shared/api/types.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { invalidateProfile } from "@ados/web-shared/use-profile.ts";
+import { profileLabel, roleLabel } from "@ados/web-shared/enum-labels.ts";
 import { type ProfileSuggestion, suggestionDraft, suggestionIsCurrent, suggestionLabel } from "@/lib/profile-suggestion";
 import { useUiStore } from "@/stores/ui-store";
 

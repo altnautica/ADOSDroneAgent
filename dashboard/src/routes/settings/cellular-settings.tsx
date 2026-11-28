@@ -11,15 +11,15 @@ import { Label } from "@/components/ui/label";
 import { useConfig } from "@/hooks/use-config";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
-import { putConfigChecked } from "@/shared/api/apply-actions";
+import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
 import {
   getModemStatus,
   getModemView,
   setModem,
   type ModemPresence,
   type ModemView,
-} from "@/shared/api/modem";
-import { toast, toastFromError } from "@/shared/api/toast";
+} from "@ados/web-shared/api/modem.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 
 const POLL_MS = 10_000;
 // Example APN value, not copy.

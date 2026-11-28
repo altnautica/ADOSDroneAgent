@@ -1,7 +1,7 @@
 //! Writing one config key (`PUT /api/config {key, value}`) and classifying the
 //! reply into what the operator is told.
 
-use ados_protocol::rest::RestError;
+use crate::rest::RestError;
 use serde_json::{json, Value};
 
 use crate::app::{Core, ARMED_REFUSAL};

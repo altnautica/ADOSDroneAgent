@@ -18,11 +18,11 @@ import {
 } from "@/lib/fly-here";
 import { freshLocalPosition, screenToLocal } from "@/lib/local-minimap";
 import { computeMapView, latLonToEN, projectEN } from "@/lib/minimap-geometry";
-import layoutJson from "@/shared/cockpit-spec/layout.json";
-import { parsePilotState, type PilotState } from "@/shared/hud/cockpit-frames";
-import flyHereCases from "@/shared/hud/fixtures/fly-here-cases.json";
-import { mapToScreen } from "@/shared/hud/local-frame";
-import { specText } from "@/shared/hud/spec-text";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
+import { parsePilotState, type PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import flyHereCases from "@ados/web-shared/hud/fixtures/fly-here-cases.json";
+import { mapToScreen } from "@ados/web-shared/hud/local-frame.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import type { VehicleState } from "@/lib/types";
 
 const pilot = (over: Partial<PilotState>): PilotState =>

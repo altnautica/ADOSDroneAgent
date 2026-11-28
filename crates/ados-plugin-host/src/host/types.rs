@@ -15,10 +15,9 @@ pub type AuxDatagramRx = tokio::sync::broadcast::Receiver<(u8, Vec<u8>)>;
 /// The three failure kinds the dispatch loop converts to the wire `error`
 /// string, which the SDK parses back: a plain RPC error (the
 /// message verbatim), `CapabilityDenied` (`capability_denied: <cap>`, the
-/// inline pose-inject / VIO-component / driver-kind / component-kind gates),
+/// inline pose-inject / VIO-component / component-kind gates),
 /// and `AllowlistViolation` (`allowlist_violation: <basename>`). [`body`](Self::body)
-/// renders the exact wire string for each, so a Rust host is byte-identical to
-/// the Python host. A real host returns these; [`super::NoopHost`] never does.
+/// renders the exact wire string for each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostError {
     /// An arbitrary handler failure; the body is the message verbatim.
@@ -33,7 +32,7 @@ pub enum HostError {
 }
 
 impl HostError {
-    /// The exact wire `error` body the Python server emits for this failure.
+    /// The exact wire `error` body for this failure.
     pub fn body(&self) -> String {
         match self {
             HostError::Rpc(msg) => msg.clone(),
@@ -51,9 +50,9 @@ impl std::fmt::Display for HostError {
 
 impl std::error::Error for HostError {}
 
-/// Build the `{"error": "not_implemented", "method": <method>}` result the
-/// Python `_handle_*` stub bodies return verbatim, so a plugin sees the same
-/// shape from the Rust host as it did from the Python host.
+/// Build the `{"error": "not_implemented", "method": <method>}` result a host
+/// answers while the service behind a method is not reachable, so a plugin
+/// reads one stable shape.
 pub fn not_implemented(method: &str) -> HostResult {
     Value::Map(vec![
         (Value::from("error"), Value::from("not_implemented")),

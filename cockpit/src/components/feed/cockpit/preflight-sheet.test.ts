@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { preflightTally } from "@/hooks/use-preflight-items";
 import { checklistPassable } from "@/lib/cockpit-flow";
 import { demoPilotData } from "@/lib/mock-layers";
-import { parsePilotState } from "@/shared/hud/cockpit-frames";
-import { specText } from "@/shared/hud/spec-text";
+import { parsePilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useNavStreamStore, type NavStreamState } from "@/stores/nav-stream-store";
 
 import { pilotReadinessItems } from "./preflight-items";

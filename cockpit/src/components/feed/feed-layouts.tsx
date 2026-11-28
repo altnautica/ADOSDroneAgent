@@ -26,7 +26,7 @@ import { SPLIT_MAX, SPLIT_MIN, Z, clampSplit, type GridMeasures } from "@/lib/co
 import type { CockpitView } from "@/lib/cockpit-view";
 import { FLIGHT_PX, flightLayout, type FlightLayoutInput, type Rect, type RightItem } from "@/lib/flight-layout";
 import { cn } from "@/lib/utils";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitUiStore, type BottomLeftCard } from "@/stores/cockpit-ui-store";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 

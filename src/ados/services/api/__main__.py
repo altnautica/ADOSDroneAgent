@@ -15,9 +15,11 @@ import sys
 import structlog
 import uvicorn
 
-from ados.core.config import load_config
+from ados.core.config import config_errors, load_config
+from ados.core.config._status import publish_config_status
 from ados.core.ipc import StateIPCClient
 from ados.core.logging import configure_logging
+from ados.core.paths import ADOS_RUN_DIR
 
 _PROFILE_SEED_DELAY_S = 5.0
 _PROFILE_SEED_RETRY_GAP_S = 30.0
@@ -148,6 +150,9 @@ async def _seed_profile_conf_if_unset(config, log) -> None:
 
 async def main() -> int:
     config = load_config()
+    # A refused config.yaml value was reset to its default; say so where the
+    # fleet Health view looks (a clean load clears it).
+    publish_config_status(ADOS_RUN_DIR, "api", config_errors())
     configure_logging(config.logging.level)
     log = structlog.get_logger()
     log.info("api_service_starting")
@@ -165,7 +170,7 @@ async def main() -> int:
     from ados.api.runtime import StandaloneApiRuntime
     from ados.api.server import create_app
 
-    api_runtime = StandaloneApiRuntime(config, state_client, log)
+    api_runtime = StandaloneApiRuntime(config, state_client, log, status_dir=ADOS_RUN_DIR)
     app = create_app(api_runtime)
 
     # Boot-time profile auto-detect + persist. The full chain depends

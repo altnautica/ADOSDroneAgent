@@ -1,0 +1,278 @@
+{
+  "$defs": {
+    "PluginGrant": {
+      "description": "One permission grant on the wire.",
+      "properties": {
+        "granted": {
+          "type": "boolean"
+        },
+        "granted_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "granted",
+        "granted_at"
+      ],
+      "type": "object"
+    },
+    "PluginInstallRecord": {
+      "description": "One install record on the wire, in the field order clients parse.",
+      "properties": {
+        "enabled_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "failure_reason": {
+          "description": "Why the host stopped or refused the plugin (`tampered: <detail>`,\n`signer_revoked`, ...), `null` when it has not failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "installed_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "manifest_hash": {
+          "type": "string"
+        },
+        "permissions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PluginGrant"
+          },
+          "type": "object"
+        },
+        "plugin_id": {
+          "type": "string"
+        },
+        "revocation_pending": {
+          "type": "boolean"
+        },
+        "signer_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/PluginSource"
+        },
+        "source_uri": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/PluginStatus"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin_id",
+        "version",
+        "source",
+        "source_uri",
+        "signer_id",
+        "manifest_hash",
+        "status",
+        "installed_at",
+        "enabled_at",
+        "failure_reason",
+        "permissions",
+        "revocation_pending"
+      ],
+      "type": "object"
+    },
+    "PluginManifestSummary": {
+      "description": "The installed manifest's summary.",
+      "properties": {
+        "gcs": {
+          "description": "The manifest's GCS block, as the plugin declares it."
+        },
+        "halves": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        },
+        "mcp": {
+          "$ref": "#/$defs/PluginMcpContributions"
+        },
+        "name": {
+          "type": "string"
+        },
+        "permissions": {
+          "items": {
+            "$ref": "#/$defs/PluginPermission"
+          },
+          "type": "array"
+        },
+        "risk": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "name",
+        "risk",
+        "license",
+        "halves",
+        "gcs",
+        "permissions",
+        "mcp"
+      ],
+      "type": "object"
+    },
+    "PluginMcpContributions": {
+      "description": "The MCP contributions a manifest declares; each entry is the manifest's own\ndeclaration, tagged with the half that declares it.",
+      "properties": {
+        "prompts": {
+          "items": true,
+          "type": "array"
+        },
+        "resources": {
+          "items": true,
+          "type": "array"
+        },
+        "tools": {
+          "items": true,
+          "type": "array"
+        }
+      },
+      "required": [
+        "tools",
+        "resources",
+        "prompts"
+      ],
+      "type": "object"
+    },
+    "PluginPermission": {
+      "description": "One install-dialog permission row: the id, whether it is required, and the\ncatalog copy when the capability is known, in the field order clients parse.",
+      "properties": {
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "risk": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "risk_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "required"
+      ],
+      "type": "object"
+    },
+    "PluginSource": {
+      "description": "Where an installed plugin came from, as the plugin state names it.",
+      "enum": [
+        "local_file",
+        "git_url",
+        "registry"
+      ],
+      "type": "string"
+    },
+    "PluginStatus": {
+      "description": "An installed plugin's lifecycle status, as the plugin state names it.",
+      "enum": [
+        "installed",
+        "enabled",
+        "running",
+        "disabled",
+        "failed",
+        "incompatible"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "granted_capabilities": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "install": {
+      "$ref": "#/$defs/PluginInstallRecord"
+    },
+    "log_path": {
+      "description": "The main runner's append-log path.",
+      "type": "string"
+    },
+    "manifest": {
+      "$ref": "#/$defs/PluginManifestSummary"
+    },
+    "service_logs": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Each declared service's append-log path, by service name.",
+      "type": "object"
+    },
+    "unit": {
+      "description": "The host-computed systemd unit name, so no client re-derives it.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "install",
+    "granted_capabilities",
+    "manifest",
+    "unit",
+    "log_path",
+    "service_logs"
+  ],
+  "title": "PluginDetail",
+  "type": "object"
+}

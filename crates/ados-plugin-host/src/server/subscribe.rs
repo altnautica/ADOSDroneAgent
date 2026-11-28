@@ -14,9 +14,7 @@ impl<H: HostServices> Connection<H> {
         &self,
         write_half: &mut W,
         env: &Envelope,
-        mavlink_subs: &mut Vec<String>,
-        mav_tx: &mpsc::Sender<MavlinkDelivery>,
-        forwarders: &mut Forwarders,
+        state: &mut ConnState,
     ) -> Result<(), ServerError> {
         let Some(name) = mavlink_subscribe_msg_name(&env.args) else {
             return send_error(
@@ -34,27 +32,24 @@ impl<H: HostServices> Connection<H> {
             )
             .await;
         };
-        if mavlink_subs.iter().any(|n| n == &name) {
-            let result = Value::Map(vec![(
-                Value::from("already_subscribed"),
-                Value::Boolean(true),
-            )]);
-            return send_response(write_half, &env.request_id, result).await;
+        let sub = Subscription::Mavlink(name.clone());
+        if state.subs.contains(&sub) {
+            return already_subscribed(write_half, &env.request_id).await;
         }
-        mavlink_subs.push(name.clone());
+        state.subs.arm(sub);
         // Arm the push stream when the host has a MAVLink link. A router
         // chunk may batch several frames, so each is checked on its own.
         if let Some(mut rx) = self.host.mavlink_subscribe_stream(&self.plugin_id, &name) {
-            let tx = mav_tx.clone();
+            let tx = state.subs.sinks.mavlink.clone();
             let fwd_name = name.clone();
-            forwarders.push(
+            state.forwarders.push(
                 Method::MavlinkSubscribe,
                 tokio::spawn(async move {
                     loop {
                         match rx.recv().await {
                             Ok(chunk) => {
                                 for frame in ados_protocol::aux_mux::split_frames(&chunk) {
-                                    if crate::realhost::mavlink_msg_id(frame) != Some(msg_id) {
+                                    if ados_protocol::mavlink::msg_id(frame) != Some(msg_id) {
                                         continue;
                                     }
                                     let delivery = MavlinkDelivery {
@@ -92,25 +87,20 @@ impl<H: HostServices> Connection<H> {
         &self,
         write_half: &mut W,
         env: &Envelope,
-        vision_subs: &mut Vec<String>,
-        vis_tx: &mpsc::Sender<VisionDelivery>,
-        forwarders: &mut Forwarders,
+        state: &mut ConnState,
     ) -> Result<(), ServerError> {
         let camera_id = vision_subscribe_camera_id(&env.args);
-        if vision_subs.iter().any(|c| c == &camera_id) {
-            let result = Value::Map(vec![(
-                Value::from("already_subscribed"),
-                Value::Boolean(true),
-            )]);
-            return send_response(write_half, &env.request_id, result).await;
+        let sub = Subscription::VisionFrames(camera_id.clone());
+        if state.subs.contains(&sub) {
+            return already_subscribed(write_half, &env.request_id).await;
         }
-        vision_subs.push(camera_id.clone());
+        state.subs.arm(sub);
         if let Some(mut rx) = self
             .host
             .vision_subscribe_stream(&self.plugin_id, &camera_id)
         {
-            let tx = vis_tx.clone();
-            forwarders.push(
+            let tx = state.subs.sinks.vision.clone();
+            state.forwarders.push(
                 Method::VisionSubscribeFrames,
                 tokio::spawn(async move {
                     loop {
@@ -143,21 +133,15 @@ impl<H: HostServices> Connection<H> {
         &self,
         write_half: &mut W,
         env: &Envelope,
-        button_subscribed: &mut bool,
-        btn_tx: &mpsc::Sender<Vec<u8>>,
-        forwarders: &mut Forwarders,
+        state: &mut ConnState,
     ) -> Result<(), ServerError> {
-        if *button_subscribed {
-            let result = Value::Map(vec![(
-                Value::from("already_subscribed"),
-                Value::Boolean(true),
-            )]);
-            return send_response(write_half, &env.request_id, result).await;
+        if state.subs.contains(&Subscription::Button) {
+            return already_subscribed(write_half, &env.request_id).await;
         }
-        *button_subscribed = true;
+        state.subs.arm(Subscription::Button);
         if let Some(mut rx) = self.host.button_subscribe_stream(&self.plugin_id) {
-            let tx = btn_tx.clone();
-            forwarders.push(
+            let tx = state.subs.sinks.button.clone();
+            state.forwarders.push(
                 Method::ButtonSubscribe,
                 tokio::spawn(async move {
                     loop {
@@ -190,21 +174,15 @@ impl<H: HostServices> Connection<H> {
         &self,
         write_half: &mut W,
         env: &Envelope,
-        msp_subscribed: &mut bool,
-        msp_tx: &mpsc::Sender<Vec<u8>>,
-        forwarders: &mut Forwarders,
+        state: &mut ConnState,
     ) -> Result<(), ServerError> {
-        if *msp_subscribed {
-            let result = Value::Map(vec![(
-                Value::from("already_subscribed"),
-                Value::Boolean(true),
-            )]);
-            return send_response(write_half, &env.request_id, result).await;
+        if state.subs.contains(&Subscription::Msp) {
+            return already_subscribed(write_half, &env.request_id).await;
         }
-        *msp_subscribed = true;
+        state.subs.arm(Subscription::Msp);
         if let Some(mut rx) = self.host.msp_subscribe_stream(&self.plugin_id) {
-            let tx = msp_tx.clone();
-            forwarders.push(
+            let tx = state.subs.sinks.msp.clone();
+            state.forwarders.push(
                 Method::MspSubscribe,
                 tokio::spawn(async move {
                     loop {
@@ -238,16 +216,10 @@ impl<H: HostServices> Connection<H> {
         &self,
         write_half: &mut W,
         env: &Envelope,
-        aux_subscribed: &mut bool,
-        aux_tx: &mpsc::Sender<(u8, Vec<u8>)>,
-        forwarders: &mut Forwarders,
+        state: &mut ConnState,
     ) -> Result<(), ServerError> {
-        if *aux_subscribed {
-            let result = Value::Map(vec![(
-                Value::from("already_subscribed"),
-                Value::Boolean(true),
-            )]);
-            return send_response(write_half, &env.request_id, result).await;
+        if state.subs.contains(&Subscription::AuxStream) {
+            return already_subscribed(write_half, &env.request_id).await;
         }
         let rx = match self
             .host
@@ -256,12 +228,12 @@ impl<H: HostServices> Connection<H> {
             Ok(rx) => rx,
             Err(e) => return send_error(write_half, &env.request_id, &e.body()).await,
         };
-        *aux_subscribed = true;
+        state.subs.arm(Subscription::AuxStream);
         if let Some(mut rx) = rx {
-            let tx = aux_tx.clone();
+            let tx = state.subs.sinks.aux.clone();
             let host = self.host.clone();
             let (plugin_id, session) = (self.plugin_id.clone(), self.session);
-            forwarders.push(
+            state.forwarders.push(
                 Method::RadioAuxStreamSubscribe,
                 tokio::spawn(async move {
                     loop {
@@ -298,23 +270,17 @@ impl<H: HostServices> Connection<H> {
         &self,
         write_half: &mut W,
         env: &Envelope,
-        dz_subscribed: &mut bool,
-        dz_tx: &mpsc::Sender<Vec<u8>>,
-        forwarders: &mut Forwarders,
+        state: &mut ConnState,
     ) -> Result<(), ServerError> {
-        if *dz_subscribed {
-            let result = Value::Map(vec![(
-                Value::from("already_subscribed"),
-                Value::Boolean(true),
-            )]);
-            return send_response(write_half, &env.request_id, result).await;
+        if state.subs.contains(&Subscription::DisplayZone) {
+            return already_subscribed(write_half, &env.request_id).await;
         }
-        *dz_subscribed = true;
+        state.subs.arm(Subscription::DisplayZone);
         if let Some(mut rx) = self.host.display_zone_tap_stream(&self.plugin_id) {
-            let tx = dz_tx.clone();
+            let tx = state.subs.sinks.display_zone.clone();
             let host = self.host.clone();
             let plugin_id = self.plugin_id.clone();
-            forwarders.push(
+            state.forwarders.push(
                 Method::DisplayZoneSubscribe,
                 tokio::spawn(async move {
                     loop {
@@ -354,26 +320,21 @@ impl<H: HostServices> Connection<H> {
         &self,
         write_half: &mut W,
         env: &Envelope,
-        detection_subs: &mut Vec<String>,
-        det_tx: &mpsc::Sender<DetectionDelivery>,
-        forwarders: &mut Forwarders,
+        state: &mut ConnState,
     ) -> Result<(), ServerError> {
         let camera_id = vision_subscribe_camera_id(&env.args);
         let embeddings = vision_subscribe_embeddings(&env.args);
-        if detection_subs.iter().any(|c| c == &camera_id) {
-            let result = Value::Map(vec![(
-                Value::from("already_subscribed"),
-                Value::Boolean(true),
-            )]);
-            return send_response(write_half, &env.request_id, result).await;
+        let sub = Subscription::Detections(camera_id.clone());
+        if state.subs.contains(&sub) {
+            return already_subscribed(write_half, &env.request_id).await;
         }
-        detection_subs.push(camera_id.clone());
+        state.subs.arm(sub);
         if let Some(mut rx) =
             self.host
                 .vision_subscribe_detection_stream(&self.plugin_id, &camera_id, embeddings)
         {
-            let tx = det_tx.clone();
-            forwarders.push(
+            let tx = state.subs.sinks.detections.clone();
+            state.forwarders.push(
                 Method::VisionSubscribeDetections,
                 tokio::spawn(async move {
                     loop {

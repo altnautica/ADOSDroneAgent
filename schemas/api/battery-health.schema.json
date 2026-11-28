@@ -1,0 +1,426 @@
+{
+  "$defs": {
+    "AnomalyEvent": {
+      "description": "One raise or final clear, as kept in a pack's history.",
+      "properties": {
+        "at_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "rule": {
+          "$ref": "#/$defs/RuleId"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "state": {
+          "$ref": "#/$defs/TransitionState"
+        },
+        "value": {
+          "description": "The reading that raised it, or the last one before it cleared.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rule",
+        "severity",
+        "state",
+        "at_ms",
+        "value"
+      ],
+      "type": "object"
+    },
+    "BatteryConfig": {
+      "properties": {
+        "cell_divergence_mv": {
+          "default": 50,
+          "description": "A highest-to-lowest cell spread above this raises `cell_divergence`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "critical_cell_mv": {
+          "default": 3300,
+          "description": "A cell below this raises `cell_critical`. Must be below `low_cell_mv`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "low_cell_mv": {
+          "default": 3500,
+          "description": "A cell below this raises `cell_low`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predictive_window_s": {
+          "default": 30,
+          "description": "How far back the time-to-reserve projection looks.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reserve_percent": {
+          "default": 30,
+          "description": "The remaining percentage the projection counts down to: the setup\nwizard's low level and the pilot's return floor.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "temp_spike_dc_per_s": {
+          "default": 50,
+          "description": "A temperature rising faster than this (0.1 °C/s units) raises\n`temp_spike`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "voltage_drop_mv_per_s": {
+          "default": 500,
+          "description": "A pack voltage falling faster than this raises `voltage_drop`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "enabled",
+        "low_cell_mv",
+        "critical_cell_mv",
+        "cell_divergence_mv",
+        "voltage_drop_mv_per_s",
+        "temp_spike_dc_per_s",
+        "predictive_window_s",
+        "reserve_percent"
+      ],
+      "type": "object"
+    },
+    "LiveAnomaly": {
+      "description": "A rule currently firing, or quiet for less than [`HYSTERESIS_MS`].",
+      "properties": {
+        "cleared_at_ms": {
+          "description": "When the rule last stopped firing; `null` while it fires.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "first_seen_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "last_seen_ms": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "rule": {
+          "$ref": "#/$defs/RuleId"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "threshold": {
+          "format": "double",
+          "type": "number"
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rule",
+        "severity",
+        "value",
+        "threshold",
+        "first_seen_ms",
+        "last_seen_ms",
+        "cleared_at_ms"
+      ],
+      "type": "object"
+    },
+    "PackHealth": {
+      "properties": {
+        "anomalies": {
+          "items": {
+            "$ref": "#/$defs/LiveAnomaly"
+          },
+          "type": "array"
+        },
+        "cell_voltages_v": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cells_plausible": {
+          "type": "boolean"
+        },
+        "consumed_mah": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "consumed_wh": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "current_a": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "divergence_mv": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "history": {
+          "items": {
+            "$ref": "#/$defs/AnomalyEvent"
+          },
+          "type": "array"
+        },
+        "id": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_cell_v": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "min_cell_v": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "power_w": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prediction": {
+          "$ref": "#/$defs/Prediction"
+        },
+        "remaining_pct": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/PackSource",
+          "description": "Where the readings come from (`mavlink` or `ina226`)."
+        },
+        "stale": {
+          "description": "No fresh reading from this pack for [`STALE_AFTER_MS`]: its stream\nstopped, so the values below are its last report, not its state.",
+          "type": "boolean"
+        },
+        "temperature_c": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "voltage_v": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "weakest_cell_index": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "stale",
+        "cells_plausible",
+        "cell_voltages_v",
+        "weakest_cell_index",
+        "min_cell_v",
+        "max_cell_v",
+        "divergence_mv",
+        "voltage_v",
+        "current_a",
+        "power_w",
+        "remaining_pct",
+        "temperature_c",
+        "consumed_mah",
+        "consumed_wh",
+        "prediction",
+        "anomalies",
+        "history"
+      ],
+      "type": "object"
+    },
+    "PackSource": {
+      "description": "Where a pack's readings come from.",
+      "oneOf": [
+        {
+          "const": "mavlink",
+          "description": "The flight controller's BATTERY_STATUS / SYS_STATUS over MAVLink.",
+          "type": "string"
+        },
+        {
+          "const": "ina226",
+          "description": "The node's own INA226 gauge on I2C.",
+          "type": "string"
+        }
+      ]
+    },
+    "Prediction": {
+      "properties": {
+        "drop_pct_per_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "eta_s": {
+          "description": "Seconds until the reserve, `null` when idle.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mean_current_a": {
+          "description": "Mean absolute current over the window.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/PredictionState"
+        }
+      },
+      "required": [
+        "state",
+        "eta_s",
+        "drop_pct_per_s",
+        "mean_current_a"
+      ],
+      "type": "object"
+    },
+    "PredictionState": {
+      "oneOf": [
+        {
+          "enum": [
+            "normal"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "idle",
+          "description": "Not discharging, or not enough data to say.",
+          "type": "string"
+        },
+        {
+          "const": "high",
+          "description": "Discharging faster than `HIGH_DROP_PCT_PER_S`.",
+          "type": "string"
+        },
+        {
+          "const": "past",
+          "description": "Already at or below the reserve.",
+          "type": "string"
+        }
+      ]
+    },
+    "RuleId": {
+      "description": "The rules, in evaluation order. The derived order is the order anomalies\nare listed in.",
+      "enum": [
+        "cell_critical",
+        "cell_low",
+        "cell_divergence",
+        "voltage_drop",
+        "temp_spike",
+        "predictive_low"
+      ],
+      "type": "string"
+    },
+    "Severity": {
+      "enum": [
+        "warning",
+        "critical"
+      ],
+      "type": "string"
+    },
+    "TransitionState": {
+      "enum": [
+        "raised",
+        "cleared"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `/api/v1/battery` body.",
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "packs": {
+      "items": {
+        "$ref": "#/$defs/PackHealth"
+      },
+      "type": "array"
+    },
+    "stale": {
+      "type": "boolean"
+    },
+    "thresholds": {
+      "$ref": "#/$defs/BatteryConfig"
+    },
+    "updated_at_ms": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "enabled",
+    "stale",
+    "updated_at_ms",
+    "thresholds",
+    "packs"
+  ],
+  "title": "BatteryHealth",
+  "type": "object"
+}

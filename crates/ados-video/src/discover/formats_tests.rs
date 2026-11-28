@@ -9,7 +9,7 @@ fn usb_discovery(caps: &str, formats: &str) -> DiscoveryResult {
     let json = format!(
         r#"{{"cameras":[{{"name":"UVC","type":"usb","device_path":"/dev/video2","width":1280,"height":720,"capabilities":{caps},"formats":{formats},"hardware_role":"camera"}}],"primary":{{"device_path":"/dev/video2","name":"UVC"}},"total_cameras":1}}"#
     );
-    parse_discovery_stdout(&json).expect("parses")
+    from_json(&json).expect("parses")
 }
 
 fn software_env() -> EncoderEnv {
@@ -55,7 +55,7 @@ fn the_formats_list_parses_and_is_optional() {
     assert_eq!((cam.formats[1].width, cam.formats[1].height), (1280, 720));
     assert_eq!(cam.formats[1].fps, vec![30.0, 15.0]);
     // A discovery that predates the list still parses, with an empty one.
-    let old = parse_discovery_stdout(
+    let old = from_json(
         r#"{"cameras":[{"name":"x","type":"usb","device_path":"/dev/video2","capabilities":["mjpeg"]}],"primary":null,"total_cameras":1}"#,
     )
     .expect("parses");

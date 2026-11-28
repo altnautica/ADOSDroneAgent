@@ -13,8 +13,8 @@ import {
   type LocalView,
   type OccupancyGrid,
   type TrailPoint,
-} from "@/shared/hud/local-frame";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
+} from "@ados/web-shared/hud/local-frame.ts";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 import {
   followSceneTarget,
   localPlan,
@@ -22,10 +22,10 @@ import {
   type LocalSceneDrone,
   type LocalSceneInput,
   type LocalSceneTarget,
-} from "@/shared/hud/local-scene";
-import { activePosxySource, resolveMinimapMode, type MinimapFrame, type MinimapLocalReason, type MinimapPin } from "@/shared/hud/minimap-mode";
-import type { FollowState, NavPose, NavScan } from "@/shared/hud/nav-types";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
+} from "@ados/web-shared/hud/local-scene.ts";
+import { activePosxySource, resolveMinimapMode, type MinimapFrame, type MinimapLocalReason, type MinimapPin } from "@ados/web-shared/hud/minimap-mode.ts";
+import type { FollowState, NavPose, NavScan } from "@ados/web-shared/hud/nav-types.ts";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
 import type { VehicleState } from "@/lib/types";
 
 /** LOCAL_POSITION_NED older than this is not drawn. */

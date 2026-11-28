@@ -61,15 +61,16 @@ _SCRIPT_NAME = "install-display-overlay.sh"
 
 
 def supported_display_ids() -> set[str]:
-    """The display ids the detected board's HAL profile declares.
+    """The display ids the board's HAL profile declares (the profile the
+    board fingerprint names).
 
     The id becomes an argument to a root script that interpolates it into
     overlay paths and ``display.conf``, so only an id the board actually
     supports may reach it.
     """
-    from ados.hal.detect import detect_board_profile
+    from ados.hal.board import current_profile
 
-    profile = detect_board_profile()
+    profile = current_profile()
     if profile is None:
         return set()
     return {binding.id for binding in profile.displays.supported}

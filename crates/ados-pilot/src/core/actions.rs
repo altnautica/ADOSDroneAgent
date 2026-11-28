@@ -19,8 +19,11 @@ type ActionRes = Result<(), String>;
 
 mod goto;
 mod launch;
+mod launcher;
 mod liftoff;
 mod mission;
+
+pub(super) use launcher::Launcher;
 
 /// Pilot actions a ground surface may send beyond the safety set.
 pub const SURFACE_OPS: &[&str] = &["goto"];
@@ -65,7 +68,8 @@ impl Pilot {
         }
         // An operator stop while a lift-off is still on the ground spins it
         // down and disarms: there is nothing to hold or land yet.
-        if matches!(name, "pause" | "land" | "rth" | "take_control") && self.liftoff_operator_stop()
+        if matches!(name, "pause" | "land" | "rth" | "take_control")
+            && self.launcher.operator_stop()
         {
             return Ok(());
         }
@@ -97,7 +101,7 @@ impl Pilot {
             "kill" => {
                 let m = self.tx().arm(false, true);
                 self.mav(m);
-                self.launch = None;
+                self.launcher.clear();
                 Ok(())
             }
             "takeoff" => self.start_launch(
@@ -126,12 +130,12 @@ impl Pilot {
             "goto" => self.surface_goto(args, now_ms),
             "pause" => {
                 self.cancel_low_battery("pause");
-                self.low_batt_cancelled = self.fc.armed;
+                self.fs.low_batt_cancelled = self.fc.armed;
                 self.do_pause(now_ms)
             }
             "rth_cancel" => {
                 self.cancel_low_battery("operator");
-                self.low_batt_cancelled = true;
+                self.fs.low_batt_cancelled = true;
                 Ok(())
             }
             "resume" => self.do_resume(now_ms),
@@ -272,11 +276,7 @@ impl Pilot {
     }
 
     pub(super) fn skill_ended(&mut self, now_ms: u64) {
-        if self
-            .launch
-            .as_ref()
-            .is_some_and(|l| l.after == "skill" && l.step == LaunchStep::Done)
-        {
+        if self.launcher.done_into("skill") {
             self.when_done(now_ms);
         }
     }
@@ -326,7 +326,7 @@ impl Pilot {
         self.revoke("rth");
         self.command_return(reason, now_ms);
         self.set_owner(Owner::FcMode, "rth");
-        self.rth_deadline_ms = None;
+        self.fs.rth_deadline_ms = None;
         Ok(())
     }
 

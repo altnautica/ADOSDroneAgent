@@ -30,7 +30,7 @@ import { pushCommandHandler } from "@/lib/command-stack";
 import { Z } from "@/lib/cockpit-layout";
 import { activateFocused, firstFocusable, moveFocus, trackFocusRing, trapTab } from "@/lib/focus-nav";
 import { cn } from "@/lib/utils";
-import layoutJson from "@/shared/cockpit-spec/layout.json";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
 import { openOverlays as open, type OpenOverlay } from "@/stores/cockpit-ui-store";
 
 export interface OverlayProps {

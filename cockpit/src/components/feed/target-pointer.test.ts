@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { layoutPoint, showTargetsUnavailable } from "@/components/feed/target-pointer";
 import { computeRenderedRect } from "@/lib/overlay-geometry";
-import { dragFrameBox, dragScreenRect } from "@/shared/hud/target-interaction";
+import { dragFrameBox, dragScreenRect } from "@ados/web-shared/hud/target-interaction.ts";
 
 describe("layoutPoint", () => {
   // A 400 × 300 layer scaled ×2 about its centre: its on-screen rect is

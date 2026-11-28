@@ -20,6 +20,7 @@ pub const CLOUD_LINK_STALE_MS: i64 = 20_000;
 
 /// The relay's live link state.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CloudLink {
     /// The sidecar schema version (absent means `0`, an older writer).
     #[serde(default)]

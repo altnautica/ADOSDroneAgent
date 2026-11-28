@@ -49,7 +49,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 // ---------------------------------------------------------------------------
 // Runtime-dir seam: the sidecar files the radio writes.
@@ -80,7 +80,7 @@ fn wfb_failover_path(run_dir: &Path) -> PathBuf {
 /// it, the live `regulatory_domain` re-asserted, the frequency/bandwidth
 /// re-derived from the channel, and the `bitrate_mbps` shim. Guaranteed 200.
 pub async fn get_wfb_status(State(state): State<AppState>) -> Json<Value> {
-    let cfg = WfbStatusConfig::load(&state.paths.config);
+    let cfg = ados_config::wfb_status::load(&state.paths.config).unwrap_or_default();
     let store = latest_wfb_status(&state).await;
     let mut body = choose_wfb_status(
         store,
@@ -91,10 +91,10 @@ pub async fn get_wfb_status(State(state): State<AppState>) -> Json<Value> {
     // Why the rig is re-pairing, if it is (`crate::wfb_pair_state::rearm_view`).
     if let Some(obj) = body.as_object_mut() {
         let paths = &state.pairing_paths;
-        let role = crate::wfb_pair_state::bind_role(paths);
+        let role = ados_control_core::wfb_pair_state::bind_role(paths);
         obj.insert(
             "pair_rearm".to_string(),
-            crate::wfb_pair_state::rearm_view(paths, role),
+            ados_control_core::wfb_pair_state::rearm_view(paths, role),
         );
     }
     Json(body)
@@ -264,15 +264,16 @@ async fn latest_wfb_history(state: &AppState, seconds: i64) -> Option<Value> {
 /// operator diagnosing a live fleet link can do.
 pub async fn get_wfb_pair_status(State(state): State<AppState>) -> Json<Value> {
     let paths = &state.pairing_paths;
-    let role = crate::wfb_pair_state::bind_role(paths);
-    let status = crate::wfb_pair_state::status(&paths.config, &paths.wfb_key_dir, role);
+    let role = ados_control_core::wfb_pair_state::bind_role(paths);
+    let status = ados_control_core::wfb_pair_state::status(&paths.config, &paths.wfb_key_dir, role);
 
     // The fleet roster, served through the same renderer the pair write uses so
     // both stay field-for-field identical and neither can leak a slot's relay
     // secret. Empty on a drone, which has no registry: a fleet's slots are
     // issued by the ground station and only it holds the table.
-    let slots =
-        crate::routes::gs_wfb_pair::slot_table(&crate::routes::gs_wfb_pair::load_registry());
+    let slots = ados_control_gs::routes::gs_wfb_pair::slot_table(
+        &ados_control_gs::routes::gs_wfb_pair::load_registry(),
+    );
 
     Json(pair_snapshot(status.to_json(), slots))
 }
@@ -316,7 +317,7 @@ const FAILOVER_FRESH_S: f64 = paths::WFB_FAILOVER_MAX_AGE_MS as f64 / 1000.0;
 /// affirmatively healthy. Both directions of that mistake change what an
 /// operator does about the link. The `stale` flag is always present so the
 /// verdict is read off a key rather than inferred from one's absence.
-pub async fn get_failover_status(State(state): State<AppState>) -> Json<Value> {
+pub async fn get_failover_status(State(state): State<AppState>) -> Json<WfbFailover> {
     if let Some(s) = latest_wfb_failover(&state).await {
         return Json(failover_body(Some(&s)));
     }
@@ -342,11 +343,26 @@ pub async fn get_failover_status(State(state): State<AppState>) -> Json<Value> {
 /// `"local"`: that is the healthy state, and claiming it for an unknown one
 /// tells the operator the pair lane is locally bound when nothing established
 /// that.
-fn failover_body(state: Option<&str>) -> Value {
+fn failover_body(state: Option<&str>) -> WfbFailover {
     match state {
-        Some(s) if FAILOVER_STATES.contains(&s) => json!({"failover_state": s, "stale": false}),
-        _ => json!({"failover_state": Value::Null, "stale": true}),
+        Some(s) if FAILOVER_STATES.contains(&s) => WfbFailover {
+            failover_state: Some(s.to_string()),
+            stale: false,
+        },
+        _ => WfbFailover {
+            failover_state: None,
+            stale: true,
+        },
     }
+}
+
+/// `GET /api/wfb/pair/failover-status`. Fields in sorted wire order.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct WfbFailover {
+    /// `local`, `cloud_relay` or `failed`; `null` when unknown.
+    pub failover_state: Option<String>,
+    /// True when no current reading resolved the state.
+    pub stale: bool,
 }
 
 /// The failover sidecar as an object, only when its mtime is within

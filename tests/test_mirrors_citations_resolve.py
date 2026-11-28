@@ -110,7 +110,10 @@ COMMENT_MARKER = re.compile(r"^\s*(?:///|//!|//)\s?")
 #: public-half offset and fingerprint readers that cited it now say what they do.
 #: 51 -> 46: the native front's comments that cited deleted Python handlers as
 #: their parity source were rewritten to describe the wire shape clients parse.
-MIN_CITATIONS = 46
+#: 46 -> 36: the Python vision model manager, camera discovery CLI, SEI tap,
+#: board matcher and driver-ref helper were ported to Rust or deleted; the Rust
+#: code no longer cites them.
+MIN_CITATIONS = 36
 
 
 def _rust_sources() -> list[Path]:

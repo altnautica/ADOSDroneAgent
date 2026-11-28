@@ -6,7 +6,6 @@ use serde_json::Value;
 
 use super::ActionRes;
 use crate::core::Pilot;
-use crate::flows::LaunchStep;
 
 impl Pilot {
     /// A surface's "fly here": `{lat, lon, alt_m}` with the altitude above
@@ -51,11 +50,7 @@ impl Pilot {
         }
         // A take-off still climbing would replace the goto with its own
         // after-takeoff action at the top of the climb, so it waits.
-        if self
-            .launch
-            .as_ref()
-            .is_some_and(|l| l.step != LaunchStep::Done)
-        {
+        if self.launcher.unfinished() {
             return Err("launching".into());
         }
         let (Some([hlat, hlon]), Some(home)) = (self.fc.home_global, self.fc.home_local) else {

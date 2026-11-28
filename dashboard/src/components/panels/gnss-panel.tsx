@@ -10,10 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { useResource } from "@/hooks/use-resource";
-import { GNSS_PATH, putGnssBase, type GnssStatus } from "@/shared/api/sensors";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { fmtNum } from "@/shared/format";
-import { gnssBaseLabel, gnssFixLabel } from "@/lib/state-labels";
+import { GNSS_PATH, putGnssBase, type GnssStatus } from "@ados/web-shared/api/sensors.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { fmtNum } from "@ados/web-shared/format.ts";
+import { gnssBaseLabel, gnssFixLabel } from "@ados/web-shared/state-labels.ts";
 
 /** Receivers, base mode (survey/off) and the RTCM output of the GS GNSS. */
 export function GnssPanel() {

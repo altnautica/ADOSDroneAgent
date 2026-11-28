@@ -1,0 +1,48 @@
+{
+  "$defs": {
+    "ZoomType": {
+      "description": "How a zoom `value` is read. No step: ArduPilot's camera library refuses it.",
+      "oneOf": [
+        {
+          "const": "continuous",
+          "description": "A zoom rate until stopped: -1..1, 0 stops.",
+          "type": "string"
+        },
+        {
+          "const": "range",
+          "description": "A position: 0..100 percent of the camera's zoom range.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/v1/camera/mavlink/zoom` body.",
+  "properties": {
+    "component_id": {
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "keepalive": {
+      "default": false,
+      "description": "Keep the moving zoom of `component_id` alive; nothing is sent.",
+      "type": "boolean"
+    },
+    "type": {
+      "$ref": "#/$defs/ZoomType"
+    },
+    "value": {
+      "format": "float",
+      "type": "number"
+    }
+  },
+  "required": [
+    "component_id",
+    "type",
+    "value"
+  ],
+  "title": "ZoomRequest",
+  "type": "object"
+}

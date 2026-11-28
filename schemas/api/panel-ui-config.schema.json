@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /ui`: the front-panel config. Each section is the persisted\n`ground_station.ui` section merged over the profile's defaults, so it\ncarries the default keys (`oled.brightness`, `buttons.mapping`,\n`screens.order`, `screens.enabled`) plus whatever the config stores.",
+  "properties": {
+    "buttons": true,
+    "oled": true,
+    "screens": true
+  },
+  "required": [
+    "buttons",
+    "oled",
+    "screens"
+  ],
+  "title": "PanelUiConfig",
+  "type": "object"
+}

@@ -15,26 +15,26 @@
 // centre's fixes (`@/shared/hud/alert-rows`).
 
 import type { NavStatusBody, NavStatusEntry } from "@/hooks/use-nav-status";
-import { apiFetch } from "@/shared/api-fetch";
-import { BATTERY_FAILSAFE_ID, batteryFailsafeFixable } from "@/shared/hud/battery-failsafe-fix";
-import { AIRFRAME_BALANCE_ID, airframeResettable } from "@/shared/hud/liftoff";
-import { aglMarkText, bottomRowAgl } from "@/shared/hud/chip-inputs";
-import { parsePilotState, type PilotState } from "@/shared/hud/cockpit-frames";
-import { batteryReading, type BatteryHealthInput } from "@/shared/hud/battery";
-import { linkLossLine } from "@/shared/hud/link-loss";
-import { resolveNavSource, type NavSourceResult } from "@/shared/hud/nav-source";
-import { followSourceLine, PHASE_TONE, type PhaseTone } from "@/shared/hud/follow-chrome";
-import { followPrompt, type FollowPromptAction } from "@/shared/hud/follow-prompt";
-import { followHeightLine, overheadAheadLine, type FollowHeightLine } from "@/shared/hud/follow-height";
-import { parseFollowState, parseNavState, type FollowPhase, type FollowState, type NavState } from "@/shared/hud/nav-types";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
-import { preflightChecks, preflightFailing } from "@/shared/hud/preflight";
-import { goalKindChipText } from "@/shared/hud/goal-kind";
-import { sensingChipText } from "@/shared/hud/sensing";
-import { moversLine } from "@/shared/hud/movers";
-import { specText } from "@/shared/hud/spec-text";
-import { storagePct, type StorageStatusFull } from "@/shared/hud/storage";
-import { baseAlerts, controllerLost, pillAlerts, pillSummary, pilotFailsafe, unsnoozedAlerts, type PillAlert, type PillSummary } from "@/shared/hud/status-pill";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { BATTERY_FAILSAFE_ID, batteryFailsafeFixable } from "@ados/web-shared/hud/battery-failsafe-fix.ts";
+import { AIRFRAME_BALANCE_ID, airframeResettable } from "@ados/web-shared/hud/liftoff.ts";
+import { aglMarkText, bottomRowAgl } from "@ados/web-shared/hud/chip-inputs.ts";
+import { parsePilotState, type PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { batteryReading, type BatteryHealthInput } from "@ados/web-shared/hud/battery.ts";
+import { linkLossLine } from "@ados/web-shared/hud/link-loss.ts";
+import { resolveNavSource, type NavSourceResult } from "@ados/web-shared/hud/nav-source.ts";
+import { followSourceLine, PHASE_TONE, type PhaseTone } from "@ados/web-shared/hud/follow-chrome.ts";
+import { followPrompt, type FollowPromptAction } from "@ados/web-shared/hud/follow-prompt.ts";
+import { followHeightLine, overheadAheadLine, type FollowHeightLine } from "@ados/web-shared/hud/follow-height.ts";
+import { parseFollowState, parseNavState, type FollowPhase, type FollowState, type NavState } from "@ados/web-shared/hud/nav-types.ts";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
+import { preflightChecks, preflightFailing } from "@ados/web-shared/hud/preflight.ts";
+import { goalKindChipText } from "@ados/web-shared/hud/goal-kind.ts";
+import { sensingChipText } from "@ados/web-shared/hud/sensing.ts";
+import { moversLine } from "@ados/web-shared/hud/movers.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { storagePct, type StorageStatusFull } from "@ados/web-shared/hud/storage.ts";
+import { baseAlerts, controllerLost, pillAlerts, pillSummary, pilotFailsafe, unsnoozedAlerts, type PillAlert, type PillSummary } from "@ados/web-shared/hud/status-pill.ts";
 
 import type { VehicleTelemetry } from "@/hooks/use-vehicle-telemetry";
 

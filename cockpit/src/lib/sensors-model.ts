@@ -3,10 +3,10 @@
 // `PUT /api/v1/sensors/rig`, which answers 400 `E_RIG_INVALID` for a document
 // that fails the contract.
 
-import { ApiError, apiFetch, errorDetail } from "@/shared/api-fetch";
-import { CLOCK_PATH, SENSORS_PATH, rateVerdict, type ClockStatus, type SensorRow, type SensorsStatus } from "@/shared/api/sensors";
+import { ApiError, apiFetch, errorDetail } from "@ados/web-shared/api-fetch.ts";
+import { CLOCK_PATH, SENSORS_PATH, rateVerdict, type ClockStatus, type SensorRow, type SensorsStatus } from "@ados/web-shared/api/sensors.ts";
 
-import type { Tone } from "./tone";
+import type { Tone } from "@ados/web-shared/tone.ts";
 
 export function getSensors(signal?: AbortSignal): Promise<SensorsStatus> {
   return apiFetch<SensorsStatus>(SENSORS_PATH, { signal });

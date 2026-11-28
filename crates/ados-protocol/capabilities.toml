@@ -31,7 +31,7 @@
 # Edit here, then run codegen. Do not edit the generated files by hand.
 
 # ===========================================================================
-# AGENT capabilities (63)
+# AGENT capabilities (56)
 # ===========================================================================
 
 [[agent]]
@@ -188,51 +188,6 @@ risk_reason = "Adds fields; does not alter existing ones."
 enforced = true
 
 [[agent]]
-id = "sensor.camera.register"
-label = "Register a camera as a system sensor"
-description = "Lets the plugin declare a camera device the rest of the agent and the GCS can address (live preview, recording, mission usage)."
-category = "hardware"
-risk = "medium"
-risk_reason = "Camera streams may be recorded and uploaded; sensor identity matters for safety."
-enforced = false
-
-[[agent]]
-id = "sensor.depth.register"
-label = "Register a depth sensor as a system sensor"
-description = "Lets the plugin declare a depth-camera or stereo sensor. Downstream services can consume depth maps for obstacle avoidance and SLAM."
-category = "hardware"
-risk = "medium"
-risk_reason = "Depth data may feed obstacle avoidance; faulty data can influence avoidance decisions."
-enforced = false
-
-[[agent]]
-id = "sensor.lidar.register"
-label = "Register a LiDAR as a system sensor"
-description = "Lets the plugin declare a LiDAR device. Downstream services can consume point clouds for mapping and obstacle avoidance."
-category = "hardware"
-risk = "medium"
-risk_reason = "Point clouds may feed obstacle avoidance; faulty data can influence avoidance decisions."
-enforced = false
-
-[[agent]]
-id = "sensor.imu.register"
-label = "Register an auxiliary IMU as a system sensor"
-description = "Lets the plugin declare a secondary IMU device the rest of the agent can address. Often paired with VIO and odometry workflows."
-category = "hardware"
-risk = "medium"
-risk_reason = "IMU output may feed state estimation downstream."
-enforced = false
-
-[[agent]]
-id = "sensor.payload.register"
-label = "Register a payload device as a system sensor"
-description = "Lets the plugin declare a payload device (sprayer, dropper, sampler) so missions and the GCS can address it."
-category = "hardware"
-risk = "medium"
-risk_reason = "Payload identity drives mission actions; mis-registration can trigger the wrong actuator."
-enforced = false
-
-[[agent]]
 id = "hardware.uart"
 label = "Open UART serial ports on the host"
 description = "Lets the plugin open and exchange data over UART serial ports. Required by GPS, range-finder, and modem drivers."
@@ -350,15 +305,6 @@ risk_reason = "Read-only on mission data."
 enforced = true
 
 [[agent]]
-id = "mission.write"
-label = "Upload or modify mission plans on the agent"
-description = "Lets the plugin upload new missions, edit waypoints, or change fence and rally definitions. Used by mission-planner and pattern-generator plugins."
-category = "flight_control"
-risk = "high"
-risk_reason = "Mission changes drive autonomous flight paths."
-enforced = true
-
-[[agent]]
 id = "network.outbound"
 label = "Open outbound network connections"
 description = "Lets the plugin make outbound TCP, UDP, and HTTP connections from the agent host, and find services on the local network over mDNS through the agent. Required by plugins that talk to external services."
@@ -374,15 +320,6 @@ description = "Lets the plugin read and write files outside its own data directo
 category = "compute_process"
 risk = "medium"
 risk_reason = "Broad host filesystem access; mis-use can corrupt agent state. Enforced by the generated unit's mount namespace: without this grant the unit carries InaccessiblePaths for the operator data roots and ProtectHome=yes, so a read outside the plugin's own tree fails with EACCES."
-enforced = true
-
-[[agent]]
-id = "recording.write"
-label = "Write recordings into the agent recording store"
-description = "Lets the plugin save video, telemetry, or analysis outputs into the agent's recording store so the GCS and post-flight tools can find them."
-category = "data_network"
-risk = "low"
-risk_reason = "Writes are sandboxed to the recording directory."
 enforced = true
 
 [[agent]]
@@ -822,7 +759,7 @@ risk = "low"
 risk_reason = "Confined to the plugin's own namespace for the signed-in operator."
 
 # ===========================================================================
-# Plugin RPC dispatch table (58): wire method -> dispatch-level required cap.
+# Plugin RPC dispatch table (50): wire method -> dispatch-level required cap.
 #
 # The single source of truth for the gate the native host applies BEFORE routing
 # a request. Codegen emits this into both the Rust host
@@ -837,7 +774,7 @@ risk_reason = "Confined to the plugin's own namespace for the signed-in operator
 #                         inline or open, so a new method can never ship ungated
 #                         by omission.
 # inline = true        -> the method's cap is decided inline by the handler from
-#                         the request payload (the component-kind / driver-kind
+#                         the request payload (the component-kind
 #                         classification), so the dispatch gate is None but the
 #                         method is NOT open — codegen emits None and the marker
 #                         documents that an inline gate exists.
@@ -876,22 +813,10 @@ required_cap = "telemetry.read"
 id = "telemetry.extend"
 required_cap = "telemetry.extend"
 
-# ---- mission / recording ----
+# ---- mission ----
 [[method]]
 id = "mission.read"
 required_cap = "mission.read"
-
-[[method]]
-id = "mission.write"
-required_cap = "mission.write"
-
-[[method]]
-id = "recording.start"
-required_cap = "recording.write"
-
-[[method]]
-id = "recording.stop"
-required_cap = "recording.write"
 
 # ---- mavlink ----
 [[method]]
@@ -925,28 +850,6 @@ required_cap = "mavlink.tunnel"
 id = "mavlink.register_component"
 # The matching component-kind cap is decided inline from the requested kind.
 inline = true
-
-# ---- peripheral / driver / camera ----
-[[method]]
-id = "peripheral.register_driver"
-# The exact sensor.*.register cap depends on the driver kind; handler enforces.
-inline = true
-
-[[method]]
-id = "peripheral.unregister_driver"
-inline = true
-
-[[method]]
-id = "camera.claim"
-required_cap = "sensor.camera.register"
-
-[[method]]
-id = "camera.release"
-required_cap = "sensor.camera.register"
-
-[[method]]
-id = "camera.get_frame"
-required_cap = "sensor.camera.register"
 
 # ---- video source configuration ----
 # Declare the camera/stream source list the agent's video pipeline serves (one

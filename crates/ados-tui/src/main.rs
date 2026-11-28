@@ -19,6 +19,7 @@ mod palette;
 mod params;
 mod poll;
 mod prefs;
+mod rest;
 mod settings;
 mod shell;
 #[cfg(test)]

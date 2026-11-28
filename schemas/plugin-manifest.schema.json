@@ -194,8 +194,7 @@
         },
         "tools": {
           "items": {
-            "additionalProperties": true,
-            "type": "object"
+            "$ref": "#/$defs/McpTool"
           },
           "title": "Tools",
           "type": "array"
@@ -622,8 +621,7 @@
         },
         "tools": {
           "items": {
-            "additionalProperties": true,
-            "type": "object"
+            "$ref": "#/$defs/McpTool"
           },
           "title": "Tools",
           "type": "array"
@@ -719,6 +717,71 @@
         "component_kind"
       ],
       "title": "MavlinkComponent",
+      "type": "object"
+    },
+    "McpTool": {
+      "additionalProperties": false,
+      "description": "One MCP tool a plugin half contributes (schema v3). The host routes an\nMCP ``tools/call`` for it to the plugin as a ``tool.invoke``; exposure\nneeds the ``mcp.expose`` capability.",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "inputSchema": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inputschema"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "safety_class": {
+          "enum": [
+            "read",
+            "secret_read",
+            "safe_write",
+            "admin",
+            "flight_action",
+            "destructive"
+          ],
+          "title": "Safety Class",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "required": [
+        "name",
+        "safety_class"
+      ],
+      "title": "McpTool",
       "type": "object"
     },
     "NodeSurface": {

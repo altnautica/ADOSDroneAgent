@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /role`: the sentinel's role, the configured role (or the config load\nfault in its place), the supported roles, the units the current role owns\nand every role-owned unit.",
+  "properties": {
+    "all_mesh_units": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "configError": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "configured": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "role": {
+      "type": "string"
+    },
+    "supported": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "units": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "all_mesh_units",
+    "role",
+    "supported",
+    "units"
+  ],
+  "title": "MeshRoleRead",
+  "type": "object"
+}

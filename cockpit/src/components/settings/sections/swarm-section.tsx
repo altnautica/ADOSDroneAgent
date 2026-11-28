@@ -12,11 +12,10 @@ import {
   FORMATIONS,
   FORMATION_LABEL,
   ROLE_PLACEHOLDER,
-  SPACING_BOUNDS,
   SWARM_KEYS,
   toFormation,
-} from "@/lib/settings/swarm";
-import type { AgentConfig } from "@/shared/api/types";
+} from "@ados/web-shared/settings/swarm.ts";
+import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
 import { LeafNumberRow, LeafTextRow, SectionGroup, SlideConfirmDialog } from "./section-kit";
 import { useAgentConfig, useLeafWriter } from "./section-hooks";
@@ -88,10 +87,8 @@ export function SwarmSection() {
         <LeafNumberRow
           title={t("settingsMore.swarm.spacingLabel")}
           summary={t("settingsMore.swarm.spacingHint")}
-          value={swarm.default_spacing ?? SPACING_BOUNDS.min}
-          enabled={swarm.default_spacing != null}
-          min={SPACING_BOUNDS.min}
-          max={SPACING_BOUNDS.max}
+          path={SWARM_KEYS.spacing}
+          value={swarm.default_spacing}
           onCommit={(next) => save(SWARM_KEYS.spacing, next)}
         />
       </SectionGroup>

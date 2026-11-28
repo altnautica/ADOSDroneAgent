@@ -8,11 +8,20 @@ license.workspace = true
 repository.workspace = true
 description = "Plugin RPC host: serves a per-plugin Unix socket, verifies the capability token at handshake, and gates each request on its required capability before routing to a host service."
 
-# The crate is lib + daemon binary. The lib is the host wiring; the binary is
-# the runnable daemon that serves the enabled subprocess plugins.
+# The crate is lib + daemon binary. The lib is the plugin lifecycle library plus,
+# with the `host` feature, the host wiring; the binary is the runnable daemon
+# that serves the enabled subprocess plugins.
 [[bin]]
 name = "ados-plugin-host"
 path = "src/bin/ados-plugin-host.rs"
+required-features = ["host"]
+
+[features]
+default = ["host"]
+# The running host: `realhost` (the host services wired to video, mDNS and
+# the parameter validator) and the daemon. Off, the crate is the lifecycle
+# library alone (install, update, revocation), which the cloud relay links.
+host = ["dep:ados-video", "dep:jsonschema", "dep:mdns-sd"]
 
 [dependencies]
 # The wire (frame + envelope + capability token) lives in ados-protocol and is
@@ -43,14 +52,14 @@ ados-time = { workspace = true }
 # sidecar and primary-stream config resolution. Reading them here rather than
 # re-parsing the files keeps the answer identical to what the agent acts on.
 ados-hal-probe = { workspace = true }
-ados-video = { path = "../ados-video" }
+ados-video = { path = "../ados-video", optional = true }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # JSON Schema (Draft-07) value validation: the agent's half of the shared
 # parameter validator, so a config write is checked against the plugin's
 # declared schema before it is persisted — never trusting the GCS form.
-jsonschema = "0.18"
+jsonschema = { version = "0.18", optional = true }
 rmp-serde = { workspace = true }
 rmpv = { workspace = true }
 thiserror = { workspace = true }
@@ -85,7 +94,7 @@ reqwest = { version = "0.12", default-features = false, features = [
 # The DNS-SD responder behind `mdns.advertise` / `mdns.browse`: the one a
 # sandboxed plugin cannot run itself. Same crate and version as core's own
 # `_ados._tcp` advert in ados-control, so one responder implementation ships.
-mdns-sd = "0.13"
+mdns-sd = { version = "0.13", optional = true }
 
 # Unix edge: the advisory file lock around the state read-modify-write and the
 # socket-dir owner check (Linux and macOS alike, since the plugin host runs on

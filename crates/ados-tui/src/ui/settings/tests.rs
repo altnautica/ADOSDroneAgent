@@ -297,7 +297,7 @@ fn an_armed_refusal_of_a_link_key_shows_the_lock_and_never_forces() {
                 key: "mavlink.baud_rate".into(),
                 row: "mavlink/mavlink.baud_rate".into(),
             },
-            result: Err(ados_protocol::rest::RestError::Status {
+            result: Err(crate::rest::RestError::Status {
                 code: 409,
                 body: Some(
                     json!({"error":"E_ARMED","message":"Vehicle is armed","override":"force"}),

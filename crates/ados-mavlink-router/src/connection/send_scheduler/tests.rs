@@ -73,12 +73,12 @@ async fn stream_request_message_ids(legacy_stream_request: bool) -> Vec<u32> {
     conn.latch_fc_identity(1, 1);
     let (tx, rx) = std::sync::mpsc::channel();
     conn.connected.store(true, Ordering::Relaxed);
-    *conn.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
+    *conn.io.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
 
     conn.tick_streams().await;
 
     // Drop the writer so the channel closes and the drain terminates.
-    *conn.writer.lock().await = None;
+    *conn.io.writer.lock().await = None;
     let mut buf: Vec<u8> = rx.into_iter().flatten().collect();
     crate::connection::framing::extract_frames(&mut buf)
         .iter()
@@ -138,19 +138,19 @@ async fn an_unidentified_ardupilot_is_asked_for_its_banner_at_once_then_every_re
     conn.latch_fc_identity(1, 1);
     let (tx, rx) = std::sync::mpsc::channel();
     conn.connected.store(true, Ordering::Relaxed);
-    *conn.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
+    *conn.io.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
 
     conn.tick_banner_request().await;
     conn.tick_banner_request().await;
     // Rewind the last request past the retry: the next tick asks again.
-    *conn.last_banner_req.lock().await = Some(Instant::now() - BANNER_RETRY);
+    *conn.sched.last_banner_req.lock().unwrap() = Some(Instant::now() - BANNER_RETRY);
     conn.tick_banner_request().await;
     // Identified: no more requests.
     state.lock().await.firmware = Some(ados_protocol::flight_modes::ArduPilotFirmware::Copter);
-    *conn.last_banner_req.lock().await = None;
+    *conn.sched.last_banner_req.lock().unwrap() = None;
     conn.tick_banner_request().await;
 
-    *conn.writer.lock().await = None;
+    *conn.io.writer.lock().await = None;
     let mut buf: Vec<u8> = rx.into_iter().flatten().collect();
     let ids: Vec<u32> = crate::connection::framing::extract_frames(&mut buf)
         .iter()
@@ -165,13 +165,13 @@ async fn write_failure_does_not_latch_disconnected_and_signals_reconnect() {
 
     // Simulate a live link with a writer that will fail on the next write.
     conn.connected.store(true, Ordering::Relaxed);
-    *conn.writer.lock().await = Some(Box::pin(FailingWriter));
+    *conn.io.writer.lock().await = Some(Box::pin(FailingWriter));
 
     conn.send_bytes(b"\xfd\x00").await;
 
     // The failing writer is dropped so the run loop reinstalls a fresh one.
     assert!(
-        conn.writer.lock().await.is_none(),
+        conn.io.writer.lock().await.is_none(),
         "writer must be cleared after a write failure"
     );
 
@@ -187,7 +187,7 @@ async fn write_failure_does_not_latch_disconnected_and_signals_reconnect() {
     // generation the write failed on, so run() rebuilds that link.
     let signalled = tokio::time::timeout(
         Duration::from_millis(100),
-        conn.reconnect_requested(conn.link_gen()),
+        conn.io.reconnect_requested(conn.io.link_gen()),
     )
     .await
     .is_ok();
@@ -201,15 +201,15 @@ async fn write_failure_does_not_latch_disconnected_and_signals_reconnect() {
 async fn a_stale_generation_failure_does_not_tear_down_the_new_link() {
     let conn = test_connection();
     conn.connected.store(true, Ordering::Relaxed);
-    *conn.writer.lock().await = Some(Box::pin(FailingWriter));
-    let old = conn.link_gen();
+    *conn.io.writer.lock().await = Some(Box::pin(FailingWriter));
+    let old = conn.io.link_gen();
     conn.send_bytes(b"\xfd\x00").await;
     // The run loop re-opens: a fresh writer under a new generation.
-    let fresh = conn.next_link_gen();
+    let fresh = conn.io.next_link_gen();
     assert_ne!(old, fresh);
     let torn_down = tokio::time::timeout(
         super::super::RECONNECT_INTERVAL * 2,
-        conn.reconnect_requested(fresh),
+        conn.io.reconnect_requested(fresh),
     )
     .await
     .is_ok();
@@ -218,12 +218,13 @@ async fn a_stale_generation_failure_does_not_tear_down_the_new_link() {
         "the new link must survive the old link's write failure"
     );
     // A failure on the new link still signals.
-    conn.request_reconnect(fresh);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(10), conn.reconnect_requested(fresh))
-            .await
-            .is_ok()
-    );
+    conn.io.request_reconnect(fresh);
+    assert!(tokio::time::timeout(
+        Duration::from_millis(10),
+        conn.io.reconnect_requested(fresh)
+    )
+    .await
+    .is_ok());
 }
 
 #[tokio::test]
@@ -233,7 +234,7 @@ async fn send_bytes_is_a_noop_when_no_writer() {
     conn.send_bytes(b"\xfd\x00").await;
     let signalled = tokio::time::timeout(
         Duration::from_millis(50),
-        conn.reconnect_requested(conn.link_gen()),
+        conn.io.reconnect_requested(conn.io.link_gen()),
     )
     .await
     .is_ok();
@@ -265,8 +266,8 @@ async fn sweep_defers_while_a_clients_own_download_is_making_progress() {
     // has grown since the last check, via a downstream client's own
     // PARAM_REQUEST_LIST landing real, ongoing progress.
     let backdated = long_ago();
-    *conn.param_last_request.lock().await = Some(backdated);
-    conn.param_priming.store(true, Ordering::Relaxed);
+    *conn.sched.param_last_request.lock().unwrap() = Some(backdated);
+    conn.sched.param_priming.store(true, Ordering::Relaxed);
     for i in 0..40 {
         conn.params.lock().await.set(&format!("P{i}"), i as f64, 9);
     }
@@ -274,7 +275,7 @@ async fn sweep_defers_while_a_clients_own_download_is_making_progress() {
     conn.tick_param_sweep().await;
 
     assert_eq!(
-        *conn.param_last_request.lock().await,
+        *conn.sched.param_last_request.lock().unwrap(),
         Some(backdated),
         "a growing cache must not be interrupted by the sweep's own competing \
              PARAM_REQUEST_LIST — the FC tracks queued-parameter state per link, so a \
@@ -289,13 +290,13 @@ async fn sweep_fires_again_once_genuinely_stalled() {
     conn.state.lock().await.param_count = 100;
 
     let backdated = long_ago();
-    *conn.param_last_request.lock().await = Some(backdated);
-    conn.param_priming.store(true, Ordering::Relaxed);
+    *conn.sched.param_last_request.lock().unwrap() = Some(backdated);
+    conn.sched.param_priming.store(true, Ordering::Relaxed);
     // No cache growth at all since the last check — genuinely stalled.
 
     conn.tick_param_sweep().await;
 
-    let after = *conn.param_last_request.lock().await;
+    let after = *conn.sched.param_last_request.lock().unwrap();
     assert!(
         after.is_some_and(|t| t != backdated),
         "a genuinely stalled sweep must still retry once the rate limit elapses"
@@ -648,21 +649,21 @@ async fn the_start_gate_says_attached_on_an_open_transport_and_ready_once_the_fc
     let lane = ados_time::Participant::connect(path);
     let (mut s, _) = barrier.accept().await.unwrap();
     let c = test_connection();
-    c.report_start_gate(&lane).await;
+    c.report_start_gate(&lane);
     assert_eq!(
         next_done_flags(&mut s).await,
         DONE_GATE,
         "detached: neither"
     );
     c.connected.store(true, Ordering::Relaxed);
-    c.report_start_gate(&lane).await;
+    c.report_start_gate(&lane);
     assert_eq!(
         next_done_flags(&mut s).await,
         DONE_GATE | DONE_ATTACHED,
         "transport open, FC not heard"
     );
-    *c.last_heartbeat_at.lock().await = Some(std::time::Instant::now());
-    c.report_start_gate(&lane).await;
+    c.liveness.lock().heartbeat_at = Some(std::time::Instant::now());
+    c.report_start_gate(&lane);
     assert_eq!(
         next_done_flags(&mut s).await,
         DONE_GATE | DONE_ATTACHED | DONE_READY

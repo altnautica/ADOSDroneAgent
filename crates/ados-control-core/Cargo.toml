@@ -1,0 +1,77 @@
+[package]
+name = "ados-control-core"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Core of the agent's native HTTP front: the dual-listener serve loop and its LAN-edge auth, the native route table, the residual proxy, the shared app state with its IPC clients, and the route seams every domain crate builds on."
+
+[features]
+# Test seams the domain crates' tests drive: priming the IPC snapshot cells
+# without a socket. Never enabled by a production build.
+test-util = []
+
+[dependencies]
+# Shared wire contracts: the versioned IPC frames, the pairing posture, the WS
+# ticket and the MCP token scopes the edge and the shared clients speak.
+# `schema`: the route bodies the front serves straight from these wire types
+# carry their JSON Schemas (`routes::api_schema`).
+ados-protocol = { workspace = true, features = ["schema"] }
+ados-config = { path = "../ados-config" }
+# Bounded subprocess runs for the host probes and the macOS hardware fallback.
+ados-proc = { path = "../ados-proc" }
+# The swarm neighbour-table published shape the swarm IPC reader normalises.
+ados-swarmbus = { path = "../ados-swarmbus" }
+# Non-poisoning blocking locks for the IPC snapshot cells and the nav hub. No
+# guard crosses an await; async coordination stays on `tokio::sync`.
+parking_lot = { workspace = true }
+serde = { workspace = true }
+# The JSON Schemas of the bodies typed native routes declare
+# (`routes::api_schema`), written to `schemas/api/` for the client codegen.
+schemars = { workspace = true }
+serde_json = { workspace = true }
+# Dynamic msgpack values for the plugin-host and vision socket envelopes.
+rmpv = { workspace = true }
+rmp-serde = { workspace = true }
+# YAML reader for the slice of /etc/ados/config.yaml the pairing and security
+# readers project.
+serde_norway = { workspace = true }
+# Random bytes for the pairing API key, pairing code and PIN salt.
+getrandom = { workspace = true }
+base64 = { workspace = true }
+hex = { workspace = true }
+sha2 = { workspace = true }
+# HMAC-SHA256 for the proxied-route request signing gate.
+hmac = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+# The serve loop and the residual reverse proxy: hyper's client-side connection
+# driver forwards un-migrated routes to the residual FastAPI over its internal
+# Unix socket.
+hyper = { workspace = true, features = ["client"] }
+axum = { workspace = true, features = ["ws"] }
+tower = { workspace = true }
+tower-http = { workspace = true }
+hyper-util = { workspace = true }
+http = { workspace = true }
+# The edge's native-route matcher: the radix router axum itself routes on.
+matchit = { workspace = true }
+http-body-util = { workspace = true, features = ["channel"] }
+# Raw IPV6_V6ONLY on the AF_INET6 listener (dual-stack front).
+socket2 = { version = "0.5", features = ["all"] }
+# Cross-platform host hardware read for the workstation / macOS fallback.
+sysinfo = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { workspace = true, features = ["util"] }
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }
+
+# Linux-only: the nix ioctl the INA226 battery gauge binds its I2C address with.
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true }

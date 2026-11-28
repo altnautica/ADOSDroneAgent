@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import strings from "@/shared/cockpit-spec/setup-strings.json";
+import strings from "@ados/web-shared/cockpit-spec/setup-strings.json";
 import { stopHoldText, stopSheetBody, stopSheetTitle } from "@/lib/stop-sheet";
 import { useConfirmStore } from "@/stores/confirm-store";
 import { BUILTIN_SKILL_BY_ID } from "@/lib/skills";

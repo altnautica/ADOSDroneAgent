@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compactFollowLine, followPanelModel } from "@/lib/follow-panel";
-import { parseFollowState } from "@/shared/hud/nav-types";
+import { parseFollowState } from "@ados/web-shared/hud/nav-types.ts";
 
 const f = parseFollowState({
   phase: "following",

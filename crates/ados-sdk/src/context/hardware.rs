@@ -1,79 +1,8 @@
-//! Hardware client impls: peripherals, cameras, GPIO, display, buttons.
+//! Hardware client impls: cameras, GPIO, display, buttons.
 
 use super::*;
 
-impl PeripheralClient {
-    pub async fn register_camera_driver(&self, driver_ref: &str) -> Result<Value, ClientError> {
-        self.ipc
-            .peripheral_register_driver("camera", driver_ref)
-            .await
-    }
-    pub async fn register_lidar_driver(&self, driver_ref: &str) -> Result<Value, ClientError> {
-        self.ipc
-            .peripheral_register_driver("lidar", driver_ref)
-            .await
-    }
-    pub async fn register_gimbal_driver(&self, driver_ref: &str) -> Result<Value, ClientError> {
-        self.ipc
-            .peripheral_register_driver("gimbal", driver_ref)
-            .await
-    }
-    pub async fn register_gps_driver(&self, driver_ref: &str) -> Result<Value, ClientError> {
-        self.ipc.peripheral_register_driver("gps", driver_ref).await
-    }
-    pub async fn register_esc_driver(&self, driver_ref: &str) -> Result<Value, ClientError> {
-        self.ipc.peripheral_register_driver("esc", driver_ref).await
-    }
-    pub async fn register_payload_actuator_driver(
-        &self,
-        driver_ref: &str,
-    ) -> Result<Value, ClientError> {
-        self.ipc
-            .peripheral_register_driver("payload-actuator", driver_ref)
-            .await
-    }
-
-    /// Release a previously-registered driver by handle.
-    pub async fn unregister(&self, handle_id: &str) -> Result<Value, ClientError> {
-        self.ipc.peripheral_unregister_driver(handle_id).await
-    }
-
-    /// Claim a camera device path, optionally exclusive.
-    pub async fn claim_camera(
-        &self,
-        device_path: &str,
-        exclusive: bool,
-    ) -> Result<Value, ClientError> {
-        self.ipc.camera_claim(device_path, exclusive).await
-    }
-}
-
 impl CameraClient {
-    /// Claim a `/dev/videoN` path. A second exclusive claim on the same path is
-    /// refused before any V4L2 handle is opened.
-    pub async fn claim(&self, device_path: &str, exclusive: bool) -> Result<Value, ClientError> {
-        self.ipc.camera_claim(device_path, exclusive).await
-    }
-
-    /// Release a claimed camera path.
-    pub async fn release(&self, device_path: &str) -> Result<Value, ClientError> {
-        self.ipc.camera_release(device_path).await
-    }
-
-    /// Pull the latest captured frame. The result map carries `frame_id`,
-    /// `width`, `height`, `format`, `data`, `ts_ns`, `stale`. Repeated `stale`
-    /// frames signal a stalled capture pipeline.
-    pub async fn get_frame(
-        &self,
-        device_path: &str,
-        format: &str,
-        timeout_ms: i64,
-    ) -> Result<Value, ClientError> {
-        self.ipc
-            .camera_get_frame(device_path, format, timeout_ms)
-            .await
-    }
-
     /// Set exposure, gain or auto exposure on the engine-owned camera
     /// `req.camera_id` and return the values it reads back. Needs
     /// `camera.control.write`. See [`PluginIpcClient::camera_set_controls`].

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { boundPeerId, shortFingerprint } from "@/shared/api/pair-view";
+import { boundPeerId, shortFingerprint } from "@ados/web-shared/api/pair-view.ts";
 
 describe("bound drone", () => {
   it("names the drone from the fleet slot when the config peer is absent", () => {

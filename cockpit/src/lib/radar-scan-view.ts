@@ -16,9 +16,9 @@ import {
   type RadarBand,
   type RadarScale,
   type RadarScaleSetting,
-} from "@/shared/hud/radar-scan";
-import type { NavScan } from "@/shared/hud/nav-types";
-import { specText } from "@/shared/hud/spec-text";
+} from "@ados/web-shared/hud/radar-scan.ts";
+import type { NavScan } from "@ados/web-shared/hud/nav-types.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** The readout tone: a distance band, or a live scan that saw nothing. */
 export type RadarReadoutBand = RadarBand | "no_returns";

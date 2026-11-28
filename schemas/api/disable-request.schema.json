@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The optional `POST .../disable-on-fc` body: the same target an enrolment names,\nso an FC enrolled at a system id other than 1 is the one that gets cleared.",
+  "properties": {
+    "target_component": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "target_system": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "DisableRequest",
+  "type": "object"
+}

@@ -30,9 +30,9 @@ pub(super) const VIDEO_SAMPLE_WINDOW_MS: u64 = 2000;
 /// packets/s + the `link_diag` cause), decode→fan-out (`fanout_forwarded` delta),
 /// and fan-out→served-WHEP (mediamtx ingest bytes delta, or the WHEP-serving
 /// liveness when the ground mediamtx management API is auth-gated).
-pub async fn get_video_diagnostics(State(state): State<AppState>) -> Json<Value> {
-    let cfg = crate::config::PairingConfig::load_from(&state.pairing_paths.config);
-    let (profile, role) = crate::profile::current_profile_and_role(&cfg.agent.profile);
+pub async fn get_video_diagnostics(State(state): State<AppState>) -> Json<VideoDiagnostics> {
+    let cfg = ados_control_core::config::PairingConfig::load_from(&state.pairing_paths.config);
+    let (profile, role) = ados_control_core::profile::current_profile_and_role(&cfg.agent.profile);
 
     // Two reads a window apart: each hop is judged by data actually moving between
     // them, not by a process being alive (the pipeline runbook).
@@ -41,6 +41,22 @@ pub async fn get_video_diagnostics(State(state): State<AppState>) -> Json<Value>
     let s1 = VideoSample::take(&state.paths.run_dir).await;
 
     Json(build_video_diagnostics(&profile, &role, &s0, &s1))
+}
+
+/// `GET /api/diag/video`: the per-hop pipeline verdicts over one sample
+/// window. Fields in sorted wire order.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct VideoDiagnostics {
+    /// Always `main`.
+    pub canonical_path: String,
+    /// One row per hop: `name`, `label`, `verdict`, `flowing`, `metric`,
+    /// `method` and an optional `detail`.
+    pub hops: Vec<Value>,
+    pub profile: String,
+    pub role: Option<String>,
+    /// The first hop where video stops, or null when it flows end to end.
+    pub video_dies_at: Value,
+    pub window_s: f64,
 }
 
 /// Assemble the video-diagnostics body from two window samples: the profile-aware
@@ -57,7 +73,7 @@ pub(super) fn build_video_diagnostics(
     role: &Option<String>,
     s0: &VideoSample,
     s1: &VideoSample,
-) -> Value {
+) -> VideoDiagnostics {
     let hops = if profile == "drone" {
         drone_hops(s0, s1)
     } else {
@@ -65,14 +81,14 @@ pub(super) fn build_video_diagnostics(
     };
     let (hop_values, video_dies_at) = resolve_hops(hops);
 
-    json!({
-        "profile": profile,
-        "role": role,
-        "canonical_path": "main",
-        "window_s": window_s(),
-        "hops": hop_values,
-        "video_dies_at": video_dies_at,
-    })
+    VideoDiagnostics {
+        canonical_path: "main".into(),
+        hops: hop_values,
+        profile: profile.to_string(),
+        role: role.clone(),
+        video_dies_at,
+        window_s: window_s(),
+    }
 }
 
 /// One reading of every video-pipeline source the harness trusts, taken
@@ -95,8 +111,8 @@ impl VideoSample {
     /// from an explicit run dir in a test.
     pub(super) async fn take(run_dir: &Path) -> Self {
         let (mtx_bytes_received, mtx_serving) = tokio::join!(
-            ados_video::status_verdict::mediamtx_main_bytes_received(),
-            ados_video::status_verdict::mediamtx_whep_serving(),
+            ados_protocol::video_status::mediamtx_main_bytes_received(),
+            ados_protocol::video_status::mediamtx_whep_serving(),
         );
         Self::from_run_dir(run_dir, mtx_bytes_received, mtx_serving)
     }
@@ -116,7 +132,9 @@ impl VideoSample {
         Self {
             mtx_bytes_received,
             mtx_serving,
-            wfb: crate::sidecar::read_object(&run_dir.join(ados_protocol::paths::WFB_STATS_JSON)),
+            wfb: ados_control_core::sidecar::read_object(
+                &run_dir.join(ados_protocol::paths::WFB_STATS_JSON),
+            ),
         }
     }
 

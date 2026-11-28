@@ -1,4 +1,4 @@
-import type { Tone } from "@/lib/tone";
+import type { Tone } from "@ados/web-shared/tone.ts";
 
 // The ground-station uplink lanes, keyed by the tokens the agent's uplink
 // router actually reports: `active_uplink` and every `priority` entry are

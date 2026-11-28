@@ -18,16 +18,16 @@ import { useEffect, useRef } from "react";
 import { useNavLease, useNavStatus, useNavVideoPanel } from "@/hooks/use-nav-status";
 import { holdLayerDemand, LEASED_LAYERS, layersViewQuery, type DemandKind } from "@/lib/video-layer-lease";
 import { cn } from "@/lib/utils";
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import {
   parseArFrame,
   parseDepthFrame,
   parseObstaclesFrame,
   parsePilotState,
   parseSurfacesFrame,
-} from "@/shared/hud/cockpit-frames";
-import { LayerEngine, LayerFrameStore } from "@/shared/hud/layer-engine";
-import { specText } from "@/shared/hud/spec-text";
+} from "@ados/web-shared/hud/cockpit-frames.ts";
+import { LayerEngine, LayerFrameStore } from "@ados/web-shared/hud/layer-engine.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const LAYERS_LABEL = specText("cockpit.layers.flags");
 const GIMBAL_TEXT = specText("cockpit.gimbal_pad");

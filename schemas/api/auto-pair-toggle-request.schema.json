@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT /api/wfb/pair/auto-pair` request body: the required `enabled` bool\nplus an optional `force` that overrides the re-arm refusal on a paired rig.",
+  "properties": {
+    "enabled": {
+      "type": "boolean"
+    },
+    "force": {
+      "default": false,
+      "description": "Re-arm a rig that already holds a key, without deleting that key.\n\nThe only way to do this used to be `unpair` first, which DELETES the key —\nthe worst available move when the key turns out to have been fine, since\nit turns \"possibly stale\" into \"definitely gone\". This opens one bind\nwindow and leaves the key exactly where it is; if the bind fails, the rig\nstill has what it had.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "enabled"
+  ],
+  "title": "AutoPairToggleRequest",
+  "type": "object"
+}

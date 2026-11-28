@@ -10,7 +10,7 @@ import {
   noteCommandedModes,
 } from "@/lib/fc-failsafe";
 import { BUILTIN_SKILL_BY_ID, resolveSkillState, type SkillContext } from "@/lib/skills";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const T0 = 1_000_000;
 const stale = { armed: true, landed: false, vehicleClass: "multirotor" as const, fresh: false, fcFailsafe: false };

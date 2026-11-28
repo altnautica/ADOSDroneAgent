@@ -36,6 +36,23 @@ mod lifecycle;
 /// is 802.11b-only).
 const AP_CHANNELS_G: std::ops::RangeInclusive<u32> = 1..=13;
 
+/// The operator's AP interface pin (`network.hotspot.interface`). A malformed
+/// config is logged by the reader and reads as "not pinned", so the interface
+/// resolves by driver as it does on an unconfigured box.
+pub fn configured_ap_interface() -> String {
+    ados_config::hotspot::ap_interface().unwrap_or_default()
+}
+
+/// The country hostapd advertises. A malformed `network.regulatory` or an
+/// unusable pinned region falls back, loudly, to the radio's own default, since
+/// hostapd refuses to start on a bad code.
+fn configured_ap_country() -> String {
+    ados_config::hotspot::ap_country().unwrap_or_else(|e| {
+        warn!(error = %e, "ap_country_config_invalid_using_default");
+        ados_config::hotspot::DEFAULT_AP_COUNTRY.to_string()
+    })
+}
+
 /// Check AP settings before any of them reach `hostapd.conf`, the one place
 /// they are interpolated raw. An SSID is 1-32 bytes with no control
 /// characters; a WPA2 passphrase is 8-63 printable ASCII characters; the
@@ -233,7 +250,7 @@ impl HostapdManager {
             PathBuf::from(crate::paths::DNSMASQ_CONF_PATH),
             PathBuf::from(crate::paths::AP_PASSPHRASE_PATH),
         );
-        m.resolve_interface(&ados_protocol::ap_country::configured_ap_interface());
+        m.resolve_interface(&configured_ap_interface());
         m
     }
 
@@ -286,7 +303,7 @@ impl HostapdManager {
             interface: String::new(),
             configured_passphrase,
             passphrase: String::new(),
-            country_code: ados_protocol::ap_country::load(),
+            country_code: configured_ap_country(),
             hostapd_conf_path,
             dnsmasq_conf_path,
             passphrase_path,

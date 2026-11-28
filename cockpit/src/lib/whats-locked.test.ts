@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { REACQUIRED_WORD_MS, whatsLocked, type WhatsLockedInput } from "@/lib/whats-locked";
-import { parseFollowState, type FollowState } from "@/shared/hud/nav-types";
+import { parseFollowState, type FollowState } from "@ados/web-shared/hud/nav-types.ts";
 
 const follow = (raw: Record<string, unknown>): FollowState => parseFollowState(raw)!;
 

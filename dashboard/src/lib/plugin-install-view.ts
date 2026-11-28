@@ -4,7 +4,7 @@
 import type { TFunction } from "i18next";
 
 import type { BadgeVariant } from "@/components/ui/badge";
-import type { CatalogEntry } from "@/lib/plugin-catalog";
+import type { CatalogEntry } from "@ados/web-shared/plugin-catalog.ts";
 
 const STATUS_KEYS = {
   installed: "extensions.status.installed",

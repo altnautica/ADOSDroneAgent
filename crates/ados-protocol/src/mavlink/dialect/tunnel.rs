@@ -5,10 +5,6 @@ use super::*;
 /// MAVLink message id of `TUNNEL`.
 pub const MSG_ID_TUNNEL: u32 = 385;
 
-/// The `TUNNEL` CRC_EXTRA, the message-definition seed the X.25 checksum folds in
-/// last (the value the canonical dialect carries for the message; not the id).
-pub const TUNNEL_CRC_EXTRA: u8 = 147;
-
 /// Maximum bytes a single TUNNEL frame can carry: the fixed-size payload array.
 pub const TUNNEL_MAX_PAYLOAD: usize = 128;
 
@@ -42,9 +38,10 @@ impl std::error::Error for TunnelError {}
 /// order (`payload_type` u16-LE, `target_system` u8, `target_component` u8,
 /// `payload_length` u8, then the 128-byte payload, the unused tail zero-padded),
 /// MAVLink2 trailing-zero truncation, the v2 header, and the X.25 checksum folded
-/// with [`TUNNEL_CRC_EXTRA`]. The result is byte-identical to a `TUNNEL` the
-/// typed serializer would emit for the same values; the only difference is this
-/// accepts a `payload_type` the enum has no variant for.
+/// with the generated CRC_EXTRA ([`crate::mavlink::wire::msg::TUNNEL`]). The
+/// result is byte-identical to a `TUNNEL` the typed serializer would emit for
+/// the same values; the only difference is this accepts a `payload_type` the
+/// enum has no variant for.
 ///
 /// The frame is unsigned (no MAVLink2 signature; incompat/compat flags = 0).
 /// The tunnel is a transparent opaque pipe: this owns no application semantics,
@@ -110,7 +107,7 @@ pub fn build_tunnel_v2(
     for &b in &frame[1..] {
         crc = x25_accumulate(b, crc);
     }
-    crc = x25_accumulate(TUNNEL_CRC_EXTRA, crc);
+    crc = x25_accumulate(msg::TUNNEL.crc_extra, crc);
     frame.push((crc & 0xFF) as u8);
     frame.push((crc >> 8) as u8);
 

@@ -10,9 +10,9 @@ import { useNow } from "@/hooks/use-now";
 import { putPluginConfig } from "@/lib/api";
 import { SETTING_ECHO_TIMEOUT_MS, settingDisplay, type SettingDisplay } from "@/lib/follow-rail";
 import type { ParamValue, Skill, SkillSetting } from "@/lib/skills";
-import { toast, toastFromError } from "@/shared/api/toast";
-import type { FollowState } from "@/shared/hud/nav-types";
-import { FOLLOW_FRESH_MS } from "@/shared/hud/target-state";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import type { FollowState } from "@ados/web-shared/hud/nav-types.ts";
+import { FOLLOW_FRESH_MS } from "@ados/web-shared/hud/target-state.ts";
 import { useExtensionsStore } from "@/stores/extensions-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 

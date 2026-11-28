@@ -8,11 +8,11 @@ import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { pushSample, sparkPoints, type TimePoint } from "@/lib/home-panels";
-import { apiFetch } from "@/shared/api-fetch";
-import type { AgentHeartbeat, DashboardSnapshot } from "@/shared/api/types";
-import { DASH } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import type { AgentHeartbeat, DashboardSnapshot } from "@ados/web-shared/api/types.ts";
+import { DASH } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const W = 120;
 const H = 32;

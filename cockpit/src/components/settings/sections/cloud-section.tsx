@@ -14,7 +14,7 @@ import { ListItem } from "@/components/ui/list-item";
 import { SettingRow, TextSettingRow } from "@/components/ui/setting-row";
 import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
-import { CLOSED_GATE, openGate, sectionVerdict, settleGate, type ConfirmGate } from "@/lib/settings/apply-form";
+import { CLOSED_GATE, openGate, sectionVerdict, settleGate, type ConfirmGate } from "@ados/web-shared/settings/apply-form.ts";
 import {
   CLOUD_MODE_OPTIONS,
   cloudDirty,
@@ -23,14 +23,14 @@ import {
   tunnelTokenBody,
   validateCloud,
   type CloudDraft,
-} from "@/lib/settings/cloud";
+} from "@ados/web-shared/settings/cloud.ts";
 import { useConfigStore } from "@/stores/config-store";
-import { apiFetch } from "@/shared/api-fetch";
-import type { SetupStatus } from "@/shared/agent-api.generated";
-import { postApply, type CloudSection as CloudSlice } from "@/shared/api/apply-actions";
-import { toast } from "@/shared/api/toast";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
+import { postApply, type CloudSection as CloudSlice } from "@ados/web-shared/api/apply-actions.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 import { ApplyBar, ResidualMissingNote, SectionGroup, SlideConfirmDialog } from "./section-kit";
 import { toastActionError, useAgentConfig } from "./section-hooks";
 

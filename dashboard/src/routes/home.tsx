@@ -24,7 +24,7 @@ import { useStatus } from "@/hooks/use-status";
 import { refusalDetail } from "@/lib/refusal";
 import { cn } from "@/lib/utils";
 import { useUiStore } from "@/stores/ui-store";
-import { modeFromConfig, regionFromConfig } from "@/shared/api/region";
+import { modeFromConfig, regionFromConfig } from "@ados/web-shared/api/region.ts";
 
 export function HomeRoute() {
   const status = useStatus({ poll: true });

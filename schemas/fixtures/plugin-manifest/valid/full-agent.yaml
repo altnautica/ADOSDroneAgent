@@ -65,6 +65,7 @@ agent:
         subscribe_capability: plugin.corpus.read
     tools:
       - name: corpus.ping
+        safety_class: read
     vision:
       models:
         - id: tiny

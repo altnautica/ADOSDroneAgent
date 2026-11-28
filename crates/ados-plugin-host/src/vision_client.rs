@@ -206,7 +206,7 @@ impl VisionClient {
     /// A fresh receiver for the engine's frame-descriptor fanout. Each subscribed
     /// plugin holds its own receiver; a slow consumer lags to the tail rather
     /// than blocking the reader. It survives reconnects. Mirrors
-    /// [`crate::frame_link::FrameLink::subscribe`].
+    /// [`ados_protocol::frame_link::FrameLink::subscribe`].
     pub fn subscribe_frames(&self) -> broadcast::Receiver<Vec<u8>> {
         self.shared.frames.subscribe()
     }

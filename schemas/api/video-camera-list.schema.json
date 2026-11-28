@@ -1,0 +1,55 @@
+{
+  "$defs": {
+    "VideoCameraRow": {
+      "description": "One discovered device. A field the sidecar lacks reads as `\"\"` / `0`.",
+      "properties": {
+        "device_path": {
+          "type": "string"
+        },
+        "height": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "width": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "device_path",
+        "height",
+        "label",
+        "type",
+        "width"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/video/cameras`: the discovered devices in the compact\nenumeration shape.",
+  "properties": {
+    "assignments": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Always empty: role bindings live in the roster.",
+      "type": "object"
+    },
+    "cameras": {
+      "items": {
+        "$ref": "#/$defs/VideoCameraRow"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "assignments",
+    "cameras"
+  ],
+  "title": "VideoCameraList",
+  "type": "object"
+}

@@ -20,10 +20,10 @@ import {
   startCapture,
   stopCapture,
   type CaptureState,
-} from "@/shared/api/capture";
-import { toastFromError } from "@/shared/api/toast";
-import { apiFetch } from "@/shared/api-fetch";
-import { fmtDuration } from "@/shared/format";
+} from "@ados/web-shared/api/capture.ts";
+import { toastFromError } from "@ados/web-shared/api/toast.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { fmtDuration } from "@ados/web-shared/format.ts";
 
 const LEVEL_VARIANT = { ok: "success", warn: "warning", bad: "error" } as const;
 const KNOWN_ERRORS = ["E_STORAGE_FULL", "E_ALREADY_RECORDING", "E_CLOCK_NOT_READY"] as const;

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /mesh/neighbors`: the snapshot's neighbour list. The entries are the\nmesh poll loop's own records, passed through.",
+  "properties": {
+    "neighbors": true
+  },
+  "required": [
+    "neighbors"
+  ],
+  "title": "MeshNeighbors",
+  "type": "object"
+}

@@ -96,7 +96,7 @@ fn station_iface_from(
 fn station_interface() -> Option<String> {
     station_iface_from(
         &ados_protocol::netif::list_wireless(),
-        &ados_protocol::ap_country::configured_ap_interface(),
+        &crate::managers::hostapd::configured_ap_interface(),
         ados_protocol::netif::radio_interface().as_deref(),
     )
 }

@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { pressOrExplain } from "@/lib/zone-press";
-import { onToast, type ToastMessage } from "@/shared/api/toast";
+import { onToast, type ToastMessage } from "@ados/web-shared/api/toast.ts";
 
 const src = (p: string) => readFileSync(path.resolve(__dirname, p), "utf8");
 const LAYOUTS = "../components/feed/feed-layouts.tsx";

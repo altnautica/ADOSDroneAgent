@@ -1,0 +1,133 @@
+{
+  "$defs": {
+    "PluginGrant": {
+      "description": "One permission grant on the wire.",
+      "properties": {
+        "granted": {
+          "type": "boolean"
+        },
+        "granted_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "granted",
+        "granted_at"
+      ],
+      "type": "object"
+    },
+    "PluginInstallRecord": {
+      "description": "One install record on the wire, in the field order clients parse.",
+      "properties": {
+        "enabled_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "failure_reason": {
+          "description": "Why the host stopped or refused the plugin (`tampered: <detail>`,\n`signer_revoked`, ...), `null` when it has not failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "installed_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "manifest_hash": {
+          "type": "string"
+        },
+        "permissions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PluginGrant"
+          },
+          "type": "object"
+        },
+        "plugin_id": {
+          "type": "string"
+        },
+        "revocation_pending": {
+          "type": "boolean"
+        },
+        "signer_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/PluginSource"
+        },
+        "source_uri": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/PluginStatus"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin_id",
+        "version",
+        "source",
+        "source_uri",
+        "signer_id",
+        "manifest_hash",
+        "status",
+        "installed_at",
+        "enabled_at",
+        "failure_reason",
+        "permissions",
+        "revocation_pending"
+      ],
+      "type": "object"
+    },
+    "PluginSource": {
+      "description": "Where an installed plugin came from, as the plugin state names it.",
+      "enum": [
+        "local_file",
+        "git_url",
+        "registry"
+      ],
+      "type": "string"
+    },
+    "PluginStatus": {
+      "description": "An installed plugin's lifecycle status, as the plugin state names it.",
+      "enum": [
+        "installed",
+        "enabled",
+        "running",
+        "disabled",
+        "failed",
+        "incompatible"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "installs": {
+      "items": {
+        "$ref": "#/$defs/PluginInstallRecord"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "installs"
+  ],
+  "title": "PluginList",
+  "type": "object"
+}

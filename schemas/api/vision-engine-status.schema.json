@@ -1,0 +1,170 @@
+{
+  "$defs": {
+    "ModelExecution": {
+      "description": "How a registered model is executed.",
+      "oneOf": [
+        {
+          "const": "engine_run",
+          "description": "The engine loads the model file and runs it on the shared backend, then\npublishes detections itself.",
+          "type": "string"
+        },
+        {
+          "const": "plugin_side",
+          "description": "The plugin runs the model and publishes detections (or calls `infer`).",
+          "type": "string"
+        }
+      ]
+    },
+    "ModelKind": {
+      "description": "What a model produces, so consumers know how to read its output.",
+      "oneOf": [
+        {
+          "enum": [
+            "detection",
+            "segmentation",
+            "classification",
+            "tracking"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "pose",
+          "description": "Keypoint / pose estimation: the model emits per-detection `keypoints`\n(skeleton joints or landmarks) rather than only a box.",
+          "type": "string"
+        },
+        {
+          "const": "depth",
+          "description": "Monocular depth estimation: the model emits a per-detection `depth`\n(metres) so a consumer can place the object in space.",
+          "type": "string"
+        },
+        {
+          "const": "reid",
+          "description": "Appearance re-identification: the model emits an embedding used to\nre-associate the same object across frames (feeds the tracker, not a box).",
+          "type": "string"
+        }
+      ]
+    },
+    "VisionModel": {
+      "description": "One registered model as the vision routes serve it. Fields in sorted wire\norder. `fps` and `latency_ms` are null until the model has run.",
+      "properties": {
+        "backend_loaded": {
+          "type": "boolean"
+        },
+        "execution": {
+          "$ref": "#/$defs/ModelExecution"
+        },
+        "fps": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_inference_capable": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/ModelKind"
+        },
+        "latency_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "output_classes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "backend_loaded",
+        "execution",
+        "fps",
+        "id",
+        "is_inference_capable",
+        "kind",
+        "latency_ms",
+        "output_classes"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/vision/status`. Every key is snake_case, in sorted wire order.\nThe sidecar blocks (`detection`, `depth`, `source_errors`) are the engine's\nwork sidecar entries as it writes them.",
+  "properties": {
+    "backend": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "backend_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "backend_runtime_missing": {
+      "description": "True when the requested backend is not in this build at all.",
+      "type": "boolean"
+    },
+    "backend_state": {
+      "description": "`ready`, `mock` or `unavailable`.",
+      "type": "string"
+    },
+    "depth": true,
+    "detection": true,
+    "live_inputs": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "model_count": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "models": {
+      "items": {
+        "$ref": "#/$defs/VisionModel"
+      },
+      "type": "array"
+    },
+    "npu_utilization_pct": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "source_errors": {
+      "items": true,
+      "type": "array"
+    }
+  },
+  "required": [
+    "backend",
+    "backend_reason",
+    "backend_runtime_missing",
+    "backend_state",
+    "depth",
+    "detection",
+    "live_inputs",
+    "model_count",
+    "models",
+    "npu_utilization_pct",
+    "source_errors"
+  ],
+  "title": "VisionEngineStatus",
+  "type": "object"
+}

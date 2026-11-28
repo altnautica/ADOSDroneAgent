@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The permissions still granted after a revoke.",
+  "properties": {
+    "granted": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "plugin_id": {
+      "type": "string"
+    },
+    "requires_restart": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok",
+    "plugin_id",
+    "granted",
+    "requires_restart"
+  ],
+  "title": "PluginPermissionRevoked",
+  "type": "object"
+}

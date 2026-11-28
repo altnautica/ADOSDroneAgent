@@ -93,8 +93,7 @@ fn live_cloud_supervisor_enforces_signing() {
         device_id_file: dir.join("device-id"),
         clock_feed: None,
     };
-    let sup = PluginSupervisor::production(paths, None, env!("CARGO_PKG_VERSION"))
-        .with_ungrantable_caps(ados_plugin_host::realhost::RealHost::ungrantable_caps());
+    let sup = PluginSupervisor::production(paths, None, env!("CARGO_PKG_VERSION"));
     assert!(
         sup.require_signed(),
         "the live cloud install supervisor must require signed archives"

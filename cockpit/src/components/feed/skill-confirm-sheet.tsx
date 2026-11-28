@@ -20,7 +20,7 @@ import { executeSkill } from "@/lib/skill-runner";
 import { resolveSkillState } from "@/lib/skills";
 import { stopHoldText, stopSheetBody, stopSheetTitle } from "@/lib/stop-sheet";
 import { cn } from "@/lib/utils";
-import { hasSpecText, specText } from "@/shared/hud/spec-text";
+import { hasSpecText, specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
 
 export function SkillConfirmSheet() {

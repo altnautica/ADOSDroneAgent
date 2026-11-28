@@ -71,6 +71,16 @@ pub trait ProcessManager: Send + Sync {
         None
     }
 
+    /// Whether the service manager is moving the unit between states on its
+    /// own: a start in progress, an automatic restart waiting out
+    /// `RestartSec`, or a stop on its way (which an automatic restart may
+    /// follow). `Some(false)` when the unit has settled, running or not, `None`
+    /// when this backend cannot tell. Defaulted to `None`, which a caller reads
+    /// as "settled".
+    async fn transitioning(&self, _unit: &str) -> Option<bool> {
+        None
+    }
+
     /// Whether the unit's last run ended in a deliberate clean exit (the main
     /// process exited with status 0): `Some(true)` clean, `Some(false)` any
     /// other end, `None` when this backend cannot tell. Defaulted to `None`,

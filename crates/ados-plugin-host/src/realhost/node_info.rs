@@ -23,10 +23,10 @@
 use std::path::Path;
 
 use ados_hal_probe::board_sidecar::{read_sidecar, BoardFingerprint};
+use ados_protocol::camera_state::{read_main_stream_live, CAMERA_STATE_LIVE_S};
 use ados_protocol::node_info::{
     BoardInfo, CameraInfo, GroundStationInfo, NodeInfo, StreamGeometry,
 };
-use ados_video::camera_state::{read_main_stream_live, CAMERA_STATE_LIVE_S};
 use ados_video::config::RosterVideoConfig;
 
 use super::*;

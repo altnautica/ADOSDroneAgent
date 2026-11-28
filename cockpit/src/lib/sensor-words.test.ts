@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { freshSensors, legCameraWord, radarLidarWord } from "@/lib/sensor-words";
-import { CHIP_STALE_AFTER_MS } from "@/shared/hud/flight-state";
-import { parseCameraHealth, type CameraHealth } from "@/shared/hud/sensor-health";
+import { CHIP_STALE_AFTER_MS } from "@ados/web-shared/hud/flight-state.ts";
+import { parseCameraHealth, type CameraHealth } from "@ados/web-shared/hud/sensor-health.ts";
 
 const SENSORS = {
   flow: { state: "ok", quality: 212, rate_hz: 20, age_ms: 40 },

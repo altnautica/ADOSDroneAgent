@@ -1,7 +1,7 @@
 //! The perception capability and tier the status routes report.
 
 use super::*;
-use crate::ipc::vision_client::default_vision_socket;
+use ados_control_core::ipc::vision_client::default_vision_socket;
 pub(crate) use ados_protocol::vision_detector::LiveDetector;
 
 /// Derive the perception capability + tier from the board block (the same board

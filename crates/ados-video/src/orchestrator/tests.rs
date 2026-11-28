@@ -774,10 +774,9 @@ async fn start_stream_re_enumerates_the_camera_instead_of_reusing_discovery() {
         o.last_cameras.primary_camera_info().is_some(),
         "the premise: a stale camera is on record"
     );
-    // `printf` stands in for the discovery interpreter and prints its own
-    // format string rather than JSON, so the probe resolves to an empty
-    // roster. A start that REUSED the stale roster would keep the camera.
-    o.python_executable = "printf".to_string();
+    // A probe that finds no camera. A start that REUSED the stale roster
+    // would keep the camera.
+    o.camera_probe = Vec::new;
 
     // Bails at the no-primary gate, which is immediately after the probe —
     // no mediamtx or encoder is spawned.
@@ -797,7 +796,7 @@ async fn start_stream_re_enumerates_the_camera_instead_of_reusing_discovery() {
 #[tokio::test]
 async fn camera_less_discovery_is_skipped_until_something_changes() {
     let mut o = test_orch();
-    o.python_executable = "printf".to_string();
+    o.camera_probe = Vec::new;
     let earlier = Instant::now() - Duration::from_secs(5);
     o.last_fingerprint = Some(crate::sysfs_fingerprint::fingerprint());
     o.last_discovery_at = Some(earlier);
@@ -861,8 +860,8 @@ async fn a_pipeline_that_keeps_failing_retries_every_tick_without_parking() {
     let mut o = test_orch();
     o.camera_state_path = Some(dir.path().join("camera-state.json"));
     o.video_streams_path = Some(dir.path().join("video-streams.json"));
-    // `printf` stands in for the discovery interpreter: no camera, fast.
-    o.python_executable = "printf".to_string();
+    // A probe that finds no camera: fast.
+    o.camera_probe = Vec::new;
     o.state = PipelineState::Error;
     o.restart_count = 40;
 
@@ -895,8 +894,7 @@ fn present_camera_discovery() -> DiscoveryResult {
             width: 1280,
             height: 720,
             capabilities: vec!["h264".into()],
-            formats: Vec::new(),
-            hardware_role: String::new(),
+            ..Default::default()
         }],
         primary: Some(crate::discover::Primary {
             device_path: "/dev/video0".into(),
@@ -965,7 +963,7 @@ async fn a_health_tick_preserves_the_streaming_stamp() {
     o.encoder_label = Some("ffmpeg-h264_v4l2m2m".to_string());
     o.state = PipelineState::Running;
     o.first_packet_seen = true;
-    o.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Streaming)
+    o.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Streaming)
         .await;
 
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -992,7 +990,7 @@ async fn a_health_tick_preserves_the_streaming_stamp() {
 /// then called an unreachable URL a stream.
 #[tokio::test]
 async fn every_source_kind_reads_as_a_live_main_stream_only_while_main_is_published() {
-    use crate::camera_state::{read_main_stream_live, CAMERA_STATE_LIVE_S};
+    use ados_protocol::camera_state::{read_main_stream_live, CAMERA_STATE_LIVE_S};
     let csi = DiscoveryResult {
         cameras: vec![crate::discover::DiscoveredCamera {
             name: "imx219".into(),
@@ -1001,8 +999,8 @@ async fn every_source_kind_reads_as_a_live_main_stream_only_while_main_is_publis
             width: 1920,
             height: 1080,
             capabilities: Vec::new(),
-            formats: Vec::new(),
             hardware_role: "primary".into(),
+            ..Default::default()
         }],
         primary: Some(crate::discover::Primary {
             device_path: "/dev/video10".into(),
@@ -1073,14 +1071,14 @@ async fn a_retry_does_not_erase_the_standing_failure() {
     o.last_cameras = present_camera_discovery();
     o.camera_state_path = Some(path.clone());
     o.last_start_error = StartError::NoEncoder;
-    o.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Error)
+    o.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Error)
         .await;
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(v["pipeline_state"], "error");
     let reason = v["pipeline_reason"].as_str().unwrap().to_string();
 
     // The next retry's Starting stamp.
-    o.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Starting)
+    o.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Starting)
         .await;
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(v["pipeline_state"], "error", "a retry is not a fresh start");
@@ -1088,7 +1086,7 @@ async fn a_retry_does_not_erase_the_standing_failure() {
 
     // Once the attempt succeeds the failure is cleared and `starting` means it.
     o.last_start_error = StartError::None;
-    o.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Starting)
+    o.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Starting)
         .await;
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(v["pipeline_state"], "starting");
@@ -1137,7 +1135,7 @@ async fn a_deliberate_stop_stamps_the_sidecar_stopped() {
     o.camera_state_path = Some(path.clone());
     o.encoder_label = Some("ffmpeg-libx264".to_string());
     o.state = PipelineState::Running;
-    o.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Streaming)
+    o.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Streaming)
         .await;
 
     o.stop_stream().await;

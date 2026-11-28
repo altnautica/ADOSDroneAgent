@@ -10,12 +10,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useTourStage } from "@/components/controls/tour-stage";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
 import { tipsArmState } from "@/lib/controller-tour";
 import { skillVisibleFor } from "@/lib/skills";
-import { gotoAdvertised } from "@/shared/hud/fly-here-offer";
-import { specText } from "@/shared/hud/spec-text";
-import { placeTip, TIPS, type TipPlacement, type TipRect } from "@/shared/hud/tips";
+import { gotoAdvertised } from "@ados/web-shared/hud/fly-here-offer.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { placeTip, TIPS, type TipPlacement, type TipRect } from "@ados/web-shared/hud/tips.ts";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
 import { useConfirmStore } from "@/stores/confirm-store";
 import { useExtensionsStore } from "@/stores/extensions-store";

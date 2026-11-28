@@ -9,7 +9,7 @@ import { CircleCheck, CircleX, Info } from "lucide-react";
 
 import { BOTTOM_CHROME_CLEARANCE_PX } from "@/lib/cockpit-layout";
 import { cn } from "@/lib/utils";
-import { onToast, type ToastMessage } from "@/shared/api/toast";
+import { onToast, type ToastMessage } from "@ados/web-shared/api/toast.ts";
 
 const MAX_SHOWN = 3;
 const SHOW_MS = 4000;

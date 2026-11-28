@@ -1,5 +1,76 @@
 use super::*;
 
+/// The typed latency body as the JSON value clients read; every typed body is
+/// also checked to serialize in sorted key order (its pre-typing wire bytes).
+fn project_latency_live(path: &Path) -> Value {
+    let typed = super::project_latency_live(path);
+    crate::routes::wire::assert_sorted_wire(&typed);
+    serde_json::to_value(typed).unwrap()
+}
+
+/// The typed config body as the JSON value clients read, checked for sorted
+/// key order.
+fn video_config_body(cfg: &Result<VideoConfig, String>) -> Value {
+    let typed = super::video_config_body(cfg);
+    crate::routes::wire::assert_sorted_wire(&typed);
+    serde_json::to_value(typed).unwrap()
+}
+
+#[test]
+fn the_degraded_latency_shapes_keep_their_wire_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let absent = super::project_latency_live(&dir.path().join("lcd-latency.json"));
+    assert_eq!(
+        serde_json::to_string(&absent).unwrap(),
+        r#"{"latency_ms":null,"source":"unavailable"}"#
+    );
+    let stale = VideoLatency {
+        age_s: Some(None),
+        ewma_ms: Some(Value::Null),
+        latency_ms: Value::Null,
+        samples: Some(Value::Null),
+        source: json!("stale"),
+    };
+    assert_eq!(
+        serde_json::to_string(&stale).unwrap(),
+        r#"{"age_s":null,"ewma_ms":null,"latency_ms":null,"samples":null,"source":"stale"}"#
+    );
+}
+
+#[test]
+fn the_default_config_body_keeps_its_radio_and_encoder_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = VideoConfig::load_from(&dir.path().join("config.yaml"));
+    let body = super::video_config_body(&cfg);
+    let wire = serde_json::to_string(&body).unwrap();
+    let (wfb, cam) = {
+        let c = cfg.as_ref().unwrap();
+        (&c.wfb, &c.camera)
+    };
+    let radio = format!(
+        r#""radio":{{"band":{},"channel":{},"fec_k":{},"fec_n":{},"mcs_index":{},"preset":{},"tx_power_dbm":{}}}"#,
+        json!(wfb.band),
+        wfb.channel,
+        wfb.fec_k,
+        wfb.fec_n,
+        wfb.mcs_index,
+        json!(wfb.wfb_link_preset),
+        wfb.tx_power_dbm
+    );
+    let encoder = format!(
+        r#""encoder":{{"bitrate_kbps":{},"codec":{},"fps":{},"height":{},"width":{}}}"#,
+        cam.bitrate_kbps,
+        json!(cam.codec),
+        cam.fps,
+        cam.height,
+        cam.width
+    );
+    assert!(wire.contains(&radio), "{wire}");
+    assert!(wire.contains(&encoder), "{wire}");
+    assert!(!wire.contains("configError") && !wire.contains("warnings"));
+    crate::routes::wire::assert_sorted_wire(&body);
+}
+
 // ----- /api/video/latency -----
 
 #[test]

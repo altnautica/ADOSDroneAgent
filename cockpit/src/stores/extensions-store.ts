@@ -15,11 +15,11 @@ import {
   type InstalledExtension,
   type RejectedSkill,
 } from "@/lib/extensions";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { buildBindings, echoOutcome, type BindingConflict } from "@/lib/skill-gates";
 import type { ParamValue, PendingWrite, ReportedSkillState, Skill } from "@/lib/skills";
-import { apiFetch } from "@/shared/api-fetch";
-import { toast } from "@/shared/api/toast";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
 
 interface InstallRow {
   plugin_id?: unknown;

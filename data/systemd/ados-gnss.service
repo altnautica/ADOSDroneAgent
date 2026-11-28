@@ -47,6 +47,3 @@ CPUQuota=20%
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-gnss
-
-[Install]
-WantedBy=ados-supervisor.service

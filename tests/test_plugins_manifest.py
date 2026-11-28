@@ -44,7 +44,7 @@ def _good_manifest_dict() -> dict:
             "isolation": "iframe",
             "permissions": ["ui.slot.fc-tab"],
             "contributes": {
-                "panels": [{"slot": "fc-tab", "id": "thermal"}],
+                "panels": [{"slot": "fc.tab", "id": "thermal"}],
                 "notifications": [
                     {"id": "thermal-alarm", "title": "Thermal alarm", "severity": "warn"}
                 ],

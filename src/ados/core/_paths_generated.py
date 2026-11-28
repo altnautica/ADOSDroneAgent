@@ -151,7 +151,7 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "wfb-receiver": {"path": "/run/ados/wfb-receiver.json", "max_age_ms": 10000, "writer": "ados-groundlink"},
     "fleet-hero": {"path": "/run/ados/fleet-hero.json", "max_age_ms": None, "writer": "ados-control"},
     "camera-state": {"path": "/run/ados/camera-state.json", "max_age_ms": 300000, "writer": "ados-video"},
-    "cameras-discovered": {"path": "/run/ados/cameras-discovered.json", "max_age_ms": None, "writer": "ados.hal.camera"},
+    "cameras-discovered": {"path": "/run/ados/cameras-discovered.json", "max_age_ms": None, "writer": "ados-video"},
     "video-streams": {"path": "/run/ados/video-streams.json", "max_age_ms": 20000, "writer": "ados-video"},
     "video-profile": {"path": "/run/ados/video-profile.json", "max_age_ms": None, "writer": "ados-video"},
     "camera-usb-recovery": {"path": "/run/ados/camera-usb-recovery.json", "max_age_ms": 60000, "writer": "ados-supervisor"},

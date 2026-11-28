@@ -1,10 +1,16 @@
 use super::*;
+use serde_json::json;
+
+/// The parsed row as the JSON the route serves.
+fn row_json(row: &str) -> Value {
+    serde_json::to_value(parse_unit_line(row).unwrap()).unwrap()
+}
 
 #[test]
 fn parses_a_running_service_row() {
     // A plain `--plain` row: unit load active sub description.
     let row = "ados-mavlink.service loaded active running ADOS MAVLink router";
-    let svc = parse_unit_line(row).unwrap();
+    let svc = row_json(row);
     assert_eq!(svc["name"], json!("ados-mavlink"));
     assert_eq!(svc["active"], json!(true));
     assert_eq!(svc["state"], json!("active"));
@@ -16,7 +22,7 @@ fn parses_a_running_service_row() {
 #[test]
 fn parses_an_inactive_service_row() {
     let row = "ados-cloud.service loaded inactive dead ADOS cloud";
-    let svc = parse_unit_line(row).unwrap();
+    let svc = row_json(row);
     assert_eq!(svc["name"], json!("ados-cloud"));
     assert_eq!(svc["active"], json!(false));
     assert_eq!(svc["state"], json!("inactive"));
@@ -28,7 +34,7 @@ fn strips_a_leading_failed_unit_glyph() {
     // systemd prepends a status glyph to failed units; the parser drops it.
     for glyph in ['×', '●', '*'] {
         let row = format!("{glyph} ados-video.service loaded failed failed ADOS Video");
-        let svc = parse_unit_line(&row).unwrap();
+        let svc = row_json(&row);
         assert_eq!(svc["name"], json!("ados-video"), "glyph {glyph}");
         assert_eq!(svc["state"], json!("failed"));
         assert_eq!(svc["sub_state"], json!("failed"));
@@ -118,7 +124,7 @@ fn round1_matches_python_rounding() {
 
 #[test]
 fn process_metrics_has_the_three_keys_with_correct_types() {
-    let p = process_metrics();
+    let p = serde_json::to_value(process_metrics()).unwrap();
     assert!(p["pid"].is_number());
     assert_eq!(p["cpu_percent"], json!(0.0));
     assert!(p["memory_mb"].is_number());
@@ -148,7 +154,7 @@ fn process_metrics_has_the_three_keys_with_correct_types() {
 /// `attach_service_memory` code the route runs) is asserted field-by-field.
 #[tokio::test]
 async fn route_envelope_matches_the_golden_shape() {
-    let body = list_services().await.0;
+    let body = serde_json::to_value(list_services().await.0).unwrap();
     let obj = body.as_object().expect("top-level object");
 
     // The three top-level keys, exactly.
@@ -175,11 +181,9 @@ async fn route_envelope_matches_the_golden_shape() {
     // the route uses, and assert it against the golden entry shape (the live
     // list may be empty on a dev host with no ados units running, so the
     // per-entry shape is pinned here deterministically).
-    let mut entry =
-        vec![
-            parse_unit_line("ados-mavlink.service loaded active running ADOS MAVLink router")
-                .expect("a parseable row"),
-        ];
+    let mut entry = vec![row_json(
+        "ados-mavlink.service loaded active running ADOS MAVLink router",
+    )];
     apply_service_memory(&mut entry, &BTreeMap::new());
     let golden = entry[0].as_object().unwrap();
     let mut ekeys: Vec<&str> = golden.keys().map(String::as_str).collect();

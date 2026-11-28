@@ -9,6 +9,9 @@ on:
       - "src/ados/plugins/_dispatch_generated.py"
       - "src/ados/services/wfb/_wfb_tables_generated.py"
       - "src/ados/core/_contracts_generated.py"
+      # Inputs and Python output of the MAVLink wire-table codegen.
+      - "src/ados/services/mavlink/encoders/_wire_generated.py"
+      - "vendor/mavlink-definitions/**"
       # Rust tests assert against the shipped unit files (which units exist,
       # which one a UI reload signals). Without this, deleting a unit and
       # touching no crate never runs the gate written to catch exactly that.
@@ -34,6 +37,8 @@ on:
       - "src/ados/plugins/_dispatch_generated.py"
       - "src/ados/services/wfb/_wfb_tables_generated.py"
       - "src/ados/core/_contracts_generated.py"
+      - "src/ados/services/mavlink/encoders/_wire_generated.py"
+      - "vendor/mavlink-definitions/**"
       # Rust tests assert against the shipped unit files (which units exist,
       # which one a UI reload signals). Without this, deleting a unit and
       # touching no crate never runs the gate written to catch exactly that.
@@ -138,6 +143,7 @@ jobs:
     # Native arm64 so the build and tests run on the same architecture as the
     # target boards (Rock 5C, Pi 4B); no cross-compile needed.
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
 
@@ -249,6 +255,7 @@ jobs:
   msrv:
     name: MSRV (the declared rust-version actually builds)
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -308,6 +315,7 @@ jobs:
     name: macOS-only code compiles
     # macos-14 was retired on 2026-11-02; macos-15 is the same arm64 hardware.
     runs-on: macos-15
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -347,6 +355,7 @@ jobs:
     needs: build-test
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
     env:
       MEDIAMTX_VERSION: v1.17.1
     steps:
@@ -445,6 +454,7 @@ jobs:
     needs: build-test
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-22.04-arm
+    timeout-minutes: 180
     env:
       ORT_RUNTIME_VERSION: "1.24.2"
       # The library comes from this repo's `deps-onnxruntime-<version>` release,
@@ -518,6 +528,7 @@ jobs:
     needs: build-test
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 180
     env:
       MEDIAMTX_VERSION: v1.17.1
     steps:
@@ -609,6 +620,7 @@ jobs:
       - vision-onnx
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:

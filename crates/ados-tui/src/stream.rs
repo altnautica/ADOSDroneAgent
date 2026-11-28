@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 
-use ados_protocol::rest::RestClient;
+use crate::rest::RestClient;
 use serde_json::Value;
 
 /// Log lines kept in memory.

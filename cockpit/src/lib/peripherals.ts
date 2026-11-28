@@ -2,7 +2,7 @@
 // registered peripheral with its connection state, a tone for the state dot,
 // and the detail line. Pure, so the state rules are unit-testable.
 
-import type { Tone } from "@/lib/tone";
+import type { Tone } from "@ados/web-shared/tone.ts";
 
 export interface Peripheral {
   id: string;

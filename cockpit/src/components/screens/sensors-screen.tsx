@@ -17,13 +17,13 @@ import { openAircraftSetup } from "@/lib/aircraft-setup";
 import { FIX_WORDS, knownWord, RTK_WORDS } from "@/lib/mav-gps";
 import { hubTransportWord, sensorKindKey, sensorSourceKey } from "@/lib/screen-words";
 import { getClock, getSensors, rigRejection, sensorTone } from "@/lib/sensors-model";
-import { NO_RIG, pickRig, rigPayload, type RigPick } from "@/lib/settings/sensors";
-import { formatSigma, putRig, rateVerdict } from "@/shared/api/sensors";
-import { toast } from "@/shared/api/toast";
-import { DASH, fmtNum } from "@/shared/format";
-import "@/shared/i18n";
-import { useProfile } from "@/shared/use-profile";
-import { useResource } from "@/shared/use-resource";
+import { NO_RIG, pickRig, rigPayload, type RigPick } from "@ados/web-shared/settings/sensors.ts";
+import { formatSigma, putRig, rateVerdict } from "@ados/web-shared/api/sensors.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { DASH, fmtNum } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const POLL_MS = 2_000;
 

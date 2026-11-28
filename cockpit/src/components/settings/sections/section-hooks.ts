@@ -8,14 +8,14 @@ import { createElement, useCallback, useRef, useState, type ReactNode } from "re
 import { useTranslation } from "react-i18next";
 
 import { ArmedConfirmDialog } from "@/components/settings/sections/section-kit";
-import { CLOSED_GATE, settleGate, type ConfirmGate } from "@/lib/settings/apply-form";
-import { stepLeafChange, type LeafChange } from "@/lib/settings/guarded-leaf";
+import { CLOSED_GATE, settleGate, type ConfirmGate } from "@ados/web-shared/settings/apply-form.ts";
+import { stepLeafChange, type LeafChange } from "@ados/web-shared/settings/guarded-leaf.ts";
 import { getAtPath } from "@/lib/settings-schema";
 import { useConfigStore, useConfigSubscription } from "@/stores/config-store";
-import { putConfigChecked } from "@/shared/api/apply-actions";
-import { ApiError } from "@/shared/api-fetch";
-import { toast, toastFromError } from "@/shared/api/toast";
-import "@/shared/i18n";
+import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import "@ados/web-shared/i18n.ts";
 
 /** The shared `/api/config` snapshot plus a typed leaf getter. */
 export function useAgentConfig() {

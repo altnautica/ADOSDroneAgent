@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT /api/config` body: a dotted key and a scalar value.\n\n`fleet_id` rides only with `video.wfb.fleet_slot`: the two make one fleet\naddress, judged and written together (how a ground station delivers the\naddress its registry holds for a drone it paired). With any other key it\nis refused.",
+  "properties": {
+    "fleet_id": {
+      "default": null,
+      "format": "uint16",
+      "maximum": 65535,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "key": {
+      "type": "string"
+    },
+    "value": true
+  },
+  "required": [
+    "key",
+    "value"
+  ],
+  "title": "ConfigUpdate",
+  "type": "object"
+}

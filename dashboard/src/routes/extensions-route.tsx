@@ -22,14 +22,14 @@ import { Switch } from "@/components/ui/switch";
 import { usePluginCatalog } from "@/hooks/use-plugin-catalog";
 import { useResource } from "@/hooks/use-resource";
 import { installName } from "@/lib/plugin-install-view";
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import {
   parsePlugin,
   removePlugin,
   type PluginManifestSummary,
   type PluginSource,
-} from "@/shared/api/plugin-install";
-import { toast, toastFromError } from "@/shared/api/toast";
+} from "@ados/web-shared/api/plugin-install.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { cn } from "@/lib/utils";
 
 interface PluginsListResponse {

@@ -10,7 +10,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ados_protocol::rest::{ParamsResponse, RestError};
+use crate::rest::{ParamsResponse, RestError};
 use ratatui::crossterm::event::{Event, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::Frame;

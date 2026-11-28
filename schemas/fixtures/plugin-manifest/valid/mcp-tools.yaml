@@ -1,0 +1,35 @@
+schema_version: 3
+id: com.example.corpus
+version: 1.0.0
+name: Corpus Example
+risk: low
+compatibility:
+  ados_version: ">=0.1.0,<99.0.0"
+agent:
+  entrypoint: plugin:Corpus
+  isolation: subprocess
+  permissions:
+    - id: mcp.expose
+  contributes:
+    tools:
+      - name: point_at
+        title: Point at
+        description: Aim the camera at a point.
+        safety_class: flight_action
+        inputSchema:
+          type: object
+          properties:
+            lat: { type: number }
+      - name: status
+        safety_class: read
+gcs:
+  entrypoint: gcs/index.js
+  contributes:
+    panels:
+      - id: main
+        slot: node.detail.tab
+    overlays:
+      - id: hud
+    tools:
+      - name: gcs_status
+        safety_class: secret_read

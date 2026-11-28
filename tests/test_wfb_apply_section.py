@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-import ados.setup.profile as profile_mod
+import ados.setup.sections as sections_mod
 from ados.api.server import create_app
 from tests.api_runtime_utils import build_api_runtime
 
@@ -41,7 +41,7 @@ def native(monkeypatch) -> _NativeFront:
             ),
         }
     )
-    monkeypatch.setattr(profile_mod, "_control_transport", lambda: httpx.MockTransport(front))
+    monkeypatch.setattr(sections_mod, "_control_transport", lambda: httpx.MockTransport(front))
     return front
 
 
@@ -76,7 +76,7 @@ def test_apply_wfb_forwards_the_armed_override(native) -> None:
     from ados.setup.models import WfbApplyRequest
 
     app = build_api_runtime(state={"armed": False})
-    result = profile_mod.apply_wfb(app, WfbApplyRequest(channel=161), force=True)
+    result = sections_mod.apply_wfb(app, WfbApplyRequest(channel=161), force=True)
     assert result.ok is True
     assert native.seen[0][2] == {"channel": 161, "force": True}
 

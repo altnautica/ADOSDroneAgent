@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 
 import { PlaceCard } from "@/components/panels/place-card";
 import { choosePlace, placeCard } from "@/lib/place-card";
-import { parsePilotState } from "@/shared/hud/cockpit-frames";
-import { chipFacts, flightStateChip } from "@/shared/hud/flight-state";
+import { parsePilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { chipFacts, flightStateChip } from "@ados/web-shared/hud/flight-state.ts";
 
 // The golden frames the agent's own tests use, read in place.
 const FIXTURES = path.resolve(__dirname, "../../../crates/ados-control/tests/fixtures");

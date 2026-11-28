@@ -13,10 +13,10 @@ import {
   activeDisplayId,
   displayRows,
   type DisplayOptionsResponse,
-} from "@/lib/settings/display";
-import { apiFetch } from "@/shared/api-fetch";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+} from "@ados/web-shared/settings/display.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 import { ResidualMissingNote, SectionGroup } from "./section-kit";
 
 export function DisplaySection() {

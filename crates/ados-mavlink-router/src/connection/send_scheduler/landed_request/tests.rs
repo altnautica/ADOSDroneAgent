@@ -91,9 +91,10 @@ async fn linked(
     conn.latch_fc_identity(1, 1);
     let (tx, rx) = std::sync::mpsc::channel();
     conn.connected.store(true, Ordering::Relaxed);
-    *conn.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
-    *conn.last_heartbeat_at.lock().await = Some(Instant::now());
-    conn.landed_state_req
+    *conn.io.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
+    conn.liveness.lock().heartbeat_at = Some(Instant::now());
+    conn.sched
+        .landed_state_req
         .lock()
         .unwrap()
         .absent_since(Instant::now() - Duration::from_secs(10));

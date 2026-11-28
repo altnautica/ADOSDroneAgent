@@ -5,12 +5,10 @@
 //!
 //! * Fully-wired, host-independent handlers: `event.publish`,
 //!   `event.subscribe`, and `ping`. The event bus is an in-process fanout
-//!   owned by the host, so it is served here directly, exactly as the Python
-//!   supervisor wires its `EventBus` rather than behind a host-service hook.
+//!   owned by the host, so it is served here directly rather than behind a
+//!   host-service hook.
 //! * Host-coupled handlers: everything else routes to a [`HostServices`]
-//!   method. The default [`NoopHost`] returns the `not_implemented` shape for
-//!   each, mirroring the Python `_handle_*` stub bodies and the
-//!   `not_available` returns until the agent's service surfaces stabilize.
+//!   method.
 
 mod route;
 mod topic_glob;

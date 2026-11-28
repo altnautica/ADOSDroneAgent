@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::connection::imu_fallback::{MSG_HIGHRES_IMU, MSG_RAW_IMU, RAW_IMU_FALLBACK_HZ};
+use crate::connection::locked;
 use ados_protocol::shutdown::Shutdown;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 /// The FC identity (system id, component id) each vehicle-addressed request
 /// lane last went to. Until an autopilot HEARTBEAT latches the identity
@@ -26,14 +28,64 @@ pub(crate) enum RequestLane {
     Landed,
 }
 
+/// The FC request cadences: the adaptive stream refresh, the banner retry,
+/// the parameter sweep with the flags the GCS spinner reads, the
+/// landed-state request, and where each lane last went. Every stamp is ADOS
+/// time ([`crate::clock::RouterClock::now`]). `std::sync` locks, held only to
+/// read or stamp, never across a send.
+pub(crate) struct Scheduler {
+    pub(crate) stream_interval: std::sync::Mutex<Duration>,
+    pub(crate) last_stream_req: std::sync::Mutex<Option<Instant>>,
+    /// When the firmware banner was last requested (see
+    /// `tick_banner_request`); `None` before the first request.
+    pub(crate) last_banner_req: std::sync::Mutex<Option<Instant>>,
+    pub(crate) param_priming: AtomicBool,
+    pub(crate) param_sweep_timed_out: AtomicBool,
+    pub(crate) param_sweep_send_failed: AtomicBool,
+    pub(crate) param_last_request: std::sync::Mutex<Option<Instant>>,
+    pub(crate) param_sweep_started: std::sync::Mutex<Option<Instant>>,
+    /// Param cache size as of the last time the sweep checked whether it was
+    /// due to send. Lets `tick_param_sweep` tell "genuinely stalled" apart
+    /// from "a client's own PARAM_REQUEST_LIST is actively feeding the
+    /// cache" — see the comment at its use site.
+    pub(crate) param_last_cached_count: AtomicUsize,
+    /// Once-per-link-up EXTENDED_SYS_STATE request (`tick_landed_state_request`).
+    pub(crate) landed_state_req: std::sync::Mutex<LandedStateRequest>,
+    /// Where each FC-addressed request lane last went.
+    pub(crate) request_targets: std::sync::Mutex<RequestTargets>,
+}
+
+impl Scheduler {
+    pub(crate) fn new() -> Self {
+        Self {
+            stream_interval: std::sync::Mutex::new(STREAM_DEFAULT),
+            last_stream_req: std::sync::Mutex::new(None),
+            last_banner_req: std::sync::Mutex::new(None),
+            param_priming: AtomicBool::new(false),
+            param_sweep_timed_out: AtomicBool::new(false),
+            param_sweep_send_failed: AtomicBool::new(false),
+            param_last_request: std::sync::Mutex::new(None),
+            param_sweep_started: std::sync::Mutex::new(None),
+            param_last_cached_count: AtomicUsize::new(0),
+            landed_state_req: std::sync::Mutex::new(LandedStateRequest::default()),
+            request_targets: std::sync::Mutex::new(RequestTargets::default()),
+        }
+    }
+
+    /// The link dropped: the next link's parameter sweep starts afresh.
+    pub(crate) fn end_link(&self) {
+        self.param_priming.store(false, Ordering::Relaxed);
+        *locked(&self.param_sweep_started) = None;
+        *locked(&self.param_last_request) = None;
+        self.param_last_cached_count.store(0, Ordering::Relaxed);
+    }
+}
+
 impl FcConnection {
     /// Record that `lane` now addresses `fc`; true when that moved its target
     /// (the first request after the latch, or a new FC identity).
     pub(super) fn retarget(&self, lane: RequestLane, fc: (u8, u8)) -> bool {
-        let mut t = self
-            .request_targets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut t = locked(&self.sched.request_targets);
         let slot = match lane {
             RequestLane::Streams => &mut t.streams,
             RequestLane::Banner => &mut t.banner,
@@ -64,8 +116,8 @@ impl FcConnection {
             return;
         };
         let idle = self.last_msg_idle();
-        {
-            let mut interval = self.stream_interval.lock().await;
+        let interval = {
+            let mut interval = locked(&self.sched.stream_interval);
             *interval = if idle >= STREAM_STALL {
                 STREAM_MIN
             } else if idle <= STREAM_HEALTHY {
@@ -73,8 +125,8 @@ impl FcConnection {
             } else {
                 *interval
             };
-        }
-        let interval = *self.stream_interval.lock().await;
+            *interval
+        };
         // The table follows the profile and the capture marker; within the
         // capture table HIGHRES_IMU gives way to RAW_IMU when the FC never
         // answered it. A change of either re-requests at once, and every
@@ -98,11 +150,8 @@ impl FcConnection {
             .collect();
         let retargeted = self.retarget(RequestLane::Streams, fc);
         let changed = retargeted || self.sensor_streams.changed(&table);
-        let due = changed || {
-            let last = self.last_stream_req.lock().await;
-            last.map(|t| self.clock.since(t) >= interval)
-                .unwrap_or(true)
-        };
+        let due = changed
+            || locked(&self.sched.last_stream_req).is_none_or(|t| self.clock.since(t) >= interval);
         let flowing = idle < STREAM_STALL;
         if !due {
             // One stream missing while the rest flow (a request the link
@@ -155,7 +204,7 @@ impl FcConnection {
                 self.send_msg(&req).await;
             }
         }
-        *self.last_stream_req.lock().await = Some(self.clock.now());
+        *locked(&self.sched.last_stream_req) = Some(self.clock.now());
     }
 
     /// `MAV_CMD_SET_MESSAGE_INTERVAL` for `msg_id` to the FC `fc` (system id,
@@ -205,7 +254,7 @@ impl FcConnection {
         }
         let retargeted = self.retarget(RequestLane::Banner, fc);
         {
-            let mut last = self.last_banner_req.lock().await;
+            let mut last = locked(&self.sched.last_banner_req);
             if !retargeted && last.is_some_and(|t| self.clock.since(t) < BANNER_RETRY) {
                 return;
             }
@@ -238,21 +287,23 @@ impl FcConnection {
         let cached = self.params.lock().await.count();
         let expected = self.state.lock().await.param_count.max(0) as usize;
         if expected > 0 && cached >= expected {
-            self.param_priming.store(false, Ordering::Relaxed);
-            self.param_sweep_timed_out.store(false, Ordering::Relaxed);
+            self.sched.param_priming.store(false, Ordering::Relaxed);
+            self.sched
+                .param_sweep_timed_out
+                .store(false, Ordering::Relaxed);
             return;
         }
-        let due = {
-            let last = self.param_last_request.lock().await;
-            last.map(|t| self.clock.since(t) >= PARAM_RATE_LIMIT)
-                .unwrap_or(true)
-        };
+        let due = locked(&self.sched.param_last_request)
+            .is_none_or(|t| self.clock.since(t) >= PARAM_RATE_LIMIT);
         if !due {
             // While priming and past the deadline with nothing cached, flag the timeout.
-            if self.param_priming.load(Ordering::Relaxed) && cached == 0 {
-                if let Some(started) = *self.param_sweep_started.lock().await {
+            if self.sched.param_priming.load(Ordering::Relaxed) && cached == 0 {
+                let started = *locked(&self.sched.param_sweep_started);
+                if let Some(started) = started {
                     if self.clock.since(started) >= PARAM_DEADLINE {
-                        self.param_sweep_timed_out.store(true, Ordering::Relaxed);
+                        self.sched
+                            .param_sweep_timed_out
+                            .store(true, Ordering::Relaxed);
                     }
                 }
             }
@@ -272,7 +323,10 @@ impl FcConnection {
         // once the cache has genuinely stalled across a full rate-limit
         // window, which is what this housekeeping sweep exists to recover
         // from in the first place.
-        let last_cached = self.param_last_cached_count.swap(cached, Ordering::Relaxed);
+        let last_cached = self
+            .sched
+            .param_last_cached_count
+            .swap(cached, Ordering::Relaxed);
         if cached > last_cached {
             return;
         }
@@ -283,11 +337,13 @@ impl FcConnection {
             target_component: 1,
         });
         let ok = self.send_msg(&req).await;
-        self.param_sweep_send_failed.store(!ok, Ordering::Relaxed);
-        self.param_priming.store(true, Ordering::Relaxed);
+        self.sched
+            .param_sweep_send_failed
+            .store(!ok, Ordering::Relaxed);
+        self.sched.param_priming.store(true, Ordering::Relaxed);
         let now = self.clock.now();
-        *self.param_last_request.lock().await = Some(now);
-        let mut started = self.param_sweep_started.lock().await;
+        *locked(&self.sched.param_last_request) = Some(now);
+        let mut started = locked(&self.sched.param_sweep_started);
         if started.is_none() {
             *started = Some(now);
         }
@@ -311,7 +367,7 @@ impl FcConnection {
                 _ = tick.tick() => self.request_tick().await,
                 _ = gate.tick(), if lane.is_some() => {
                     if let Some(l) = &lane {
-                        self.report_start_gate(l).await;
+                        self.report_start_gate(l);
                     }
                 }
                 _ = cancel.wait() => break,
@@ -324,8 +380,8 @@ impl FcConnection {
     /// fresh HEARTBEAT has been heard on it (`fc_connected`, what the bench
     /// waits for before it flies). A detached agent (its FC target a closed
     /// port) is neither, so the run holds its start.
-    pub async fn report_start_gate(&self, lane: &ados_time::Participant) {
-        lane.gate(self.transport_open(), self.connected().await);
+    pub fn report_start_gate(&self, lane: &ados_time::Participant) {
+        lane.gate(self.transport_open(), self.connected());
     }
 
     /// One request tick: the stream cadence, banner, landed-state and

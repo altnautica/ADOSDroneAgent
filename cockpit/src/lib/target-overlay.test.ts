@@ -10,7 +10,7 @@ import {
   targetInputFor,
   targetMenuEntries,
 } from "@/lib/target-overlay";
-import type { DrawItem, ResolvedTargets, TargetDetection } from "@/shared/hud/target-state";
+import type { DrawItem, ResolvedTargets, TargetDetection } from "@ados/web-shared/hud/target-state.ts";
 import type { CockpitDetectionBatch } from "@/stores/detections-store";
 
 const box = { x: 100, y: 50, width: 40, height: 80 };

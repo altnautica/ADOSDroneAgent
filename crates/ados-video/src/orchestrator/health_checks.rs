@@ -27,7 +27,7 @@ impl VideoOrchestrator {
         // Without this a deliberate stop leaves the sidecar claiming
         // `streaming` for the entire stopped window, and every status consumer
         // keeps offering a WHEP endpoint nothing is publishing to.
-        self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Stopped)
+        self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Stopped)
             .await;
         tracing::info!("pipeline_stopped");
     }

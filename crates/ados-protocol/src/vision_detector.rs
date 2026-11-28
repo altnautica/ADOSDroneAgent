@@ -60,14 +60,54 @@ pub fn detector_from_reply(reply: &Value) -> LiveDetector {
     }
 }
 
+/// What one `vision.list_models` answer says about the engine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EngineReading {
+    /// Where its detector runs.
+    pub detector: LiveDetector,
+    /// The backend name (`onnx`, `rknn`, `hailo`, `mock`, ...), when the
+    /// engine named one.
+    pub backend: Option<String>,
+    /// The configured detector whose backend model loaded; `None` when the
+    /// engine runs no detector of its own.
+    pub detector_model: Option<String>,
+}
+
+impl EngineReading {
+    /// The reading a `vision.list_models` reply carries.
+    pub fn from_reply(reply: &Value) -> Self {
+        let text = |key: &str| {
+            reply
+                .as_map()
+                .and_then(|m| m.iter().find(|(k, _)| k.as_str() == Some(key)))
+                .and_then(|(_, v)| v.as_str())
+                .map(str::to_string)
+        };
+        EngineReading {
+            detector: detector_from_reply(reply),
+            backend: text("backend"),
+            detector_model: text("detector_model"),
+        }
+    }
+}
+
+/// Ask the engine on `socket_path` what it runs. `None` when the engine is
+/// unreachable, silent or failing: with no answer there is no reading, and a
+/// remembered one could be stale.
+pub async fn query_engine(socket_path: &Path) -> Option<EngineReading> {
+    match tokio::time::timeout(QUERY_TIMEOUT, list_models(socket_path)).await {
+        Ok(Some(reply)) => Some(EngineReading::from_reply(&reply)),
+        _ => None,
+    }
+}
+
 /// Ask the engine on `socket_path` where its detector runs. An unreachable,
 /// silent or failing engine reads [`LiveDetector::Off`]: with no answer there
-/// is no live inference to report, and a remembered one could be stale.
+/// is no live inference to report.
 pub async fn query_live_detector(socket_path: &Path) -> LiveDetector {
-    match tokio::time::timeout(QUERY_TIMEOUT, list_models(socket_path)).await {
-        Ok(Some(reply)) => detector_from_reply(&reply),
-        _ => LiveDetector::Off,
-    }
+    query_engine(socket_path)
+        .await
+        .map_or(LiveDetector::Off, |r| r.detector)
 }
 
 /// One `vision.list_models` request/response on a fresh connection; `None`

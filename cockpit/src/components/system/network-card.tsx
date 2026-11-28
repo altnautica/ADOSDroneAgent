@@ -5,11 +5,11 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import { EmptyNote, Row, SectionHeader } from "@/components/ui/data";
-import { apiFetch } from "@/shared/api-fetch";
-import type { SetupStatus } from "@/shared/agent-api.generated";
-import { DASH, fmtDbm } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
+import { DASH, fmtDbm } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 export function NetworkCard() {
   const { t } = useTranslation();

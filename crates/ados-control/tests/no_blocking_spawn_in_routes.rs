@@ -82,7 +82,8 @@ fn blocking_spawn_hits(lines: &[(usize, &str)]) -> Vec<(usize, String)> {
 /// entry means every file in that crate is callable from a request path; a
 /// file or module entry means only that part is.
 ///
-/// Not listed, and why: `ados-control/src` outside `routes/`.
+/// Not listed, and why: `ados-control/src` and `ados-control-core/src`
+/// outside the route modules listed below.
 /// `hw_local::sysctl_string` spawns `sysctl` on the macOS-only leg, reached
 /// from `routes/status.rs`. Add `"ados-control/src"` here once that read is off
 /// the reactor; the rest of that directory is already clean, and
@@ -91,6 +92,18 @@ fn blocking_spawn_hits(lines: &[(usize, &str)]) -> Vec<(usize, String)> {
 const SCAN_ROOTS: &[&str] = &[
     // The route layer itself.
     "ados-control/src/routes",
+    "ados-control-core/src/routes",
+    "ados-control-core/src/nav",
+    "ados-control-core/src/network_write.rs",
+    "ados-control-core/src/network_write",
+    "ados-control-core/src/service_control.rs",
+    "ados-control-core/src/service_control",
+    // The ground-station domain: routes, reconcilers and the linked-peer read.
+    "ados-control-gs/src",
+    // The plugin domain.
+    "ados-control-plugins/src",
+    // The flight domain: routes and the AR scene producer.
+    "ados-control-flight/src",
     // Libraries whose whole surface is reachable from a request path.
     "ados-protocol/src",
     "ados-offload/src",
@@ -341,10 +354,10 @@ fn nothing_reachable_from_a_route_wraps_a_blocking_spawn_in_spawn_blocking() {
 /// through the mtime-keyed caches (`config::config_snapshot`, the PIN record
 /// cache); anything else belongs in `spawn_blocking`.
 const NO_SYNC_FS: &[&str] = &[
-    "ados-control/src/serve/mod.rs",
-    "ados-control/src/serve/edge.rs",
-    "ados-control/src/serve/listener.rs",
-    "ados-control/src/serve/ws_ticket.rs",
+    "ados-control-core/src/serve/mod.rs",
+    "ados-control-core/src/serve/edge.rs",
+    "ados-control-core/src/serve/listener.rs",
+    "ados-control-core/src/serve/ws_ticket.rs",
     "ados-control/src/armed_guard.rs",
 ];
 

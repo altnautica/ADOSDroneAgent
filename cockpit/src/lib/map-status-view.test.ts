@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compactCount, mapStatusRows } from "@/lib/map-status-view";
-import type { MapStatus } from "@/shared/hud/nav-types";
+import type { MapStatus } from "@ados/web-shared/hud/nav-types.ts";
 
 const EMPTY: MapStatus = {
   placement: null,

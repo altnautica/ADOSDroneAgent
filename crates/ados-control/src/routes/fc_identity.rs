@@ -41,7 +41,7 @@ use ados_groundlink::fleet_identity_policy::{decide_identity, IdentityDecision};
 use ados_protocol::armed::vehicle_treated_as_armed;
 use serde_json::{json, Value};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 /// Version of the `/run/ados/fc-identity.json` sidecar body.
 pub const SIDECAR_VERSION: u32 = 1;
@@ -146,7 +146,7 @@ pub fn report(outcome: &IdentityOutcome) {
         IdentityOutcome::Settled => {}
         IdentityOutcome::Written { target } => tracing::warn!(
             target_system_id = target,
-            param = ?crate::fc_target::SYSID_PARAMS,
+            param = ?ados_control_core::fc_target::SYSID_PARAMS,
             "fc_identity_written_reboot_required"
         ),
         IdentityOutcome::WouldWrite { target } => tracing::info!(
@@ -202,7 +202,7 @@ fn current_system_id(state: &AppState, snapshot: Option<&Value>) -> Option<u8> {
         .and_then(|v| u8::try_from(v).ok())
         .filter(|&v| v != 0)
         .or_else(|| {
-            crate::fc_target::cached_sysid_param(&state.params_path)
+            ados_control_core::fc_target::cached_sysid_param(&state.params_path)
                 .1
                 .filter(|v| v.fract() == 0.0 && (1.0..=255.0).contains(v))
                 .map(|v| v as u8)
@@ -241,9 +241,14 @@ async fn reconcile_tick(state: &AppState, path: &Path) -> Value {
             IdentityOutcome::Settled => (IdentityOutcome::Settled, "in_sync"),
             IdentityOutcome::Written { target } => {
                 // Write whichever spelling this firmware's cache holds.
-                let (param, _) = crate::fc_target::cached_sysid_param(&state.params_path);
-                match crate::routes::params_write::send_param_set(state, param, f64::from(target))
-                    .await
+                let (param, _) =
+                    ados_control_core::fc_target::cached_sysid_param(&state.params_path);
+                match ados_control_flight::routes::params_write::send_param_set(
+                    state,
+                    param,
+                    f64::from(target),
+                )
+                .await
                 {
                     Ok((true, _)) => (IdentityOutcome::Written { target }, "written"),
                     Ok((false, _)) | Err(_) => (IdentityOutcome::WriteFailed { target }, "error"),
@@ -384,9 +389,9 @@ mod tests {
     /// flag `enabled`; the MAVLink socket is absent, so any PARAM_SET attempt
     /// would surface as an `error` outcome.
     fn state_with_config(dir: &std::path::Path, enabled: bool) -> AppState {
-        use crate::auth::PairingState;
-        use crate::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
-        use crate::state::PairingPaths;
+        use ados_control_core::auth::PairingState;
+        use ados_control_core::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
+        use ados_control_core::state::PairingPaths;
         use std::sync::Arc;
         let config = dir.join("config.yaml");
         std::fs::write(
@@ -412,10 +417,10 @@ mod tests {
             LogdQueryClient::new(dir.join("absent-logd.sock")),
             dir.join("board.json"),
             pairing_paths,
-            Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+            Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
                 dir.join("dashboard-pin.json"),
             )),
-            Arc::new(crate::mcp::McpTokenStore::with_path(
+            Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
                 dir.join("mcp-token.json"),
             )),
         )
@@ -481,7 +486,7 @@ mod tests {
 
     #[tokio::test]
     async fn cached_system_id_is_read_under_either_firmware_spelling() {
-        for name in crate::fc_target::SYSID_PARAMS {
+        for name in ados_control_core::fc_target::SYSID_PARAMS {
             let dir = tempfile::tempdir().unwrap();
             let state = state_with_config(dir.path(), false);
             let cache = json!({ name: { "value": 1 } }).to_string();

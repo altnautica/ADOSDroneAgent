@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The channel-injection request body. The daemon validates the values\n(16 channels, each 172..=1811) and clamps the TTL; `client_id` names the\ninjector for the hybrid PIC-holder authority decision, and `client_ticket`\nis the attestation `pic/claim` (or `pic/heartbeat`) handed that client.",
+  "properties": {
+    "channels": {
+      "items": {
+        "format": "uint16",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "client_id": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "client_ticket": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "module": {
+      "default": null,
+      "description": "The RC module the injection targets (`m0`, `m1`, ...). Absent: the\npilot module.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ttl_ms": {
+      "default": null,
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "channels"
+  ],
+  "title": "CrsfChannelsBody",
+  "type": "object"
+}

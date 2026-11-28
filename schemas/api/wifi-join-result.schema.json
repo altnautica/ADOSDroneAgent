@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`PUT /api/v1/network/client/join` answer: the daemon's join result, each\nfield null (or `joined: false`) when it does not say. Fields in sorted wire\norder.",
+  "properties": {
+    "error": true,
+    "gateway": true,
+    "ip": true,
+    "joined": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "error",
+    "gateway",
+    "ip",
+    "joined"
+  ],
+  "title": "WifiJoinResult",
+  "type": "object"
+}

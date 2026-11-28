@@ -1,8 +1,8 @@
 // Where the flight-screen tips may sit: each spec anchor and zone as the
 // element that carries it on the Feed, and the rects a tip must stay clear of.
 
-import tipsJson from "@/shared/cockpit-spec/tips.json";
-import type { TipRect } from "@/shared/hud/tips";
+import tipsJson from "@ados/web-shared/cockpit-spec/tips.json";
+import type { TipRect } from "@ados/web-shared/hud/tips.ts";
 import { FLIGHT_OVERLAYS_SELECTOR } from "@/stores/tips-store";
 
 /** Each spec anchor and zone, as the element that carries it on the Feed. */

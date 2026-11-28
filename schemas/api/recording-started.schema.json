@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A started recording. Fields in sorted wire order (the order the route's\n`json!` body serialized them in).",
+  "properties": {
+    "filename": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "started_at": {
+      "description": "ISO-8601 UTC timestamp.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "filename",
+    "path",
+    "started_at"
+  ],
+  "title": "RecordingStarted",
+  "type": "object"
+}

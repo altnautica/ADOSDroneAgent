@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST .../wfb/pair` body: a base64 `blob_b64` (the 64-byte wfb-ng\nkey), the `drone_device_id` the fleet slot is issued to (required; it is\n`Option` only so a missing id is the route's own 400 rather than a 422), an\noptional `shared_key_b64`, and the legacy `pair_key` kept only so an old\nclient gets a clear 400 instead of a 422.",
+  "properties": {
+    "blob_b64": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "drone_device_id": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pair_key": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "shared_key_b64": {
+      "default": null,
+      "description": "The OTHER half of the generated pair, base64-encoded.\n\n`wfb_keygen` produces two files and the radio bind distributes the\ndrone's half to both ends, so after a bind both rigs hold it\nbyte-identically. That shared copy is what the presence beacon's HMAC\nkey is derived from, and deriving it from anything else was tried once\nand silently dropped every beacon, which is why the resolver carries a\nstanding warning against it.\n\nThis route only ever received the ground station's own half, so a fleet\npaired through the API had no shared copy at all: the hop supervisor\nfound no key, could not parse a beacon, and the ground never began\nreceiving. Supplying this closes that. Absent, the route behaves exactly\nas before -- the radio bind remains the path that distributes it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "PairRequest",
+  "type": "object"
+}

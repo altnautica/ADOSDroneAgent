@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useFlyHere, type MapPressHandlers } from "@/hooks/use-fly-here";
 import { FLY_HERE_PRESS_MS } from "@/lib/fly-here";
-import { onToast, type ToastMessage } from "@/shared/api/toast";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
+import { onToast, type ToastMessage } from "@ados/web-shared/api/toast.ts";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 

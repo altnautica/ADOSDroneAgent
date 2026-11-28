@@ -6,10 +6,10 @@ import type { LucideIcon } from "lucide-react";
 import { BatteryLow, BatteryWarning, KeyRound, RadioTower, Satellite, SignalZero, VideoOff, WifiOff } from "lucide-react";
 
 import { linkDiagView } from "@/lib/link-diag";
-import { preflightFailing, type PreflightCheck } from "@/shared/hud/preflight";
+import { preflightFailing, type PreflightCheck } from "@ados/web-shared/hud/preflight.ts";
 import type { BatteryHealth, GsStatus, VehicleState } from "@/lib/types";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { baseAlerts, controllerLost, pilotFailsafe, sortAlerts, type BaseAlert, type BaseAlertInputs } from "@/shared/hud/status-pill";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { baseAlerts, controllerLost, pilotFailsafe, sortAlerts, type BaseAlert, type BaseAlertInputs } from "@ados/web-shared/hud/status-pill.ts";
 
 export interface CockpitAlert extends BaseAlert {
   icon: LucideIcon;

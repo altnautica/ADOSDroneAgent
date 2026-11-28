@@ -1,8 +1,8 @@
 use super::*;
-use ados_protocol::wfb_status::WfbStatusConfig;
-use ados_video::status_verdict::{
+use ados_protocol::video_status::{
     build_video_block_with, gs_video_delivering, read_pipeline_outcome_in, PipelineSidecar,
 };
+use ados_protocol::wfb_status::WfbStatusConfig;
 // Test-only: the base block is the shared module's, exercised here because
 // this is where the radio block's null-verdict contract is pinned.
 use ados_protocol::wfb_status::wfb_base_block;
@@ -1433,12 +1433,14 @@ async fn the_full_status_names_the_firmware_and_carries_no_capabilities_block() 
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let state = AppState::new(
-        std::sync::Arc::new(crate::auth::PairingState::with_path(d.join("pairing.json"))),
-        crate::ipc::StateIpcClient::disconnected(),
-        crate::ipc::MavlinkIpcClient::new(d.join("absent-mavlink.sock")),
-        crate::ipc::LogdQueryClient::new(d.join("absent-logd.sock")),
+        std::sync::Arc::new(ados_control_core::auth::PairingState::with_path(
+            d.join("pairing.json"),
+        )),
+        ados_control_core::ipc::StateIpcClient::disconnected(),
+        ados_control_core::ipc::MavlinkIpcClient::new(d.join("absent-mavlink.sock")),
+        ados_control_core::ipc::LogdQueryClient::new(d.join("absent-logd.sock")),
         d.join("board.json"),
-        crate::state::PairingPaths {
+        ados_control_core::state::PairingPaths {
             config: d.join("config.yaml"),
             pairing_json: d.join("pairing.json"),
             wfb_key_dir: d.join("wfb"),
@@ -1447,10 +1449,10 @@ async fn the_full_status_names_the_firmware_and_carries_no_capabilities_block() 
             mesh_role: d.join("mesh-role"),
             relay_secret: d.join("relay-peer-secret"),
         },
-        std::sync::Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+        std::sync::Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
             d.join("dashboard-pin.json"),
         )),
-        std::sync::Arc::new(crate::mcp::McpTokenStore::with_path(
+        std::sync::Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
             d.join("mcp-token.json"),
         )),
     );
@@ -1548,12 +1550,14 @@ async fn status_full_two_requests_one_list_units() {
 
 fn state_in(d: &Path) -> AppState {
     AppState::new(
-        std::sync::Arc::new(crate::auth::PairingState::with_path(d.join("pairing.json"))),
-        crate::ipc::StateIpcClient::disconnected(),
-        crate::ipc::MavlinkIpcClient::new(d.join("absent-mavlink.sock")),
-        crate::ipc::LogdQueryClient::new(d.join("absent-logd.sock")),
+        std::sync::Arc::new(ados_control_core::auth::PairingState::with_path(
+            d.join("pairing.json"),
+        )),
+        ados_control_core::ipc::StateIpcClient::disconnected(),
+        ados_control_core::ipc::MavlinkIpcClient::new(d.join("absent-mavlink.sock")),
+        ados_control_core::ipc::LogdQueryClient::new(d.join("absent-logd.sock")),
         d.join("board.json"),
-        crate::state::PairingPaths {
+        ados_control_core::state::PairingPaths {
             config: d.join("config.yaml"),
             pairing_json: d.join("pairing.json"),
             wfb_key_dir: d.join("wfb"),
@@ -1562,10 +1566,10 @@ fn state_in(d: &Path) -> AppState {
             mesh_role: d.join("mesh-role"),
             relay_secret: d.join("relay-peer-secret"),
         },
-        std::sync::Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+        std::sync::Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
             d.join("dashboard-pin.json"),
         )),
-        std::sync::Arc::new(crate::mcp::McpTokenStore::with_path(
+        std::sync::Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
             d.join("mcp-token.json"),
         )),
     )

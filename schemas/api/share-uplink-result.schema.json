@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`PUT /network/share_uplink`: the persisted flag and the net daemon's apply\nverdict (its error and firewall backend passed through).",
+  "properties": {
+    "applied": {
+      "type": "boolean"
+    },
+    "apply_error": {
+      "description": "Why the share did not apply now; `null` when it did."
+    },
+    "backend": true,
+    "enabled": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "applied",
+    "apply_error",
+    "backend",
+    "enabled"
+  ],
+  "title": "ShareUplinkResult",
+  "type": "object"
+}

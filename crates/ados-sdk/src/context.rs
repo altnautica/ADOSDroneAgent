@@ -54,21 +54,7 @@ pub struct TelemetryClient {
     ipc: Arc<PluginIpcClient>,
 }
 
-/// `ctx.peripheral_manager` — register driver instances and claim cameras.
-///
-/// A driver is registered by an opaque reference id; the driver itself keeps
-/// running in the plugin process. The host records the claim and routes the
-/// driver kind through its registry. This mirrors `_driver_ref`: the host never
-/// sees the live driver object. Each kind needs the catalog cap from
-/// [`crate::client::driver_kind_capability`]. A host with no consumer for
-/// registered drivers answers `not_implemented`, surfaced as `ClientError::Rpc`.
-#[derive(Clone)]
-pub struct PeripheralClient {
-    ipc: Arc<PluginIpcClient>,
-}
-
-/// `ctx.camera` — path-level claim/release, a frame-pull primitive, and the
-/// exposure and gain of cameras the vision engine owns.
+/// `ctx.camera` — the exposure and gain of cameras the vision engine owns.
 #[derive(Clone)]
 pub struct CameraClient {
     ipc: Arc<PluginIpcClient>,
@@ -169,8 +155,7 @@ pub struct LifecycleClient {
 /// The object handed to every lifecycle hook. Every host-facing surface is a
 /// capability-gated facade; the IPC client is an implementation detail.
 ///
-/// Ports `ados.plugins.ipc.context.PluginContext`. The `peripherals` field is
-/// an alias for `peripheral_manager`, matching the Python back-compat alias.
+/// Ports `ados.plugins.ipc.context.PluginContext`.
 #[derive(Clone)]
 pub struct PluginContext {
     pub plugin_id: String,
@@ -185,9 +170,6 @@ pub struct PluginContext {
     /// `ctx.msp` — raw MSP read/write for a Betaflight / iNav / KISS FC.
     pub msp: MspClient,
     pub telemetry: TelemetryClient,
-    pub peripheral_manager: PeripheralClient,
-    /// Alias for `peripheral_manager` (Python `ctx.peripherals`).
-    pub peripherals: PeripheralClient,
     pub camera: CameraClient,
     /// `ctx.vision` — subscribe to engine frames, register models, run
     /// inference, publish detections, and inject visual-odometry pose.

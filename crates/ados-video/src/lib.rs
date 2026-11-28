@@ -31,7 +31,7 @@ pub mod profile;
 pub mod recorder;
 pub mod recovery;
 pub mod sei;
-pub mod status_verdict;
+pub mod sei_tap;
 pub mod stderr_drain;
 pub mod sysfs_fingerprint;
 pub mod tap;

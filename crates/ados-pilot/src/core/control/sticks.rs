@@ -259,7 +259,8 @@ impl Pilot {
             cmd: geo::add(v, geo::scale(geo::sub(r.p, pos_ne), FC_POS_GAIN)),
             braking: ask.is_release() && !r.at_rest(),
             input_age_ms: self
-                .failsafe
+                .fs
+                .timers
                 .input_age_ms(now_ms)
                 .map_or(0, |a| u32::try_from(a).unwrap_or(u32::MAX)),
             input_seq: self.sessions.last_seq().unwrap_or(0),

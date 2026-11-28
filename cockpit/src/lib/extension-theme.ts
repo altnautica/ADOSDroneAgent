@@ -4,7 +4,7 @@
 // drawing in the old palette.
 
 import { PROTOCOL_VERSION, type RpcEnvelope } from "@/lib/plugin-host";
-import { EXTENSION_THEMES, type ExtensionThemeId } from "@/shared/extension-theme.generated";
+import { EXTENSION_THEMES, type ExtensionThemeId } from "@ados/web-shared/extension-theme.generated.ts";
 import { useSettingsStore, type CockpitTheme } from "@/stores/settings-store";
 
 const EXTENSION_THEME_FOR: Record<CockpitTheme, ExtensionThemeId> = {

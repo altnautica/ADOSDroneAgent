@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /display`: the HDMI kiosk config. Each value is the persisted\n`ground_station.kiosk` value as stored, else its default (`resolution`\n`auto`, `kiosk_enabled` true, `kiosk_target_url` null).",
+  "properties": {
+    "kiosk_enabled": true,
+    "kiosk_target_url": true,
+    "resolution": true
+  },
+  "required": [
+    "kiosk_enabled",
+    "kiosk_target_url",
+    "resolution"
+  ],
+  "title": "KioskDisplay",
+  "type": "object"
+}

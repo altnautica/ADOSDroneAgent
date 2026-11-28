@@ -10,15 +10,15 @@ an in-process handle that does not exist and quietly report its default.
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from ados.core.config import ADOSConfig, load_config
+from ados.core.config import ADOSConfig, config_errors, load_config
+from ados.core.config._status import publish_config_status
 from ados.core.config.writer import ConfigWriteResult, read_config_mapping, set_config_values
-from ados.core.paths import BOARD_JSON, CONFIG_YAML
+from ados.core.paths import CONFIG_YAML
 
 
 class ApiRuntime(Protocol):
@@ -27,8 +27,6 @@ class ApiRuntime(Protocol):
     config: ADOSConfig
     pairing_manager: Any
     state_client: Any
-    board_name: str
-    model_manager: Any
 
     def write_config(self, values: Mapping[str, Any]) -> ConfigWriteResult:
         """Set the dotted-path leaves in ``values`` on the config document."""
@@ -86,24 +84,6 @@ class ApiRuntimeFacade:
     @property
     def pairing_manager(self) -> Any:
         return self._runtime.pairing_manager
-
-    @property
-    def board_name(self) -> str:
-        return self._runtime.board_name
-
-    @property
-    def board_soc(self) -> str | None:
-        """The detected SoC (``rk3588``), or ``None`` when detection did not say."""
-        return getattr(self._runtime, "board_soc", None)
-
-    @property
-    def board_model(self) -> str | None:
-        """The device-tree model string, or ``None`` when detection did not say."""
-        return getattr(self._runtime, "board_model", None)
-
-    @property
-    def model_manager(self) -> Any:
-        return getattr(self._runtime, "model_manager", None)
 
     async def aconfig(self) -> ADOSConfig:
         """The config for an async caller, read off the event loop.
@@ -203,23 +183,19 @@ class StandaloneApiRuntime:
         log: Any,
         *,
         config_path: Path = CONFIG_YAML,
-        board_json: Path = BOARD_JSON,
+        status_dir: Path | None = None,
     ) -> None:
         from ados.core.pairing import PairingManager
 
         self._config_path = Path(config_path)
         self._config = config
         self._config_stamp = self._stat_stamp()
+        # Where this service's config-status sidecar goes (the run dir in
+        # production); None publishes nothing.
+        self._status_dir = status_dir
         self._log = log
         self.state_client = state_client
         self.pairing_manager = PairingManager(state_path=config.pairing.state_path)
-        self.board_name = "unknown"
-        self.board_soc: str | None = None
-        self.board_model: str | None = None
-        self.npu_tops = 0.0
-        self.model_manager = None
-        self._initialize_board(Path(board_json), log)
-        self._initialize_model_manager(log)
 
     def _stat_stamp(self) -> tuple[int, int, int] | None:
         # An atomic replace gives the file a new inode, so a rewrite is seen
@@ -238,6 +214,8 @@ class StandaloneApiRuntime:
             try:
                 self._config = load_config(self._config_path)
                 self._config_stamp = stamp
+                if self._status_dir is not None:
+                    publish_config_status(self._status_dir, "api", config_errors())
             except Exception as exc:  # noqa: BLE001 — keep serving the last good read
                 self._log.warning("config_reload_failed", error=str(exc))
         return self._config
@@ -265,60 +243,6 @@ class StandaloneApiRuntime:
                 return False
             node = node[part]
         return True
-
-    def _initialize_board(self, board_json: Path, log: Any) -> None:
-        """Set the board identity, independent of the model manager.
-
-        The board fingerprint sidecar (``/run/ados/board.json``) is written by
-        the supervisor at startup, in Rust, and has exactly one writer; it is
-        read first so this process names the same board the native half does.
-        Python detection is the fallback for a box where the sidecar is absent.
-        """
-        doc = _read_board_sidecar(board_json)
-        if doc is not None:
-            self._apply_board(
-                doc.get("name"), doc.get("soc"), doc.get("model"), doc.get("npu_tops")
-            )
-            return
-        try:
-            from ados.hal.detect import detect_board
-
-            info = detect_board()
-        except Exception as exc:  # noqa: BLE001 — board stays "unknown"
-            log.warning("board_detect_failed", error=str(exc))
-            return
-        self._apply_board(info.name, info.soc, info.model, info.npu_tops)
-
-    def _apply_board(self, name: Any, soc: Any, model: Any, npu_tops: Any) -> None:
-        if isinstance(name, str) and name:
-            self.board_name = name
-        self.board_soc = soc if isinstance(soc, str) and soc and soc != "unknown" else None
-        self.board_model = model if isinstance(model, str) and model else None
-        if isinstance(npu_tops, (int, float)) and not isinstance(npu_tops, bool):
-            self.npu_tops = float(npu_tops)
-
-    def _initialize_model_manager(self, log: Any) -> None:
-        try:
-            from ados.services.vision.model_manager import ModelManager
-
-            # The SoC first: it is what names the RKNN platform (rk3588 | rk3576)
-            # a .rknn variant must be compiled for; ModelManager normalises it.
-            board = self.board_soc or self.board_model or self.board_name
-            self.model_manager = ModelManager(
-                self.config.vision, npu_tops=self.npu_tops, board=board
-            )
-            log.info("model_manager_initialized", board=self.board_name, npu_tops=self.npu_tops)
-        except Exception as e:
-            log.warning("model_manager_init_failed", error=str(e))
-
-
-def _read_board_sidecar(path: Path) -> dict[str, Any] | None:
-    """The board fingerprint document, or ``None`` when absent or unreadable."""
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return doc if isinstance(doc, dict) else None
 
 
 def ensure_api_runtime(runtime: ApiRuntime | ApiRuntimeFacade | Any) -> ApiRuntimeFacade:

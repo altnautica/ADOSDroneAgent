@@ -27,5 +27,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "../web-shared/src"],
+  "exclude": ["../web-shared/src/**/*.test.ts"]
 }

@@ -1,0 +1,60 @@
+{
+  "$defs": {
+    "RestartStatus": {
+      "description": "The restart verdict: `ok` once the restart is confirmed, `error` otherwise.",
+      "enum": [
+        "ok",
+        "error"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/services/{name}/restart`: the restart verdict, served at HTTP 200\nwhatever the outcome. `unit` is absent only on the unknown-name refusal; the\nconfirmation pair is `pid_before`/`pid_after` for a PID-based unit and\n`active_enter_before`/`active_enter_after` for every other unit type.",
+  "properties": {
+    "active_enter_after": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "active_enter_before": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "message": {
+      "type": "string"
+    },
+    "pid_after": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "pid_before": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "status": {
+      "$ref": "#/$defs/RestartStatus"
+    },
+    "unit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "status",
+    "message"
+  ],
+  "title": "ServiceRestart",
+  "type": "object"
+}

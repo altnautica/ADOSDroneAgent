@@ -12,7 +12,7 @@ import { useCloudLink, type CloudLink } from "@/hooks/use-cloud-link";
 import { useSnapshot } from "@/hooks/use-snapshot";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useStatus } from "@/hooks/use-status";
-import { cloudModeLabel, nodeSubject } from "@/lib/enum-labels";
+import { cloudModeLabel, nodeSubject } from "@ados/web-shared/enum-labels.ts";
 
 /** Seconds since `ms`, or null when never. */
 function ageSeconds(ms: number | null): number | null {

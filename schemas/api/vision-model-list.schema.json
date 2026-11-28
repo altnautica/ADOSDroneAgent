@@ -1,0 +1,124 @@
+{
+  "$defs": {
+    "ModelCacheUsage": {
+      "description": "The model cache's size against its ceiling, fields in sorted-key order.",
+      "properties": {
+        "max_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_mb": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "used_mb": {
+          "description": "One decimal.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_bytes",
+        "max_mb",
+        "used_bytes",
+        "used_mb"
+      ],
+      "type": "object"
+    },
+    "RegistryModel": {
+      "description": "One registry model on the wire, fields in sorted-key order.",
+      "properties": {
+        "benchmark_only": {
+          "description": "For benchmarks and explicit installs only, never a default.",
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "recommended": {
+          "description": "The registry marks this the recommended default for its task.",
+          "type": "boolean"
+        },
+        "recommended_for": {
+          "description": "The runtimes this model is the recommended default for.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "task": {
+          "description": "`detection`, `tracking`, `depth`, `segmentation`.",
+          "type": "string"
+        },
+        "variants": {
+          "description": "The registry's variant objects, as the registry publishes them.",
+          "items": true,
+          "type": "array"
+        }
+      },
+      "required": [
+        "benchmark_only",
+        "description",
+        "id",
+        "name",
+        "recommended",
+        "recommended_for",
+        "task",
+        "variants"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `GET /api/vision/models` body, fields in sorted-key order.",
+  "properties": {
+    "active": {
+      "description": "The selected detector model id; `null` when none is set.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "cache": {
+      "$ref": "#/$defs/ModelCacheUsage"
+    },
+    "custom": {
+      "description": "The operator-uploaded models, each its upload catalog entry.",
+      "items": true,
+      "type": "array"
+    },
+    "installed": {
+      "description": "The installed models: the upload catalog entries (marked `custom`),\nthen each model file by name (`id`, `filename`, `size_bytes`,\n`format`, and the owning registry model's `task` and `registry_id`).",
+      "items": true,
+      "type": "array"
+    },
+    "registry": {
+      "items": {
+        "$ref": "#/$defs/RegistryModel"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "active",
+    "cache",
+    "custom",
+    "installed",
+    "registry"
+  ],
+  "title": "VisionModelList",
+  "type": "object"
+}

@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from ._bounds import I8_MAX, I8_MIN, I64_MAX, U8_MAX, U16_MAX, U32_MAX
+from ._bounds import I64_MAX, U8_MAX, U16_MAX
 
 
 class PairRearmConfig(BaseModel):
@@ -45,7 +45,7 @@ class WfbConfig(BaseModel):
     # before any hopping. 149 (U-NII-3) is non-DFS and enabled under
     # essentially every regulatory domain, unlike U-NII-1 (36-48) which
     # many domains disable for injection.
-    channel: int = Field(default=149, ge=0, le=U8_MAX)
+    channel: int = Field(default=149, ge=1, le=196)
     # Regulatory domain applied via ``iw reg set`` on both rigs BEFORE the
     # radio comes up in monitor mode, so the drone and ground enable the
     # same channel set at usable TX power. Defaults to a domain that
@@ -61,19 +61,19 @@ class WfbConfig(BaseModel):
     # the dongle above ~18 dBm sustained. Default is the floor for
     # bench bring-up; raise via PUT /api/wfb/tx-power once the link is
     # validated. Hard ceiling is enforced at validation time.
-    tx_power_dbm: int = Field(default=5, ge=I8_MIN, le=I8_MAX)
-    tx_power_max_dbm: int = Field(default=15, ge=I8_MIN, le=I8_MAX)
+    tx_power_dbm: int = Field(default=5, ge=1, le=30)
+    tx_power_max_dbm: int = Field(default=15, ge=1, le=30)
     # MCS index passed to wfb_tx -M. Default 1 (low-bitrate, robust).
     # Distinct from tx_power_dbm — earlier code conflated the two.
-    mcs_index: int = Field(default=1, ge=0, le=U8_MAX)
+    mcs_index: int = Field(default=1, ge=0, le=11)
     # Power-supply topology hint for the WFB radio. Drives the brownout
     # warning in GCS/LCD. host_vbus = USB-A VBUS straight to dongle
     # VDD5.0 (default; what most bench rigs do). powered_hub = external
     # 5 V hub between SBC and dongle. external_5v = dongle has its own
     # 5 V rail wired directly.
     topology: Literal["host_vbus", "powered_hub", "external_5v"] = "host_vbus"
-    fec_k: int = Field(default=8, ge=0, le=U8_MAX)
-    fec_n: int = Field(default=12, ge=0, le=U8_MAX)
+    fec_k: int = Field(default=8, ge=1, le=32)
+    fec_n: int = Field(default=12, ge=1, le=32)
     # Frequency-band whitelist used by ``select_quietest_channel`` when
     # ``auto_channel_enabled`` is true and for post-link hop candidates.
     # Default U-NII-3 (5745-5825, channels 149-165): non-DFS and enabled
@@ -191,13 +191,13 @@ class WfbConfig(BaseModel):
     # channel?" rescans. Tuned for the bench: 60 s feels invisible
     # to the operator (one ~300 ms freeze per minute of flight)
     # without sitting on a degraded channel for too long.
-    hop_period_seconds: int = Field(default=60, ge=0, le=U32_MAX)
+    hop_period_seconds: int = Field(default=60, ge=5, le=3600)
     # Reactive hop thresholds. The supervisor triggers an
     # off-schedule migration when the live link quality sample
     # crosses either threshold AND the link has been stable on
     # the current channel for at least 30 s.
-    hop_loss_threshold_percent: float = 10.0
-    hop_rssi_threshold_dbm: float = -75.0
+    hop_loss_threshold_percent: float = Field(default=10.0, ge=0, le=100)
+    hop_rssi_threshold_dbm: float = Field(default=-75.0, ge=-100, le=0)
     # Rotate to a quieter channel on a timer as well as on degradation.
     periodic_hop_enabled: bool = False
     # Refuse to bring the link up on a channel the regulatory domain does not

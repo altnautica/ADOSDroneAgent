@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A stored rig: its id and calibration version, plus the sensor the lidar add\nappended. Fields in sorted wire order.",
+  "properties": {
+    "calib_version": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "rig_id": {
+      "type": "string"
+    },
+    "sensor": {
+      "description": "The rig sensor entry the lidar add appended (a `rig.json` sensor)."
+    }
+  },
+  "required": [
+    "calib_version",
+    "ok",
+    "rig_id"
+  ],
+  "title": "RigStored",
+  "type": "object"
+}

@@ -64,8 +64,6 @@ def test_normalize_profile_keeps_each_profile(value: str) -> None:
 # union also models an unreported profile.
 _TS_UNIONS = [
     ("web-shared/src/use-profile.ts", "AgentProfile", {"unknown"}),
-    ("cockpit/src/shared/use-profile.ts", "AgentProfile", {"unknown"}),
-    ("dashboard/src/shared/use-profile.ts", "AgentProfile", {"unknown"}),
     ("web-shared/src/api/types.ts", "Profile", {"auto", "unknown"}),
     ("dashboard/src/lib/node-identity.ts", "AllowedProfile", None),
 ]

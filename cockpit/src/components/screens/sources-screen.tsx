@@ -10,10 +10,10 @@ import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { EmptyNote, StaleBadge, Tile, TileGrid } from "@/components/ui/data";
 import { ListItem } from "@/components/ui/list-item";
 import { parseReceiverCombined, parseReceiverRelays, relayShares } from "@/lib/ground-station";
-import { apiFetch } from "@/shared/api-fetch";
-import { DASH, fmtBitrate, fmtInt, fmtRelativeTime } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { DASH, fmtBitrate, fmtInt, fmtRelativeTime } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const POLL_MS = 2000;
 

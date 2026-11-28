@@ -184,15 +184,14 @@ def test_plugin_context_exposes_the_v11_facades() -> None:
         for attr in (
             "plugin_id",
             "plugin_version",
-            "config",
+            "static_config",
             "agent_id",
             "log",
             "events",
             "mavlink",
-            "peripheral_manager",
             "msp",
             "telemetry",
-            "config_kv",
+            "config",
             "process",
             "lifecycle",
         )

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { getWfbStatus } from "@/shared/api/wfb";
+import { getWfbStatus } from "@ados/web-shared/api/wfb.ts";
 
 export const WFB_POLL_MS = 2_000;
 

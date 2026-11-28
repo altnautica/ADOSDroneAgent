@@ -287,13 +287,14 @@ async fn the_unsigned_command_risk_holds_the_layer_off_once() {
     );
     let s = SwarmSetpointStatus::default();
     // No open link: unmeasured, so no hold.
-    assert!(!signing_holds(&fc, &s).await);
+    assert!(!signing_holds(&fc, &s));
     assert!(!s.signing_hold_logged.load(Ordering::Relaxed));
     // A signing FC on a UART: the layer is not eligible.
     fc.connected.store(true, Ordering::Relaxed);
-    *fc.fc_device.lock().await = Some("/dev/ttyAMA0".into());
+    fc.identity
+        .send_modify(|id| id.fc_device = Some("/dev/ttyAMA0".into()));
     fc.note_vehicle_frame(&[0xFD, 9, 0x01, 0]);
-    assert!(signing_holds(&fc, &s).await);
+    assert!(signing_holds(&fc, &s));
     assert!(s.signing_hold_logged.load(Ordering::Relaxed));
 }
 
@@ -314,7 +315,7 @@ async fn a_visor_sends_no_setpoint_and_counts_no_client_refusal() {
         );
         let (fc_side, mut far) = tokio::io::duplex(4096);
         fc.connected.store(true, Ordering::Relaxed);
-        *fc.writer.lock().await = Some(Box::pin(fc_side));
+        *fc.io.writer.lock().await = Some(Box::pin(fc_side));
         let sp = Setpoint::velocity(Ned::new(1.0, 0.0, 0.0));
         send_setpoint(&fc, (1, 1), &sp).await;
         let mut buf = [0u8; 64];

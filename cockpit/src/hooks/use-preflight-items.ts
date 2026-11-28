@@ -11,10 +11,10 @@ import { useNow } from "@/hooks/use-now";
 import { usePilot } from "@/hooks/use-pilot";
 import { pilotReadinessItems } from "@/components/feed/cockpit/preflight-items";
 import { fcPrearmItem, storageItem, type ChecklistItem } from "@/lib/cockpit-flow";
-import { apiFetch } from "@/shared/api-fetch";
-import type { AgentHeartbeat } from "@/shared/api/types";
-import { preflightChecks } from "@/shared/hud/preflight";
-import { specText } from "@/shared/hud/spec-text";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import type { AgentHeartbeat } from "@ados/web-shared/api/types.ts";
+import { preflightChecks } from "@ados/web-shared/hud/preflight.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useFlightStore } from "@/stores/flight-store";
 import { useStatusStore } from "@/stores/status-store";
 

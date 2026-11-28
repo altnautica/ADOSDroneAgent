@@ -64,6 +64,7 @@ jobs:
     # rknn-toolkit2 ships x86_64 and aarch64 wheels; the x86_64 one carries the
     # simulator the conversion check runs on.
     runs-on: ubuntu-24.04
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 

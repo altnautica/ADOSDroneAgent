@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/plugins/{plugin_id}/tools/{tool}/invoke` body. Both fields are\noptional: `arguments` defaults to an empty object, `timeout_ms` to the plugin\nhost's default.",
+  "properties": {
+    "arguments": {
+      "additionalProperties": true,
+      "default": null,
+      "description": "The tool's arguments — a JSON object (a map of named params), matching the\nMCP `tools/call` shape. Absent → `{}`. A non-object is rejected (it would\notherwise be silently coerced to `{}` at the runner, losing the arguments).",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "timeout_ms": {
+      "default": null,
+      "description": "Bound on the wait in milliseconds. Absent → the daemon default.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "InvokeToolBody",
+  "type": "object"
+}

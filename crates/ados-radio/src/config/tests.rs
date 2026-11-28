@@ -334,7 +334,7 @@ fn aux_stream_defaults_are_permitted_and_clear_of_other_planes() {
     // The radio's defaults and the shared reader's must be the same pair:
     // the router and the control surface resolve through the reader, and a
     // drift between them takes the uplink down with no error anywhere.
-    let shared = ados_protocol::aux_ports::AuxPorts::default();
+    let shared = ados_config::aux_ports::AuxPorts::default();
     assert_eq!(c.aux_tx_port, shared.tx);
     assert_eq!(c.aux_rx_port, shared.rx);
     assert_eq!(c.aux_fec_k, 1);

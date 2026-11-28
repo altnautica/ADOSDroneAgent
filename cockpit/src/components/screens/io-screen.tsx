@@ -25,10 +25,10 @@ import {
   unpairedFound,
   type BtDevice,
 } from "@/lib/io-model";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { DASH } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { DASH } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
   const { t } = useTranslation();

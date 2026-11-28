@@ -118,6 +118,14 @@ pub(super) fn build_env(
         ("ADOS_ETC_DIR".into(), path(paths.etc_dir())),
         ("ADOS_MODELS_DIR".into(), path(paths.models_dir())),
         ("ADOS_RECORDINGS_DIR".into(), path(paths.recordings_dir())),
+        (
+            "ADOS_DASHBOARD_DIR".into(),
+            path(paths.share_dir().join("dashboard")),
+        ),
+        (
+            "ADOS_COCKPIT_DIR".into(),
+            path(paths.share_dir().join("cockpit")),
+        ),
         ("ADOS_WFB_KEY_DIR".into(), path(paths.wfb_key_dir())),
         ("ADOS_INSTALL_RESULT".into(), path(paths.install_result())),
         ("ADOS_SETUP_TOKEN_PATH".into(), path(paths.setup_token())),
@@ -132,8 +140,7 @@ pub(super) fn build_env(
                 .to_string(),
         ),
         ("ADOS_RUN_DIR".into(), run.clone()),
-        ("ADOS_CONFIG".into(), config.clone()),
-        ("ADOS_CONFIG_YAML".into(), config),
+        ("ADOS_CONFIG".into(), config),
         (
             "ADOS_PROFILE_CONF".into(),
             paths.profile_conf.to_string_lossy().to_string(),

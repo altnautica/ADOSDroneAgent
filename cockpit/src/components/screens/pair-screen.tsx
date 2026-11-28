@@ -31,14 +31,14 @@ import { fmtCountdown } from "@/lib/format-status";
 import { useArmedConfirm } from "@/components/settings/sections/section-hooks";
 import { acceptPairingCode, bindCancellable, normalizePairingCode, PAIR_ACTION_GUARD, unpair } from "@/lib/pairing-api";
 import { getArmedReading } from "@/lib/radio-gate";
-import type { Tone } from "@/lib/tone";
-import { apiFetch } from "@/shared/api-fetch";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { DASH } from "@/shared/format";
-import "@/shared/i18n";
-import { useProfile } from "@/shared/use-profile";
-import { useResource } from "@/shared/use-resource";
-import { boundPeerId, shortFingerprint, type PairPeerWire } from "@/shared/api/pair-view";
+import type { Tone } from "@ados/web-shared/tone.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { DASH } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
+import { boundPeerId, shortFingerprint, type PairPeerWire } from "@ados/web-shared/api/pair-view.ts";
 
 interface PairingInfo {
   device_id?: string | null;

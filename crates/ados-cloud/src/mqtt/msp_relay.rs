@@ -18,7 +18,7 @@
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-use ados_plugin_host::frame_link::{FrameLink, Wire};
+use ados_protocol::frame_link::{FrameLink, Wire};
 use tokio::sync::{mpsc, watch};
 
 use super::mavlink_relay::{drain_publish_queue, BoundedPublishQueue, RelayMetrics, QUEUE_MAXSIZE};

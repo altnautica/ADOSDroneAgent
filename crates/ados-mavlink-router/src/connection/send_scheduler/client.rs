@@ -125,7 +125,7 @@ impl FcConnection {
         // flight-action frames are dropped here (an MSP board, which does not
         // parse MAVLink, gets the bytes untouched). Elsewhere the bytes are
         // unchanged.
-        let admitted = self.visor_admit(data).await;
+        let admitted = self.visor_admit(data);
         if admitted.is_empty() && !data.is_empty() {
             return false;
         }
@@ -186,7 +186,7 @@ impl FcConnection {
         if self.client_tap.receiver_count() > 0 {
             let _ = self.client_tap.send(bytes::Bytes::copy_from_slice(data));
         }
-        let has_writer = { self.writer.lock().await.is_some() };
+        let has_writer = self.io.has_writer().await;
         if has_writer {
             return match budget {
                 // Bounded INSIDE the writer lock. This is the whole point of the
@@ -266,7 +266,7 @@ impl FcConnection {
         }
         // A visor with a MAVLink flight controller filters this lane like the
         // MAVLink one; an MSP board does not parse MAVLink frames.
-        let admitted = self.visor_admit(data).await;
+        let admitted = self.visor_admit(data);
         if admitted.is_empty() && !data.is_empty() {
             return;
         }

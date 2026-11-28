@@ -156,7 +156,9 @@ pub(crate) async fn mark_condition_unmet(services: &mut [Value]) {
         "Id,ConditionResult,ConditionTimestampMonotonic",
     ];
     args.extend(units.iter().map(String::as_str));
-    let out = crate::probe::capture_systemctl(&args, crate::probe::PROBE_TIMEOUT).await;
+    let out =
+        ados_control_core::probe::capture_systemctl(&args, ados_control_core::probe::PROBE_TIMEOUT)
+            .await;
     apply_condition_unmet(services, &condition_unmet_units(out.text()));
 }
 
@@ -223,7 +225,7 @@ pub(crate) fn apply_condition_unmet(
 /// which yields the empty list — as does a probe that times out on a wedged
 /// bus.
 pub(crate) async fn systemd_services_fallback() -> Vec<Value> {
-    let out = crate::probe::capture_systemctl(
+    let out = ados_control_core::probe::capture_systemctl(
         &[
             "list-units",
             "--type=service",
@@ -233,7 +235,7 @@ pub(crate) async fn systemd_services_fallback() -> Vec<Value> {
             "--plain",
             "ados-*.service",
         ],
-        crate::probe::PROBE_TIMEOUT,
+        ados_control_core::probe::PROBE_TIMEOUT,
     )
     .await;
 
@@ -254,16 +256,15 @@ pub(crate) async fn systemd_services_fallback() -> Vec<Value> {
 /// not report one, so the consumer shows it as unknown.
 pub(crate) fn parse_fallback_line(line: &str) -> Option<Value> {
     let unit = crate::routes::services::parse_unit_line(line)?;
-    let name = unit["name"].as_str()?.to_string();
-    let or_unknown = |key: &str| {
-        let v = unit[key].as_str().unwrap_or("").trim();
+    let or_unknown = |v: &str| {
+        let v = v.trim();
         if v.is_empty() { "unknown" } else { v }.to_string()
     };
-    let state = or_unknown("state");
-    let sub = or_unknown("sub_state");
+    let state = or_unknown(&unit.state);
+    let sub = or_unknown(&unit.sub_state);
 
     Some(json!({
-        "name": name,
+        "name": unit.name,
         "state": state,
         "task_done": sub != "running",
         "sub_state": sub,
@@ -280,12 +281,6 @@ pub(crate) fn json_truthy_default_false(map: &Map<String, Value>, key: &str) -> 
     map.get(key).map(json_truthy).unwrap_or(false)
 }
 
-/// The current wall-clock time in seconds (float) since the Unix epoch, used
-/// for the sidecar freshness gate.
-pub(crate) fn now_unix_secs() -> f64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
+/// The wall clock the sidecar freshness gates read, shared with the fleet
+/// reconcilers' linked-peer window.
+pub(crate) use ados_control_gs::linked_peers::now_unix_secs;

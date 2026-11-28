@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /pair/approve/{device_id}`: the invite the approved relay joins\nwith.",
+  "properties": {
+    "device_id": {
+      "type": "string"
+    },
+    "expires_at_ms": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "invite_blob_hex": {
+      "type": "string"
+    },
+    "issued_at_ms": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "device_id",
+    "expires_at_ms",
+    "invite_blob_hex",
+    "issued_at_ms"
+  ],
+  "title": "PairInvite",
+  "type": "object"
+}

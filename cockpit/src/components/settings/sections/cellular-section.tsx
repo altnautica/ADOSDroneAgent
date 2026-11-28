@@ -22,11 +22,11 @@ import {
   presenceKey,
   submitCellular,
   type CellularChange,
-} from "@/lib/settings/cellular";
-import { getModemStatus, getModemView, setModem, type ModemView } from "@/shared/api/modem";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { useProfile } from "@/shared/use-profile";
-import { useResource } from "@/shared/use-resource";
+} from "@ados/web-shared/settings/cellular.ts";
+import { getModemStatus, getModemView, setModem, type ModemView } from "@ados/web-shared/api/modem.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 import { ApplyBar, SectionGroup, SlideConfirmDialog } from "./section-kit";
 import { useAgentConfig, useLeafWriter } from "./section-hooks";

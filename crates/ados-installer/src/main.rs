@@ -289,11 +289,17 @@ fn run_install(mut args: Args, mode: RunMode) -> Result<ExitCode> {
         "install finished"
     );
 
-    // A required step failed after the fetch swapped binaries in: put every
-    // binary this run replaced back and restart the units that run them, so the
-    // node is left on the build it was running instead of a half-applied
-    // upgrade. The exit stays non-zero below.
-    if status == "failed" && !ctx.replaced_binaries.is_empty() {
+    // A required step failed after the fetch swapped binaries in or the systemd
+    // step rewrote the units: put every binary this run replaced and the units
+    // back and restart the units that run them, so the node is left on the
+    // build it was running instead of a half-applied upgrade. The exit stays
+    // non-zero below.
+    let units_changed = ados_installer::rollback::snapshots::read_run_snapshots(
+        std::path::Path::new(ados_installer::rollback::snapshots::RUN_RECORD),
+    )
+    .units
+    .is_some();
+    if status == "failed" && (!ctx.replaced_binaries.is_empty() || units_changed) {
         let report = ados_installer::rollback::roll_back(&ctx.replaced_binaries);
         tracing::error!(
             restored = report.restored.len(),

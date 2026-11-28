@@ -23,15 +23,20 @@
 //! (`drone` / `ground-station` / `workstation` / `compute` / `visor`) from `agent.profile`
 //! and `profile.conf`, the one resolution every service shares.
 
+pub mod aux_ports;
 pub mod cameras;
 pub mod capture_storage;
+pub mod fleet_slot;
 pub mod host;
+pub mod hotspot;
 pub mod log_store;
 pub mod mac_pin;
 mod profile;
 pub mod schema;
 pub mod side_effects;
 pub mod simulation;
+pub mod tunnel_ingress;
+pub mod wfb_status;
 
 pub use host::{reachable_on_lan, reachable_on_lan_now, HostConfig};
 pub use profile::{

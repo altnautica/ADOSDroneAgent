@@ -10,13 +10,13 @@ import { act } from "react-dom/test-utils";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import "@/shared/i18n";
-import { SetupRequestError } from "@/shared/setup-wizard/client";
-import type * as SetupClient from "@/shared/setup-wizard/client";
-import type { SetupStep } from "@/shared/setup-wizard/types";
-import { CHROME_ALERT_SKIN, type AlertActions } from "@/shared/hud/alert-centre";
-import { AlertCentre, AlertRow } from "@/shared/hud/alert-rows";
-import type { PillAlert } from "@/shared/hud/status-pill";
+import "@ados/web-shared/i18n.ts";
+import { SetupRequestError } from "@ados/web-shared/setup-wizard/client.ts";
+import type * as SetupClient from "@ados/web-shared/setup-wizard/client.ts";
+import type { SetupStep } from "@ados/web-shared/setup-wizard/types.ts";
+import { CHROME_ALERT_SKIN, type AlertActions } from "@ados/web-shared/hud/alert-centre.ts";
+import { AlertCentre, AlertRow } from "@ados/web-shared/hud/alert-rows.tsx";
+import type { PillAlert } from "@ados/web-shared/hud/status-pill.ts";
 
 const profileStep: SetupStep = {
   wizard: "ground",
@@ -40,7 +40,7 @@ const profileStep: SetupStep = {
 };
 
 const { rerunStep, abortWizard, fetchSetupStatus } = vi.hoisted(() => ({ rerunStep: vi.fn(), abortWizard: vi.fn(), fetchSetupStatus: vi.fn() }));
-vi.mock("@/shared/setup-wizard/client", async (orig) => ({
+vi.mock("@ados/web-shared/setup-wizard/client.ts", async (orig) => ({
   ...(await orig<typeof SetupClient>()),
   rerunStep,
   abortWizard,

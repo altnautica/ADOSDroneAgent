@@ -534,11 +534,11 @@ def test_declared_buttons_are_reported_but_earn_no_points(monkeypatch) -> None:
     """Idle pull-ups read the same with or without a button, so a board's
     button declaration must not tip the profile vote."""
     board = SimpleNamespace(gpio_buttons=[SimpleNamespace(pin=5), SimpleNamespace(pin=6)])
-    monkeypatch.setattr("ados.hal.detect.detect_board_profile", lambda: board)
+    monkeypatch.setattr("ados.hal.board.current_profile", lambda: board)
     assert profile_detect.probe_gpio_buttons() == (0, 0, True)
 
     monkeypatch.setattr(
-        "ados.hal.detect.detect_board_profile", lambda: SimpleNamespace(gpio_buttons=[])
+        "ados.hal.board.current_profile", lambda: SimpleNamespace(gpio_buttons=[])
     )
     assert profile_detect.probe_gpio_buttons() == (0, 0, False)
 

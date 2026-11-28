@@ -38,10 +38,12 @@ use axum::extract::State;
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 mod video;
+mod wire;
 pub use video::*;
+pub use wire::*;
 
 const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
 const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -50,26 +52,28 @@ const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 /// default rather than failing when its source is unavailable.
 ///
 /// The body is composed fresh on each call; there is no response cache.
-pub async fn get_diagnostics(State(state): State<AppState>) -> Json<Value> {
+pub async fn get_diagnostics(State(state): State<AppState>) -> Json<DiagnosticsSnapshot> {
     // The log store ships off, so on a stock node the store has no signals; the
     // host read is the same fallback `/api/status/full` takes. The degraded
     // all-null shape is left for a host that answers neither.
     let signals = match state.logd.latest_hw_signals().await {
         Some(s) => Some(s),
         None => {
-            let local = crate::hw_local::collect_signals();
+            let local = ados_control_core::hw_local::collect_signals();
             (!local.is_empty()).then_some(local)
         }
     };
 
-    Json(json!({
-        "agent": collect_agent(&state),
-        "board": collect_board(&state.board_path),
-        "system": collect_system(signals.as_ref()),
-        "network": collect_network(),
-        "device": collect_device(&state.pairing_paths.config),
-        "logs": { "agent": collect_logs(&state.logd).await },
-    }))
+    Json(DiagnosticsSnapshot {
+        agent: collect_agent(&state),
+        board: collect_board(&state.board_path),
+        system: collect_system(signals.as_ref()),
+        network: collect_network(),
+        device: collect_device(&state.pairing_paths.config),
+        logs: DiagnosticsLogs {
+            agent: collect_logs(&state.logd).await,
+        },
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -80,31 +84,18 @@ pub async fn get_diagnostics(State(state): State<AppState>) -> Json<Value> {
 /// the runtime uptime (the daemon's own process uptime), and the per-process
 /// CPU + RSS.
 ///
-/// The process metrics come from `/proc/self`: RSS from `/proc/self/statm`,
-/// reported in MB rounded to one decimal. `process_cpu_percent` is `null`: a
-/// single-shot read has no prior sample
-/// to diff, and a fixed `0.0` would read as an idle process. A read miss degrades
-/// the memory metric to `null`.
-fn collect_agent(state: &AppState) -> Value {
-    let (cpu, mem) = process_metrics();
-    json!({
-        "version": state.agent_version(),
-        "uptime_seconds": state.process_uptime_seconds(),
-        "process_cpu_percent": cpu,
-        "process_memory_mb": mem,
-    })
-}
-
-/// This daemon's `(process_cpu_percent, process_memory_mb)`. RSS is read from
-/// `/proc/self/statm` (the resident set in pages × the page size, converted to MB
-/// and rounded to one decimal). CPU is `null`: a utilisation needs two samples
-/// over an interval
+/// RSS is read from `/proc/self/statm` (the resident set in pages × the page
+/// size, converted to MB and rounded to one decimal); a read miss degrades it
+/// to `null`. CPU is `null`: a utilisation needs two samples over an interval
 /// and this one-shot read takes none, so a fixed `0.0` would be a fabricated
-/// reading. A `statm` read miss degrades the memory metric to `null`.
-fn process_metrics() -> (Value, Value) {
-    let cpu = Value::Null;
-    let mem = read_self_rss_mb().map(Value::from).unwrap_or(Value::Null);
-    (cpu, mem)
+/// reading.
+fn collect_agent(state: &AppState) -> DiagnosticsAgent {
+    DiagnosticsAgent {
+        version: state.agent_version(),
+        uptime_seconds: state.process_uptime_seconds(),
+        process_cpu_percent: None,
+        process_memory_mb: read_self_rss_mb(),
+    }
 }
 
 /// Resident set size of this process in MB, rounded to one decimal, from
@@ -147,7 +138,7 @@ fn page_size_bytes() -> f64 {
 /// as an int, or `0`). Projected from the full board dict the detector persists to
 /// the board sidecar (its `name` / `soc` / `arch` / `ram_mb` fields). An absent /
 /// unreadable / non-object sidecar degrades every field to its default.
-fn collect_board(board_path: &Path) -> Value {
+fn collect_board(board_path: &Path) -> DiagnosticsBoard {
     let board = crate::routes::status::read_board(board_path);
     let obj = board.as_object();
 
@@ -174,12 +165,12 @@ fn collect_board(board_path: &Path) -> Value {
         .and_then(Value::as_i64)
         .unwrap_or(0);
 
-    json!({
-        "name": name,
-        "soc": soc,
-        "arch": arch,
-        "ram_total_mb": ram_total_mb,
-    })
+    DiagnosticsBoard {
+        name,
+        soc,
+        arch,
+        ram_total_mb,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -202,18 +193,17 @@ fn collect_board(board_path: &Path) -> Value {
 /// 1/5/15 average read straight from `/proc/loadavg` (the value
 /// `os.getloadavg()` reports), each rounded to two decimals, or null when the
 /// host has no load average to read.
-fn collect_system(signals: Option<&Map<String, Value>>) -> Value {
-    match signals.and_then(derive_system) {
-        Some(body) => body,
-        None => degraded_system(),
-    }
+fn collect_system(signals: Option<&Map<String, Value>>) -> DiagnosticsSystem {
+    signals
+        .and_then(derive_system)
+        .unwrap_or_else(degraded_system)
 }
 
 /// Map the merged hardware signals to the diagnostics `system` shape, or `None`
 /// when an essential field is missing (memory total + available, aggregate CPU,
 /// filesystem total + used — the same essential set `derive_resources` requires
 /// before it returns a body).
-fn derive_system(signals: &Map<String, Value>) -> Option<Value> {
+fn derive_system(signals: &Map<String, Value>) -> Option<DiagnosticsSystem> {
     let total = signal_num(signals, "mem.total_bytes")?;
     let avail = signal_num(signals, "mem.avail_bytes")?;
     let cpu = signal_num(signals, "cpu.util.all")?;
@@ -226,37 +216,32 @@ fn derive_system(signals: &Map<String, Value>) -> Option<Value> {
     // when the store has not sampled a temp.
     let temp_c = signal_num(signals, "thermal.primary_c")
         .map(round1)
-        .map(Value::from)
-        .unwrap_or_else(|| {
-            read_cpu_temp_sysfs()
-                .map(Value::from)
-                .unwrap_or(Value::Null)
-        });
+        .or_else(read_cpu_temp_sysfs);
 
-    Some(json!({
-        "cpu_percent": round1(cpu),
-        "memory_used_mb": round_int(used / BYTES_PER_MB),
-        "memory_total_mb": round_int(total / BYTES_PER_MB),
-        "disk_used_gb": round1(disk_used / BYTES_PER_GB),
-        "disk_total_gb": round1(disk_total / BYTES_PER_GB),
-        "temp_c": temp_c,
-        "load_avg": load_avg(),
-    }))
+    Some(DiagnosticsSystem {
+        cpu_percent: Some(round1(cpu)),
+        memory_used_mb: Some(round_int(used / BYTES_PER_MB)),
+        memory_total_mb: Some(round_int(total / BYTES_PER_MB)),
+        disk_used_gb: Some(round1(disk_used / BYTES_PER_GB)),
+        disk_total_gb: Some(round1(disk_total / BYTES_PER_GB)),
+        temp_c,
+        load_avg: load_avg(),
+    })
 }
 
 /// The most-degraded system shape: neither the store nor the host read yielded
 /// the essentials. Every numeric reading is null; `temp_c` still attempts the
 /// sysfs read and `load_avg` still reads `/proc/loadavg`.
-fn degraded_system() -> Value {
-    json!({
-        "cpu_percent": Value::Null,
-        "memory_used_mb": Value::Null,
-        "memory_total_mb": Value::Null,
-        "disk_used_gb": Value::Null,
-        "disk_total_gb": Value::Null,
-        "temp_c": read_cpu_temp_sysfs().map(Value::from).unwrap_or(Value::Null),
-        "load_avg": load_avg(),
-    })
+fn degraded_system() -> DiagnosticsSystem {
+    DiagnosticsSystem {
+        cpu_percent: None,
+        memory_used_mb: None,
+        memory_total_mb: None,
+        disk_used_gb: None,
+        disk_total_gb: None,
+        temp_c: read_cpu_temp_sysfs(),
+        load_avg: load_avg(),
+    }
 }
 
 /// The 1/5/15-minute load average from `/proc/loadavg`, each rounded to two
@@ -302,12 +287,12 @@ fn read_cpu_temp_sysfs() -> Option<f64> {
 /// The network block: the primary
 /// non-loopback IPv4 and the `eth0` / `wlan0` MAC addresses. Each leg degrades to
 /// `null` when its source is unavailable.
-fn collect_network() -> Value {
-    json!({
-        "ip": read_primary_ipv4().map(Value::from).unwrap_or(Value::Null),
-        "mac_eth0": read_mac("eth0").map(Value::from).unwrap_or(Value::Null),
-        "mac_wlan0": read_mac("wlan0").map(Value::from).unwrap_or(Value::Null),
-    })
+fn collect_network() -> DiagnosticsNetwork {
+    DiagnosticsNetwork {
+        ip: read_primary_ipv4(),
+        mac_eth0: read_mac("eth0"),
+        mac_wlan0: read_mac("wlan0"),
+    }
 }
 
 /// The MAC address of `iface` from `/sys/class/net/<iface>/address`, trimmed.
@@ -381,12 +366,12 @@ fn is_ipv4_literal(s: &str) -> bool {
 
 /// The device identity: the node's resolved device id (the same one the
 /// pairing-info route reports), or `"--"` on an unprovisioned node.
-fn collect_device(config_path: &Path) -> Value {
-    let cfg = crate::config::PairingConfig::load_from(config_path);
+fn collect_device(config_path: &Path) -> DiagnosticsDevice {
+    let cfg = ados_control_core::config::PairingConfig::load_from(config_path);
     let device_id = Some(cfg.agent.device_id)
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "--".to_string());
-    json!({ "device_id": device_id })
+    DiagnosticsDevice { device_id }
 }
 
 // ---------------------------------------------------------------------------
@@ -399,7 +384,7 @@ const DIAG_LOG_LINES: i64 = 10;
 /// The most recent agent log lines from the logging store, oldest first, each
 /// `"<source> <LEVEL>: <message>"`. `null` when the store cannot be read, so an
 /// unreadable store is not shown as a quiet log.
-async fn collect_logs(logd: &crate::ipc::LogdQueryClient) -> Value {
+async fn collect_logs(logd: &ados_control_core::ipc::LogdQueryClient) -> Value {
     match logd.rows("logs", DIAG_LOG_LINES, None).await {
         Some(rows) => Value::Array(log_lines(&rows)),
         None => Value::Null,

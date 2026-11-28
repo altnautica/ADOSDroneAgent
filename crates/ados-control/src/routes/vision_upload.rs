@@ -55,55 +55,19 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::routes::detail;
-use crate::state::AppState;
+use ados_control_core::routes::detail;
+use ados_control_core::state::AppState;
 
 mod stream;
 use stream::*;
 
-/// The models directory the engine + the model manager resolve files under. The
-/// default matches the Python `VisionConfig.models_dir`; the live path is read
-/// from config so the two halves never diverge (see [`models_dir`]).
-const DEFAULT_MODELS_DIR: &str = "/opt/ados/models/vision";
+use ados_control_flight::vision_models::{models_dir_at, CUSTOM_CATALOG};
 
-/// The catalog file in the models dir that records operator-uploaded models so
-/// the Python manager + the `GET /api/vision/models` route surface them.
-const CUSTOM_CATALOG: &str = "custom-catalog.json";
-
-/// Resolve the models directory the upload writes into, from one source of truth:
-/// the agent config's `vision.models_dir` (the same field the Python
-/// `VisionConfig` reads), so an operator override lands in the same place the
-/// model manager lists from. Falls back to the `ADOS_MODELS_DIR` override (the
-/// test/seam knob) and finally the default. Resolving from config — not an
-/// independent env var — is what keeps an uploaded model visible in
-/// `GET /api/vision/models`.
+/// The models directory the upload writes into, resolved the way the model
+/// list resolves it (`vision.models_dir`, else `ADOS_MODELS_DIR`, else the
+/// default), so an uploaded model is the one `GET /api/vision/models` shows.
 pub(crate) fn models_dir() -> PathBuf {
-    if let Some(dir) = models_dir_from_config() {
-        return dir;
-    }
-    PathBuf::from(
-        std::env::var("ADOS_MODELS_DIR").unwrap_or_else(|_| DEFAULT_MODELS_DIR.to_string()),
-    )
-}
-
-/// Read `vision.models_dir` out of the agent config, returning `None` when the
-/// file / section / field is absent or blank so the caller falls through to the
-/// env / default.
-fn models_dir_from_config() -> Option<PathBuf> {
-    models_dir_from_config_at(&ados_protocol::paths::config_path())
-}
-
-/// The path-explicit core of [`models_dir_from_config`]: read `vision.models_dir`
-/// from `path`, returning `None` on absence / parse error / a blank field. A
-/// fresh box has no override, so a missing or unparseable config is not an error.
-fn models_dir_from_config_at(path: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let root: Value = serde_norway::from_str(&text).ok()?;
-    let dir = root.get("vision")?.get("models_dir")?.as_str()?.trim();
-    if dir.is_empty() {
-        return None;
-    }
-    Some(PathBuf::from(dir))
+    models_dir_at(&ados_protocol::paths::config_path())
 }
 
 /// Whether a model `id` is safe to derive a filename from: a non-empty

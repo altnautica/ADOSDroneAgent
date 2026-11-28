@@ -4,10 +4,10 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { currentArFrame } from "@/hooks/use-pilot";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
 import { layerFrames } from "@/lib/layer-frames";
-import { nextWaypointEtaS } from "@/shared/hud/chip-inputs";
-import { parseArFrame } from "@/shared/hud/cockpit-frames";
+import { nextWaypointEtaS } from "@ados/web-shared/hud/chip-inputs.ts";
+import { parseArFrame } from "@ados/web-shared/hud/cockpit-frames.ts";
 
 const FIXTURES = path.resolve(__dirname, "../../../crates/ados-control/tests/fixtures");
 const ar = parseArFrame(JSON.parse(readFileSync(path.join(FIXTURES, "ar-frame.json"), "utf8")))!;

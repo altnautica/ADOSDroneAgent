@@ -91,7 +91,8 @@ async fn each_decoded_fc_frame_advances_the_work_counter_and_proves_the_link() {
 async fn msp_fc_raw_bytes_reach_the_raw_lane_and_not_the_frame_lane() {
     let c = conn();
     // As fc_variant_for_port would set it at open for a Betaflight board.
-    *c.fc_variant.lock().await = Some("betaflight".into());
+    c.identity
+        .send_modify(|id| id.fc_variant = Some("betaflight".into()));
     let mut raw_rx = c.subscribe_raw();
     let mut frame_rx = c.subscribe();
     // A representative MSP `$M>` response with no MAVLink magic (0xFD/0xFE).
@@ -108,7 +109,7 @@ async fn msp_fc_raw_bytes_reach_the_raw_lane_and_not_the_frame_lane() {
 async fn mavlink_fc_frame_path_is_unchanged_and_raw_lane_is_silent() {
     let c = conn();
     // A MAVLink FC has no USB-descriptor variant → is_msp is false.
-    assert!(c.fc_variant.lock().await.is_none());
+    assert!(c.fc_variant().is_none());
     let mut raw_rx = c.subscribe_raw();
     let mut frame_rx = c.subscribe();
     let frame = heartbeat_frame();
@@ -141,7 +142,8 @@ async fn a_mavlink_frame_split_across_two_reads_lands_once_on_the_frame_lane() {
 #[tokio::test]
 async fn an_msp_chunk_with_an_embedded_frame_start_is_forwarded_verbatim_once() {
     let c = conn();
-    *c.fc_variant.lock().await = Some("inav".into());
+    c.identity
+        .send_modify(|id| id.fc_variant = Some("inav".into()));
     let mut raw_rx = c.subscribe_raw();
     // A chunk that embeds a stray `$M>` mid-stream is still forwarded whole.
     let chunk = b"\x01\x02\x24\x4d\x3e\x05\x06".to_vec();
@@ -157,7 +159,8 @@ async fn an_msp_chunk_with_an_embedded_frame_start_is_forwarded_verbatim_once() 
 #[tokio::test]
 async fn an_msp_chunk_containing_a_mavlink_magic_byte_never_carves_a_garbage_frame() {
     let c = conn();
-    *c.fc_variant.lock().await = Some("betaflight".into());
+    c.identity
+        .send_modify(|id| id.fc_variant = Some("betaflight".into()));
     let mut raw_rx = c.subscribe_raw();
     let mut frame_rx = c.subscribe();
     // An MSP response whose payload contains the MAVLink v2 magic 0xFD
@@ -208,7 +211,8 @@ async fn the_msp_socket_carries_raw_bytes_while_the_mavlink_socket_stays_silent(
 
     // An MSP FC, so the read loop routes FC->host bytes onto the raw lane.
     let c = conn();
-    *c.fc_variant.lock().await = Some("betaflight".into());
+    c.identity
+        .send_modify(|id| id.fc_variant = Some("betaflight".into()));
 
     let cancel = Shutdown::new();
 

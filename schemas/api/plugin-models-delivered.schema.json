@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The delivery answer, fields in sorted-key order.",
+  "properties": {
+    "models": {
+      "description": "Each declared model's resolution, as the vision model cache reports\nit.",
+      "items": true,
+      "type": "array"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "plugin_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "models",
+    "ok",
+    "plugin_id"
+  ],
+  "title": "PluginModelsDelivered",
+  "type": "object"
+}

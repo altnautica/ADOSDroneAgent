@@ -231,7 +231,9 @@ pub(super) async fn dispatch(
                     // An unprovisioned node (no slot in config) accepts
                     // nothing: it cannot prove a record is about itself, and
                     // guessing is the failure this check exists to prevent.
-                    let own_slot = ados_protocol::fleet_identity::local_slot();
+                    // A malformed slot is logged by the reader and reads as
+                    // unprovisioned here.
+                    let own_slot = ados_config::fleet_slot::local_slot().ok().flatten();
                     if own_slot != Some(fb.target_slot) {
                         counters
                             .0

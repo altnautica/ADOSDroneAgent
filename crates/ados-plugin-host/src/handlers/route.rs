@@ -6,10 +6,9 @@ use super::*;
 /// `ping`, and the streaming subscribe methods (`telemetry.subscribe`,
 /// `mavlink.subscribe`, `vision.subscribe_frames`, ...) are handled in the
 /// server before this is reached (they arm a push stream); this routes the
-/// remaining host-coupled methods. With the [`NoopHost`](crate::host::NoopHost)
-/// every one returns `Ok(not_implemented(...))`, mirroring the Python stub
-/// bodies; a real host returns [`Err(HostError)`](HostError) for a soft failure,
-/// which the server renders into the response envelope `error` field.
+/// remaining host-coupled methods. A host returns
+/// [`Err(HostError)`](HostError) for a soft failure, which the server renders
+/// into the response envelope `error` field.
 ///
 /// Async because the vision, command-socket (GPIO, video, radio aux), cloud
 /// relay and config-write methods await a socket or file work; the
@@ -17,12 +16,11 @@ use super::*;
 ///
 /// `granted_caps` is the caller's verified capability set. Only the
 /// payload-gated methods (`mavlink.send`, `mavlink.register_component`,
-/// `peripheral.register_driver`, `cloud.publish` for its detection stream, and
-/// `vision.publish_detection` for a batch's tracker fields) consume it; they
-/// apply their capability gate
-/// inside the handler, after argument validation, exactly where the Python
-/// handlers apply it. The other methods are fully gated at the dispatch level and
-/// ignore it.
+/// `cloud.publish` for its detection stream, `vision.publish_detection` for a
+/// batch's tracker fields, and `vision.request_detection` for its lease kind)
+/// consume it; they apply their capability gate inside the handler, after
+/// argument validation. The other methods are fully gated at the dispatch
+/// level and ignore it.
 ///
 /// `session` is the calling connection's session (see
 /// [`HostServices::begin_session`]). The methods that hold per-connection
@@ -40,10 +38,6 @@ pub async fn route_host_method<H: HostServices + ?Sized>(
     match method {
         Method::TelemetryExtend => host.telemetry_extend(plugin_id, args),
         Method::MissionRead => host.mission_read(plugin_id, args),
-        Method::MissionWrite => host.mission_write(plugin_id, args),
-        Method::RecordingStart => host.recording_start(plugin_id, args),
-        Method::RecordingStop => host.recording_stop(plugin_id, args),
-        Method::MavlinkSubscribe => host.mavlink_subscribe(plugin_id, args),
         Method::MavlinkSend => host.mavlink_send(plugin_id, args, granted_caps),
         // msp.send forwards raw MSP bytes to the FC; the dispatch-level msp.write
         // cap is the whole gate, so no granted_caps inline check.
@@ -52,13 +46,6 @@ pub async fn route_host_method<H: HostServices + ?Sized>(
         Method::MavlinkRegisterComponent => {
             host.mavlink_register_component(plugin_id, session, args, granted_caps)
         }
-        Method::PeripheralRegisterDriver => {
-            host.peripheral_register_driver(plugin_id, args, granted_caps)
-        }
-        Method::PeripheralUnregisterDriver => host.peripheral_unregister_driver(plugin_id, args),
-        Method::CameraClaim => host.camera_claim(plugin_id, args),
-        Method::CameraRelease => host.camera_release(plugin_id, args),
-        Method::CameraGetFrame => host.camera_get_frame(plugin_id, args),
         Method::VideoSourceSet => host.video_source_set(plugin_id, args).await,
         Method::ConfigGet => host.config_get(plugin_id, args),
         Method::ConfigSet => host.config_set(plugin_id, args).await,
@@ -73,15 +60,8 @@ pub async fn route_host_method<H: HostServices + ?Sized>(
         Method::FlightGoalSend => host.flight_goal_send(plugin_id, args),
         Method::FlightSticksSubscribe => host.flight_sticks_subscribe(plugin_id, args),
         Method::RadioAuxStreamOpen => host.radio_aux_stream_open(plugin_id, session, args).await,
-        Method::RadioAuxStreamClose => {
-            host.radio_aux_stream_close(plugin_id, session, args).await
-        }
+        Method::RadioAuxStreamClose => host.radio_aux_stream_close(plugin_id, session, args).await,
         Method::RadioAuxStreamSend => host.radio_aux_stream_send(plugin_id, session, args).await,
-        // Subscribe is handled in the server (it arms the per-connection aux
-        // push stream) and never reaches here, exactly like button.subscribe.
-        Method::RadioAuxStreamSubscribe => {
-            Ok(crate::host::not_implemented("radio.aux_stream.subscribe"))
-        }
         // Cloud relay: forward to the relay's local publish socket. A publish
         // on the shared detection stream is checked inline against
         // `vision.detection.publish`, so this one consumes `granted_caps`.
@@ -121,22 +101,20 @@ pub async fn route_host_method<H: HostServices + ?Sized>(
         }
         Method::CameraControlSet => host.camera_control_set(plugin_id, args).await,
         // The event surface, ping, and the streaming subscribe methods never
-        // reach here; the server short-circuits `vision.subscribe_frames`,
-        // `vision.subscribe_detections` and `button.subscribe`, arming the
-        // per-connection push streams before they could route to the facade.
+        // reach here; the server short-circuits each, arming the
+        // per-connection push stream before it could route to the facade.
         // Reaching this arm is a programming error guarded by a stable response.
         Method::EventPublish
         | Method::EventSubscribe
         | Method::Ping
+        | Method::TelemetrySubscribe
+        | Method::MavlinkSubscribe
+        | Method::MspSubscribe
         | Method::VisionSubscribeFrames
         | Method::VisionSubscribeDetections
-        | Method::MspSubscribe
         | Method::ButtonSubscribe
-        // display.zone.subscribe arms the tap push stream in the server (like
-        // button.subscribe) and never reaches the facade.
         | Method::DisplayZoneSubscribe
-        // telemetry.subscribe arms the paced vehicle-state push in the server.
-        | Method::TelemetrySubscribe => Ok(crate::host::not_implemented("event")),
+        | Method::RadioAuxStreamSubscribe => Ok(crate::host::not_implemented(method.wire_name())),
     }
 }
 

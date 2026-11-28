@@ -1,54 +1,12 @@
 //! Linked WFB peers: the relay peer list + freshest-peer scalars.
 
-use super::super::*;
+use ados_control_gs::linked_peers::{
+    fresh_linked_peer_rows_in, now_unix_secs, LinkedPeerRow, LINKED_PEERS_SIDECAR,
+};
 use ados_protocol::paths::run_dir;
 use serde_json::json;
 use serde_json::Value;
 use std::path::Path;
-
-/// The linked-WFB-peers snapshot sidecar filename under the run dir. The
-/// receive-side presence listener rewrites it ~every 5 s with every drone whose
-/// PresenceBeacon it currently decodes (the sibling the cloud heartbeat folds).
-pub(crate) const LINKED_PEERS_SIDECAR: &str = "linked-peers.json";
-
-/// A linked peer whose last decoded beacon is older than this reads as stale and
-/// is dropped: the receive listener's own prune window, which is the radio's
-/// peer-stale threshold. Per-entry gating also covers the dead-writer case: a
-/// stale file's entries are all old, so the whole fold reads absent rather than
-/// republishing ghost peers.
-pub(crate) const LINKED_PEER_STALE_S: f64 = ados_groundlink::presence::LINKED_PEER_STALE_AFTER_S;
-
-/// One raw peer row as the linked-peers sidecar writes it (snake_case, the
-/// receive listener's `LinkedPeer`). The sidecar's `version` / `wall_time_unix`
-/// header keys are ignored as unknown fields, exactly like the cloud fold.
-#[derive(Debug, Default, Clone, serde::Deserialize)]
-pub(crate) struct LinkedPeerRow {
-    #[serde(default)]
-    pub(crate) device_id: String,
-    #[serde(default)]
-    pub(crate) role: String,
-    #[serde(default)]
-    pub(crate) channel: u8,
-    #[serde(default)]
-    pub(crate) rssi_dbm: i8,
-    #[serde(default)]
-    pub(crate) last_seen_unix: f64,
-    /// The fleet slot whose receive chain decoded the beacon.
-    #[serde(default)]
-    pub(crate) slot: Option<u8>,
-    /// Heard on the provisional lane: a drone this ground paired but has not
-    /// yet addressed, still on the default fleet while this ground is on
-    /// another (absent, so false, for every other peer).
-    #[serde(default)]
-    pub(crate) provisional: bool,
-}
-
-/// The linked-peers sidecar document (the peer list plus header keys we ignore).
-#[derive(Debug, Default, serde::Deserialize)]
-pub(crate) struct LinkedPeersDoc {
-    #[serde(default)]
-    pub(crate) peers: Vec<LinkedPeerRow>,
-}
 
 /// The linked-WFB-peers fold for the consolidated body: the fresh peer set as the
 /// top-level `linked_peers` array plus the freshest peer's `peerDeviceId` /
@@ -72,31 +30,10 @@ pub(crate) fn read_linked_peers() -> Vec<(String, Value)> {
 }
 
 /// The path + now injectable core of [`read_linked_peers`], so a test drives the
-/// freshness gate deterministically against a tempdir. Absent / unreadable /
-/// unparseable → nothing folded; each entry gated on the prune window (a future
-/// timestamp counts as fresh, tolerating clock skew, matching the cloud fold);
-/// the whole fold omitted when no fresh, id-bearing peer survives.
-/// Every fresh, id-bearing peer row the sidecar currently holds.
-///
-/// Split out so the fleet-enrolment reconciler gates on the SAME freshness
-/// window as this status fold rather than carrying its own copy. Two
-/// independently-maintained staleness gates over one sidecar drift apart, and
-/// the direction that matters here is the silent one: a slot issued to a peer
-/// this fold already considers gone.
-pub(crate) fn fresh_linked_peer_rows_in(path: &Path, now: f64) -> Vec<LinkedPeerRow> {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return Vec::new();
-    };
-    let Ok(doc) = serde_json::from_str::<LinkedPeersDoc>(&text) else {
-        return Vec::new();
-    };
-    doc.peers
-        .into_iter()
-        .filter(|p| !p.device_id.is_empty())
-        .filter(|p| p.last_seen_unix > 0.0 && (now - p.last_seen_unix) <= LINKED_PEER_STALE_S)
-        .collect()
-}
-
+/// freshness gate deterministically against a tempdir. The rows come through
+/// the fleet reconcilers' own freshness window
+/// ([`fresh_linked_peer_rows_in`]); the whole fold is omitted when no fresh,
+/// id-bearing peer survives.
 pub(crate) fn read_linked_peers_in(path: &Path, now: f64) -> Vec<(String, Value)> {
     let fresh = fresh_linked_peer_rows_in(path, now);
     if fresh.is_empty() {

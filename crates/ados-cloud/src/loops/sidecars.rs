@@ -193,8 +193,10 @@ pub(crate) const WFB_STATS_STALE: Duration = Duration::from_secs(10);
 /// exactly the fork class that cost this codebase a shipped regression.
 ///
 /// `None` when the file is absent, unreadable, stale, or does not deserialize
-/// into the block; the caller then emits the honest absent skeleton. Never a
-/// partially-populated block.
+/// into the block, or when the `video.wfb` config the block's configured
+/// channel and power come from is malformed (the reader logs it); the caller
+/// then emits the honest absent skeleton. Never a partially-populated block,
+/// and never a block reporting a channel the radio is not configured for.
 pub(crate) fn read_radio_sidecar_from(
     path: &std::path::Path,
     now: std::time::SystemTime,
@@ -211,8 +213,7 @@ pub(crate) fn read_radio_sidecar_from(
         return None;
     }
 
-    let cfg =
-        ados_protocol::wfb_status::WfbStatusConfig::load(&ados_protocol::paths::config_path());
+    let cfg = ados_config::wfb_status::load(&ados_protocol::paths::config_path()).ok()?;
     let status = ados_protocol::wfb_status::build_status_from_stats_file_at(&cfg, path);
     let status_map = status.as_object()?;
     let block = ados_protocol::wfb_status::build_radio_block(Some(status_map));

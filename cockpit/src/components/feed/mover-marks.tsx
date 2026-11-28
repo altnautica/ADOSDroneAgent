@@ -4,8 +4,8 @@
 // anything else a triangle), faded once it went unmeasured for over a second.
 // Positions come from the shared local scene.
 
-import type { LocalSceneMover } from "@/shared/hud/local-scene";
-import { MOVER_KIND_COLOR } from "@/shared/hud/movers";
+import type { LocalSceneMover } from "@ados/web-shared/hud/local-scene.ts";
+import { MOVER_KIND_COLOR } from "@ados/web-shared/hud/movers.ts";
 
 const MARK_PX = 4.5;
 const HEAD_PX = 4;

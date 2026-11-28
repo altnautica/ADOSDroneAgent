@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { freshNavState, NAV_STATE_FRESH_MS } from "@/hooks/use-nav-source";
-import type { NavState } from "@/shared/hud/nav-types";
+import type { NavState } from "@ados/web-shared/hud/nav-types.ts";
 
 describe("Navigation's report as a nav-source input", () => {
   const data = { source: "vio" } as unknown as NavState;

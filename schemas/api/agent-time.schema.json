@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/time`: the clock stamps of one read.",
+  "properties": {
+    "monotonic_ns": {
+      "description": "Monotonic nanoseconds; only deltas are meaningful.",
+      "format": "uint128",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ntp_synced": {
+      "description": "Best-effort: whether the host clock is NTP-synchronised.",
+      "type": "boolean"
+    },
+    "time_ns": {
+      "description": "Wall clock, nanoseconds since the Unix epoch.",
+      "format": "uint128",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "time_ns",
+    "monotonic_ns",
+    "ntp_synced"
+  ],
+  "title": "AgentTime",
+  "type": "object"
+}

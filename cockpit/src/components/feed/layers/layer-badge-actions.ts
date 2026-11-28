@@ -1,7 +1,7 @@
 // What a layer badge's menu items do, apart from the menu component.
 
 import { forcingView, type CockpitView } from "@/lib/cockpit-view";
-import type { LayerChip } from "@/shared/hud/layer-engine";
+import type { LayerChip } from "@ados/web-shared/hud/layer-engine.ts";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 
 /** The Settings section a badge's Set up opens. */

@@ -23,8 +23,8 @@ import { cameraLabel } from "@/lib/feed-legs";
 import { compactFollowLine, followPanelModel } from "@/lib/follow-panel";
 import type { RosterCamera } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { specText } from "@/shared/hud/spec-text";
-import { FOLLOW_FRESH_MS } from "@/shared/hud/target-state";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { FOLLOW_FRESH_MS } from "@ados/web-shared/hud/target-state.ts";
 import { useFeedStore } from "@/stores/feed-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 

@@ -15,9 +15,9 @@ import { useTranslation } from "react-i18next";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { useMspTelemetry } from "@/hooks/use-msp-telemetry";
-import type { MspVariant } from "@/shared/api/fc-firmware";
-import { fmtNum, fmtPct, fmtRelativeTime, fmtVoltage } from "@/shared/format";
-import { gpsFixLabel } from "@/shared/api/msp/telemetry-decoders";
+import type { MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
+import { fmtNum, fmtPct, fmtRelativeTime, fmtVoltage } from "@ados/web-shared/format.ts";
+import { gpsFixLabel } from "@ados/web-shared/api/msp/telemetry-decoders.ts";
 import { cn } from "@/lib/utils";
 
 /** A frame older than this reads as stale in the header. */

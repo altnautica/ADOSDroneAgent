@@ -41,7 +41,7 @@ pub const DEFAULT_RX_PORT: u16 = ados_protocol::config_tunnel_ingest::DEFAULT_IN
 /// arrive there off the air directly: the rig's aux plane consumer already holds
 /// the plane's own port (only one process may) and forwards this channel's frames
 /// on, resolving the same port through
-/// [`ados_protocol::config_tunnel_ingest::ingress_port`]. Egress needs no port
+/// [`ados_config::tunnel_ingress::ingress_port`]. Egress needs no port
 /// here — the drone negotiates its transmit ingress with the radio service and
 /// the ground station writes to the configured aux uplink ingress.
 #[derive(Debug, Clone, PartialEq, Eq)]

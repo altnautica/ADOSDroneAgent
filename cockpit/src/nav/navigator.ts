@@ -10,8 +10,8 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
-import type { GroundRole } from "@/shared/api/types";
-import type { AgentProfile } from "@/shared/use-profile";
+import type { GroundRole } from "@ados/web-shared/api/types.ts";
+import type { AgentProfile } from "@ados/web-shared/use-profile.ts";
 
 /** A screen-raised navigation intent — the web analog of the TFT `HitAction`.
  *  `go-tab` switches the active tab, `open-detail` pushes a detail screen onto

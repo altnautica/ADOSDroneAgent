@@ -48,9 +48,9 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::config_store::{section_path, update_config};
-use crate::routes::detail;
-use crate::state::AppState;
+use ados_control_core::config_store::{section_path, update_config};
+use ados_control_core::routes::detail;
+use ados_control_core::state::AppState;
 
 mod fleet;
 use fleet::fleet_write;
@@ -227,7 +227,7 @@ fn read_config_at(config_path: &Path) -> Result<Value, String> {
 /// address, judged and written together (how a ground station delivers the
 /// address its registry holds for a drone it paired). With any other key it
 /// is refused.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ConfigUpdate {
     pub key: String,
     pub value: Value,
@@ -266,7 +266,13 @@ pub async fn put_config(
             continue;
         };
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        if !crate::probe::status_only(program, &args, crate::probe::PROBE_TIMEOUT).await {
+        if !ados_control_core::probe::status_only(
+            program,
+            &args,
+            ados_control_core::probe::PROBE_TIMEOUT,
+        )
+        .await
+        {
             tracing::warn!(command = %cmd.join(" "), "config side-effect command failed");
         }
     }
@@ -295,7 +301,7 @@ pub(crate) fn put_config_at(
     let parts: Vec<&str> = key.split('.').collect();
     let is_secret = SECRET_PATHS.iter().any(|p| p.iter().eq(parts.iter()));
     if is_secret && update.value == json!(REDACTED_SENTINEL) {
-        return crate::routes::error::nested(
+        return ados_control_core::routes::error::nested(
             StatusCode::BAD_REQUEST,
             json!({
                 "code": "E_REDACTED_SENTINEL",
@@ -326,7 +332,7 @@ pub(crate) fn put_config_at(
     let value = match validate(leaf, &candidate) {
         Ok(v) => v,
         Err(messages) => {
-            return crate::routes::error::nested(
+            return ados_control_core::routes::error::nested(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 json!({ "code": "E_VALIDATION", "key": key, "messages": messages }),
             )

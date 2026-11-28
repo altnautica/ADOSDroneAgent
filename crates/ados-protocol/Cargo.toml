@@ -54,7 +54,6 @@ schemars = { workspace = true, optional = true }
 thiserror = { workspace = true }
 getrandom = { workspace = true }
 tokio = { workspace = true }
-ureq = { workspace = true }
 # Forward error correction for relay-proxy RPC response fragments
 # (`aux_rpc::response`). Apache-2.0/MIT, so GPLv3-compatible. RFC 6330 RaptorQ,
 # pure Rust with no C dependency; a 30 KB body encodes in under 2 ms on the

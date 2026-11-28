@@ -82,7 +82,7 @@ impl Default for CameraSection {
     }
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(default)]
 struct VisionSection {
     /// `vision.enabled`: opt-in for the onboard vision engine. The engine reads
@@ -90,6 +90,18 @@ struct VisionSection {
     /// key so it can decide whether to start `ados-vision` at boot instead of
     /// leaving a configured engine silently dark.
     enabled: bool,
+    /// `vision.backend` (default `auto`). The RKNN sidecar serves the `rknn`
+    /// backend, which `auto` resolves to on an NPU board.
+    backend: String,
+}
+
+impl Default for VisionSection {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            backend: "auto".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -148,6 +160,10 @@ pub struct AgentConfig {
     /// unit is never started (it is not in any install-time enable set), so a
     /// `vision.enabled: true` config would never bring the vision pipeline up.
     pub vision_enabled: bool,
+    /// `vision.backend` is `rknn` or `auto` (the default): the hardware pass
+    /// starts the RKNN sidecar, whose unit skips on a board without the NPU
+    /// runtime. Any other backend leaves the sidecar down.
+    pub npu_sidecar_wanted: bool,
     /// What the top-level `cameras[]` list declares: captured cameras start
     /// `ados-vision` whatever `vision.enabled` says (the engine is their only
     /// owner), and either a captured or a network entry is a video source with
@@ -265,6 +281,7 @@ impl AgentConfig {
             .map(str::to_string);
 
         let vision_enabled = raw.vision.enabled;
+        let npu_sidecar_wanted = matches!(raw.vision.backend.as_str(), "rknn" | "auto");
         let declared_cameras = std::fs::read_to_string(config_yaml)
             .map(|t| ados_config::cameras::declared_cameras_from(&t))
             .unwrap_or_default();
@@ -283,6 +300,7 @@ impl AgentConfig {
             video_enabled,
             video_network_source,
             vision_enabled,
+            npu_sidecar_wanted,
             declared_cameras,
             cloud_relay_enabled,
             configured_gs_role,

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /healthz`: the liveness answer.",
+  "properties": {
+    "status": {
+      "description": "Always `ok`: an answer at all is the liveness signal.",
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "version"
+  ],
+  "title": "Healthz",
+  "type": "object"
+}

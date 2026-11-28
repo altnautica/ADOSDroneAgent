@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /uplink`: the radio service's uplink record (which ground transmits),\npassed through; `null` while the radio is not reporting.",
+  "properties": {
+    "uplink": true
+  },
+  "required": [
+    "uplink"
+  ],
+  "title": "UplinkRead",
+  "type": "object"
+}

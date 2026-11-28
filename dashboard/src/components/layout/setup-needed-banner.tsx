@@ -8,7 +8,7 @@ import { lazy, Suspense } from "react";
 import { useLocation } from "react-router-dom";
 
 import { useNodeIdentity } from "@/hooks/use-node-identity";
-import { ErrorBoundary } from "@/shared/error-boundary";
+import { ErrorBoundary } from "@ados/web-shared/error-boundary.tsx";
 
 const SetupNeededPrompt = lazy(() =>
   import("@/components/layout/setup-needed-prompt").then((m) => ({ default: m.SetupNeededPrompt })),

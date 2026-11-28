@@ -9,14 +9,15 @@ import { useTranslation } from "react-i18next";
 
 import { ActionButton, EmptyNote, SectionHeader } from "@/components/ui/data";
 import { ListItem } from "@/components/ui/list-item";
-import { toneClass, type Tone } from "@/lib/tone";
-import { apiFetch } from "@/shared/api-fetch";
-import type { HardwareCheckItem, SetupStatus } from "@/shared/agent-api.generated";
-import { refreshHardwareCheck } from "@/shared/api/setup-actions";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { fmtRelativeTime } from "@/shared/format";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { toneClass } from "@/lib/tone";
+import type { Tone } from "@ados/web-shared/tone.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import type { HardwareCheckItem, SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
+import { refreshHardwareCheck } from "@ados/web-shared/api/setup-actions.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { fmtRelativeTime } from "@ados/web-shared/format.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const STALE_AFTER_MS = 5 * 60 * 1000;
 

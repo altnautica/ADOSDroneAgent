@@ -19,7 +19,7 @@ import { chromeStyle } from "@/lib/chrome-tokens";
 import { TOUR_BUTTONS, TOUR_CARDS, tourCardRect, tourPadCommand, tourStep, type Rect, type TourCursor } from "@/lib/controller-tour";
 import { useChromeScale } from "@/lib/ui-scale";
 import { cn } from "@/lib/utils";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useControlsStore } from "@/stores/controls-store";
 import { useInputStore } from "@/stores/input-store";
 

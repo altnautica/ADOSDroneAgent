@@ -167,6 +167,9 @@ pub struct VisionEngine {
     /// ADOS time for the engine's logic: demand leases, model timing and the
     /// voxel map's freshness. Wall from construction unless set at start.
     clock: std::sync::OnceLock<ados_time::Clock>,
+    /// The configured detector the engine runs, once its backend model loaded
+    /// (set at start). The active model `list_models` reports.
+    detector_model: std::sync::OnceLock<String>,
     /// The designated subject's world estimate per camera, and its broadcast.
     subject: std::sync::Mutex<subject::SubjectRuntime>,
     /// The voxel map the subject's predictions read, behind its own lock so
@@ -283,6 +286,7 @@ impl VisionEngine {
             camera_mounts: std::sync::Mutex::new(HashMap::new()),
             sim_pacing: std::sync::OnceLock::new(),
             clock: std::sync::OnceLock::new(),
+            detector_model: std::sync::OnceLock::new(),
             subject: std::sync::Mutex::new(subject::SubjectRuntime::default()),
             voxmap: voxmap_space::VoxSpace::default(),
         })
@@ -297,6 +301,19 @@ impl VisionEngine {
             .entry(model_id.to_string())
             .or_default()
             .record(latency_ms, now);
+    }
+
+    /// Record the configured detector the engine runs, once its backend model
+    /// loaded; set once, at start. `list_models` reports it as the active
+    /// model.
+    pub fn set_detector_model(&self, model_id: String) {
+        let _ = self.detector_model.set(model_id);
+    }
+
+    /// The configured detector whose backend model loaded, or `None` when the
+    /// engine runs no detector of its own.
+    pub fn detector_model(&self) -> Option<&str> {
+        self.detector_model.get().map(String::as_str)
     }
 
     /// The backend name (for logs and the socket info reply).

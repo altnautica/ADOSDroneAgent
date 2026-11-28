@@ -355,44 +355,6 @@ fn grant_rejects_undeclared_permission() {
 }
 
 #[test]
-fn grant_refuses_a_capability_the_host_cannot_back() {
-    // A plugin that declares mission.read can have it recorded as a requested
-    // permission, but the active Rust host does not implement mission.read,
-    // so the supervisor must refuse the grant rather than let the operator
-    // hand out a capability that can only error at call time.
-    let dir = tempfile::tempdir().unwrap();
-    let ungrantable: BTreeSet<String> = ["mission.read".to_string()].into_iter().collect();
-    let mut sup = PluginSupervisor::new(paths_in(dir.path()), false, None, "0.48.11")
-        .with_backend(Arc::new(RecordingBackend::default()))
-        .with_ungrantable_caps(ungrantable);
-    let manifest = "id: com.example.mission\nversion: 1.0.0\ncompatibility:\n  ados_version: \">=0.1.0,<2.0.0\"\nagent:\n  entrypoint: agent/py/x.py\n  permissions:\n    - mission.read\n    - hardware.spi\n";
-    let contents = parse_archive_bytes(build_unsigned_archive(manifest)).unwrap();
-    sup.install_contents(contents, Path::new("/tmp/mission.adosplug"))
-        .unwrap();
-
-    // The dead capability is refused with a clear message.
-    let err = sup
-        .grant_permission("com.example.mission", "mission.read")
-        .unwrap_err();
-    assert!(
-        format!("{err}").contains("not supported by this agent runtime"),
-        "{err}"
-    );
-    assert!(!state::is_permission_granted(
-        sup.find_install("com.example.mission").unwrap(),
-        "mission.read"
-    ));
-
-    // A still-backed capability the same plugin declares is granted normally.
-    sup.grant_permission("com.example.mission", "hardware.spi")
-        .unwrap();
-    assert!(state::is_permission_granted(
-        sup.find_install("com.example.mission").unwrap(),
-        "hardware.spi"
-    ));
-}
-
-#[test]
 fn network_access_follows_the_loopback_guard_verdict() {
     let dir = tempfile::tempdir().unwrap();
     let sidecar = dir.path().join("plugin-loopback-guard.json");
@@ -431,56 +393,6 @@ fn network_access_follows_the_loopback_guard_verdict() {
     sup.refresh_all_units();
     assert!(unit().contains("RestrictAddressFamilies=AF_UNIX\n"));
     assert!(unit().contains("IPAddressDeny=any"));
-}
-
-#[test]
-fn grant_allows_all_caps_when_none_are_marked_ungrantable() {
-    // With no ungrantable set declared (the default), a cap the host happens
-    // not to back is still grantable — the refusal is opt-in via
-    // with_ungrantable_caps, so a fully-wired host or a test imposes nothing.
-    let dir = tempfile::tempdir().unwrap();
-    let mut sup = PluginSupervisor::new(paths_in(dir.path()), false, None, "0.48.11")
-        .with_backend(Arc::new(RecordingBackend::default()));
-    let manifest = "id: com.example.mission\nversion: 1.0.0\ncompatibility:\n  ados_version: \">=0.1.0,<2.0.0\"\nagent:\n  entrypoint: agent/py/x.py\n  permissions:\n    - mission.read\n";
-    let contents = parse_archive_bytes(build_unsigned_archive(manifest)).unwrap();
-    sup.install_contents(contents, Path::new("/tmp/mission.adosplug"))
-        .unwrap();
-    sup.grant_permission("com.example.mission", "mission.read")
-        .unwrap();
-    assert!(state::is_permission_granted(
-        sup.find_install("com.example.mission").unwrap(),
-        "mission.read"
-    ));
-}
-
-#[test]
-fn realhost_ungrantable_caps_flow_through_the_grant_gate() {
-    // End-to-end: feed the controller the exact set RealHost advertises and
-    // confirm a RealHost-dead cap is refused while a RealHost-backed cap the
-    // plugin declares is granted. This locks the wiring the daemons use.
-    use crate::realhost::RealHost;
-    let dir = tempfile::tempdir().unwrap();
-    let mut sup = PluginSupervisor::new(paths_in(dir.path()), false, None, "0.48.11")
-        .with_backend(Arc::new(RecordingBackend::default()))
-        .with_ungrantable_caps(RealHost::ungrantable_caps());
-    // recording.write and sensor.camera.register are dead on RealHost;
-    // mavlink.read is backed.
-    let manifest = "id: com.example.rec\nversion: 1.0.0\ncompatibility:\n  ados_version: \">=0.1.0,<2.0.0\"\nagent:\n  entrypoint: agent/py/x.py\n  permissions:\n    - recording.write\n    - sensor.camera.register\n    - mavlink.read\n";
-    let contents = parse_archive_bytes(build_unsigned_archive(manifest)).unwrap();
-    sup.install_contents(contents, Path::new("/tmp/rec.adosplug"))
-        .unwrap();
-    assert!(sup
-        .grant_permission("com.example.rec", "recording.write")
-        .is_err());
-    assert!(sup
-        .grant_permission("com.example.rec", "sensor.camera.register")
-        .is_err());
-    sup.grant_permission("com.example.rec", "mavlink.read")
-        .unwrap();
-    assert!(state::is_permission_granted(
-        sup.find_install("com.example.rec").unwrap(),
-        "mavlink.read"
-    ));
 }
 
 #[test]

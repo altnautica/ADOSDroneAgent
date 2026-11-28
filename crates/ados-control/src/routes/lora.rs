@@ -35,9 +35,9 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use crate::config_store::{section_path, update_config};
-use crate::routes::detail;
-use crate::state::AppState;
+use ados_control_core::config_store::{section_path, update_config};
+use ados_control_core::routes::detail;
+use ados_control_core::state::AppState;
 
 fn window(id: &str) -> Option<Duration> {
     ados_protocol::paths::max_age(id)
@@ -276,7 +276,13 @@ pub async fn put_lora(State(state): State<AppState>, body: Bytes) -> Response {
             continue;
         };
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        if !crate::probe::status_only(program, &args, crate::probe::PROBE_TIMEOUT).await {
+        if !ados_control_core::probe::status_only(
+            program,
+            &args,
+            ados_control_core::probe::PROBE_TIMEOUT,
+        )
+        .await
+        {
             tracing::warn!(command = %cmd.join(" "), "lora side-effect command failed");
         }
     }

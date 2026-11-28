@@ -2,7 +2,7 @@
 // horizon mark either side of it that follows roll and pitch, and a small
 // heading readout above it with a dark halo under its glyphs.
 
-import tokensJson from "@/shared/cockpit-spec/tokens.json";
+import tokensJson from "@ados/web-shared/cockpit-spec/tokens.json";
 
 export interface Palette {
   primary: string;

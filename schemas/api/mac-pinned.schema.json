@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /api/v1/network/mac/pin` answer. Fields in sorted wire order.",
+  "properties": {
+    "adapterKey": {
+      "type": "string"
+    },
+    "appliedLive": {
+      "type": "boolean"
+    },
+    "iface": {
+      "type": "string"
+    },
+    "mac": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "persisted": {
+      "type": "boolean"
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "adapterKey",
+    "appliedLive",
+    "iface",
+    "mac",
+    "note",
+    "persisted",
+    "status"
+  ],
+  "title": "MacPinned",
+  "type": "object"
+}

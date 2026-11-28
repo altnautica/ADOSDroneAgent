@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`PUT /wfb`: the stored channel and whether it reached the config. The same\nbody answers a write fault, with status 500 and `persist_error`.",
+  "properties": {
+    "channel": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "persist_error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "persisted": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "channel",
+    "persisted"
+  ],
+  "title": "WfbChannelWrite",
+  "type": "object"
+}

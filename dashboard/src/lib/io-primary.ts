@@ -2,8 +2,8 @@
 // armed or its arm state is unknown, and a refusal the agent raises anyway
 // (armed since the last reading) becomes an explicit force question.
 
-import { apiFetch } from "@/shared/api-fetch";
-import { withArmedRetry } from "@/shared/api/armed-retry";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 
 export type PrimaryBlock = "armed" | "unknown" | null;
 

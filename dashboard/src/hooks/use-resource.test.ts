@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/shared/api-fetch", () => ({
+vi.mock("@ados/web-shared/api-fetch.ts", () => ({
   apiFetch: vi.fn(async (path: string) => ({ path })),
 }));
 

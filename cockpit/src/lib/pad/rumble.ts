@@ -5,8 +5,8 @@
 // table (`@/shared/hud/pilot-feedback`), driven by `PilotFeedback`.
 
 import { RUMBLE, type RumblePulses } from "@/lib/pad/ds4-map";
-import { feedbackAlert } from "@/shared/hud/pilot-feedback";
-import { pilotFresh } from "@/shared/hud/pilot-fresh";
+import { feedbackAlert } from "@ados/web-shared/hud/pilot-feedback.ts";
+import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
 
 /** Runs the feedback table over the pilot frames a surface receives: each
  *  frame against the previous one, and a pilot state gone stale as a lost

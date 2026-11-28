@@ -60,12 +60,12 @@ use crate::env::{SERVICE_NAME, VENV_DIR};
 use crate::graph::{Step, StepKind, StepOutcome};
 use ados_term::exec;
 
-/// The set of systemd units that MUST be enabled for a profile's install to be
-/// complete: the unit table's `health_check` rows for the profile. Drone needs
-/// only the supervisor (its children are started dynamically). Ground station
-/// needs the supervisor plus the receive + AP + setup units that the systemd
-/// step enable-links. Every one is enabled by that step, so completeness never
-/// demands a unit the installer does not create.
+/// The set of systemd units that MUST be deployed (enabled or static) for a
+/// profile's install to be complete: the unit table's `health_check` rows for
+/// the profile. Drone needs only the supervisor (its children are started
+/// dynamically). Ground station needs the supervisor plus the receive + AP +
+/// setup units the systemd step deploys; the supervisor's start brings them
+/// up, so completeness never demands a unit the installer does not create.
 pub fn expected_profile_units(
     profile: &str,
     host: ados_protocol::host_kind::HostKind,
@@ -434,6 +434,10 @@ impl Step for Health {
 
         if misses.is_empty() {
             tracing::info!("install health gate: OK");
+            // The new build is up: only now drop the supervisor enable links
+            // the units no longer declare (a failed run rolls back to a
+            // supervisor that relies on them).
+            crate::steps::systemd::prune_stale_supervisor_wants();
             StepOutcome::Ok
         } else {
             // Record each miss as a Required failure so the result names them

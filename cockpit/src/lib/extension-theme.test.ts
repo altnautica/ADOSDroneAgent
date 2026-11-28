@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { followTheme, themeChangedEvent } from "@/lib/extension-theme";
 import type { RpcEnvelope } from "@/lib/plugin-host";
-import { EXTENSION_THEMES } from "@/shared/extension-theme.generated";
+import { EXTENSION_THEMES } from "@ados/web-shared/extension-theme.generated.ts";
 import { useSettingsStore } from "@/stores/settings-store";
 
 afterEach(() => useSettingsStore.setState({ theme: "dark" }));

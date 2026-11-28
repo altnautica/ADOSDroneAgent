@@ -11,11 +11,11 @@
 //! source, the sidecars and FC heartbeat liveness stay on steady wall time.
 //!
 //! The swarm controller and the vehicle state take `Instant`s, so ADOS time is
-//! handed out as one: the real `Instant::now()` on wall, a fixed anchor plus
-//! the sim time on sim. Instants from [`RouterClock::now`] are only compared
-//! with each other; the files that hold them are on the clock-seam list
-//! (`scripts/clock-seam-allow.txt`), where a wall `Instant::now()` fails the
-//! guard.
+//! handed out as one through [`ados_time::InstantClock`]: the real
+//! `Instant::now()` on wall, a fixed anchor plus the sim time on sim. Instants
+//! from [`RouterClock::now`] are only compared with each other; the files that
+//! hold them are on the clock-seam list (`scripts/clock-seam-allow.txt`),
+//! where a wall `Instant::now()` fails the guard.
 //!
 //! Under `simulation.clock_mode: lockstep` each control lane (the request
 //! ticks, the swarm control loop) is a participant of the simulator's
@@ -27,14 +27,13 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use ados_config::simulation::SimulationGate;
-use ados_time::{Clock, FeedPeer, Interval, Participant};
+use ados_time::{Clock, FeedPeer, InstantClock, Interval, Participant};
 
-/// ADOS time for the router, as `Instant`s.
+/// ADOS time for the router, as `Instant`s, plus the lockstep barrier its
+/// control lanes join.
 #[derive(Clone)]
 pub struct RouterClock {
-    clock: Clock,
-    /// The `Instant` sim time 0 maps to.
-    anchor: Instant,
+    instants: InstantClock,
     /// The lockstep barrier's participants socket, under lockstep.
     lockstep: Option<PathBuf>,
 }
@@ -47,8 +46,7 @@ impl RouterClock {
 
     pub fn new(clock: Clock) -> Self {
         Self {
-            clock,
-            anchor: Instant::now(),
+            instants: InstantClock::new(clock),
             lockstep: None,
         }
     }
@@ -71,16 +69,13 @@ impl RouterClock {
 
     /// `wall` or `sim`.
     pub fn source(&self) -> &'static str {
-        self.clock.source()
+        self.instants.clock().source()
     }
 
     /// ADOS time now. On sim it stands still while the simulator is paused or
     /// its feed is stale, and reads the anchor before the first tick.
     pub fn now(&self) -> Instant {
-        match &self.clock {
-            Clock::Wall(_) => Instant::now(),
-            Clock::Sim(_) => self.anchor + Duration::from_nanos(self.clock.now_ns()),
-        }
+        self.instants.now()
     }
 
     /// ADOS time elapsed since `at`, a stamp taken from [`Self::now`].
@@ -91,13 +86,13 @@ impl RouterClock {
     /// ADOS time in nanoseconds since the clock began (wall) or the run
     /// began (sim), for a stamp kept in an atomic.
     pub fn now_ns(&self) -> u64 {
-        self.clock.now_ns()
+        self.instants.clock().now_ns()
     }
 
     /// A periodic timer on ADOS time: the first tick is immediate, missed
     /// ticks are skipped, and on sim it stops while the feed is stale.
     pub fn interval(&self, period: Duration) -> Interval {
-        self.clock.interval(period)
+        self.instants.clock().interval(period)
     }
 }
 

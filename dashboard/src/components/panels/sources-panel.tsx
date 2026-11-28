@@ -10,7 +10,7 @@ import {
 import { useNow } from "@/hooks/use-now";
 import { useResource } from "@/hooks/use-resource";
 import { liveData } from "@/lib/freshness";
-import { fmtBitrate } from "@/shared/format";
+import { fmtBitrate } from "@ados/web-shared/format.ts";
 
 // GET /api/v1/ground-station/wfb/receiver/combined — the receiver's combined
 // FEC output. Every counter is null under `stale: true` (nothing is reporting).

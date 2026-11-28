@@ -34,7 +34,7 @@ impl FcConnection {
         let mut pc = self.params.lock().await;
         let changed = pc.set(name, value, param_type);
         let pruned = pc.note_fetched(name, slot.0, slot.1) > 0;
-        let sweeping = self.param_priming.load(Ordering::Relaxed);
+        let sweeping = self.param_priming();
         let write_now =
             pruned || (changed && !sweeping) || since_save.elapsed() >= PARAM_SAVE_DEBOUNCE;
         if !write_now {
@@ -99,8 +99,7 @@ impl FcConnection {
             let link_gen = self.begin_session(write_half, &port, baud).await;
             // A board identified as MSP by its USB descriptor is proven by
             // identity: it stays silent until a ground station polls it.
-            let unproven = self.opened_unproven.load(Ordering::Relaxed)
-                && self.fc_variant.lock().await.is_none();
+            let unproven = self.opened_unproven.load(Ordering::Relaxed) && !self.is_msp_fc();
 
             tokio::select! {
                 _ = self.read_loop(read_half) => {}
@@ -108,7 +107,7 @@ impl FcConnection {
                 // the read half and fall through to the re-open below, which
                 // installs a fresh writer; do not declare the FC disconnected
                 // permanently for what may be a transient write error.
-                _ = self.reconnect_requested(link_gen) => {
+                _ = self.io.reconnect_requested(link_gen) => {
                     tracing::warn!("fc_write_failed_reconnecting");
                 }
                 _ = self.unproven_link_expired(), if unproven => {
@@ -116,8 +115,8 @@ impl FcConnection {
                 }
                 _ = cancel.wait() => {
                     self.connected.store(false, Ordering::Relaxed);
-                    *self.last_heartbeat_at.lock().await = None;
-                    *self.writer.lock().await = None;
+                    self.liveness.lock().heartbeat_at = None;
+                    self.io.clear().await;
                     return;
                 }
             }
@@ -145,15 +144,14 @@ impl FcConnection {
     pub async fn begin_session(&self, write_half: BoxedWriteHalf, port: &str, baud: u32) -> u64 {
         // A transport opened — clear the unreachable flag.
         self.open_failed.store(false, Ordering::Relaxed);
-        *self.port.lock().await = port.to_string();
         // Identify an MSP FC (Betaflight/iNav) by the opened port's USB
         // descriptor — the passive signal that survives the silent-until-
-        // polled blind spot of the byte sniff.
-        *self.fc_variant.lock().await = fc_variant_for_port(port);
-        self.baud.store(baud, Ordering::Relaxed);
-        *self.fc_device.lock().await = link_state::canonical_fc_device(port).await;
+        // polled blind spot of the byte sniff — and publish the link's
+        // identity whole.
+        self.identity
+            .send_replace(FcIdentity::opened(port, baud).await);
         self.fc_signed.store(false, Ordering::Relaxed);
-        if self.command_down_gated() {
+        let link_gen = if self.command_down_gated() {
             // MAVLink-over-ELRS, telemetry-only: install NO writer. With no
             // writer every send path is a no-op (send_bytes early-returns),
             // so the companion heartbeat, stream-interval requests, param
@@ -166,19 +164,14 @@ impl FcConnection {
             // command marker restores the writer (the else branch) for the
             // bench-validated command lane.
             drop(write_half);
-            let mut writer = self.writer.lock().await;
-            *writer = None;
-            self.next_link_gen();
-            drop(writer);
+            let link_gen = self.io.install(None).await;
             tracing::info!(port = %port, baud, "fc_connected_crsf_mavlink_command_down_gated");
+            link_gen
         } else {
-            let mut writer = self.writer.lock().await;
-            *writer = Some(write_half);
-            self.next_link_gen();
-            drop(writer);
+            let link_gen = self.io.install(Some(write_half)).await;
             tracing::info!(port = %port, baud, "fc_connected");
-        }
-        let link_gen = self.link_gen();
+            link_gen
+        };
         self.connected.store(true, Ordering::Relaxed);
         self.stamp_last_msg();
         self.link_proven.store(false, Ordering::Relaxed);
@@ -191,18 +184,11 @@ impl FcConnection {
     /// HEARTBEAT arrives again.
     pub async fn end_session(&self) {
         self.connected.store(false, Ordering::Relaxed);
-        *self.last_heartbeat_at.lock().await = None;
-        *self.last_msp_at.lock().await = None;
-        *self.msp_armed.lock().await = None;
-        *self.fc_variant.lock().await = None;
-        *self.fc_device.lock().await = None;
+        self.liveness.reset();
+        self.identity.send_modify(FcIdentity::close);
         self.fc_signed.store(false, Ordering::Relaxed);
-        self.msp_warned.store(false, Ordering::Relaxed);
-        *self.writer.lock().await = None;
-        self.param_priming.store(false, Ordering::Relaxed);
-        *self.param_sweep_started.lock().await = None;
-        *self.param_last_request.lock().await = None;
-        self.param_last_cached_count.store(0, Ordering::Relaxed);
+        self.io.clear().await;
+        self.sched.end_link();
         self.sensor_streams.reset_link();
         self.stream_watch.reset();
         tracing::warn!("fc_disconnected");
@@ -227,8 +213,7 @@ impl FcConnection {
     /// link reports as connected (port `demo`, baud 0) for the run's lifetime.
     /// Returns only on shutdown via `cancel`.
     pub async fn run_demo(&self, cancel: Shutdown) {
-        *self.port.lock().await = "demo".to_string();
-        self.baud.store(0, Ordering::Relaxed);
+        self.identity.send_replace(FcIdentity::demo());
         self.connected.store(true, Ordering::Relaxed);
         self.stamp_last_msg();
         tracing::info!("fc_demo_started");
@@ -282,7 +267,7 @@ impl FcConnection {
     }
 
     pub(super) async fn read_loop(&self, mut reader: BoxedReadHalf) {
-        let mut session = self.link_session().await;
+        let mut session = self.link_session();
         let mut chunk = [0u8; 2048];
         loop {
             let n = match reader.read(&mut chunk).await {

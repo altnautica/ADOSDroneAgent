@@ -20,11 +20,6 @@ use ados_protocol::mavlink::ardupilotmega::{MavAutopilot, MavType};
 use ados_protocol::mavlink::GUID_OPTIONS_THRUST;
 use serde::Deserialize;
 
-/// Where the MAVLink router persists its parameter cache. Mirrors the router's
-/// `param_cache::DEFAULT_PARAMS_PATH`; the two are separate binaries with no
-/// shared crate, so the constant is duplicated as `ados-control` does.
-pub(super) const PARAMS_PATH: &str = "/var/lib/ados/params.json";
-
 /// The longest a verdict is reused while neither file appears to change, so a
 /// rewrite the file stamp cannot tell apart still lands within this bound.
 const REREAD_AFTER: Duration = Duration::from_secs(1);
@@ -160,6 +155,17 @@ impl ThrustSemantics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_host_reads_the_cache_the_router_writes() {
+        // One shared resolver for writer and reader, so `ADOS_PARAMS_JSON`
+        // relocates both.
+        let host = crate::realhost::RealHost::new();
+        assert_eq!(
+            host.thrust_semantics.params_path,
+            ados_protocol::state_paths::params_json()
+        );
+    }
 
     const ARDUPILOT: u8 = 3;
     const PX4: u8 = 12;

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendCommand, type CommandResponse } from "@/lib/api";
 import type * as Api from "@/lib/api";
 import { demoPilotData } from "@/lib/mock-layers";
-import { parsePilotState } from "@/shared/hud/cockpit-frames";
-import { specText } from "@/shared/hud/spec-text";
+import { parsePilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useNavStreamStore, type NavStreamState } from "@/stores/nav-stream-store";
 
 import { fcFailsafeForPause, FC_RECOVERY_MODES, forgetCommandedModes } from "@/lib/fc-failsafe";

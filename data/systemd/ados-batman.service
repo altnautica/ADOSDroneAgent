@@ -39,6 +39,3 @@ MemoryMax=64M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-batman
-
-[Install]
-WantedBy=ados-supervisor.service

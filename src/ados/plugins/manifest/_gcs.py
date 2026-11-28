@@ -6,9 +6,10 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from ados.plugins._slots_generated import PLUGIN_SLOTS
 from ados.plugins.capabilities import is_known_gcs_capability
 from ados.plugins.errors import ManifestError
-from ados.plugins.manifest._agent_parts import _validate_entrypoint
+from ados.plugins.manifest._agent_parts import McpTool, _validate_entrypoint
 from ados.plugins.manifest._common import (
     CONTRIBUTION_ID_PATTERN,
     PermissionRef,
@@ -120,8 +121,8 @@ class GcsContributes(_StrictModel):
     # MCP tool / resource / prompt contributions for the GCS half (schema v3).
     # The GCS contribution registry reads these to assemble the MCP tools/list;
     # a GCS-only plugin's tools route through the GCS bridge (no agent socket).
-    # Free-form and additive like ``skills``. Exposure needs the mcp.expose cap.
-    tools: list[dict[str, Any]] = Field(default_factory=list)
+    # Resources and prompts stay free-form. Exposure needs the mcp.expose cap.
+    tools: list[McpTool] = Field(default_factory=list)
     resources: list[dict[str, Any]] = Field(default_factory=list)
     prompts: list[dict[str, Any]] = Field(default_factory=list)
     # Plugin settings rendered by the GCS settings surface. Free-form; the
@@ -133,6 +134,19 @@ class GcsContributes(_StrictModel):
     mission_templates: list[dict[str, Any]] = Field(default_factory=list)
     agent_pages: list[AgentPage] = Field(default_factory=list)
     node_surfaces: list[NodeSurface] = Field(default_factory=list)
+
+    @field_validator("panels", "overlays", "notifications")
+    @classmethod
+    def _validate_slots(cls, v: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """A declared ``slot`` names one the host can mount: an unknown one
+        would parse everywhere and then never appear."""
+        for entry in v:
+            slot = entry.get("slot")
+            if slot is not None and slot not in PLUGIN_SLOTS:
+                raise ManifestError(
+                    f"slot {slot!r} is not a host slot (one of {', '.join(PLUGIN_SLOTS)})"
+                )
+        return v
 
     @model_validator(mode="after")
     def _validate_pages_and_surfaces(self) -> GcsContributes:

@@ -12,10 +12,10 @@ import { sendCommand } from "@/lib/api";
 import { EKF_AXES, EKF_SETS, ekfFlagWords, extNavLine, sourceWord } from "@/lib/ekf-sources";
 import { ackText } from "@/lib/mav-result";
 import { cn } from "@/lib/utils";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { navSourceTextEn, type NavSourceResult } from "@/shared/hud/nav-source";
-import { specText } from "@/shared/hud/spec-text";
-import type { NavState } from "@/shared/hud/nav-types";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { navSourceTextEn, type NavSourceResult } from "@ados/web-shared/hud/nav-source.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import type { NavState } from "@ados/web-shared/hud/nav-types.ts";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 

@@ -70,8 +70,8 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::config_store::{section_path, update_config, ConfigWriteError};
-use crate::state::AppState;
+use ados_control_core::config_store::{section_path, update_config, ConfigWriteError};
+use ados_control_core::state::AppState;
 
 // ---------------------------------------------------------------------------
 // Persist: the arm flag, and only the arm flag.
@@ -99,7 +99,7 @@ fn persist_auto_pair_flag(config_path: &Path, enabled: bool) -> Result<(), Confi
 /// reads a forced one-shot, so a force recorded now would sit in the proof
 /// record and fire whenever the latch is next enabled.
 fn rearm_latch_enabled(config_path: &Path) -> bool {
-    crate::config::load_config_object(config_path)
+    ados_control_core::config::load_config_object(config_path)
         .pointer("/video/wfb/pair_rearm/enabled")
         .and_then(Value::as_bool)
         .unwrap_or(true)
@@ -111,7 +111,7 @@ fn rearm_latch_enabled(config_path: &Path) -> bool {
 
 /// The `PUT /api/wfb/pair/auto-pair` request body: the required `enabled` bool
 /// plus an optional `force` that overrides the re-arm refusal on a paired rig.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct AutoPairToggleRequest {
     pub enabled: bool,
     /// Re-arm a rig that already holds a key, without deleting that key.
@@ -151,7 +151,7 @@ pub async fn put_auto_pair(
         &paths.wfb_key_dir,
         Path::new(ados_protocol::pair_proof::PAIR_PROOF_PATH),
         &ados_protocol::pair_proof::auto_pair_retry_path(),
-        crate::wfb_pair_state::bind_role(paths),
+        ados_control_core::wfb_pair_state::bind_role(paths),
         req.enabled,
         req.force,
     )
@@ -198,7 +198,7 @@ fn put_auto_pair_at(
     enabled: bool,
     force: bool,
 ) -> Response {
-    let status = crate::wfb_pair_state::status(config_path, key_dir, role);
+    let status = ados_control_core::wfb_pair_state::status(config_path, key_dir, role);
     // The response reports the REQUESTED flag, not the stored one.
     let mut body = Value::Object(status.to_json());
     body["auto_pair_enabled"] = json!(enabled);

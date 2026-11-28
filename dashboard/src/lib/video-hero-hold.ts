@@ -5,8 +5,8 @@
 // (`@/shared/hero-hold`).
 
 import { LEASE_OWNER } from "@/lib/lease-owner";
-import { createHeroHold } from "@/shared/hero-hold";
-import type { AgentProfile } from "@/shared/use-profile";
+import { createHeroHold } from "@ados/web-shared/hero-hold.ts";
+import type { AgentProfile } from "@ados/web-shared/use-profile.ts";
 
 export const PANEL_HERO_HOLD = createHeroHold(LEASE_OWNER);
 

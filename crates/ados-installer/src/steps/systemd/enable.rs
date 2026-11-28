@@ -8,6 +8,13 @@ use super::*;
 /// the count deployed, or an error when the source dir is absent (Required: no
 /// units means no agent).
 pub(super) fn deploy_units(systemd_src: &Path) -> anyhow::Result<usize> {
+    deploy_units_in(systemd_src, Path::new(SYSTEMD_DIR))
+}
+
+/// [`deploy_units`] against an injected unit dir. It never touches an enable
+/// link: the stale supervisor links go only once health passes
+/// ([`prune_stale_supervisor_wants`]).
+pub(super) fn deploy_units_in(systemd_src: &Path, systemd_dir: &Path) -> anyhow::Result<usize> {
     let read = std::fs::read_dir(systemd_src)
         .map_err(|e| anyhow::anyhow!("cannot read {}: {e}", systemd_src.display()))?;
     let mut count = 0usize;
@@ -32,7 +39,7 @@ pub(super) fn deploy_units(systemd_src: &Path) -> anyhow::Result<usize> {
         // The packaged units hard-code /opt/ados/venv; rewrite to the resolved
         // venv dir (identical today, but mirrors the bash sed for safety).
         let rewritten = body.replace("/opt/ados/venv", env::VENV_DIR);
-        let dest = Path::new(SYSTEMD_DIR).join(name);
+        let dest = systemd_dir.join(name);
         std::fs::write(&dest, rewritten)
             .map_err(|e| anyhow::anyhow!("write {} failed: {e}", dest.display()))?;
         count += 1;
@@ -41,6 +48,55 @@ pub(super) fn deploy_units(systemd_src: &Path) -> anyhow::Result<usize> {
         anyhow::bail!("no ados unit files found under {}", systemd_src.display());
     }
     Ok(count)
+}
+
+/// The directory of the supervisor's `Wants=` enable links.
+const SUPERVISOR_WANTS: &str = "ados-supervisor.service.wants";
+
+/// Whether a unit body's `[Install]` names the supervisor in `WantedBy=`.
+fn wanted_by_supervisor(body: &str) -> bool {
+    body.lines().any(|l| {
+        l.trim()
+            .strip_prefix("WantedBy=")
+            .is_some_and(|v| v.split_whitespace().any(|u| u == "ados-supervisor.service"))
+    })
+}
+
+/// Drop the supervisor enable link of every deployed unit that no longer
+/// declares `WantedBy=ados-supervisor.service`, then reload systemd. Run only
+/// once the install's health gate passed.
+///
+/// The supervisor's start is the gate for the units it manages, so none of
+/// them is `WantedBy=` it. A node upgraded from a release where they were
+/// still carries their links, and systemd follows a link whatever the unit file
+/// now says: every linked unit would come up with the supervisor, past its
+/// profile and headless gates. Before health passes the links stay: a failed
+/// run rolls back to a supervisor that relies on them, and the rollback's unit
+/// restore covers a run that fails later.
+pub(crate) fn prune_stale_supervisor_wants() {
+    if prune_stale_supervisor_wants_in(Path::new(SYSTEMD_DIR)) > 0 {
+        let _ = exec::run("systemctl", &["daemon-reload"]);
+    }
+}
+
+/// [`prune_stale_supervisor_wants`] against an injected unit dir, without the
+/// reload. Returns how many links it removed. A link whose unit file is not
+/// deployed is left to the retired-unit prune.
+pub(super) fn prune_stale_supervisor_wants_in(systemd_dir: &Path) -> usize {
+    let Ok(read) = std::fs::read_dir(systemd_dir.join(SUPERVISOR_WANTS)) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in read.flatten() {
+        let Ok(body) = std::fs::read_to_string(systemd_dir.join(entry.file_name())) else {
+            continue;
+        };
+        if !wanted_by_supervisor(&body) && std::fs::remove_file(entry.path()).is_ok() {
+            tracing::info!(unit = ?entry.file_name(), "removed a stale supervisor enable link");
+            removed += 1;
+        }
+    }
+    removed
 }
 
 /// Deploy the udev rules from the source `data/udev` dir to

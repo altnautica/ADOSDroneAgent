@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT /client/join` request body: a required `ssid`, an optional `passphrase`, and an optional `force` flag\n(defaulting false).",
+  "properties": {
+    "force": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "passphrase": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ssid": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "ssid"
+  ],
+  "title": "WifiJoinRequest",
+  "type": "object"
+}

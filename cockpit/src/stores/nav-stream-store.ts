@@ -14,7 +14,7 @@ import {
   mergeOccupancy,
   type OccupancyGrid,
   type TrailPoint,
-} from "@/shared/hud/local-frame";
+} from "@ados/web-shared/hud/local-frame.ts";
 import type {
   FollowEvent,
   FollowState,
@@ -23,9 +23,9 @@ import type {
   NavScan,
   NavState,
   OccupancyLive,
-} from "@/shared/hud/nav-types";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import type { DesignatedRef } from "@/shared/hud/target-state";
+} from "@ados/web-shared/hud/nav-types.ts";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import type { DesignatedRef } from "@ados/web-shared/hud/target-state.ts";
 
 /** One received frame and the epoch ms it arrived. */
 export interface Stamped<T> {

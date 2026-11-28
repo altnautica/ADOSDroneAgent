@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/pairing/accept` reply. Every field is always present, null\nwhere it does not apply: `ok` carries the outcome, `error` + `message` a\nfailure, the other three a success.",
+  "properties": {
+    "device_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "owner_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "paired_at": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "ok",
+    "error",
+    "message",
+    "owner_id",
+    "paired_at",
+    "device_id"
+  ],
+  "title": "AcceptCodeResponse",
+  "type": "object"
+}

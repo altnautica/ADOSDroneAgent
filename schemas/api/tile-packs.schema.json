@@ -1,0 +1,72 @@
+{
+  "$defs": {
+    "PackInfo": {
+      "description": "One entry of the pack listing. Fields are in key order, the order the\nlisting has always been written in.",
+      "properties": {
+        "bounds": {
+          "description": "`[minLon, minLat, maxLon, maxLat]`, always four entries.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "etag": {
+          "type": "string"
+        },
+        "maxzoom": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minzoom": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tile_type": {
+          "type": "string"
+        },
+        "usable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bounds",
+        "etag",
+        "maxzoom",
+        "minzoom",
+        "name",
+        "size_bytes",
+        "tile_type",
+        "usable"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /tiles`: the field tile packs on this station, sorted by name.",
+  "properties": {
+    "packs": {
+      "items": {
+        "$ref": "#/$defs/PackInfo"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "packs"
+  ],
+  "title": "TilePacks",
+  "type": "object"
+}

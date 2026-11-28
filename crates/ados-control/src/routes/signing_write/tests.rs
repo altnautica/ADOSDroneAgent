@@ -166,9 +166,9 @@ fn enrolled_at_matches_python_isoformat_seconds() {
 /// whose state snapshot reports the FC connected (so the gate passes). The
 /// other seams are inert defaults the signing-write routes never touch.
 fn state_with_mavlink(sock: std::path::PathBuf, fc_connected: bool) -> AppState {
-    use crate::auth::PairingState;
-    use crate::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
-    use crate::state::PairingPaths;
+    use ados_control_core::auth::PairingState;
+    use ados_control_core::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
+    use ados_control_core::state::PairingPaths;
     use std::sync::Arc;
 
     let dir = sock.parent().unwrap().to_path_buf();
@@ -192,10 +192,10 @@ fn state_with_mavlink(sock: std::path::PathBuf, fc_connected: bool) -> AppState 
         LogdQueryClient::new(dir.join("logd-query.sock")),
         dir.join("board.json"),
         pairing_paths,
-        std::sync::Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+        std::sync::Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
             dir.join("dashboard-pin.json"),
         )),
-        std::sync::Arc::new(crate::mcp::McpTokenStore::with_path(
+        std::sync::Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
             dir.join("mcp-token.json"),
         )),
     )
@@ -303,7 +303,8 @@ async fn enroll_is_verified_by_a_frame_signed_with_the_new_key() {
 
     let state = state_with_mavlink(sock.clone(), true);
     let body = enroll_body(&key);
-    let handle = tokio::spawn(async move { enroll_fc(State(state), Json(body)).await });
+    let handle =
+        tokio::spawn(async move { enroll_fc(State(state), Json(body)).await.into_response() });
 
     let frames = server.await.unwrap();
     assert_eq!(frames.len(), 2, "the enroll sends the frame twice");
@@ -353,7 +354,9 @@ async fn enroll_is_unverified_when_no_frame_carries_the_new_key() {
         ],
     );
     let state = state_with_mavlink(sock, true);
-    let resp = enroll_fc(State(state), Json(enroll_body(&key))).await;
+    let resp = enroll_fc(State(state), Json(enroll_body(&key)))
+        .await
+        .into_response();
     server.await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let value = body_json(resp).await;
@@ -373,7 +376,7 @@ async fn enroll_with_fc_disconnected_is_a_503() {
         target_component: Some(1),
         agent_holds_key: false,
     };
-    let resp = enroll_fc(State(state), Json(body)).await;
+    let resp = enroll_fc(State(state), Json(body)).await.into_response();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     let value = body_json(resp).await;
     assert_eq!(value, json!({ "detail": "FC not connected" }));
@@ -391,7 +394,7 @@ async fn enroll_with_a_bad_key_is_a_400_with_the_parse_message() {
         target_component: Some(1),
         agent_holds_key: false,
     };
-    let resp = enroll_fc(State(state), Json(body)).await;
+    let resp = enroll_fc(State(state), Json(body)).await.into_response();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     let value = body_json(resp).await;
     assert_eq!(
@@ -413,7 +416,7 @@ async fn enroll_with_an_absent_socket_is_the_link_unavailable_503() {
         target_component: Some(1),
         agent_holds_key: false,
     };
-    let resp = enroll_fc(State(state), Json(body)).await;
+    let resp = enroll_fc(State(state), Json(body)).await.into_response();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     let value = body_json(resp).await;
     assert_eq!(
@@ -437,7 +440,7 @@ async fn disable_is_verified_by_an_unsigned_frame_from_the_fc() {
     );
 
     let state = state_with_mavlink(sock, true);
-    let resp = disable_on_fc(State(state), None).await;
+    let resp = disable_on_fc(State(state), None).await.into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     let value = body_json(resp).await;
     assert_eq!(value, json!({ "sent": true, "verified": true }));
@@ -467,7 +470,7 @@ async fn disable_is_unverified_while_the_fc_still_signs() {
         vec![sign(fc_heartbeat(1), &key), sign(fc_heartbeat(1), &key)],
     );
     let state = state_with_mavlink(sock, true);
-    let resp = disable_on_fc(State(state), None).await;
+    let resp = disable_on_fc(State(state), None).await.into_response();
     server.await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(
@@ -481,7 +484,7 @@ async fn disable_with_fc_disconnected_is_a_503() {
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("mavlink.sock");
     let state = state_with_mavlink(sock, false);
-    let resp = disable_on_fc(State(state), None).await;
+    let resp = disable_on_fc(State(state), None).await.into_response();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
         body_json(resp).await,
@@ -494,7 +497,7 @@ async fn disable_with_an_absent_socket_is_the_link_unavailable_503() {
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("absent.sock");
     let state = state_with_mavlink(sock, true);
-    let resp = disable_on_fc(State(state), None).await;
+    let resp = disable_on_fc(State(state), None).await.into_response();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
         body_json(resp).await,
@@ -516,7 +519,7 @@ async fn enroll_holding(flag: bool, key: &[u8]) -> (Value, std::path::PathBuf, t
     let state = state_with_mavlink(sock, true);
     let mut body = enroll_body(key);
     body.agent_holds_key = true;
-    let resp = enroll_fc(State(state), Json(body)).await;
+    let resp = enroll_fc(State(state), Json(body)).await.into_response();
     server.await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     let path = dir.path().join(AGENT_KEY_FILE);
@@ -548,7 +551,9 @@ async fn disable_deletes_the_agent_held_key() {
     std::fs::write(&key_path, [5u8; 32]).unwrap();
     let sock = dir.path().join("mavlink.sock");
     let server = fake_router(UnixListener::bind(&sock).unwrap(), 1, vec![fc_heartbeat(1)]);
-    let resp = disable_on_fc(State(state_with_mavlink(sock, true)), None).await;
+    let resp = disable_on_fc(State(state_with_mavlink(sock, true)), None)
+        .await
+        .into_response();
     server.await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     assert!(!key_path.exists());

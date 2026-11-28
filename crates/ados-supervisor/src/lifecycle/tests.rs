@@ -20,6 +20,7 @@ fn cfg_with_role_path(profile_wire: &str, role_path: &Path) -> AgentConfig {
         video_enabled: true,
         video_network_source: None,
         vision_enabled: false,
+        npu_sidecar_wanted: true,
         declared_cameras: Default::default(),
         cloud_relay_enabled: false,
         configured_gs_role: "direct".to_string(),
@@ -225,6 +226,9 @@ struct MockProcessManager {
     clean_exit: std::sync::atomic::AtomicBool,
     /// When set, every start is skipped on an unmet unit condition.
     condition_unmet: std::sync::atomic::AtomicBool,
+    /// When set, every unit reads as on its way somewhere: systemd is
+    /// starting it or waiting out an automatic restart.
+    in_transition: std::sync::atomic::AtomicBool,
 }
 
 impl MockProcessManager {
@@ -239,6 +243,7 @@ impl MockProcessManager {
             supervisor_job_pending: std::sync::atomic::AtomicBool::new(false),
             clean_exit: std::sync::atomic::AtomicBool::new(false),
             condition_unmet: std::sync::atomic::AtomicBool::new(false),
+            in_transition: std::sync::atomic::AtomicBool::new(false),
         }
     }
     fn record(&self, verb: &str, unit: &str) {
@@ -266,6 +271,14 @@ impl MockProcessManager {
     fn deactivate_all(&self) {
         self.all_inactive
             .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn reactivate_all(&self) {
+        self.all_inactive
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn set_transitioning(&self, on: bool) {
+        self.in_transition
+            .store(on, std::sync::atomic::Ordering::Relaxed);
     }
     fn fail_probes(&self) {
         self.probes_fail
@@ -326,6 +339,13 @@ impl ProcessManager for MockProcessManager {
                 && self
                     .supervisor_job_pending
                     .load(std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+    async fn transitioning(&self, unit: &str) -> Option<bool> {
+        self.record("transitioning", unit);
+        Some(
+            self.in_transition
+                .load(std::sync::atomic::Ordering::Relaxed),
         )
     }
     async fn exited_cleanly(&self, unit: &str) -> Option<bool> {
@@ -649,8 +669,11 @@ async fn a_crash_looping_service_is_still_retried_on_the_fixed_cadence() {
         "a crash-looping service must be retried; due={due:?}"
     );
 
-    // The failures are all still inside the window; the next retry takes.
+    // The failures are all still inside the window, and nothing is bringing
+    // the unit back (its start was refused, so systemd has no restart
+    // pending): the next parked start takes.
     pm.let_starts_succeed();
+    pm.deactivate_all();
     sup.reconcile_services().await;
     assert_eq!(
         sup.services[i].state,
@@ -663,6 +686,91 @@ async fn a_crash_looping_service_is_still_retried_on_the_fixed_cadence() {
         calls.contains(&"reset_failed:ados-control".to_string()),
         "the retry must clear the start-limit latch; calls={calls:?}"
     );
+    let starts = calls
+        .iter()
+        .filter(|c| c.as_str() == "start:ados-control")
+        .count();
+    assert_eq!(starts, 7, "calls={calls:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_death_is_left_to_systemd_and_recorded_when_it_comes_back() {
+    // One restart owner: every supervised unit runs `Restart=always` with no
+    // start limit. A second `systemctl start` from here cut systemd's restart
+    // wait short and raced its own restart of the same unit.
+    let pm = Arc::new(MockProcessManager::new());
+    let bind = Arc::new(BindOrchestrator::new());
+    let mut sup = Supervisor::with_process_manager(cfg("drone"), bind, pm.clone());
+    assert!(sup.start_service("ados-mavlink").await);
+    let i = sup.index_of("ados-mavlink").unwrap();
+    let starts = |m: &MockProcessManager| {
+        m.calls()
+            .iter()
+            .filter(|c| c.as_str() == "start:ados-mavlink")
+            .count()
+    };
+
+    // It dies, and systemd is waiting out RestartSec.
+    pm.deactivate_all();
+    pm.set_transitioning(true);
+    sup.reconcile_services().await;
+    assert_eq!(sup.services[i].state, ServiceState::Failed);
+    assert_eq!(sup.services[i].failure_times.len(), 1);
+    // The parked cooldown runs on the wall clock: clear it rather than wait.
+    sup.services[i].last_retry_at = None;
+    sup.reconcile_services().await;
+    assert_eq!(
+        starts(&pm),
+        1,
+        "systemd owns the restart; calls={:?}",
+        pm.calls()
+    );
+    assert!(pm
+        .calls()
+        .contains(&"transitioning:ados-mavlink".to_string()));
+
+    // systemd brought it back: the row reads running, still with no start
+    // from here.
+    pm.reactivate_all();
+    pm.set_transitioning(false);
+    sup.services[i].last_retry_at = None;
+    sup.reconcile_services().await;
+    assert_eq!(sup.services[i].state, ServiceState::Running);
+    assert_eq!(starts(&pm), 1, "calls={:?}", pm.calls());
+}
+
+#[tokio::test(start_paused = true)]
+async fn adoption_covers_only_the_units_the_installer_starts() {
+    // A row only this process starts (the FC router) is never adopted: if it
+    // runs outside the supervised set, something else started it, and the
+    // gate is this process's start.
+    let pm = Arc::new(MockProcessManager::new());
+    let bind = Arc::new(BindOrchestrator::new());
+    let mut sup = Supervisor::with_process_manager(cfg("drone"), bind, pm.clone());
+    sup.reconcile_services().await;
+    let state = |name: &str| sup.services[sup.index_of(name).unwrap()].state;
+    assert_eq!(state("ados-mavlink"), ServiceState::Stopped);
+    assert_eq!(state("ados-control"), ServiceState::Running);
+}
+
+/// No supervised unit is pulled up by an enable link on the supervisor: its
+/// start is the gate. A `WantedBy=ados-supervisor.service` link brought a unit
+/// up with the supervisor whatever the profile, role or headless gate said.
+#[test]
+fn no_supervised_unit_is_wanted_by_the_supervisor() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/systemd");
+    for spec in build_specs() {
+        let path = dir.join(format!("{}.service", spec.name));
+        let body = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+        assert!(
+            !body
+                .lines()
+                .any(|l| l.trim().starts_with("WantedBy=") && l.contains("ados-supervisor")),
+            "{} is WantedBy the supervisor",
+            spec.name
+        );
+    }
 }
 
 #[tokio::test(start_paused = true)]

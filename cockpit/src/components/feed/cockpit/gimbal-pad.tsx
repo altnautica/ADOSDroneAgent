@@ -6,7 +6,7 @@ import { runCameraAction } from "@/lib/camera-actions";
 import { FLIGHT_PX } from "@/lib/flight-layout";
 import { GIMBAL_KEY_DPS, GIMBAL_MAX_DPS } from "@/lib/gimbal-rate";
 import { pressOrExplain } from "@/lib/zone-press";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 import { useCameraReason } from "./camera-reason";
 

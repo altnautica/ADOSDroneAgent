@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { TopBar } from "@/components/feed/cockpit/top-bar";
 import { linkCell, TOP_BAR_LINK } from "@/lib/flight-layout";
-import { parsePilotState } from "@/shared/hud/cockpit-frames";
+import { parsePilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { INITIAL_FLIGHT_STATE, useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 import { useStatusStore } from "@/stores/status-store";

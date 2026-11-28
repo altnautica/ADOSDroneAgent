@@ -2,8 +2,8 @@
 // session. Stop closes the session (no resume), so it is fired from a guarded
 // button; REC and MARK are plain. The extension answers 404 when absent.
 
-import { apiFetch } from "@/shared/api-fetch";
-import { CAPTURE_STATE_PATH, type CaptureState } from "@/shared/api/capture";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { CAPTURE_STATE_PATH, type CaptureState } from "@ados/web-shared/api/capture.ts";
 
 export const KNOWN_CAPTURE_ERRORS = ["E_STORAGE_FULL", "E_ALREADY_RECORDING", "E_CLOCK_NOT_READY"] as const;
 export type KnownCaptureError = (typeof KNOWN_CAPTURE_ERRORS)[number];

@@ -6,8 +6,8 @@
 // - A file over LIMIT must be listed in .ts-size-baseline and may not grow
 //   past its recorded count. Shrinking is always fine; --update lowers the
 //   recorded counts and drops files that fell under the limit.
-// - The synced copies of web-shared (cockpit/src/shared, dashboard/src/shared)
-//   are counted once, at their source in web-shared/src.
+// - Generated files (`*.generated.ts`) are exempt: a generator rewrites them
+//   and their size follows the data they encode.
 //
 //   node scripts/check-ts-size.mjs            # check, exit 1 on a violation
 //   node scripts/check-ts-size.mjs --update   # lower the baseline
@@ -24,17 +24,15 @@ const BASELINE = join(REPO, ".ts-size-baseline");
 const ROOTS = ["cockpit/src", "dashboard/src", "web-shared/src"];
 const LIMIT = 500;
 const SKIP_DIRS = new Set(["node_modules", "dist"]);
-// Synced copies of web-shared/src: checked once, at the source.
-const SKIP_PATHS = new Set(["cockpit/src/shared", "dashboard/src/shared"]);
 const EXTS = [".ts", ".tsx"];
+const GENERATED = /\.generated\.tsx?$/;
 
 function walk(dir, out) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      const rel = relative(REPO, full).split("\\").join("/");
-      if (!SKIP_DIRS.has(entry.name) && !SKIP_PATHS.has(rel)) walk(full, out);
-    } else if (EXTS.some((e) => entry.name.endsWith(e))) {
+      if (!SKIP_DIRS.has(entry.name)) walk(full, out);
+    } else if (EXTS.some((e) => entry.name.endsWith(e)) && !GENERATED.test(entry.name)) {
       out.push(full);
     }
   }

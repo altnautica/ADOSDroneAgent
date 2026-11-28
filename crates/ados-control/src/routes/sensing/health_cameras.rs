@@ -178,7 +178,7 @@ fn unix_s(now: SystemTime) -> f64 {
 
 /// Whether the video pipeline reports the primary leg publishing.
 fn main_streaming(paths: &SensingPaths, now: SystemTime) -> bool {
-    ados_video::camera_state::read_main_stream_live(
+    ados_protocol::camera_state::read_main_stream_live(
         &paths.sidecar("camera-state.json"),
         unix_s(now),
         CAMERA_STATE_FRESH_S,

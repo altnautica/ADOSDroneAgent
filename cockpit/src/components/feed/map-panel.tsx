@@ -9,7 +9,7 @@ import { useNow } from "@/hooks/use-now";
 import { MAP_STATUS_FRESH_MS, mapStatusRows, type MapRowTone } from "@/lib/map-status-view";
 import { cn } from "@/lib/utils";
 import { ageOf, useNavStreamStore } from "@/stores/nav-stream-store";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const TONE: Record<MapRowTone, string> = {
   normal: "text-foreground",

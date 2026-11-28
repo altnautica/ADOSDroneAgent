@@ -262,17 +262,49 @@ class SharedTopic(_StrictModel):
         return v
 
 
+# The safety class a plugin MCP tool declares: the MCP scope a caller needs to
+# invoke it. ``flight_action`` is the one spelling of the flight class.
+SafetyClass = Literal[
+    "read", "secret_read", "safe_write", "admin", "flight_action", "destructive"
+]
+
+_TOOL_NAME = re.compile(r"[a-z][a-z0-9_.-]{0,63}")
+
+
+class McpTool(_StrictModel):
+    """One MCP tool a plugin half contributes (schema v3). The host routes an
+    MCP ``tools/call`` for it to the plugin as a ``tool.invoke``; exposure
+    needs the ``mcp.expose`` capability."""
+
+    # `inputSchema` is the one accepted spelling (the MCP field name).
+    model_config = ConfigDict(serialize_by_alias=True)
+
+    name: str
+    title: str | None = None
+    description: str | None = None
+    safety_class: SafetyClass
+    input_schema: dict[str, Any] | None = Field(default=None, alias="inputSchema")
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, v: str) -> str:
+        if not _TOOL_NAME.fullmatch(v):
+            raise ManifestError(
+                f"tool name {v!r} must be 1-64 of [a-z0-9_.-], starting with a letter"
+            )
+        return v
+
+
 class AgentContributes(_StrictModel):
     services: list[ServiceSpec] = Field(default_factory=list)
     drivers: list[dict[str, Any]] = Field(default_factory=list)
     vision: VisionContribution | None = None
-    # MCP tool / resource / prompt contributions (schema v3). Free-form and
-    # additive; the plugin host reads them to build the tool registry and to
-    # route a host->plugin tool.invoke. The agent does not interpret their
-    # bodies beyond name + inputSchema + safety_class. A v2 manifest with no
-    # tools block loads exactly as before, so the platform stays inert for
-    # every existing plugin. Exposure needs the mcp.expose capability.
-    tools: list[dict[str, Any]] = Field(default_factory=list)
+    # MCP tool / resource / prompt contributions (schema v3); the plugin host
+    # reads the tools to build the tool registry and to route a host->plugin
+    # tool.invoke. Resources and prompts stay free-form. A manifest with no
+    # tools block loads exactly as before. Exposure needs the mcp.expose
+    # capability.
+    tools: list[McpTool] = Field(default_factory=list)
     resources: list[dict[str, Any]] = Field(default_factory=list)
     prompts: list[dict[str, Any]] = Field(default_factory=list)
     shared_topics: list[SharedTopic] = Field(default_factory=list)

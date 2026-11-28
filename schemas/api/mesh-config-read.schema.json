@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /mesh/config`: the configured mesh transport fields, or `configError`\nalone when the config cannot be loaded (never the defaults). A transport\nfield is absent only beside `configError`; `interface_override` and\n`mesh_id` are `null` when unset.",
+  "properties": {
+    "bat_iface": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "carrier": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "channel": {
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "configError": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "interface_override": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mesh_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "MeshConfigRead",
+  "type": "object"
+}

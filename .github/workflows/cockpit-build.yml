@@ -20,7 +20,8 @@ on:
       - "web-shared/**"
       - "src/ados/cockpit/static/**"
       - "scripts/build-cockpit.sh"
-      - "scripts/sync-web-shared.sh"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/cockpit-build.yml"
   pull_request:
     paths:
@@ -28,30 +29,28 @@ on:
       - "web-shared/**"
       - "src/ados/cockpit/static/**"
       - "scripts/build-cockpit.sh"
-      - "scripts/sync-web-shared.sh"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/cockpit-build.yml"
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
-
-      # The cockpit builds from its copy of the shared web code; a copy that
-      # drifted from web-shared/ would ship code nobody reviewed there.
-      - name: Shared web code in sync
-        run: bash scripts/sync-web-shared.sh --check
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: "20"
           cache: "npm"
-          cache-dependency-path: cockpit/package-lock.json
+          cache-dependency-path: package-lock.json
 
+      # One npm workspace (web-shared, dashboard, cockpit), installed at the
+      # repo root; the cockpit imports web-shared as @ados/web-shared.
       - name: Install dependencies
-        working-directory: cockpit
         run: npm ci --no-audit --no-fund
 
       - name: Type check
@@ -60,6 +59,12 @@ jobs:
 
       - name: Lint
         working-directory: cockpit
+        run: npm run lint
+
+      # The shared web code has its own ESLint config (the cockpit's rules);
+      # neither SPA's lint walks it, so it is linted here.
+      - name: Lint web-shared
+        working-directory: web-shared
         run: npm run lint
 
       - name: Test

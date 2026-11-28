@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { DashboardAccessGate } from "@/components/access/DashboardAccessGate";
-import { ErrorBoundary } from "@/shared/error-boundary";
+import { ErrorBoundary } from "@ados/web-shared/error-boundary.tsx";
 import { AppShell } from "@/components/layout/app-shell";
 import { SettingsLayout } from "@/components/layout/settings-layout";
 import { ProfileGate } from "@/components/profile-gate";

@@ -1,0 +1,189 @@
+{
+  "$defs": {
+    "ModelExecution": {
+      "description": "How a registered model is executed.",
+      "oneOf": [
+        {
+          "const": "engine_run",
+          "description": "The engine loads the model file and runs it on the shared backend, then\npublishes detections itself.",
+          "type": "string"
+        },
+        {
+          "const": "plugin_side",
+          "description": "The plugin runs the model and publishes detections (or calls `infer`).",
+          "type": "string"
+        }
+      ]
+    },
+    "ModelKind": {
+      "description": "What a model produces, so consumers know how to read its output.",
+      "oneOf": [
+        {
+          "enum": [
+            "detection",
+            "segmentation",
+            "classification",
+            "tracking"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "pose",
+          "description": "Keypoint / pose estimation: the model emits per-detection `keypoints`\n(skeleton joints or landmarks) rather than only a box.",
+          "type": "string"
+        },
+        {
+          "const": "depth",
+          "description": "Monocular depth estimation: the model emits a per-detection `depth`\n(metres) so a consumer can place the object in space.",
+          "type": "string"
+        },
+        {
+          "const": "reid",
+          "description": "Appearance re-identification: the model emits an embedding used to\nre-associate the same object across frames (feeds the tracker, not a box).",
+          "type": "string"
+        }
+      ]
+    },
+    "VisionCapabilityGroup": {
+      "description": "The models of one task, with the union of their classes. Fields in sorted\nwire order.",
+      "properties": {
+        "classes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "is_inference_capable": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/ModelKind"
+        },
+        "models": {
+          "items": {
+            "$ref": "#/$defs/VisionModel"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "classes",
+        "is_inference_capable",
+        "kind",
+        "models"
+      ],
+      "type": "object"
+    },
+    "VisionCapabilityList": {
+      "description": "The registered models grouped by task.",
+      "properties": {
+        "capabilities": {
+          "items": {
+            "$ref": "#/$defs/VisionCapabilityGroup"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "capabilities"
+      ],
+      "type": "object"
+    },
+    "VisionCapabilityResolved": {
+      "description": "One resolved capability. Fields in sorted wire order.",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ModelKind"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VisionModel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "available",
+        "class",
+        "kind",
+        "model"
+      ],
+      "type": "object"
+    },
+    "VisionModel": {
+      "description": "One registered model as the vision routes serve it. Fields in sorted wire\norder. `fps` and `latency_ms` are null until the model has run.",
+      "properties": {
+        "backend_loaded": {
+          "type": "boolean"
+        },
+        "execution": {
+          "$ref": "#/$defs/ModelExecution"
+        },
+        "fps": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_inference_capable": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/ModelKind"
+        },
+        "latency_ms": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "output_classes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "backend_loaded",
+        "execution",
+        "fps",
+        "id",
+        "is_inference_capable",
+        "kind",
+        "latency_ms",
+        "output_classes"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/VisionCapabilityResolved"
+    },
+    {
+      "$ref": "#/$defs/VisionCapabilityList"
+    }
+  ],
+  "description": "`GET /api/vision/capabilities`: the list mode (no query) or the\nsingle-capability resolution (`?kind=..[&class=..]`).",
+  "title": "VisionCapabilities"
+}

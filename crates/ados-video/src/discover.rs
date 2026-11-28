@@ -1,35 +1,20 @@
-//! Camera-discovery seam.
+//! Camera discovery for the orchestrator.
 //!
-//! The v4l2 / rpicam camera probing (and the `O_RDWR | O_NONBLOCK`
-//! ghost-node liveness filter that drops a just-unplugged USB node) stays
-//! Python — it is fast-changing HAL glue, not a hot path. The orchestrator
-//! learns the primary camera by shelling out to `python -m ados.hal.camera
-//! --json` once per stream (re)start and parsing the single JSON object that
-//! subprocess prints. This module is that seam: spawn, hard-timeout, parse,
-//! and map the result onto the encoder's [`crate::encoder::CameraInfo`] +
-//! the [`crate::camera_state::CameraStateSnapshot`] sidecar.
-//!
-//! The JSON wire contract (must agree with `_build_result` in `src/ados/hal/camera_cli.py`):
-//! ```json
-//! {
-//!   "cameras": [
-//!     {"name", "type", "device_path", "width", "height",
-//!      "capabilities", "formats", "hardware_role"}, ...
-//!   ],
-//!   "primary": {"device_path", "name"} | null,
-//!   "total_cameras": N
-//! }
-//! ```
-//! `formats` (one entry per offered fourcc and discrete size) is additive: a
-//! discovery that predates it parses with an empty list.
-//! A discovery that times out, fails to spawn, or returns malformed output is
-//! treated as no-primary (an empty result), never an error: the orchestrator's
-//! no-primary retry path then takes over cleanly.
+//! The probe itself is [`ados_hal_probe::probe::cameras`] (rpicam + v4l2, with
+//! the `O_RDWR | O_NONBLOCK` ghost-node filter that drops a just-unplugged USB
+//! node). It runs once per stream (re)start on a blocking worker under
+//! [`DISCOVERY_TIMEOUT`]; every camera it finds is recorded in the
+//! `cameras-discovered` sidecar the camera-roster route reads, and the primary
+//! is the first real camera in type order (CSI, then USB, then IP), settled
+//! against the roster by [`DiscoveryResult::assign_primary`]. A probe that
+//! overruns or fails is treated as no camera, never an error: the
+//! orchestrator's no-primary retry path then takes over.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ados_proc::RunOutcome;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+pub use ados_hal_probe::probe::cameras::{CameraFormat, DiscoveredCamera, ROLE_CAMERA};
 
 use crate::camera_state::CameraStateSnapshot;
 use crate::encoder::{CameraInfo, CameraType};
@@ -38,66 +23,31 @@ mod assign;
 #[cfg(test)]
 mod formats_tests;
 
-/// Default Python interpreter for the discovery subprocess. Overridable via
-/// `ADOS_PYTHON`, matching the convention the encoder uses for the SEI splice.
-const DEFAULT_PYTHON: &str = "/opt/ados/venv/bin/python3";
-
-/// Hard wall-clock budget for the discovery subprocess. v4l2-ctl / rpicam-hello
-/// each carry their own 10 s internal timeout; 12 s gives the Python side room
-/// to run both probes and still bounds the orchestrator's start path.
+/// Wall-clock budget for one discovery. The listing tools each carry a 10 s
+/// budget of their own; 12 s still bounds the orchestrator's start path.
 pub const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(12);
 
-/// A camera as reported by the Python discovery JSON. Field names match
-/// `CameraInfo.to_dict()` exactly.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct DiscoveredCamera {
-    pub name: String,
-    #[serde(rename = "type")]
-    pub camera_type: String,
-    pub device_path: String,
-    #[serde(default)]
-    pub width: u32,
-    #[serde(default)]
-    pub height: u32,
-    /// The lowercase pixel formats the device offers (`mjpeg`, `yuyv`, …),
-    /// in device order.
-    #[serde(default)]
-    pub capabilities: Vec<String>,
-    /// What the device offers per format and size, as enumerated.
-    #[serde(default)]
-    pub formats: Vec<CameraFormat>,
-    #[serde(default)]
-    pub hardware_role: String,
-}
+/// Version of the `cameras-discovered` sidecar.
+const CAMERAS_DISCOVERED_VERSION: u32 = 1;
 
-/// One offered (format, size) pair and its frame rates, fastest first. An empty
-/// `fps` means the driver reported no frame intervals.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct CameraFormat {
-    pub fourcc: String,
-    #[serde(default)]
-    pub width: u32,
-    #[serde(default)]
-    pub height: u32,
-    #[serde(default)]
-    pub fps: Vec<f64>,
-}
+/// The probe a discovery runs: [`probe_host`] in service, a stand-in in tests.
+pub type CameraProbe = fn() -> Vec<DiscoveredCamera>;
 
-/// The primary-camera block from the discovery JSON (`null` when no camera
-/// won the auto-assign).
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+/// The primary-camera block (`null` when no camera won the assignment).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Primary {
     pub device_path: String,
     pub name: String,
 }
 
-/// The full parsed discovery result.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+/// A discovery: every camera found and the chosen primary.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DiscoveryResult {
     #[serde(default)]
     pub cameras: Vec<DiscoveredCamera>,
     #[serde(default)]
     pub primary: Option<Primary>,
+    /// Real cameras only (codecs and ISPs never count).
     #[serde(default)]
     pub total_cameras: u32,
 }
@@ -113,6 +63,22 @@ impl DiscoveryResult {
         }
     }
 
+    /// The result for the cameras a probe found: the first real camera in type
+    /// order (CSI, USB, IP) is the primary.
+    pub fn from_cameras(cameras: Vec<DiscoveredCamera>) -> Self {
+        let total = cameras
+            .iter()
+            .filter(|c| c.hardware_role == ROLE_CAMERA)
+            .count();
+        let mut result = Self {
+            cameras,
+            primary: None,
+            total_cameras: u32::try_from(total).unwrap_or(u32::MAX),
+        };
+        result.assign_primary("", &[]);
+        result
+    }
+
     /// A single-camera result standing in for an explicit network capture
     /// source (`rtsp://…` / `http://…`), so the network path reuses the whole
     /// discovery-driven start sequence unchanged: `primary_camera_info()` yields
@@ -125,11 +91,9 @@ impl DiscoveryResult {
                 name: url.to_string(),
                 camera_type: "ip".to_string(),
                 device_path: url.to_string(),
-                width: 0,
-                height: 0,
                 capabilities: vec!["rtsp".to_string()],
-                formats: Vec::new(),
                 hardware_role: "primary".to_string(),
+                ..Default::default()
             }],
             primary: Some(Primary {
                 device_path: url.to_string(),
@@ -149,11 +113,9 @@ impl DiscoveryResult {
                 name: camera_id.to_string(),
                 camera_type: "framebus".to_string(),
                 device_path: source.clone(),
-                width: 0,
-                height: 0,
                 capabilities: vec!["framebus".to_string()],
-                formats: Vec::new(),
                 hardware_role: "primary".to_string(),
+                ..Default::default()
             }],
             primary: Some(Primary {
                 device_path: source,
@@ -175,7 +137,7 @@ impl DiscoveryResult {
             .iter()
             .find(|c| c.device_path == primary.device_path)
         {
-            Some(found.to_camera_info())
+            Some(camera_info(found))
         } else {
             Some(CameraInfo {
                 camera_type: CameraType::Usb,
@@ -197,7 +159,7 @@ impl DiscoveryResult {
                 c.device_path == source
                     || resolved.is_some() && std::fs::canonicalize(&c.device_path).ok() == resolved
             })
-            .map(DiscoveredCamera::to_camera_info)
+            .map(camera_info)
     }
 
     /// The camera-state sidecar snapshot for this result, applying the
@@ -211,121 +173,95 @@ impl DiscoveryResult {
     }
 }
 
-impl DiscoveredCamera {
-    /// Map the wire camera type string onto the encoder's [`CameraType`].
-    /// Unknown / absent types default to USB (the ffmpeg `libx264` path),
-    /// which is the safe least-specific encoder backend.
-    pub fn camera_type_enum(&self) -> CameraType {
-        match self.camera_type.as_str() {
-            "csi" => CameraType::Csi,
-            "ip" => CameraType::Ip,
-            "framebus" => CameraType::Framebus,
-            // "usb" and anything unexpected → USB / ffmpeg path.
-            _ => CameraType::Usb,
-        }
+/// The encoder's [`CameraType`] for a discovered camera. Unknown / absent types
+/// default to USB (the ffmpeg `libx264` path), the least specific backend.
+pub fn camera_type(camera: &DiscoveredCamera) -> CameraType {
+    match camera.camera_type.as_str() {
+        "csi" => CameraType::Csi,
+        "ip" => CameraType::Ip,
+        "framebus" => CameraType::Framebus,
+        _ => CameraType::Usb,
     }
+}
 
-    /// Build the encoder's [`CameraInfo`] view (type + device path + caps).
-    /// A discovery that lists `formats` but no `capabilities` still yields the
-    /// formats it offers, in device order.
-    pub fn to_camera_info(&self) -> CameraInfo {
-        let mut capabilities = self.capabilities.clone();
-        if capabilities.is_empty() {
-            for f in &self.formats {
-                let fourcc = f.fourcc.to_lowercase();
-                if !capabilities.contains(&fourcc) {
-                    capabilities.push(fourcc);
-                }
+/// The encoder's [`CameraInfo`] view (type + device path + caps). A camera
+/// that lists `formats` but no `capabilities` still yields the formats it
+/// offers, in device order.
+pub fn camera_info(camera: &DiscoveredCamera) -> CameraInfo {
+    let mut capabilities = camera.capabilities.clone();
+    if capabilities.is_empty() {
+        for f in &camera.formats {
+            let fourcc = f.fourcc.to_lowercase();
+            if !capabilities.contains(&fourcc) {
+                capabilities.push(fourcc);
             }
         }
-        CameraInfo {
-            camera_type: self.camera_type_enum(),
-            device_path: self.device_path.clone(),
-            capabilities,
-        }
+    }
+    CameraInfo {
+        camera_type: camera_type(camera),
+        device_path: camera.device_path.clone(),
+        capabilities,
     }
 }
 
-/// Resolve the Python interpreter for the discovery subprocess.
-pub fn python_executable() -> String {
-    std::env::var("ADOS_PYTHON")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| DEFAULT_PYTHON.to_string())
+/// The `cameras-discovered` sidecar body.
+#[derive(Serialize)]
+struct DiscoveredSidecar<'a> {
+    version: u32,
+    updated_at_unix: f64,
+    cameras: &'a [DiscoveredCamera],
 }
 
-/// Run camera discovery via `python -m ados.hal.camera --json`.
-///
-/// Returns the parsed [`DiscoveryResult`]. A spawn failure, a `timeout`
-/// elapse, a non-UTF-8 stream, or malformed JSON all collapse to
-/// [`DiscoveryResult::empty`] (a logged `warn`, never an error) so the
+/// Probe this host's cameras and record them in the `cameras-discovered`
+/// sidecar. A write failure (a read-only run dir on a dev host) is logged and
+/// never affects the result.
+pub fn probe_host() -> Vec<DiscoveredCamera> {
+    let cameras = ados_hal_probe::probe::cameras::discover_cameras();
+    let path = ados_protocol::paths::cameras_discovered_json();
+    let body = DiscoveredSidecar {
+        version: CAMERAS_DISCOVERED_VERSION,
+        updated_at_unix: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0),
+        cameras: &cameras,
+    };
+    if let Err(e) = ados_protocol::sidecar::write_json_atomic(&path, &body, 0o644) {
+        tracing::debug!(path = %path.display(), error = %e, "camera_discovery_sidecar_write_failed");
+    }
+    cameras
+}
+
+/// Run `probe` on a blocking worker within `timeout`. An overrun or a
+/// panicked probe collapses to [`DiscoveryResult::empty`] (logged), so the
 /// orchestrator's no-primary path takes over.
-pub async fn discover(python_exe: &str, timeout: Duration) -> DiscoveryResult {
-    let stdout = match ados_proc::run::run(
-        python_exe,
-        &["-m", "ados.hal.camera", "--json"],
-        &[],
-        timeout,
-    )
-    .await
-    {
-        RunOutcome::Exited { stdout, .. } => stdout,
-        RunOutcome::SpawnFailed(e) => {
-            tracing::warn!(error = %e, python = python_exe, "camera_discovery_spawn_failed");
-            return DiscoveryResult::empty();
+pub async fn discover(probe: CameraProbe, timeout: Duration) -> DiscoveryResult {
+    match tokio::time::timeout(timeout, tokio::task::spawn_blocking(probe)).await {
+        Ok(Ok(cameras)) => DiscoveryResult::from_cameras(cameras),
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "camera_discovery_failed; treating as no primary");
+            DiscoveryResult::empty()
         }
-        RunOutcome::WaitFailed(e) => {
-            tracing::warn!(error = %e, "camera_discovery_wait_failed");
-            return DiscoveryResult::empty();
-        }
-        RunOutcome::TimedOut => {
-            // The hard timeout elapsed; the runner killed the straggler.
+        Err(_) => {
             tracing::warn!(
                 timeout_s = timeout.as_secs(),
                 "camera_discovery_timed_out; treating as no primary"
             );
-            return DiscoveryResult::empty();
-        }
-    };
-
-    match parse_discovery_stdout(&stdout) {
-        Some(result) => result,
-        None => {
-            tracing::warn!("camera_discovery_no_json; treating as no primary");
             DiscoveryResult::empty()
         }
     }
 }
 
-/// Run discovery with the resolved interpreter and the default timeout.
-pub async fn discover_default() -> DiscoveryResult {
-    discover(&python_executable(), DISCOVERY_TIMEOUT).await
-}
+// The camera-state sidecar is written in exactly one place — the
+// orchestrator's `persist_pipeline_outcome` — because a writer that builds the
+// snapshot from discovery alone resets `pipeline_state` to `unknown` and
+// erases the outcome a live pipeline just stamped. `camera_state_snapshot()`
+// above is the discovery half of that snapshot; it does not write.
 
-// The sidecar is written in exactly one place — the orchestrator's
-// `persist_pipeline_outcome` — because a writer that builds the snapshot from
-// discovery alone resets `pipeline_state` to `unknown` and erases the outcome
-// a live pipeline just stamped. `camera_state_snapshot()` below is the
-// discovery half of that snapshot; it does not write.
-
-/// Parse the discovery JSON out of the subprocess stdout.
-///
-/// The expected object is the final non-empty line. To stay robust even if a
-/// log line ever leaks onto stdout (the Python side routes logs to stderr, but
-/// defence-in-depth costs nothing here), scan the lines from the end and take
-/// the first one that parses as the expected object. Returns `None` when no
-/// line parses.
-fn parse_discovery_stdout(stdout: &str) -> Option<DiscoveryResult> {
-    for line in stdout.lines().rev() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Ok(result) = serde_json::from_str::<DiscoveryResult>(trimmed) {
-            return Some(result);
-        }
-    }
-    None
+/// A discovery result from its JSON form (test fixtures).
+#[cfg(test)]
+pub(crate) fn from_json(json: &str) -> Option<DiscoveryResult> {
+    serde_json::from_str(json).ok()
 }
 
 #[cfg(test)]
@@ -334,56 +270,63 @@ mod tests {
 
     const CANNED: &str = r#"{"cameras":[{"name":"CSI-0 (imx219)","type":"csi","device_path":"/dev/video0","width":3280,"height":2464,"capabilities":["h264","mjpeg"],"hardware_role":"camera"},{"name":"HD USB Camera","type":"usb","device_path":"/dev/video1","width":0,"height":0,"capabilities":["mjpeg","yuyv"],"hardware_role":"camera"}],"primary":{"device_path":"/dev/video0","name":"CSI-0 (imx219)"},"total_cameras":2}"#;
 
+    fn cam(kind: &str, path: &str, role: &str) -> DiscoveredCamera {
+        DiscoveredCamera {
+            name: format!("{kind} {path}"),
+            camera_type: kind.into(),
+            device_path: path.into(),
+            hardware_role: role.into(),
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn parses_canned_discovery_json() {
-        let r = parse_discovery_stdout(CANNED).expect("parses");
+        let r = from_json(CANNED).expect("parses");
         assert_eq!(r.cameras.len(), 2);
         assert_eq!(r.total_cameras, 2);
         let primary = r.primary.as_ref().unwrap();
         assert_eq!(primary.device_path, "/dev/video0");
         assert_eq!(primary.name, "CSI-0 (imx219)");
-        // The first camera carries the CSI capability list.
         assert_eq!(r.cameras[0].camera_type, "csi");
         assert_eq!(r.cameras[0].capabilities, vec!["h264", "mjpeg"]);
     }
 
     #[test]
     fn camera_type_mapping() {
-        let csi = DiscoveredCamera {
-            name: "c".into(),
-            camera_type: "csi".into(),
-            device_path: "/dev/video0".into(),
-            width: 0,
-            height: 0,
-            capabilities: vec![],
-            formats: vec![],
-            hardware_role: "camera".into(),
-        };
-        assert_eq!(csi.camera_type_enum(), CameraType::Csi);
-
-        let usb = DiscoveredCamera {
-            camera_type: "usb".into(),
-            ..csi.clone()
-        };
-        assert_eq!(usb.camera_type_enum(), CameraType::Usb);
-
-        let ip = DiscoveredCamera {
-            camera_type: "ip".into(),
-            ..csi.clone()
-        };
-        assert_eq!(ip.camera_type_enum(), CameraType::Ip);
-
+        let of = |kind: &str| camera_type(&cam(kind, "/dev/video0", "camera"));
+        assert_eq!(of("csi"), CameraType::Csi);
+        assert_eq!(of("usb"), CameraType::Usb);
+        assert_eq!(of("ip"), CameraType::Ip);
         // An unknown / empty type falls back to USB (ffmpeg path).
-        let unknown = DiscoveredCamera {
-            camera_type: "thunderbolt".into(),
-            ..csi.clone()
-        };
-        assert_eq!(unknown.camera_type_enum(), CameraType::Usb);
+        assert_eq!(of("thunderbolt"), CameraType::Usb);
+    }
+
+    /// The probe's pick: real cameras only, CSI before USB before IP; the
+    /// count leaves codecs out.
+    #[test]
+    fn the_first_real_camera_in_type_order_is_the_primary() {
+        let r = DiscoveryResult::from_cameras(vec![
+            cam("usb", "/dev/video11", "codec"),
+            cam("ip", "rtsp://cam", "camera"),
+            cam("usb", "/dev/video2", "camera"),
+            cam("csi", "/dev/video0", "camera"),
+        ]);
+        assert_eq!(r.primary.unwrap().device_path, "/dev/video0");
+        assert_eq!(r.total_cameras, 3);
+        let usb = DiscoveryResult::from_cameras(vec![
+            cam("usb", "/dev/video11", "codec"),
+            cam("usb", "/dev/video2", "camera"),
+        ]);
+        assert_eq!(usb.primary.unwrap().device_path, "/dev/video2");
+        let none = DiscoveryResult::from_cameras(vec![cam("usb", "/dev/video11", "codec")]);
+        assert!(none.primary.is_none());
+        assert_eq!(none.total_cameras, 0);
     }
 
     #[test]
     fn primary_camera_info_resolves_capabilities() {
-        let r = parse_discovery_stdout(CANNED).unwrap();
+        let r = from_json(CANNED).unwrap();
         let info = r.primary_camera_info().expect("primary present");
         assert_eq!(info.camera_type, CameraType::Csi);
         assert_eq!(info.device_path, "/dev/video0");
@@ -397,83 +340,92 @@ mod tests {
         let url = "rtsp://10.0.0.9:554/live";
         let r = DiscoveryResult::for_network_source(url);
         assert_eq!(r.total_cameras, 1);
-        // The primary resolves to an IP camera pointed at the URL, so the
-        // encoder detector selects the ffmpeg network-input backend.
         let info = r.primary_camera_info().expect("primary present");
         assert_eq!(info.camera_type, CameraType::Ip);
         assert_eq!(info.device_path, url);
-        // The camera-state sidecar reports the source as the ready primary.
         let s = r.camera_state_snapshot();
-        assert_eq!(s.state, crate::camera_state::CameraState::Ready);
+        assert_eq!(s.state, ados_protocol::camera_state::CameraState::Ready);
         assert_eq!(s.primary_path.as_deref(), Some(url));
         assert_eq!(s.total_cameras, 1);
     }
 
     #[test]
     fn camera_state_snapshot_ready_when_primary_present() {
-        let r = parse_discovery_stdout(CANNED).unwrap();
+        let r = from_json(CANNED).unwrap();
         let s = r.camera_state_snapshot();
-        assert_eq!(s.state, crate::camera_state::CameraState::Ready);
+        assert_eq!(s.state, ados_protocol::camera_state::CameraState::Ready);
         assert_eq!(s.primary_path.as_deref(), Some("/dev/video0"));
         assert_eq!(s.total_cameras, 2);
     }
 
     #[test]
-    fn empty_and_no_primary_json() {
-        // An explicit empty result.
-        let empty = parse_discovery_stdout(r#"{"cameras":[],"primary":null,"total_cameras":0}"#)
-            .expect("parses");
-        assert!(empty.cameras.is_empty());
-        assert!(empty.primary.is_none());
-        assert_eq!(empty.total_cameras, 0);
+    fn empty_and_no_primary() {
+        let empty = DiscoveryResult::from_cameras(Vec::new());
+        assert_eq!(empty, DiscoveryResult::empty());
         assert!(empty.primary_camera_info().is_none());
-        // No-primary snapshot is "missing".
         assert_eq!(
             empty.camera_state_snapshot().state,
-            crate::camera_state::CameraState::Missing
+            ados_protocol::camera_state::CameraState::Missing
         );
-
-        // A camera present but no primary chosen → still missing, no info.
-        let no_primary = parse_discovery_stdout(
-            r#"{"cameras":[{"name":"x","type":"usb","device_path":"/dev/video9","width":0,"height":0,"capabilities":[],"hardware_role":"camera"}],"primary":null,"total_cameras":1}"#,
-        )
-        .unwrap();
-        assert!(no_primary.primary.is_none());
-        assert!(no_primary.primary_camera_info().is_none());
     }
 
-    #[test]
-    fn last_json_line_wins_over_leaked_log_lines() {
-        // Defence-in-depth: if a log line ever leaks onto stdout, the parser
-        // still finds the JSON object on the final line.
-        let mixed = format!("2026-05-29 [info] camera_discovery_complete total=2\n{CANNED}\n");
-        let r = parse_discovery_stdout(&mixed).expect("finds the json line");
+    #[tokio::test]
+    async fn discover_runs_the_probe_and_picks_its_primary() {
+        fn two() -> Vec<DiscoveredCamera> {
+            vec![
+                cam("usb", "/dev/video2", "camera"),
+                cam("csi", "/dev/video0", "camera"),
+            ]
+        }
+        let r = discover(two, Duration::from_secs(2)).await;
+        assert_eq!(r.primary.unwrap().device_path, "/dev/video0");
         assert_eq!(r.total_cameras, 2);
     }
 
+    #[tokio::test]
+    async fn an_overrunning_or_panicking_probe_is_no_camera() {
+        fn slow() -> Vec<DiscoveredCamera> {
+            std::thread::sleep(Duration::from_millis(500));
+            vec![cam("usb", "/dev/video2", "camera")]
+        }
+        fn broken() -> Vec<DiscoveredCamera> {
+            panic!("probe failed")
+        }
+        let r = discover(slow, Duration::from_millis(20)).await;
+        assert_eq!(r, DiscoveryResult::empty());
+        assert_eq!(
+            discover(broken, Duration::from_secs(2)).await,
+            DiscoveryResult::empty()
+        );
+    }
+
+    /// The sidecar the camera-roster route reads: every camera with every
+    /// field, under the run dir.
     #[test]
-    fn no_json_returns_none() {
-        assert!(parse_discovery_stdout("").is_none());
-        assert!(parse_discovery_stdout("not json at all\nmore noise").is_none());
-    }
-
-    #[tokio::test]
-    async fn discover_with_missing_python_is_empty() {
-        // A non-existent interpreter → spawn fails → empty result, no panic.
-        let r = discover("/nonexistent/python-xyzzy", Duration::from_secs(2)).await;
-        assert_eq!(r, DiscoveryResult::empty());
-    }
-
-    #[tokio::test]
-    async fn discover_parses_a_fake_python_emitting_json() {
-        // Use `printf` (present on the dev host + rig) as a stand-in that
-        // ignores the `-m ados.hal.camera --json` args and prints canned JSON,
-        // exercising the spawn + wait + parse path end to end. `printf`
-        // ignores extra operands after its format string.
-        let r = discover("printf", Duration::from_secs(5)).await;
-        // `printf '-m'` prints just "-m" (its format string), which is not
-        // JSON → empty result. This asserts the graceful no-json path over a
-        // real subprocess.
-        assert_eq!(r, DiscoveryResult::empty());
+    fn the_sidecar_body_carries_every_camera_field() {
+        let cams = vec![cam("usb", "/dev/video2", "camera")];
+        let body = serde_json::to_value(DiscoveredSidecar {
+            version: CAMERAS_DISCOVERED_VERSION,
+            updated_at_unix: 1.5,
+            cameras: &cams,
+        })
+        .unwrap();
+        assert_eq!(body["version"], 1);
+        assert_eq!(body["updated_at_unix"], 1.5);
+        let c = &body["cameras"][0];
+        for key in [
+            "name",
+            "type",
+            "device_path",
+            "width",
+            "height",
+            "fps",
+            "capabilities",
+            "formats",
+            "hardware_role",
+            "match",
+        ] {
+            assert!(c.get(key).is_some(), "missing {key}");
+        }
     }
 }

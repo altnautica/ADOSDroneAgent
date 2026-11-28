@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use super::sidecars::*;
 use crate::heartbeat::{HeartbeatPayload, RadioBlock, RemoteAccess};
-use ados_protocol::vision_detector::LiveDetector;
+use ados_protocol::vision_detector::{EngineReading, LiveDetector};
 
 /// Heartbeat cadence: a 5 s base sleep, as the receiver expects.
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
@@ -59,6 +59,11 @@ pub const UNMEASURED_NULL_KEYS: &[&str] = &[
     "mgmtFailoverIface",
     "mgmtFailoverReason",
     "usbRehomeLastResult",
+    // The vision engine's backend and active detector. `null` = the engine did
+    // not answer this tick (backend), or it answered and runs no detector of
+    // its own (active model).
+    "visionBackend",
+    "visionActiveModel",
 ];
 
 /// The deterministic, native inputs the loop always has without any probing:
@@ -78,9 +83,13 @@ pub struct HeartbeatBase {
     /// NPU throughput (TOPS) from the board sidecar; 0 when the board has no NPU.
     /// The beacon's raw `hasAccelerator` hardware declaration.
     pub board_npu_tops: f64,
-    /// Where the vision engine's live backend runs its detector, read this tick
-    /// with the same query `/api/status` makes. Feeds the perception tier.
-    pub live_detector: LiveDetector,
+    /// The vision engine's `vision.list_models` answer this tick, read with
+    /// the same query `/api/status` makes; `None` when the engine did not
+    /// answer. Feeds the perception tier and the vision keys.
+    pub vision: Option<EngineReading>,
+    /// The configured server posture (`server.mode`), as the cloud row's
+    /// `cloudPosture`.
+    pub cloud_posture: String,
     /// The video verdict read this tick ([`video_verdict`]): the same answer
     /// the LAN `/api/status/full` video block gives.
     pub video: VideoVerdict,
@@ -110,14 +119,17 @@ impl VideoVerdict {
 /// sidecar, the local mediamtx readiness and, on a ground station, the WFB
 /// receive status from the radio's stats sidecar.
 pub async fn video_verdict(profile: &str) -> VideoVerdict {
-    use ados_video::status_verdict::{
+    use ados_protocol::video_status::{
         build_video_block_with, read_pipeline_outcome, resolve_mediamtx_ready,
     };
     let wfb = if profile == "drone" {
         None
     } else {
+        // The verdict reads only the receive counters, never the configured
+        // channel or power the config seeds, so a malformed config (logged by
+        // the reader) does not make the link's delivery unknowable.
         let cfg =
-            ados_protocol::wfb_status::WfbStatusConfig::load(&ados_protocol::paths::config_path());
+            ados_config::wfb_status::load(&ados_protocol::paths::config_path()).unwrap_or_default();
         ados_protocol::wfb_status::build_status_from_stats_file_at(
             &cfg,
             &ados_protocol::paths::wfb_stats_json(),
@@ -177,6 +189,14 @@ pub fn build_payload(
         for (k, v) in crate::loops::capabilities::node_flags(profile) {
             obj.insert(k, v);
         }
+    }
+    // The vision engine's backend and active detector, from this tick's answer.
+    for (k, v) in crate::loops::capabilities::vision_keys(base.vision.as_ref()) {
+        obj.insert(k, v);
+    }
+    // The server posture this heartbeat is sent under.
+    if let Some(posture) = crate::loops::capabilities::cloud_posture(&base.cloud_posture) {
+        obj.insert("cloudPosture".to_string(), serde_json::json!(posture));
     }
 
     // Fold the enrichment keys over the base.
@@ -256,14 +276,18 @@ fn native_payload(base: &HeartbeatBase) -> HeartbeatPayload {
     // identically to /api/status: the same live detector read and the same
     // `TierInputs::for_drone` call.
     let has_accelerator = base.board_npu_tops > 0.0;
+    let live_detector = base
+        .vision
+        .as_ref()
+        .map_or(LiveDetector::Off, |r| r.detector);
     let offload_link = ados_protocol::offload_link::read_offload_link(now_epoch_ms());
     let (link_paired, link_bearer_ok) = offload_link
         .as_ref()
         .map(|l| (l.paired, l.bearer_acceptable))
         .unwrap_or((false, false));
     let perception_tier = ados_offload::pick_tier(&ados_offload::TierInputs::for_drone(
-        base.live_detector == LiveDetector::Accelerator,
-        base.live_detector == LiveDetector::Cpu,
+        live_detector == LiveDetector::Accelerator,
+        live_detector == LiveDetector::Cpu,
         link_paired,
         link_bearer_ok,
     ))
@@ -393,93 +417,8 @@ fn native_payload(base: &HeartbeatBase) -> HeartbeatPayload {
     }
 }
 
-/// What one `/agent/status` POST got back.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HeartbeatOutcome {
-    /// Answered, with this HTTP status (2xx or not).
-    Answered(u16),
-    /// No answer: the transport error.
-    Unanswered(String),
-}
-
-/// POST one heartbeat to `{convex}/agent/status` with `X-ADOS-Key`. Never
-/// fatal: the outcome is logged and returned for the cloud-link sidecar.
-pub async fn post_heartbeat(
-    client: &reqwest::Client,
-    convex_url: &str,
-    api_key: &str,
-    body: &serde_json::Value,
-) -> HeartbeatOutcome {
-    let url = format!("{}/agent/status", convex_url.trim_end_matches('/'));
-    match client
-        .post(&url)
-        .header("X-ADOS-Key", api_key)
-        .json(body)
-        .send()
-        .await
-    {
-        Ok(resp) => {
-            let status = resp.status().as_u16();
-            if resp.status().is_success() {
-                tracing::debug!("cloud status sent");
-            } else {
-                tracing::warn!(status, "cloud status rejected");
-            }
-            HeartbeatOutcome::Answered(status)
-        }
-        Err(e) => {
-            tracing::debug!(error = %e, "cloud heartbeat failed");
-            HeartbeatOutcome::Unanswered(e.to_string())
-        }
-    }
-}
-
-/// Folds heartbeat outcomes into the cloud-link sidecar record.
-#[derive(Debug, Default)]
-pub struct CloudLinkTracker {
-    last_ok_ms: Option<i64>,
-    last_status: Option<u16>,
-    last_error: Option<String>,
-}
-
-impl CloudLinkTracker {
-    /// Record one POST outcome observed at `now_ms`.
-    pub fn record(&mut self, outcome: &HeartbeatOutcome, now_ms: i64) {
-        match outcome {
-            HeartbeatOutcome::Answered(status) => {
-                self.last_status = Some(*status);
-                self.last_error = None;
-                if (200..300).contains(status) {
-                    self.last_ok_ms = Some(now_ms);
-                }
-            }
-            HeartbeatOutcome::Unanswered(e) => {
-                self.last_status = None;
-                self.last_error = Some(e.clone());
-            }
-        }
-    }
-
-    /// The sidecar record for this tick.
-    pub fn link(
-        &self,
-        paired: bool,
-        cloud_url_set: bool,
-        broker_connected: Option<bool>,
-        now_ms: i64,
-    ) -> ados_protocol::cloud_link::CloudLink {
-        ados_protocol::cloud_link::CloudLink {
-            version: ados_protocol::cloud_link::CLOUD_LINK_SIDECAR_VERSION,
-            generated_at_ms: Some(now_ms),
-            paired,
-            cloud_url_set,
-            broker_connected,
-            last_heartbeat_ok_ms: self.last_ok_ms,
-            last_heartbeat_status: self.last_status,
-            last_heartbeat_error: self.last_error.clone(),
-        }
-    }
-}
+mod post;
+pub use post::{post_heartbeat, CloudLinkTracker, HeartbeatOutcome};
 
 #[cfg(test)]
 mod tests;

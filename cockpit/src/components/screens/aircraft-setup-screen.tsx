@@ -16,9 +16,9 @@ import { useNavStream } from "@/hooks/use-nav-stream";
 import { useFreshPilot } from "@/hooks/use-pilot";
 import { clearPendingSetupStep, usePendingSetupStep } from "@/lib/aircraft-setup";
 import { gridMeasures } from "@/lib/cockpit-layout";
-import "@/shared/i18n";
-import { useFcSetup } from "@/shared/setup-wizard/use-fc-setup";
-import { WizardView } from "@/shared/setup-wizard/wizard-view";
+import "@ados/web-shared/i18n.ts";
+import { useFcSetup } from "@ados/web-shared/setup-wizard/use-fc-setup.ts";
+import { WizardView } from "@ados/web-shared/setup-wizard/wizard-view.tsx";
 import { useNavStore } from "@/stores/nav-store";
 
 export function AircraftSetupScreen() {

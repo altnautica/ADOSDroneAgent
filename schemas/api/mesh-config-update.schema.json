@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT .../mesh/config` body: three optional fields, each applied only when present.\n`validate_mesh_config` holds `carrier` to `802.11s`/`ibss`, `channel` to 1..=13 and `mesh_id`\nto a 1..=32-byte printable name before anything is written.",
+  "properties": {
+    "carrier": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "channel": {
+      "default": null,
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "mesh_id": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "MeshConfigUpdate",
+  "type": "object"
+}

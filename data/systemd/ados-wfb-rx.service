@@ -29,8 +29,8 @@ WatchdogSec=30
 User=root
 # The native ground-station receive plane, for the direct role only. The unit
 # names its role on --role and the supervisor starts and stops it on role
-# transitions. Started while the role sentinel names relay or receiver (pulled
-# up with the supervisor at boot, an installer start, a stray start) the binary
+# transitions. Started while the role sentinel names relay or receiver (an
+# installer start, a stray start) the binary
 # reports ready and exits 0 without touching the adapter, and exit 0 is the one
 # status never restarted, so no second plane ever lands on the adapter. The
 # install verifies the binary is present before this unit starts; there is no
@@ -53,6 +53,3 @@ MemoryMax=64M
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-wfb-rx
-
-[Install]
-WantedBy=ados-supervisor.service

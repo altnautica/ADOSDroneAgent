@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { buildRadarView, northUpScan, SCAN_FRESH_MS } from "@/lib/radar-scan-view";
-import type { NavScan } from "@/shared/hud/nav-types";
+import type { NavScan } from "@ados/web-shared/hud/nav-types.ts";
 
 /** Four returns at 0°, 90°, 180°, 270° body. */
 function scan(ranges: number[]): NavScan {

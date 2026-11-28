@@ -10,9 +10,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::State;
 use axum::Json;
-use serde_json::{json, Value};
+use schemars::JsonSchema;
+use serde::Serialize;
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 /// Wire-protocol contract version. Bump when the request/response shape of any `/api/*` endpoint
 /// changes in a way the GCS must adapt to. The GCS reads this and picks compatible code paths.
@@ -59,22 +60,49 @@ pub const CAPABILITIES: [&str; 13] = [
     // surface (501) from a missing one (404); the claim does not.
 ];
 
+/// `GET /api/version`: the wire-protocol version and the capability flags.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct AgentVersion {
+    pub api_version: &'static str,
+    pub agent_version: String,
+    pub capabilities: Vec<&'static str>,
+}
+
 /// `GET /api/version` → `{api_version, agent_version, capabilities}`. Stable
 /// shape.
-pub async fn get_version(State(state): State<AppState>) -> Json<Value> {
-    Json(json!({
-        "api_version": API_VERSION,
-        "agent_version": state.agent_version(),
-        "capabilities": CAPABILITIES,
-    }))
+pub async fn get_version(State(state): State<AppState>) -> Json<AgentVersion> {
+    Json(AgentVersion {
+        api_version: API_VERSION,
+        agent_version: state.agent_version().to_string(),
+        capabilities: CAPABILITIES.to_vec(),
+    })
+}
+
+/// `GET /healthz`: the liveness answer.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Healthz {
+    /// Always `ok`: an answer at all is the liveness signal.
+    pub status: &'static str,
+    pub version: String,
 }
 
 /// `GET /healthz` → `{status: "ok", version}`. The liveness probe.
-pub async fn healthz(State(state): State<AppState>) -> Json<Value> {
-    Json(json!({
-        "status": "ok",
-        "version": state.agent_version(),
-    }))
+pub async fn healthz(State(state): State<AppState>) -> Json<Healthz> {
+    Json(Healthz {
+        status: "ok",
+        version: state.agent_version().to_string(),
+    })
+}
+
+/// `GET /api/time`: the clock stamps of one read.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct AgentTime {
+    /// Wall clock, nanoseconds since the Unix epoch.
+    pub time_ns: u128,
+    /// Monotonic nanoseconds; only deltas are meaningful.
+    pub monotonic_ns: u128,
+    /// Best-effort: whether the host clock is NTP-synchronised.
+    pub ntp_synced: bool,
 }
 
 /// `GET /api/time` → `{time_ns, monotonic_ns, ntp_synced}`. The GCS browser uses
@@ -83,16 +111,22 @@ pub async fn healthz(State(state): State<AppState>) -> Json<Value> {
 /// nanosecond counter, and the best-effort NTP-synced flag. These are live clock
 /// reads, so the values change per call; the contract is the shape + types +
 /// the `ntp_synced` semantics. This route is NOT in the auth-exempt set.
-pub async fn get_time() -> Json<Value> {
+pub async fn get_time() -> Json<AgentTime> {
     // The sync probe spawns processes; it runs first so the clock stamps are
     // taken just before the reply leaves, keeping the one-way delay the offset
     // estimate assumes symmetric as short as it can be.
-    let synced = ntp_synced().await;
-    Json(json!({
-        "time_ns": wall_clock_ns(),
-        "monotonic_ns": monotonic_ns(),
-        "ntp_synced": synced,
-    }))
+    let ntp_synced = ntp_synced().await;
+    Json(AgentTime {
+        time_ns: wall_clock_ns(),
+        monotonic_ns: monotonic_ns(),
+        ntp_synced,
+    })
+}
+
+/// `GET /api/ping`: the agent's wall-clock millisecond stamp.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct Ping {
+    pub pong: u128,
 }
 
 /// `GET /api/ping` → `{pong: <server_epoch_ms>}`. A cheap, FC-independent
@@ -103,8 +137,10 @@ pub async fn get_time() -> Json<Value> {
 /// measured before a key is held; never touches the FC or any service, so it is
 /// always 200 and adds no load. Distinct from `/api/time` (which reports
 /// nanosecond + monotonic stamps for glass-to-glass clock-offset estimation).
-pub async fn get_ping() -> Json<Value> {
-    Json(json!({ "pong": wall_clock_ms() }))
+pub async fn get_ping() -> Json<Ping> {
+    Json(Ping {
+        pong: wall_clock_ms(),
+    })
 }
 
 /// Wall-clock time in milliseconds since the Unix epoch (the `pong` stamp). A
@@ -176,8 +212,12 @@ async fn ntp_synced() -> bool {
     // chrony (preferred): the tracking row must name a reference and not report
     // the unsynchronised leap status. chronyc prints a full row, and exits zero,
     // even with no source at all.
-    let chrony =
-        crate::probe::capture("chronyc", &["-c", "tracking"], crate::probe::PROBE_TIMEOUT).await;
+    let chrony = ados_control_core::probe::capture(
+        "chronyc",
+        &["-c", "tracking"],
+        ados_control_core::probe::PROBE_TIMEOUT,
+    )
+    .await;
     if chrony.is_ok() && chrony_tracking_synced(chrony.text()) {
         return true;
     }
@@ -188,10 +228,10 @@ async fn ntp_synced() -> bool {
     // prints a value, so the only case that changes is a non-zero exit that
     // still printed `yes` — which then falls through to the marker file below
     // rather than short-circuiting to `true`.
-    let synced = crate::probe::capture(
+    let synced = ados_control_core::probe::capture(
         "timedatectl",
         &["show", "-p", "NTPSynchronized", "--value"],
-        crate::probe::PROBE_TIMEOUT,
+        ados_control_core::probe::PROBE_TIMEOUT,
     )
     .await;
     if synced.text().trim().eq_ignore_ascii_case("yes") {
@@ -238,7 +278,7 @@ mod tests {
     #[tokio::test]
     async fn can_passthrough_is_unadvertised_while_its_route_is_unimplemented() {
         let unimplemented =
-            crate::routes::can::can_passthrough().await.status() == StatusCode::NOT_IMPLEMENTED;
+            crate::routes::can::can_passthrough().await.0 == StatusCode::NOT_IMPLEMENTED;
         let advertised = CAPABILITIES.contains(&"can.passthrough");
         assert!(
             !(unimplemented && advertised),
@@ -312,10 +352,6 @@ mod tests {
     #[tokio::test]
     async fn ping_returns_a_pong_millisecond_stamp() {
         let Json(body) = get_ping().await;
-        let pong = body.get("pong").and_then(|v| v.as_u64());
-        assert!(
-            pong.is_some_and(|v| v > 1_600_000_000_000),
-            "pong: {body:?}"
-        );
+        assert!(body.pong > 1_600_000_000_000, "pong: {body:?}");
     }
 }

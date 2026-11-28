@@ -13,10 +13,10 @@ import {
   pollNavStatus,
   setViewLease,
 } from "@/lib/nav-stream";
-import { HIDE_AFTER_MS } from "@/shared/hud/layer-engine";
+import { HIDE_AFTER_MS } from "@ados/web-shared/hud/layer-engine.ts";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
-vi.mock("@/shared/ws-ticket-mint", () => ({ mintWsTicket: async () => null }));
+vi.mock("@ados/web-shared/ws-ticket-mint.ts", () => ({ mintWsTicket: async () => null }));
 
 const PILOT = {
   owner: "pilot",

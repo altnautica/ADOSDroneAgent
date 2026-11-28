@@ -1,5 +1,5 @@
 // The status pill's alert list follows the one layout every surface uses
-// (the shared alert centre, `@/shared/hud/alert-rows`): heading "Alerts",
+// (the shared alert centre, `@ados/web-shared/hud/alert-rows`): heading "Alerts",
 // each item's text first with its source label under it, and the spec's
 // severity glyph (tokens `chrome.severity_icon`).
 
@@ -9,10 +9,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { CHROME_TOKENS, severityIcon } from "@/lib/chrome-tokens";
-import tokens from "@/shared/cockpit-spec/tokens.json";
-import i18n from "@/shared/i18n";
+import tokens from "@ados/web-shared/cockpit-spec/tokens.json";
+import i18n from "@ados/web-shared/i18n.ts";
 
-const rows = readFileSync(path.resolve(__dirname, "../shared/hud/alert-rows.tsx"), "utf8");
+const rows = readFileSync(path.resolve(__dirname, "../../../web-shared/src/hud/alert-rows.tsx"), "utf8");
 const pill = readFileSync(path.resolve(__dirname, "../components/feed/cockpit/status-pill.tsx"), "utf8");
 
 describe("the alert list", () => {

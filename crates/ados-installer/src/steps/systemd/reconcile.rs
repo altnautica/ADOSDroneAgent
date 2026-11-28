@@ -310,18 +310,18 @@ pub(super) fn reconcile_logd_unit() {
     const UNIT: &str = "ados-logd.service";
     let config_body = std::fs::read_to_string(Path::new(CONFIG_DIR).join("config.yaml")).ok();
     if logd_unit_wanted(config_body.as_deref()) {
-        // Un-mask first: a box that carried the store while it was off may have
-        // been masked by an earlier reconcile, and `enable` on a masked unit is
-        // a silent no-op that would leave the operator's opt-in inert.
+        // Un-mask: a box that carried the store while it was off was masked by
+        // an earlier reconcile, and a masked unit refuses the supervisor's
+        // start. The unit has no `[Install]` section; the supervisor's start,
+        // gated on the same key, brings it up.
         let _ = exec::run("systemctl", &["unmask", UNIT]);
-        enable_if_present(UNIT);
     } else {
         let _ = exec::run("systemctl", &["stop", UNIT]);
+        // A link left by a release that enable-linked the store.
         let _ = exec::run("systemctl", &["disable", UNIT]);
-        // Mask as well as disable: `disable` only drops the wants-symlinks, and
-        // this unit is pulled in by the supervisor, so a dependency would start
-        // it again. The daemon's own gate would decline, but the unit would
-        // still churn a start attempt on every boot.
+        // Mask as well as disable: the supervisor's own gate keeps the store
+        // off, but a masked unit also refuses a stray manual or dependency
+        // start.
         let _ = exec::run("systemctl", &["mask", UNIT]);
         let _ = exec::run("systemctl", &["reset-failed", UNIT]);
     }

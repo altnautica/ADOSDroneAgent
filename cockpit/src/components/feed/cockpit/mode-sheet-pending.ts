@@ -8,7 +8,7 @@ import { sendCommand } from "@/lib/api";
 import { mavResultText } from "@/lib/cockpit-flow";
 import { claimCommandedModes, claimProvisionally, currentFcMode, FC_FAILSAFE_MODES, FC_RECOVERY_MODES } from "@/lib/fc-failsafe";
 import { stopMotionSkills } from "@/lib/skill-runner";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 export interface Outcome {
   ok: boolean;

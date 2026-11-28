@@ -88,7 +88,7 @@ impl<'a> Service<'a> {
         // This service does NOT bind the aux-RX loopback port. It used to, and so
         // does `ados-mavlink-router`'s aux-uplink consumer — a different binary and
         // unit on the same drone profile, resolving the same port through
-        // `ados_protocol::aux_ports`, neither with SO_REUSEADDR. Whichever lost
+        // `ados_config::aux_ports`, neither with SO_REUSEADDR. Whichever lost
         // startup took down a whole lane silently while the link still read healthy:
         // this service winning killed the entire ground→drone uplink (command
         // injection, relay-proxy RPC, config-over-radio, link feedback); the router

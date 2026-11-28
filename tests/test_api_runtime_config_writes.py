@@ -18,12 +18,8 @@ class _Log:
     def warning(self, *a, **k) -> None: ...
 
 
-def _no_board():
-    raise OSError("no board on the test host")
-
-
 def _runtime(tmp_path, monkeypatch) -> tuple[ApiRuntimeFacade, os.PathLike]:
-    monkeypatch.setattr("ados.hal.detect.detect_board", _no_board)
+    # No board.json in tmp_path: the board stays unknown on the test host.
     cfg_path = tmp_path / "config.yaml"
     cfg_path.write_text(
         "video:\n  wfb:\n    channel: 149\n"
@@ -36,7 +32,6 @@ def _runtime(tmp_path, monkeypatch) -> tuple[ApiRuntimeFacade, os.PathLike]:
         state_client=None,
         log=_Log(),
         config_path=cfg_path,
-        board_json=tmp_path / "board.json",
     )
     return ApiRuntimeFacade(raw), cfg_path
 

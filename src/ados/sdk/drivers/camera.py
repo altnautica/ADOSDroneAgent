@@ -86,12 +86,8 @@ class CameraSession:
 
 
 class CameraDriver(ABC):
-    """Abstract base for camera drivers.
-
-    Implementations register themselves with ``peripheral_manager`` from
-    a plugin's ``on_start`` hook. The host then calls :meth:`discover`,
-    arbitrates among candidates, and routes selected devices through
-    :meth:`open`.
+    """Abstract base for camera drivers: :meth:`discover` reports the
+    candidates it can serve and :meth:`open` opens a selected device.
     """
 
     @abstractmethod

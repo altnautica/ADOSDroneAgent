@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /bluetooth/pair`: how far the pair sequence got. `connected` is\nabsent when the pair step itself failed; `error` is `null` on success.",
+  "properties": {
+    "connected": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "paired": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "error",
+    "paired"
+  ],
+  "title": "BluetoothPairOutcome",
+  "type": "object"
+}

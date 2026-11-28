@@ -27,6 +27,7 @@ pub const UNITS: &[UnitSpec] = &[
     UnitSpec {
         name: "ados-supervisor.service",
         install: Install::Universal,
+        wanted_by: Some("multi-user.target"),
         health_check: true,
         api_restartable: false,
         drops_link: true,
@@ -168,6 +169,7 @@ pub const UNITS: &[UnitSpec] = &[
     UnitSpec {
         name: "ados-plugin-host.service",
         install: Install::Universal,
+        wanted_by: Some("ados-supervisor.service"),
         start_on_install: true,
         ..BASE
     },
@@ -212,6 +214,7 @@ pub const UNITS: &[UnitSpec] = &[
     UnitSpec {
         name: "ados-power.service",
         self_terminating: true,
+        wanted_by: Some("multi-user.target"),
         ..BASE
     },
     // The single-node receive plane, owned by the direct role.
@@ -225,6 +228,7 @@ pub const UNITS: &[UnitSpec] = &[
     // The pairing daemon every REST pairing call reaches over its socket.
     UnitSpec {
         health_check: true,
+        wanted_by: Some("ados-supervisor.service"),
         ..gs_unit("ados-mesh-pairing.service", None)
     },
     UnitSpec {
@@ -269,12 +273,14 @@ pub const UNITS: &[UnitSpec] = &[
     // Exits 0 when the configured display is an LCD or none.
     UnitSpec {
         idle_ok: true,
+        wanted_by: Some("multi-user.target"),
         appliance_only: true,
         ..gs_unit("ados-kiosk.service", Some(Hardware))
     },
     UnitSpec {
         profiles: GS_VISOR,
         drops_link: true,
+        wanted_by: Some("multi-user.target"),
         appliance_only: true,
         ..gs_unit("ados-input.service", Some(Hardware))
     },
@@ -283,6 +289,7 @@ pub const UNITS: &[UnitSpec] = &[
     UnitSpec {
         profiles: GS_VISOR,
         drops_link: true,
+        wanted_by: Some("multi-user.target"),
         appliance_only: true,
         ..gs_unit("ados-pic.service", Some(Hardware))
     },

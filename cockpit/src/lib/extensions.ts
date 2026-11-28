@@ -18,7 +18,7 @@ import {
   type SkillParam,
   type SkillSetting,
 } from "@/lib/skills";
-import type { VehicleClass } from "@/shared/hud/cockpit-frames";
+import type { VehicleClass } from "@ados/web-shared/hud/cockpit-frames.ts";
 
 export interface ExtensionPanel {
   id: string;

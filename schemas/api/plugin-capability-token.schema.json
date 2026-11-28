@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The mint response, in the field order clients parse.",
+  "properties": {
+    "expiresAt": {
+      "format": "int64",
+      "type": "integer"
+    },
+    "grantedCapabilities": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "issuer": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "token": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "ok",
+    "token",
+    "expiresAt",
+    "issuer",
+    "grantedCapabilities"
+  ],
+  "title": "PluginCapabilityToken",
+  "type": "object"
+}

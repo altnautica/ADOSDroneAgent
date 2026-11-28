@@ -10,7 +10,7 @@ import { EmptyNote, Row } from "@/components/ui/data";
 import { ListItem } from "@/components/ui/list-item";
 import { TextSettingRow } from "@/components/ui/setting-row";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
-import { CLOSED_GATE, openGate, sectionVerdict, settleGate, type ConfirmGate } from "@/lib/settings/apply-form";
+import { CLOSED_GATE, openGate, sectionVerdict, settleGate, type ConfirmGate } from "@ados/web-shared/settings/apply-form.ts";
 import {
   OTHER_REGION,
   draftRegion,
@@ -20,13 +20,13 @@ import {
   regionSeed,
   regionValid,
   type RegionDraft,
-} from "@/lib/settings/region";
+} from "@ados/web-shared/settings/region.ts";
 import { useConfigStore } from "@/stores/config-store";
-import { COMMON_REGIONS, regionLabel } from "@/shared/api/region";
-import { postRegion } from "@/shared/api/setup-actions";
-import { toast } from "@/shared/api/toast";
-import type { RegulatoryInfo, RegulatoryMode } from "@/shared/api/types";
-import "@/shared/i18n";
+import { COMMON_REGIONS, regionLabel } from "@ados/web-shared/api/region.ts";
+import { postRegion } from "@ados/web-shared/api/setup-actions.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import type { RegulatoryInfo, RegulatoryMode } from "@ados/web-shared/api/types.ts";
+import "@ados/web-shared/i18n.ts";
 import { ApplyBar, SectionGroup, SlideConfirmDialog } from "./section-kit";
 import { toastActionError, useAgentConfig } from "./section-hooks";
 

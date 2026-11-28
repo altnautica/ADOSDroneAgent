@@ -8,7 +8,7 @@ import { Header } from "./header";
 import { Sidebar } from "./sidebar";
 import { RouteFallback } from "@/components/route-fallback";
 import { DirtyGuardHost } from "@/hooks/use-dirty-guard";
-import { onToast, type ToastMessage } from "@/shared/api/toast";
+import { onToast, type ToastMessage } from "@ados/web-shared/api/toast.ts";
 import { useUiStore } from "@/stores/ui-store";
 
 /** Draw one message from the shared toast bus with sonner. */

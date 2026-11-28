@@ -6,7 +6,7 @@
 // (to the node dashboard; the kiosk has none). Off the flight screen the
 // flight entries have nothing to act on and are left out.
 
-import layoutJson from "@/shared/cockpit-spec/layout.json";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
 
 export type MenuEntryId =
   | "overflow"

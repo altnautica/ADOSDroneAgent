@@ -85,7 +85,10 @@ async fn subscribe_detections_delivers_n_batches_in_order() {
 
     const N: u64 = 5;
     for i in 0..N {
-        h.host.push_detection(&sample_batch(i));
+        let _ = h
+            .host
+            .detections
+            .send(sample_batch(i).to_msgpack().unwrap());
     }
 
     // The engine fans batches in publish order; the host preserves that order on

@@ -1,0 +1,22 @@
+{
+  "name": "@ados/web-shared",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Web code shared by the agent dashboard and the HDMI cockpit, consumed as source.",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint . --max-warnings 0"
+  },
+  "exports": {
+    "./tailwind-preset.cjs": "./tailwind-preset.cjs",
+    "./*": "./src/*"
+  },
+  "peerDependencies": {
+    "hls.js": "^1.7.3",
+    "i18next": "^26.4.3",
+    "lucide-react": "^1.47.0",
+    "react": "^18.3.1",
+    "react-i18next": "^17.0.16",
+    "zod": "^3.24.2"
+  }
+}

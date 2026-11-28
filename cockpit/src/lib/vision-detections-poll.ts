@@ -16,7 +16,7 @@
 // pinning them — a ground node with no link shows clean no-signal, never
 // fabricated boxes.
 
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { mapWireBatch } from "@/lib/vision-detections-ws";
 import { useDetectionsStore } from "@/stores/detections-store";
 

@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import layersJson from "@/shared/cockpit-spec/layers.json";
-import layoutJson from "@/shared/cockpit-spec/layout.json";
+import layersJson from "@ados/web-shared/cockpit-spec/layers.json";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
 import { chromeStyle } from "@/lib/chrome-tokens";
 import { gridMeasures, widthClassFor } from "@/lib/cockpit-layout";
 import { chromeScale } from "@/lib/ui-scale";

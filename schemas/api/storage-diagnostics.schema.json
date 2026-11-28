@@ -1,0 +1,85 @@
+{
+  "$defs": {
+    "StorageWriteRate": {
+      "description": "The sustained write rate, or why it could not be measured.",
+      "properties": {
+        "device": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gb_per_day": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kb_per_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Where the number came from (`none` when there is no number).",
+          "type": "string"
+        },
+        "window_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kb_per_s",
+        "gb_per_day",
+        "window_s",
+        "device",
+        "source",
+        "reason"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/diag/storage`: the storage-wear verdict and the facts behind it.\n`throttle`, `store`, `filesystem` and `janitor` are the per-source fact\nblocks; each says why a reading is absent rather than reporting a zero.",
+  "properties": {
+    "filesystem": true,
+    "janitor": {
+      "description": "The janitor's last pass; the route always carries it."
+    },
+    "reason": {
+      "type": "string"
+    },
+    "store": true,
+    "throttle": true,
+    "verdict": {
+      "description": "`critical`, `wearing`, `ok` or `unknown`.",
+      "type": "string"
+    },
+    "write": {
+      "$ref": "#/$defs/StorageWriteRate"
+    }
+  },
+  "required": [
+    "verdict",
+    "reason",
+    "write",
+    "throttle",
+    "store",
+    "filesystem"
+  ],
+  "title": "StorageDiagnostics",
+  "type": "object"
+}

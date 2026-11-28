@@ -16,22 +16,24 @@ where
     // proxied-auth gate, the CORS allow-list and the routes, so they always read
     // the same snapshot of `security:` (re-read when the file changes, the last
     // good copy kept across a bad edit).
-    let security = Arc::new(crate::security_state::SecurityState::new(
+    let security = Arc::new(ados_control_core::security_state::SecurityState::new(
         paths.config_path.clone(),
     ));
     // Publish the startup parse result so a malformed config surfaces on the
     // fleet Health view, not just in the log (per-service status sidecar).
-    let startup_error =
-        crate::config::config_snapshot(&paths.config_path, crate::config::CONFIG_CACHE_TTL)
-            .security
-            .err();
+    let startup_error = ados_control_core::config::config_snapshot(
+        &paths.config_path,
+        ados_control_core::config::CONFIG_CACHE_TTL,
+    )
+    .security
+    .err();
     ados_config::write_config_status("control", startup_error.as_deref());
     // Where this front may be reached. An appliance serves the LAN, as every
     // shipped board does. A ground station on somebody's own computer answers
     // this machine only until its owner shares it from Mission Control: a
     // control API that appeared on the office Wi-Fi at install time is a
     // surprise, not a feature.
-    let bind_scope = crate::serve::BindScope::for_host(
+    let bind_scope = ados_control_core::serve::BindScope::for_host(
         ados_protocol::host_kind::read_host_kind(),
         share_on_lan(&paths.config_path),
     );
@@ -49,7 +51,7 @@ where
     // snapshot and the board-bound INA226 gauge at 2 Hz, hot-reloading the
     // `battery:` config block and recording each anomaly transition in the
     // logging store. Stopped with the readers.
-    let (battery, battery_handle) = crate::battery::spawn(
+    let (battery, battery_handle) = ados_control_core::battery::spawn(
         state_client.clone(),
         paths.config_path.clone(),
         paths.board_path.clone(),
@@ -84,13 +86,13 @@ where
     // (set/verify/clear/status) and the LAN-edge auth (which accepts a valid
     // dashboard session token as an alternative credential), so both read one
     // record.
-    let dashboard_pin = Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+    let dashboard_pin = Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
         paths.dashboard_pin_path.clone(),
     ));
     // The MCP-token store, shared (one `Arc`) between the `/api/mcp/*` routes and
     // the LAN-edge auth (which, behind the accept flag, verifies a scoped MCP
     // token as an alternative credential), so both read one record.
-    let mcp_tokens = Arc::new(crate::mcp::McpTokenStore::with_path(
+    let mcp_tokens = Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
         paths.mcp_token_path.clone(),
     ));
     let state = AppState::new(
@@ -113,29 +115,34 @@ where
     // The plugin event-bus export reader feeding the nav hub the
     // `/api/v1/nav/*` and `/api/v1/map/live` routes serve. Same posture as the
     // swarm reader: an absent plugin host leaves every kind `null`.
-    let events_handle = crate::ipc::plugin_events_client::spawn(
-        crate::ipc::default_events_socket(),
-        crate::routes::plugins_state::plugin_socket_dir(),
+    let events_handle = ados_control_core::ipc::plugin_events_client::spawn(
+        ados_control_core::ipc::default_events_socket(),
+        ados_control_core::plugin_sidecar::plugin_socket_dir(),
         state.nav.clone(),
     );
 
     // The vision engine's depth broadcast feeding the nav kinds `depth` and
     // `surfaces`. An absent socket (vision off, no depth model) leaves both
     // `null`.
-    let depth_handle = crate::ipc::vision_depth_client::spawn(
-        crate::ipc::vision_depth_client::default_depth_socket(),
+    let depth_handle = ados_control_core::ipc::vision_depth_client::spawn(
+        ados_control_core::ipc::vision_depth_client::default_depth_socket(),
         state.nav.clone(),
     );
 
     // The AR scene producer: projects the mission, home and follow geometry
     // into the cameras a surface is watching (nav kind `ar`).
-    let ar_task = crate::ar::spawn(&paths.config_path, state.state.clone(), state.nav.clone());
+    let ar_task = ados_control_flight::ar::spawn(
+        &paths.config_path,
+        state.state.clone(),
+        state.nav.clone(),
+        crate::routes::camera_config::load_roster,
+    );
 
     // The pilot's state and obstacles into the nav hub (`pilot`, `obstacles`)
     // and the hub's view demand back to the pilot. On a ground station the
     // same socket is the relay of the linked drone's pilot.
-    let pilot_task = tokio::spawn(crate::routes::pilot::ingest::run(
-        crate::routes::pilot::pilot_socket(),
+    let pilot_task = tokio::spawn(ados_control_flight::routes::pilot::ingest::run(
+        ados_control_flight::routes::pilot::pilot_socket(),
         state.nav.clone(),
     ));
 
@@ -146,8 +153,8 @@ where
     // ground station and visor); on any other node they fall through to the
     // residual.
     let profile = {
-        let cfg = crate::config::PairingConfig::cached(&paths.config_path);
-        crate::profile::current_profile_and_role_at(
+        let cfg = ados_control_core::config::PairingConfig::cached(&paths.config_path);
+        ados_control_core::profile::current_profile_and_role_at(
             &cfg.agent.profile,
             &paths.profile_conf_path,
             &paths.mesh_role_path,
@@ -166,7 +173,7 @@ where
         &profile,
         ados_protocol::host_kind::read_host_kind(),
     ) {
-        let sock = crate::routes::network_write::wifi_cmd_sock();
+        let sock = ados_control_core::network_write::wifi_cmd_sock();
         let runner: Arc<dyn ados_net::cmd::CmdRunner> = Arc::new(ados_net::cmd::TokioCmdRunner);
         let wifi = Arc::new(tokio::sync::Mutex::new(
             ados_net::managers::WifiClientManager::new(runner),
@@ -213,7 +220,12 @@ where
         // Built without an eager open: the egress opens on its first send and
         // re-opens after any failed one, so a transmitter that is not up yet at
         // boot never costs the proxy or the reconcilers for the process life.
-        let aux_tx = ados_protocol::aux_ports::AuxPorts::load().tx;
+        let aux_tx = ados_config::aux_ports::AuxPorts::load()
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "aux_ports_config_invalid_using_defaults");
+                ados_config::aux_ports::AuxPorts::default()
+            })
+            .tx;
         let aux_egress = ados_protocol::aux_egress::AuxEgress::direct(aux_tx);
         let proxy = Arc::new(ados_protocol::aux_rpc_proxy::AuxRpcProxy::new(aux_egress));
         // The listener spawns its own task, so wrapping the call in
@@ -227,50 +239,15 @@ where
             ados_protocol::paths::aux_rpc_responses_sock(),
             Arc::clone(&reader_cancel),
         );
-        let listener = crate::state::AuxResponseListener::new(reader_cancel, reader_task);
-        // Fleet attention reconciler: auto-promotes a one-drone fleet to
-        // the full video profile (every drone boots to thumbnail, so the
-        // existing single-drone product would otherwise sit at 320x180),
-        // re-issues any assignment a hero selection could not confirm,
-        // and re-asserts any drone whose beaconed hero bit disagrees
-        // with the selection (a hero that rebooted comes back as a
-        // thumbnail). Idle — zero radio traffic — once the fleet agrees.
-        tokio::spawn(crate::routes::gs_fleet_hero::run_hero_reconciler(
-            Arc::clone(&proxy),
+        let listener =
+            ados_control_core::state::AuxResponseListener::new(reader_cancel, reader_task);
+        // The fleet hero, slot and enrolment reconcilers ride this proxy (and
+        // its provisional twin, whose replies the listener above also answers).
+        ados_control_gs::tasks::spawn_fleet_reconcilers(
+            &proxy,
             state.swarm.clone(),
-        ));
-        // Fleet address delivery: the ground station allocates a slot at
-        // pair time and, until now, told only the caller. A drone
-        // learned its own fleet address only from a hand-edit or a
-        // cloud push. Reachable even when the drone holds the wrong
-        // slot, because the aux uplink is addressed on the ground
-        // station's link id rather than the drone's; and, through the
-        // provisional uplink (the default fleet's ground link id, which
-        // the receive unit transmits on when this ground is on another
-        // fleet), even when it is still on the default fleet an
-        // auto-pair bind leaves it on. That proxy shares this one's
-        // pending calls, so the listener above answers it too. Idle
-        // once the fleet agrees.
-        let provisional = Arc::new(proxy.over_egress(
-            ados_protocol::aux_egress::AuxEgress::direct(
-                ados_radio::config::PROVISIONAL_UPLINK_PORT,
-            ),
-        ));
-        tokio::spawn(crate::routes::gs_fleet_slot::run_slot_reconciler(
-            crate::routes::gs_fleet_slot::Uplinks {
-                fleet: Arc::clone(&proxy),
-                provisional: Some(provisional),
-            },
             paths.config_path.clone(),
-        ));
-        // Fleet enrolment: a slot was only ever issued by the pair
-        // route, but the unattended auto-bind that pairs a rig in the
-        // field has no device id to allocate against and never called
-        // it. Both reconcilers above therefore had an empty registry to
-        // work from on every auto-bound fleet, and the per-pair relay
-        // secret they key on was never minted. Registers each drone the
-        // ground station can actually hear.
-        tokio::spawn(crate::routes::gs_fleet_enroll::run_enroll_reconciler());
+        );
         state
             .with_aux_rpc_proxy(proxy)
             .with_aux_response_listener(listener)
@@ -301,14 +278,17 @@ where
     // single authenticator for the whole surface. It reads the configured key +
     // HMAC settings from the live security posture per request. Built once and
     // shared across all connections (it holds the replay-detector nonce store).
-    let proxied_auth = Arc::new(crate::proxy_auth::ProxiedAuth::live(Arc::clone(&security)));
+    let proxied_auth = Arc::new(ados_control_core::proxy_auth::ProxiedAuth::live(
+        Arc::clone(&security),
+    ));
 
     // The Unix edge: the bare Router, no auth. The LAN edge: the same Router
     // wrapped with the rate-limit + auth layer keyed on the shared pairing
     // reader (so a route and the gate read one short-TTL-cached posture).
-    let unix_router = unix_app(build_router(state.clone(), hid_native));
+    let front = crate::front::FrontState::new(state);
+    let unix_router = unix_app(build_router(front.clone(), hid_native));
     let tcp_router = tcp_app(
-        build_router(state, hid_native),
+        build_router(front, hid_native),
         Arc::clone(&pairing),
         Arc::clone(&proxied_auth),
         Arc::clone(&dashboard_pin),
@@ -398,7 +378,7 @@ where
 /// the shared config snapshot, so a flip is honoured within
 /// [`crate::config::CONFIG_CACHE_TTL`] on every reader that projects it.
 fn share_on_lan(config_path: &std::path::Path) -> bool {
-    crate::config::host_section(config_path).share_on_lan
+    ados_control_core::config::host_section(config_path).share_on_lan
 }
 
 /// Whether `profile` (wire or underscore form) runs the front-panel daemons

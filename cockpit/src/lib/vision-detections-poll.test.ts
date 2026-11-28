@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const replies: unknown[] = [];
-vi.mock("@/shared/api-fetch", () => ({ apiFetch: vi.fn(async () => replies.shift() ?? null) }));
+vi.mock("@ados/web-shared/api-fetch.ts", () => ({ apiFetch: vi.fn(async () => replies.shift() ?? null) }));
 
 import { connectGroundDetectionPoll } from "@/lib/vision-detections-poll";
 import { useDetectionsStore } from "@/stores/detections-store";

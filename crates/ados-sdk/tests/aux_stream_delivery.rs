@@ -16,41 +16,19 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ados_plugin_host::host::{AuxDatagramRx, FlightServices, HostError, HostServices};
+#[path = "../../ados-plugin-host/tests/support/stub_host.rs"]
+mod stub_host;
 use ados_plugin_host::{EventBus, PluginIpcServer};
 use ados_protocol::plugin::TokenIssuer;
 use ados_sdk::PluginIpcClient;
 use rmpv::Value;
+use stub_host::StubHost;
 use tokio::sync::broadcast;
 
 const PLUGIN_ID: &str = "com.example.aux";
 
 fn caps(items: &[&str]) -> BTreeSet<String> {
     items.iter().map(|s| s.to_string()).collect()
-}
-
-/// A host that arms an aux application-datagram stream from a broadcast channel
-/// the test pushes `(channel, payload)` into, and reports the connected session
-/// as the stream's owner. Every other host method stays at the trait default,
-/// which is all the aux-delivery path needs.
-struct AuxStreamHost {
-    app: broadcast::Sender<(u8, Vec<u8>)>,
-}
-
-impl FlightServices for AuxStreamHost {}
-
-impl HostServices for AuxStreamHost {
-    fn radio_aux_stream_subscribe_stream(
-        &self,
-        _plugin_id: &str,
-        _session: u64,
-    ) -> Result<Option<AuxDatagramRx>, HostError> {
-        Ok(Some(self.app.subscribe()))
-    }
-
-    fn aux_stream_owned_by(&self, _plugin_id: &str, _session: u64) -> bool {
-        true
-    }
 }
 
 struct Harness {
@@ -65,8 +43,8 @@ fn harness() -> Harness {
     let dir = tempfile::tempdir().expect("tempdir");
     let issuer = Arc::new(TokenIssuer::new(b"aux-delivery-secret".to_vec()));
     let bus = Arc::new(EventBus::new());
-    let (app, _rx) = broadcast::channel(64);
-    let host = Arc::new(AuxStreamHost { app: app.clone() });
+    let host = Arc::new(StubHost::new());
+    let app = host.aux.clone();
     let server = PluginIpcServer::new(dir.path(), issuer.clone(), bus, host);
     let (path, accept) = server.serve_plugin(PLUGIN_ID).expect("bind plugin socket");
     Harness {

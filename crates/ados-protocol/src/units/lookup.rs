@@ -50,12 +50,14 @@ pub fn units_for_profile(
         .filter(move |u| u.on_profile(profile) && on_host(u, host))
 }
 
-/// Units enable-linked whatever the profile: the supervisor, the control front
-/// and the self-gating cross-profile set.
+/// Units enable-linked whatever the profile: the supervisor, the plugin host
+/// and the boot oneshots. A unit whose file has no `[Install]` section is
+/// never in an enable list; the supervisor's start brings it up.
 pub fn universal_units(host: HostKind) -> Vec<&'static str> {
     UNITS
         .iter()
-        .filter(|u| u.install == Install::Universal && on_host(u, host))
+        .filter(|u| u.install == Install::Universal && u.wanted_by.is_some())
+        .filter(|u| on_host(u, host))
         .map(|u| u.name)
         .collect()
 }
@@ -66,6 +68,7 @@ pub fn profile_enable_units(profile: &str, host: HostKind) -> Vec<&'static str> 
     UNITS
         .iter()
         .filter(|u| u.install == Install::Profile && u.profiles.contains(&profile))
+        .filter(|u| u.wanted_by.is_some())
         .filter(|u| on_host(u, host))
         .map(|u| u.name)
         .collect()

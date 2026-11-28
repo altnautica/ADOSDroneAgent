@@ -28,7 +28,7 @@ use serde_json::{json, Map, Value};
 use ados_protocol::paths;
 use ados_video::config::{CameraLeg, CameraMatch, RosterVideoConfig};
 
-use crate::routes::detail;
+use ados_control_core::routes::detail;
 
 mod reconcile;
 
@@ -131,8 +131,18 @@ struct LiveSnapshot {
 /// `video.camera` block synthesised as `main`), the discovered devices, and the
 /// live stream state into one list. Guaranteed 200; degrades to `{"cameras": []}`
 /// when nothing is declared and no device was discovered.
-pub async fn get_video_cameras() -> Json<Value> {
-    Json(json!({ "cameras": load_roster() }))
+pub async fn get_video_cameras() -> Json<VideoRoster> {
+    Json(VideoRoster {
+        cameras: load_roster(),
+    })
+}
+
+/// `GET /api/video/roster`: one row per camera leg, each the leg's
+/// `cameras[]` config keys as configured plus the runtime `state`, `live` and
+/// `device_path`.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct VideoRoster {
+    pub cameras: Vec<Value>,
 }
 
 /// Load the three sources and reconcile them. Split from the handler so the file
@@ -141,7 +151,7 @@ pub async fn get_video_cameras() -> Json<Value> {
 /// The config load is the QUIET single-pass [`RosterVideoConfig::load_from`]: it
 /// parses `config.yaml` once and writes no config-status sidecar, so a pollable
 /// roster read never races the `ados-video` service's own status stamping.
-pub(crate) fn load_roster() -> Vec<Value> {
+pub fn load_roster() -> Vec<Value> {
     let text = std::fs::read_to_string(paths::config_path()).unwrap_or_default();
     let cfg = RosterVideoConfig::from_text(&text);
     // The camera roster is a companion-node concept. A ground station carries no
@@ -189,7 +199,7 @@ fn strip_roster_only(cameras: &mut [Value]) {
 /// plus the optional management fields. The owner is stamped by the supervisor
 /// (the operator write is attributed to `operator`); a client-supplied `owner`
 /// on a leg is ignored.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct PutCamerasBody {
     #[serde(default)]
     cameras: Vec<Value>,
@@ -333,7 +343,7 @@ async fn video_cmd(request: &Value, sock: &Path) -> VideoCmd {
     /// The supervisor persists the leg list and restarts the pipeline before it
     /// replies, so the deadline covers a pipeline restart.
     const VIDEO_CMD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-    match crate::ipc::cmd::roundtrip_object(sock, request, VIDEO_CMD_TIMEOUT).await {
+    match ados_control_core::ipc::cmd::roundtrip_object(sock, request, VIDEO_CMD_TIMEOUT).await {
         Ok(map) => VideoCmd::Reply(map),
         Err(_) => VideoCmd::Unavailable,
     }
@@ -436,7 +446,7 @@ fn declared_legs(cfg: &RosterVideoConfig, has_discovered: bool) -> Vec<CameraLeg
 /// Read + parse the discovery sidecar, or an empty list on any read/parse failure
 /// (an absent sidecar on a fresh boot, a dev host with no runtime dir).
 fn load_discovered(path: &Path) -> Vec<DiscoveredCamera> {
-    crate::sidecar::read_typed::<DiscoveredSnapshot>(path)
+    ados_control_core::sidecar::read_typed::<DiscoveredSnapshot>(path)
         .map(|s| s.cameras)
         .unwrap_or_default()
 }
@@ -447,7 +457,7 @@ fn load_discovered(path: &Path) -> Vec<DiscoveredCamera> {
 /// what is plugged in rather than reconcile it into the roster. Empty on any
 /// read/parse failure, like [`load_discovered`].
 pub(crate) fn discovered_camera_entries() -> Vec<Map<String, Value>> {
-    let Some(mut doc) = crate::sidecar::read_object(&discovered_path()) else {
+    let Some(mut doc) = ados_control_core::sidecar::read_object(&discovered_path()) else {
         return Vec::new();
     };
     match doc.remove("cameras") {
@@ -465,7 +475,7 @@ pub(crate) fn discovered_camera_entries() -> Vec<Map<String, Value>> {
 /// Read + parse the live-streams sidecar into an `id -> live` map, or an empty map
 /// on any failure (an absent sidecar — the single-stream path never writes one).
 fn load_live(path: &Path) -> HashMap<String, Option<bool>> {
-    let Some(snap) = crate::sidecar::read_typed::<LiveSnapshot>(path) else {
+    let Some(snap) = ados_control_core::sidecar::read_typed::<LiveSnapshot>(path) else {
         return HashMap::new();
     };
     snap.streams

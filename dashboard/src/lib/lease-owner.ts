@@ -1,4 +1,5 @@
-// The owner every vision lease from this page carries: one per page load, so
-// two dashboard tabs never drop each other's lease.
+import { makeLeaseOwner } from "@ados/web-shared/lease-owner.ts";
 
-export const LEASE_OWNER = `dashboard:${Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, "0")}`;
+/** This dashboard tab's vision lease owner, fixed for the page's lifetime, so
+ *  two dashboard tabs never drop each other's lease. */
+export const LEASE_OWNER: string = makeLeaseOwner("dashboard");

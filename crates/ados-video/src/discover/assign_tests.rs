@@ -5,11 +5,8 @@ fn camera(kind: &str, path: &str, role: &str) -> DiscoveredCamera {
         name: format!("{kind} {path}"),
         camera_type: kind.to_string(),
         device_path: path.to_string(),
-        width: 0,
-        height: 0,
-        capabilities: Vec::new(),
-        formats: Vec::new(),
         hardware_role: role.to_string(),
+        ..Default::default()
     }
 }
 

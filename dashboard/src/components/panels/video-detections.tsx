@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { LEASE_OWNER } from "@/lib/lease-owner";
 import {
   holdDetectionLease,

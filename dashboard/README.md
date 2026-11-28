@@ -37,8 +37,8 @@ dashboard/
 ## Local development
 
 ```
-npm install        # one-time
-npm run dev        # http://localhost:5173, proxies /api to skynode.local:8080
+npm install        # one-time, from the repo root (npm workspace with web-shared and cockpit)
+npm run dev        # in dashboard/: http://localhost:5173, proxies /api to skynode.local:8080
 ```
 
 Override the proxy target if your agent is elsewhere:
@@ -55,7 +55,7 @@ npm run preview    # serves dist/ on a local port for sanity check
 ```
 
 The agent serves the **committed** bundle at `src/ados/dashboard/static/`
-(packaged into the wheel and served by the HTTP front). That bundle is NOT
+(staged by the installer into /opt/ados/share/dashboard and served by the HTTP front). That bundle is NOT
 built at install time and NOT auto-committed by CI — the `dashboard-build`
 workflow only *verifies* that the SPA compiles. So whenever you change
 anything under `dashboard/src/`, you MUST regenerate and commit the served

@@ -6,9 +6,8 @@ import specStrings from "../cockpit-spec/setup-strings.json";
 import en from "./en.json";
 
 // The locale is shared by every agent web app, so the key check reads every
-// app's own source plus the shared code. Each app's `src/shared/` is a byte
-// copy of web-shared and is skipped; an app directory that does not exist is
-// skipped too.
+// app's own source plus the shared code; an app directory that does not exist
+// is skipped.
 const REPO = path.resolve(__dirname, "../../..");
 const ROOTS = ["web-shared/src", "cockpit/src", "dashboard/src"]
   .map((r) => path.join(REPO, r))
@@ -19,7 +18,7 @@ function sourceFiles(dir: string): string[] {
   for (const name of readdirSync(dir)) {
     const full = path.join(dir, name);
     if (statSync(full).isDirectory()) {
-      if (name === "shared" || name === "node_modules") continue;
+      if (name === "node_modules") continue;
       out.push(...sourceFiles(full));
     } else if (/\.tsx?$/.test(name) && !/\.(test|d)\.tsx?$/.test(name)) {
       out.push(full);

@@ -263,34 +263,3 @@ class TestFingerprints:
             lambda p: str(iface),
         )
         assert camera_mod._usb_match("/dev/video7") == {"usb": "046d:0825:ABC123"}
-
-    def test_write_discovery_sidecar_round_trips(self, tmp_path):
-        import json
-
-        from ados.hal.camera import write_discovery_sidecar
-
-        path = tmp_path / "cameras-discovered.json"
-        cams = [
-            CameraInfo(
-                name="CSI-0 (imx219)",
-                type=CameraType.CSI,
-                device_path="/dev/video0",
-                width=3280,
-                height=2464,
-                capabilities=["h264", "mjpeg"],
-                match={"csi_sensor": "imx219", "csi_port": 0},
-            ),
-        ]
-        assert write_discovery_sidecar(cams, path=str(path)) is True
-        blob = json.loads(path.read_text())
-        assert blob["version"] == 1
-        assert blob["updated_at_unix"] > 0
-        assert len(blob["cameras"]) == 1
-        assert blob["cameras"][0]["device_path"] == "/dev/video0"
-        assert blob["cameras"][0]["match"] == {"csi_sensor": "imx219", "csi_port": 0}
-
-    def test_write_discovery_sidecar_survives_a_bad_path(self):
-        from ados.hal.camera import write_discovery_sidecar
-
-        # A write into a path that cannot be created returns False, never raises.
-        assert write_discovery_sidecar([], path="/nonexistent-root/deny/x.json") is False

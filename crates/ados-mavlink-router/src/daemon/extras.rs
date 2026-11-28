@@ -75,7 +75,7 @@ pub(super) async fn build_extras(
     // two halves + the heartbeat age + the configured source so a consumer can
     // render "port open · no MAVLink" distinctly and validate the link is live.
     let transport_open = fc.transport_open();
-    let mavlink_alive = fc.mavlink_alive().await;
+    let mavlink_alive = fc.mavlink_alive();
     extras.insert(
         "fc_connected".into(),
         json!(transport_open && mavlink_alive),
@@ -99,7 +99,6 @@ pub(super) async fn build_extras(
     extras.insert(
         "heartbeat_age_s".into(),
         fc.heartbeat_age_s()
-            .await
             .map(|v| json!(v))
             .unwrap_or(Value::Null),
     );
@@ -107,7 +106,7 @@ pub(super) async fn build_extras(
     // The canonical device of the open serial FC link (symlinks resolved), so
     // the plugin sandbox can mask the port the router actually latched. Null
     // for a network source or no link.
-    extras.insert("fc_device".into(), json!(fc.fc_device().await));
+    extras.insert("fc_device".into(), json!(fc.fc_device()));
     // Whether declared autonomous injectors are gated here: `active`,
     // `inactive_no_local_arbiter` (the flag is on but this profile runs no
     // PIC arbiter) or `off`.
@@ -121,7 +120,7 @@ pub(super) async fn build_extras(
     // while the agent signs its own frames.
     extras.insert(
         "agent_commands_unsigned_rejected_risk".into(),
-        json!(fc.agent_commands_unsigned_rejected_risk().await),
+        json!(fc.agent_commands_unsigned_rejected_risk()),
     );
     // Agent-held signing: `off` (flag off), `active` (signing with the stored
     // key) or `no_key` (flag on, no key stored).
@@ -134,7 +133,7 @@ pub(super) async fn build_extras(
     }
     // A human-actionable hint for the not-alive case: msp_detected (the FC speaks
     // MSP, not MAVLink, on this port), no_heartbeat (open but silent), or none.
-    let fc_link_hint = fc.link_hint().await;
+    let fc_link_hint = fc.link_hint();
     extras.insert("fc_link_hint".into(), json!(fc_link_hint));
     // Whether the open FC source is the MAVLink-over-ELRS ingest running
     // telemetry-only, its host->FC command-down direction gated closed. When
@@ -149,16 +148,19 @@ pub(super) async fn build_extras(
     // The FC firmware family identified from the port's USB descriptor
     // (betaflight/inav), or null for a MAVLink/unknown FC — lets a consumer
     // badge "Betaflight (MSP)" instead of a misleading "not connected".
-    let fc_variant = fc.fc_variant().await;
+    let fc_variant = fc.fc_variant();
     extras.insert(
         "fc_variant".into(),
-        fc_variant.as_ref().map(|v| json!(v)).unwrap_or(Value::Null),
+        fc_variant
+            .as_deref()
+            .map(|v| json!(v))
+            .unwrap_or(Value::Null),
     );
     // The MSP FC's armed flag, read observe-only off the status replies a proxy
     // poller draws; null when none was read lately (unknown, never disarmed).
     extras.insert(
         "fc_msp_armed".into(),
-        fc.msp_armed().await.map(Value::Bool).unwrap_or(Value::Null),
+        fc.msp_armed().map(Value::Bool).unwrap_or(Value::Null),
     );
     // The honest connected-or-reachable verdict, computed once here (the
     // router owns every input) so every consumer reads the SAME answer
@@ -187,7 +189,7 @@ pub(super) async fn build_extras(
             autopilot
         )),
     );
-    extras.insert("fc_port".into(), json!(fc.port().await));
+    extras.insert("fc_port".into(), json!(fc.port()));
     extras.insert("fc_baud".into(), json!(fc.baud()));
     extras.insert(
         "service_uptime".into(),

@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /network/ethernet`: the NetworkManager profile and the wired port's\nlive link. The configured legs are not read and are always `null`.",
+  "properties": {
+    "connection_name": {
+      "description": "The active ethernet profile's name; `null` when none exists.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "current_gateway": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "current_ip": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "dns": {
+      "type": "null"
+    },
+    "gateway": {
+      "type": "null"
+    },
+    "ip": {
+      "type": "null"
+    },
+    "link": {
+      "description": "Carrier present; `null` when unknown or the board has no wired port.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "mode": {
+      "type": "null"
+    },
+    "speed_mbps": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "connection_name",
+    "current_gateway",
+    "current_ip",
+    "dns",
+    "gateway",
+    "ip",
+    "link",
+    "mode",
+    "speed_mbps"
+  ],
+  "title": "EthernetRead",
+  "type": "object"
+}

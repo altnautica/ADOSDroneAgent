@@ -22,20 +22,22 @@ use ados_protocol::framebus::{ModelInfo, ModelKind};
 use ados_protocol::vision_status::{VisionStatus, VISION_STATUS_FILE};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
 use rmpv::Value;
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 
-use crate::ipc::vision_client::VisionError;
-use crate::ipc::VisionIpcClient;
-use crate::routes::detail;
-use crate::state::AppState;
+use ados_control_core::ipc::vision_client::VisionError;
+use ados_control_core::ipc::VisionIpcClient;
+use ados_control_core::routes::detail;
+use ados_control_core::state::AppState;
+
+mod wire;
+pub use wire::*;
 
 /// A pixel-space box the operator picked (origin top-left, in the frame's own
 /// resolution), matching `ados_protocol::framebus::BoundingBox`.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct BboxBody {
     pub x: f32,
     pub y: f32,
@@ -44,7 +46,7 @@ pub struct BboxBody {
 }
 
 /// The `POST /api/vision/designate` body.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct DesignateBody {
     /// The camera whose tracker to lock.
     pub camera_id: String,
@@ -67,7 +69,11 @@ fn f32v(v: f32) -> Value {
 }
 
 /// `POST /api/vision/designate` — lock the camera's follow target onto a box.
-pub async fn designate(State(_state): State<AppState>, Json(req): Json<DesignateBody>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn designate(
+    State(_state): State<AppState>,
+    Json(req): Json<DesignateBody>,
+) -> Result<Json<Designated>, Response> {
     let mut args = vec![
         (mv("camera_id"), mv(&req.camera_id)),
         (
@@ -100,28 +106,24 @@ pub async fn designate(State(_state): State<AppState>, Json(req): Json<Designate
             };
             let designated = get("designated").and_then(|v| v.as_bool()).unwrap_or(false);
             let track_id = get("track_id").and_then(|v| v.as_u64());
-            (
-                StatusCode::OK,
-                Json(json!({
-                    "designated": designated,
-                    "track_id": track_id,
-                    "camera_id": req.camera_id,
-                })),
-            )
-                .into_response()
+            Ok(Json(Designated {
+                camera_id: req.camera_id,
+                designated,
+                track_id,
+            }))
         }
         // A bad request (the engine rejected it) is a 400; an unreachable engine
         // (vision off / not up) is a 503 — a designate is never silently dropped.
-        Err(VisionError::Rpc(msg)) => detail(StatusCode::BAD_REQUEST, msg),
-        Err(e) => detail(
+        Err(VisionError::Rpc(msg)) => Err(detail(StatusCode::BAD_REQUEST, msg)),
+        Err(e) => Err(detail(
             StatusCode::SERVICE_UNAVAILABLE,
             format!("vision engine unavailable: {e}"),
-        ),
+        )),
     }
 }
 
 /// The `POST /api/vision/demand` body.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct DemandBody {
     /// What to run: `detection` (default), `depth` or `surfaces`.
     #[serde(default)]
@@ -141,37 +143,45 @@ const DEFAULT_DEMAND_OWNER: &str = "operator";
 
 /// `POST /api/vision/demand` — hold (or release) detection, depth or surfaces
 /// on a camera.
-pub async fn demand(State(_state): State<AppState>, Json(req): Json<DemandBody>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn demand(
+    State(_state): State<AppState>,
+    Json(req): Json<DemandBody>,
+) -> Result<Json<DemandApplied>, Response> {
     demand_via(&VisionIpcClient::default_socket(), req).await
 }
 
 /// The demand route against a given engine socket. A malformed body is a 400
 /// before the engine is asked; the engine's refusal (a camera it does not
 /// capture) is a 400; an unreachable engine is a 503.
-async fn demand_via(client: &VisionIpcClient, req: DemandBody) -> Response {
+#[allow(clippy::result_large_err)]
+async fn demand_via(
+    client: &VisionIpcClient,
+    req: DemandBody,
+) -> Result<Json<DemandApplied>, Response> {
     use ados_protocol::vision_rpc::{self, DemandKind, MAX_DETECTION_HOLD_MS};
 
     if req.camera_id.is_empty() {
-        return detail(StatusCode::BAD_REQUEST, "camera_id is required");
+        return Err(detail(StatusCode::BAD_REQUEST, "camera_id is required"));
     }
     let kind = match req.kind.as_deref() {
         None => DemandKind::Detection,
         Some(k) => match DemandKind::parse(k) {
             Some(kind) => kind,
             None => {
-                return detail(
+                return Err(detail(
                     StatusCode::BAD_REQUEST,
                     "kind must be detection, depth or surfaces",
-                )
+                ))
             }
         },
     };
     let max_s = MAX_DETECTION_HOLD_MS as f64 / 1000.0;
     if !req.hold_s.is_finite() || !(0.0..=max_s).contains(&req.hold_s) {
-        return detail(
+        return Err(detail(
             StatusCode::BAD_REQUEST,
             format!("hold_s must be between 0 and {max_s}"),
-        );
+        ));
     }
     let owner = req
         .owner
@@ -185,26 +195,22 @@ async fn demand_via(client: &VisionIpcClient, req: DemandBody) -> Response {
     );
     match client.request_detection(args).await {
         Ok(resp) => match vision_rpc::decode_request_detection_reply(&resp) {
-            Ok(reply) => (
-                StatusCode::OK,
-                Json(json!({
-                    "kind": reply.kind.as_str(),
-                    "camera_id": reply.camera_id,
-                    "detecting": reply.detecting,
-                    "until_ms": reply.until_ms,
-                })),
-            )
-                .into_response(),
-            Err(e) => detail(
+            Ok(reply) => Ok(Json(DemandApplied {
+                camera_id: reply.camera_id,
+                detecting: reply.detecting,
+                kind: reply.kind.as_str().to_string(),
+                until_ms: reply.until_ms,
+            })),
+            Err(e) => Err(detail(
                 StatusCode::BAD_GATEWAY,
                 format!("vision engine reply unreadable: {e}"),
-            ),
+            )),
         },
-        Err(VisionError::Rpc(msg)) => detail(StatusCode::BAD_REQUEST, msg),
-        Err(e) => detail(
+        Err(VisionError::Rpc(msg)) => Err(detail(StatusCode::BAD_REQUEST, msg)),
+        Err(e) => Err(detail(
             StatusCode::SERVICE_UNAVAILABLE,
             format!("vision engine unavailable: {e}"),
-        ),
+        )),
     }
 }
 
@@ -218,7 +224,10 @@ async fn demand_via(client: &VisionIpcClient, req: DemandBody) -> Response {
 /// and the depth layer's (`depth`: model state, pace, and per camera whether
 /// the grid and the landing zones run, their leases and the last scale source).
 /// An unreachable engine (vision off / not up) is a 503, never a silent empty.
-pub async fn engine_status(State(state): State<AppState>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn engine_status(
+    State(state): State<AppState>,
+) -> Result<Json<VisionEngineStatus>, Response> {
     let client = VisionIpcClient::default_socket();
     // The node NPU utilization from the logging store's hardware signals. `None`
     // when no sampler feeds it (a board with no NPU, or debugfs not readable) —
@@ -230,18 +239,15 @@ pub async fn engine_status(State(state): State<AppState>) -> Response {
         .and_then(|s| s.get("npu.load_pct").and_then(|v| v.as_f64()));
     match client.list_models().await {
         Ok(resp) => {
-            let models = match decode_models(&resp) {
-                Ok(m) => m,
-                Err(msg) => return detail(StatusCode::BAD_GATEWAY, msg),
-            };
+            let models =
+                decode_models(&resp).map_err(|msg| detail(StatusCode::BAD_GATEWAY, msg))?;
             let sidecar = read_vision_status(&vision_status_path()).await;
-            let body = status_body(&resp, models, npu_util, sidecar.as_ref());
-            (StatusCode::OK, Json(body)).into_response()
+            Ok(Json(status_body(&resp, models, npu_util, sidecar.as_ref())))
         }
-        Err(e) => detail(
+        Err(e) => Err(detail(
             StatusCode::SERVICE_UNAVAILABLE,
             format!("vision engine unavailable: {e}"),
-        ),
+        )),
     }
 }
 
@@ -257,6 +263,11 @@ async fn read_vision_status(path: &std::path::Path) -> Option<VisionStatus> {
     serde_json::from_str(&text).ok()
 }
 
+/// A sidecar entry as the JSON value the route serves it (sorted keys).
+fn sidecar_json<T: Serialize>(v: &T) -> serde_json::Value {
+    serde_json::to_value(v).unwrap_or(serde_json::Value::Null)
+}
+
 /// The `/api/vision/status` body from the engine's `list_models` reply and its
 /// work sidecar. An engine reply without a `backend_state` (none ships without
 /// one) reads as `unavailable` rather than a claimed `ready`.
@@ -265,54 +276,58 @@ async fn read_vision_status(path: &std::path::Path) -> Option<VisionStatus> {
 /// say. `source_errors` lists each camera whose frame source is failing (or
 /// silent) with the reason, empty without a sidecar; `live_inputs`,
 /// `detection` and `depth` are null without one.
-/// Every key is snake_case, the form the GCS client reads.
 fn status_body(
     resp: &Value,
     models: Vec<ModelInfo>,
     npu_util: Option<f64>,
     sidecar: Option<&VisionStatus>,
-) -> serde_json::Value {
-    let field = |key: &str| -> Option<&str> {
+) -> VisionEngineStatus {
+    let field = |key: &str| -> Option<String> {
         resp.as_map()
             .and_then(|m| m.iter().find(|(k, _)| k.as_str() == Some(key)))
             .and_then(|(_, v)| v.as_str())
+            .map(str::to_string)
     };
-    let model_count = models.len();
-    let models: Vec<serde_json::Value> = models.iter().map(model_json).collect();
-    json!({
-        "models": models,
-        "model_count": model_count,
-        "npu_utilization_pct": npu_util,
-        "backend": field("backend"),
-        "backend_state": field("backend_state").unwrap_or("unavailable"),
-        "backend_reason": field("backend_reason"),
-        "backend_runtime_missing": resp
+    VisionEngineStatus {
+        backend: field("backend"),
+        backend_reason: field("backend_reason"),
+        backend_runtime_missing: resp
             .as_map()
-            .and_then(|m| m.iter().find(|(k, _)| k.as_str() == Some("backend_runtime_missing")))
+            .and_then(|m| {
+                m.iter()
+                    .find(|(k, _)| k.as_str() == Some("backend_runtime_missing"))
+            })
             .and_then(|(_, v)| v.as_bool())
             .unwrap_or(false),
-        "source_errors": sidecar.map(|s| s.source_errors.as_slice()).unwrap_or_default(),
-        "live_inputs": sidecar.map(|s| s.live_inputs),
-        "detection": sidecar.and_then(|s| s.detection.as_ref()),
-        "depth": sidecar.and_then(|s| s.depth.as_ref()),
-    })
+        backend_state: field("backend_state").unwrap_or_else(|| "unavailable".into()),
+        depth: sidecar.and_then(|s| s.depth.as_ref()).map(sidecar_json),
+        detection: sidecar.and_then(|s| s.detection.as_ref()).map(sidecar_json),
+        live_inputs: sidecar.map(|s| s.live_inputs),
+        model_count: models.len(),
+        models: models.iter().map(model_json).collect(),
+        npu_utilization_pct: npu_util,
+        source_errors: sidecar
+            .map(|s| s.source_errors.iter().map(sidecar_json).collect())
+            .unwrap_or_default(),
+    }
 }
 
 /// One registered model as the vision routes serve it, every key snake_case.
 /// The engine reports 0.0 fps/latency for a model that has not run yet; that
-/// is "no data", so it goes out as null rather than a measured zero.
-fn model_json(m: &ModelInfo) -> serde_json::Value {
-    let measured = |v: f32| (v > 0.0).then_some(v);
-    json!({
-        "id": m.id,
-        "kind": m.kind,
-        "execution": m.execution,
-        "backend_loaded": m.backend_loaded,
-        "output_classes": m.output_classes,
-        "fps": measured(m.fps),
-        "latency_ms": measured(m.latency_ms),
-        "is_inference_capable": m.is_inference_capable,
-    })
+/// is "no data", so it goes out as null rather than a measured zero. The
+/// measured values widen to `f64` exactly as the `json!` body did.
+fn model_json(m: &ModelInfo) -> VisionModel {
+    let measured = |v: f32| (v > 0.0).then_some(f64::from(v));
+    VisionModel {
+        backend_loaded: m.backend_loaded,
+        execution: m.execution,
+        fps: measured(m.fps),
+        id: m.id.clone(),
+        is_inference_capable: m.is_inference_capable,
+        kind: m.kind,
+        latency_ms: measured(m.latency_ms),
+        output_classes: m.output_classes.clone(),
+    }
 }
 
 /// Decode the engine's `list_models` reply (`{models: Binary(msgpack)}`) into
@@ -382,7 +397,7 @@ fn capabilities_body(
     models: &[ModelInfo],
     kind: Option<&str>,
     class: Option<&str>,
-) -> Result<serde_json::Value, (StatusCode, String)> {
+) -> Result<VisionCapabilities, (StatusCode, String)> {
     // Query mode: resolve one capability.
     if let Some(kind_str) = kind {
         let Some(k) = parse_kind(kind_str) else {
@@ -392,11 +407,11 @@ fn capabilities_body(
             ));
         };
         let resolved = resolve_capability(models, k, class);
-        return Ok(json!({
-            "available": resolved.is_some(),
-            "kind": k,
-            "class": class,
-            "model": resolved.map(model_json),
+        return Ok(VisionCapabilities::Resolved(VisionCapabilityResolved {
+            available: resolved.is_some(),
+            class: class.map(str::to_string),
+            kind: k,
+            model: resolved.map(model_json),
         }));
     }
     // A class without a kind is meaningless.
@@ -420,16 +435,16 @@ fn capabilities_body(
             }
         }
         classes.sort();
-        let is_inference_capable = of_kind.iter().any(|m| m.is_inference_capable);
-        let of_kind: Vec<serde_json::Value> = of_kind.into_iter().map(model_json).collect();
-        capabilities.push(json!({
-            "kind": k,
-            "is_inference_capable": is_inference_capable,
-            "classes": classes,
-            "models": of_kind,
-        }));
+        capabilities.push(VisionCapabilityGroup {
+            classes,
+            is_inference_capable: of_kind.iter().any(|m| m.is_inference_capable),
+            kind: k,
+            models: of_kind.into_iter().map(model_json).collect(),
+        });
     }
-    Ok(json!({ "capabilities": capabilities }))
+    Ok(VisionCapabilities::List(VisionCapabilityList {
+        capabilities,
+    }))
 }
 
 /// The `GET /api/vision/capabilities` query. Optional `kind` (with an optional
@@ -450,33 +465,81 @@ pub struct CapabilitiesQuery {
 /// inference-capable). With `?kind=detection[&class=person]` it
 /// resolves a single capability and returns the matched model or
 /// `{available:false}`. An unreachable engine is a 503, never a silent empty.
+#[allow(clippy::result_large_err)]
 pub async fn engine_capabilities(
     State(_state): State<AppState>,
     Query(q): Query<CapabilitiesQuery>,
-) -> Response {
+) -> Result<Json<VisionCapabilities>, Response> {
     let client = VisionIpcClient::default_socket();
     let models = match client.list_models().await {
-        Ok(resp) => match decode_models(&resp) {
-            Ok(m) => m,
-            Err(msg) => return detail(StatusCode::BAD_GATEWAY, msg),
-        },
+        Ok(resp) => decode_models(&resp).map_err(|msg| detail(StatusCode::BAD_GATEWAY, msg))?,
         Err(e) => {
-            return detail(
+            return Err(detail(
                 StatusCode::SERVICE_UNAVAILABLE,
                 format!("vision engine unavailable: {e}"),
-            )
+            ))
         }
     };
-    match capabilities_body(&models, q.kind.as_deref(), q.class.as_deref()) {
-        Ok(body) => (StatusCode::OK, Json(body)).into_response(),
-        Err((status, msg)) => detail(status, msg),
-    }
+    capabilities_body(&models, q.kind.as_deref(), q.class.as_deref())
+        .map(Json)
+        .map_err(|(status, msg)| detail(status, msg))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use ados_protocol::framebus::ModelExecution;
+    use axum::response::IntoResponse;
+    use serde_json::json;
+
+    /// The typed bodies as the JSON values clients read, each checked for
+    /// sorted key order (the pre-typing wire bytes).
+    fn status_body(
+        resp: &Value,
+        models: Vec<ModelInfo>,
+        npu_util: Option<f64>,
+        sidecar: Option<&VisionStatus>,
+    ) -> serde_json::Value {
+        let typed = super::status_body(resp, models, npu_util, sidecar);
+        crate::routes::wire::assert_sorted_wire(&typed);
+        serde_json::to_value(typed).unwrap()
+    }
+
+    fn capabilities_body(
+        models: &[ModelInfo],
+        kind: Option<&str>,
+        class: Option<&str>,
+    ) -> Result<serde_json::Value, (StatusCode, String)> {
+        super::capabilities_body(models, kind, class).map(|typed| {
+            crate::routes::wire::assert_sorted_wire(&typed);
+            serde_json::to_value(typed).unwrap()
+        })
+    }
+
+    async fn demand_via(client: &VisionIpcClient, req: DemandBody) -> Response {
+        super::demand_via(client, req).await.into_response()
+    }
+
+    #[test]
+    fn a_model_keeps_the_json_bytes_of_its_f32_measurements() {
+        let mut m = mi("det", ModelKind::Detection, &["person"], true);
+        m.fps = 29.9;
+        m.latency_ms = 0.0;
+        let old = json!({
+            "id": m.id,
+            "kind": m.kind,
+            "execution": m.execution,
+            "backend_loaded": m.backend_loaded,
+            "output_classes": m.output_classes,
+            "fps": Some(m.fps),
+            "latency_ms": Option::<f32>::None,
+            "is_inference_capable": m.is_inference_capable,
+        });
+        assert_eq!(
+            serde_json::to_string(&model_json(&m)).unwrap(),
+            serde_json::to_string(&old).unwrap()
+        );
+    }
 
     #[test]
     fn a_reply_without_a_readable_model_list_is_an_error_not_an_empty_set() {

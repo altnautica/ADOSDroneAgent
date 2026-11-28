@@ -31,9 +31,9 @@ import {
   installStatusKey,
   installStatusTone,
   type InstallRow,
-} from "@/lib/plugin-catalog";
+} from "@ados/web-shared/plugin-catalog.ts";
 import { cn } from "@/lib/utils";
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import {
   disablePlugin,
   enablePlugin,
@@ -41,10 +41,10 @@ import {
   removePlugin,
   type PluginManifestSummary,
   type PluginSource,
-} from "@/shared/api/plugin-install";
-import { toast, toastFromError } from "@/shared/api/toast";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+} from "@ados/web-shared/api/plugin-install.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 import { useExtensionsStore } from "@/stores/extensions-store";
 
 const TAB_SLOT = "node.detail.tab";

@@ -20,10 +20,10 @@ import { railButtonPx } from "@/lib/follow-rail";
 import { requestSkill } from "@/lib/skill-runner";
 import { BUILTIN_SKILL_BY_ID } from "@/lib/skills";
 import { cn } from "@/lib/utils";
-import { toast } from "@/shared/api/toast";
-import { followPrompt, type FollowPromptAction } from "@/shared/hud/follow-prompt";
-import { specText } from "@/shared/hud/spec-text";
-import { FOLLOW_FRESH_MS } from "@/shared/hud/target-state";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { followPrompt, type FollowPromptAction } from "@ados/web-shared/hud/follow-prompt.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { FOLLOW_FRESH_MS } from "@ados/web-shared/hud/target-state.ts";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 import { useSettingsStore } from "@/stores/settings-store";
 

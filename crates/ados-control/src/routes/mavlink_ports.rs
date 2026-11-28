@@ -18,15 +18,32 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use axum::Json;
-use serde_json::{json, Value};
+use schemars::JsonSchema;
+use serde::Serialize;
+
+/// One candidate FC serial device.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct MavlinkPort {
+    pub path: String,
+    /// The `by-id` link name when one resolves to this node, else the path.
+    pub description: String,
+}
+
+/// `GET /api/mavlink/ports`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct MavlinkPorts {
+    pub ports: Vec<MavlinkPort>,
+}
 
 /// `GET /api/mavlink/ports` → `{ports: [{path, description}, ...]}`.
 ///
 /// Lists candidate FC serial devices from a filesystem scan. Guaranteed 200:
 /// an unreadable `/dev` degrades to an empty list (the same shape a host with no
 /// serial devices returns).
-pub async fn list_ports() -> Json<Value> {
-    Json(json!({ "ports": enumerate_ports() }))
+pub async fn list_ports() -> Json<MavlinkPorts> {
+    Json(MavlinkPorts {
+        ports: enumerate_ports(),
+    })
 }
 
 /// The device-name prefixes a flight controller commonly enumerates as: USB CDC
@@ -40,12 +57,12 @@ const TTY_PREFIXES: [&str; 5] = ["ttyACM", "ttyUSB", "ttyAMA", "ttyS", "ttyAS"];
 /// `by-id` description, which is more descriptive, wins). Sorted by path for a
 /// stable order. Pure over the two scan roots so a test can drive it with a
 /// tempdir; the route uses the real `/dev` paths.
-fn enumerate_ports() -> Vec<Value> {
+fn enumerate_ports() -> Vec<MavlinkPort> {
     enumerate_ports_in(Path::new("/dev/serial/by-id"), Path::new("/dev"))
 }
 
 /// The path-injectable core of [`enumerate_ports`].
-fn enumerate_ports_in(by_id_dir: &Path, dev_dir: &Path) -> Vec<Value> {
+fn enumerate_ports_in(by_id_dir: &Path, dev_dir: &Path) -> Vec<MavlinkPort> {
     // path → description, ordered (BTreeMap) so the output is deterministic.
     let mut found: BTreeMap<String, String> = BTreeMap::new();
 
@@ -89,7 +106,7 @@ fn enumerate_ports_in(by_id_dir: &Path, dev_dir: &Path) -> Vec<Value> {
 
     found
         .into_iter()
-        .map(|(path, description)| json!({ "path": path, "description": description }))
+        .map(|(path, description)| MavlinkPort { path, description })
         .collect()
 }
 
@@ -124,10 +141,7 @@ mod tests {
         fs::write(dev.join("random"), b"").unwrap();
 
         let ports = enumerate_ports_in(&dir.path().join("by-id-absent"), &dev);
-        let paths: Vec<&str> = ports
-            .iter()
-            .map(|p| p.get("path").unwrap().as_str().unwrap())
-            .collect();
+        let paths: Vec<&str> = ports.iter().map(|p| p.path.as_str()).collect();
         assert!(paths.iter().any(|p| p.ends_with("/ttyACM0")));
         assert!(paths.iter().any(|p| p.ends_with("/ttyUSB0")));
         assert!(paths.iter().any(|p| p.ends_with("/ttyAMA0")));
@@ -153,9 +167,8 @@ mod tests {
         // One entry (the symlink + bare node collapse on the resolved path), and
         // the description is the readable by-id name.
         assert_eq!(ports.len(), 1, "by-id link must dedup the bare node");
-        let desc = ports[0].get("description").unwrap().as_str().unwrap();
-        assert_eq!(desc, "usb-ArduPilot_Pixhawk-if00");
-        let path = ports[0].get("path").unwrap().as_str().unwrap();
+        assert_eq!(ports[0].description, "usb-ArduPilot_Pixhawk-if00");
+        let path = &ports[0].path;
         assert!(path.ends_with("/ttyACM0"));
     }
 }

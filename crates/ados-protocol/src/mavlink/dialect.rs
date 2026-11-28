@@ -8,6 +8,7 @@
 
 use std::io::Cursor;
 
+use super::wire::{self, msg};
 use super::{IFLAG_SIGNED, SIGNATURE_LEN, STX_V1, STX_V2};
 
 use thiserror::Error;
@@ -131,12 +132,15 @@ pub fn decode_exact_frame(frame: &[u8]) -> Result<MavMessage, MavlinkError> {
     // A v1 serialize never truncates, so it reports the full encoded length.
     // The dialect is generated without extension fields, so a MAVLink 2
     // payload may legitimately run past that base length up to the
-    // message's extended length; parse reads the base fields and ignores the
-    // rest, and CRC_EXTRA covers base fields only.
+    // message's extended length (from the generated wire table); parse reads
+    // the base fields and ignores the rest, and CRC_EXTRA covers base fields
+    // only.
     let mut scratch = [0u8; 255];
     let base_len = rust_mavlink::Message::ser(&template, MavlinkVersion::V1, &mut scratch);
     let max_len = match version {
-        MavlinkVersion::V2 => v2_extended_len(msg_id).map_or(base_len, |ext| ext.max(base_len)),
+        MavlinkVersion::V2 => {
+            wire::message_wire(msg_id).map_or(base_len, |w| usize::from(w.max_len).max(base_len))
+        }
         MavlinkVersion::V1 => base_len,
     };
     if payload_len > max_len {
@@ -155,23 +159,6 @@ pub fn decode_exact_frame(frame: &[u8]) -> Result<MavMessage, MavlinkError> {
     }
     <MavMessage as rust_mavlink::Message>::parse(version, msg_id, &frame[header_len..crc_at])
         .map_err(|e| MavlinkError::Read(e.to_string()))
-}
-
-/// Full MAVLink 2 payload length (base plus extension fields) for messages the
-/// agent receives or plugins send with extensions. The generated dialect omits
-/// extension fields, so their length is not derivable from it.
-fn v2_extended_len(msg_id: u32) -> Option<usize> {
-    match msg_id {
-        // OPTICAL_FLOW: 26 base bytes + flow_rate_x/flow_rate_y (2 x f32).
-        100 => Some(34),
-        // OBSTACLE_DISTANCE: 158 base bytes + increment_f, angle_offset (2 x f32)
-        // and frame (u8). ArduPilot reads `frame` and `increment_f`.
-        330 => Some(167),
-        // ODOMETRY: 230 base bytes + reset_counter, estimator_type, quality (3 x u8).
-        // ArduPilot reads `reset_counter` and `quality`.
-        331 => Some(233),
-        _ => None,
-    }
 }
 
 /// Whether a complete MAVLink v1/v2 frame carries a valid checksum: the X.25

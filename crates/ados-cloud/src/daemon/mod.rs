@@ -161,8 +161,7 @@ async fn run_async() -> Result<()> {
         let mut sup =
             PluginSupervisor::production(Paths::from_env(), board_id, env!("CARGO_PKG_VERSION"))
                 .with_profile(ados_config::node_profile())
-                .with_board_tier(tier)
-                .with_ungrantable_caps(ados_plugin_host::realhost::RealHost::ungrantable_caps());
+                .with_board_tier(tier);
         if let Err(e) = sup.discover() {
             tracing::warn!(error = %e, "plugin supervisor discover failed; continuing");
         }

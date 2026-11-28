@@ -38,6 +38,3 @@ CPUQuota=25%
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-wfb
-
-[Install]
-WantedBy=ados-supervisor.service

@@ -592,12 +592,6 @@ fn binary_on_path_finds_a_known_command() {
     assert!(!binary_on_path("definitely-not-a-real-binary-xyz"));
 }
 
-#[test]
-fn process_uptime_is_non_negative() {
-    let t = Instant::now();
-    assert!(process_uptime_seconds(t) >= 0.0);
-}
-
 fn signals(pairs: &[(&str, Value)]) -> Map<String, Value> {
     pairs
         .iter()
@@ -615,7 +609,7 @@ fn health_derives_the_five_fields_from_signals() {
         ("disk.fs_used_bytes", json!(250.0)),
         ("thermal.primary_c", json!(47.5)),
     ]);
-    let h = derive_health(Some(&s));
+    let h = serde_json::to_value(derive_health(Some(&s))).unwrap();
     assert_eq!(h["cpu_percent"], json!(12.3)); // rounded to 1 decimal
     assert_eq!(h["memory_percent"], json!(75.0)); // (4000-1000)/4000*100
     assert_eq!(h["disk_percent"], json!(25.0)); // 250/1000*100
@@ -635,7 +629,7 @@ fn health_derives_the_five_fields_from_signals() {
 /// key that vanishes reads as "not reported" and gets coerced downstream.
 #[test]
 fn health_of_an_absent_store_reports_null_not_zero() {
-    let h = derive_health(None);
+    let h = serde_json::to_value(derive_health(None)).unwrap();
     for field in [
         "cpu_percent",
         "memory_percent",
@@ -658,7 +652,7 @@ fn health_of_an_absent_store_reports_null_not_zero() {
 fn health_nulls_only_the_signals_that_are_missing() {
     // Signals present but neither the thermal zone nor memory sampled yet.
     let s = signals(&[("cpu.util.all", json!(5.0))]);
-    let h = derive_health(Some(&s));
+    let h = serde_json::to_value(derive_health(Some(&s))).unwrap();
     assert_eq!(h["cpu_percent"], json!(5.0));
     assert_eq!(h["temperature"], Value::Null);
     assert_eq!(h["memory_percent"], Value::Null);
@@ -783,4 +777,177 @@ fn home_distance_keeps_a_relayed_value() {
         project_telemetry(Some(snapshot))["home_distance"],
         json!(42.0)
     );
+}
+
+/// The command route's FC gate and `/api/status`'s `fc_connected` read the same
+/// snapshot field, so the command route never answers "FC not connected" while
+/// the status route reports the flight controller connected.
+#[tokio::test]
+async fn the_command_gate_agrees_with_the_status_fc_flag() {
+    use ados_control_core::auth::PairingState;
+    use ados_control_core::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
+    use ados_control_core::state::{AppState, PairingPaths};
+    use ados_control_flight::routes::command::{execute_command, CommandRequest};
+    use axum::extract::State;
+    use axum::Json;
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for snapshot in [
+        json!({"fc_connected": true, "autopilot": 3}),
+        json!({"fc_connected": false, "transport_open": true, "mavlink_alive": true}),
+        json!({}),
+    ] {
+        let state = AppState::new(
+            Arc::new(PairingState::with_path(d.join("pairing.json"))),
+            StateIpcClient::disconnected(),
+            MavlinkIpcClient::new(d.join("absent.sock")),
+            LogdQueryClient::new(d.join("absent-logd.sock")),
+            d.join("board.json"),
+            PairingPaths {
+                config: d.join("config.yaml"),
+                pairing_json: d.join("pairing.json"),
+                wfb_key_dir: d.join("wfb"),
+                bind_state: d.join("bind-state.json"),
+                profile_conf: d.join("profile.conf"),
+                mesh_role: d.join("mesh-role"),
+                relay_secret: d.join("relay-peer-secret"),
+            },
+            Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
+                d.join("dashboard-pin.json"),
+            )),
+            Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
+                d.join("mcp-token.json"),
+            )),
+        )
+        .with_params_path(d.join("params.json"));
+        state.state.set_snapshot_for_test(snapshot.clone());
+        let (status_flag, ..) = fc_from_snapshot(Some(&snapshot));
+        let resp = execute_command(
+            State(state),
+            Json(CommandRequest {
+                cmd: "arm".to_string(),
+                args: vec![],
+            }),
+        )
+        .await;
+        let resp = axum::response::IntoResponse::into_response(resp);
+        let code = resp.status();
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        let refused_as_disconnected = body["detail"] == json!("FC not connected");
+        assert_eq!(
+            refused_as_disconnected,
+            status_flag != json!(true),
+            "{snapshot}: {code} {body}"
+        );
+    }
+}
+
+/// The typed `/api/status` body keeps the wire form the hand-built object had:
+/// every key under its exact snake/camel name, the FC triple from the snapshot,
+/// a five-key health block with nulls rather than absent keys, and the
+/// dependency map as `{name: bool}`. The sidecar folds ride at the top level.
+#[tokio::test]
+async fn the_status_body_keeps_every_wire_key() {
+    use ados_control_core::auth::PairingState;
+    use ados_control_core::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
+    use ados_control_core::state::{AppState, PairingPaths};
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let state = AppState::new(
+        Arc::new(PairingState::with_path(d.join("pairing.json"))),
+        StateIpcClient::disconnected(),
+        MavlinkIpcClient::new(d.join("absent.sock")),
+        LogdQueryClient::new(d.join("absent-logd.sock")),
+        d.join("board.json"),
+        PairingPaths {
+            config: d.join("config.yaml"),
+            pairing_json: d.join("pairing.json"),
+            wfb_key_dir: d.join("wfb"),
+            bind_state: d.join("bind-state.json"),
+            profile_conf: d.join("profile.conf"),
+            mesh_role: d.join("mesh-role"),
+            relay_secret: d.join("relay-peer-secret"),
+        },
+        Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
+            d.join("dashboard-pin.json"),
+        )),
+        Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
+            d.join("mcp-token.json"),
+        )),
+    );
+    state.state.set_snapshot_for_test(json!({
+        "fc_connected": true,
+        "fc_port": "/dev/ttyACM0",
+        "fc_baud": 115200,
+        "transport_open": true,
+        "mavlink_alive": true,
+        "heartbeat_age_s": 0.4,
+    }));
+    let body = serde_json::to_value(get_status(axum::extract::State(state)).await.0).unwrap();
+    let obj = body.as_object().expect("an object body");
+    for key in [
+        "version",
+        "uptime_seconds",
+        "profile",
+        "role",
+        "host_kind",
+        "share_on_lan",
+        "board",
+        "health",
+        "fc_connected",
+        "fc_port",
+        "sim",
+        "fc_baud",
+        "transportOpen",
+        "mavlinkAlive",
+        "heartbeatAgeS",
+        "fcSource",
+        "fcLinkHint",
+        "fcCommandDownGated",
+        "fcVariant",
+        "fcMspArmed",
+        "fcFirmware",
+        "fcReachable",
+        "npuTops",
+        "hasAccelerator",
+        "perceptionTier",
+        "perceptionOffloadTarget",
+        "dependencies",
+    ] {
+        assert!(obj.contains_key(key), "{key} missing from {body}");
+    }
+    assert!(
+        !obj.contains_key("extras"),
+        "the folds flatten onto the top level"
+    );
+    assert_eq!(body["fc_connected"], json!(true));
+    assert_eq!(body["fc_port"], json!("/dev/ttyACM0"));
+    assert_eq!(body["fc_baud"], json!(115200));
+    assert_eq!(body["heartbeatAgeS"], json!(0.4));
+    assert_eq!(body["fcSource"], json!("auto"));
+    assert_eq!(body["fcMspArmed"], Value::Null);
+    assert_eq!(body["perceptionOffloadTarget"], Value::Null);
+    let health = body["health"].as_object().expect("health object");
+    let mut health_keys: Vec<&str> = health.keys().map(String::as_str).collect();
+    health_keys.sort_unstable();
+    assert_eq!(
+        health_keys,
+        [
+            "cpu_percent",
+            "disk_percent",
+            "memory_percent",
+            "temperature",
+            "timestamp"
+        ]
+    );
+    let deps = body["dependencies"].as_object().expect("dependency map");
+    assert_eq!(deps.len(), VIDEO_DEPENDENCIES.len());
+    assert!(deps.values().all(Value::is_boolean));
 }

@@ -298,28 +298,30 @@ export interface PilotState {
   routeCheck: RouteCheck | null;
   /** The raw `sensors` block (parse with sensor-health); null when absent. */
   sensors: unknown;
-  /** The pilot does not trust the horizontal position (an older agent sends
-   *  none), or null. */
+  /** The pilot does not trust the horizontal position; null while it does
+   *  (the pilot omits the key then). */
   positionUnverified: PositionUnverified | null;
   /** The position's one-sigma uncertainty (m) while it is over a metre yet
-   *  within the pilot's limit: flown on, slowed (`pose_uncertainty_m`; an
-   *  older agent sends none), or null. */
+   *  within the pilot's limit: flown on, slowed (`pose_uncertainty_m`), or
+   *  null otherwise. */
   poseUncertaintyM: number | null;
   /** Leaves or a ceiling the pilot sees overhead along the lease goal's way
    *  (`overhead_ahead`), or null while nothing lies ahead. */
   overheadAhead: OverheadAhead | null;
   /** What the pilot sees obstacles with and the speed that stops inside the
-   *  range it sees clear (`sensing`), or null (an older agent). */
+   *  range it sees clear (`sensing`), or null while it sees no obstacle
+   *  sensor. */
   sensing: Sensing | null;
   /** The kind of goal the skill's lease sent (`goal_kind`), or null while a
-   *  skill flies none (or an older agent). */
+   *  skill flies none. */
   goalKind: GoalKind | null;
   /** The viewpoint the view planner picked for a `follow_intent` (`view`),
    *  or null. */
   view: FollowView | null;
   /** The moving obstacles the pilot tracks (`movers`); empty when none. */
   movers: Mover[];
-  /** The limits the operator's sticks fly at now, or null (an older agent). */
+  /** The limits the operator's sticks fly at now, or null while the pilot
+   *  does not know them. */
   profileLimits: ProfileLimits | null;
   /** The operator's sticks on the latest stick tick, while they own the
    *  vehicle; else null. */
@@ -328,7 +330,7 @@ export interface PilotState {
    *  (`command.limits`, first bound first); empty while it flies none. */
   commandLimits: string[];
   /** The simulator's clock while the pilot follows one (the "SIM ×N"
-   *  badge); null on wall time and from an older agent. */
+   *  badge); null on wall time. */
   simClock: SimClock | null;
 }
 

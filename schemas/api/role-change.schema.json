@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`PUT /role`: the applied transition and whether the role was persisted to\nthe config (it survives a restart only then).",
+  "properties": {
+    "noop": {
+      "description": "True when the node already held the role.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "persist_error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "persisted": {
+      "type": "boolean"
+    },
+    "previous": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "role": {
+      "type": "string"
+    },
+    "ts_ms": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "units_started": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "units_stopped": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "persisted",
+    "noop",
+    "previous",
+    "role",
+    "ts_ms",
+    "units_started",
+    "units_stopped"
+  ],
+  "title": "RoleChange",
+  "type": "object"
+}

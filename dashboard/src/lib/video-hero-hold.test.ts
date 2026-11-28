@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LEASE_OWNER } from "@/lib/lease-owner";
 import { PANEL_HERO_HOLD, panelWantsHero } from "@/lib/video-hero-hold";
-import { apiFetch } from "@/shared/api-fetch";
-import { bindHeroHold, HERO_RELEASE_GRACE_MS, VIDEO_PROFILE_PATH, type VisibilitySource } from "@/shared/hero-hold";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { bindHeroHold, HERO_RELEASE_GRACE_MS, VIDEO_PROFILE_PATH, type VisibilitySource } from "@ados/web-shared/hero-hold.ts";
 
-vi.mock("@/shared/api-fetch", async (importOriginal) => ({
+vi.mock("@ados/web-shared/api-fetch.ts", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   apiFetch: vi.fn(),
 }));

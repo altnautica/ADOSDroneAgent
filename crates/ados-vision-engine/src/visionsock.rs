@@ -250,6 +250,9 @@ async fn handle_list_models(engine: &Arc<VisionEngine>) -> Result<Value> {
     if let Some(reason) = engine.backend_unavailable_reason() {
         reply.push(("backend_reason", Value::from(reason)));
     }
+    if let Some(model) = engine.detector_model() {
+        reply.push(("detector_model", Value::from(model)));
+    }
     Ok(ok_map(&reply))
 }
 
@@ -826,6 +829,21 @@ mod tests {
         assert_eq!(
             get(&map, "backend_runtime_missing"),
             Some(Value::Boolean(true))
+        );
+    }
+
+    #[tokio::test]
+    async fn list_models_names_the_loaded_detector_only_once_set() {
+        let mock = engine();
+        let (resp, _) = dispatch(&mock, &req_env(methods::LIST_MODELS, Value::Nil)).await;
+        assert_eq!(get(&as_map(&resp), "detector_model"), None);
+
+        mock.set_detector_model("yolov8n".to_string());
+        let (resp, err) = dispatch(&mock, &req_env(methods::LIST_MODELS, Value::Nil)).await;
+        assert!(err.is_none());
+        assert_eq!(
+            get(&as_map(&resp), "detector_model"),
+            Some(Value::from("yolov8n"))
         );
     }
 

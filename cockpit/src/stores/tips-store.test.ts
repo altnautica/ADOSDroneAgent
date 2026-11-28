@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import tipsJson from "@/shared/cockpit-spec/tips.json";
+import tipsJson from "@ados/web-shared/cockpit-spec/tips.json";
 import { alertBannerVisible, ALERT_BANNER_SELECTOR, TIPS_KEY, useTipsStore, type TipsScreen } from "@/stores/tips-store";
 
 const FIRST = tipsJson.rules.first_delay_ms;

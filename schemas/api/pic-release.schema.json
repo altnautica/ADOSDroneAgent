@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /pic/release`: the arbiter's outcome, always at HTTP 200: the\nprevious holder on a release, or the not-current-pic reject (`error`,\n`current_pic`, `status`). The holder fields pass through from the arbiter.",
+  "properties": {
+    "current_pic": true,
+    "error": true,
+    "previous_pic": true,
+    "released": {
+      "type": "boolean"
+    },
+    "status": true
+  },
+  "required": [
+    "released"
+  ],
+  "title": "PicRelease",
+  "type": "object"
+}

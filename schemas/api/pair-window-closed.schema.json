@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /pair/close`: whether a window was open and is now closed.",
+  "properties": {
+    "closed": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "closed"
+  ],
+  "title": "PairWindowClosed",
+  "type": "object"
+}

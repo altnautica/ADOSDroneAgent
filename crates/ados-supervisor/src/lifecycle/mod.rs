@@ -15,6 +15,7 @@ use crate::config::AgentConfig;
 use crate::process_manager::{select, ProcessManager};
 use crate::registry::{build_specs, Category, ServiceSpec, ServiceState, PARKED_RETRY_COOLDOWN};
 use crate::sdnotify::MonitorProgress;
+use ados_protocol::units::Install;
 
 mod adoption;
 mod monitor;
@@ -44,15 +45,16 @@ const LOG_STORE_UNIT: &str = "ados-logd";
 /// service manager is stopping or restarting it (and so every `PartOf=` unit).
 const SUPERVISOR_UNIT: &str = "ados-supervisor";
 
-/// How often the monitor adopts gate-allowed catalog rows that are `active`
-/// but were never started by this process.
+/// How often the monitor adopts installer-started catalog rows that are
+/// `active` but were never started by this process.
 ///
-/// Death detection only ever looked at rows the supervisor itself had moved to
-/// `Running`, so the ~20 units the INSTALLER enables and starts — the AP, DHCP,
-/// the kiosk, the OLED, the RC lane, the peripheral registry, the uplink
-/// router, the native HTTP front — were never probed at all. They could die
-/// and stay dead with the supervisor reporting a healthy pass. Adoption closes
-/// that by promoting an already-active row into the supervised set.
+/// Start-up brings up the rows it gates itself (see [`Supervisor::start`]), so
+/// the only units that can be running outside the supervised set are the ones
+/// something else starts: the installer's `start --no-block` kick of its start
+/// set and the panel units its enablement pulls up with `multi-user.target`.
+/// Adoption promotes such a row into the supervised set so its death is seen.
+/// Rows the installer never enables or starts are started only by this
+/// process and are never adoption candidates.
 ///
 /// Slower than the 5 s monitor tick on purpose: the sweep costs one
 /// `systemctl is-active` per not-yet-adopted row, and a row only needs
@@ -112,6 +114,13 @@ pub fn gate_allows(spec: &ServiceSpec, config: &AgentConfig) -> bool {
         }
     }
     true
+}
+
+/// Whether the installer enable-links this unit (the unit table's `install`
+/// is not [`Install::None`]): the set start-up brings up on its profiles, and
+/// the only rows something other than this process may start.
+fn installer_started(name: &str) -> bool {
+    ados_protocol::units::find(name).is_some_and(|u| u.install != Install::None)
 }
 
 /// Whether the supervisor's own shutdown stops this row: it is running and

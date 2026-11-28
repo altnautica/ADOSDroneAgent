@@ -93,9 +93,6 @@ export function VisionSettings() {
                 label={t("settingsMore.vision.confidenceLabel")}
                 hint={t("settingsMore.vision.confidenceHint")}
                 value={vision.confidence_threshold}
-                integer={false}
-                min={0.05}
-                max={1}
               />
               <ConfigNumberField
                 configKey="vision.whole_frame_conf"
@@ -103,9 +100,6 @@ export function VisionSettings() {
                 label={t("settingsMore.vision.wholeFrameConfLabel")}
                 hint={t("settingsMore.vision.wholeFrameConfHint")}
                 value={vision.whole_frame_conf}
-                integer={false}
-                min={0.05}
-                max={1}
               />
               <div className="border-t border-border pt-5">
                 <ConfigNumberField
@@ -114,8 +108,6 @@ export function VisionSettings() {
                   label={t("settingsMore.vision.cacheLabel")}
                   hint={t("settingsMore.vision.cacheHint")}
                   value={vision.models_cache_max_mb}
-                  integer
-                  min={0}
                 />
               </div>
               {vision.models_dir && (
@@ -149,9 +141,6 @@ export function VisionSettings() {
                   label={t("settingsMore.vision.designateHoldLabel")}
                   hint={t("settingsMore.vision.designateHoldHint")}
                   value={vision.designate_hold_s}
-                  integer={false}
-                  min={0}
-                  max={60}
                 />
               </div>
               <div className="border-t border-border pt-5">
@@ -161,9 +150,6 @@ export function VisionSettings() {
                   label={t("settingsMore.vision.maxBoxAreaLabel")}
                   hint={t("settingsMore.vision.maxBoxAreaHint")}
                   value={vision.max_box_area_frac}
-                  integer={false}
-                  min={0}
-                  max={1}
                 />
               </div>
               <div className="border-t border-border pt-5">
@@ -173,8 +159,6 @@ export function VisionSettings() {
                   label={t("settingsMore.vision.decodeThreadsLabel")}
                   hint={t("settingsMore.vision.decodeThreadsHint")}
                   value={vision.decode_threads}
-                  integer
-                  min={1}
                 />
               </div>
             </CardContent>
@@ -191,8 +175,6 @@ export function VisionSettings() {
                     label={t("settingsMore.vision.detectorRateLabel")}
                     hint={t("settingsMore.vision.detectorRateHint")}
                     value={vision.detector.rate_hz ?? DEFAULT_DETECTOR_RATE_HZ}
-                    integer={false}
-                    min={0}
                   />
                   <div className="border-t border-border pt-5">
                     <ConfigNumberField
@@ -201,8 +183,6 @@ export function VisionSettings() {
                       label={t("settingsMore.vision.detectorThreadsLabel")}
                       hint={t("settingsMore.vision.detectorThreadsHint")}
                       value={vision.detector.threads ?? DEFAULT_DETECTOR_THREADS}
-                      integer
-                      min={1}
                     />
                   </div>
                 </>
@@ -234,8 +214,6 @@ export function VisionSettings() {
                         vision.depth?.rate_hz ??
                         (vision.backend === "rknn" ? DEPTH_RATE_ACCEL_HZ : DEPTH_RATE_CPU_HZ)
                       }
-                      integer={false}
-                      min={0.1}
                     />
                   </div>
                   <div className="border-t border-border pt-5">
@@ -245,8 +223,6 @@ export function VisionSettings() {
                       label={t("settingsMore.vision.depthThreadsLabel")}
                       hint={t("settingsMore.vision.depthThreadsHint")}
                       value={vision.depth?.threads ?? DEFAULT_DEPTH_THREADS}
-                      integer
-                      min={1}
                     />
                   </div>
                 </>

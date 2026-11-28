@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { padStatusText, type PadStatus } from "@/hooks/use-gamepad";
 import { PICKER_TABS } from "@/lib/skill-picker-model";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const read = (rel: string) => readFileSync(path.resolve(__dirname, rel), "utf8");
 

@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { executeSkill, requestSkill, useSkillBusyStore } from "@/lib/skill-runner";
 import { forgetCommandedModes } from "@/lib/fc-failsafe";
 import { armGateReason, BUILTIN_SKILL_BY_ID, resolveSkillState, type SkillContext } from "@/lib/skills";
-import { onToast } from "@/shared/api/toast";
-import { specText } from "@/shared/hud/spec-text";
+import { onToast } from "@ados/web-shared/api/toast.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
 
 const ctxNow = vi.hoisted(() => ({ ctx: { fcConnected: true, live: true, armed: true, pilot: null } as SkillContext }));

@@ -99,3 +99,30 @@ def test_a_route_the_agent_does_not_serve_still_fails() -> None:
     assert ("GET", "/api/v1/ground-station/radar") in _sites()
     assert not chk.resolves("/api/v1/ground-station/radar", TABLE)
     assert not chk.method_served("/api/v1/ground-station/wfb", "DELETE", TABLE)
+
+
+HELPER_FIXTURE = '''\
+class FcSetupApi(private val client: AgentClient) {
+    suspend fun run(w: String, s: String) =
+        client.sendJson("POST", "${stepPath(w, s)}/run", EMPTY, Reply.serializer())
+
+    private fun stepPath(wizard: String, step: String) =
+        "$ROOT/${AgentClient.segment(wizard)}/steps/${AgentClient.segment(step)}"
+
+    companion object {
+        const val ROOT = "api/v1/fc-setup"
+    }
+}
+'''
+
+
+def test_a_private_path_prefix_helper_is_spliced_into_its_callers() -> None:
+    lines = chk.kotlin_paths(HELPER_FIXTURE.splitlines())
+    # The caller's full path is what gets read, slash-led and resolvable.
+    assert (
+        '"/api/v1/fc-setup/${AgentClient.segment(wizard)}/steps/'
+        '${AgentClient.segment(step)}/run"'
+    ) in lines[2]
+    # The helper's own prefix is no call site: its body line is blanked.
+    assert lines[5] == ""
+    assert len(lines) == len(HELPER_FIXTURE.splitlines())

@@ -29,7 +29,7 @@ import {
 } from "@/lib/skills";
 import { groupByPlugin, paramValues, PICKER_TABS, stepParam, visibleParams } from "@/lib/skill-picker-model";
 import { cn } from "@/lib/utils";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 import { useConfirmStore } from "@/stores/confirm-store";
 import { useExtensionsStore } from "@/stores/extensions-store";

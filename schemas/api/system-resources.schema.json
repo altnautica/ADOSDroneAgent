@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/system`: the host resource snapshot. Every reading is null in the\ndegraded shape, which alone carries `available: false`.",
+  "properties": {
+    "available": {
+      "description": "`false` on the degraded shape; absent when the readings are real.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "cpu_count": {
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "cpu_percent": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "disk_percent": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "disk_total_gb": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "disk_used_gb": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "memory_available_mb": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "memory_cache_mb": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "memory_percent": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "memory_total_mb": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "memory_used_mb": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "swap_percent": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "swap_total_mb": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "swap_used_mb": {
+      "format": "int64",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "temperatures": {
+      "additionalProperties": {
+        "format": "double",
+        "type": "number"
+      },
+      "description": "Degrees C per sensor, keyed by sensor name.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "cpu_percent",
+    "cpu_count",
+    "memory_total_mb",
+    "memory_used_mb",
+    "memory_available_mb",
+    "memory_cache_mb",
+    "memory_percent",
+    "swap_total_mb",
+    "swap_used_mb",
+    "swap_percent",
+    "disk_total_gb",
+    "disk_used_gb",
+    "disk_percent",
+    "temperatures"
+  ],
+  "title": "SystemResources",
+  "type": "object"
+}

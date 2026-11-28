@@ -3,9 +3,9 @@
 // Full / Route / Off), and the per-layer flags, resolved to the set of layers
 // drawn now.
 
-import layersJson from "@/shared/cockpit-spec/layers.json";
-import viewsJson from "@/shared/cockpit-spec/views.json";
-import type { LayerLevel } from "@/shared/hud/ar-layout";
+import layersJson from "@ados/web-shared/cockpit-spec/layers.json";
+import viewsJson from "@ados/web-shared/cockpit-spec/views.json";
+import type { LayerLevel } from "@ados/web-shared/hud/ar-layout.ts";
 
 export type { LayerLevel };
 

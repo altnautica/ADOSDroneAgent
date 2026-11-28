@@ -15,9 +15,9 @@ fn conn_with(cfg: MavlinkConfig) -> std::sync::Arc<FcConnection> {
 async fn fresh_connection_is_transport_closed_and_not_alive() {
     let c = conn_with(MavlinkConfig::default());
     assert!(!c.transport_open());
-    assert!(!c.mavlink_alive().await);
-    assert!(!c.connected().await);
-    assert!(c.heartbeat_age_s().await.is_none());
+    assert!(!c.mavlink_alive());
+    assert!(!c.connected());
+    assert!(c.heartbeat_age_s().is_none());
 }
 
 #[tokio::test]
@@ -27,24 +27,18 @@ async fn transport_open_without_a_heartbeat_is_not_connected() {
     let c = conn_with(MavlinkConfig::default());
     c.connected.store(true, Ordering::Relaxed);
     assert!(c.transport_open());
-    assert!(!c.mavlink_alive().await, "no heartbeat → not alive");
-    assert!(
-        !c.connected().await,
-        "transport open alone is not connected"
-    );
+    assert!(!c.mavlink_alive(), "no heartbeat → not alive");
+    assert!(!c.connected(), "transport open alone is not connected");
 }
 
 #[tokio::test]
 async fn a_fresh_heartbeat_makes_an_open_transport_connected() {
     let c = conn_with(MavlinkConfig::default());
     c.connected.store(true, Ordering::Relaxed);
-    *c.last_heartbeat_at.lock().await = Some(Instant::now());
-    assert!(c.mavlink_alive().await);
-    assert!(c.connected().await);
-    let age = c
-        .heartbeat_age_s()
-        .await
-        .expect("age present after a heartbeat");
+    c.liveness.lock().heartbeat_at = Some(Instant::now());
+    assert!(c.mavlink_alive());
+    assert!(c.connected());
+    let age = c.heartbeat_age_s().expect("age present after a heartbeat");
     assert!((0.0..1.0).contains(&age));
 }
 
@@ -52,21 +46,21 @@ async fn a_fresh_heartbeat_makes_an_open_transport_connected() {
 async fn a_stale_heartbeat_reads_not_alive() {
     let c = conn_with(MavlinkConfig::default());
     c.connected.store(true, Ordering::Relaxed);
-    *c.last_heartbeat_at.lock().await =
+    c.liveness.lock().heartbeat_at =
         Some(Instant::now() - (HEARTBEAT_TIMEOUT + Duration::from_secs(1)));
-    assert!(!c.mavlink_alive().await, "stale heartbeat → not alive");
-    assert!(!c.connected().await);
+    assert!(!c.mavlink_alive(), "stale heartbeat → not alive");
+    assert!(!c.connected());
 }
 
 #[tokio::test]
 async fn link_hint_is_none_when_alive_or_no_transport() {
     let c = conn_with(MavlinkConfig::default());
     // Fresh connection: transport closed → nothing to explain.
-    assert_eq!(c.link_hint().await, "none");
+    assert_eq!(c.link_hint(), "none");
     // Transport open with a fresh heartbeat → alive → still none.
     c.connected.store(true, Ordering::Relaxed);
-    *c.last_heartbeat_at.lock().await = Some(Instant::now());
-    assert_eq!(c.link_hint().await, "none");
+    c.liveness.lock().heartbeat_at = Some(Instant::now());
+    assert_eq!(c.link_hint(), "none");
 }
 
 #[tokio::test]
@@ -74,27 +68,27 @@ async fn link_hint_is_no_heartbeat_when_open_and_silent() {
     let c = conn_with(MavlinkConfig::default());
     c.connected.store(true, Ordering::Relaxed);
     // Transport open, no heartbeat, no MSP evidence → no_heartbeat.
-    assert_eq!(c.link_hint().await, "no_heartbeat");
+    assert_eq!(c.link_hint(), "no_heartbeat");
 }
 
 #[tokio::test]
 async fn link_hint_is_msp_detected_with_recent_evidence_and_clears_on_heartbeat() {
     let c = conn_with(MavlinkConfig::default());
     c.connected.store(true, Ordering::Relaxed);
-    *c.last_msp_at.lock().await = Some(Instant::now());
-    assert_eq!(c.link_hint().await, "msp_detected");
+    c.liveness.lock().msp_at = Some(Instant::now());
+    assert_eq!(c.link_hint(), "msp_detected");
     // A fresh HEARTBEAT (alive) overrides the MSP hint immediately.
-    *c.last_heartbeat_at.lock().await = Some(Instant::now());
-    assert_eq!(c.link_hint().await, "none");
+    c.liveness.lock().heartbeat_at = Some(Instant::now());
+    assert_eq!(c.link_hint(), "none");
 }
 
 #[tokio::test]
 async fn link_hint_msp_evidence_ages_out() {
     let c = conn_with(MavlinkConfig::default());
     c.connected.store(true, Ordering::Relaxed);
-    *c.last_msp_at.lock().await = Some(Instant::now() - (MSP_HINT_TTL + Duration::from_secs(1)));
+    c.liveness.lock().msp_at = Some(Instant::now() - (MSP_HINT_TTL + Duration::from_secs(1)));
     // Stale MSP evidence no longer arms the hint; falls back to no_heartbeat.
-    assert_eq!(c.link_hint().await, "no_heartbeat");
+    assert_eq!(c.link_hint(), "no_heartbeat");
 }
 
 #[tokio::test]
@@ -108,7 +102,7 @@ async fn link_hint_is_source_unreachable_for_a_failed_configured_source() {
     });
     c.open_failed.store(true, Ordering::Relaxed);
     assert!(!c.transport_open());
-    assert_eq!(c.link_hint().await, "source_unreachable");
+    assert_eq!(c.link_hint(), "source_unreachable");
 }
 
 #[tokio::test]
@@ -118,7 +112,7 @@ async fn link_hint_auto_discovery_stays_none_even_when_open_fails() {
     let c = conn_with(MavlinkConfig::default());
     c.open_failed.store(true, Ordering::Relaxed);
     assert_eq!(c.source(), "auto");
-    assert_eq!(c.link_hint().await, "none");
+    assert_eq!(c.link_hint(), "none");
 }
 
 #[tokio::test]
@@ -129,12 +123,12 @@ async fn link_hint_clears_source_unreachable_once_a_transport_opens() {
         ..MavlinkConfig::default()
     });
     c.open_failed.store(true, Ordering::Relaxed);
-    assert_eq!(c.link_hint().await, "source_unreachable");
+    assert_eq!(c.link_hint(), "source_unreachable");
     // The transport opened (run loop clears open_failed); the link is now
     // open-and-silent, so the hint moves to no_heartbeat.
     c.open_failed.store(false, Ordering::Relaxed);
     c.connected.store(true, Ordering::Relaxed);
-    assert_eq!(c.link_hint().await, "no_heartbeat");
+    assert_eq!(c.link_hint(), "no_heartbeat");
 }
 
 /// Serialise one HEARTBEAT as the given component.
@@ -206,7 +200,7 @@ async fn a_forwarded_ground_station_heartbeat_never_drives_the_vehicle() {
     assert_eq!(s.mav_type, MavType::MAV_TYPE_QUADROTOR as i64);
     drop(s);
     assert_eq!(c.target_system.load(Ordering::Relaxed), 1);
-    assert!(c.last_heartbeat_at.lock().await.is_some());
+    assert!(c.liveness.heartbeat_at().is_some());
 }
 
 /// A link that only carries somebody else's HEARTBEAT is not a live
@@ -224,7 +218,7 @@ async fn a_ground_station_heartbeat_alone_does_not_make_the_link_alive() {
         false,
     );
     c.read_loop(Box::pin(std::io::Cursor::new(wire))).await;
-    assert!(!c.mavlink_alive().await);
+    assert!(!c.mavlink_alive());
     assert_eq!(c.target_system.load(Ordering::Relaxed), 1);
 }
 
@@ -455,20 +449,14 @@ async fn on_the_sim_clock_a_held_run_keeps_the_fc_alive_and_a_sim_silence_drops_
     let c = FcConnection::with_clock(MavlinkConfig::default(), state, params, clock);
     c.connected.store(true, Ordering::Relaxed);
     advance(&feed, 1, 5_000);
-    *c.last_heartbeat_at.lock().await = Some(c.liveness_now());
-    assert!(c.connected().await);
+    c.liveness.lock().heartbeat_at = Some(c.liveness_now());
+    assert!(c.connected());
     // Held: more than HEARTBEAT_TIMEOUT of wall time with no tick.
     tokio::time::sleep(HEARTBEAT_TIMEOUT + Duration::from_millis(300)).await;
-    assert!(c.connected().await, "a held run is not a lost FC");
+    assert!(c.connected(), "a held run is not a lost FC");
     advance(&feed, 2, 5_000 + 3_900);
-    assert!(c.connected().await);
+    assert!(c.connected());
     advance(&feed, 3, 5_000 + 4_100);
-    assert!(
-        !c.connected().await,
-        "4.1 s of sim time without a HEARTBEAT"
-    );
-    assert!(c
-        .heartbeat_age_s()
-        .await
-        .is_some_and(|a| (4.0..4.2).contains(&a)));
+    assert!(!c.connected(), "4.1 s of sim time without a HEARTBEAT");
+    assert!(c.heartbeat_age_s().is_some_and(|a| (4.0..4.2).contains(&a)));
 }

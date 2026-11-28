@@ -54,10 +54,8 @@ pub struct FrameBuffer {
     pub metadata: BTreeMap<String, Value>,
 }
 
-/// Abstract camera driver. Implementations register with the peripheral
-/// manager from `on_start`. The host then calls [`CameraDriver::discover`],
-/// arbitrates among candidates, and routes selected devices through
-/// [`CameraDriver::open`].
+/// Abstract camera driver: [`CameraDriver::discover`] reports the candidates
+/// it can serve and [`CameraDriver::open`] opens a selected device.
 ///
 /// `Session` is the driver's opaque per-open state (file descriptors, decoder
 /// pipelines, vendor SDK handles). The host treats it as a token and only

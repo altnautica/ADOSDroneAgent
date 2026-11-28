@@ -14,8 +14,8 @@ import { useWfb, WFB_POLL_MS } from "@/hooks/use-wfb";
 import { liveData } from "@/lib/freshness";
 import { cn } from "@/lib/utils";
 import { wfbMeasured, wfbStale, wfbStateBadge } from "@/lib/wfb-state";
-import { linkKeyStatusView } from "@/shared/link-key-status";
-import { fmtBitrate, fmtNum, fmtDbm } from "@/shared/format";
+import { linkKeyStatusView } from "@ados/web-shared/link-key-status.ts";
+import { fmtBitrate, fmtNum, fmtDbm } from "@ados/web-shared/format.ts";
 
 export function WfbRxPanel() {
   const { t } = useTranslation();

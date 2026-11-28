@@ -23,25 +23,27 @@
 //!
 //! # What is deliberately not here
 //!
-//! `visionActiveModel`, `visionBackend`, `radioStackState`, `setupState`,
-//! `profileSource`, `wfbFailoverState` and `videoRestartAttempts` have no
-//! producer anywhere in the agent — not on this loop and not on the LAN status
-//! route either. Emitting a value for them would be inventing a reading, so
-//! they stay absent until something measures them.
+//! `radioStackState`, `setupState`, `profileSource` and
+//! `videoRestartAttempts` have no producer anywhere in the agent, not on this
+//! loop and not on the LAN status route either. Emitting a value for them
+//! would be inventing a reading, so they stay absent; Mission Control reads
+//! them as unknown.
 
 use ados_protocol::paths::{self, run_dir};
+use ados_protocol::vision_detector::EngineReading;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
 /// Freshness windows: the registry windows the LAN route's gates read too, so
 /// the two transports agree on when a reading has expired.
-const CAMERA_STATE_FRESH_S: f64 = paths::CAMERA_STATE_MAX_AGE_MS as f64 / 1000.0;
 const CAMERA_RECOVERY_FRESH_S: f64 = paths::CAMERA_USB_RECOVERY_MAX_AGE_MS as f64 / 1000.0;
 const MGMT_LINK_FRESH_S: f64 = paths::MGMT_LINK_MAX_AGE_MS as f64 / 1000.0;
 const MGMT_FAILOVER_FRESH_S: f64 = paths::MGMT_FAILOVER_MAX_AGE_MS as f64 / 1000.0;
 const USB_REHOME_FRESH_S: f64 = paths::USB_REHOME_MAX_AGE_MS as f64 / 1000.0;
 const WIFI_POWERSAVE_FRESH: std::time::Duration =
     std::time::Duration::from_millis(paths::WIFI_POWERSAVE_MAX_AGE_MS);
+const WFB_FAILOVER_FRESH: std::time::Duration =
+    std::time::Duration::from_millis(paths::WFB_FAILOVER_MAX_AGE_MS);
 
 fn now_unix_secs() -> f64 {
     std::time::SystemTime::now()
@@ -97,10 +99,10 @@ pub fn capability_extras_in(dir: &Path, now: f64) -> Map<String, Value> {
     // --- Camera presence + USB recovery ------------------------------------
     // Discovery alone is not health: a detected camera behind a failed
     // pipeline is an error, not a confident "ready".
-    if let Some(state) = ados_video::camera_state::read_effective_state(
+    if let Some(state) = ados_protocol::camera_state::read_effective_state(
         &dir.join("camera-state.json"),
         now,
-        CAMERA_STATE_FRESH_S,
+        ados_protocol::video_status::CAMERA_STATE_FRESH_S,
     ) {
         out.insert("cameraState".into(), json!(state.as_str()));
     }
@@ -252,7 +254,52 @@ pub fn capability_extras_in(dir: &Path, now: f64) -> Map<String, Value> {
         }
     }
 
+    // --- WFB pair failover --------------------------------------------------
+    //
+    // The auto-pair loop's local-bind vs cloud-relay verdict. Its writer
+    // refreshes the file while the loop runs, so the mtime is the age of the
+    // reading; an aged file is a stopped loop, not a current verdict.
+    let failover_path = dir.join("wfb_failover.json");
+    if mtime_fresh(&failover_path, WFB_FAILOVER_FRESH) {
+        if let Some(state) = read_object(&failover_path)
+            .and_then(|f| f.get("state").and_then(Value::as_str).map(str::to_string))
+        {
+            if matches!(state.as_str(), "local" | "cloud_relay") {
+                out.insert("wfbFailoverState".into(), json!(state));
+            }
+        }
+    }
+
     out
+}
+
+/// The vision engine's keys from this tick's `vision.list_models` answer.
+/// `visionBackend` is the backend name, or null when the engine did not answer
+/// (stopped, disabled or not up yet). `visionActiveModel` is the configured
+/// detector whose model loaded, or null when the engine runs none (or did not
+/// answer). Both null-tolerant on the receiver, so a null clears the reading.
+pub fn vision_keys(reading: Option<&EngineReading>) -> Map<String, Value> {
+    let mut out = Map::new();
+    out.insert(
+        "visionBackend".into(),
+        json!(reading.and_then(|r| r.backend.as_deref())),
+    );
+    out.insert(
+        "visionActiveModel".into(),
+        json!(reading.and_then(|r| r.detector_model.as_deref())),
+    );
+    out
+}
+
+/// The configured `server.mode` as the cloud row's `cloudPosture`, or `None`
+/// for a value the receiver's posture set does not name.
+pub fn cloud_posture(mode: &str) -> Option<&'static str> {
+    match mode {
+        "local" => Some("local"),
+        "cloud" => Some("cloud"),
+        "self_hosted" => Some("self_hosted"),
+        _ => None,
+    }
 }
 
 /// The `gnss`, `lora` and `sim` node flags `/api/status/full` carries, from the

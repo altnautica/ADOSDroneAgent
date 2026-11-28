@@ -5,9 +5,9 @@ vi.mock("@/stores/cockpit-ui-store", async (orig) => ({ ...(await orig<object>()
 
 import { chipButton, chipFullText, chipLines } from "@/lib/chip-view";
 import { runCockpitAction } from "@/lib/cockpit-actions";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import type { ChipView } from "@/shared/hud/flight-state";
-import chipCases from "@/shared/hud/fixtures/chip-cases.json";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import type { ChipView } from "@ados/web-shared/hud/flight-state.ts";
+import chipCases from "@ados/web-shared/hud/fixtures/chip-cases.json";
 import { abortLaunch } from "@/stores/cockpit-ui-store";
 
 interface Expected {

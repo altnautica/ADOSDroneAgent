@@ -171,11 +171,15 @@ fn the_uplink_transmitter_follows_the_configured_ingress_port() {
 
 #[test]
 fn the_transmitter_and_its_writers_resolve_the_same_port() {
-    // The writers resolve through ados_protocol::aux_ports; the transmitter
+    // The writers resolve through ados_config::aux_ports; the transmitter
     // takes the value passed to it. Same config text must yield the same
     // number on both sides, or the lane silently goes nowhere.
-    let text = "video:\n  wfb:\n    aux_tx_port: 6002\n";
-    let writers = ados_protocol::aux_ports::AuxPorts::from_yaml(text).tx;
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.yaml");
+    std::fs::write(&config, "video:\n  wfb:\n    aux_tx_port: 6002\n").unwrap();
+    let writers = ados_config::aux_ports::AuxPorts::load_from(&config)
+        .unwrap()
+        .tx;
     let a = gs_aux_tx_args(
         "wlan1",
         Path::new("/k"),
@@ -187,7 +191,7 @@ fn the_transmitter_and_its_writers_resolve_the_same_port() {
     assert_eq!(writers, 6002);
 
     // And the defaults agree, so an unconfigured box is coherent too.
-    let default_writers = ados_protocol::aux_ports::AuxPorts::default().tx;
+    let default_writers = ados_config::aux_ports::AuxPorts::default().tx;
     assert_eq!(
         default_writers, AUX_TX_PORT,
         "the transmitter's default and the writers' default must be one number"

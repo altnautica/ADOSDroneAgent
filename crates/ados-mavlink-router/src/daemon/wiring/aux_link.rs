@@ -128,8 +128,13 @@ pub(in crate::daemon) async fn spawn(
                     // The hand-off to the local config-over-radio service.
                     // Harmless when that channel is opted out: nothing is bound
                     // to the ingress port, so a frame is counted and dropped.
+                    // A malformed `radio.tunnel` is logged by the reader; the
+                    // hand-off then targets the default port.
                     config_tunnel: Some(Arc::new(
-                        ados_protocol::config_tunnel_ingest::ConfigTunnelIngest::at_configured_port(
+                        ados_protocol::config_tunnel_ingest::ConfigTunnelIngest::new(
+                            ados_config::tunnel_ingress::ingress_port().unwrap_or(
+                                ados_protocol::config_tunnel_ingest::DEFAULT_INGRESS_PORT,
+                            ),
                         ),
                     )),
                 },

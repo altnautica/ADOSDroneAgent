@@ -4,6 +4,7 @@ use super::*;
 
 /// What a model produces, so consumers know how to read its output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ModelKind {
     Detection,
@@ -53,6 +54,7 @@ pub struct ModelInfo {
 
 /// How a registered model is executed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ModelExecution {
     /// The engine loads the model file and runs it on the shared backend, then

@@ -20,7 +20,8 @@
 //! No async runtime is involved: a probe runs on a worker thread off the hot
 //! path, and a plain `try_wait` poll loop keeps the dependency surface minimal.
 
-use std::process::{Command, Stdio};
+use std::io::Read;
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 /// The result of a sandboxed probe run.
@@ -53,15 +54,74 @@ const POLL_INTERVAL: Duration = Duration::from_millis(10);
 /// = 0, i.e. "it could not even start", which the probe layer treats the same
 /// as a trial-init failure (no usable device).
 pub fn run_probe_sandboxed(argv: &[&str], timeout: Duration) -> ProbeOutcome {
-    let Some((program, args)) = argv.split_first() else {
+    let start = Instant::now();
+    let Some(child) = spawn_group(argv, false) else {
         return ProbeOutcome::ExitedAfterMs { ms: 0 };
     };
+    match wait_or_kill(child, argv[0], timeout) {
+        Waited::Exited(status) if status.success() => ProbeOutcome::ExitedOk {
+            ms: elapsed_ms(start),
+        },
+        Waited::Exited(_) | Waited::WaitFailed => ProbeOutcome::ExitedAfterMs {
+            ms: elapsed_ms(start),
+        },
+        Waited::Overran => ProbeOutcome::TimedOutHung,
+    }
+}
 
+/// What a capturing probe printed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProbeOutput {
+    /// The child exited with a success status.
+    pub success: bool,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// [`run_probe_sandboxed`] that also captures both output streams (lossy
+/// UTF-8). `None` when the program could not start, could not be waited on,
+/// or overran `timeout` (its group is killed as for the sandboxed run).
+pub fn run_probe_output(argv: &[&str], timeout: Duration) -> Option<ProbeOutput> {
+    let mut child = spawn_group(argv, true)?;
+    // Drained on their own threads so a chatty child never blocks on a full
+    // pipe while the poll waits for it to exit.
+    fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<String> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        })
+    }
+    let out = drain(child.stdout.take());
+    let err = drain(child.stderr.take());
+    let Waited::Exited(status) = wait_or_kill(child, argv[0], timeout) else {
+        return None;
+    };
+    Some(ProbeOutput {
+        success: status.success(),
+        stdout: out.join().unwrap_or_default(),
+        stderr: err.join().unwrap_or_default(),
+    })
+}
+
+/// Spawn `argv` as the leader of its own process group, its output piped when
+/// `capture`, else discarded. `None` (logged) when it cannot start.
+fn spawn_group(argv: &[&str], capture: bool) -> Option<Child> {
+    let (program, args) = argv.split_first()?;
+    let out = || {
+        if capture {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        }
+    };
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(out())
+        .stderr(out());
 
     #[cfg(target_os = "linux")]
     // Safety: setsid() is async-signal-safe and is the only call in the hook.
@@ -75,42 +135,42 @@ pub fn run_probe_sandboxed(argv: &[&str], timeout: Duration) -> ProbeOutcome {
         });
     }
 
-    let start = Instant::now();
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
+    match cmd.spawn() {
+        Ok(c) => Some(c),
         Err(e) => {
             tracing::warn!(program, error = %e, "probe_spawn_failed");
-            return ProbeOutcome::ExitedAfterMs { ms: 0 };
+            None
         }
-    };
+    }
+}
 
+/// How a bounded wait ended.
+enum Waited {
+    Exited(ExitStatus),
+    /// The wait itself errored.
+    WaitFailed,
+    /// The child overran its budget and its group was killed.
+    Overran,
+}
+
+/// Wait up to `timeout` for `child` to exit. On overrun SIGKILL its whole
+/// group and reap within [`REAP_BUDGET`]: the call never blocks past
+/// `timeout + REAP_BUDGET`, even on a D-state child.
+fn wait_or_kill(mut child: Child, program: &str, timeout: Duration) -> Waited {
+    let start = Instant::now();
     // After setsid the child leads its own group: PGID == PID.
     #[cfg(target_os = "linux")]
     let pgid = nix::unistd::Pid::from_raw(child.id() as i32);
 
-    // Poll for exit within the run budget.
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                let ms = elapsed_ms(start);
-                return if status.success() {
-                    ProbeOutcome::ExitedOk { ms }
-                } else {
-                    ProbeOutcome::ExitedAfterMs { ms }
-                };
-            }
-            Ok(None) => {
-                if start.elapsed() >= timeout {
-                    break;
-                }
-                std::thread::sleep(POLL_INTERVAL);
-            }
+            Ok(Some(status)) => return Waited::Exited(status),
+            Ok(None) if start.elapsed() < timeout => std::thread::sleep(POLL_INTERVAL),
+            Ok(None) => break,
             Err(e) => {
-                // Wait itself errored; treat as a failed trial, don't block.
+                // Wait itself errored; don't block.
                 tracing::warn!(program, error = %e, "probe_wait_failed");
-                return ProbeOutcome::ExitedAfterMs {
-                    ms: elapsed_ms(start),
-                };
+                return Waited::WaitFailed;
             }
         }
     }
@@ -136,21 +196,18 @@ pub fn run_probe_sandboxed(argv: &[&str], timeout: Duration) -> ProbeOutcome {
     let reap_start = Instant::now();
     loop {
         match child.try_wait() {
-            // Reaped after the kill — still report Hung: the device overran its
-            // budget, which is the signal the probe layer needs.
-            Ok(Some(_)) => return ProbeOutcome::TimedOutHung,
+            // Reaped after the kill: still an overrun, the signal the probe
+            // layer needs.
+            Ok(Some(_)) | Err(_) => return Waited::Overran,
+            Ok(None) if reap_start.elapsed() < REAP_BUDGET => std::thread::sleep(POLL_INTERVAL),
             Ok(None) => {
-                if reap_start.elapsed() >= REAP_BUDGET {
-                    // Truly D-state: it will not reap. Do NOT block the agent.
-                    tracing::error!(
-                        program,
-                        "probe child not reapable after SIGKILL (likely D-state); abandoning"
-                    );
-                    return ProbeOutcome::TimedOutHung;
-                }
-                std::thread::sleep(POLL_INTERVAL);
+                // Truly D-state: it will not reap. Do NOT block the agent.
+                tracing::error!(
+                    program,
+                    "probe child not reapable after SIGKILL (likely D-state); abandoning"
+                );
+                return Waited::Overran;
             }
-            Err(_) => return ProbeOutcome::TimedOutHung,
         }
     }
 }
@@ -206,6 +263,33 @@ mod tests {
         assert_eq!(
             run_probe_sandboxed(&["/nonexistent/probe-xyzzy"], Duration::from_secs(1)),
             ProbeOutcome::ExitedAfterMs { ms: 0 }
+        );
+    }
+
+    #[test]
+    fn the_capturing_run_returns_both_streams_and_the_status() {
+        let out = run_probe_output(
+            &["sh", "-c", "echo hi; echo oops >&2; exit 3"],
+            Duration::from_secs(2),
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            ProbeOutput {
+                success: false,
+                stdout: "hi\n".into(),
+                stderr: "oops\n".into()
+            }
+        );
+        let start = Instant::now();
+        assert_eq!(
+            run_probe_output(&["/bin/sleep", "30"], Duration::from_millis(100)),
+            None
+        );
+        assert!(start.elapsed() < Duration::from_secs(3));
+        assert_eq!(
+            run_probe_output(&["/nonexistent/probe-xyzzy"], Duration::from_secs(1)),
+            None
         );
     }
 }

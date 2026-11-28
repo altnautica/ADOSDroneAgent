@@ -1,7 +1,7 @@
 // A target glyph's spoken label, read by the target layer's accessible names.
 
-import type { GlyphLayout } from "@/shared/hud/target-layout";
-import { specText } from "@/shared/hud/spec-text";
+import type { GlyphLayout } from "@ados/web-shared/hud/target-layout.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** The glyph's spoken label (`target.chip`): its class and track id, then its
  *  state and tag words. */

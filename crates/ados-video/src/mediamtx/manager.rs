@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::net::http_get;
 use super::*;
 use crate::process::ManagedProcess;
+use ados_protocol::loopback_http::get as http_get;
 
 /// An owned snapshot of everything a config render+write needs, so the whole
 /// blocking sequence (routing-table probe, `/sys/class/net` walk, `create_dir_all`,

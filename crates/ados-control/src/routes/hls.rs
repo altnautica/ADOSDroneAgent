@@ -24,8 +24,8 @@ use http_body_util::Empty;
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
 
-use crate::routes::detail;
-use crate::serve::MEDIA_SESSION_QUERY_KEY;
+use ados_control_core::routes::detail;
+use ados_control_core::serve::MEDIA_SESSION_QUERY_KEY;
 
 /// The loopback port mediamtx serves HLS on. Read from `ados-video`, which owns
 /// the mediamtx config that binds it.
@@ -154,7 +154,7 @@ async fn proxy_hls_to(port: u16, request: Request) -> Response {
         let _ = conn.await;
     });
     match tokio::time::timeout(HEAD_TIMEOUT, sender.send_request(upstream_request)).await {
-        Ok(Ok(upstream)) => crate::proxy::relay_response(upstream),
+        Ok(Ok(upstream)) => ados_control_core::proxy::relay_response(upstream),
         Ok(Err(_)) => {
             conn_task.abort();
             detail(StatusCode::BAD_GATEWAY, "upstream media endpoint failed")

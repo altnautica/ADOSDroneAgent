@@ -1,7 +1,7 @@
 // Which video legs the Feed offers and where each one is fetched from.
 
 import type { RosterCamera, StatusStream } from "@/lib/types";
-import { whepUrlFor } from "@/shared/whep";
+import { whepUrlFor } from "@ados/web-shared/whep.ts";
 
 /** The relative WHEP + HLS endpoints for a leg, same-origin against whatever
  *  host the operator reached the agent on. The primary leg is `/whep` and

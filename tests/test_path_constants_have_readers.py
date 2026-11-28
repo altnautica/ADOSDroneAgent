@@ -34,8 +34,9 @@ SEARCH_SUFFIXES = {".py", ".sh", ".service", ".rules", ".conf", ".yaml", ".yml",
 #: registry. Lower it deliberately (with a reason) if the module genuinely
 #: shrinks that far; never to make a failure go away. 60 -> 55: the mesh
 #: pairing and bring-up services moved to Rust, and eight path constants only
-#: they read were deleted.
-MIN_CONSTANTS = 55
+#: they read were deleted. 55 -> 54: Python stopped matching the board itself
+#: (it reads the native board sidecar), so BOARD_OVERRIDE_PATH lost its reader.
+MIN_CONSTANTS = 54
 
 
 def _constant_lines() -> dict[str, int]:

@@ -1,8 +1,8 @@
 //! Video block: the multi-process branch (no in-process pipeline). The verdict
-//! itself is ados-video's [`ados_video::status_verdict`], shared with the cloud
-//! heartbeat so both surfaces report the same state.
+//! itself is [`ados_protocol::video_status`], shared with the cloud heartbeat
+//! so both surfaces report the same state.
 
-use ados_video::status_verdict::{
+use ados_protocol::video_status::{
     build_video_block_with, read_pipeline_outcome, resolve_mediamtx_ready,
 };
 use serde_json::json;

@@ -2,8 +2,8 @@
 // result maps onto what the operator sees, and the lockout countdown. The PIN
 // routes and their wire shapes live in `@/shared/api/pin`.
 
-import type { LockScope, PinSubmitResult, SplashMode } from "@/shared/api/pin";
-import { isValidPin } from "@/shared/api/pin";
+import type { LockScope, PinSubmitResult, SplashMode } from "@ados/web-shared/api/pin.ts";
+import { isValidPin } from "@ados/web-shared/api/pin.ts";
 
 export interface PinForm {
   mode: SplashMode;

@@ -1,4 +1,5 @@
-//! Read-only link status accessors the state publish and REST layer read.
+//! Read-only link status accessors the state publish and REST layer read, and
+//! the FC liveness evidence ([`Liveness`]) they judge the link by.
 
 use super::*;
 
@@ -10,7 +11,105 @@ pub(super) fn steady_now() -> Instant {
     tokio::time::Instant::now().into_std()
 }
 
+/// The FC's liveness evidence on the current link: its last HEARTBEAT, MSP
+/// traffic seen in place of one, and an MSP FC's armed flag. One `std::sync`
+/// lock, held only to stamp or read and never across an `.await`; the whole
+/// of it resets when the link drops, so nothing carries across sessions.
+#[derive(Debug, Default)]
+pub(crate) struct Liveness(std::sync::Mutex<Evidence>);
+
+/// What [`Liveness`] holds.
+#[derive(Debug, Default)]
+pub(crate) struct Evidence {
+    /// When the last vehicle HEARTBEAT decoded, on
+    /// [`FcConnection::liveness_now`]'s clock. Distinct from `last_msg_at`,
+    /// which bumps on the vehicle's streamed frames and never on a HEARTBEAT.
+    /// Drives the heartbeat-freshness gate that decides whether the link is
+    /// alive, not merely transport-open.
+    pub(crate) heartbeat_at: Option<Instant>,
+    /// When MSP frame starts were last seen on the inbound byte stream while
+    /// no HEARTBEAT was decoding (wall time). Drives the `msp_detected` link
+    /// hint: an FC whose serial port is configured for MSP rather than
+    /// MAVLink emits these, so the operator can be told the link speaks the
+    /// wrong protocol. Cleared by a real HEARTBEAT.
+    pub(crate) msp_at: Option<Instant>,
+    /// Whether the MSP-detected condition was logged for the current MSP
+    /// episode, so the warning fires once per episode rather than every read.
+    pub(crate) msp_warned: bool,
+    /// The MSP FC's armed flag from the last status reply a proxy poller drew
+    /// (`MSP_STATUS(_EX)` / `MSP2_INAV_STATUS`), with when it was read (wall
+    /// time). Observe-only.
+    pub(crate) msp_armed: Option<(bool, Instant)>,
+}
+
+impl Liveness {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Evidence> {
+        locked(&self.0)
+    }
+
+    /// A vehicle HEARTBEAT decoded at `at`. It clears any MSP suspicion, so a
+    /// link that started noisy (or recovered) reads as healthy at once, and
+    /// re-arms the once-per-episode warning for any future MSP episode.
+    pub(crate) fn note_heartbeat(&self, at: Instant) {
+        let mut e = self.lock();
+        e.heartbeat_at = Some(at);
+        e.msp_at = None;
+        e.msp_warned = false;
+    }
+
+    /// MSP traffic seen at `at` with no live HEARTBEAT. True the first time
+    /// in an episode, when the caller logs it.
+    pub(crate) fn note_msp(&self, at: Instant) -> bool {
+        let mut e = self.lock();
+        e.msp_at = Some(at);
+        !std::mem::replace(&mut e.msp_warned, true)
+    }
+
+    /// An MSP status reply read at `at` said the FC is `armed`.
+    pub(crate) fn note_msp_armed(&self, armed: bool, at: Instant) {
+        self.lock().msp_armed = Some((armed, at));
+    }
+
+    pub(crate) fn heartbeat_at(&self) -> Option<Instant> {
+        self.lock().heartbeat_at
+    }
+
+    /// The link dropped: forget everything it showed, so the next link reads
+    /// as not alive until a real HEARTBEAT arrives on it.
+    pub(crate) fn reset(&self) {
+        *self.lock() = Evidence::default();
+    }
+}
+
 impl FcConnection {
+    /// Whether the FC transport is open: the serial node / network socket has
+    /// been opened and not yet torn down. This is NOT proof the FC is talking —
+    /// see [`Self::mavlink_alive`]. Kept distinct so a consumer can render
+    /// "port open, no MAVLink" separately from "no port".
+    pub fn transport_open(&self) -> bool {
+        self.connected.load(Ordering::Relaxed)
+    }
+
+    /// The route-aware forwarding hub.
+    pub fn routes(&self) -> &std::sync::Arc<crate::routing::RouteHub> {
+        &self.routes
+    }
+
+    /// Capture marker and IMU-stream fallback state (see [`imu_fallback`]).
+    pub fn sensor_streams(&self) -> &imu_fallback::SensorStreams {
+        &self.sensor_streams
+    }
+
+    /// The resolved agent profile this router runs under.
+    pub fn profile(&self) -> &str {
+        &self.cfg.profile
+    }
+
+    /// The agent-held signing state.
+    pub fn agent_signing(&self) -> &crate::signing::AgentSigning {
+        &self.agent_signing
+    }
+
     /// Now on the clock FC heartbeat liveness counts: the FC's own on a node
     /// following the simulator (`simulation.clock: sim`, the router's ADOS
     /// time), so a lockstep run held at a grant (its FC silent because it is
@@ -64,8 +163,8 @@ impl FcConnection {
         self.fc_identity_latched.store(true, Ordering::Release);
     }
 
-    pub async fn heartbeat_age_s(&self) -> Option<f64> {
-        self.last_heartbeat_at.lock().await.map(|t| {
+    pub fn heartbeat_age_s(&self) -> Option<f64> {
+        self.liveness.heartbeat_at().map(|t| {
             self.liveness_now()
                 .saturating_duration_since(t)
                 .as_secs_f64()
@@ -75,22 +174,21 @@ impl FcConnection {
     /// [`Self::liveness_now`]'s clock). The
     /// demo loop has no real HEARTBEAT clock but drives synthetic telemetry, so
     /// it reports alive whenever the transport is open (the port label `demo`).
-    pub async fn mavlink_alive(&self) -> bool {
-        if &*self.port.lock().await == "demo" {
+    pub fn mavlink_alive(&self) -> bool {
+        if self.is_demo() {
             return self.connected.load(Ordering::Relaxed);
         }
-        match *self.last_heartbeat_at.lock().await {
-            Some(t) => self.liveness_now().saturating_duration_since(t) < HEARTBEAT_TIMEOUT,
-            None => false,
-        }
+        self.liveness
+            .heartbeat_at()
+            .is_some_and(|t| self.liveness_now().saturating_duration_since(t) < HEARTBEAT_TIMEOUT)
     }
     /// The gated truth: the FC is connected only when the transport is open AND
     /// a fresh HEARTBEAT has been decoded. "Presence is not proof" — an open
     /// serial port at a configured baud is not enough; the autopilot must be
     /// talking. Replaces the old transport-open-only `connected()` for the
     /// published `fc_connected` extra.
-    pub async fn connected(&self) -> bool {
-        self.transport_open() && self.mavlink_alive().await
+    pub fn connected(&self) -> bool {
+        self.transport_open() && self.mavlink_alive()
     }
     /// A human-actionable hint about why the FC link is not alive, computed from
     /// the current liveness plus recent MSP evidence:
@@ -112,11 +210,8 @@ impl FcConnection {
     /// Derived (not latched) so it self-corrects: the moment a HEARTBEAT decodes
     /// it reads `none`, the MSP evidence ages out via [`MSP_HINT_TTL`], and the
     /// unreachable flag clears the moment a transport opens.
-    pub async fn link_hint(&self) -> &'static str {
-        if &*self.port.lock().await == "demo" {
-            return "none";
-        }
-        if self.mavlink_alive().await {
+    pub fn link_hint(&self) -> &'static str {
+        if self.is_demo() || self.mavlink_alive() {
             return "none";
         }
         if !self.transport_open() {
@@ -133,15 +228,14 @@ impl FcConnection {
         // MAVLink, and is silent until polled — so it never trips the passive
         // byte sniff below. The descriptor is the reliable signal that "no
         // heartbeat" is really "this is an MSP FC", not a broken link.
-        if self.fc_variant.lock().await.is_some() {
+        if self.is_msp_fc() {
             return "msp_detected";
         }
         let msp_recent = self
-            .last_msp_at
+            .liveness
             .lock()
-            .await
-            .map(|t| t.elapsed() < MSP_HINT_TTL)
-            .unwrap_or(false);
+            .msp_at
+            .is_some_and(|t| t.elapsed() < MSP_HINT_TTL);
         if msp_recent {
             "msp_detected"
         } else {
@@ -149,26 +243,15 @@ impl FcConnection {
         }
     }
 
-    /// The FC firmware family identified from the opened port's USB descriptor
-    /// (`betaflight` / `inav`), or `None` for a MAVLink / unknown FC.
-    pub async fn fc_variant(&self) -> Option<String> {
-        self.fc_variant.lock().await.clone()
-    }
     /// The MSP FC's armed flag from a status reply read within
     /// `MSP_ARMED_TTL`, or `None` when no poller has drawn one lately (unknown,
     /// never "disarmed").
-    pub async fn msp_armed(&self) -> Option<bool> {
-        self.msp_armed
+    pub fn msp_armed(&self) -> Option<bool> {
+        self.liveness
             .lock()
-            .await
+            .msp_armed
             .filter(|(_, at)| at.elapsed() < super::MSP_ARMED_TTL)
             .map(|(armed, _)| armed)
-    }
-    pub async fn port(&self) -> String {
-        self.port.lock().await.clone()
-    }
-    pub fn baud(&self) -> u32 {
-        self.baud.load(Ordering::Relaxed)
     }
     /// The configured FC transport class for the snapshot: `serial`, `udp`,
     /// `tcp`, or `auto` (empty `serial_port` → discovery). Derived from the
@@ -239,13 +322,13 @@ impl FcConnection {
         *self.aux_uplink.lock().await = Some(sender);
     }
     pub fn param_priming(&self) -> bool {
-        self.param_priming.load(Ordering::Relaxed)
+        self.sched.param_priming.load(Ordering::Relaxed)
     }
     pub fn param_sweep_timed_out(&self) -> bool {
-        self.param_sweep_timed_out.load(Ordering::Relaxed)
+        self.sched.param_sweep_timed_out.load(Ordering::Relaxed)
     }
     pub fn param_sweep_send_failed(&self) -> bool {
-        self.param_sweep_send_failed.load(Ordering::Relaxed)
+        self.sched.param_sweep_send_failed.load(Ordering::Relaxed)
     }
 
     /// The current attitude-arrival cadence.
@@ -253,15 +336,15 @@ impl FcConnection {
     /// Exposed so the measurement can be read by whatever is asking -- a
     /// periodic emitter, a diagnostic, or a test -- rather than only existing
     /// inside the read loop that produces it.
-    pub async fn attitude_cadence(&self) -> crate::cadence::CadenceSnapshot {
-        self.attitude_cadence.lock().await.snapshot()
+    pub fn attitude_cadence(&self) -> crate::cadence::CadenceSnapshot {
+        locked(&self.attitude_cadence).snapshot()
     }
 
     /// Forget the attitude timing history, keeping the cumulative counters.
     ///
     /// Called when the link drops so the gap spanning an outage does not land
     /// in a distribution that otherwise describes milliseconds.
-    pub async fn reset_attitude_cadence(&self) {
-        self.attitude_cadence.lock().await.reset_stream();
+    pub fn reset_attitude_cadence(&self) {
+        locked(&self.attitude_cadence).reset_stream();
     }
 }

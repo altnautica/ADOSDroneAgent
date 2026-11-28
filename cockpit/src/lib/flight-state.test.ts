@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { effectiveLayers, LAYER_LEVELS, nextLevel, nextView, pluginLayerId, prevLevel } from "@/lib/cockpit-view";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { stepProfile } from "@/lib/feed-actions";
-import { flightStateChip, type ChipFacts } from "@/shared/hud/flight-state";
+import { flightStateChip, type ChipFacts } from "@ados/web-shared/hud/flight-state.ts";
 import { checklistPassable, launchArgs, visibleBanner, voicePrompt } from "@/lib/cockpit-flow";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 
 const base: ChipFacts = {
   owner: "pilot",

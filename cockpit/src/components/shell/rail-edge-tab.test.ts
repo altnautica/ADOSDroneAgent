@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 import { RailEdgeTab } from "./menu-rail";
 

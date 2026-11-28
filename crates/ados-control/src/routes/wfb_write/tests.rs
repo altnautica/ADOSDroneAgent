@@ -3,6 +3,43 @@ use super::*;
 // what these pin, so the import comes in rather than the table coming back.
 use ados_protocol::wfb_status::get_channel;
 
+/// The typed answers as the responses the routes serve; every typed body is
+/// checked for sorted key order (its pre-typing wire bytes).
+async fn set_wfb_channel_at(socket: &Path, channel: i64) -> Response {
+    super::set_wfb_channel_at(socket, channel)
+        .await
+        .inspect(|(_, Json(b))| crate::routes::wire::assert_sorted_wire(b))
+        .into_response()
+}
+
+fn channel_reply_response(reply: &Value, requested_channel: i64, frequency_mhz: i64) -> Response {
+    super::channel_reply_response(reply, requested_channel, frequency_mhz)
+        .inspect(|(_, Json(b))| crate::routes::wire::assert_sorted_wire(b))
+        .into_response()
+}
+
+async fn set_wfb_tx_power_at(socket: &Path, config_path: &Path, requested: i64) -> Response {
+    super::set_wfb_tx_power_at(socket, config_path, requested)
+        .await
+        .inspect(|Json(b)| crate::routes::wire::assert_sorted_wire(b))
+        .into_response()
+}
+
+#[test]
+fn a_tx_power_answer_with_a_persist_error_keeps_its_wire_bytes() {
+    let body = TxPowerApplied {
+        effective_dbm: None,
+        persist_error: Some("disk full".into()),
+        persisted: false,
+        requested_dbm: 10,
+        tx_power_max_dbm: 15,
+    };
+    assert_eq!(
+        serde_json::to_string(&body).unwrap(),
+        r#"{"effective_dbm":null,"persist_error":"disk full","persisted":false,"requested_dbm":10,"tx_power_max_dbm":15}"#
+    );
+}
+
 // ── channel lookup + the invalid-channel guard ────────────────────────────
 
 #[test]

@@ -13,7 +13,7 @@ import { focusManager, useQuery, useQueryClient, type QueryClient } from "@tanst
 import { useEffect } from "react";
 import { create } from "zustand";
 
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 export const NAV_POLL_IDLE_MS = 1_000;
 export const NAV_POLL_VIDEO_MS = 200;

@@ -8,11 +8,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useResource } from "@/hooks/use-resource";
-import { apiFetch } from "@/shared/api-fetch";
-import { withArmedRetry } from "@/shared/api/armed-retry";
-import { boundPeerId, shortFingerprint, type PairPeerWire } from "@/shared/api/pair-view";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { useProfile } from "@/shared/use-profile";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
+import { boundPeerId, shortFingerprint, type PairPeerWire } from "@ados/web-shared/api/pair-view.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
 
 interface WfbPair extends PairPeerWire {
   paired?: boolean;

@@ -12,12 +12,8 @@
 //! this module locks the enum's wire-name coverage to the generated set.
 //!
 //! `None` for the required cap means the method is either ungated (the event
-//! surface and `ping`) or gated inline by the handler itself (the
-//! component-kind / driver-kind / pose-inject classification). The inline
-//! gates that depend on the request payload are surfaced in [`crate::handlers`]
-//! once the matching host service is wired; until then the host-coupled bodies
-//! return the `not_implemented` shape and the dispatch-level gate is the only
-//! gate exercised, exactly as in the Python stubs.
+//! surface, `ping` and the plugin-scoped config) or gated inline by the handler
+//! itself (the component-kind / pose-inject classification).
 
 use std::collections::BTreeSet;
 
@@ -31,279 +27,132 @@ use ados_protocol::plugin_mdns::{
     ADVERTISE_METHOD as MDNS_ADVERTISE, BROWSE_METHOD as MDNS_BROWSE,
 };
 
-/// One dispatchable method. The variant set is exhaustive over the surfaces the
-/// generated dispatch table covers: event publish/subscribe, ping, telemetry,
-/// mission, recording, mavlink, peripheral/driver/camera, config, process
-/// spawn, and the four vision methods.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Method {
-    // Ungated event surface (per-topic check is inline in the handler).
-    EventPublish,
-    EventSubscribe,
-    Ping,
-    // Telemetry.
-    TelemetrySubscribe,
-    TelemetryExtend,
-    // Mission / recording.
-    MissionRead,
-    MissionWrite,
-    RecordingStart,
-    RecordingStop,
-    // MAVLink.
-    MavlinkSubscribe,
-    MavlinkSend,
-    MspSubscribe,
-    MspSend,
-    // Send one application payload over a MAVLink TUNNEL frame (a private
-    // payload_type), a transparent opaque pipe on the existing link.
-    MavlinkTunnelSend,
-    MavlinkRegisterComponent,
-    // Peripheral / driver / camera.
-    PeripheralRegisterDriver,
-    PeripheralUnregisterDriver,
-    CameraClaim,
-    CameraRelease,
-    CameraGetFrame,
-    // Set exposure, gain or auto exposure on a camera the vision engine owns;
-    // the host relays it to the engine, which applies and reads it back.
-    CameraControlSet,
-    // Video: declare the pipeline's camera/stream source list. The host forwards
-    // it to the supervisor's video command socket, which persists the source
-    // list and restarts the video service.
-    VideoSourceSet,
-    // Config kv.
-    ConfigGet,
-    ConfigSet,
-    // Vendor binary spawn.
-    ProcessSpawn,
-    // Display: set the reserved data-driven page's content.
-    DisplayPageSet,
-    DisplayZoneSubscribe,
-    // GPIO output: drive a status buzzer/LED line, or play a bounded beep.
-    GpioOutputSet,
-    GpioBuzzerBeep,
-    // Flight: send one guided-mode position/velocity setpoint to the FC.
-    GuidedSetpointSend,
-    // Flight: send one attitude/body-rate + thrust setpoint (SET_ATTITUDE_TARGET).
-    RateSetpointSend,
-    // Flight: the pilot's motion lease, its goals and the operator's stick nudges.
-    FlightLeaseAcquire,
-    FlightLeaseRelease,
-    FlightGoalSend,
-    FlightSticksSubscribe,
-    // Radio: open / close an additive auxiliary application stream on the link.
-    RadioAuxStreamOpen,
-    RadioAuxStreamClose,
-    RadioAuxStreamSend,
-    RadioAuxStreamSubscribe,
-    // Cloud relay: publish on the plugin's own cloud stream, or write a record
-    // into the plugin's own cloud collection.
-    CloudPublish,
-    CloudRecordsPut,
-    // Perception offload: report the offload link the plugin holds.
-    OffloadAdvertise,
-    // Node facts: profile, board, ground-station role, camera readiness and
-    // main-stream geometry, read from the agent's own sources.
-    NodeInfo,
-    // Local-network service discovery: publish one of the plugin's declared
-    // listen ports over mDNS, or browse a service type. The host runs the
-    // responder; a sandboxed plugin cannot bind the multicast port.
-    MdnsAdvertise,
-    MdnsBrowse,
-    // Live video relay: open or close a WHEP playback session on a published
-    // camera leg for a viewer the plugin serves.
-    WhepOffer,
-    WhepClose,
-    // Store a rig document through the control plane's rig route.
-    RigWrite,
-    // Vision: frame-descriptor subscribe, model register, inference, and
-    // detection publish. The engine owns the cameras and the inference backend;
-    // the host proxies these to it over its socket.
-    VisionSubscribeFrames,
-    VisionRegisterModel,
-    VisionReadModel,
-    VisionInfer,
-    VisionPublishDetection,
-    VisionSubscribeDetections,
-    VisionDesignateTrack,
+/// Declares [`Method`], its wire names and [`Method::ALL`] from one list, so
+/// the variant set, the wire mapping and the iteration order cannot drift: a
+/// variant exists only with its wire name, and `ALL` is every variant.
+macro_rules! methods {
+    ($( $(#[$doc:meta])* $variant:ident => $wire:expr, )*) => {
+        /// One dispatchable plugin-to-host method. Exhaustive over the
+        /// plugin-to-host rows of the generated dispatch table (locked by
+        /// `enum_matches_generated_table`).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Method {
+            $( $(#[$doc])* $variant, )*
+        }
+
+        impl Method {
+            /// Every variant, in declaration order.
+            pub const ALL: &'static [Method] = &[ $( Method::$variant, )* ];
+
+            /// The exact wire string for this method, the inverse of
+            /// [`Self::from_wire`]. Used to resolve the dispatch-level cap
+            /// through the generated table.
+            pub fn wire_name(self) -> &'static str {
+                match self {
+                    $( Method::$variant => $wire, )*
+                }
+            }
+        }
+    };
+}
+
+methods! {
+    /// Publish on the event bus (per-topic check inline in the handler).
+    EventPublish => "event.publish",
+    /// Subscribe on the event bus (per-topic check inline in the handler).
+    EventSubscribe => "event.subscribe",
+    Ping => "ping",
+    TelemetrySubscribe => "telemetry.subscribe",
+    TelemetryExtend => "telemetry.extend",
+    MissionRead => "mission.read",
+    MavlinkSubscribe => "mavlink.subscribe",
+    MavlinkSend => "mavlink.send",
+    MspSubscribe => "msp.subscribe",
+    MspSend => "msp.send",
+    /// Send one application payload over a MAVLink TUNNEL frame (a private
+    /// payload_type), a transparent opaque pipe on the existing link.
+    MavlinkTunnelSend => "mavlink.tunnel.send",
+    MavlinkRegisterComponent => "mavlink.register_component",
+    /// Set exposure, gain or auto exposure on a camera the vision engine owns;
+    /// the host relays it to the engine, which applies and reads it back.
+    CameraControlSet => CAMERA_CONTROL_METHOD,
+    /// Declare the pipeline's camera/stream source list. The host forwards it
+    /// to the supervisor's video command socket, which persists the source
+    /// list and restarts the video service.
+    VideoSourceSet => "video.source.set",
+    ConfigGet => "config.get",
+    ConfigSet => "config.set",
+    /// Vendor binary spawn.
+    ProcessSpawn => "process.spawn",
+    /// Set the reserved data-driven display page's content.
+    DisplayPageSet => "display.page.set",
+    DisplayZoneSubscribe => "display.zone.subscribe",
+    /// Drive a status buzzer/LED line.
+    GpioOutputSet => "gpio.output.set",
+    /// Play a bounded buzzer/LED beep pattern.
+    GpioBuzzerBeep => "gpio.buzzer.beep",
+    /// Send one guided-mode position/velocity setpoint to the FC.
+    GuidedSetpointSend => "flight.guided_setpoint.send",
+    /// Send one attitude/body-rate + thrust setpoint (SET_ATTITUDE_TARGET).
+    RateSetpointSend => "flight.rate_setpoint.send",
+    /// The pilot's motion lease, its goals and the operator's stick nudges.
+    FlightLeaseAcquire => "flight.lease.acquire",
+    FlightLeaseRelease => "flight.lease.release",
+    FlightGoalSend => "flight.goal.send",
+    FlightSticksSubscribe => "flight.sticks.subscribe",
+    /// Open / close / use an additive auxiliary application stream on the
+    /// radio link.
+    RadioAuxStreamOpen => "radio.aux_stream.open",
+    RadioAuxStreamClose => "radio.aux_stream.close",
+    RadioAuxStreamSend => "radio.aux_stream.send",
+    RadioAuxStreamSubscribe => "radio.aux_stream.subscribe",
+    /// Publish on the plugin's own cloud stream.
+    CloudPublish => "cloud.publish",
+    /// Write a record into the plugin's own cloud collection.
+    CloudRecordsPut => "cloud.records.put",
+    /// Report the perception-offload link the plugin holds.
+    OffloadAdvertise => "offload.advertise",
+    /// Node facts: profile, board, ground-station role, camera readiness and
+    /// main-stream geometry, read from the agent's own sources.
+    NodeInfo => NODE_INFO,
+    /// Publish one of the plugin's declared listen ports over mDNS. The host
+    /// runs the responder; a sandboxed plugin cannot bind the multicast port.
+    MdnsAdvertise => MDNS_ADVERTISE,
+    /// Browse the local network for one service type.
+    MdnsBrowse => MDNS_BROWSE,
+    /// Open a WHEP playback session on a published camera leg.
+    WhepOffer => WHEP_OFFER_METHOD,
+    /// Close a WHEP session the plugin opened.
+    WhepClose => WHEP_CLOSE_METHOD,
+    /// Store a rig document through the control plane's rig route.
+    RigWrite => RIG_WRITE_METHOD,
+    /// Vision: the engine owns the cameras and the inference backend; the
+    /// host proxies these to it over its socket.
+    VisionSubscribeFrames => vision_methods::SUBSCRIBE_FRAMES,
+    VisionRegisterModel => vision_methods::REGISTER_MODEL,
+    VisionReadModel => vision_methods::READ_MODEL,
+    VisionInfer => vision_methods::INFER,
+    VisionPublishDetection => vision_methods::PUBLISH_DETECTION,
+    VisionSubscribeDetections => vision_methods::SUBSCRIBE_DETECTIONS,
+    VisionDesignateTrack => vision_methods::DESIGNATE_TRACK,
     /// Lease the engine's detector on a camera (renew by repeating, release
     /// with a zero hold).
-    VisionRequestDetection,
-    /// Arm the per-connection front-panel button push stream. Like the vision
-    /// subscriptions this never reaches the facade: the server short-circuits it
-    /// and pushes `button.deliver` events.
-    ButtonSubscribe,
+    VisionRequestDetection => vision_methods::REQUEST_DETECTION,
+    /// Arm the per-connection front-panel button push stream.
+    ButtonSubscribe => BUTTON_SUBSCRIBE,
 }
 
 impl Method {
-    /// Resolve the wire method name to a [`Method`], matching the exact string
-    /// keys the Python dispatch table uses. Returns `None` for an unknown
-    /// method, which the gate maps to `unknown method <m>`.
+    /// Resolve the wire method name to a [`Method`]. Returns `None` for an
+    /// unknown method, which the gate maps to `unknown method <m>`.
     pub fn from_wire(name: &str) -> Option<Self> {
-        // The vision method names are the shared constants in `ados-protocol`,
-        // so match them against those rather than re-spelling the strings here.
-        if name == vision_methods::SUBSCRIBE_FRAMES {
-            return Some(Self::VisionSubscribeFrames);
-        }
-        if name == vision_methods::REGISTER_MODEL {
-            return Some(Self::VisionRegisterModel);
-        }
-        if name == vision_methods::READ_MODEL {
-            return Some(Self::VisionReadModel);
-        }
-        if name == vision_methods::INFER {
-            return Some(Self::VisionInfer);
-        }
-        if name == vision_methods::PUBLISH_DETECTION {
-            return Some(Self::VisionPublishDetection);
-        }
-        if name == vision_methods::SUBSCRIBE_DETECTIONS {
-            return Some(Self::VisionSubscribeDetections);
-        }
-        if name == vision_methods::DESIGNATE_TRACK {
-            return Some(Self::VisionDesignateTrack);
-        }
-        if name == vision_methods::REQUEST_DETECTION {
-            return Some(Self::VisionRequestDetection);
-        }
-        if name == BUTTON_SUBSCRIBE {
-            return Some(Self::ButtonSubscribe);
-        }
-        if name == NODE_INFO {
-            return Some(Self::NodeInfo);
-        }
-        if name == MDNS_ADVERTISE {
-            return Some(Self::MdnsAdvertise);
-        }
-        if name == MDNS_BROWSE {
-            return Some(Self::MdnsBrowse);
-        }
-        if name == WHEP_OFFER_METHOD {
-            return Some(Self::WhepOffer);
-        }
-        if name == WHEP_CLOSE_METHOD {
-            return Some(Self::WhepClose);
-        }
-        if name == RIG_WRITE_METHOD {
-            return Some(Self::RigWrite);
-        }
-        if name == CAMERA_CONTROL_METHOD {
-            return Some(Self::CameraControlSet);
-        }
-        Some(match name {
-            "event.publish" => Self::EventPublish,
-            "event.subscribe" => Self::EventSubscribe,
-            "ping" => Self::Ping,
-            "telemetry.subscribe" => Self::TelemetrySubscribe,
-            "telemetry.extend" => Self::TelemetryExtend,
-            "mission.read" => Self::MissionRead,
-            "mission.write" => Self::MissionWrite,
-            "recording.start" => Self::RecordingStart,
-            "recording.stop" => Self::RecordingStop,
-            "mavlink.subscribe" => Self::MavlinkSubscribe,
-            "mavlink.send" => Self::MavlinkSend,
-            "msp.subscribe" => Self::MspSubscribe,
-            "msp.send" => Self::MspSend,
-            "mavlink.tunnel.send" => Self::MavlinkTunnelSend,
-            "mavlink.register_component" => Self::MavlinkRegisterComponent,
-            "peripheral.register_driver" => Self::PeripheralRegisterDriver,
-            "peripheral.unregister_driver" => Self::PeripheralUnregisterDriver,
-            "camera.claim" => Self::CameraClaim,
-            "camera.release" => Self::CameraRelease,
-            "camera.get_frame" => Self::CameraGetFrame,
-            "video.source.set" => Self::VideoSourceSet,
-            "config.get" => Self::ConfigGet,
-            "config.set" => Self::ConfigSet,
-            "process.spawn" => Self::ProcessSpawn,
-            "display.page.set" => Self::DisplayPageSet,
-            "display.zone.subscribe" => Self::DisplayZoneSubscribe,
-            "gpio.output.set" => Self::GpioOutputSet,
-            "gpio.buzzer.beep" => Self::GpioBuzzerBeep,
-            "flight.guided_setpoint.send" => Self::GuidedSetpointSend,
-            "flight.rate_setpoint.send" => Self::RateSetpointSend,
-            "flight.lease.acquire" => Self::FlightLeaseAcquire,
-            "flight.lease.release" => Self::FlightLeaseRelease,
-            "flight.goal.send" => Self::FlightGoalSend,
-            "flight.sticks.subscribe" => Self::FlightSticksSubscribe,
-            "radio.aux_stream.open" => Self::RadioAuxStreamOpen,
-            "radio.aux_stream.close" => Self::RadioAuxStreamClose,
-            "radio.aux_stream.send" => Self::RadioAuxStreamSend,
-            "radio.aux_stream.subscribe" => Self::RadioAuxStreamSubscribe,
-            "cloud.publish" => Self::CloudPublish,
-            "cloud.records.put" => Self::CloudRecordsPut,
-            "offload.advertise" => Self::OffloadAdvertise,
-            _ => return None,
-        })
-    }
-
-    /// The exact wire string for this method, the inverse of [`Self::from_wire`].
-    /// Used to resolve the dispatch-level cap through the generated table.
-    pub fn wire_name(self) -> &'static str {
-        match self {
-            Self::EventPublish => "event.publish",
-            Self::EventSubscribe => "event.subscribe",
-            Self::Ping => "ping",
-            Self::TelemetrySubscribe => "telemetry.subscribe",
-            Self::TelemetryExtend => "telemetry.extend",
-            Self::MissionRead => "mission.read",
-            Self::MissionWrite => "mission.write",
-            Self::RecordingStart => "recording.start",
-            Self::RecordingStop => "recording.stop",
-            Self::MavlinkSubscribe => "mavlink.subscribe",
-            Self::MavlinkSend => "mavlink.send",
-            Self::MspSubscribe => "msp.subscribe",
-            Self::MspSend => "msp.send",
-            Self::MavlinkTunnelSend => "mavlink.tunnel.send",
-            Self::MavlinkRegisterComponent => "mavlink.register_component",
-            Self::PeripheralRegisterDriver => "peripheral.register_driver",
-            Self::PeripheralUnregisterDriver => "peripheral.unregister_driver",
-            Self::CameraClaim => "camera.claim",
-            Self::CameraRelease => "camera.release",
-            Self::CameraGetFrame => "camera.get_frame",
-            Self::CameraControlSet => CAMERA_CONTROL_METHOD,
-            Self::VideoSourceSet => "video.source.set",
-            Self::ConfigGet => "config.get",
-            Self::ConfigSet => "config.set",
-            Self::ProcessSpawn => "process.spawn",
-            Self::DisplayPageSet => "display.page.set",
-            Self::DisplayZoneSubscribe => "display.zone.subscribe",
-            Self::GpioOutputSet => "gpio.output.set",
-            Self::GpioBuzzerBeep => "gpio.buzzer.beep",
-            Self::GuidedSetpointSend => "flight.guided_setpoint.send",
-            Self::RateSetpointSend => "flight.rate_setpoint.send",
-            Self::FlightLeaseAcquire => "flight.lease.acquire",
-            Self::FlightLeaseRelease => "flight.lease.release",
-            Self::FlightGoalSend => "flight.goal.send",
-            Self::FlightSticksSubscribe => "flight.sticks.subscribe",
-            Self::RadioAuxStreamOpen => "radio.aux_stream.open",
-            Self::RadioAuxStreamClose => "radio.aux_stream.close",
-            Self::RadioAuxStreamSend => "radio.aux_stream.send",
-            Self::RadioAuxStreamSubscribe => "radio.aux_stream.subscribe",
-            Self::CloudPublish => "cloud.publish",
-            Self::CloudRecordsPut => "cloud.records.put",
-            Self::OffloadAdvertise => "offload.advertise",
-            Self::NodeInfo => NODE_INFO,
-            Self::MdnsAdvertise => MDNS_ADVERTISE,
-            Self::MdnsBrowse => MDNS_BROWSE,
-            Self::WhepOffer => WHEP_OFFER_METHOD,
-            Self::WhepClose => WHEP_CLOSE_METHOD,
-            Self::RigWrite => RIG_WRITE_METHOD,
-            Self::VisionSubscribeFrames => vision_methods::SUBSCRIBE_FRAMES,
-            Self::VisionRegisterModel => vision_methods::REGISTER_MODEL,
-            Self::VisionReadModel => vision_methods::READ_MODEL,
-            Self::VisionInfer => vision_methods::INFER,
-            Self::VisionPublishDetection => vision_methods::PUBLISH_DETECTION,
-            Self::VisionSubscribeDetections => vision_methods::SUBSCRIBE_DETECTIONS,
-            Self::VisionDesignateTrack => vision_methods::DESIGNATE_TRACK,
-            Self::VisionRequestDetection => vision_methods::REQUEST_DETECTION,
-            Self::ButtonSubscribe => BUTTON_SUBSCRIBE,
-        }
+        Self::ALL.iter().copied().find(|m| m.wire_name() == name)
     }
 
     /// The capability the dispatch loop requires before routing, or `None` for
     /// the ungated / inline-gated methods. Resolved through the generated
-    /// [`ados_protocol::dispatch::DISPATCH_METHODS`] table by wire name, so the
-    /// Rust and Python hosts share one source of truth.
+    /// [`ados_protocol::dispatch::DISPATCH_METHODS`] table by wire name, so
+    /// the host and the plugin runtime share one source of truth.
     ///
     /// Every [`Method`] is a known generated method (locked by
     /// `enum_matches_generated_table`), so the outer lookup never misses; the
@@ -582,14 +431,10 @@ mod tests {
 
     #[test]
     fn camera_control_set_gates_on_the_camera_control_capability() {
-        // Refused without the cap (the camera claim cap does not satisfy it),
-        // allowed with it.
+        // Refused without the cap (frame read does not satisfy it), allowed
+        // with it.
         assert_eq!(
-            gate(
-                "camera.control.set",
-                false,
-                &caps(&["sensor.camera.register", "vision.frame.read"])
-            ),
+            gate("camera.control.set", false, &caps(&["vision.frame.read"])),
             Gate::CapabilityDenied("capability_denied: camera.control.write".to_string())
         );
         assert_eq!(
@@ -602,69 +447,6 @@ mod tests {
         );
     }
 
-    /// Every variant the enum can produce. Kept exhaustive by the match in
-    /// [`Method::wire_name`] (a new variant forces an arm there), so this list
-    /// plus the wire-name mapping is the enum's full surface.
-    const ALL_METHODS: &[Method] = &[
-        Method::EventPublish,
-        Method::EventSubscribe,
-        Method::Ping,
-        Method::TelemetrySubscribe,
-        Method::TelemetryExtend,
-        Method::MissionRead,
-        Method::MissionWrite,
-        Method::RecordingStart,
-        Method::RecordingStop,
-        Method::MavlinkSubscribe,
-        Method::MavlinkSend,
-        Method::MspSubscribe,
-        Method::MspSend,
-        Method::MavlinkTunnelSend,
-        Method::MavlinkRegisterComponent,
-        Method::PeripheralRegisterDriver,
-        Method::PeripheralUnregisterDriver,
-        Method::CameraClaim,
-        Method::CameraRelease,
-        Method::CameraGetFrame,
-        Method::CameraControlSet,
-        Method::VideoSourceSet,
-        Method::ConfigGet,
-        Method::ConfigSet,
-        Method::ProcessSpawn,
-        Method::DisplayPageSet,
-        Method::DisplayZoneSubscribe,
-        Method::GpioOutputSet,
-        Method::GpioBuzzerBeep,
-        Method::GuidedSetpointSend,
-        Method::RateSetpointSend,
-        Method::FlightLeaseAcquire,
-        Method::FlightLeaseRelease,
-        Method::FlightGoalSend,
-        Method::FlightSticksSubscribe,
-        Method::RadioAuxStreamOpen,
-        Method::RadioAuxStreamClose,
-        Method::RadioAuxStreamSend,
-        Method::RadioAuxStreamSubscribe,
-        Method::CloudPublish,
-        Method::CloudRecordsPut,
-        Method::OffloadAdvertise,
-        Method::NodeInfo,
-        Method::MdnsAdvertise,
-        Method::MdnsBrowse,
-        Method::VisionSubscribeFrames,
-        Method::VisionRegisterModel,
-        Method::VisionReadModel,
-        Method::VisionInfer,
-        Method::VisionPublishDetection,
-        Method::VisionSubscribeDetections,
-        Method::VisionDesignateTrack,
-        Method::VisionRequestDetection,
-        Method::ButtonSubscribe,
-        Method::WhepOffer,
-        Method::WhepClose,
-        Method::RigWrite,
-    ];
-
     #[test]
     fn enum_matches_generated_table() {
         use ados_protocol::dispatch::DISPATCH_METHODS;
@@ -673,7 +455,7 @@ mod tests {
         //    to a generated row whose required_cap matches. This is the
         //    security-critical direction: a Method present here but absent from
         //    the generated table would gate on None (open) silently — caught.
-        for m in ALL_METHODS {
+        for m in Method::ALL {
             let name = m.wire_name();
             assert_eq!(
                 Method::from_wire(name),
@@ -710,7 +492,7 @@ mod tests {
         //    the generated set minus the host->plugin methods), so neither side
         //    carries an extra row.
         assert_eq!(
-            ALL_METHODS.len(),
+            Method::ALL.len(),
             DISPATCH_METHODS.len() - HOST_TO_PLUGIN_METHODS.len()
         );
     }

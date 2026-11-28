@@ -15,8 +15,8 @@
 import type { FlightCommand } from "@/lib/api";
 import { BUILTINS, type BuiltinConfirm } from "@/lib/cockpit-spec";
 import { fcFailsafeForPause, type FcView } from "@/lib/fc-failsafe";
-import type { VehicleClass } from "@/shared/hud/cockpit-frames";
-import { refusalText } from "@/shared/hud/refusal";
+import type { VehicleClass } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 
 export type SkillCategory = "flight" | "behavior" | "camera" | "navigation" | "utility";
 export type PluginSkillCategory = Exclude<SkillCategory, "flight">;

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The parameter-write request body: the module's parameter field index plus\nthe raw value bytes (parameter-specific encoding, carried transparently).",
+  "properties": {
+    "data": {
+      "default": [],
+      "items": {
+        "format": "uint8",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "field_index": {
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "field_index"
+  ],
+  "title": "CrsfParamWriteBody",
+  "type": "object"
+}

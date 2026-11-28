@@ -39,6 +39,3 @@ CPUQuota=25%
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ados-mavlink
-
-[Install]
-WantedBy=ados-supervisor.service

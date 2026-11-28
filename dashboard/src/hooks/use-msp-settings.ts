@@ -12,10 +12,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import i18n from "@/shared/i18n";
-import { MspFcClient, type MspFirmware, type MspSetting } from "@/shared/api/msp/fc-settings";
-import type { CliSettingChange } from "@/shared/api/msp/types";
-import { loadParamMetadata } from "@/shared/api/param-metadata";
+import i18n from "@ados/web-shared/i18n.ts";
+import { MspFcClient, type MspFirmware, type MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
+import type { CliSettingChange } from "@ados/web-shared/api/msp/types.ts";
+import { loadParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
 
 export interface MspSettingsState {
   settings: MspSetting[];

@@ -9,8 +9,8 @@ import { create } from "zustand";
 
 import { isKiosk } from "@/lib/kiosk";
 import { sendPilotAction } from "@/lib/pilot-link";
-import { refusalText } from "@/shared/hud/refusal";
-import { specText } from "@/shared/hud/spec-text";
+import { refusalText } from "@ados/web-shared/hud/refusal.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
 
 /** One open overlay (sheet, dialog, menu), as `components/ui/overlay` keeps it. */

@@ -8,6 +8,7 @@
 //! bench.
 
 use super::*;
+use ados_control_core::state::AppState;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::util::ServiceExt;
@@ -20,7 +21,7 @@ pub(crate) fn state_for_profile(profile: &str) -> (tempfile::TempDir, AppState) 
     std::fs::write(&config, format!("agent:\n  profile: {profile}\n")).unwrap();
     let pairing_json = dir.path().join("pairing.json");
     std::fs::write(&pairing_json, r#"{"paired": false}"#).unwrap();
-    let paths = crate::state::PairingPaths {
+    let paths = ados_control_core::state::PairingPaths {
         config,
         pairing_json: pairing_json.clone(),
         wfb_key_dir: dir.path().join("wfb"),
@@ -30,16 +31,18 @@ pub(crate) fn state_for_profile(profile: &str) -> (tempfile::TempDir, AppState) 
         relay_secret: dir.path().join("relay-peer-secret"),
     };
     let state = AppState::new(
-        std::sync::Arc::new(crate::auth::PairingState::with_path(pairing_json)),
-        crate::ipc::StateIpcClient::disconnected(),
-        crate::ipc::MavlinkIpcClient::new(dir.path().join("mavlink.sock")),
-        crate::ipc::LogdQueryClient::new(dir.path().join("logd-query.sock")),
+        std::sync::Arc::new(ados_control_core::auth::PairingState::with_path(
+            pairing_json,
+        )),
+        ados_control_core::ipc::StateIpcClient::disconnected(),
+        ados_control_core::ipc::MavlinkIpcClient::new(dir.path().join("mavlink.sock")),
+        ados_control_core::ipc::LogdQueryClient::new(dir.path().join("logd-query.sock")),
         dir.path().join("board.json"),
         paths,
-        std::sync::Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+        std::sync::Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
             dir.path().join("dashboard-pin.json"),
         )),
-        std::sync::Arc::new(crate::mcp::McpTokenStore::with_path(
+        std::sync::Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
             dir.path().join("mcp-token.json"),
         )),
     )
@@ -71,7 +74,7 @@ async fn send(method: &str, uri: &str) -> (StatusCode, String) {
 /// [`send`] on a node of `profile`.
 async fn send_as(profile: &str, method: &str, uri: &str) -> (StatusCode, String) {
     let (_dir, state) = state_for_profile(profile);
-    let router = build_router(state, false);
+    let router = build_router(crate::front::FrontState::new(state), false);
     let request = Request::builder()
         .method(method)
         .uri(uri)

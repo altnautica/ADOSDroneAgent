@@ -12,13 +12,21 @@
 //! is a bare JSON **array** (not an object wrapping a `peers` key).
 
 use axum::Json;
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::{json, Value};
+
+/// `GET /api/fleet/enrollment`: whether this device is enrolled in a fleet.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct FleetEnrollment {
+    pub enrolled: bool,
+}
 
 /// `GET /api/fleet/enrollment` → `{"enrolled": false}`. Fleet enrollment is off
 /// on this device, so the body is the fixed not-enrolled object
 /// `{"enrolled": false}`.
-pub async fn get_enrollment() -> Json<Value> {
-    Json(json!({ "enrolled": false }))
+pub async fn get_enrollment() -> Json<FleetEnrollment> {
+    Json(FleetEnrollment { enrolled: false })
 }
 
 /// `GET /api/fleet/peers` → `[]`. With enrollment off, no peers are known, so
@@ -37,7 +45,7 @@ mod tests {
     /// the single boolean key.
     #[tokio::test]
     async fn enrollment_is_the_not_enrolled_object() {
-        let Json(body) = get_enrollment().await;
+        let body = serde_json::to_value(get_enrollment().await.0).unwrap();
         // The fixed not-enrolled object.
         assert_eq!(body, json!({ "enrolled": false }));
         // Belt-and-suspenders: it is an object carrying exactly one key.

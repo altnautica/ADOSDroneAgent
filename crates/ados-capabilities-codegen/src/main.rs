@@ -2,7 +2,9 @@
 //! `capabilities.toml` source of truth, so the Python agent catalog, the Rust
 //! `ados-protocol` catalog, and the two TypeScript GCS catalogs cannot drift.
 //! It also turns the committed `schemas/api/*.schema.json` files into the
-//! agent API TypeScript types the web apps and Mission Control import.
+//! agent API TypeScript types the web apps and Mission Control import, and
+//! the vendored MAVLink XML (`vendor/mavlink-definitions/`) into the MAVLink
+//! wire tables (`ados-protocol/mavlink-wire.toml` lists the messages).
 //!
 //! Usage:
 //!   cargo run -p ados-capabilities-codegen            # write all targets
@@ -10,14 +12,19 @@
 //!   cargo run -p ados-capabilities-codegen -- --emit-capabilities-json <path>
 //!                                                     # write the JSON catalog only
 //!
-//! Targets whose repository is not checked out (e.g. the GCS, Extensions or
-//! MCP sibling in a standalone agent clone) are skipped.
+//! Targets whose repository is not checked out (e.g. the GCS, Extensions,
+//! MCP or Android sibling in a standalone agent clone) are skipped.
 
 mod catalog_emit;
 mod contracts_emit;
 mod ext_mirror;
+mod mavlink_emit;
 mod paths_emit;
+mod routes_emit;
+mod schema_kotlin;
 mod schema_ts;
+mod schema_zod;
+mod slots_emit;
 mod targets;
 mod validate;
 mod wfb_emit;
@@ -290,14 +297,78 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let targets =
-        targets::gcs_and_local_targets(&workspace, &agent_repo, &monorepo, &cat, &wfb, &contracts);
+    let mav_toml_path = workspace.join("ados-protocol/mavlink-wire.toml");
+    let mav_raw = std::fs::read_to_string(&mav_toml_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", mav_toml_path.display()));
+    let mav_list: mavlink_emit::WireList =
+        toml::from_str(&mav_raw).expect("parse mavlink-wire.toml");
+    let mav_table =
+        match mavlink_emit::wire_table(&agent_repo.join("vendor/mavlink-definitions"), &mav_list) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("INVALID mavlink-wire.toml: {e}");
+                return ExitCode::FAILURE;
+            }
+        };
+    // The agent API modules: the native route table and its body schemas
+    // (written by the `ados-control` schema test), the cloud heartbeat and
+    // the residual setup status.
+    let api = targets::api_modules(&agent_repo);
+    let mcp_targets = targets::mcp_targets(&monorepo, &api);
+    let android_targets = match targets::android_targets(&agent_repo, &monorepo, &api) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let slots_path = workspace.join("ados-protocol/slots.toml");
+    let slots_raw = std::fs::read_to_string(&slots_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", slots_path.display()));
+    let slots: slots_emit::Slots = toml::from_str(&slots_raw).expect("parse slots.toml");
+    if let Err(problems) = slots_emit::validate(&slots, &cat) {
+        for p in &problems {
+            eprintln!("INVALID slots.toml: {p}");
+        }
+        return ExitCode::FAILURE;
+    }
+    let (slot_targets, sdk_slots) = slots_emit::targets(&workspace, &agent_repo, &monorepo, &slots);
+
+    let mut targets = targets::gcs_and_local_targets(
+        &workspace,
+        &agent_repo,
+        &monorepo,
+        &cat,
+        &wfb,
+        &contracts,
+        &targets::MavlinkWire {
+            dialect: &mav_list.dialect,
+            table: &mav_table,
+        },
+        &api,
+    );
+    targets.extend(slot_targets);
+
+    // The manifest JSON Schema (emitted from the Pydantic model by
+    // scripts/emit_manifest_schema.py) travels to the plugin SDK byte for
+    // byte: its manifest types and the manifest linter read the SDK copy.
+    let manifest_schema_path = agent_repo.join("schemas/plugin-manifest.schema.json");
+    let manifest_schema = std::fs::read_to_string(&manifest_schema_path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", manifest_schema_path.display()));
 
     // Mirrors in the Extensions and MCP siblings, pinned by their own manifest.
     let ext_targets = vec![
         Target {
             path: monorepo.join("ADOSExtensions/packages/plugin-sdk/src/capabilities.generated.ts"),
             content: ext_mirror::emit_sdk_capabilities(&cat),
+            optional: true,
+        },
+        sdk_slots,
+        Target {
+            path: monorepo
+                .join("ADOSExtensions/packages/plugin-sdk/schema/plugin-manifest.schema.json"),
+            content: manifest_schema,
             optional: true,
         },
         Target {
@@ -308,7 +379,12 @@ fn main() -> ExitCode {
     ];
 
     let mut drift = false;
-    for t in targets.iter().chain(ext_targets.iter()) {
+    for t in targets
+        .iter()
+        .chain(ext_targets.iter())
+        .chain(android_targets.iter())
+        .chain(mcp_targets.iter())
+    {
         let parent_exists = t.path.parent().map(Path::exists).unwrap_or(false);
         if t.optional && !parent_exists {
             eprintln!("skip (repo absent): {}", t.path.display());
@@ -352,6 +428,18 @@ fn main() -> ExitCode {
     drift |= sync_manifest(
         &ext_manifest,
         &mirror_manifest(&ext_targets, &monorepo, "extension"),
+        check,
+    );
+    let android_manifest = workspace.join("ados-capabilities-codegen/android-mirror.sha256");
+    drift |= sync_manifest(
+        &android_manifest,
+        &mirror_manifest(&android_targets, &monorepo, "Android"),
+        check,
+    );
+    let mcp_manifest = workspace.join("ados-capabilities-codegen/mcp-mirror.sha256");
+    drift |= sync_manifest(
+        &mcp_manifest,
+        &mirror_manifest(&mcp_targets, &monorepo, "MCP"),
         check,
     );
 

@@ -130,11 +130,6 @@ fn env_pins_the_control_port_and_home_rooted_paths() {
         get("ADOS_LOGD_DB").as_deref(),
         Some("/Users/tester/.ados/logd/logs.db")
     );
-    // The config path also rides the alternate env var name some daemons read.
-    assert_eq!(
-        get("ADOS_CONFIG_YAML").as_deref(),
-        Some("/Users/tester/.ados/config.yaml")
-    );
     // The version the control surface reports for a Rust-only Mac node.
     assert_eq!(get("ADOS_AGENT_VERSION").as_deref(), Some("1.2.3"));
     // The etc/data dirs the control surface reads, all home-rooted so no route
@@ -147,6 +142,10 @@ fn env_pins_the_control_port_and_home_rooted_paths() {
     assert_eq!(
         get("ADOS_RECORDINGS_DIR").as_deref(),
         Some("/Users/tester/.ados/recordings")
+    );
+    assert_eq!(
+        get("ADOS_COCKPIT_DIR").as_deref(),
+        Some("/Users/tester/.ados/share/cockpit")
     );
     assert_eq!(
         get("ADOS_WFB_KEY_DIR").as_deref(),

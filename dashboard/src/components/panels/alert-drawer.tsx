@@ -4,9 +4,9 @@
 // rather than in the main bundle.
 
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { CARD_ALERT_SKIN, type AlertActions } from "@/shared/hud/alert-centre";
-import { AlertCentre, AlertRow } from "@/shared/hud/alert-rows";
-import type { PillAlert } from "@/shared/hud/status-pill";
+import { CARD_ALERT_SKIN, type AlertActions } from "@ados/web-shared/hud/alert-centre.ts";
+import { AlertCentre, AlertRow } from "@ados/web-shared/hud/alert-rows.tsx";
+import type { PillAlert } from "@ados/web-shared/hud/status-pill.ts";
 
 export function AlertDrawer({
   open,

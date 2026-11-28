@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 /// only transmits, and `mesh` is left out of WFB entirely for the batman-adv
 /// mesh carrier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum AdapterRole {
     Rxtx,
@@ -46,6 +47,7 @@ impl AdapterRole {
 
 /// One adapter's identity, role and receive counters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RadioAdapterReport {
     pub iface: String,
     /// The adapter's MAC address, `None` when it could not be read.
@@ -79,6 +81,7 @@ pub struct RadioAdapterReport {
 
 /// Combined-versus-single receive loss over one window.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DiversityReport {
     /// Adapters handed to `wfb_rx` (`rx` and `rxtx` roles).
     pub rx_adapters: u32,
@@ -94,6 +97,7 @@ pub struct DiversityReport {
 /// served when no receive plane is reporting (`present: false`, no adapters,
 /// null loss figures).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RadioAdaptersBody {
     /// True when a receive plane is reporting a current per-adapter picture.
     /// The receive plane writes only `adapters` and `diversity` into the

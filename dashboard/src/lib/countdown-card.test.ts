@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 import { CountdownCard } from "@/components/panels/countdown-card";
 import { bannerText, countdownCard } from "@/lib/countdown-card";
 import { homePill, type HomeStatusInputs } from "@/lib/home-status";
-import layout from "@/shared/cockpit-spec/layout.json";
-import { parsePilotState } from "@/shared/hud/cockpit-frames";
+import layout from "@ados/web-shared/cockpit-spec/layout.json";
+import { parsePilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 
 // The golden stall frame the agent's own tests use, read in place.
 const FIXTURES = path.resolve(__dirname, "../../../crates/ados-control/tests/fixtures");

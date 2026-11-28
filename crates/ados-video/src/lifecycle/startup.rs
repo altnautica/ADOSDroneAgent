@@ -20,7 +20,7 @@ impl VideoOrchestrator {
     /// developer's real `/run/ados/camera-state.json`.
     pub(crate) async fn persist_pipeline_outcome(
         &self,
-        outcome: crate::camera_state::PipelineOutcome,
+        outcome: ados_protocol::camera_state::PipelineOutcome,
     ) {
         // A retry is not a fresh start. The health loop re-enters `start_stream`
         // on every retry tick, and stamping `starting` there erased the standing
@@ -30,10 +30,10 @@ impl VideoOrchestrator {
         // until this attempt resolves it — success stamps `streaming`, another
         // failure stamps its own reason.
         let outcome = match outcome {
-            crate::camera_state::PipelineOutcome::Starting
+            ados_protocol::camera_state::PipelineOutcome::Starting
                 if self.last_start_error != StartError::None =>
             {
-                crate::camera_state::PipelineOutcome::Error
+                ados_protocol::camera_state::PipelineOutcome::Error
             }
             other => other,
         };
@@ -41,7 +41,7 @@ impl VideoOrchestrator {
         // StartError onto a `starting` or `stopped` stamp points the operator at
         // a subsystem that is not the one holding this pipeline back.
         let reason = match outcome {
-            crate::camera_state::PipelineOutcome::Error => {
+            ados_protocol::camera_state::PipelineOutcome::Error => {
                 self.last_start_error.reason().map(str::to_string)
             }
             _ => None,
@@ -110,7 +110,7 @@ impl VideoOrchestrator {
         // and for that whole window the sidecar otherwise still reads
         // `streaming` for a pipeline that has no encoder at all.
         self.encoder_label = None;
-        self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Starting)
+        self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Starting)
             .await;
 
         // Resolve the capture source. An explicit network source
@@ -134,7 +134,7 @@ impl VideoOrchestrator {
         // `persist_camera_state` this replaces rebuilt the snapshot from
         // discovery alone, so it reset the outcome to `unknown` and bypassed the
         // sidecar-path override tests rely on.
-        self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Starting)
+        self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Starting)
             .await;
 
         let Some(primary) = self.last_cameras.primary_camera_info() else {
@@ -145,7 +145,7 @@ impl VideoOrchestrator {
             self.encoder_label = None;
             self.last_start_error = StartError::NoPrimaryCamera;
             self.state = PipelineState::Error;
-            self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Error)
+            self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Error)
                 .await;
             return false;
         };
@@ -184,7 +184,7 @@ impl VideoOrchestrator {
             self.encoder_label = None;
             self.last_start_error = StartError::NoEncoder;
             self.state = PipelineState::Error;
-            self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Error)
+            self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Error)
                 .await;
             return false;
         };
@@ -203,7 +203,7 @@ impl VideoOrchestrator {
                 self.encoder_label = None;
                 self.last_start_error = reason;
                 self.state = PipelineState::Error;
-                self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Error)
+                self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Error)
                     .await;
                 return false;
             }
@@ -224,7 +224,7 @@ impl VideoOrchestrator {
             tracing::error!(error = %e, "mediamtx_config_write_failed");
             self.last_start_error = StartError::MediamtxFailed;
             self.state = PipelineState::Error;
-            self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Error)
+            self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Error)
                 .await;
             return false;
         }
@@ -234,7 +234,7 @@ impl VideoOrchestrator {
                 tracing::error!("mediamtx_start_failed; cannot stream without mediamtx");
                 self.last_start_error = StartError::MediamtxFailed;
                 self.state = PipelineState::Error;
-                self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Error)
+                self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Error)
                     .await;
                 return false;
             }
@@ -253,7 +253,7 @@ impl VideoOrchestrator {
                 tracing::error!(error = %e, encoder = ?kind, "encoder_spawn_failed");
                 self.last_start_error = StartError::EncoderSpawnFailed;
                 self.teardown_after_partial_start().await;
-                self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Error)
+                self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Error)
                     .await;
                 return false;
             }
@@ -289,7 +289,7 @@ impl VideoOrchestrator {
         // is stamped by the health tick that first sees the publisher (see
         // `refresh_camera_state`), so a source that never produces a frame never
         // reads as a stream.
-        self.persist_pipeline_outcome(crate::camera_state::PipelineOutcome::Starting)
+        self.persist_pipeline_outcome(ados_protocol::camera_state::PipelineOutcome::Starting)
             .await;
 
         // Publish the resolved leg list so the status surfaces + the GCS stream
@@ -434,7 +434,7 @@ impl VideoOrchestrator {
                 .any(|l| !l.is_primary && !l.is_network_pull && l.framebus_format.is_none());
             if direct_secondary {
                 let found =
-                    discover::discover(&self.python_executable, discover::DISCOVERY_TIMEOUT).await;
+                    discover::discover(self.camera_probe, discover::DISCOVERY_TIMEOUT).await;
                 result.cameras.extend(found.cameras);
             }
             self.last_cameras = result;
@@ -456,8 +456,7 @@ impl VideoOrchestrator {
         }
         self.last_fingerprint = Some(fingerprint);
         self.last_discovery_at = Some(Instant::now());
-        let mut found =
-            discover::discover(&self.python_executable, discover::DISCOVERY_TIMEOUT).await;
+        let mut found = discover::discover(self.camera_probe, discover::DISCOVERY_TIMEOUT).await;
         // The probe knows nothing of the roster: honour the primary leg's own
         // device and never pick one a captured camera's vision engine owns.
         let owned: Vec<&str> = self

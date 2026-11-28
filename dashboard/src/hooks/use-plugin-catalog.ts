@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
-import type { CatalogResponse } from "@/lib/plugin-catalog";
-import { apiFetch } from "@/shared/api-fetch";
+import type { CatalogResponse } from "@ados/web-shared/plugin-catalog.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 /** The bundled extension catalog. It is compiled into the agent, so it cannot
  *  change while the page is open: fetch once, never poll. */

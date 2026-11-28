@@ -51,6 +51,12 @@ impl PicGate {
     }
 }
 
+impl ados_protocol::frame_link::PicGate for PicGate {
+    fn refuses(&self) -> bool {
+        PicGate::refuses(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

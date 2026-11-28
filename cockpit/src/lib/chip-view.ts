@@ -6,10 +6,10 @@
 import { openAircraftSetup } from "@/lib/aircraft-setup";
 import { runCockpitAction } from "@/lib/cockpit-actions";
 import { CHROME_TOKENS } from "@/lib/chrome-tokens";
-import type { PilotState, ReadinessItem } from "@/shared/hud/cockpit-frames";
-import { CHIP_COMPACT_PARTS, chipFullHeadline, type ChipView } from "@/shared/hud/flight-state";
-import { specText } from "@/shared/hud/spec-text";
-import { pillAlerts, severityTextColor, type PillAlert } from "@/shared/hud/status-pill";
+import type { PilotState, ReadinessItem } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { CHIP_COMPACT_PARTS, chipFullHeadline, type ChipView } from "@ados/web-shared/hud/flight-state.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { pillAlerts, severityTextColor, type PillAlert } from "@ados/web-shared/hud/status-pill.ts";
 import { abortLaunch } from "@/stores/cockpit-ui-store";
 
 /** The chip's inline button: its words and what a press does. */

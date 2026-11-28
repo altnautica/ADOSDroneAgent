@@ -177,9 +177,9 @@ def test_schema_version_4_rejected() -> None:
 
 
 def test_v3_tools_contribution_parses() -> None:
-    """A v3 agent half with tools/resources/prompts parses; the bodies are
-    kept free-form (name + inputSchema + safety_class), the platform stays
-    inert for a v2 manifest with no tools block."""
+    """A v3 agent half with tools/resources/prompts parses; tools are typed
+    (name, title, description, inputSchema, safety_class), resources and
+    prompts stay free-form."""
     src = _v2_manifest_dict()
     src["schema_version"] = 3
     src["agent"]["contributes"] = {
@@ -196,9 +196,26 @@ def test_v3_tools_contribution_parses() -> None:
     }
     m = PluginManifest.from_yaml_text(_yaml(src))
     assert m.agent is not None
-    assert m.agent.contributes.tools[0]["name"] == "start_follow"
+    tool = m.agent.contributes.tools[0]
+    assert (tool.name, tool.safety_class) == ("start_follow", "flight_action")
+    assert tool.input_schema == {"type": "object", "properties": {}}
     assert m.agent.contributes.resources[0]["uri"] == "follow/state"
     assert m.agent.contributes.prompts[0]["name"] == "tune_follow"
+
+
+def test_tool_safety_class_has_one_flight_spelling() -> None:
+    """``flight_action`` is the flight class; the bare ``flight`` is refused,
+    as is a tool without a safety class."""
+    for tool in (
+        {"name": "fire", "safety_class": "flight"},
+        {"name": "fire"},
+        {"name": "Fire", "safety_class": "read"},
+    ):
+        src = _v2_manifest_dict()
+        src["schema_version"] = 3
+        src["agent"]["contributes"] = {"tools": [tool]}
+        with pytest.raises(ManifestError):
+            PluginManifest.from_yaml_text(_yaml(src))
 
 
 def test_round_trip_preserves_v2_fields() -> None:

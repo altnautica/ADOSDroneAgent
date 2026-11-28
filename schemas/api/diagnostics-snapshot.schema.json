@@ -1,0 +1,224 @@
+{
+  "$defs": {
+    "DiagnosticsAgent": {
+      "description": "The agent identity and this daemon's process metrics.",
+      "properties": {
+        "process_cpu_percent": {
+          "description": "Always null: a one-shot read has no prior sample to diff.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "process_memory_mb": {
+          "description": "RSS in MB, one decimal; null when `/proc/self/statm` is unreadable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "uptime_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "uptime_seconds",
+        "process_cpu_percent",
+        "process_memory_mb"
+      ],
+      "type": "object"
+    },
+    "DiagnosticsBoard": {
+      "description": "The HAL board summary, each field at its default when the sidecar is absent.",
+      "properties": {
+        "arch": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ram_total_mb": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "soc": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "soc",
+        "arch",
+        "ram_total_mb"
+      ],
+      "type": "object"
+    },
+    "DiagnosticsDevice": {
+      "description": "The node's resolved device id, `\"--\"` when unprovisioned.",
+      "properties": {
+        "device_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "device_id"
+      ],
+      "type": "object"
+    },
+    "DiagnosticsLogs": {
+      "description": "The recent agent log lines.",
+      "properties": {
+        "agent": {
+          "description": "Oldest first; null when the store cannot be read.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "agent"
+      ],
+      "type": "object"
+    },
+    "DiagnosticsNetwork": {
+      "description": "The primary IPv4 and the `eth0` / `wlan0` MACs.",
+      "properties": {
+        "ip": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mac_eth0": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mac_wlan0": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ip",
+        "mac_eth0",
+        "mac_wlan0"
+      ],
+      "type": "object"
+    },
+    "DiagnosticsSystem": {
+      "description": "CPU / RAM / disk / temperature / load average; null where unmeasured.",
+      "properties": {
+        "cpu_percent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "disk_total_gb": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "disk_used_gb": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "load_avg": {
+          "description": "The 1/5/15-minute load average; null when unreadable.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "memory_total_mb": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memory_used_mb": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "temp_c": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cpu_percent",
+        "memory_used_mb",
+        "memory_total_mb",
+        "disk_used_gb",
+        "disk_total_gb",
+        "temp_c",
+        "load_avg"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/diagnostics`: the composite triage snapshot.",
+  "properties": {
+    "agent": {
+      "$ref": "#/$defs/DiagnosticsAgent"
+    },
+    "board": {
+      "$ref": "#/$defs/DiagnosticsBoard"
+    },
+    "device": {
+      "$ref": "#/$defs/DiagnosticsDevice"
+    },
+    "logs": {
+      "$ref": "#/$defs/DiagnosticsLogs"
+    },
+    "network": {
+      "$ref": "#/$defs/DiagnosticsNetwork"
+    },
+    "system": {
+      "$ref": "#/$defs/DiagnosticsSystem"
+    }
+  },
+  "required": [
+    "agent",
+    "board",
+    "system",
+    "network",
+    "device",
+    "logs"
+  ],
+  "title": "DiagnosticsSnapshot",
+  "type": "object"
+}

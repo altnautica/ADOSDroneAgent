@@ -22,6 +22,7 @@ jobs:
   leak-guard:
     name: Tree and commit hygiene
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -176,6 +177,7 @@ jobs:
   changelog-order:
     name: CHANGELOG is newest-first
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -228,6 +230,7 @@ jobs:
   gcs-mirror:
     name: Generated GCS mirror matches this repo
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # gcs-mirror.sha256 records the expected sha256 of three generated files
       # that live in the ground-station repository. Inside this repository the
@@ -279,6 +282,7 @@ jobs:
   api-surface:
     name: Route table is current and every client call resolves
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # docs/api-surface.md is what every client call is checked against, so a
       # stale table checks the clients against routes that no longer exist. It
@@ -324,6 +328,7 @@ jobs:
   rust-size:
     name: Rust files stay within the size ratchet
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # Every Rust file is held to 500 lines before its first #[cfg(test)];
       # the files already past it are listed in crates/.loc-baseline and may
@@ -365,6 +370,7 @@ jobs:
   raw-spawn:
     name: Every process is started through ados-proc
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # crates/ados-proc is the one subprocess runner: a Command::new anywhere
       # else in production Rust (test code and the published crates listed in
@@ -381,6 +387,7 @@ jobs:
   clock-seam:
     name: Code on ADOS time keeps off the wall clock
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # The files listed in scripts/clock-seam-allow.txt run on ADOS time (the
       # simulator's clock when a node follows it); a wall-clock read or timer
@@ -400,6 +407,7 @@ jobs:
   ts-size:
     name: Web app sources stay within the size ratchet
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # Every .ts/.tsx file under cockpit/src, dashboard/src and web-shared/src
       # is held to 500 lines; a file past it must be listed in
@@ -422,14 +430,40 @@ jobs:
           rc=0; node scripts/check-ts-size.mjs || rc=$?
           rm -f "$planted"
           if [ "$rc" -ne 1 ]; then echo "SELF-TEST FAILED: a new 501-line file exited $rc, expected 1"; fail=1; fi
+          generated=web-shared/src/planted-oversize.generated.ts
+          seq 1 501 | sed 's#^#// #' > "$generated"
+          rc=0; node scripts/check-ts-size.mjs || rc=$?
+          rm -f "$generated"
+          if [ "$rc" -ne 0 ]; then echo "SELF-TEST FAILED: a 501-line generated file exited $rc, expected 0 (exempt)"; fail=1; fi
           exit "$fail"
 
       - name: Web app sources are within the ratchet
         run: node scripts/check-ts-size.mjs
 
+  py-size:
+    name: Python sources stay within the size ratchet
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Every .py file under src/ados (generated files aside) is held to 500
+      # lines; a file past it must be listed in .py-size-baseline and may
+      # shrink but never grow.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Check catches a planted growth and a planted oversize file
+        run: python scripts/check-py-size.py --self-test
+
+      - name: Python sources are within the ratchet
+        run: python scripts/check-py-size.py
+
   reference-data:
     name: Docs reference data is current
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       # docs/reference/*.json feed the documentation site's generated tables.
       # Each is exported from the code that defines the surface, so a change
@@ -473,6 +507,7 @@ jobs:
   ignored-test-inventory:
     name: The ignored-test set is a decision, not a drift
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 

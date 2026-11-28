@@ -18,7 +18,7 @@ import { useNavStore } from "@/stores/nav-store";
 import { useSettingsStore, UI_SCALE_STEP } from "@/stores/settings-store";
 import { CHROME } from "@/lib/cockpit-layout";
 import { cn } from "@/lib/utils";
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 export interface InputStatus {
   buttonsConnected: boolean;

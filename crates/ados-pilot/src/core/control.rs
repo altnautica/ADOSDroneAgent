@@ -32,6 +32,7 @@ pub(super) mod supervisor;
 mod trail;
 mod vantage_goal;
 pub use brake::*;
+pub(super) use failsafes::Failsafes;
 pub(super) use motion_ref::MotionRef;
 pub(super) use mover_guard::MoverGuards;
 pub(super) use plan::FollowView;
@@ -104,7 +105,7 @@ impl Pilot {
         // what the last tick sent stays for the brake's slew.
         self.prev_command = self.command.take();
         self.stick = None;
-        if self.failsafe.heartbeat_due(now_ms) {
+        if self.fs.timers.heartbeat_due(now_ms) {
             self.mav(heartbeat());
         }
         if self.banner.as_ref().is_some_and(|b| b.until_ms <= now_ms) {

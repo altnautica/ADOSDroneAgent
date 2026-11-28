@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /modem-status`: whether a modem is present (`null`: not probed) and\nwhy.",
+  "properties": {
+    "present": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "reason": {
+      "description": "`not_probed` or `modemmanager_not_installed`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "present",
+    "reason"
+  ],
+  "title": "ModemStatus",
+  "type": "object"
+}

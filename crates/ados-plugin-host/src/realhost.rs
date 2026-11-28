@@ -9,21 +9,18 @@
 //! (the offload-link advertisement), `display` (the reserved plugin page), `node_info`
 //! (the node facts), `mdns` (DNS-SD advertise and browse), `media_relay` (the
 //! WHEP and rig relays), `camera_control` (the camera control relay to the
-//! vision engine), `caps` (the
-//! ungrantable capability set) and `args` (msgpack readers). The argument
+//! vision engine) and `args` (msgpack readers). The argument
 //! validation, the inline capability gates, the error strings and the
 //! success-map shapes are all part of the wire contract a plugin is written
 //! against, so none of them may drift without a matching SDK change.
 //!
-//! Raise-vs-return mapping (read carefully — it is load-bearing):
-//! * A Python `raise _RpcError(m)` becomes `Err(HostError::Rpc(m))`.
-//! * A Python `raise CapabilityDenied(pid, cap)` becomes
-//!   `Err(HostError::CapabilityDenied(cap))`.
-//! * A Python `raise AllowlistViolation(pid, basename)` becomes
-//!   `Err(HostError::AllowlistViolation(basename))`.
-//! * A Python handler that *returns* a dict with an `"error"` key (the
-//!   `not_available` / `send_failed` paths) becomes `Ok(<that map>)`, NOT an
-//!   `Err`. Those are graceful-degrade responses, not gate failures.
+//! Error-vs-result mapping (read carefully — it is load-bearing):
+//! * A request failure is `Err(HostError::Rpc(m))`.
+//! * An inline capability gate refusal is `Err(HostError::CapabilityDenied(cap))`.
+//! * A spawn outside the allowlist is `Err(HostError::AllowlistViolation(basename))`.
+//! * A handler that degrades (the `not_available` / `send_failed` paths)
+//!   answers `Ok(<map with an "error" key>)`, NOT an `Err`. Those are
+//!   graceful-degrade responses, not gate failures.
 //!
 //! One [`Arc<RealHost>`] is shared across every per-plugin accept task, so every
 //! facade is behind a [`std::sync::Mutex`]. Every lock is taken and released
@@ -41,14 +38,13 @@ use rmpv::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast;
 
-use crate::frame_link::{FrameLink, SendError};
 use crate::host::{not_implemented, FlightServices, HostError, HostResult, HostServices};
 use crate::vehicle_events::FcIdentity;
 use crate::vision_client::VisionClient;
+use ados_protocol::frame_link::{FrameLink, SendError};
 
 mod advertise;
 mod camera_control;
-mod caps;
 mod cloud;
 mod config_control;
 mod config_store;
@@ -65,8 +61,6 @@ mod setpoint;
 mod telemetry;
 mod thrust_semantics;
 
-#[cfg(test)]
-use self::caps::*;
 use self::config_control::*;
 use self::config_store::*;
 use self::convert::*;
@@ -78,11 +72,9 @@ use self::setpoint::*;
 use self::telemetry::*;
 use crate::args::*;
 
-pub use self::caps::{write_ungrantable_caps, UNGRANTABLE_CAPS_SIDECAR};
 pub use self::config_store::{
     CONFIG_FILE_MAX_BYTES, CONFIG_PLUGIN_MAX_BYTES, CONFIG_PLUGIN_MAX_KEYS, CONFIG_VALUE_MAX_BYTES,
 };
-pub(crate) use self::mavlink_gate::mavlink_msg_id;
 pub use self::mavlink_gate::{POSE_INJECT_MSG_IDS, VIO_COMPONENT_IDS};
 pub use self::node_info::NodeInfoSources;
 
@@ -244,9 +236,9 @@ impl RealHost {
             mdns: mdns::MdnsRecords::default(),
             media_relay: media_relay::MediaRelay::default(),
             pilot: None,
-            thrust_semantics: thrust_semantics::ThrustSemantics::new(PathBuf::from(
-                thrust_semantics::PARAMS_PATH,
-            )),
+            thrust_semantics: thrust_semantics::ThrustSemantics::new(
+                ados_protocol::state_paths::params_json(),
+            ),
         }
     }
 
@@ -285,7 +277,7 @@ impl RealHost {
 
     /// Override the router parameter cache `flight.rate_setpoint.send` reads the
     /// thrust semantics from (builder style, tests). Production uses the
-    /// router's `/var/lib/ados/params.json` from [`Self::new`].
+    /// router's cache, [`ados_protocol::state_paths::params_json`], from [`Self::new`].
     pub fn with_params_path(mut self, path: PathBuf) -> Self {
         self.thrust_semantics = thrust_semantics::ThrustSemantics::new(path);
         self

@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Generates the ADOS capability catalog (Python, Rust, TypeScript) and the agent API TypeScript types from single sources of truth."
+description = "Generates the ADOS capability catalog (Python, Rust, TypeScript), the agent API TypeScript types and the MAVLink wire tables from single sources of truth."
 
 [dependencies]
 serde = { workspace = true }
@@ -14,3 +14,5 @@ toml = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 serde_json = { workspace = true }
+# Reads the vendored MAVLink dialect XML for the wire tables.
+quick-xml = "0.39"

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST .../recording/start` request body: an optional `filename_hint` (the recorder sanitises\n+ truncates it). Absent → `None`, recording with a bare timestamp name.",
+  "properties": {
+    "filename_hint": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "RecordingStartRequest",
+  "type": "object"
+}

@@ -12,14 +12,14 @@ import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { Dot, EmptyNote, ErrorNote, MeterTile, Row, SectionHeader, StaleBadge } from "@/components/ui/data";
 import { readFailed } from "@/lib/read-failed";
 import { useStatusStore } from "@/stores/status-store";
-import type { Tone } from "@/lib/tone";
-import { useResource } from "@/shared/use-resource";
-import { apiFetch } from "@/shared/api-fetch";
-import { DASH } from "@/shared/format";
+import type { Tone } from "@ados/web-shared/tone.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { DASH } from "@ados/web-shared/format.ts";
 import { fmtMb } from "@/lib/format-status";
 import { activeUplinkToken, ethernetLaneView, laneForToken, laneTone, uplinkTokenLabel, type EthernetLane } from "@/lib/uplink-lanes";
 import { cn } from "@/lib/utils";
-import "@/shared/i18n";
+import "@ados/web-shared/i18n.ts";
 
 interface WifiClientLane {
   enabled_on_boot?: boolean;

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GIMBAL_BACKOFF_MS, GIMBAL_RESEND_MS, createGimbalRateSender } from "@/lib/gimbal-rate";
-import { ApiError } from "@/shared/api-fetch";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
 
 describe("gimbal rate pacing", () => {
   beforeEach(() => vi.useFakeTimers());

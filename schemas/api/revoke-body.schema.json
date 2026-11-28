@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/mcp/revoke` body: revoke one id, or all.",
+  "properties": {
+    "all": {
+      "default": false,
+      "type": "boolean"
+    },
+    "token_id": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "RevokeBody",
+  "type": "object"
+}

@@ -13,9 +13,9 @@ import { HardwareItemList } from "@/components/panels/hardware-item-list";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useStatus } from "@/hooks/use-status";
-import { fmtRelativeTime } from "@/shared/format";
-import { refreshHardwareCheck } from "@/shared/api/setup-actions";
-import { toast, toastFromError } from "@/shared/api/toast";
+import { fmtRelativeTime } from "@ados/web-shared/format.ts";
+import { refreshHardwareCheck } from "@ados/web-shared/api/setup-actions.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { cn } from "@/lib/utils";
 
 const STALE_AFTER_MS = 5 * 60 * 1000;

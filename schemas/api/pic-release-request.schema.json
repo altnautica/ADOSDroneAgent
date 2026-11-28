@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `pic/release` request body: a required `client_id`.",
+  "properties": {
+    "client_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "client_id"
+  ],
+  "title": "PicReleaseRequest",
+  "type": "object"
+}

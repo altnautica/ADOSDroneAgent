@@ -7,7 +7,8 @@ This writes that place, from the two producers rather than from a hand-kept
 list:
 
 * the native control front -- the route table ``ados-control`` builds its
-  router from (``crates/ados-control/src/routes/register/``), dumped as JSON
+  router from (``crates/ados-control/src/routes/register/`` plus each
+  ``crates/ados-control-*/src`` domain's ``register``), dumped as JSON
   by ``cargo run -p ados-control --example api-surface``;
 * the residual FastAPI surface -- the routers ``src/ados/api/server.py``
   mounts, enumerated through the generated OpenAPI schema plus a walk for the
@@ -46,8 +47,6 @@ API_ROUTERS = [
     "display",
     "peripherals",
     "peripherals_v1",
-    "vision_models",
-    "vision_detections",
 ]
 
 # The logging store's own query edge. A separate listener on its own port, not

@@ -6,8 +6,8 @@ import { create } from "zustand";
 
 import { openAircraftSetup } from "@/lib/aircraft-setup";
 import { openParameters } from "@/lib/param-filter";
-import type { AlertActions } from "@/shared/hud/alert-centre";
-import type { AgentProfile } from "@/shared/use-profile";
+import type { AlertActions } from "@ados/web-shared/hud/alert-centre.ts";
+import type { AgentProfile } from "@ados/web-shared/use-profile.ts";
 import { useNavStore } from "@/stores/nav-store";
 
 /** Where the cockpit's alert fixes go. A ground station has no setup engine

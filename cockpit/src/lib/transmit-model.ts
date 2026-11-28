@@ -3,7 +3,7 @@
 // armed; this module mirrors both so the slide stays disabled with the reason
 // shown, rather than letting the operator slide into a refusal.
 
-import type { WfbStatus } from "@/shared/api/types";
+import type { WfbStatus } from "@ados/web-shared/api/types.ts";
 
 import type { RadioWriteBlock } from "./radio-gate";
 

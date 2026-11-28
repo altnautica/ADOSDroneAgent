@@ -2,8 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import "@/shared/i18n";
-import { CHIP_IDS, layerChips, type ChipId } from "@/shared/hud/layer-engine";
+import "@ados/web-shared/i18n.ts";
+import { CHIP_IDS, layerChips, type ChipId } from "@ados/web-shared/hud/layer-engine.ts";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 
 import { badgeTurnOff, turnOffBadge } from "./layer-badge-actions";

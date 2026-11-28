@@ -5,8 +5,8 @@
 // shown rate points at the renderer; a received rate falling with the bitrate
 // points at the link.
 
-import i18n from "@/shared/i18n";
-import type { VideoStats } from "@/shared/video-stats";
+import i18n from "@ados/web-shared/i18n.ts";
+import type { VideoStats } from "@ados/web-shared/video-stats.ts";
 
 const fmt = (v: number | null, digits = 0) => (v === null ? "–" : v.toFixed(digits));
 

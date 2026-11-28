@@ -205,7 +205,7 @@ impl Page {
         core: &mut Core,
         ssid: &str,
         forced: bool,
-        result: &Result<Value, ados_protocol::rest::RestError>,
+        result: &Result<Value, crate::rest::RestError>,
     ) {
         match result {
             Ok(body) => {

@@ -20,8 +20,8 @@ import {
 } from "@/lib/camera-actions";
 import type { InstalledExtension } from "@/lib/extensions";
 import { STREAM_QUALITIES, streamQualityOf } from "@/lib/stream-quality";
-import { onToast, type ToastMessage } from "@/shared/api/toast";
-import { specText } from "@/shared/hud/spec-text";
+import { onToast, type ToastMessage } from "@ados/web-shared/api/toast.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const ext = (pluginId: string, ...local: string[]) =>
   ({ pluginId, skills: local.map((id) => ({ id: `${pluginId}:${id}` })) }) as unknown as InstalledExtension;

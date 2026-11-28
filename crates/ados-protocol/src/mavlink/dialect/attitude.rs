@@ -5,12 +5,6 @@ use super::*;
 /// MAVLink message id of `SET_ATTITUDE_TARGET`.
 pub const MSG_ID_SET_ATTITUDE_TARGET: u32 = 82;
 
-/// The `SET_ATTITUDE_TARGET` CRC_EXTRA, the message-definition seed the X.25
-/// checksum folds in last (the value the canonical dialect carries for the
-/// message; not the id). This is a distinct constant for this message — do not
-/// confuse it with the `CRC_EXTRA` of any other id.
-pub const ATTITUDE_TARGET_CRC_EXTRA: u8 = 49;
-
 // ATTITUDE_TARGET_TYPEMASK bits (the values the ardupilotmega dialect carries
 // for the message's `type_mask` bitfield). A set bit ignores that axis, exactly
 // like the position-target mask semantics — an ignored axis serializes its
@@ -161,7 +155,8 @@ impl AttitudeSetpoint {
     /// `target_system` / `target_component` address the vehicle; `time_boot_ms`
     /// is fixed at 0 (the autopilot does not require a monotonic stamp on an
     /// attitude setpoint; ArduPilot ignores it on the inbound path). The actual
-    /// X.25 CRC is folded with [`ATTITUDE_TARGET_CRC_EXTRA`] (49) by the typed
+    /// X.25 CRC is folded with the message's CRC_EXTRA
+    /// ([`crate::mavlink::wire::msg::SET_ATTITUDE_TARGET`], 49) by the typed
     /// serializer, identical to what this builder's own encoder would emit.
     pub fn build_message(
         &self,

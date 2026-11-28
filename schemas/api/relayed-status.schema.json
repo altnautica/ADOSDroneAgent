@@ -1,0 +1,88 @@
+{
+  "$defs": {
+    "RelayedPeer": {
+      "description": "One relayed node. Identity and the status block pass through from the\nreceive chain's record; the ages are recomputed at request time, and\n`status` is present only while `status_fresh`.",
+      "properties": {
+        "agent_version": true,
+        "device_id": true,
+        "identity_age_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "identity_at_unix": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": true,
+        "out_of_order": true,
+        "profile": true,
+        "seq": true,
+        "status": true,
+        "status_age_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "status_at_unix": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "status_frames": true,
+        "status_fresh": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "status_fresh"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /relayed/status`: the nodes this station relays, re-aged at request\ntime.",
+  "properties": {
+    "generated_at_unix": {
+      "format": "double",
+      "type": "number"
+    },
+    "peer_count": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "peers": {
+      "items": {
+        "$ref": "#/$defs/RelayedPeer"
+      },
+      "type": "array"
+    },
+    "source_written_at_unix": {
+      "format": "double",
+      "type": "number"
+    },
+    "status_stale_after_s": {
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "generated_at_unix",
+    "peer_count",
+    "peers",
+    "source_written_at_unix",
+    "status_stale_after_s"
+  ],
+  "title": "RelayedStatus",
+  "type": "object"
+}

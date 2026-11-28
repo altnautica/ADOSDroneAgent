@@ -7,10 +7,10 @@
 // so every rule is unit-tested.
 
 import { BOTTOM_CHROME_CLEARANCE_PX, GLOVE_TOUCH_SCALE, type WidthClass } from "@/lib/cockpit-layout";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import type { ParamValue } from "@/lib/skills";
-import type { AvoidState } from "@/shared/hud/cockpit-frames";
-import type { FollowEvent, FollowPhase, OccluderKind } from "@/shared/hud/nav-types";
+import type { AvoidState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import type { FollowEvent, FollowPhase, OccluderKind } from "@ados/web-shared/hud/nav-types.ts";
 
 export type RailButton = "follow" | "pattern" | "mode" | "uncertain" | "predictive" | "camSwap" | "rec";
 

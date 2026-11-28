@@ -22,7 +22,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsLeft } from 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useNodeIdentity } from "@/shared/use-profile";
+import { useNodeIdentity } from "@ados/web-shared/use-profile.ts";
 import { useNavStore } from "@/stores/nav-store";
 import { useSettingsStore } from "@/stores/settings-store";
 import { useStatusStore } from "@/stores/status-store";

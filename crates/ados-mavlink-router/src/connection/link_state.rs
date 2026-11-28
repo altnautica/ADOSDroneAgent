@@ -1,15 +1,20 @@
-//! Per-link bookkeeping on [`FcConnection`]: the link generation that keeps a
-//! stale write failure from tearing down a healthy replacement link, the
-//! stream-activity clock, the FC device and signing observations, and the PIC
-//! gate entry points.
+//! Per-link bookkeeping on [`FcConnection`]: the write side ([`LinkIo`]) with
+//! the link generation that keeps a stale write failure from tearing down a
+//! healthy replacement link, what the open link is ([`FcIdentity`]), the
+//! stream-activity clock, the signing observation, and the PIC gate entry
+//! points.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_protocol::ipc::InjectorClaim;
 use ados_protocol::mavlink::is_signed;
 use ados_protocol::shutdown::Shutdown;
+use tokio::sync::{watch, Mutex};
 
+use super::send_scheduler::TxLiveness;
+use super::transport::{fc_variant_for_port, BoxedWriteHalf};
 use super::FcConnection;
 
 /// Whether a canonical serial device is the FC's own USB port (a CDC-ACM
@@ -33,7 +38,63 @@ pub(crate) async fn canonical_fc_device(port: &str) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-impl FcConnection {
+/// The FC write side. The writer is the connection's one async lock, held
+/// across a bounded write (see [`FcConnection::send_bytes_bounded`]); beside
+/// it sit the TX byte counter and reference sample the watchdog judges it by,
+/// and the link generation a write failure is recorded against.
+pub(crate) struct LinkIo {
+    pub(crate) writer: Mutex<Option<BoxedWriteHalf>>,
+    /// Monotonic count of bytes successfully written to the flight controller.
+    ///
+    /// The quantity the TX watchdog takes deltas of. A live writer and an
+    /// unreturned future are not evidence that bytes are moving; a counter that
+    /// advances is, and the unconditional 1 Hz companion heartbeat is what makes
+    /// "flat" unambiguous rather than merely quiet.
+    pub(super) tx_bytes: AtomicU64,
+    /// Reference sample for the TX watchdog's rolling window. Taken only
+    /// under the writer lock, never held across an `.await`.
+    pub(super) tx_liveness: std::sync::Mutex<TxLiveness>,
+    /// Generation of the installed writer, bumped under the writer lock each
+    /// time the run loop installs one. See [`Self::reconnect`].
+    link_gen: AtomicU64,
+    /// Raised by a write/flush failure or the TX watchdog to ask the run loop
+    /// to tear down the current link and re-open it (installing a fresh
+    /// writer). Carries the link generation the failure happened on, so a
+    /// failure recorded against a link that is already gone cannot tear down
+    /// its healthy replacement. `None` until the first failure.
+    reconnect: watch::Sender<Option<u64>>,
+}
+
+impl LinkIo {
+    pub(super) fn new() -> Self {
+        Self {
+            writer: Mutex::new(None),
+            tx_bytes: AtomicU64::new(0),
+            tx_liveness: std::sync::Mutex::new(TxLiveness::new()),
+            link_gen: AtomicU64::new(0),
+            reconnect: watch::channel(None).0,
+        }
+    }
+
+    /// Install a new link's writer (`None` for a source whose command-down
+    /// direction is gated closed) and return the link's generation, bumped
+    /// under the writer lock.
+    pub(super) async fn install(&self, writer: Option<BoxedWriteHalf>) -> u64 {
+        let mut slot = self.writer.lock().await;
+        *slot = writer;
+        self.next_link_gen()
+    }
+
+    /// Drop the writer: the link is gone or shutting down.
+    pub(super) async fn clear(&self) {
+        *self.writer.lock().await = None;
+    }
+
+    /// Whether a writer is installed.
+    pub(super) async fn has_writer(&self) -> bool {
+        self.writer.lock().await.is_some()
+    }
+
     /// Bump the link generation. Call with the writer lock held, at the moment
     /// a writer (or deliberately none) is installed for a new link.
     pub(super) fn next_link_gen(&self) -> u64 {
@@ -41,7 +102,7 @@ impl FcConnection {
     }
 
     /// The current link generation.
-    pub(crate) fn link_gen(&self) -> u64 {
+    pub(super) fn link_gen(&self) -> u64 {
         self.link_gen.load(Ordering::Acquire)
     }
 
@@ -54,7 +115,7 @@ impl FcConnection {
     /// Requests recorded against an older generation are ignored, so a write
     /// failure that raced a read EOF cannot tear down the link that replaced
     /// the one it failed on.
-    pub(crate) async fn reconnect_requested(&self, generation: u64) {
+    pub(super) async fn reconnect_requested(&self, generation: u64) {
         let mut rx = self.reconnect.subscribe();
         loop {
             if *rx.borrow_and_update() == Some(generation) {
@@ -64,6 +125,90 @@ impl FcConnection {
                 std::future::pending::<()>().await;
             }
         }
+    }
+}
+
+/// What the open FC link is, published on the connection's identity watch:
+/// replaced whole when a link opens and cleared when it drops. Not the
+/// autopilot's MAVLink `(system, component)` id, which
+/// [`FcConnection::learned_fc_identity`] latches off its HEARTBEAT.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FcIdentity {
+    /// The last opened link's port label (a device path, a `tcp:`/`udp:`/
+    /// `udpin:` spec, or `demo`), kept after the link drops.
+    pub(super) port: String,
+    /// Its baud; 0 for a network source and the demo.
+    pub(super) baud: u32,
+    /// The FC firmware family identified from the opened port's USB
+    /// descriptor (`betaflight` / `inav`), or `None` for a MAVLink / unknown
+    /// FC. An MSP FC is silent over USB until polled, so it never emits the
+    /// heartbeat the alive gate needs; the USB product string is the passive,
+    /// reliable signal that the attached FC is an MSP board.
+    pub(super) fc_variant: Option<Arc<str>>,
+    /// The canonical device path of the open serial FC link (symlinks such as
+    /// `/dev/serial0` resolved). `None` for a network source or no link.
+    pub(super) fc_device: Option<String>,
+}
+
+impl FcIdentity {
+    /// The identity of a link just opened on `port` at `baud`.
+    pub(super) async fn opened(port: &str, baud: u32) -> Self {
+        Self {
+            port: port.to_string(),
+            baud,
+            fc_variant: fc_variant_for_port(port).map(Arc::from),
+            fc_device: canonical_fc_device(port).await,
+        }
+    }
+
+    /// The hardware-free demo source's identity.
+    pub(super) fn demo() -> Self {
+        Self {
+            port: "demo".to_string(),
+            ..Self::default()
+        }
+    }
+
+    /// The link dropped: no device and no firmware family any more. The port
+    /// label and baud stay as the last link's.
+    pub(super) fn close(&mut self) {
+        self.fc_variant = None;
+        self.fc_device = None;
+    }
+}
+
+impl FcConnection {
+    /// The FC firmware family identified from the opened port's USB descriptor
+    /// (`betaflight` / `inav`), or `None` for a MAVLink / unknown FC.
+    pub fn fc_variant(&self) -> Option<Arc<str>> {
+        self.identity.borrow().fc_variant.clone()
+    }
+
+    /// Whether the open link's FC is an MSP board (Betaflight/iNav), so a
+    /// client's bytes go to it raw rather than as MAVLink frames. Read per
+    /// forwarded batch: a borrow of the identity, nothing copied.
+    pub fn is_msp_fc(&self) -> bool {
+        self.identity.borrow().fc_variant.is_some()
+    }
+
+    /// The last opened link's port label.
+    pub fn port(&self) -> String {
+        self.identity.borrow().port.clone()
+    }
+
+    /// Whether the link is the hardware-free demo source.
+    pub(super) fn is_demo(&self) -> bool {
+        self.identity.borrow().port == "demo"
+    }
+
+    pub fn baud(&self) -> u32 {
+        self.identity.borrow().baud
+    }
+
+    /// The canonical device path of the open serial FC link, `None` for a
+    /// network source or no link.
+    pub fn fc_device(&self) -> Option<String> {
+        self.identity.borrow().fc_device.clone()
     }
 
     /// ADOS time for the control lanes: the swarm setpoint loop, the FC
@@ -97,28 +242,21 @@ impl FcConnection {
         self.fc_signed.load(Ordering::Relaxed)
     }
 
-    /// The canonical device path of the open serial FC link, `None` for a
-    /// network source or no link.
-    pub async fn fc_device(&self) -> Option<String> {
-        self.fc_device.lock().await.clone()
-    }
-
     /// Whether the FC is likely dropping this router's own unsigned frames
     /// (stream-rate requests, the parameter sweep, swarm setpoints): it
     /// answers signed, so it holds a key, and the link is a serial link other
     /// than its USB port, where an ArduPilot FC enforces signing. `None` when
     /// there is no open serial link to judge (unmeasured). `false` while the
     /// agent signs its own frames.
-    pub async fn agent_commands_unsigned_rejected_risk(&self) -> Option<bool> {
+    pub fn agent_commands_unsigned_rejected_risk(&self) -> Option<bool> {
         if !self.transport_open() {
             return None;
         }
-        let device = self.fc_device.lock().await;
-        let device = device.as_deref()?;
+        let usb = device_is_usb(self.identity.borrow().fc_device.as_deref()?);
         if self.agent_signing().active() {
             return Some(false);
         }
-        Some(self.fc_signed() && !device_is_usb(device))
+        Some(self.fc_signed() && !usb)
     }
 
     /// Run the PIC/pairing feed until `cancel`. The gate and the swarm loop
@@ -138,10 +276,7 @@ impl FcConnection {
     /// FC path down.
     pub(super) fn injector_refused_now(&self, claim: &InjectorClaim) -> bool {
         match &self.injector_gate {
-            Some(gate) => gate
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .refused(claim),
+            Some(gate) => super::locked(gate).refused(claim),
             None => false,
         }
     }

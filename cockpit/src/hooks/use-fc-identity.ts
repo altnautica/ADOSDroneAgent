@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 
 import { getFcIdentity, type FcIdentity } from "@/lib/fc-config";
-import { useResource, type Resource } from "@/shared/use-resource";
+import { useResource, type Resource } from "@ados/web-shared/use-resource.ts";
 
 const IDENTITY_POLL_MS = 2000;
 

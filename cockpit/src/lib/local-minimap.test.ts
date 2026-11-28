@@ -10,9 +10,9 @@ import {
   panBy,
 } from "@/lib/local-minimap";
 import type { VehicleState } from "@/lib/types";
-import { parsePilotState } from "@/shared/hud/cockpit-frames";
-import { EMPTY_OCCUPANCY } from "@/shared/hud/local-frame";
-import type { FollowState, NavPose, NavScan } from "@/shared/hud/nav-types";
+import { parsePilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { EMPTY_OCCUPANCY } from "@ados/web-shared/hud/local-frame.ts";
+import type { FollowState, NavPose, NavScan } from "@ados/web-shared/hud/nav-types.ts";
 
 const pose: NavPose = { R: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [4, 5, 0], health: "good", frame: "map", source: null };
 

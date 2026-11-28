@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT .../mesh/gateway_preference` body: a required `mode` (`auto`/`pinned`/`off`) and an\noptional `pinned_mac`. An out-of-range mode is refused; the front\nvalidates the mode here (the socket op rejects it too) and surfaces a 422-equivalent 400 only\nvia the command-socket's own validation, which is not reachable for a typed-good mode. An\nunknown mode is forwarded and the socket's `E_INVALID_MODE` maps to a 400.",
+  "properties": {
+    "mode": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pinned_mac": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "MeshGatewayPreferenceUpdate",
+  "type": "object"
+}

@@ -21,8 +21,8 @@ use ados_rtcm as rtcm;
 use ados_sensorbus::{BusFrame, Kind, Origin};
 
 use super::{fresh_map, with_present, SensingPaths, FRESH};
-use crate::config_store::{section_path, update_config};
-use crate::state::AppState;
+use ados_control_core::config_store::{section_path, update_config};
+use ados_control_core::state::AppState;
 
 /// How long the GNSS service has to answer a base command.
 const CMD_TIMEOUT: Duration = Duration::from_secs(3);
@@ -76,7 +76,8 @@ pub(crate) async fn put_base_at(sock: &Path, config_path: &Path, body: Value) ->
         );
     }
     let request = json!({"cmd": "set_base", "base": &body});
-    let Ok(reply) = crate::ipc::cmd::roundtrip(sock, &request, CMD_TIMEOUT).await else {
+    let Ok(reply) = ados_control_core::ipc::cmd::roundtrip(sock, &request, CMD_TIMEOUT).await
+    else {
         return err(
             StatusCode::SERVICE_UNAVAILABLE,
             "E_GNSS_UNAVAILABLE",
@@ -139,35 +140,57 @@ fn persist_base(config_path: &Path, keys: &Map<String, Value>) -> Result<bool, S
     .map_err(|e| e.to_string())
 }
 
-pub async fn post_rtcm(State(state): State<AppState>, body: axum::body::Bytes) -> Response {
+/// `POST /api/v1/gnss/rtcm` answer: the bytes went on the sensor bus as this
+/// many `GPS_RTCM_DATA` fragments. Fields in sorted wire order.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct RtcmAccepted {
+    pub fragments: usize,
+    pub ok: bool,
+}
+
+#[allow(clippy::result_large_err)]
+pub async fn post_rtcm(
+    State(state): State<AppState>,
+    body: axum::body::Bytes,
+) -> Result<Json<RtcmAccepted>, Response> {
     let sock = SensingPaths::from_state(&state).registered("sensor-bus");
     post_rtcm_at(&sock, &body).await
 }
 
-pub(crate) async fn post_rtcm_at(sock: &Path, body: &[u8]) -> Response {
+#[allow(clippy::result_large_err)]
+pub(crate) async fn post_rtcm_at(sock: &Path, body: &[u8]) -> Result<Json<RtcmAccepted>, Response> {
     if body.is_empty() {
-        return err(StatusCode::BAD_REQUEST, "E_RTCM_EMPTY", "empty body");
+        return Err(err(StatusCode::BAD_REQUEST, "E_RTCM_EMPTY", "empty body"));
     }
     let fragments = match rtcm::fragment_count(body) {
         Ok(0) => {
-            return err(
+            return Err(err(
                 StatusCode::BAD_REQUEST,
                 "E_RTCM_INVALID",
                 "the body holds no CRC-valid RTCM3 frame",
-            )
+            ))
         }
         Ok(n) => n,
-        Err(e) => return err(StatusCode::BAD_REQUEST, "E_RTCM_TOO_LONG", e.to_string()),
+        Err(e) => {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "E_RTCM_TOO_LONG",
+                e.to_string(),
+            ))
+        }
     };
     let frame = BusFrame::new(Kind::Rtcm, "rest", Origin::Host, body.to_vec());
     if let Err(e) = ados_sensorbus::publish_once(sock, &frame).await {
-        return err(
+        return Err(err(
             StatusCode::SERVICE_UNAVAILABLE,
             "E_SENSOR_BUS_DOWN",
             format!("the sensor bus is not reachable: {e}"),
-        );
+        ));
     }
-    Json(json!({"ok": true, "fragments": fragments})).into_response()
+    Ok(Json(RtcmAccepted {
+        fragments,
+        ok: true,
+    }))
 }
 
 #[cfg(test)]

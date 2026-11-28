@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
-import type { AgentConfig } from "@/shared/api/types";
-import { apiFetch } from "@/shared/api-fetch";
+import type { AgentConfig } from "@ados/web-shared/api/types.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 export function useConfig() {
   return useQuery<AgentConfig>({

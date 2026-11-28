@@ -12,18 +12,18 @@ import { Switch } from "@/components/ui/switch";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { useResource } from "@/hooks/use-resource";
 import { exposureError, gainError } from "@/lib/exposure-draft";
-import { storageStateLabel, storageStateVariant } from "@/lib/state-labels";
+import { storageStateLabel } from "@ados/web-shared/state-labels.ts";
 import {
   CAPTURE_STATE_PATH,
   isExtensionMissing,
   putCaptureExposure,
   type CaptureExposure,
   type CaptureState,
-} from "@/shared/api/capture";
-import { STORAGE_PATH, type StorageStatus } from "@/shared/api/sensors";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { apiFetch } from "@/shared/api-fetch";
-import { fmtNum } from "@/shared/format";
+} from "@ados/web-shared/api/capture.ts";
+import { STORAGE_PATH, type StorageStatus } from "@ados/web-shared/api/sensors.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { fmtNum } from "@ados/web-shared/format.ts";
 
 const MODES: NonNullable<CaptureExposure["mode"]>[] = ["walking", "slow", "short"];
 
@@ -64,7 +64,7 @@ function StorageCard() {
                 </div>
                 <div className="text-xs text-muted-foreground">{t("settings.capture.state")}</div>
                 <div>
-                  <Badge variant={storageStateVariant(s.capture.state)}>
+                  <Badge variant={s.capture.state === "ok" ? "success" : s.capture.state === "full" ? "error" : "warning"}>
                     {storageStateLabel(s.capture.state)}
                   </Badge>
                 </div>

@@ -15,7 +15,7 @@ import { prevLevel } from "@/lib/cockpit-view";
 import { sendPilotAction } from "@/lib/pilot-link";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 export const PROFILES = ["cine", "normal", "sport"] as const;
 

@@ -12,12 +12,12 @@
 
 import { useSyncExternalStore } from "react";
 
-import { BATTERY_FAILSAFE_FIX_STEP } from "@/shared/hud/battery-failsafe-fix";
-import { rerunStep } from "@/shared/setup-wizard/client";
-import { pageSetupTransport } from "@/shared/setup-wizard/transport";
-import { setupNeeded } from "@/shared/setup-wizard/parse";
-import type { SetupStatus } from "@/shared/setup-wizard/types";
-import type { OpenStepRequest } from "@/shared/setup-wizard/wizard-view";
+import { BATTERY_FAILSAFE_FIX_STEP } from "@ados/web-shared/hud/battery-failsafe-fix.ts";
+import { rerunStep } from "@ados/web-shared/setup-wizard/client.ts";
+import { pageSetupTransport } from "@ados/web-shared/setup-wizard/transport.ts";
+import { setupNeeded } from "@ados/web-shared/setup-wizard/parse.ts";
+import type { SetupStatus } from "@ados/web-shared/setup-wizard/types.ts";
+import type { OpenStepRequest } from "@ados/web-shared/setup-wizard/wizard-view.tsx";
 import { useNavStore } from "@/stores/nav-store";
 
 /** The registry id of the Aircraft setup screen. */

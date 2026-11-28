@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import { droneStatusFromFull } from "@/lib/api";
 import { computeAlerts, pillWiring, type AlertInputs } from "@/lib/alerts";
-import type { StatusFull } from "@/shared/agent-api.generated";
-import type { PilotState } from "@/shared/hud/cockpit-frames";
-import { pillAlerts } from "@/shared/hud/status-pill";
+import type { StatusFull } from "@ados/web-shared/agent-api.generated.ts";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { pillAlerts } from "@ados/web-shared/hud/status-pill.ts";
 
 function inputs(over: Partial<AlertInputs> = {}): AlertInputs {
   return { status: null, telemetry: null, battery: null, msSinceLive: 0, video: "live", ...over };

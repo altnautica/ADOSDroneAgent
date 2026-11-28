@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT .../autoconnect` request body. `enabled` is read with truthiness: a\nmissing / null / falsey value is `false`, so the field is optional and\ndefaults to `false`.",
+  "properties": {
+    "enabled": {
+      "default": null,
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "title": "AutoconnectRequest",
+  "type": "object"
+}

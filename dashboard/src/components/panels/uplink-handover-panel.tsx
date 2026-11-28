@@ -16,10 +16,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useNow } from "@/hooks/use-now";
 import { useResource } from "@/hooks/use-resource";
-import { ApiError } from "@/shared/api-fetch";
-import { toast, toastFromError } from "@/shared/api/toast";
-import { UPLINK_PATH, takeBackUplink, uplinkView } from "@/shared/api/uplink-handover";
-import { fmtRelativeTime } from "@/shared/format";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { UPLINK_PATH, takeBackUplink, uplinkView } from "@ados/web-shared/api/uplink-handover.ts";
+import { fmtRelativeTime } from "@ados/web-shared/format.ts";
 
 const UPLINK_KEY = "gs-uplink";
 const UPLINK_POLL_MS = 2_000;

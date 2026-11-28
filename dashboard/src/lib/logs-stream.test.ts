@@ -14,7 +14,7 @@ import {
   foldLevel,
   logsPollPath,
   parseSseChunk,
-} from "./logs-stream";
+} from "@ados/web-shared/logs-stream.ts";
 
 const route = readFileSync(path.resolve(__dirname, "../routes/logs-route.tsx"), "utf8");
 

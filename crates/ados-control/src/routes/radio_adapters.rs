@@ -21,7 +21,7 @@ use ados_protocol::paths;
 use ados_protocol::radio_adapters::RadioAdaptersBody;
 use ados_protocol::sidecar::{read_fresh_at, Reading};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 /// `GET /api/v1/radio/adapters` → `{present, adapters, diversity}`. Always 200.
 pub async fn get_radio_adapters(State(state): State<AppState>) -> Json<RadioAdaptersBody> {

@@ -1,0 +1,50 @@
+{
+  "$defs": {
+    "WifiScanNetwork": {
+      "description": "One nearby network. Fields in sorted wire order.",
+      "properties": {
+        "bssid": {
+          "type": "string"
+        },
+        "in_use": {
+          "type": "boolean"
+        },
+        "security": {
+          "description": "`WPA3`, `WPA2`, `WPA1`, `WEP` or `--` (open).",
+          "type": "string"
+        },
+        "signal": {
+          "description": "Signal quality 0-100.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "ssid": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bssid",
+        "in_use",
+        "security",
+        "signal",
+        "ssid"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/v1/network/client/scan`: nearby networks, strongest first.",
+  "properties": {
+    "networks": {
+      "items": {
+        "$ref": "#/$defs/WifiScanNetwork"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "networks"
+  ],
+  "title": "WifiScanList",
+  "type": "object"
+}

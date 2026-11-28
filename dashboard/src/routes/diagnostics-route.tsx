@@ -17,11 +17,11 @@ import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useNow } from "@/hooks/use-now";
 import { useResource } from "@/hooks/use-resource";
 import { liveData } from "@/lib/freshness";
-import { serviceStateLabel, serviceStateTone, tempSensorLabel } from "@/lib/state-labels";
-import { apiFetch } from "@/shared/api-fetch";
-import { fmtNum } from "@/shared/format";
-import { rebootAgent } from "@/shared/api/setup-actions";
-import { toast, toastFromError } from "@/shared/api/toast";
+import { serviceStateLabel, serviceStateTone, tempSensorLabel } from "@ados/web-shared/state-labels.ts";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { fmtNum } from "@ados/web-shared/format.ts";
+import { rebootAgent } from "@ados/web-shared/api/setup-actions.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { useUiStore } from "@/stores/ui-store";
 
 const SYSTEM_POLL_MS = 5_000;

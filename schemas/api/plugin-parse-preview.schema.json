@@ -1,0 +1,121 @@
+{
+  "$defs": {
+    "PluginPermission": {
+      "description": "One install-dialog permission row: the id, whether it is required, and the\ncatalog copy when the capability is known, in the field order clients parse.",
+      "properties": {
+        "category": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "risk": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "risk_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "required"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The parse preview, in the field order clients parse.",
+  "properties": {
+    "archive_sha256": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "author": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "halves": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "license": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "permissions": {
+      "items": {
+        "$ref": "#/$defs/PluginPermission"
+      },
+      "type": "array"
+    },
+    "plugin_id": {
+      "type": "string"
+    },
+    "risk": {
+      "type": "string"
+    },
+    "signed": {
+      "type": "boolean"
+    },
+    "signer_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "ok",
+    "plugin_id",
+    "version",
+    "name",
+    "description",
+    "author",
+    "license",
+    "risk",
+    "signer_id",
+    "signed",
+    "halves",
+    "permissions"
+  ],
+  "title": "PluginParsePreview",
+  "type": "object"
+}

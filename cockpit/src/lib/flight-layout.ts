@@ -12,8 +12,8 @@
 import { CHROME_TOKENS } from "@/lib/chrome-tokens";
 import { leftColumnLabelsAt, type GridMeasures } from "@/lib/cockpit-layout";
 import type { CockpitView } from "@/lib/cockpit-view";
-import layoutJson from "@/shared/cockpit-spec/layout.json";
-import { specText } from "@/shared/hud/spec-text";
+import layoutJson from "@ados/web-shared/cockpit-spec/layout.json";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 export interface Rect {
   x: number;

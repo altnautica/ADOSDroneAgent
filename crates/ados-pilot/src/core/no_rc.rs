@@ -38,11 +38,12 @@ impl Pilot {
             return;
         };
         let honoured =
-            self.failsafe
+            self.fs
+                .timers
                 .instances
                 .bye_honoured(sid, self.fc.armed, self.sessions.owner.as_ref());
         if honoured {
-            self.failsafe.instances.leave(sid);
+            self.fs.timers.instances.leave(sid);
         }
         tracing::info!(target: "ados_pilot", src, honoured, "pilot_surface_bye");
     }
@@ -93,12 +94,12 @@ impl Pilot {
     /// FC last rebooted, and, with no RC transmitter declared, alert when one
     /// appears in flight (readiness does not gate in flight).
     pub(super) fn watch_rc(&mut self, now_ms: u64) {
-        if self.failsafe.rc_seen_epoch != self.fc.boot_epoch {
-            self.failsafe.rc_seen_epoch = self.fc.boot_epoch;
-            self.failsafe.rc_seen = false;
+        if self.fs.timers.rc_seen_epoch != self.fc.boot_epoch {
+            self.fs.timers.rc_seen_epoch = self.fc.boot_epoch;
+            self.fs.timers.rc_seen = false;
         }
-        if self.fc.rc.as_ref().is_some_and(|r| rc_valid(&r.v)) && !self.failsafe.rc_seen {
-            self.failsafe.rc_seen = true;
+        if self.fc.rc.as_ref().is_some_and(|r| rc_valid(&r.v)) && !self.fs.timers.rc_seen {
+            self.fs.timers.rc_seen = true;
             if !self.settings.pilot.rc_receiver.is_present() && self.fc.armed {
                 self.banner = Some(banner("pilot.banner.rc_seen", &[], now_ms));
                 tracing::warn!(target: "ados_pilot", "pilot_rc_seen_with_no_rc_declared");
@@ -130,9 +131,9 @@ impl Pilot {
         }];
         out.push(Readiness {
             id: "rc_seen".into(),
-            ok: !self.failsafe.rc_seen,
+            ok: !self.fs.timers.rc_seen,
             severity: Severity::Block,
-            msg: if self.failsafe.rc_seen {
+            msg: if self.fs.timers.rc_seen {
                 "Controller detected: re-run setup so the controller's failsafe is on".into()
             } else {
                 "No controller detected".into()

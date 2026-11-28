@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /camera/switch`: the source switch reached the flight controller's\nMAVLink link. Its acknowledgement is not observed, so `accepted` is always\n`null`.",
+  "properties": {
+    "accepted": {
+      "type": "null"
+    },
+    "camera_id": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "sent": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "accepted",
+    "camera_id",
+    "reason",
+    "sent"
+  ],
+  "title": "CameraSwitchSent",
+  "type": "object"
+}

@@ -156,7 +156,7 @@ pub(super) fn spawn_core(
             loop {
                 tokio::select! {
                     _ = tick.tick() => {
-                        let s = fc.attitude_cadence().await;
+                        let s = fc.attitude_cadence();
                         // Nothing to say before the first gap exists. An empty
                         // window emitting zeros would put a fabricated 0 Hz into
                         // the series and make a link that has not started look

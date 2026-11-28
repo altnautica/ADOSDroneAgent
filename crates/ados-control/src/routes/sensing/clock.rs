@@ -8,7 +8,7 @@ use axum::Json;
 use serde_json::{json, Map, Value};
 
 use super::{fresh_map, with_present, SensingPaths, FRESH};
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
 pub async fn get_clock(State(state): State<AppState>) -> Json<Value> {
     let paths = SensingPaths::from_state(&state);

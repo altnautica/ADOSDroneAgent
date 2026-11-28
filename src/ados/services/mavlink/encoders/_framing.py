@@ -21,6 +21,8 @@ from __future__ import annotations
 import struct
 from typing import Final
 
+from ._wire_generated import MESSAGES
+
 _STX_V2: Final[int] = 0xFD
 _HEADER_FMT: Final[struct.Struct] = struct.Struct("<BBBBBBBHB")
 _CRC_FMT: Final[struct.Struct] = struct.Struct("<H")
@@ -52,7 +54,6 @@ def _truncate(payload: bytes) -> bytes:
 def pack_v2(
     *,
     msg_id: int,
-    crc_extra: int,
     payload: bytes,
     sys_id: int,
     comp_id: int,
@@ -62,9 +63,12 @@ def pack_v2(
 ) -> bytes:
     """Assemble a complete MAVLink v2 frame around an already-packed payload.
 
-    The payload must be little-endian and already follow the dialect's
-    wire-order rules (largest fields first, then declaration order for
-    fields of equal size, with arrays kept contiguous).
+    The payload must be little-endian, follow the dialect's wire-order
+    rules (largest fields first, then declaration order for fields of
+    equal size, with arrays kept contiguous), and carry every extension
+    field: its length must equal the message's full length. The message's
+    CRC_EXTRA comes from the generated wire table, so ``msg_id`` must be
+    listed in ``crates/ados-protocol/mavlink-wire.toml``.
 
     Returns the full on-wire frame including STX and the trailing CRC.
     """
@@ -74,6 +78,11 @@ def pack_v2(
         raise ValueError(f"sys_id must fit in uint8: {sys_id}")
     if not 0 <= comp_id <= 0xFF:
         raise ValueError(f"comp_id must fit in uint8: {comp_id}")
+    wire = MESSAGES.get(msg_id)
+    if wire is None:
+        raise ValueError(f"msg_id {msg_id} is not in the MAVLink wire table")
+    if len(payload) != wire.max_len:
+        raise ValueError(f"{wire.name} payload must be {wire.max_len} bytes, got {len(payload)}")
 
     trimmed = _truncate(payload)
     header = _HEADER_FMT.pack(
@@ -90,7 +99,7 @@ def pack_v2(
     # CRC is taken over LEN..end-of-payload, then accumulated with
     # crc_extra (the dialect-defined fingerprint byte for this msg id).
     crc = _x25_crc(header[1:] + trimmed)
-    crc = _x25_crc_one(crc, crc_extra)
+    crc = _x25_crc_one(crc, wire.crc_extra)
     return header + trimmed + _CRC_FMT.pack(crc)
 
 

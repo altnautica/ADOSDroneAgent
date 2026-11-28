@@ -31,7 +31,7 @@ import { useNodeProfile } from "@/hooks/use-node-profile";
 import { useNodeHostKind } from "@/hooks/use-node-host-kind";
 import type { HostKind } from "@/lib/node-identity";
 import { useStatus } from "@/hooks/use-status";
-import type { Profile } from "@/shared/api/types";
+import type { Profile } from "@ados/web-shared/api/types.ts";
 import { cn } from "@/lib/utils";
 
 // The settings nav is grouped into two tiers: a small uppercase group header

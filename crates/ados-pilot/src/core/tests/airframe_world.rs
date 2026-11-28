@@ -6,6 +6,7 @@
 use ados_protocol::mavlink::ardupilotmega::*;
 
 use super::harness::{World, FC_COMP, FC_SYS};
+use crate::core::actions::Launcher;
 use crate::flows::LaunchStep;
 use crate::liftoff::sim::Airframe;
 
@@ -22,12 +23,7 @@ impl World {
         let end = self.now + max_ms;
         while self.now < end {
             self.run(20);
-            let taking_off = self.p.launch.as_ref().is_some_and(|l| {
-                matches!(
-                    l.step,
-                    LaunchStep::Checks | LaunchStep::Arm | LaunchStep::Takeoff
-                )
-            });
+            let taking_off = self.p.launcher.get().is_some_and(Launcher::taking_off);
             if !taking_off {
                 return;
             }
@@ -76,14 +72,14 @@ impl World {
         }
         let taking_off = self
             .p
-            .launch
-            .as_ref()
+            .launcher
+            .get()
             .is_some_and(|l| l.step == LaunchStep::Takeoff);
         if !taking_off && self.af.airborne() {
             // Handed on: the FC finishes its climb to the launch height (as
             // the scripted FC's own take-off did), and the world is the
             // test's again.
-            if let Some(l) = &self.p.launch {
+            if let Some(l) = self.p.launcher.get() {
                 self.pos[2] = -l.alt_m;
                 self.agl = Some(l.alt_m);
             }

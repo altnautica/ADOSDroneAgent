@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# Build the browser dashboard SPA and stage the output where the
-# Python wheel can pick it up.
+# Build the browser dashboard SPA and stage the output as the committed
+# bundle the agent serves.
 #
-# Local dev usage:
+# Usage:
 #   scripts/build-dashboard.sh
-#
-# CI usage (run before `uv build --wheel`):
-#   scripts/build-dashboard.sh
-#   uv build --wheel
 #
 # The Vite build outputs to ADOSDroneAgent/dashboard/dist/. This script
-# clears the staging path src/ados/dashboard/dist/ and copies the build
-# output in so setuptools picks it up via the ados.dashboard
-# package-data glob in pyproject.toml.
+# clears src/ados/dashboard/static/ and copies the build output in. That
+# directory is committed: both install channels carry it in the source tree
+# (the edge clone, the stable release's deploy bundle), and the installer's
+# ui_bundles step stages it into /opt/ados/share/dashboard, where ados-control
+# serves it. Commit the output with every change under dashboard/src/.
 #
 # Exits 0 on success, non-zero on failure.
 
@@ -32,11 +30,10 @@ if ! command -v npm >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "[build-dashboard] checking dashboard/src/shared against web-shared/"
-bash "${repo_root}/scripts/sync-web-shared.sh" --check
-
-echo "[build-dashboard] installing dependencies"
-( cd "${dashboard_src}" && npm ci --no-audit --no-fund )
+# One npm workspace (web-shared, dashboard, cockpit) with its lockfile at the
+# repo root; the dashboard imports web-shared as the @ados/web-shared package.
+echo "[build-dashboard] installing workspace dependencies"
+( cd "${repo_root}" && npm ci --no-audit --no-fund )
 
 echo "[build-dashboard] building production bundle"
 ( cd "${dashboard_src}" && npm run build )

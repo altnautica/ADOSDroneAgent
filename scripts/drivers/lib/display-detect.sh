@@ -6,7 +6,7 @@
 # shellcheck disable=SC2034,SC2154
 
 # ----------------------------------------------------------------------------
-# Board fingerprint helpers (mirror src/ados/hal/detect.py)
+# Board fingerprint helpers (mirror the board_sidecar resolver in crates/ados-hal-probe)
 # ----------------------------------------------------------------------------
 detect_board() {
     if [ -f "${ETC_ADOS_DIR}/board_override" ]; then

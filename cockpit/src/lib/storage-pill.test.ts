@@ -5,9 +5,9 @@
 import { describe, expect, it } from "vitest";
 
 import { droneStatusFromFull } from "@/lib/api";
-import type { StatusFull } from "@/shared/agent-api.generated";
-import cases from "@/shared/hud/fixtures/storage-cases.json";
-import { pillAlerts } from "@/shared/hud/status-pill";
+import type { StatusFull } from "@ados/web-shared/agent-api.generated.ts";
+import cases from "@ados/web-shared/hud/fixtures/storage-cases.json";
+import { pillAlerts } from "@ados/web-shared/hud/status-pill.ts";
 
 describe("cockpit status pill storage", () => {
   for (const c of cases) {

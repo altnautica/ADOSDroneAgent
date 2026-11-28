@@ -26,7 +26,7 @@ import type { ParseKeys } from "i18next";
 
 import { gateDecision } from "@/lib/node-identity";
 import { ROUTES, SETTINGS_PREFIX, type RouteEntry, type RouteKey } from "@/route-table";
-import type { GroundRole, Profile } from "@/shared/api/types";
+import type { GroundRole, Profile } from "@ados/web-shared/api/types.ts";
 
 export interface NavItem {
   to: string;

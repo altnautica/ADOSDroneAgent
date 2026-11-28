@@ -24,8 +24,8 @@ import {
   type LiveTail,
   type LogLevel,
   type LogsResponse,
-} from "@/lib/logs-stream";
-import { logsEmptyState } from "@/shared/api/logs-empty";
+} from "@ados/web-shared/logs-stream.ts";
+import { logsEmptyState } from "@ados/web-shared/api/logs-empty.ts";
 
 const TONE: Record<string, string> = {
   DEBUG: "text-muted-foreground",

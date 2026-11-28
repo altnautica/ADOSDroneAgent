@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import errno
-import json
 import os
 import platform
 import re
 import subprocess
-import time
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -25,26 +23,6 @@ _DRIVER_TYPES = {
     "uvcvideo": "usb",
     "sunxi-vin": "csi",
 }
-
-# Discovery sidecar the enumeration writes and the native camera-roster route
-# (ados-control `GET /api/video/roster`) reads, so the serve path stays
-# subprocess-free. The roster reconciles this against the declared
-# top-level `cameras[]` and the live `video-streams.json`. Overridable via
-# ADOS_RUN_DIR for tests / a non-default runtime dir.
-CAMERAS_DISCOVERED_JSON_NAME = "cameras-discovered.json"
-
-# Schema version of the discovery sidecar. Readers compare best-effort and read
-# anyway (additive fields never break an older reader).
-CAMERAS_DISCOVERED_VERSION = 1
-
-
-def _run_dir() -> str:
-    return os.environ.get("ADOS_RUN_DIR", "/run/ados")
-
-
-def cameras_discovered_path() -> str:
-    """Canonical path of the discovery sidecar under the runtime dir."""
-    return os.path.join(_run_dir(), CAMERAS_DISCOVERED_JSON_NAME)
 
 
 class CameraType(StrEnum):
@@ -362,50 +340,3 @@ def discover_cameras(
 
     log.info("camera_discovery_complete", total=len(cameras), platform=system)
     return cameras
-
-
-def write_discovery_sidecar(
-    cameras: list[CameraInfo],
-    path: str | None = None,
-) -> bool:
-    """Atomically write the discovery sidecar the camera-roster route reads.
-
-    The payload is ``{version, updated_at_unix, cameras: [CameraInfo.to_dict()]}``.
-    Writing it here keeps the roster serve path (the native Rust route) free of a
-    per-request subprocess — the enumeration runs when the pipeline (re)starts and
-    the route merges the sidecar against the declared legs and the live streams.
-
-    Best-effort: returns True on success, False on any I/O error (a read-only or
-    absent runtime dir on a dev host), never raising so the enumeration seam it
-    rides on is unaffected.
-    """
-    target = path or cameras_discovered_path()
-    payload = {
-        "version": CAMERAS_DISCOVERED_VERSION,
-        "updated_at_unix": time.time(),
-        "cameras": [c.to_dict() for c in cameras],
-    }
-    try:
-        parent = os.path.dirname(target)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        tmp = f"{target}.tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, target)
-        return True
-    except OSError as exc:
-        log.debug("camera_discovery_sidecar_write_failed", path=target, error=str(exc))
-        return False
-
-
-if __name__ == "__main__":
-    # `python -m ados.hal.camera --json`: one-shot discovery for the video
-    # orchestrator seam. The body lives in camera_cli so this module stays a
-    # pure library import for everything else.
-    from ados.hal.camera_cli import main
-
-    raise SystemExit(main())

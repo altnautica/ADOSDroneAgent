@@ -7,7 +7,7 @@ import { act } from "react-dom/test-utils";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { PilotState } from "@/shared/hud/cockpit-frames";
+import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 import type { VehicleState } from "@/lib/types";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";

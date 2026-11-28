@@ -3,9 +3,19 @@
 use super::*;
 
 /// The `POST /api/pairing/claim` request body: a single `user_id` string.
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, schemars::JsonSchema)]
 pub struct ClaimRequest {
     pub user_id: String,
+}
+
+/// The `POST /api/pairing/claim` answer: the LAN key and the node identity.
+#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+pub struct ClaimAnswer {
+    pub api_key: String,
+    pub device_id: String,
+    pub name: String,
+    /// The host name this node answers to; empty when it has none.
+    pub mdns_host: String,
 }
 
 /// `POST /api/pairing/claim` → `{api_key, device_id, name, mdns_host}` (all
@@ -23,17 +33,20 @@ pub struct ClaimRequest {
 /// edge. A drone paired only by radio is unpaired on its LAN side, so a claim
 /// arriving over the relay would hand the master LAN key to whoever drives the
 /// relay, to keep after leaving radio range.
+// The error arm is the finished error response, built once and returned to
+// axum; boxing it would only add an allocation.
+#[allow(clippy::result_large_err)]
 pub async fn claim_pairing(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(req): Json<ClaimRequest>,
-) -> Response {
-    if headers.contains_key(crate::auth::RELAYED_HEADER) {
+) -> Result<Json<ClaimAnswer>, Response> {
+    if headers.contains_key(ados_control_core::auth::RELAYED_HEADER) {
         tracing::warn!("pairing_claim_relayed_refused");
-        return detail(
+        return Err(detail(
             StatusCode::FORBIDDEN,
             "A pairing claim cannot be made over the radio relay.",
-        );
+        ));
     }
     let paths = &state.pairing_paths;
     // Read, check and write under the writer lock, so two concurrent claims
@@ -42,18 +55,21 @@ pub async fn claim_pairing(
         Ok(lock) => lock,
         Err(e) => {
             tracing::error!(error = %e, "pairing claim lock failed");
-            return detail(
+            return Err(detail(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "The pairing state is busy. Retry shortly.",
-            );
+            ));
         }
     };
     let doc = match PairingDoc::read(&paths.pairing_json) {
         Ok(doc) => doc,
-        Err(reason) => return pairing_unreadable(&reason),
+        Err(reason) => return Err(pairing_unreadable(&reason)),
     };
     if doc.is_paired() {
-        return detail(StatusCode::CONFLICT, "Already paired. Unpair first.");
+        return Err(detail(
+            StatusCode::CONFLICT,
+            "Already paired. Unpair first.",
+        ));
     }
 
     let outcome = match pairing_store::claim(&paths.pairing_json, &req.user_id, now_unix_seconds())
@@ -64,20 +80,20 @@ pub async fn claim_pairing(
         // failure so the logs tell an entropy fault from a disk fault).
         Err(pairing_store::ClaimError::KeyGen(e)) => {
             tracing::error!(error = %e, "pairing claim key mint failed");
-            return detail(
+            return Err(detail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Failed to mint pairing key",
-            );
+            ));
         }
         Err(pairing_store::ClaimError::Unreadable(reason)) => {
-            return pairing_unreadable(&reason);
+            return Err(pairing_unreadable(&reason));
         }
         Err(pairing_store::ClaimError::Persist(e)) => {
             tracing::error!(error = %e, "pairing claim persist failed");
-            return detail(
+            return Err(detail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 format!("Failed to persist pairing: {e}"),
-            );
+            ));
         }
     };
     // The edge gate reads the same file through a short-TTL cache that still
@@ -101,16 +117,20 @@ pub async fn claim_pairing(
     // advert thread is mid-publish must not be able to wedge the write path
     // the operator is waiting on.
 
-    (
-        StatusCode::OK,
-        Json(json!({
-            "api_key": outcome.api_key,
-            "device_id": device_id,
-            "name": name,
-            "mdns_host": mdns_host,
-        })),
-    )
-        .into_response()
+    Ok(Json(ClaimAnswer {
+        api_key: outcome.api_key,
+        device_id,
+        name,
+        mdns_host,
+    }))
+}
+
+/// `POST /api/pairing/unpair`: the node is unpaired and holds a fresh code.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct UnpairAnswer {
+    /// Always `unpaired`.
+    pub status: &'static str,
+    pub new_code: String,
 }
 
 /// `POST /api/pairing/unpair` → `{"status":"unpaired","new_code":<code>}`; 409
@@ -121,32 +141,33 @@ pub async fn claim_pairing(
 /// middleware (this path is NOT in the public set).
 /// The `_ados._tcp` advert picks the change up on its own refresh cadence, as
 /// it does for a claim.
-pub async fn unpair(State(state): State<AppState>) -> Response {
+#[allow(clippy::result_large_err)]
+pub async fn unpair(State(state): State<AppState>) -> Result<Json<UnpairAnswer>, Response> {
     let paths = &state.pairing_paths;
     let _lock = match pairing_store::lock_writers(&paths.pairing_json).await {
         Ok(lock) => lock,
         Err(e) => {
             tracing::error!(error = %e, "pairing unpair lock failed");
-            return detail(
+            return Err(detail(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "The pairing state is busy. Retry shortly.",
-            );
+            ));
         }
     };
     // An unreadable file is cleared as well: only the on-box operator reaches
     // this while it is unreadable (no key can match), and it is their recovery.
     if let Ok(doc) = PairingDoc::read(&paths.pairing_json) {
         if !doc.is_paired() {
-            return detail(StatusCode::CONFLICT, "Not paired");
+            return Err(detail(StatusCode::CONFLICT, "Not paired"));
         }
     }
 
     if let Err(e) = pairing_store::unpair(&paths.pairing_json, &paths.relay_secret) {
         tracing::error!(error = %e, "pairing unpair persist failed");
-        return detail(
+        return Err(detail(
             StatusCode::INTERNAL_SERVER_ERROR,
             format!("Failed to clear pairing: {e}"),
-        );
+        ));
     }
     state.pairing.invalidate();
 
@@ -159,16 +180,15 @@ pub async fn unpair(State(state): State<AppState>) -> Response {
         Ok(code) => code,
         Err(e) => {
             tracing::warn!(error = %e, "new pairing code persist failed after unpair");
-            return detail(
+            return Err(detail(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Pairing was cleared, but a new pairing code could not be persisted. Read /api/pairing/code to retry.",
-            );
+            ));
         }
     };
 
-    (
-        StatusCode::OK,
-        Json(json!({ "status": "unpaired", "new_code": new_code })),
-    )
-        .into_response()
+    Ok(Json(UnpairAnswer {
+        status: "unpaired",
+        new_code,
+    }))
 }

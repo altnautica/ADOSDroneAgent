@@ -3,11 +3,11 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { PageShell } from "@/components/page-shell";
 import { ReadErrorCard } from "@/components/read-error-card";
-import { ApiError } from "@/shared/api-fetch";
+import { ApiError } from "@ados/web-shared/api-fetch.ts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useResource } from "@/hooks/use-resource";
-import i18n from "@/shared/i18n";
+import i18n from "@ados/web-shared/i18n.ts";
 
 interface PeripheralEntry {
   id: string;

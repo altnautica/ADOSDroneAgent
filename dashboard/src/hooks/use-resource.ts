@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/shared/api-fetch";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 /** The react-query options behind `useResource`. The cache key carries the
  *  path as well as the name, so two readers that reuse a name for different

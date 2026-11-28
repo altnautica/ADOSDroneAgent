@@ -4,10 +4,10 @@ import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
-import { profileLabel, roleLabel } from "@/lib/enum-labels";
+import { profileLabel, roleLabel } from "@ados/web-shared/enum-labels.ts";
 import { gateDecision, type AllowedProfile, type HostKind } from "@/lib/node-identity";
 import { useNodeHostKind } from "@/hooks/use-node-host-kind";
-import type { GroundRole, Profile } from "@/shared/api/types";
+import type { GroundRole, Profile } from "@ados/web-shared/api/types.ts";
 
 export type { AllowedProfile };
 

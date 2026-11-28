@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /wfb/receiver/combined`: the combined FEC output counters as the\nreceiver loop wrote them, every one `null` under `stale: true` when nothing\nis current.",
+  "properties": {
+    "fec_repaired": true,
+    "fragments_after_dedup": true,
+    "output_kbps": true,
+    "stale": {
+      "type": "boolean"
+    },
+    "up": true
+  },
+  "required": [
+    "fec_repaired",
+    "fragments_after_dedup",
+    "output_kbps",
+    "stale",
+    "up"
+  ],
+  "title": "ReceiverCombined",
+  "type": "object"
+}

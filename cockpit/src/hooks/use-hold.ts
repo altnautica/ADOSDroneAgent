@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Poin
 import { panelLongPressCompletes } from "@/hooks/use-buttons";
 import { onGamepadButtons } from "@/lib/gamepad-bus";
 import { claimPanelHold } from "@/lib/hold-input";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** The gamepad's A in the standard mapping. */
 const GAMEPAD_HOLD_BUTTON = 0;

@@ -12,8 +12,8 @@ import { useNow } from "@/hooks/use-now";
 import { SNAPSHOT_POLL_MS, useSnapshot } from "@/hooks/use-snapshot";
 import { isLive } from "@/lib/freshness";
 import { cn } from "@/lib/utils";
-import { mspVariant, mspVariantLabel } from "@/shared/api/fc-firmware";
-import { fmtNum, fmtPct, fmtVoltage } from "@/shared/format";
+import { mspVariant, mspVariantLabel } from "@ados/web-shared/api/fc-firmware.ts";
+import { fmtNum, fmtPct, fmtVoltage } from "@ados/web-shared/format.ts";
 
 function Row({
   label,

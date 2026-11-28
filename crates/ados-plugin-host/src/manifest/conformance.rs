@@ -7,6 +7,7 @@
 //! manifest without one (the lifecycle names a plugin by its id), so the
 //! corpus carries no missing-name case.
 
+use super::contributions;
 use super::{validate_entrypoint, ManifestError, RISK_LEVELS};
 use serde_norway::Value;
 
@@ -342,6 +343,12 @@ pub(super) fn check(root: &Value) -> Result<(), ManifestError> {
                 if !item.is_mapping() {
                     return err(format!("{field} entries must be objects"));
                 }
+                if *key == "tools" {
+                    contributions::tool(&field, item)?;
+                }
+                if contributions::SLOTTED.contains(key) {
+                    contributions::slot(&field, item)?;
+                }
             }
         }
     }
@@ -460,6 +467,9 @@ fn check_agent(agent: &Value) -> Result<(), ManifestError> {
         for item in each(&field, contributes.get(key))? {
             if !item.is_mapping() {
                 return err(format!("{field} entries must be objects"));
+            }
+            if key == "tools" {
+                contributions::tool(&field, item)?;
             }
         }
     }

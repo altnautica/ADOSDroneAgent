@@ -32,21 +32,22 @@ pub(crate) fn read_camera_status(run_dir: &Path) -> Vec<(String, Value)> {
 pub(crate) fn read_camera_status_in(run_dir: &Path, now: f64) -> Vec<(String, Value)> {
     let mut out: Vec<(String, Value)> = Vec::new();
 
-    if let Some(camera) =
-        crate::sidecar::read_versioned(&run_dir.join("camera-state.json"), "camera-state")
-    {
+    if let Some(camera) = ados_control_core::sidecar::read_versioned(
+        &run_dir.join("camera-state.json"),
+        "camera-state",
+    ) {
         // Discovery alone is not health: a detected camera over a failed
         // pipeline reads as `error`, so the cockpit warns instead of showing a
         // confident camera pill over a dead pane.
         let doc = Value::Object(camera);
         if let Some(state) =
-            ados_video::camera_state::effective_state(&doc, now, CAMERA_STATE_FRESH_S)
+            ados_protocol::camera_state::effective_state(&doc, now, CAMERA_STATE_FRESH_S)
         {
             out.push(("cameraState".to_string(), json!(state.as_str())));
         }
     }
 
-    if let Some(rec) = crate::sidecar::read_versioned(
+    if let Some(rec) = ados_control_core::sidecar::read_versioned(
         &run_dir.join("camera-usb-recovery.json"),
         "camera-usb-recovery",
     ) {

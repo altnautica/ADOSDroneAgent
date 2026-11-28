@@ -1,0 +1,54 @@
+{
+  "$defs": {
+    "RecordingFile": {
+      "description": "One on-disk recording in the `/recording/list` items.",
+      "properties": {
+        "filename": {
+          "type": "string"
+        },
+        "mtime": {
+          "description": "The file's mtime in Unix seconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "size_bytes": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "filename",
+        "mtime",
+        "size_bytes"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /recording/list`: whether a capture is in flight, its file, and the\non-disk recordings newest first.",
+  "properties": {
+    "current_filename": {
+      "description": "The in-flight capture's file; `null` while nothing records.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/RecordingFile"
+      },
+      "type": "array"
+    },
+    "recording": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "current_filename",
+    "items",
+    "recording"
+  ],
+  "title": "RecordingList",
+  "type": "object"
+}

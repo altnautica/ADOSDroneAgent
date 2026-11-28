@@ -9,8 +9,8 @@
 import { useEffect } from "react";
 
 import { isDemoMode } from "@/lib/utils";
-import { apiFetch } from "@/shared/api-fetch";
-import { useProfile } from "@/shared/use-profile";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useLayerChipsStore, type VisionEngineStatus } from "@/stores/layer-chips-store";
 
 export const VISION_POLL_MS = 2000;

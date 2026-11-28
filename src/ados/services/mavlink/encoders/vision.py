@@ -26,12 +26,6 @@ from ._framing import pack_v2
 MSG_ID_VISION_POSITION_ESTIMATE: Final = 102
 MSG_ID_ODOMETRY: Final = 331
 
-# CRC_EXTRA values, dialect-fingerprinted. The upstream MAVLink generator
-# computes these from the field-type + field-name digest, so they must
-# match exactly for a frame to pass the receiver's checksum check.
-CRC_VISION_POSITION_ESTIMATE: Final = 158
-CRC_ODOMETRY: Final = 91
-
 # Pre-built struct packers (wire order, little-endian).
 _PACK_VPE = struct.Struct("<Qffffff21fB").pack
 _PACK_ODOMETRY = struct.Struct("<Qfff4fffffff21f21fBBBBb").pack
@@ -64,7 +58,7 @@ def encode_vision_position_estimate(
     _check_len("covariance", covariance, 21)
     payload = _PACK_VPE(usec, x, y, z, roll, pitch, yaw, *covariance, reset_counter)
     return pack_v2(
-        msg_id=MSG_ID_VISION_POSITION_ESTIMATE, crc_extra=CRC_VISION_POSITION_ESTIMATE,
+        msg_id=MSG_ID_VISION_POSITION_ESTIMATE,
         payload=payload, sys_id=sys_id, comp_id=comp_id, seq=seq,
     )
 
@@ -110,6 +104,6 @@ def encode_odometry(
         frame_id, child_frame_id, reset_counter, estimator_type, quality,
     )
     return pack_v2(
-        msg_id=MSG_ID_ODOMETRY, crc_extra=CRC_ODOMETRY,
+        msg_id=MSG_ID_ODOMETRY,
         payload=payload, sys_id=sys_id, comp_id=comp_id, seq=seq,
     )

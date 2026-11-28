@@ -1,0 +1,330 @@
+{
+  "$defs": {
+    "GcsClients": {
+      "description": "The GCS-client block: no client is tracked here, so it is always empty.",
+      "properties": {
+        "clients": {
+          "items": true,
+          "type": "array"
+        },
+        "pic_id": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "clients",
+        "pic_id"
+      ],
+      "type": "object"
+    },
+    "MeshBlock": {
+      "description": "The `/status` mesh block. Every reading is `null` under `stale: true` when\nno current snapshot exists.",
+      "properties": {
+        "mesh_id": {
+          "description": "The mesh id the snapshot names, passed through."
+        },
+        "partition": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "peer_count": {
+          "description": "The neighbour count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "selected_gateway": {
+          "description": "The selected gateway the snapshot names, passed through."
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "up": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mesh_id",
+        "partition",
+        "peer_count",
+        "selected_gateway",
+        "stale",
+        "up"
+      ],
+      "type": "object"
+    },
+    "NetworkView": {
+      "description": "The `/status` network block: the AP view and the uplink verdict.",
+      "properties": {
+        "ap_ip": {
+          "description": "The AP gateway while the AP unit runs, else `null`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ap_ssid": {
+          "description": "The resolved AP SSID, reported whether or not the AP runs.",
+          "type": "string"
+        },
+        "uplink_reachable": {
+          "description": "The router's last reachability verdict; `null` when unknown.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "uplink_type": {
+          "description": "`eth`, `wifi`, `cellular`, `usb`, `none` or the interface name; `null`\nwhen unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usb_ip": {
+          "description": "No USB gadget network is reported; always `null`.",
+          "type": "null"
+        }
+      },
+      "required": [
+        "ap_ip",
+        "ap_ssid",
+        "uplink_reachable",
+        "uplink_type",
+        "usb_ip"
+      ],
+      "type": "object"
+    },
+    "NoMesh": {
+      "description": "The empty object a direct node reports for `mesh`.",
+      "type": "object"
+    },
+    "PairedDrone": {
+      "description": "The paired drone's identity. The flight readouts are not tracked here and\nare always `null`.",
+      "properties": {
+        "battery_pct": {
+          "type": "null"
+        },
+        "device_id": {
+          "description": "The paired drone, surfaced only while the station holds a complete key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fc_mode": {
+          "type": "null"
+        },
+        "gps_sats": {
+          "type": "null"
+        },
+        "key_fingerprint": {
+          "description": "The `rx.key` public-key fingerprint, `null` while unpaired.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "battery_pct",
+        "device_id",
+        "fc_mode",
+        "gps_sats",
+        "key_fingerprint"
+      ],
+      "type": "object"
+    },
+    "RoleBlock": {
+      "description": "The mesh role block.",
+      "properties": {
+        "configured": {
+          "description": "The config's `ground_station.role` (default `direct`).",
+          "type": "string"
+        },
+        "current": {
+          "description": "The live role sentinel; clients that drive state decisions read this.",
+          "type": "string"
+        },
+        "mesh_capable": {
+          "description": "Whether an attached radio can carry the mesh.",
+          "type": "boolean"
+        },
+        "supported": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "configured",
+        "current",
+        "mesh_capable",
+        "supported"
+      ],
+      "type": "object"
+    },
+    "StatusMesh": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MeshBlock"
+        },
+        {
+          "$ref": "#/$defs/NoMesh"
+        }
+      ],
+      "description": "The `/status` mesh block: the projected mesh state on a relay or receiver,\nthe empty object on a direct node."
+    },
+    "SystemBlock": {
+      "description": "The `/status` system block. A leg no source supplies is `null`, never a\nzero.",
+      "properties": {
+        "agent_version": {
+          "type": "string"
+        },
+        "cpu_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "disk_pct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ram_total_mb": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ram_used_mb": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "temp_c": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "uptime_seconds": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "agent_version",
+        "cpu_pct",
+        "disk_pct",
+        "ram_total_mb",
+        "ram_used_mb",
+        "temp_c",
+        "uptime_seconds"
+      ],
+      "type": "object"
+    },
+    "VideoRecording": {
+      "description": "The recorder state, mirrored under `video`.",
+      "properties": {
+        "recording": {
+          "type": "boolean"
+        },
+        "recording_filename": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "recording",
+        "recording_filename"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /status`: the OLED-aligned composite snapshot.",
+  "properties": {
+    "gcs": {
+      "$ref": "#/$defs/GcsClients"
+    },
+    "host_kind": {
+      "description": "`appliance` (a dedicated box) or `personal` (somebody's own computer).",
+      "type": "string"
+    },
+    "link": {
+      "description": "The live radio link view off `wfb-stats.json`, merged over the\ndisconnected base, with `pair_rearm` beside the link diagnosis. The\nradio service owns the snapshot keys; they pass through."
+    },
+    "mesh": {
+      "$ref": "#/$defs/StatusMesh"
+    },
+    "network": {
+      "$ref": "#/$defs/NetworkView"
+    },
+    "paired_drone": {
+      "$ref": "#/$defs/PairedDrone"
+    },
+    "profile": {
+      "description": "Always `ground-station`, the runtime profile's canonical spelling.",
+      "type": "string"
+    },
+    "recording": {
+      "type": "boolean"
+    },
+    "relay_proxy": {
+      "description": "The relay-proxy lane counters; `null` on a node that never built a\nproxy (no aux egress)."
+    },
+    "role": {
+      "$ref": "#/$defs/RoleBlock"
+    },
+    "share_on_lan": {
+      "type": "boolean"
+    },
+    "system": {
+      "$ref": "#/$defs/SystemBlock"
+    },
+    "uplink": {
+      "description": "The radio service's uplink record (which ground transmits), passed\nthrough; `null` while the radio is not reporting."
+    },
+    "video": {
+      "$ref": "#/$defs/VideoRecording"
+    }
+  },
+  "required": [
+    "gcs",
+    "host_kind",
+    "link",
+    "mesh",
+    "network",
+    "paired_drone",
+    "profile",
+    "recording",
+    "relay_proxy",
+    "role",
+    "share_on_lan",
+    "system",
+    "uplink",
+    "video"
+  ],
+  "title": "GroundStationStatus",
+  "type": "object"
+}

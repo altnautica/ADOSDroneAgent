@@ -38,8 +38,8 @@ use ados_term::exec::{self, CmdResult};
 /// waits for the units ordered after it), and the start below then enqueues a
 /// start for them that cancels the pending stop, so an upgrade left the router
 /// running its old binary. The explicit stops cover the other profile's units
-/// that are not `PartOf=` the supervisor. The start pulls in only what is
-/// enabled, and the systemd step has already disabled them.
+/// that are not `PartOf=` the supervisor. The new supervisor starts only the
+/// units its profile gate allows, so none of them comes back.
 pub(crate) fn cycle_supervisor(
     profile: &str,
     host: ados_protocol::host_kind::HostKind,

@@ -36,12 +36,49 @@
 use std::collections::BTreeMap;
 
 use axum::Json;
-use serde_json::{json, Value};
+use schemars::JsonSchema;
+use serde::Serialize;
+use serde_json::Value;
 
 /// The unit glob the route asks systemd about. Covers every drone +
 /// ground-station + agent unit on a stock install; a new `ados-*` unit is picked
 /// up automatically with no change here.
 const SYSTEMD_FALLBACK_GLOB: &str = "ados-*.service";
+
+/// `GET /api/services`: the `ados-*` unit inventory and this process's metrics.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ServiceInventory {
+    pub services: Vec<ServiceUnit>,
+    /// False only when `systemctl` could not be reached.
+    pub systemd_available: bool,
+    pub process: ProcessMetrics,
+}
+
+/// One `ados-*.service` unit as systemd reports it.
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
+pub struct ServiceUnit {
+    /// The unit basename without `.service`.
+    pub name: String,
+    /// `state == "active"`.
+    pub active: bool,
+    /// The systemd ActiveState.
+    pub state: String,
+    pub sub_state: String,
+    /// Always null: the list does not resolve MainPIDs.
+    pub pid: Option<u32>,
+    pub load_state: String,
+    /// The unit's grouped PSS in MiB; null when nothing was measured.
+    pub memory_mb: Option<f64>,
+}
+
+/// The serving process's own metrics.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ProcessMetrics {
+    pub pid: u32,
+    /// Always `0.0`: a stateless request has no prior sample to diff against.
+    pub cpu_percent: f64,
+    pub memory_mb: f64,
+}
 
 /// `GET /api/services` → `{services, systemd_available, process}`.
 ///
@@ -49,20 +86,21 @@ const SYSTEMD_FALLBACK_GLOB: &str = "ados-*.service";
 /// grouped PSS, and reports the serving process's own metrics. Guaranteed-200:
 /// an absent `systemctl` degrades to an empty list with `systemd_available:false`
 /// and a unit whose memory the `/proc` scan could not measure reports `null`.
-pub async fn list_services() -> Json<Value> {
+pub async fn list_services() -> Json<ServiceInventory> {
     let (mut services, systemd_available) = systemd_inventory().await;
 
     // Resolve each entry's owning unit, write the per-unit PSS back onto every
     // entry; a unit the scan measured nothing for is null.
-    attach_service_memory(&mut services).await;
+    let pss_by_unit = pss_scan().await;
+    for svc in &mut services {
+        svc.memory_mb = memory_for(&svc.name, &pss_by_unit);
+    }
 
-    let process = process_metrics();
-
-    Json(json!({
-        "services": services,
-        "systemd_available": systemd_available,
-        "process": process,
-    }))
+    Json(ServiceInventory {
+        services,
+        systemd_available,
+        process: process_metrics(),
+    })
 }
 
 /// Read the live `ados-*.service` unit list from systemd.
@@ -85,8 +123,8 @@ pub async fn list_services() -> Json<Value> {
 /// in is the reading that keeps the field honest: `list-units` with a glob that
 /// matches nothing still exits zero, so a non-zero exit means the bus could not
 /// be queried — which is what `available:false` already means to the dashboard.
-async fn systemd_inventory() -> (Vec<Value>, bool) {
-    let out = crate::probe::capture_systemctl(
+async fn systemd_inventory() -> (Vec<ServiceUnit>, bool) {
+    let out = ados_control_core::probe::capture_systemctl(
         &[
             "list-units",
             "--type=service",
@@ -96,7 +134,7 @@ async fn systemd_inventory() -> (Vec<Value>, bool) {
             "--plain",
             SYSTEMD_FALLBACK_GLOB,
         ],
-        crate::probe::PROBE_TIMEOUT,
+        ados_control_core::probe::PROBE_TIMEOUT,
     )
     .await;
 
@@ -120,7 +158,7 @@ async fn systemd_inventory() -> (Vec<Value>, bool) {
 /// four are taken; the unit basename has `.service` stripped to form `name`.
 /// `active` is `active_state == "active"`, `pid` is always `null` on this
 /// fallback path. Lines with fewer than four columns are skipped.
-pub(crate) fn parse_unit_line(line: &str) -> Option<Value> {
+pub(crate) fn parse_unit_line(line: &str) -> Option<ServiceUnit> {
     let mut stripped = line.trim();
     if stripped.is_empty() {
         return None;
@@ -159,14 +197,24 @@ pub(crate) fn parse_unit_line(line: &str) -> Option<Value> {
     }
     let name = &unit[..unit.len() - suffix.len()];
 
-    Some(json!({
-        "name": name,
-        "active": active_state == "active",
-        "state": active_state,
-        "sub_state": sub_state,
-        "pid": Value::Null,
-        "load_state": load_state,
-    }))
+    Some(ServiceUnit {
+        name: name.to_string(),
+        active: active_state == "active",
+        state: active_state.to_string(),
+        sub_state: sub_state.to_string(),
+        pid: None,
+        load_state: load_state.to_string(),
+        memory_mb: None,
+    })
+}
+
+/// One `/proc` PSS scan grouping every running ados-* process by its cgroup
+/// unit. It reads two files per PID, so it runs on the blocking pool rather
+/// than on the worker every other request shares.
+async fn pss_scan() -> BTreeMap<String, f64> {
+    ados_control_core::probe::offload(scan_pss_by_unit)
+        .await
+        .unwrap_or_default()
 }
 
 /// Attach a `memory_mb` field to every service entry, in place.
@@ -174,28 +222,27 @@ pub(crate) fn parse_unit_line(line: &str) -> Option<Value> {
 /// Resolves each entry's owning systemd unit, scans `/proc` once to sum each
 /// unit's grouped PSS, and writes the MiB figure back onto every entry that maps
 /// to that unit. Entries with no resolvable unit, or a unit with no running
-/// process, get `0.0`. A single scan serves every entry (units sharing a process are
-/// summed once).
+/// process, get `null`. A single scan serves every entry (units sharing a
+/// process are summed once).
 pub(crate) async fn attach_service_memory(services: &mut [Value]) {
-    // One /proc PSS scan groups every running ados-* process by its cgroup unit.
-    // It reads two files per PID, so it runs on the blocking pool rather than on
-    // the worker every other request shares.
-    let pss_by_unit = crate::probe::offload(scan_pss_by_unit)
-        .await
-        .unwrap_or_default();
+    let pss_by_unit = pss_scan().await;
     apply_service_memory(services, &pss_by_unit);
 }
 
-/// Write each entry's `memory_mb` from a scan: the unit's summed PSS, or `null`
-/// when the scan measured nothing for it (no running process, an unreadable
-/// rollup, no `/proc`). A `0.0` would read as a measured empty unit.
+/// The memory figure for the entry named `name`: its unit's summed PSS, or
+/// `None` when the scan measured nothing for it (no running process, an
+/// unreadable rollup, no `/proc`). A `0.0` would read as a measured empty unit.
+fn memory_for(name: &str, pss_by_unit: &BTreeMap<String, f64>) -> Option<f64> {
+    unit_for_service(name).and_then(|u| pss_by_unit.get(&u).copied())
+}
+
+/// Write each entry's `memory_mb` from a scan ([`memory_for`]).
 pub(crate) fn apply_service_memory(services: &mut [Value], pss_by_unit: &BTreeMap<String, f64>) {
     for svc in services.iter_mut() {
         let mb = svc
             .get("name")
             .and_then(Value::as_str)
-            .and_then(unit_for_service)
-            .and_then(|u| pss_by_unit.get(&u).copied());
+            .and_then(|name| memory_for(name, pss_by_unit));
         if let Some(obj) = svc.as_object_mut() {
             obj.insert(
                 "memory_mb".to_string(),
@@ -356,12 +403,12 @@ fn pss_kib_from_rollup(text: &str) -> u64 {
 /// no prior sample to diff against. `memory_mb` is this process's resident set size in MiB,
 /// rounded to one decimal — the same field psutil's `memory_info().rss` reports,
 /// read here from `/proc/self`. On a non-Linux dev host the RSS read is `0.0`.
-fn process_metrics() -> Value {
-    json!({
-        "pid": std::process::id(),
-        "cpu_percent": 0.0,
-        "memory_mb": round1(self_rss_mb()),
-    })
+fn process_metrics() -> ProcessMetrics {
+    ProcessMetrics {
+        pid: std::process::id(),
+        cpu_percent: 0.0,
+        memory_mb: round1(self_rss_mb()),
+    }
 }
 
 /// This process's resident set size in MiB, read from `/proc/self/statm`.

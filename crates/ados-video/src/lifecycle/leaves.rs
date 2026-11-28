@@ -238,11 +238,11 @@ impl VideoOrchestrator {
         let _ = std::fs::remove_file(&self.config.vision.sink);
     }
 
-    /// Spawn the headless SEI latency tap as a one-shot Python subprocess,
-    /// gated on the mediamtx path being ready. Mirrors the SEI-tap spawn but
-    /// runs `--once` so the Rust orchestrator owns the restart cadence: one
-    /// session per retry tick at most, and none while `main` has no publisher
-    /// (a self-looping Python tap respawned against a dead source).
+    /// Start one headless SEI latency tap session: an `ffmpeg` copying `main`
+    /// to Annex-B on its stdout, read by the in-process [`crate::sei_tap::run`]
+    /// task until it exits. Gated on the mediamtx path being ready, and one
+    /// session per retry tick at most, so the orchestrator owns the restart
+    /// cadence and nothing respawns against a dead source.
     pub async fn start_sei_tap(&mut self) {
         if let Some(p) = self.sei_tap.as_mut() {
             if p.is_running() {
@@ -255,16 +255,30 @@ impl VideoOrchestrator {
             tracing::debug!("sei_tap_deferred: mediamtx path not ready");
             return;
         }
-        let args = sei_tap_args(&self.pipe_uri(), self.config.clock_feed.as_deref());
-        let mut tap = match ManagedProcess::spawn("sei_tap", &self.python_executable, &args) {
-            Ok(p) => p,
-            Err(e) => {
-                tracing::warn!(error = %e, "headless_sei_tap_spawn_failed");
-                return;
-            }
-        };
+        let args = sei_tap_args(&self.pipe_uri());
+        let mut tap =
+            match ManagedProcess::spawn_capturing_stdout("sei_tap", self.sei_tap_program, &args) {
+                Ok(p) => p,
+                Err(e) => {
+                    tracing::warn!(error = %e, "headless_sei_tap_spawn_failed");
+                    return;
+                }
+            };
         if let Some(stderr) = tap.take_stderr() {
             tokio::spawn(crate::stderr_drain::drain_plain(stderr, "sei_tap"));
+        }
+        // On a node following the simulator's clock the tap measures a
+        // simulated frame's age on ADOS time; one relay follower serves every
+        // session.
+        if self.sei_clock.is_none() {
+            self.sei_clock = self.config.clock_feed.clone().map(SimFeed::follow_relay);
+        }
+        if let Some(stdout) = tap.take_stdout() {
+            tokio::spawn(crate::sei_tap::run(
+                stdout,
+                crate::sei_tap::SeiTap::new(self.sei_clock.clone()),
+                ados_protocol::paths::lcd_latency_json(),
+            ));
         }
         self.sei_tap = Some(tap);
         // Stamped so the supervisor can bound ONE session's wall time: a

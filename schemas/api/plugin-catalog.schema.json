@@ -1,0 +1,98 @@
+{
+  "$defs": {
+    "PluginCatalogEntry": {
+      "additionalProperties": false,
+      "description": "One catalog entry: a published extension release, pinned by its sha256.",
+      "properties": {
+        "archive_sha256": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "download_url": {
+          "type": "string"
+        },
+        "halves": {
+          "description": "`agent` and/or `gcs`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "homepage": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "risk": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "archive_sha256",
+        "author",
+        "category",
+        "description",
+        "download_url",
+        "halves",
+        "homepage",
+        "id",
+        "license",
+        "name",
+        "risk",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The bundled first-party catalog (`scripts/sync-plugin-catalog.py` writes\nit). Fields are in sorted-key order, the order the file's keys are served\nin; an unknown key fails the parse rather than vanish from the answer.",
+  "properties": {
+    "error": {
+      "description": "Why the bundled catalog did not parse (a broken build); absent when it\ndid.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "plugins": {
+      "items": {
+        "$ref": "#/$defs/PluginCatalogEntry"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "source": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "plugins",
+    "schema_version",
+    "source"
+  ],
+  "title": "PluginCatalog",
+  "type": "object"
+}

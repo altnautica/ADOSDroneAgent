@@ -2,8 +2,8 @@
 // card shows, how a restart of the vision unit resolves, and a layer row's
 // live status.
 
-import { apiFetch, ApiError } from "@/shared/api-fetch";
-import { HIDE_AFTER_MS } from "@/shared/hud/layer-engine";
+import { apiFetch, ApiError } from "@ados/web-shared/api-fetch.ts";
+import { HIDE_AFTER_MS } from "@ados/web-shared/hud/layer-engine.ts";
 import type { VisionEngineStatus } from "@/stores/layer-chips-store";
 
 /** How long a start (or restart) of the vision unit may take. */

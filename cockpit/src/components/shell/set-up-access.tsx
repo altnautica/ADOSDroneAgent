@@ -33,8 +33,8 @@ import {
   type LockScope,
   type PinStatus,
   type SplashMode,
-} from "@/shared/api/pin";
-import "@/shared/i18n";
+} from "@ados/web-shared/api/pin.ts";
+import "@ados/web-shared/i18n.ts";
 import { useReachStore } from "@/stores/reach-store";
 
 function PinField({

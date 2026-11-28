@@ -34,19 +34,39 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
 
 use ados_protocol::relay_ticket::{self, AcceptDecision};
 
-use crate::state::AppState;
+use ados_control_core::state::AppState;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct OfferedSecret {
     /// The secret, hex-encoded. Validated by `decide_accept` rather than here,
     /// so the shape rule lives with the rule that uses it.
     #[serde(default)]
     pub secret: String,
+}
+
+/// The named outcome of a relay-secret offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerSecretDecision {
+    Accepted,
+    AlreadyHeld,
+    RefusedWouldOverwrite,
+    RefusedMalformed,
+    StoreFailed,
+}
+
+/// `POST /api/relay/peer-secret`: the decision, with a human reason on a
+/// refusal.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct PeerSecretAnswer {
+    pub accepted: bool,
+    pub decision: PeerSecretDecision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<&'static str>,
 }
 
 /// `POST /api/relay/peer-secret` -> the decision, named.
@@ -59,7 +79,7 @@ pub struct OfferedSecret {
 pub async fn post_peer_secret(
     State(state): State<AppState>,
     Json(req): Json<OfferedSecret>,
-) -> (StatusCode, Json<Value>) {
+) -> (StatusCode, Json<PeerSecretAnswer>) {
     // The read, the exclusive link and the directory fsync are blocking file
     // IO, so they run on the blocking pool rather than a reactor worker.
     let path = state.pairing_paths.relay_secret.clone();
@@ -67,30 +87,35 @@ pub async fn post_peer_secret(
         tokio::task::spawn_blocking(move || relay_ticket::apply_offered_secret(&path, &req.secret))
             .await
             .unwrap_or_else(|e| Err(std::io::Error::other(e.to_string())));
-    match applied {
+    let answer = |accepted, decision, detail| PeerSecretAnswer {
+        accepted,
+        decision,
+        detail,
+    };
+    let (status, body) = match applied {
         Ok(AcceptDecision::Accept) => (
             StatusCode::OK,
-            Json(json!({ "accepted": true, "decision": "accepted" })),
+            answer(true, PeerSecretDecision::Accepted, None),
         ),
         Ok(AcceptDecision::AlreadyHeld) => (
             StatusCode::OK,
-            Json(json!({ "accepted": true, "decision": "already_held" })),
+            answer(true, PeerSecretDecision::AlreadyHeld, None),
         ),
         Ok(AcceptDecision::RefusedWouldOverwrite) => (
             StatusCode::CONFLICT,
-            Json(json!({
-                "accepted": false,
-                "decision": "refused_would_overwrite",
-                "detail": "This node already holds a relay secret. Unpair it to clear one."
-            })),
+            answer(
+                false,
+                PeerSecretDecision::RefusedWouldOverwrite,
+                Some("This node already holds a relay secret. Unpair it to clear one."),
+            ),
         ),
         Ok(AcceptDecision::RefusedMalformed) => (
             StatusCode::BAD_REQUEST,
-            Json(json!({
-                "accepted": false,
-                "decision": "refused_malformed",
-                "detail": "A relay secret is 64 hex characters."
-            })),
+            answer(
+                false,
+                PeerSecretDecision::RefusedMalformed,
+                Some("A relay secret is 64 hex characters."),
+            ),
         ),
         Err(e) => {
             // Storage failed. Reported as a server fault rather than a refusal
@@ -99,21 +124,23 @@ pub async fn post_peer_secret(
             tracing::error!(error = %e, "relay_secret_store_failed");
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "accepted": false, "decision": "store_failed" })),
+                answer(false, PeerSecretDecision::StoreFailed, None),
             )
         }
-    }
+    };
+    (status, Json(body))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::path::Path;
     use std::sync::Arc;
 
-    use crate::auth::PairingState;
-    use crate::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
-    use crate::state::PairingPaths;
+    use ados_control_core::auth::PairingState;
+    use ados_control_core::ipc::{LogdQueryClient, MavlinkIpcClient, StateIpcClient};
+    use ados_control_core::state::PairingPaths;
 
     const HEX32: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -135,10 +162,10 @@ mod tests {
             LogdQueryClient::new(dir.join("absent-logd.sock")),
             dir.join("board.json"),
             pairing_paths,
-            Arc::new(crate::dashboard_pin::DashboardPin::with_path(
+            Arc::new(ados_control_core::dashboard_pin::DashboardPin::with_path(
                 dir.join("dashboard-pin.json"),
             )),
-            Arc::new(crate::mcp::McpTokenStore::with_path(
+            Arc::new(ados_control_core::mcp::McpTokenStore::with_path(
                 dir.join("mcp-token.json"),
             )),
         )
@@ -181,6 +208,7 @@ mod tests {
             }),
         )
         .await;
+        let body = serde_json::to_value(body).unwrap();
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["accepted"], json!(false));
         assert_eq!(body["decision"], json!("refused_malformed"));
@@ -205,6 +233,7 @@ mod tests {
 
         let other = HEX32.replace('0', "f");
         let (status, Json(body)) = post_peer_secret(State(state), offer(&other)).await;
+        let body = serde_json::to_value(body).unwrap();
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["decision"], json!("refused_would_overwrite"));
     }

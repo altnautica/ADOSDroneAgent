@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `PUT .../role` request body: `role` plus an optional `confirm_token` (currently unused by the\nhandler, but accepted so an old client's body still deserializes). `role` is a plain string\nwith no pre-validation, so an unknown role reaches the handler and is rejected with a 400\n`E_INVALID_ROLE`.",
+  "properties": {
+    "confirm_token": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "role": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "RoleChangeRequest",
+  "type": "object"
+}

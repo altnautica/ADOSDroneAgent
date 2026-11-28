@@ -35,21 +35,33 @@
 
 use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Json;
-use serde_json::json;
+use serde::Serialize;
 use serde_norway::Value as Yaml;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
 use ados_protocol::pairing_posture::CallerClass;
 
-use crate::auth::RELAYED_HEADER;
-use crate::config::forget_config_snapshot;
-use crate::config_store::{section_path, update_config, ConfigWriteError};
-use crate::pairing_store::generate_api_key;
-use crate::routes::detail;
-use crate::state::AppState;
+use ados_control_core::auth::RELAYED_HEADER;
+use ados_control_core::config::forget_config_snapshot;
+use ados_control_core::config_store::{section_path, update_config, ConfigWriteError};
+use ados_control_core::pairing_store::generate_api_key;
+use ados_control_core::routes::detail;
+use ados_control_core::state::AppState;
+
+use super::wire::OkAck;
+
+/// `POST /api/v1/security/api-key/rotate` answer: the new key, shown once.
+/// Fields in sorted wire order.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ApiKeyRotated {
+    pub api_key: String,
+    pub ok: bool,
+    /// RFC 3339 UTC stamp of the rotation.
+    pub rotated_at: String,
+}
 
 /// The config sections holding the operator key, and its leaf.
 const KEY_SECTIONS: [&str; 2] = ["security", "api"];
@@ -85,23 +97,24 @@ fn write_failed(error: &ConfigWriteError, action: &'static str) -> Response {
 }
 
 /// `POST /api/v1/security/api-key/rotate` → `{ok: true, api_key, rotated_at}`.
+#[allow(clippy::result_large_err)]
 pub async fn rotate_api_key(
     State(state): State<AppState>,
     caller: Option<Extension<CallerClass>>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Json<ApiKeyRotated>, Response> {
     if let Some(refused) = refuse_off_link(caller, &headers, "rotate") {
-        return refused;
+        return Err(refused);
     }
     // Fails closed: a key over a buffer the RNG did not fill would be guessable.
     let key = match generate_api_key() {
         Ok(key) => key,
         Err(e) => {
             tracing::error!(error = %e, "security.api_key_generate_failed");
-            return detail(
+            return Err(detail(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not generate an API key.",
-            );
+            ));
         }
     };
     let stored = key.clone();
@@ -111,25 +124,30 @@ pub async fn rotate_api_key(
         Ok(())
     });
     if let Err(e) = written {
-        return write_failed(&e, "rotate");
+        return Err(write_failed(&e, "rotate"));
     }
     forget_config_snapshot(&state.pairing_paths.config);
     let rotated_at = OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .unwrap_or_default();
     tracing::info!(rotated_at = %rotated_at, "security.api_key_rotated");
-    Json(json!({ "ok": true, "api_key": key, "rotated_at": rotated_at })).into_response()
+    Ok(Json(ApiKeyRotated {
+        api_key: key,
+        ok: true,
+        rotated_at,
+    }))
 }
 
 /// `DELETE /api/v1/security/api-key` → `{ok: true}`. Clearing a key that is not
 /// set writes nothing and still answers `ok`.
+#[allow(clippy::result_large_err)]
 pub async fn clear_api_key(
     State(state): State<AppState>,
     caller: Option<Extension<CallerClass>>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Json<OkAck>, Response> {
     if let Some(refused) = refuse_off_link(caller, &headers, "clear") {
-        return refused;
+        return Err(refused);
     }
     let written = update_config(&state.pairing_paths.config, |root| {
         let [section, sub] = KEY_SECTIONS;
@@ -144,9 +162,9 @@ pub async fn clear_api_key(
         Ok(write) => {
             forget_config_snapshot(&state.pairing_paths.config);
             tracing::info!(was_set = write.value, "security.api_key_cleared");
-            Json(json!({ "ok": true })).into_response()
+            Ok(Json(OkAck::TRUE))
         }
-        Err(e) => write_failed(&e, "clear"),
+        Err(e) => Err(write_failed(&e, "clear")),
     }
 }
 

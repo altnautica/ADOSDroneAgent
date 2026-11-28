@@ -11,7 +11,7 @@ import { DRAWINGS, PAD_COLORS, padKindOf, type Hotspot } from "@/lib/pad/art";
 import { CALLOUT_COLUMN, fitLabel, hitRadii, layoutCallouts, pathBox } from "@/lib/pad/callout-layout";
 import { BUTTON_INDEX, CONTROL_IDS, CONTROL_LABELS, type ControlId, type PadBinding } from "@/lib/pad/ds4-map";
 import { hotspotLabel } from "@/lib/pad/labels";
-import { specText } from "@/shared/hud/spec-text";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useControlsStore } from "@/stores/controls-store";
 import { useInputStore, type PadSample } from "@/stores/input-store";
 

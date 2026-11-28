@@ -12,9 +12,9 @@ import { parsePeripherals, sinceParts } from "@/lib/peripherals";
 import { peripheralStateKey } from "@/lib/screen-words";
 import { useNavStore } from "@/stores/nav-store";
 import { toneClass } from "@/lib/tone";
-import { apiFetch } from "@/shared/api-fetch";
-import "@/shared/i18n";
-import { useResource } from "@/shared/use-resource";
+import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import "@ados/web-shared/i18n.ts";
+import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const POLL_MS = 8000;
 

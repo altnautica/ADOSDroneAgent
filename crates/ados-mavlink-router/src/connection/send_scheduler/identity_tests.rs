@@ -37,9 +37,10 @@ async fn link(
     let conn = FcConnection::new(cfg, state, params);
     let (tx, rx) = std::sync::mpsc::channel();
     conn.connected.store(true, Ordering::Relaxed);
-    *conn.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
-    *conn.last_heartbeat_at.lock().await = Some(Instant::now());
-    conn.landed_state_req
+    *conn.io.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
+    conn.liveness.lock().heartbeat_at = Some(Instant::now());
+    conn.sched
+        .landed_state_req
         .lock()
         .unwrap()
         .absent_since(Instant::now() - Duration::from_secs(10));
@@ -88,7 +89,7 @@ async fn an_fc_on_sysid_2_gets_the_streams_addressed_to_it_at_once() {
     assert!(written(&rx).is_empty());
     // A recent (pre-latch) stream refresh must not hold the first request
     // back to the cadence.
-    *conn.last_stream_req.lock().await = Some(Instant::now());
+    *conn.sched.last_stream_req.lock().unwrap() = Some(Instant::now());
     conn.latch_fc_identity(2, 1);
     conn.tick_streams().await;
     let reqs = written(&rx);

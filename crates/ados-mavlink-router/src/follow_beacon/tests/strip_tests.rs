@@ -102,7 +102,7 @@ async fn fc_sees(cfg: MavlinkConfig, data: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let captured = Arc::new(std::sync::Mutex::new(Vec::new()));
     fc.connected
         .store(true, std::sync::atomic::Ordering::Relaxed);
-    *fc.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
+    *fc.io.writer.lock().await = Some(Box::pin(CapturingWriter(captured.clone())));
     let mut tap = fc.subscribe_client_writes();
     assert!(
         fc.send_client_bytes(data, ClientOrigin::Trusted, None)

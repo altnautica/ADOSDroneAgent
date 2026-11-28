@@ -202,9 +202,9 @@ async fn publishing_never_claims_a_flight_controller_is_attached() {
         "the projection is populated, so this is the confusable case"
     );
     assert!(!fc.transport_open(), "no transport was opened");
-    assert!(!fc.mavlink_alive().await, "no local link came alive");
+    assert!(!fc.mavlink_alive(), "no local link came alive");
     assert!(
-        fc.heartbeat_age_s().await.is_none(),
+        fc.heartbeat_age_s().is_none(),
         "the heartbeat clock belongs to a local link and must stay unset"
     );
 }

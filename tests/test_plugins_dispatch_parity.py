@@ -28,16 +28,10 @@ from ados.plugins._dispatch_generated import (
 
 
 def test_inline_gated_set_is_the_payload_gated_methods() -> None:
-    # The three methods whose cap is decided inline from the request payload
-    # have a None dispatch-level cap but are NOT open. The set must name
-    # exactly them, so a reader can tell an open method from an inline one.
-    assert INLINE_GATED == frozenset(
-        {
-            "mavlink.register_component",
-            "peripheral.register_driver",
-            "peripheral.unregister_driver",
-        }
-    )
+    # The one method whose cap is decided inline from the request payload has
+    # a None dispatch-level cap but is NOT open. The set must name exactly it,
+    # so a reader can tell an open method from an inline one.
+    assert INLINE_GATED == frozenset({"mavlink.register_component"})
     for method in INLINE_GATED:
         assert REQUIRED_CAP[method] is None
 

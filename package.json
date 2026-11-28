@@ -1,0 +1,10 @@
+{
+  "name": "ados-agent-web",
+  "private": true,
+  "description": "npm workspace for the agent's web surfaces: the shared web code and the two SPAs that consume it.",
+  "workspaces": [
+    "web-shared",
+    "dashboard",
+    "cockpit"
+  ]
+}

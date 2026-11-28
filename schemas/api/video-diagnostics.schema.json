@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`GET /api/diag/video`: the per-hop pipeline verdicts over one sample\nwindow. Fields in sorted wire order.",
+  "properties": {
+    "canonical_path": {
+      "description": "Always `main`.",
+      "type": "string"
+    },
+    "hops": {
+      "description": "One row per hop: `name`, `label`, `verdict`, `flowing`, `metric`,\n`method` and an optional `detail`.",
+      "items": true,
+      "type": "array"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "role": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "video_dies_at": {
+      "description": "The first hop where video stops, or null when it flows end to end."
+    },
+    "window_s": {
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "canonical_path",
+    "hops",
+    "profile",
+    "role",
+    "video_dies_at",
+    "window_s"
+  ],
+  "title": "VideoDiagnostics",
+  "type": "object"
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "`POST /pic/confirm-token`: the arbiter's single-use transfer token and how\nlong it lives.",
+  "properties": {
+    "token": {
+      "type": "string"
+    },
+    "ttl_seconds": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "token",
+    "ttl_seconds"
+  ],
+  "title": "PicConfirmToken",
+  "type": "object"
+}

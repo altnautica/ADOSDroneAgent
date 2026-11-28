@@ -9,8 +9,8 @@ import { designateTarget, putPluginConfig } from "@/lib/api";
 import type { TargetAction } from "@/lib/extensions";
 import { executeSkill, requestSkill } from "@/lib/skill-runner";
 import { resolveSkillState, type Skill, type SkillContext } from "@/lib/skills";
-import { toast, toastFromError } from "@/shared/api/toast";
-import type { DesignatedRef, TargetBox } from "@/shared/hud/target-state";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import type { DesignatedRef, TargetBox } from "@ados/web-shared/hud/target-state.ts";
 import { useExtensionsStore } from "@/stores/extensions-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 

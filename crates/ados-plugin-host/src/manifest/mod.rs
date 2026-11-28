@@ -109,6 +109,7 @@ fn default_target_profiles() -> Vec<String> {
 }
 
 mod conformance;
+mod contributions;
 mod gcs;
 mod plugin;
 mod types;

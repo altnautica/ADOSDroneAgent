@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::SensingPaths;
-use crate::routes::nav::LidarView;
+use ados_control_core::nav::LidarView;
 
 const SPEC_JSON: &str =
     include_str!("../../../../../web-shared/src/cockpit-spec/sensor-health.json");

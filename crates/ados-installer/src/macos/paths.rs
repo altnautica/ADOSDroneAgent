@@ -51,6 +51,12 @@ impl Paths {
         self.ados_home.join("recordings")
     }
 
+    /// The operator UI bundles (`ADOS_DASHBOARD_DIR` / `ADOS_COCKPIT_DIR`, Linux
+    /// `/opt/ados/share/{dashboard,cockpit}`).
+    pub(super) fn share_dir(&self) -> PathBuf {
+        self.ados_home.join("share")
+    }
+
     /// The WFB key dir (`ADOS_WFB_KEY_DIR`, Linux `/etc/ados/wfb`).
     pub(super) fn wfb_key_dir(&self) -> PathBuf {
         self.ados_home.join("wfb-keys")
