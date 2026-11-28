@@ -41,6 +41,9 @@ pub(super) fn register(r: Routes<AppState>) -> Routes<AppState> {
     // the file.
     .get("/api/v1/plugins/catalog", plugins_lifecycle::get_catalog)
     .get("/api/plugins", plugins_lifecycle::list_plugins)
+    // The extension signer keys this node trusts, so Mission Control verifies
+    // GCS-side archives against the same set the plugin host enforces.
+    .get("/api/plugins/signers", plugins_lifecycle::list_signers)
     .method(
         "/api/plugins/parse",
         Method::POST,

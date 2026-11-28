@@ -19,6 +19,9 @@ use super::InjectionPrepOutcome;
 use crate::bind::keys::{self, FleetIdentity};
 use crate::bind::{iface, socat, BindRole, UPSTREAM_DRONE_KEY, UPSTREAM_GS_KEY};
 
+/// How long `wfb_keygen` may run before it is killed and the bind fails.
+const WFB_KEYGEN_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// Why a socat run produced no exit status.
 #[derive(Debug)]
 pub enum SocatFailure {
@@ -135,19 +138,38 @@ impl BindHost for SystemHost {
         for path in [UPSTREAM_GS_KEY, UPSTREAM_DRONE_KEY] {
             let _ = std::fs::remove_file(path);
         }
-        let out = tokio::process::Command::new("wfb_keygen")
-            .current_dir("/etc")
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .output()
-            .await
-            .map_err(|e| format!("wfb_keygen spawn failed: {e}"))?;
-        if !out.status.success() {
-            return Err(format!(
-                "wfb_keygen failed (rc={:?}): {}",
-                out.status.code(),
-                String::from_utf8_lossy(&out.stderr).trim()
-            ));
+        let mut cmd = std::process::Command::new("wfb_keygen");
+        cmd.current_dir("/etc");
+        let outcome = tokio::task::spawn_blocking(move || {
+            ados_proc::run::run_blocking(cmd, WFB_KEYGEN_TIMEOUT)
+        })
+        .await
+        .map_err(|e| format!("wfb_keygen task failed: {e}"))?;
+        match outcome {
+            ados_proc::run::RunOutcome::Exited { code: Some(0), .. } => {}
+            ados_proc::run::RunOutcome::Exited { code, stderr, .. } => {
+                return Err(format!(
+                    "wfb_keygen failed (rc={code:?}): {}",
+                    stderr.trim()
+                ));
+            }
+            ados_proc::run::RunOutcome::TimedOut => {
+                tracing::warn!(
+                    command = "wfb_keygen",
+                    timeout_s = WFB_KEYGEN_TIMEOUT.as_secs(),
+                    "bind_keygen_timed_out"
+                );
+                return Err(format!(
+                    "wfb_keygen timed out after {} s and was killed",
+                    WFB_KEYGEN_TIMEOUT.as_secs()
+                ));
+            }
+            ados_proc::run::RunOutcome::SpawnFailed(e) => {
+                return Err(format!("wfb_keygen spawn failed: {e}"));
+            }
+            ados_proc::run::RunOutcome::WaitFailed(e) => {
+                return Err(format!("wfb_keygen wait failed: {e}"));
+            }
         }
         if !Path::new(UPSTREAM_GS_KEY).is_file() || !Path::new(UPSTREAM_DRONE_KEY).is_file() {
             return Err(format!(

@@ -1,23 +1,5 @@
 use super::*;
 
-#[tokio::test(start_paused = true)]
-async fn accept_errors_back_off_and_log_once_per_window() {
-    let mut errors = AcceptErrors::default();
-    let e = std::io::Error::other("emfile");
-    let start = tokio::time::Instant::now();
-    let mut logged = 0;
-    for _ in 0..5 {
-        if errors.on_error(5760, &e).await {
-            logged += 1;
-        }
-    }
-    assert_eq!(logged, 1, "one line per window, the rest counted");
-    assert!(
-        start.elapsed() >= ACCEPT_ERROR_BACKOFF * 5,
-        "each error yields"
-    );
-}
-
 #[test]
 fn udp_refused_peer_one_warn() {
     let mut cache = UdpVerdicts::new(Duration::from_secs(2), 64);

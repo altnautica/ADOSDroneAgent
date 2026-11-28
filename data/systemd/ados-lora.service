@@ -5,15 +5,15 @@ PartOf=ados-supervisor.service
 # mirrors `lora.enabled` and is reconciled by the installer and the config
 # persist path, so a node that never opts in skips this unit cleanly at boot.
 ConditionPathExists=/etc/ados/lora-enabled
+# The native lane binary is fetched best-effort; until it lands systemd skips
+# the unit and the supervisor reports it idle (condition_unmet).
+ConditionFileIsExecutable=/opt/ados/bin/ados-lora
 StartLimitIntervalSec=0
 
 [Service]
 Slice=ados.slice
 Type=simple
-# The native lane binary is fetched best-effort (the lane is opt-in
-# hardware); until it lands the guard execs /bin/true so the unit is a clean
-# no-op rather than a restart loop.
-ExecStart=/bin/sh -c 'if [ -x /opt/ados/bin/ados-lora ]; then exec /opt/ados/bin/ados-lora; else exec /bin/true; fi'
+ExecStart=/opt/ados/bin/ados-lora
 # In-process config reload: SIGHUP re-reads /etc/ados/config.yaml and rebuilds
 # the lane (region, radio, governor) without dropping the unit.
 ExecReload=/bin/kill -HUP $MAINPID

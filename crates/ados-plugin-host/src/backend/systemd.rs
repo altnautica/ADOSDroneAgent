@@ -120,6 +120,16 @@ pub fn unsupported_sandbox_directives(major: u32) -> Vec<&'static str> {
     out
 }
 
+/// The oldest systemd that enforces every directive in a plugin unit's
+/// sandbox: [`unsupported_sandbox_directives`] is empty from here on.
+pub const MIN_SANDBOX_SYSTEMD: u32 = 249;
+
+/// Whether a host on systemd `major` enforces the whole plugin sandbox. An
+/// unknown version enforces nothing the host can vouch for.
+pub fn sandbox_complete_on(major: Option<u32>) -> bool {
+    major.is_some_and(|m| m >= MIN_SANDBOX_SYSTEMD)
+}
+
 /// `NoExecPaths=/` plus the allowlist, so the plugin can execute (and map
 /// executable code from) only its own tree, its runtime and the shared
 /// libraries, never `/bin/sh` or another binary it was not approved to run.
@@ -225,6 +235,14 @@ impl ServiceBackend for SystemdBackend {
     fn enforces_sandbox(&self) -> bool {
         true
     }
+
+    /// False on systemd older than [`MIN_SANDBOX_SYSTEMD`] (or one whose
+    /// version is unreadable): it drops the exec allowlist or socket policy
+    /// as unknown, so the host admits first-party plugins only.
+    fn sandbox_complete(&self) -> bool {
+        static MAJOR: std::sync::LazyLock<Option<u32>> = std::sync::LazyLock::new(systemd_major);
+        sandbox_complete_on(*MAJOR)
+    }
 }
 
 /// The `systemd-run` arguments that run one readiness probe as a transient,
@@ -253,4 +271,21 @@ pub fn systemd_run_argv(probe: &ProbeSpec) -> Vec<String> {
     out.push("--".to_string());
     out.extend(probe.argv.iter().cloned());
     out
+}
+
+#[cfg(test)]
+mod sandbox_tests {
+    use super::*;
+
+    #[test]
+    fn the_sandbox_is_complete_only_from_systemd_249() {
+        assert!(!sandbox_complete_on(None));
+        assert!(!sandbox_complete_on(Some(247)));
+        assert!(!sandbox_complete_on(Some(248)));
+        assert!(sandbox_complete_on(Some(249)));
+        assert!(sandbox_complete_on(Some(259)));
+        // The threshold is exactly where no directive is dropped any more.
+        assert!(!unsupported_sandbox_directives(MIN_SANDBOX_SYSTEMD - 1).is_empty());
+        assert!(unsupported_sandbox_directives(MIN_SANDBOX_SYSTEMD).is_empty());
+    }
 }

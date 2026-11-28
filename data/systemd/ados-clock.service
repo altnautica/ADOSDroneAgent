@@ -5,16 +5,17 @@ PartOf=ados-supervisor.service
 # their first frames find the socket bound.
 Before=ados-mavlink.service ados-sensorhub.service ados-gnss.service
 StartLimitIntervalSec=0
+# The native clock binary is fetched best-effort; until it lands systemd skips
+# the unit and the supervisor reports it idle (condition_unmet).
+ConditionFileIsExecutable=/opt/ados/bin/ados-clock
 
 [Service]
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are observable.
 Slice=ados.slice
 Type=simple
-# The native clock binary is fetched best-effort; until it lands the guard
-# execs /bin/true so the unit is a clean no-op rather than a restart loop.
-ExecStart=/bin/sh -c 'if [ -x /opt/ados/bin/ados-clock ]; then exec /opt/ados/bin/ados-clock; else exec /bin/true; fi'
+ExecStart=/opt/ados/bin/ados-clock
 Restart=always
-# Exit 0 means this node has nothing for the unit to run (binary absent) or a
+# Exit 0 means this node has nothing for the unit to run or a
 # clean stop; it must not respawn every RestartSec. Any other exit, signal or
 # watchdog timeout restarts forever (no start limit).
 RestartPreventExitStatus=0

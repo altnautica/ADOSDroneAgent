@@ -43,6 +43,7 @@ use std::time::{Duration, Instant};
 
 use ados_protocol::aux_egress::{AuxEgress, AuxEgressError};
 use ados_protocol::aux_mux::AuxChannel;
+use ados_protocol::ipc::supervise::RETRY_INTERVAL;
 use ados_protocol::node_status::{NodeIdentity, NodeStatus};
 use ados_video::camera_state::{read_effective_state, CAMERA_STATE_JSON, CAMERA_STATE_LIVE_S};
 use serde_json::Value;
@@ -57,23 +58,6 @@ use sidecars::*;
 /// How often the service fleet is re-sampled, regardless of how fast status
 /// ticks. The fleet changes rarely and its sample is the one expensive read.
 const SERVICE_SAMPLE_INTERVAL: Duration = Duration::from_secs(15);
-
-/// How long the producer waits after the radio refuses to open the lane for a
-/// transient reason. Long relative to the status cadence: a lane that is not up
-/// is not made to come up faster by asking every second.
-const REFUSED_BACKOFF: Duration = Duration::from_secs(30);
-
-/// How long the producer stands down after the operator's dead-switch refuses
-/// the lane, before testing it again.
-///
-/// The refusal is a deliberate choice, so it must not be retried at the status
-/// cadence. But it is also REVERSIBLE — an operator who re-enables the lane in
-/// config expects it to come back — and honouring it for the life of the
-/// process meant status and identity never returned without a restart, on a
-/// box the operator may only be able to reach through the lane they just
-/// re-enabled. Standing down for a minute is quiet enough to be free and short
-/// enough to self-heal.
-const DISABLED_RECHECK: Duration = Duration::from_secs(60);
 
 /// How often the counters are logged, and only when they have moved.
 const REPORT_INTERVAL: Duration = Duration::from_secs(300);
@@ -397,7 +381,8 @@ pub async fn run(config: Arc<CloudConfig>, mut shutdown: watch::Receiver<bool>) 
 }
 
 /// Classify a failed send: an operator-disabled lane stands the producer down
-/// for a bounded window after one line, anything else backs off and is counted.
+/// for a bounded window after one line, anything else waits [`RETRY_INTERVAL`]
+/// and is counted.
 fn record_send_error(
     error: &AuxEgressError,
     counters: &mut ProducerCounters,
@@ -414,16 +399,16 @@ fn record_send_error(
             if disabled_until.is_none() {
                 tracing::info!("aux_status_producer_lane_disabled_by_operator");
             }
-            *disabled_until = Some(now + DISABLED_RECHECK);
+            *disabled_until = Some(now + RETRY_INTERVAL);
         }
         AuxEgressError::Refused(e) => {
             counters.refused += 1;
-            *backoff_until = Some(now + REFUSED_BACKOFF);
+            *backoff_until = Some(now + RETRY_INTERVAL);
             tracing::debug!(error = %e, "aux_status_lane_refused");
         }
         other => {
             counters.send_errors += 1;
-            *backoff_until = Some(now + REFUSED_BACKOFF);
+            *backoff_until = Some(now + RETRY_INTERVAL);
             tracing::debug!(error = %other, "aux_status_send_failed");
         }
     }

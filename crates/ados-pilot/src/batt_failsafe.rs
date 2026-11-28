@@ -91,23 +91,26 @@ struct Table {
     strings: BTreeMap<String, String>,
 }
 
+/// The spec string table. An unreadable table is logged and left empty, so
+/// every lookup falls back to its key rather than stopping the pilot.
 static STRINGS: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
     serde_json::from_str::<Table>(SETUP_STRINGS_JSON)
-        .expect("setup-strings.json is the spec string table")
-        .strings
+        .map(|t| t.strings)
+        .unwrap_or_else(|e| {
+            tracing::error!(error = %e, "pilot_setup_strings_unreadable");
+            BTreeMap::new()
+        })
 });
 
 /// The spec text for `readiness.battery_failsafe.<key>`.
-pub fn text(key: &str) -> &'static str {
-    spec(&format!("readiness.battery_failsafe.{key}"))
+pub fn text(key: &str) -> String {
+    spec(&format!("readiness.battery_failsafe.{key}")).to_owned()
 }
 
-/// The spec text for the full key `key`.
-pub fn spec(key: &str) -> &'static str {
-    STRINGS
-        .get(key)
-        .map(String::as_str)
-        .unwrap_or_else(|| panic!("setup-strings.json lacks {key}"))
+/// The spec text for the full key `key`, or the key itself when the table
+/// lacks it (the `every_spec_key_in_src_resolves` test keeps that unreachable).
+pub fn spec(key: &str) -> &str {
+    STRINGS.get(key).map(String::as_str).unwrap_or(key)
 }
 
 /// The vehicle may navigate without GNSS: GPS disabled
@@ -328,8 +331,78 @@ mod tests {
             "unread",
             "fix",
         ] {
-            assert!(!super::text(k).is_empty());
+            let full = format!("readiness.battery_failsafe.{k}");
+            assert!(
+                super::STRINGS.contains_key(&full),
+                "setup-strings.json lacks {full}"
+            );
         }
+    }
+
+    /// Every `"<prefix>…"` string literal in `src`: the text after the quote
+    /// up to the closing one.
+    fn literals(src: &str, prefix: &str) -> Vec<String> {
+        src.match_indices(prefix)
+            .filter_map(|(i, _)| {
+                let rest = &src[i + prefix.len()..];
+                rest.find('"').map(|end| rest[..end].to_owned())
+            })
+            .collect()
+    }
+
+    fn rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                rs_files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    /// A key missing from the table would show the key instead of the text;
+    /// every `alert.*`/`readiness.*` key the crate names must resolve.
+    #[test]
+    fn every_spec_key_in_src_resolves() {
+        assert!(
+            !super::STRINGS.is_empty(),
+            "setup-strings.json did not parse"
+        );
+        let mut files = Vec::new();
+        rs_files(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let mut keys = Vec::new();
+        for f in &files {
+            let src = std::fs::read_to_string(f).unwrap();
+            for prefix in ["\"alert.", "\"readiness."] {
+                keys.extend(
+                    literals(&src, prefix)
+                        .into_iter()
+                        .filter(|k| !k.is_empty() && !k.ends_with('.') && !k.contains('{'))
+                        .map(|k| format!("{}{k}", &prefix[1..])),
+                );
+            }
+            // The battery failsafe builds its keys from a suffix; `key(…)`
+            // also reads the `_confined` text.
+            if f.ends_with("batt_failsafe.rs") {
+                for k in literals(&src, "text(\"") {
+                    keys.push(format!("readiness.battery_failsafe.{k}"));
+                }
+                for k in literals(&src, "key(\"") {
+                    keys.push(format!("readiness.battery_failsafe.{k}"));
+                    keys.push(format!("readiness.battery_failsafe.{k}_confined"));
+                }
+            }
+        }
+        assert!(keys.iter().any(|k| k == "alert.low_battery_land"));
+        let missing: Vec<_> = keys
+            .iter()
+            .filter(|k| !super::STRINGS.contains_key(*k))
+            .collect();
+        assert!(missing.is_empty(), "setup-strings.json lacks {missing:?}");
     }
 
     #[test]

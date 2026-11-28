@@ -21,15 +21,16 @@
 //!
 //! Every read is fault-tolerant: an absent store / sidecar / config degrades to the
 //! same empty/default shape the route always returns when its source is
-//! unavailable, never a 500. The config write (`POST /api/video/config`) lives in
-//! `video_config_write.rs` and answers with this module's config body.
+//! unavailable, never a 500. A present but malformed config is reported as
+//! `configError` with the config-derived blocks omitted, never as defaults. The
+//! config write (`POST /api/video/config`) lives in `video_config_write.rs` and
+//! answers with this module's config body.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use axum::extract::State;
 use axum::Json;
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use ados_protocol::paths;
@@ -161,21 +162,26 @@ pub async fn get_video_latency(State(state): State<AppState>) -> Json<Value> {
 /// `GET /api/video/config` → the composite encoder + radio + adaptive + hopping +
 /// link snapshot.
 ///
-/// The static `radio` / `encoder` blocks are projected from `/etc/ados/config.yaml`
-/// (the loaded config object's `video.wfb` + `video.camera` slices, with the
-/// Pydantic field defaults applied for any absent field). The dynamic `adaptive` /
-/// `hopping` / `link` blocks come from the controller sidecar files; an absent
-/// sidecar degrades each to the config-seeded stub. Guaranteed 200.
+/// The static `radio` / `encoder` blocks are projected from the effective
+/// `video.wfb` + `video.camera` slices (schema defaults overlaid with
+/// `/etc/ados/config.yaml`). The dynamic `adaptive` / `hopping` / `link` blocks
+/// come from the controller sidecar files; an absent sidecar degrades each to
+/// the config-seeded stub. A malformed config is reported as `configError` with
+/// the config-derived values omitted, never as defaults. Guaranteed 200.
 pub async fn get_video_config() -> Json<Value> {
     Json(video_config_body(&VideoConfig::load()))
 }
 
-/// The `GET /api/video/config` body for a loaded config. The config write route
-/// (`POST /api/video/config`) answers with this same body, re-read after it
-/// persists, plus its `warnings`.
-pub(crate) fn video_config_body(cfg: &VideoConfig) -> Value {
-    let wfb = &cfg.video.wfb;
-    let camera = &cfg.video.camera;
+/// The `GET /api/video/config` body for a config load result. The config write
+/// route (`POST /api/video/config`) answers with this same body, re-read after
+/// it persists, plus its `warnings`.
+pub(crate) fn video_config_body(cfg: &Result<VideoConfig, String>) -> Value {
+    let cfg = match cfg {
+        Ok(cfg) => cfg,
+        Err(e) => return video_config_error_body(e),
+    };
+    let wfb = &cfg.wfb;
+    let camera = &cfg.camera;
 
     let radio = json!({
         "channel": wfb.channel,
@@ -206,27 +212,17 @@ pub(crate) fn video_config_body(cfg: &VideoConfig) -> Value {
     );
 
     // hopping: the supervisor snapshot while fresh, else a config-seeded stub.
-    let hopping = match read_hop_supervisor_if_fresh(&hop_supervisor_path(), SystemTime::now()) {
-        Some(snap) => {
-            // Best-effort schema-drift signal (never reject): warn on a
-            // producer/reader version mismatch, then read anyway. The writer const
-            // lives in the radio crate, so compare against the shared registry.
-            let got = snap.get("version").and_then(Value::as_u64).unwrap_or(0) as u16;
-            if let Some(ours) = ados_protocol::contracts::sidecar_version("hop-supervisor") {
-                ados_protocol::sidecar::check_sidecar_version("hop-supervisor", got, ours);
-            }
-            Value::Object(snap)
-        }
-        None => json!({
+    let hopping = fresh_hopping_snapshot().unwrap_or_else(|| {
+        json!({
             "enabled": wfb.auto_hop_enabled,
             "band": wfb.band,
             "hop_period_seconds": wfb.hop_period_seconds,
             "history": [],
             "last_hop_at": 0.0,
-        }),
-    };
+        })
+    });
 
-    let link = link_snapshot(wfb.channel, &wfb_stats_path());
+    let link = link_snapshot(Some(i64::from(wfb.channel)), &wfb_stats_path());
 
     json!({
         "radio": radio,
@@ -235,6 +231,33 @@ pub(crate) fn video_config_body(cfg: &VideoConfig) -> Value {
         "hopping": hopping,
         "link": link,
     })
+}
+
+/// The body when `config.yaml` cannot be loaded: `configError` names the fault,
+/// the config-derived `radio` / `encoder` blocks are omitted, and the live
+/// sidecar blocks carry only what the sidecars say (no config-seeded stubs).
+fn video_config_error_body(error: &str) -> Value {
+    let mut adaptive = build_adaptive_block(false, read_stats_if_fresh(&wfb_stats_path()).as_ref());
+    adaptive.remove("available");
+    json!({
+        "configError": error,
+        "adaptive": Value::Object(adaptive),
+        "hopping": fresh_hopping_snapshot().unwrap_or(Value::Null),
+        "link": link_snapshot(None, &wfb_stats_path()),
+    })
+}
+
+/// The hop-supervisor snapshot while fresh, with its schema-drift check.
+fn fresh_hopping_snapshot() -> Option<Value> {
+    let snap = read_hop_supervisor_if_fresh(&hop_supervisor_path(), SystemTime::now())?;
+    // Best-effort schema-drift signal (never reject): warn on a producer/reader
+    // version mismatch, then read anyway. The writer const lives in the radio
+    // crate, so compare against the shared registry.
+    let got = snap.get("version").and_then(Value::as_u64).unwrap_or(0) as u16;
+    if let Some(ours) = ados_protocol::contracts::sidecar_version("hop-supervisor") {
+        ados_protocol::sidecar::check_sidecar_version("hop-supervisor", got, ours);
+    }
+    Some(Value::Object(snap))
 }
 
 /// Beyond this age the `wfb-stats.json` snapshot can no longer describe the link
@@ -292,8 +315,9 @@ fn rf_unverified_field(status: &Map<String, Value>, fresh: bool) -> Value {
 /// `channel_locked: true` is exactly the healthy-looking dead link operating rule
 /// 44 forbids. `channel` is the exception: it carries the sidecar's live
 /// `actual_channel` when fresh and otherwise falls back to the configured value
-/// (always truthful) so the panel keeps a channel number.
-fn link_snapshot(config_channel: i64, stats_path: &Path) -> Value {
+/// (always truthful) so the panel keeps a channel number; `None` (config not
+/// loadable) leaves it `null`.
+fn link_snapshot(config_channel: Option<i64>, stats_path: &Path) -> Value {
     const FIELDS: [&str; 16] = [
         // Liveness counters.
         "tx_bytes_per_s",

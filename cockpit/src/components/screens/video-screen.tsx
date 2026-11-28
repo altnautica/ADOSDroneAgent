@@ -142,6 +142,9 @@ export function VideoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
   } else if (tab === 0) {
     body = (
       <div className="flex flex-col gap-[0.6rem]">
+        {cfg?.configError ? (
+          <ErrorNote onRetry={config.refresh}>{t("video.route.configError", { error: cfg.configError })}</ErrorNote>
+        ) : null}
         <TileGrid>
           <Tile label={t("video.fields.codec")} value={enc?.codec ?? DASH} />
           <Tile
@@ -205,10 +208,12 @@ export function VideoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
         )}
       </div>
     );
-  } else if (cfg == null) {
+  } else if (cfg == null || cfg.configError) {
     // Tuning stages a change against the current values, so it stays off until
     // they have been read: never offer made-up "current" values.
-    body = config.error ? (
+    body = cfg?.configError ? (
+      <ErrorNote onRetry={config.refresh}>{t("video.route.configError", { error: cfg.configError })}</ErrorNote>
+    ) : config.error ? (
       <ErrorNote onRetry={config.refresh}>{t("cockpit.readFailed.videoConfig")}</ErrorNote>
     ) : (
       <EmptyNote>{t("common.loading")}</EmptyNote>

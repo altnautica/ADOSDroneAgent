@@ -271,3 +271,35 @@ fn every_rule_parameter_is_a_real_ardupilot_name() {
         .collect();
     assert!(unknown.is_empty(), "not ArduPilot parameters: {unknown:?}");
 }
+
+/// The compiled-in spec reads whole: an unreadable rule fails its row, so
+/// none may ship.
+#[test]
+fn every_spec_row_and_rule_reads() {
+    fn unreadable(r: &Rule) -> bool {
+        r.clauses.iter().any(|c| matches!(c, Clause::Unreadable(_)))
+            || r.otherwise.as_deref().is_some_and(unreadable)
+    }
+    assert!(!rows().is_empty());
+    for row in rows() {
+        assert!(
+            !row.name.is_empty(),
+            "a sensor-health.json param row has no name"
+        );
+        assert!(!unreadable(&row.rule), "{}: unreadable rule", row.name);
+        assert!(
+            !row.when.iter().any(|(_, r)| unreadable(r)),
+            "{}: unreadable gate",
+            row.name
+        );
+    }
+}
+
+#[test]
+fn an_unreadable_rule_fails_its_row() {
+    let rule = parse_rule(&serde_json::json!({ "one_of": 5, "bogus": 1 }));
+    assert_eq!(rule.clauses.len(), 2);
+    assert!(first_fail(&rule.clauses, 5.0).is_some());
+    let row = parse_row(&serde_json::json!({ "rule": { "eq": 1 } }));
+    assert!(row.name.is_empty());
+}

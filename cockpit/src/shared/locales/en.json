@@ -568,6 +568,7 @@
       "camerasDetected": "Cameras detected",
       "noCameras": "No cameras detected. Plug in a USB UVC camera or a MIPI-CSI module and Refresh.",
       "camerasReadFailed": "Could not read the cameras from this node.",
+      "configError": "Config file error: {{error}}",
       "assignments": "Camera assignments",
       "noAssignments": "No camera is assigned yet.",
       "assignment": "{{role}} → {{device}}"

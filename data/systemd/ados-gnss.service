@@ -6,14 +6,15 @@ PartOf=ados-supervisor.service
 After=ados-clock.service
 Wants=ados-clock.service
 StartLimitIntervalSec=0
+# The native GNSS binary is fetched best-effort; until it lands systemd skips
+# the unit and the supervisor reports it idle (condition_unmet).
+ConditionFileIsExecutable=/opt/ados/bin/ados-gnss
 
 [Service]
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are observable.
 Slice=ados.slice
 Type=simple
-# The native GNSS binary is fetched best-effort; until it lands the guard
-# execs /bin/true so the unit is a clean no-op rather than a restart loop.
-ExecStart=/bin/sh -c 'if [ -x /opt/ados/bin/ados-gnss ]; then exec /opt/ados/bin/ados-gnss; else exec /bin/true; fi'
+ExecStart=/opt/ados/bin/ados-gnss
 Restart=always
 # Exit 0 means no GNSS source is configured on this node; it must not respawn
 # every RestartSec. Any other exit or signal restarts forever.

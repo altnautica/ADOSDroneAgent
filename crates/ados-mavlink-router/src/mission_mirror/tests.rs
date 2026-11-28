@@ -204,7 +204,7 @@ fn active_download_retries_a_dropped_item() {
 }
 
 #[test]
-fn a_download_that_never_answers_fails_and_backs_off() {
+fn a_download_that_never_answers_fails_and_retries_on_a_fixed_interval() {
     let mut l = Link::new();
     l.heartbeat(2, 0, false);
     l.adv(200);
@@ -216,16 +216,27 @@ fn a_download_that_never_answers_fails_and_backs_off() {
             [MavMessage::MISSION_REQUEST_LIST(_)]
         ));
     }
-    l.adv(1000);
-    assert_eq!(l.core.downloads_failed, 1);
-    assert!(l.take_sent().is_empty());
-    l.adv(1000);
-    assert!(l.take_sent().is_empty(), "inside the 2 s backoff");
-    l.adv(1100);
-    assert!(matches!(
-        l.take_sent().as_slice(),
-        [MavMessage::MISSION_REQUEST_LIST(_)]
-    ));
+    // Each failed download waits the same 3 s: the second as long as the first.
+    for failed in 1..=2 {
+        l.adv(1000);
+        assert_eq!(l.core.downloads_failed, failed);
+        assert!(l.take_sent().is_empty());
+        l.adv(1000);
+        assert!(l.take_sent().is_empty(), "inside the 3 s retry interval");
+        l.adv(1900);
+        assert!(l.take_sent().is_empty(), "inside the 3 s retry interval");
+        l.adv(200);
+        // The retried request, then its RETRIES resends.
+        for resend in 0..=RETRIES {
+            if resend > 0 {
+                l.adv(1000);
+            }
+            assert!(matches!(
+                l.take_sent().as_slice(),
+                [MavMessage::MISSION_REQUEST_LIST(_)]
+            ));
+        }
+    }
 }
 
 #[test]

@@ -598,3 +598,46 @@ fn active_uplink_reads_the_router_sentinel_before_the_store() {
     assert_eq!(active_uplink_from(&flag, None), json!("eth0"));
     assert_eq!(active_uplink_from(&flag, Some(Value::Null)), json!("eth0"));
 }
+
+#[test]
+fn a_malformed_config_nulls_the_config_derived_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.yaml");
+    std::fs::write(&path, "network: [unterminated\n").unwrap();
+    let err = load_network_config(&path).unwrap_err();
+    let mut body = json!({
+        "ap": ap_view_compose("ADOS-GS-0000", AP_DEFAULT_CHANNEL, AP_IFACE, Some(true), vec![]),
+        "share_uplink": false,
+        "priority": ["eth0"],
+    });
+    mark_config_error(&mut body, &err);
+    assert_eq!(body["configError"], json!(err));
+    assert_eq!(body["ap"]["channel"], Value::Null);
+    assert_eq!(body["ap"]["ssid"], Value::Null);
+    assert_eq!(
+        body["ap"]["running"],
+        json!(true),
+        "live legs stay as probed"
+    );
+    assert!(body.get("share_uplink").is_none());
+    assert_eq!(body["priority"], json!(["eth0"]));
+}
+
+#[test]
+fn a_wrong_typed_hotspot_channel_is_a_config_error_not_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.yaml");
+    // Valid YAML, wrong type: the raw read alone would report channel 6.
+    std::fs::write(&path, "network:\n  hotspot:\n    channel: eleven\n").unwrap();
+    let err = load_network_config(&path).unwrap_err();
+    assert!(err.contains("channel"), "error names the field: {err}");
+
+    std::fs::write(&path, "network:\n  hotspot:\n    channel: 11\n").unwrap();
+    let cfg = load_network_config(&path).unwrap();
+    assert_eq!(cfg["network"]["hotspot"]["channel"], json!(11));
+}
+
+#[test]
+fn hotspot_slice_conforms_to_the_schema() {
+    ados_config::schema::assert_slice_conforms::<HotspotSection>(HOTSPOT_POINTER);
+}

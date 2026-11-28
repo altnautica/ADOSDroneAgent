@@ -25,6 +25,9 @@ enum Clause {
     MultipleOf(f64),
     GroupNotAllZero,
     NoForward(NoForward),
+    /// A rule the spec states in a form this build cannot read: it always
+    /// fails, so the row never reads as passing.
+    Unreadable(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -100,13 +103,10 @@ fn parse_rule(v: &Value) -> Rule {
         match k.as_str() {
             "eq" => r.clauses.extend(num(v).map(Clause::Eq)),
             "ne" => r.clauses.extend(num(v).map(Clause::Ne)),
-            "one_of" => r.clauses.push(Clause::OneOf(
-                v.as_array()
-                    .expect("sensor-health.json: one_of takes a list")
-                    .iter()
-                    .filter_map(num)
-                    .collect(),
-            )),
+            "one_of" => r.clauses.push(match v.as_array() {
+                Some(xs) => Clause::OneOf(xs.iter().filter_map(num).collect()),
+                None => unreadable("one_of without a list"),
+            }),
             "max" => r.clauses.extend(num(v).map(Clause::Max)),
             "multiple_of" => r.clauses.extend(num(v).map(Clause::MultipleOf)),
             "range" => {
@@ -122,10 +122,17 @@ fn parse_rule(v: &Value) -> Rule {
             "no_forward_any_port" => r.clauses.extend(parse_no_forward(v).map(Clause::NoForward)),
             "mount" => r.mount = v.as_str().map(str::to_owned),
             "else" => r.otherwise = Some(Box::new(parse_rule(v))),
-            other => panic!("sensor-health.json: unknown rule kind {other:?}"),
+            other => r
+                .clauses
+                .push(unreadable(&format!("unknown rule kind {other:?}"))),
         }
     }
     r
+}
+
+fn unreadable(what: &str) -> Clause {
+    tracing::error!(what, "pilot_sensor_spec_rule_unreadable");
+    Clause::Unreadable(what.to_owned())
 }
 
 fn parse_no_forward(v: &Value) -> Option<NoForward> {
@@ -153,7 +160,11 @@ fn parse_no_forward(v: &Value) -> Option<NoForward> {
 }
 
 fn parse_row(v: &Value) -> Row {
-    let name = v["name"].as_str().expect("param row name").to_owned();
+    // A row without a name names no parameter, so `check` skips it.
+    let name = v["name"].as_str().unwrap_or_default().to_owned();
+    if name.is_empty() {
+        tracing::error!("pilot_sensor_spec_row_unnamed");
+    }
     let severity = match v["severity"].as_str() {
         Some("block") => Severity::Block,
         _ => Severity::Warn,
@@ -242,6 +253,7 @@ fn first_fail(clauses: &[Clause], v: f64) -> Option<String> {
         Clause::MultipleOf(m) if *m != 0.0 && ((v / m).round() * m - v).abs() > 0.5 => {
             Some(format!("multiple of {m}"))
         }
+        Clause::Unreadable(what) => Some(format!("a readable sensor spec rule ({what})")),
         _ => None,
     })
 }

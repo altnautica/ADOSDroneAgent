@@ -347,6 +347,12 @@ pub fn prune_quarantines(dir: &Path, keep: usize) -> u64 {
         .fold(0u64, |a, b| a.saturating_add(b))
 }
 
+/// How long a journal vacuum may run before it is killed. The janitor runs on
+/// the supervisor's watchdogged monitor pass, so a wedged `journalctl` must not
+/// hold it.
+#[cfg(target_os = "linux")]
+const JOURNAL_VACUUM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Vacuum the persistent journal down to `target_bytes`.
 ///
 /// `journalctl --vacuum-size` rather than editing `journald.conf`: the cap in
@@ -362,16 +368,19 @@ pub async fn vacuum_journal(journal_dir: &Path, target_bytes: u64) -> u64 {
         return 0;
     }
     let arg = format!("--vacuum-size={target_bytes}");
-    let out = tokio::process::Command::new("journalctl")
-        .arg(&arg)
-        .output()
-        .await;
-    match out {
-        Ok(o) if o.status.success() => {}
-        Ok(o) => {
-            tracing::debug!(code = ?o.status.code(), "journal vacuum reported a non-zero status");
+    match ados_proc::run::run("journalctl", &[&arg], &[], JOURNAL_VACUUM_TIMEOUT).await {
+        ados_proc::run::RunOutcome::Exited { code: Some(0), .. } => {}
+        ados_proc::run::RunOutcome::Exited { code, .. } => {
+            tracing::debug!(?code, "journal vacuum reported a non-zero status");
         }
-        Err(e) => {
+        ados_proc::run::RunOutcome::TimedOut => {
+            tracing::warn!(
+                command = "journalctl --vacuum-size",
+                timeout_s = JOURNAL_VACUUM_TIMEOUT.as_secs(),
+                "journal_vacuum_timed_out"
+            );
+        }
+        ados_proc::run::RunOutcome::SpawnFailed(e) | ados_proc::run::RunOutcome::WaitFailed(e) => {
             tracing::debug!(error = %e, "journalctl not available for the vacuum");
             return 0;
         }

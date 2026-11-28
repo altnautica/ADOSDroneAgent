@@ -20,9 +20,11 @@ use std::sync::Arc;
 
 use ados_protocol::aux_egress::AuxEgress;
 use ados_protocol::aux_mux::AuxChannel;
+use ados_protocol::ipc::bind_command_socket;
+use ados_protocol::ipc::supervise::serve_supervised;
 use ados_protocol::pilot::{self, ActionResult, Request};
 use ados_protocol::shutdown::Shutdown;
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::UnixStream;
 use tokio::sync::{broadcast, mpsc};
 
 use crate::aux_consumer::PilotStateSink;
@@ -81,35 +83,18 @@ impl PilotStateSink for PilotRelay {
     }
 }
 
-/// Serve the socket until `shutdown` fires.
+/// Serve the socket until `shutdown` fires. A failed bind is retried and a
+/// broken listener is bound again ([`serve_supervised`]).
 pub async fn serve(relay: Arc<PilotRelay>, path: &Path, shutdown: Shutdown) {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = std::fs::remove_file(path);
-    let listener = match UnixListener::bind(path) {
-        Ok(l) => l,
-        Err(e) => {
-            tracing::warn!(path = %path.display(), error = %e, "pilot_relay_bind_failed");
-            return;
-        }
-    };
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660));
-    }
-    tracing::info!(path = %path.display(), "pilot_relay_listening");
-    loop {
-        tokio::select! {
-            accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => {
-                    tokio::spawn(client(Arc::clone(&relay), stream));
-                }
-                Err(e) => tracing::debug!(error = %e, "pilot_relay_accept_failed"),
-            },
-            _ = shutdown.wait() => return,
-        }
-    }
+    serve_supervised(
+        "pilot-relay",
+        || bind_command_socket(path, 0o660),
+        |stream| {
+            tokio::spawn(client(Arc::clone(&relay), stream));
+        },
+        shutdown,
+    )
+    .await;
 }
 
 async fn client(relay: Arc<PilotRelay>, stream: UnixStream) {

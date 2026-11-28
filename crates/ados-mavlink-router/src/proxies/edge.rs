@@ -1,25 +1,19 @@
-//! Shared plumbing for the direct-GCS proxy edges: bind retry with a listening
-//! flag, accept-error backoff, the per-client MAVLink framer, the UDP verdict
-//! cache and the UDP fan-out target set.
+//! Shared plumbing for the direct-GCS proxy edges: the listening flag, the
+//! per-client MAVLink framer, the UDP verdict cache and the UDP fan-out target
+//! set. Bind retry and accept-error backoff come from
+//! [`ados_protocol::ipc::supervise`].
 
 use std::collections::HashMap;
-use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 use ados_protocol::pairing_posture::Access;
-use ados_protocol::shutdown::Shutdown;
 
-use crate::connection::{ClientFramer, ClientOrigin, FcConnection, RECONNECT_INTERVAL};
+use crate::connection::{ClientFramer, ClientOrigin, FcConnection};
 
-/// Pause after a failed `accept`. An accept error (EMFILE, ENFILE, ENOBUFS)
-/// leaves the listener ready, so without a pause the loop spins a core.
-pub(super) const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(200);
-
-/// At most one `proxy_accept_failed` line per this window per listener.
-const ACCEPT_ERROR_LOG_EVERY: Duration = Duration::from_secs(10);
+pub(super) use ados_protocol::ipc::supervise::{bind_until, AcceptErrors};
 
 /// How often a live TCP or WebSocket session re-checks its admission against
 /// the current pairing posture.
@@ -69,57 +63,6 @@ impl ListeningGuard {
 impl Drop for ListeningGuard {
     fn drop(&mut self) {
         self.0.set(false);
-    }
-}
-
-/// Bind with `bind`, retrying every [`RECONNECT_INTERVAL`] with no cap until it
-/// succeeds or `cancel` fires (`None`). `on_error` logs each failure.
-pub(super) async fn bind_until<T, F, Fut>(
-    cancel: &Shutdown,
-    mut bind: F,
-    on_error: impl Fn(&std::io::Error),
-) -> Option<T>
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = std::io::Result<T>>,
-{
-    loop {
-        match bind().await {
-            Ok(bound) => return Some(bound),
-            Err(e) => on_error(&e),
-        }
-        tokio::select! {
-            _ = tokio::time::sleep(RECONNECT_INTERVAL) => {}
-            _ = cancel.wait() => return None,
-        }
-    }
-}
-
-/// Rate-limited logging plus backoff for failed `accept` calls.
-#[derive(Debug, Default)]
-pub(super) struct AcceptErrors {
-    last_log: Option<Instant>,
-    suppressed: u64,
-}
-
-impl AcceptErrors {
-    /// Record one failed accept on `port`: log it unless one was logged in the
-    /// last [`ACCEPT_ERROR_LOG_EVERY`], then wait [`ACCEPT_ERROR_BACKOFF`].
-    /// Returns whether this call logged.
-    pub(super) async fn on_error(&mut self, port: u16, e: &std::io::Error) -> bool {
-        let now = Instant::now();
-        let log = self
-            .last_log
-            .is_none_or(|at| now.saturating_duration_since(at) >= ACCEPT_ERROR_LOG_EVERY);
-        if log {
-            tracing::warn!(port, error = %e, suppressed = self.suppressed, "proxy_accept_failed");
-            self.last_log = Some(now);
-            self.suppressed = 0;
-        } else {
-            self.suppressed += 1;
-        }
-        tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
-        log
     }
 }
 

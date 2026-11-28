@@ -18,11 +18,8 @@ StartLimitIntervalSec=0
 # unit (the slice sets MemoryAccounting=yes).
 Slice=ados.slice
 Type=simple
-# The native bus is the only implementation; there is no Python fallback. exec
-# the binary when present (failing loudly if it is absent rather than running a
-# stale path); the installer provisions it best-effort. `exec` replaces the shell
-# image so the chosen binary owns the cgroup + restart track.
-ExecStart=/bin/sh -c 'if [ -x /opt/ados/bin/ados-swarmbus ]; then exec /opt/ados/bin/ados-swarmbus; else echo "ados-swarmbus binary missing; reinstall to fetch it" >&2; exit 1; fi'
+# The native bus is the only implementation; there is no Python fallback.
+ExecStart=/opt/ados/bin/ados-swarmbus
 Restart=always
 # Exit 0 means this node has nothing for the bus to run: a drone that has not
 # been given a fleet slot yet. It must not respawn every RestartSec; the

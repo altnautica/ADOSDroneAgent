@@ -485,6 +485,7 @@ mod install;
 mod payloads;
 mod readiness;
 mod refresh;
+mod signers;
 mod units;
 mod voxmap;
 

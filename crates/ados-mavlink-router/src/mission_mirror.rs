@@ -12,8 +12,8 @@
 //! could not complete, and when `MISSION_CURRENT.total` disagrees with the
 //! mirror. It starts only when no other component has had a transfer in flight
 //! for [`QUIET_BEFORE_DOWNLOAD`], aborts the moment one appears, waits
-//! [`ITEM_TIMEOUT`] per reply with [`RETRIES`] retries, and backs off 2, 4, 8,
-//! 16, then 30 s after a failure.
+//! [`ITEM_TIMEOUT`] per reply with [`RETRIES`] retries, and tries again a fixed
+//! [`RETRY_INTERVAL`] after a failure.
 //!
 //! The core ([`MirrorCore`]) is synchronous and clock-injected; the task in
 //! [`run`] feeds it frames and ticks and writes the result into the
@@ -30,6 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_protocol::flight_modes::{ArduPilotFirmware, MAV_AUTOPILOT_PX4};
+use ados_protocol::ipc::supervise::RETRY_INTERVAL;
 use ados_protocol::mavlink::ardupilotmega::{
     MavMessage, MavMissionResult, MISSION_ACK_DATA, MISSION_REQUEST_INT_DATA,
     MISSION_REQUEST_LIST_DATA,
@@ -51,8 +52,6 @@ pub const QUIET_BEFORE_DOWNLOAD: Duration = Duration::from_secs(3);
 pub const ITEM_TIMEOUT: Duration = Duration::from_secs(1);
 /// Retries per request before the download fails.
 pub const RETRIES: u8 = 3;
-/// Backoff after successive failures.
-const BACKOFF_S: [u64; 5] = [2, 4, 8, 16, 30];
 /// A capture with no progress for this long is dropped.
 const CAPTURE_STALE: Duration = Duration::from_secs(10);
 /// The mirror file under the runtime directory, rewritten on every change of
@@ -186,7 +185,6 @@ pub struct MirrorCore {
     download: Download,
     want_download: bool,
     not_before: Option<Instant>,
-    failures: usize,
     foreign_at: Option<Instant>,
     pub tracker: MissionTracker,
     last_total: Option<u16>,
@@ -213,7 +211,6 @@ impl MirrorCore {
             download: Download::Idle,
             want_download: false,
             not_before: None,
-            failures: 0,
             foreign_at: None,
             tracker: MissionTracker::default(),
             last_total: None,
@@ -454,7 +451,6 @@ impl MirrorCore {
 
     fn finish_download(&mut self) -> Vec<MavMessage> {
         self.download = Download::Idle;
-        self.failures = 0;
         self.downloads_ok += 1;
         let (ts, tc) = self.fc_target();
         vec![MavMessage::MISSION_ACK(MISSION_ACK_DATA {
@@ -467,10 +463,8 @@ impl MirrorCore {
     fn fail_download(&mut self, now: Instant) {
         self.download = Download::Idle;
         self.downloads_failed += 1;
-        let back = BACKOFF_S[self.failures.min(BACKOFF_S.len() - 1)];
-        self.failures += 1;
         self.want_download = true;
-        self.not_before = Some(now + Duration::from_secs(back));
+        self.not_before = Some(now + RETRY_INTERVAL);
     }
 
     /// Advance timers and start a wanted download; returns frames to send.

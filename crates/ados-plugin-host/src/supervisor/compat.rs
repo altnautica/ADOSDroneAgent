@@ -226,15 +226,15 @@ impl PluginSupervisor {
     }
 
     /// Reject an agent half from a non-first-party signer on a service backend
-    /// that enforces no sandbox. Every sandbox-enforced capability would be
-    /// granted in name only there, so only a first-party plugin, whose
-    /// behaviour is known, may run.
+    /// that enforces no sandbox, or only part of it (systemd older than 249).
+    /// Every sandbox-enforced capability would be granted in name only there,
+    /// so only a first-party plugin, whose behaviour is known, may run.
     pub(super) fn reject_unsandboxed_third_party(
         &self,
         manifest: &PluginManifest,
         first_party: bool,
     ) -> Result<(), LifecycleError> {
-        if manifest.is_subprocess_agent() && !self.backend.enforces_sandbox() && !first_party {
+        if manifest.is_subprocess_agent() && !self.backend.sandbox_complete() && !first_party {
             return Err(SupervisorError(
                 "refused: sandbox_unavailable_first_party_only".to_string(),
             )

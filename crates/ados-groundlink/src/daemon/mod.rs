@@ -265,13 +265,29 @@ async fn run_service() -> Result<()> {
     // Python pair manager to call). Spawned before the role dispatch so it is
     // reachable regardless of which role loop runs below. Only the direct role
     // transmits for a fleet, so only it may hand the uplink to a phone.
+    //
+    // A failed bind (the run dir not there yet) is retried on the fixed
+    // recovery cadence instead of leaving the commands dark for the process
+    // life; only the first failure of a run of them is logged as a warning.
     let direct_role = matches!(role, Role::Direct);
     tokio::spawn(async move {
         // Honour ADOS_RUN_DIR so a redirected runtime layout (a non-root dev host
         // or a test) places the socket alongside the other run-dir sockets.
         let sock = crate::paths::run_path("groundlink-cmd.sock");
-        if let Err(e) = crate::cmdsock::serve(std::path::Path::new(&sock), direct_role).await {
-            tracing::warn!(error = %e, path = %sock, "groundlink command socket exited");
+        let mut failing = false;
+        loop {
+            let error = match crate::cmdsock::serve(std::path::Path::new(&sock), direct_role).await
+            {
+                Err(e) => e.to_string(),
+                Ok(()) => "serve loop returned".to_owned(),
+            };
+            if failing {
+                tracing::debug!(error = %error, path = %sock, "groundlink command socket still down");
+            } else {
+                tracing::warn!(error = %error, path = %sock, "groundlink command socket exited");
+                failing = true;
+            }
+            tokio::time::sleep(ados_protocol::ipc::supervise::RETRY_INTERVAL).await;
         }
     });
 

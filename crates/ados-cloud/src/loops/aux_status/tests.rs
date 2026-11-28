@@ -299,7 +299,7 @@ fn a_disabled_lane_is_retested_rather_than_latched_off_for_the_process() {
     let until = disabled_until.expect("stood down");
     assert!(until > now, "the stand-down must be in the future");
     assert!(
-        until <= now + DISABLED_RECHECK,
+        until <= now + RETRY_INTERVAL,
         "the stand-down must expire, so a re-enabled lane recovers on its own"
     );
 }
@@ -307,8 +307,8 @@ fn a_disabled_lane_is_retested_rather_than_latched_off_for_the_process() {
 #[test]
 fn a_lane_left_disabled_extends_its_stand_down_without_relatching_the_log() {
     // Each retest that still finds the lane disabled pushes the window out
-    // again, so a permanently disabled lane costs one attempt a minute
-    // rather than one per status tick.
+    // again, so a permanently disabled lane costs one attempt per retry
+    // interval rather than one per status tick.
     let mut counters = ProducerCounters::default();
     let mut disabled_until = None;
     let mut backoff = None;
@@ -323,7 +323,7 @@ fn a_lane_left_disabled_extends_its_stand_down_without_relatching_the_log() {
     );
     let after_first = disabled_until.expect("stood down");
 
-    let later = first + DISABLED_RECHECK;
+    let later = first + RETRY_INTERVAL;
     record_send_error(
         &AuxEgressError::Disabled,
         &mut counters,

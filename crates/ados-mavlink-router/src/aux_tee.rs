@@ -39,8 +39,11 @@
 //!   producer. If the aux socket stalls, this task falls behind and the runtime
 //!   discards the frames it missed — the FC read loop, the IPC socket, and the
 //!   proxies are untouched. The number skipped is counted, not guessed at.
-//! * **Bounded, self-limiting recovery.** A lane that will not open backs off
-//!   exponentially instead of hammering the radio's command socket.
+//! * **Paced recovery.** A lane that will not open, or that the operator has
+//!   switched off, is re-tried every
+//!   [`RETRY_INTERVAL`](ados_protocol::ipc::supervise::RETRY_INTERVAL) instead
+//!   of on every frame, so the radio's command socket never sees a connection
+//!   storm.
 //!
 //! ## Which frames are shed first
 //!
@@ -104,20 +107,6 @@ pub const DEFAULT_BURST_BYTES: f64 = 32_768.0;
 /// budget that heartbeat, position, status text and command acknowledgements
 /// need. Half the burst leaves bulk a working share on an idle link.
 pub const DEFAULT_BULK_RESERVE_BYTES: f64 = 16_384.0;
-
-/// First retry delay after a failed attempt to open the aux lane.
-const OPEN_BACKOFF_MIN: Duration = Duration::from_secs(1);
-
-/// Ceiling on the retry delay, so a radio that is down for a long time is
-/// probed occasionally rather than continuously.
-const OPEN_BACKOFF_MAX: Duration = Duration::from_secs(60);
-
-/// Re-check interval once the operator dead switch is found off.
-///
-/// The refusal is reported once and then the tee idles. It still re-checks this
-/// slowly so that enabling the lane and restarting the radio recovers on its
-/// own, without an operator having to remember to restart this service too.
-const DISABLED_RECHECK: Duration = Duration::from_secs(300);
 
 /// How often the counters are logged (only when something changed).
 const COUNTER_REPORT_INTERVAL: Duration = Duration::from_secs(60);
@@ -231,14 +220,15 @@ pub struct TeeCountersSnapshot {
 
 /// Retry gate for opening the aux lane.
 ///
-/// Holds the backoff so a radio that is not up (or a lane the operator has
-/// forbidden) is retried on a schedule rather than on every single frame, which
-/// at telemetry rates would be a command-socket connection storm.
-#[derive(Debug)]
+/// Holds the next attempt time so a radio that is not up (or a lane the
+/// operator has forbidden) is retried every
+/// [`RETRY_INTERVAL`](ados_protocol::ipc::supervise::RETRY_INTERVAL) rather
+/// than on every single frame, which at telemetry rates would be a
+/// command-socket connection storm.
+#[derive(Debug, Default)]
 struct LaneGate {
     /// When the next open may be attempted. `None` means immediately.
     next_attempt: Option<Instant>,
-    backoff: Duration,
     /// Whether the current outage has already been logged, so a long outage
     /// produces one line rather than one per retry.
     outage_logged: bool,

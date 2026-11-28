@@ -138,14 +138,34 @@ pub(super) fn summarize_precheck(outcomes: &[InjectionPrepOutcome]) -> BindPrech
 /// the bind. Returns whether it exited successfully.
 #[cfg(target_os = "linux")]
 async fn run_iface_cmd(bin: &str, args: &[&str]) -> bool {
-    matches!(
-        tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            tokio::process::Command::new(bin).args(args).output(),
-        )
-        .await,
-        Ok(Ok(o)) if o.status.success()
-    )
+    iface_cmd_stdout(bin, args).await.is_some()
+}
+
+/// How long one interface-management command may run before it is killed.
+#[cfg(target_os = "linux")]
+const IFACE_CMD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Run `bin args` bounded by [`IFACE_CMD_TIMEOUT`] (killed on timeout or when
+/// the bind drops the future). The stdout of a zero exit, `None` otherwise; a
+/// timeout is logged with the command name.
+#[cfg(target_os = "linux")]
+async fn iface_cmd_stdout(bin: &str, args: &[&str]) -> Option<String> {
+    match ados_proc::run::run(bin, args, &[], IFACE_CMD_TIMEOUT).await {
+        ados_proc::run::RunOutcome::Exited {
+            code: Some(0),
+            stdout,
+            ..
+        } => Some(stdout),
+        ados_proc::run::RunOutcome::TimedOut => {
+            tracing::warn!(
+                command = bin,
+                timeout_s = IFACE_CMD_TIMEOUT.as_secs(),
+                "bind_iface_cmd_timed_out"
+            );
+            None
+        }
+        _ => None,
+    }
 }
 
 /// Read the operating mode (`monitor` | `managed` | …) of an injection iface from
@@ -154,19 +174,8 @@ async fn run_iface_cmd(bin: &str, args: &[&str]) -> bool {
 /// dependency on `ados-radio` (which would be heavy + cyclic from the supervisor).
 #[cfg(target_os = "linux")]
 async fn read_injection_iface_mode(iface: &str) -> Option<String> {
-    let out = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        tokio::process::Command::new("iw")
-            .args([iface, "info"])
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    parse_iface_mode(&String::from_utf8_lossy(&out.stdout))
+    let stdout = iface_cmd_stdout("iw", &[iface, "info"]).await?;
+    parse_iface_mode(&stdout)
 }
 
 /// Pure parse of the `type <mode>` line out of `iw <iface> info`. Unit-tested

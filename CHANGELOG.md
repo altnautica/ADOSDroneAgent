@@ -6,6 +6,26 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.124.32] - 2026-11-28
+
+### Added
+- `GET /api/plugins/signers` lists the extension signer keys the node trusts (enrolled, not revoked), so Mission Control can verify an extension signed by a fleet's own key.
+
+### Changed
+- Services whose binary is optional start it directly with `ConditionFileIsExecutable=`; a missing binary is skipped and reads as idle with the reason `condition_unmet`, never as a running service.
+- Command sockets (GNSS, pilot relay, encoder control, the clock relay sockets, the ground-link daemon) are supervised: a failed bind retries every 3 s with no cap and a broken listener is rebound. The pilot relay and encoder control sockets check the peer.
+- Recovery loops that backed off to 30 s, 60 s or 300 s (aux lanes, mission mirror, aux status) retry on a fixed 3 s interval.
+- On systemd older than 249 the plugin sandbox is incomplete, so only first-party plugins are admitted there.
+- A malformed `config.yaml` makes the video, mesh and network status routes answer with `configError` and no values instead of reporting defaults; the dashboard, cockpit, terminal UI, Mission Control and the Android app show the error.
+- The cockpit hides every secret field the config schema marks secret, and bounds the mesh channel at 1 to 13.
+- ADOS Pilot writes its settings through one writer that coalesces by key and syncs each file before the rename, so a burst of changes cannot leave a torn or stale file.
+
+### Fixed
+- A rollback restarts every service whose binary it restored.
+- Journal vacuum, key generation, radio driver reload and interface commands during bind run with a timeout and are killed when it expires.
+- The ground-station fleet reconcilers start even when the aux link is not open at boot.
+- A missing alert string or an unreadable sensor-profile rule no longer stops ADOS Pilot.
+
 ## [0.124.31] - 2026-11-24
 
 ### Changed

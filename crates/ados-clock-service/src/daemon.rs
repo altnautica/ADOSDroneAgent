@@ -138,16 +138,13 @@ async fn run_async() -> anyhow::Result<()> {
     // `clock_mode: lockstep` the relay is also the barrier: the pilot, the
     // router's control lanes and opted-in plugins register on the
     // participants socket, and each grant is acknowledged once all are done.
+    // Each relay socket re-binds on its own, so the relay never dies with one.
     let gate = ados_config::simulation::read_gate(&config);
     if let Some(listen) = ados_time::plugin_feed(&gate) {
-        tokio::spawn(async move {
-            let run_dir = ados_protocol::paths::run_dir();
-            let socket = ados_time::relay_socket(&run_dir);
-            let participants = ados_time::lockstep_socket(&gate, &run_dir);
-            if let Err(e) = ados_time::relay(listen, socket, participants).await {
-                tracing::error!(error = %e, %listen, "simclock_relay_failed");
-            }
-        });
+        let run_dir = ados_protocol::paths::run_dir();
+        let socket = ados_time::relay_socket(&run_dir);
+        let participants = ados_time::lockstep_socket(&gate, &run_dir);
+        tokio::spawn(ados_time::relay(listen, socket, participants));
     }
     let (mut tap, stats) = crate::spawn_bus(&socket)?;
     let mut engine = Engine::new(Some(ChronySink::new(CHRONY_SOCK)), sim_floor);

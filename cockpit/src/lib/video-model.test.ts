@@ -18,6 +18,13 @@ describe("video reads", () => {
     expect(parseVideoConfig(null)).toBeNull();
   });
 
+  it("carries the agent's config load error with no values", () => {
+    const bad = parseVideoConfig({ configError: "config unparseable", adaptive: {} });
+    expect(bad?.configError).toBe("config unparseable");
+    expect(bad?.radio.channel).toBeNull();
+    expect(CFG?.configError).toBeNull();
+  });
+
   it("keeps only cameras with a device path and leaves missing latency null", () => {
     expect(parseCameras({ cameras: [{ device_path: "/dev/video0", type: "usb", label: "Cam" }, { label: "x" }] })).toHaveLength(1);
     expect(parseLatency({ samples: 3 })).toEqual({ latestMs: null, ewmaMs: null, samples: 3, source: null });

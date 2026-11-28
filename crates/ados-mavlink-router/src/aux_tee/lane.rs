@@ -4,11 +4,9 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use ados_protocol::aux_egress::AuxEgressError;
+use ados_protocol::ipc::supervise::RETRY_INTERVAL;
 
-use super::{
-    LaneGate, TeeCounters, TeeCountersSnapshot, DISABLED_RECHECK, OPEN_BACKOFF_MAX,
-    OPEN_BACKOFF_MIN,
-};
+use super::{LaneGate, TeeCounters, TeeCountersSnapshot};
 
 impl TeeCounters {
     /// A consistent-enough point-in-time copy for logging and status surfaces.
@@ -26,16 +24,6 @@ impl TeeCounters {
     }
 }
 
-impl Default for LaneGate {
-    fn default() -> Self {
-        Self {
-            next_attempt: None,
-            backoff: OPEN_BACKOFF_MIN,
-            outage_logged: false,
-        }
-    }
-}
-
 impl LaneGate {
     pub(super) fn may_attempt(&self, now: Instant) -> bool {
         self.next_attempt.is_none_or(|at| now >= at)
@@ -45,24 +33,25 @@ impl LaneGate {
     /// short-circuits before the gate is consulted.
     pub(super) fn on_open(&mut self) {
         self.next_attempt = None;
-        self.backoff = OPEN_BACKOFF_MIN;
         self.outage_logged = false;
         tracing::info!("mavlink_aux_lane_open");
     }
 
-    /// The operator dead switch is off. Reported once, then re-checked slowly.
+    /// The operator dead switch is off. Reported once, then re-checked every
+    /// [`RETRY_INTERVAL`], so re-enabling the lane recovers on its own.
     pub(super) fn on_disabled(&mut self, now: Instant) {
         if !self.outage_logged {
             self.outage_logged = true;
             tracing::info!(
-                recheck_s = DISABLED_RECHECK.as_secs(),
+                recheck_s = RETRY_INTERVAL.as_secs(),
                 "mavlink_aux_lane_disabled"
             );
         }
-        self.next_attempt = Some(now + DISABLED_RECHECK);
+        self.next_attempt = Some(now + RETRY_INTERVAL);
     }
 
-    /// The lane could not be opened, or a send failed. Backs off exponentially.
+    /// The lane could not be opened, or a send failed. Retried after
+    /// [`RETRY_INTERVAL`].
     pub(super) fn on_failure(&mut self, now: Instant, error: &AuxEgressError) {
         if !self.outage_logged {
             self.outage_logged = true;
@@ -70,8 +59,7 @@ impl LaneGate {
         } else {
             tracing::debug!(error = %error, "mavlink_aux_lane_still_unavailable");
         }
-        self.next_attempt = Some(now + self.backoff);
-        self.backoff = (self.backoff * 2).min(OPEN_BACKOFF_MAX);
+        self.next_attempt = Some(now + RETRY_INTERVAL);
     }
 }
 

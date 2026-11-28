@@ -7,6 +7,10 @@ PartOf=ados-supervisor.service
 # enabled marker mirrors sensors.hub.transport). Either one suffices.
 ConditionPathExists=|/run/ados/sensor-hub-present
 ConditionPathExists=|/etc/ados/sensorhub-enabled
+# The native hub binary is fetched best-effort; until it lands systemd skips
+# the unit and the supervisor reports it idle (condition_unmet). A plain
+# (non-`|`) condition must hold in addition to one of the triggers above.
+ConditionFileIsExecutable=/opt/ados/bin/ados-sensorhub
 # Publishes onto the sensor bus ados-clock brokers.
 After=ados-clock.service
 Wants=ados-clock.service
@@ -16,9 +20,7 @@ StartLimitIntervalSec=0
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are observable.
 Slice=ados.slice
 Type=simple
-# The native hub binary is fetched best-effort; until it lands the guard execs
-# /bin/true so the unit is a clean no-op rather than a restart loop.
-ExecStart=/bin/sh -c 'if [ -x /opt/ados/bin/ados-sensorhub ]; then exec /opt/ados/bin/ados-sensorhub; else exec /bin/true; fi'
+ExecStart=/opt/ados/bin/ados-sensorhub
 # SIGHUP re-reads the config and reconnects the transport.
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=always

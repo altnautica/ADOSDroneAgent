@@ -272,6 +272,44 @@ mod tests {
         }
     }
 
+    /// Every shipped unit file, read from the repo's `data/systemd/`.
+    fn shipped_units() -> Vec<(String, String)> {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/systemd");
+        let units = read_units(&[dir]);
+        assert!(!units.is_empty(), "no unit files under {dir}");
+        units
+    }
+
+    #[test]
+    fn shipped_units_resolve_to_the_binary_they_run() {
+        let units = shipped_units();
+        for bin in ["ados-supervisor", "ados-crsf", "ados-video"] {
+            let dest = PathBuf::from(format!("/opt/ados/bin/{bin}"));
+            assert_eq!(
+                units_running(&[dest], &units),
+                vec![format!("{bin}.service")],
+                "rollback must find the unit running {bin}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_shipped_unit_wraps_its_main_process_in_a_shell() {
+        for (name, body) in shipped_units() {
+            for line in body.lines() {
+                let Some(cmd) = line.trim().strip_prefix("ExecStart=") else {
+                    continue;
+                };
+                let runs_ados_bin = cmd.contains("/opt/ados/bin/");
+                let shell = cmd.starts_with("/bin/sh ") || cmd.starts_with("/bin/bash ");
+                assert!(
+                    !(runs_ados_bin && shell),
+                    "{name}: ExecStart hides an /opt/ados binary behind a shell"
+                );
+            }
+        }
+    }
+
     #[test]
     fn restore_swaps_and_is_its_own_inverse() {
         let (_dir, d) = tmp();

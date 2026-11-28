@@ -53,6 +53,7 @@ mod broadcast;
 mod client_conn;
 mod listener;
 mod rpc;
+pub mod supervise;
 pub(crate) use broadcast::*;
 pub use listener::*;
 pub use rpc::*;

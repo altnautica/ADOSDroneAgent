@@ -248,23 +248,41 @@ mod linux {
     /// never the management interface (the radio crate excludes the default-route
     /// iface), so a failed unload/reload degrades rather than severing a link.
     pub fn reload_module() {
-        let unload = std::process::Command::new("modprobe")
-            .args(["-r", MODULE_NAME])
-            .status();
-        match unload {
-            Ok(s) if s.success() => {}
-            Ok(s) => tracing::warn!(code = ?s.code(), "rtl_modprobe_unload_failed"),
-            Err(e) => tracing::warn!(error = %e, "rtl_modprobe_unload_error"),
+        modprobe(&["-r", MODULE_NAME], "rtl_modprobe_unload");
+        if modprobe(&[MODULE_NAME], "rtl_modprobe_reload") {
+            tracing::info!("rtl_modprobe_reloaded");
         }
-        let reload = std::process::Command::new("modprobe")
-            .arg(MODULE_NAME)
-            .status();
-        match reload {
-            Ok(s) if s.success() => {
-                tracing::info!("rtl_modprobe_reloaded");
+    }
+
+    /// How long one `modprobe` may run before it is killed. A driver stuck in
+    /// its unload path must not hold the thread that called the reload.
+    const MODPROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// Run `modprobe args`, bounded by [`MODPROBE_TIMEOUT`]. Logs a failure
+    /// under `event` and returns whether it exited 0.
+    fn modprobe(args: &[&str], event: &'static str) -> bool {
+        let mut cmd = std::process::Command::new("modprobe");
+        cmd.args(args);
+        match ados_proc::run::run_blocking(cmd, MODPROBE_TIMEOUT) {
+            ados_proc::run::RunOutcome::Exited { code: Some(0), .. } => true,
+            ados_proc::run::RunOutcome::Exited { code, .. } => {
+                tracing::warn!(event, ?code, "rtl_modprobe_failed");
+                false
             }
-            Ok(s) => tracing::warn!(code = ?s.code(), "rtl_modprobe_reload_failed"),
-            Err(e) => tracing::warn!(error = %e, "rtl_modprobe_reload_error"),
+            ados_proc::run::RunOutcome::TimedOut => {
+                tracing::warn!(
+                    event,
+                    command = "modprobe",
+                    timeout_s = MODPROBE_TIMEOUT.as_secs(),
+                    "rtl_modprobe_timed_out"
+                );
+                false
+            }
+            ados_proc::run::RunOutcome::SpawnFailed(e)
+            | ados_proc::run::RunOutcome::WaitFailed(e) => {
+                tracing::warn!(event, error = %e, "rtl_modprobe_error");
+                false
+            }
         }
     }
 

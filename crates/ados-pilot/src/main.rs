@@ -40,15 +40,27 @@ async fn main() {
     // the barrier the simulator waits on at each grant.
     daemon.lockstep = ados_time::lockstep_socket(&gate, &ados_protocol::paths::run_dir());
     let setup = ados_pilot::setup::service::start(&daemon);
+    let persister = daemon.persister.clone();
     let run = daemon.run(Some(setup));
-    tokio::select! {
-        r = run => {
-            if let Err(e) = r {
+    let failed = tokio::select! {
+        r = run => match r {
+            Err(e) => {
                 tracing::error!(error = %e, "pilot_service_failed");
-                std::process::exit(1);
+                true
             }
+            Ok(()) => false,
+        },
+        _ = shutdown() => {
+            tracing::info!("pilot_service_stopping");
+            false
         }
-        _ = shutdown() => tracing::info!("pilot_service_stopping"),
+    };
+    // Write any setting still queued before the process ends.
+    if let Err(e) = tokio::task::spawn_blocking(move || persister.flush()).await {
+        tracing::warn!(error = %e, "pilot_config_persist_failed");
+    }
+    if failed {
+        std::process::exit(1);
     }
 }
 

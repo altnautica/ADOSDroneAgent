@@ -61,7 +61,7 @@ fn role_body_is_the_golden_shape() {
         "ados-wfb-receiver.service",
     ]);
     assert_eq!(
-        role_body("relay", "relay"),
+        role_body("relay", &Ok("relay".to_string())),
         json!({
             "role": "relay",
             "configured": "relay",
@@ -71,7 +71,7 @@ fn role_body_is_the_golden_shape() {
         })
     );
     assert_eq!(
-        role_body("direct", "direct")["units"],
+        role_body("direct", &Ok("direct".to_string()))["units"],
         json!(["ados-wfb-rx.service"])
     );
 }
@@ -79,22 +79,13 @@ fn role_body_is_the_golden_shape() {
 #[test]
 fn role_config_default_is_direct_when_section_absent() {
     let env = with_env(Some("direct"), "agent:\n  profile: ground_station\n");
-    let cfg = MeshRouteConfig::load_from(&env.config);
-    assert_eq!(cfg.ground_station.role, "direct");
+    assert_eq!(configured_role_at(&env.config).unwrap(), "direct");
 }
 
 #[test]
 fn mesh_config_defaults_match_the_model_when_the_section_is_absent() {
     // A config with no ground_station section reads the MeshConfig defaults.
     let env = with_env(Some("direct"), "agent:\n  profile: ground_station\n");
-    let mesh = MeshRouteConfig::load_from(&env.config).ground_station.mesh;
-    let body = json!({
-        "mesh_id": mesh.mesh_id,
-        "carrier": mesh.carrier,
-        "channel": mesh.channel,
-        "bat_iface": mesh.bat_iface,
-        "interface_override": mesh.interface_override,
-    });
     let want = json!({
         "mesh_id": null,
         "carrier": "802.11s",
@@ -102,23 +93,15 @@ fn mesh_config_defaults_match_the_model_when_the_section_is_absent() {
         "bat_iface": "bat0",
         "interface_override": null,
     });
-    assert_eq!(body, want);
+    assert_eq!(mesh_config_body(mesh_config_at(&env.config)), want);
 }
 
 #[test]
 fn mesh_config_reads_the_configured_values() {
     let body = "ground_station:\n  mesh:\n    mesh_id: site-a\n    carrier: ibss\n    channel: 6\n    bat_iface: bat1\n    interface_override: wlan2\n";
     let env = with_env(Some("direct"), body);
-    let mesh = MeshRouteConfig::load_from(&env.config).ground_station.mesh;
-    let got = json!({
-        "mesh_id": mesh.mesh_id,
-        "carrier": mesh.carrier,
-        "channel": mesh.channel,
-        "bat_iface": mesh.bat_iface,
-        "interface_override": mesh.interface_override,
-    });
     assert_eq!(
-        got,
+        mesh_config_body(mesh_config_at(&env.config)),
         json!({
             "mesh_id": "site-a",
             "carrier": "ibss",
@@ -127,6 +110,27 @@ fn mesh_config_reads_the_configured_values() {
             "interface_override": "wlan2",
         })
     );
+}
+
+#[test]
+fn malformed_config_reports_config_error_not_defaults() {
+    let env = with_env(
+        Some("direct"),
+        "ground_station:\n  mesh:\n    channel: not-a-number\n",
+    );
+    let body = mesh_config_body(mesh_config_at(&env.config));
+    assert!(body["configError"].as_str().is_some_and(|e| !e.is_empty()));
+    assert!(body.get("channel").is_none(), "default leaked: {body}");
+
+    let env = with_env(Some("direct"), "ground_station: [unterminated\n");
+    let role = role_body("direct", &configured_role_at(&env.config));
+    assert!(role.get("configured").is_none(), "default leaked: {role}");
+    assert!(role["configError"].as_str().is_some());
+}
+
+#[test]
+fn mesh_slice_conforms_to_the_schema() {
+    ados_config::schema::assert_slice_conforms::<MeshConfig>(MESH_POINTER);
 }
 
 #[test]

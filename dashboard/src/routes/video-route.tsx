@@ -47,6 +47,9 @@ interface VideoConfigResponse {
     available?: boolean;
     adaptive_bitrate_enabled?: boolean;
   };
+  // Set when the agent cannot load config.yaml; radio and encoder are then
+  // omitted rather than reported at their defaults.
+  configError?: string;
 }
 
 interface VideoLatencyResponse {
@@ -119,6 +122,7 @@ export function VideoRoute() {
   const enc = config.data?.encoder;
   const radio = config.data?.radio;
   const adaptive = config.data?.adaptive;
+  const configError = config.data?.configError;
   const fecRatio =
     radio?.fec_k != null && radio?.fec_n != null
       ? `${radio.fec_k} / ${radio.fec_n} (${radio.fec_k > 0 ? Math.round(((radio.fec_n - radio.fec_k) / radio.fec_k) * 100) : 0}%)`
@@ -157,6 +161,9 @@ export function VideoRoute() {
             <CardTitle>{t("video.route.encoder")}</CardTitle>
           </CardHeader>
           <CardContent>
+            {configError ? (
+              <ReadErrorCard message={t("video.route.configError", { error: configError })} />
+            ) : (
             <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
               <div className="text-xs text-muted-foreground">{t("video.fields.codec")}</div>
               <div className="font-mono">{enc?.codec ?? "—"}</div>
@@ -171,6 +178,7 @@ export function VideoRoute() {
               <div className="text-xs text-muted-foreground">{t("video.fields.bitrate")}</div>
               <div className="font-mono">{fmtBitrate(enc?.bitrate_kbps ?? null)}</div>
             </div>
+            )}
           </CardContent>
         </Card>
 
@@ -180,6 +188,9 @@ export function VideoRoute() {
             <CardTitle>{t("video.route.radio")}</CardTitle>
           </CardHeader>
           <CardContent>
+            {configError ? (
+              <ReadErrorCard message={t("video.route.configError", { error: configError })} />
+            ) : (
             <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
               <div className="text-xs text-muted-foreground">{t("wfb.fields.channel")}</div>
               <div className="font-mono">{radio?.channel ?? "—"}</div>
@@ -204,6 +215,7 @@ export function VideoRoute() {
               <div className="text-xs text-muted-foreground">{t("video.fields.preset")}</div>
               <div className="font-mono">{radio?.preset ?? "—"}</div>
             </div>
+            )}
           </CardContent>
         </Card>
         )}

@@ -120,8 +120,14 @@ pub trait ServiceBackend: Send + Sync {
     /// Run a readiness probe to completion; `Ok` on exit 0.
     fn probe(&self, probe: &ProbeSpec) -> Result<(), SupervisorError>;
     /// Whether this backend applies the capability sandbox the unit spec
-    /// carries. A backend that does not may run first-party plugins only.
+    /// carries: plugin units run as the plugin's own user, under the
+    /// hardening and the loopback guard.
     fn enforces_sandbox(&self) -> bool;
+    /// Whether every directive of that sandbox is enforced on this host. An
+    /// incomplete sandbox may run first-party plugins only.
+    fn sandbox_complete(&self) -> bool {
+        self.enforces_sandbox()
+    }
 }
 
 /// The backend for this host: launchd on macOS, systemd elsewhere.

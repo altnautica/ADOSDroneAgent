@@ -14,7 +14,10 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ados_config::simulation::{ClockMode, SimulationGate};
+use ados_protocol::ipc::supervise::{bind_until, serve_supervised, ACCEPT_ERROR_BACKOFF};
+use ados_protocol::shutdown::Shutdown;
 use tokio::io::AsyncReadExt;
+use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 
 pub mod barrier;
@@ -129,24 +132,15 @@ pub const MAX_FOLLOWERS: usize = 64;
 
 /// Bind a Unix stream socket every plugin user may connect to (mode 0666),
 /// replacing a stale one.
-fn bind_open(socket: &Path) -> std::io::Result<tokio::net::UnixListener> {
+fn bind_open(socket: &Path) -> std::io::Result<UnixListener> {
     use std::os::unix::fs::PermissionsExt;
     if let Some(dir) = socket.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let _ = std::fs::remove_file(socket);
-    let unix = tokio::net::UnixListener::bind(socket)?;
+    let unix = UnixListener::bind(socket)?;
     std::fs::set_permissions(socket, std::fs::Permissions::from_mode(0o666))?;
     Ok(unix)
-}
-
-async fn accept_on(
-    l: Option<&tokio::net::UnixListener>,
-) -> std::io::Result<tokio::net::UnixStream> {
-    match l {
-        Some(l) => l.accept().await.map(|(s, _)| s),
-        None => std::future::pending().await,
-    }
 }
 
 /// One participant's reports (`done_ns` and its flags), `None` when it left.
@@ -154,11 +148,7 @@ type Report = (u64, Option<wire::Done>);
 
 /// Read one participant's `DONE` frames until it disconnects or sends
 /// anything else.
-async fn read_participant(
-    id: u64,
-    mut s: tokio::net::UnixStream,
-    tx: mpsc::UnboundedSender<Report>,
-) {
+async fn read_participant(id: u64, mut s: UnixStream, tx: mpsc::UnboundedSender<Report>) {
     let mut buf = [0u8; wire::DONE_LEN];
     while s.read_exact(&mut buf).await.is_ok() {
         match wire::Done::decode(&buf) {
@@ -181,32 +171,87 @@ async fn read_participant(
 ///
 /// With `participants` (lockstep), the relay is also the barrier
 /// ([`barrier::Barrier`]): lanes register on that socket and report `DONE`,
-/// and each grant's `ACK` goes back to the tick's sender from `listen`. Runs
-/// until a socket fails.
-pub async fn relay(
+/// and each grant's `ACK` goes back to the tick's sender from `listen`.
+///
+/// Each socket is supervised on its own ([`serve_supervised`],
+/// [`bind_until`]): one that fails to bind, or breaks, is bound again every
+/// [`RETRY_INTERVAL`](ados_protocol::ipc::supervise::RETRY_INTERVAL) while the
+/// others keep working. Runs until its task is dropped.
+pub async fn relay(listen: SocketAddr, socket: PathBuf, participants: Option<PathBuf>) {
+    // Never fired: the relay lives exactly as long as its task.
+    let shutdown = Shutdown::new();
+    let lockstep = participants.is_some();
+    let (follower_tx, follower_rx) = mpsc::channel::<UnixStream>(MAX_FOLLOWERS);
+    let (part_tx, part_rx) = mpsc::channel::<UnixStream>(MAX_FOLLOWERS);
+    let followers = serve_supervised(
+        "simclock-relay",
+        || bind_open(&socket),
+        move |s| {
+            // Full only under a connect flood; the dropped follower reconnects.
+            let _ = follower_tx.try_send(s);
+        },
+        shutdown.clone(),
+    );
+    let parts = async {
+        match &participants {
+            Some(path) => {
+                serve_supervised(
+                    "simclock-participants",
+                    || bind_open(path),
+                    move |s| {
+                        let _ = part_tx.try_send(s);
+                    },
+                    shutdown.clone(),
+                )
+                .await
+            }
+            None => std::future::pending().await,
+        }
+    };
+    let udp_feed = feed(listen, follower_rx, part_rx, lockstep, &shutdown);
+    tokio::join!(followers, parts, udp_feed);
+}
+
+/// The UDP side of the relay: bind `listen` (retried while it fails), then
+/// fan each tick out to the followers and run the lockstep barrier over the
+/// participants the socket servers hand in.
+async fn feed(
     listen: SocketAddr,
-    socket: PathBuf,
-    participants: Option<PathBuf>,
-) -> std::io::Result<()> {
-    let udp = tokio::net::UdpSocket::bind(listen).await?;
-    let unix = bind_open(&socket)?;
-    let parts = participants.as_deref().map(bind_open).transpose()?;
-    tracing::info!(%listen, socket = %socket.display(), lockstep = parts.is_some(), "simclock_relay_listening");
+    mut follower_rx: mpsc::Receiver<UnixStream>,
+    mut part_rx: mpsc::Receiver<UnixStream>,
+    lockstep: bool,
+    shutdown: &Shutdown,
+) {
+    let mut bind_logged = false;
+    let bound = bind_until(
+        shutdown,
+        || tokio::net::UdpSocket::bind(listen),
+        |e| {
+            if !bind_logged {
+                bind_logged = true;
+                tracing::warn!(error = %e, %listen, "simclock_feed_bind_failed");
+            }
+        },
+    )
+    .await;
+    let Some(udp) = bound else {
+        return;
+    };
+    tracing::info!(%listen, lockstep, "simclock_relay_listening");
     let (report_tx, mut reports) = mpsc::unbounded_channel::<Report>();
     let mut barrier = barrier::Barrier::default();
-    let mut followers: Vec<tokio::net::UnixStream> = Vec::new();
+    let mut followers: Vec<UnixStream> = Vec::new();
+    let mut recv_failing = false;
     let mut buf = [0u8; 64];
     loop {
         let release = tokio::select! {
-            a = unix.accept() => {
-                let (s, _) = a?;
+            Some(s) = follower_rx.recv() => {
                 if followers.len() < MAX_FOLLOWERS {
                     followers.push(s);
                 }
                 None
             }
-            a = accept_on(parts.as_ref()) => {
-                let s = a?;
+            Some(s) = part_rx.recv() => {
                 match barrier.join() {
                     Some(id) => {
                         tracing::info!(id, parts = barrier.parts(), "simclock_participant_joined");
@@ -232,22 +277,34 @@ pub async fn relay(
                     r
                 }
             },
-            r = udp.recv_from(&mut buf) => {
-                let (n, from) = r?;
-                let d = &buf[..n];
-                match wire::Tick::decode(d) {
-                    Some(tick) => {
-                        // A whole tick or nothing: a partial write would misframe.
-                        followers.retain(|s| matches!(s.try_write(d), Ok(w) if w == d.len()));
-                        if parts.is_some() {
-                            barrier.tick(&tick, from, Instant::now())
-                        } else {
-                            None
+            r = udp.recv_from(&mut buf) => match r {
+                Ok((n, from)) => {
+                    recv_failing = false;
+                    let d = &buf[..n];
+                    match wire::Tick::decode(d) {
+                        Some(tick) => {
+                            // A whole tick or nothing: a partial write would misframe.
+                            followers.retain(|s| matches!(s.try_write(d), Ok(w) if w == d.len()));
+                            if lockstep {
+                                barrier.tick(&tick, from, Instant::now())
+                            } else {
+                                None
+                            }
                         }
+                        None => None,
                     }
-                    None => None,
                 }
-            }
+                Err(e) => {
+                    // The socket stays usable; pause so a persistent error
+                    // cannot spin, and log once per run of failures.
+                    if !recv_failing {
+                        recv_failing = true;
+                        tracing::warn!(error = %e, %listen, "simclock_feed_recv_failed");
+                    }
+                    tokio::time::sleep(ACCEPT_ERROR_BACKOFF).await;
+                    None
+                }
+            },
         };
         if let Some((ack, to)) = release {
             if let Err(e) = udp.send_to(&ack.encode(), to).await {

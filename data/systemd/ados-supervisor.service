@@ -11,6 +11,9 @@ Description=ADOS Drone Agent Supervisor
 # The install must be fully automatic — an operator
 # on a deserted island with both rigs powered must see video.
 After=local-fs.target
+# No packaged fallback: a node without the binary skips the unit; the
+# installer's health gate is the loud failure for a missing binary.
+ConditionFileIsExecutable=/opt/ados/bin/ados-supervisor
 StartLimitIntervalSec=0
 
 [Service]
@@ -18,12 +21,9 @@ StartLimitIntervalSec=0
 # observable per unit (the slice sets MemoryAccounting=yes).
 Slice=ados.slice
 Type=notify
-# The native orchestrator owns process lifecycle. There is no packaged
-# fallback: if the binary is missing the unit fails loud rather than
-# starting a degraded agent. `exec` hands the process identity to the
-# binary so Type=notify readiness, the watchdog, and the cgroup all
-# track the real PID.
-ExecStart=/bin/sh -c 'if [ -x /opt/ados/bin/ados-supervisor ]; then exec /opt/ados/bin/ados-supervisor; else echo "ados-supervisor binary missing; reinstall to fetch it" >&2; exit 1; fi'
+# The native orchestrator owns process lifecycle. Direct exec keeps
+# Type=notify readiness, the watchdog, and the cgroup on the real PID.
+ExecStart=/opt/ados/bin/ados-supervisor
 Restart=always
 RestartSec=3
 WatchdogSec=30

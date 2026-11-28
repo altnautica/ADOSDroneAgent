@@ -310,9 +310,9 @@ fn config_of_an_empty_yaml_is_the_pydantic_default_shape() {
     let cfg_path = dir.path().join("config.yaml");
     std::fs::write(&cfg_path, "agent:\n  profile: drone\n").unwrap();
 
-    let cfg = VideoConfig::load_from(&cfg_path);
-    let wfb = &cfg.video.wfb;
-    let camera = &cfg.video.camera;
+    let cfg = VideoConfig::load_from(&cfg_path).unwrap();
+    let wfb = &cfg.wfb;
+    let camera = &cfg.camera;
     assert_eq!(wfb.channel, 149);
     assert_eq!(wfb.band, "u-nii-3");
     assert_eq!(wfb.mcs_index, 1);
@@ -354,7 +354,10 @@ fn config_of_an_empty_yaml_is_the_pydantic_default_shape() {
             "last_hop_at": 0.0,
         })
     );
-    let link = link_snapshot(wfb.channel, &dir.path().join("wfb-stats.json"));
+    let link = link_snapshot(
+        Some(i64::from(wfb.channel)),
+        &dir.path().join("wfb-stats.json"),
+    );
     // Every field present; channel falls back to the configured value.
     assert_eq!(link["channel"], json!(149));
     assert_eq!(link["acquire_state"], Value::Null);
@@ -373,18 +376,46 @@ fn config_reads_explicit_radio_and_encoder_fields() {
         "video:\n  wfb:\n    channel: 165\n    mcs_index: 3\n    fec_k: 4\n    fec_n: 8\n    tx_power_dbm: 12\n    wfb_link_preset: aggressive\n  camera:\n    bitrate_kbps: 6000\n    width: 1920\n    height: 1080\n    fps: 60\n    codec: h265\n",
     )
     .unwrap();
-    let cfg = VideoConfig::load_from(&cfg_path);
-    assert_eq!(cfg.video.wfb.channel, 165);
-    assert_eq!(cfg.video.wfb.mcs_index, 3);
-    assert_eq!(cfg.video.wfb.fec_k, 4);
-    assert_eq!(cfg.video.wfb.fec_n, 8);
-    assert_eq!(cfg.video.wfb.tx_power_dbm, 12);
-    assert_eq!(cfg.video.wfb.wfb_link_preset, "aggressive");
-    assert_eq!(cfg.video.camera.bitrate_kbps, 6000);
-    assert_eq!(cfg.video.camera.codec, "h265");
-    // Absent fields still take their Python defaults.
-    assert_eq!(cfg.video.wfb.band, "u-nii-3");
-    assert_eq!(cfg.video.camera.fps, 60);
+    let cfg = VideoConfig::load_from(&cfg_path).unwrap();
+    assert_eq!(cfg.wfb.channel, 165);
+    assert_eq!(cfg.wfb.mcs_index, 3);
+    assert_eq!(cfg.wfb.fec_k, 4);
+    assert_eq!(cfg.wfb.fec_n, 8);
+    assert_eq!(cfg.wfb.tx_power_dbm, 12);
+    assert_eq!(cfg.wfb.wfb_link_preset, "aggressive");
+    assert_eq!(cfg.camera.bitrate_kbps, 6000);
+    assert_eq!(cfg.camera.codec, "h265");
+    // Absent fields still take their schema defaults.
+    assert_eq!(cfg.wfb.band, "u-nii-3");
+    assert_eq!(cfg.camera.fps, 60);
+}
+
+#[test]
+fn malformed_config_reports_config_error_and_no_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg_path = dir.path().join("config.yaml");
+    // A type error in the radio slice and, separately, unparseable YAML: both
+    // must surface as the error, never as the defaults.
+    for text in [
+        "video:\n  wfb:\n    channel: not-a-number\n",
+        "video: [unterminated\n",
+    ] {
+        std::fs::write(&cfg_path, text).unwrap();
+        let loaded = VideoConfig::load_from(&cfg_path);
+        assert!(loaded.is_err(), "{text:?} loaded as {loaded:?}");
+        let body = video_config_body(&loaded);
+        assert!(body["configError"].as_str().is_some_and(|e| !e.is_empty()));
+        assert!(
+            body.get("radio").is_none(),
+            "radio projected from a bad config"
+        );
+        assert!(body.get("encoder").is_none());
+        assert!(body["adaptive"].get("available").is_none());
+        assert!(
+            body.to_string().find("\"channel\":149").is_none(),
+            "a default channel leaked: {body}"
+        );
+    }
 }
 
 #[test]
@@ -397,7 +428,7 @@ fn link_snapshot_merges_present_stats_over_null_placeholders() {
                 "channel_locked": true, "extra": "ignored"}"#,
     )
     .unwrap();
-    let link = link_snapshot(36, &path);
+    let link = link_snapshot(Some(36), &path);
     assert_eq!(link["tx_bytes_per_s"], json!(12345));
     assert_eq!(link["acquire_state"], json!("locked"));
     assert_eq!(link["channel_locked"], json!(true));
@@ -438,7 +469,7 @@ fn link_snapshot_folds_the_false_healthy_explainer_fields() {
     ];
 
     write_sidecar_aged(&path, body, 2);
-    let fresh = link_snapshot(149, &path);
+    let fresh = link_snapshot(Some(149), &path);
     assert_eq!(fresh["state"], json!("connected"));
     assert_eq!(fresh["link_state"], json!("connected"));
     assert_eq!(fresh["phy_muted"], json!(false));
@@ -451,7 +482,7 @@ fn link_snapshot_folds_the_false_healthy_explainer_fields() {
     assert_eq!(fresh["session_packets"], json!(6398));
 
     write_sidecar_aged(&path, body, 30);
-    let stale = link_snapshot(149, &path);
+    let stale = link_snapshot(Some(149), &path);
     for key in EXPLAINERS {
         assert_eq!(
             stale[key],
@@ -493,7 +524,7 @@ fn link_snapshot_forwards_the_rf_unverified_verdict() {
         r#"{"rf_unverified": true, "channel_locked": false, "tx_bytes_per_s": 750000}"#,
         0,
     );
-    let link = link_snapshot(149, &path);
+    let link = link_snapshot(Some(149), &path);
     assert_eq!(link["rf_unverified"], json!(true));
     // Its other half rides the same block: injecting blind is not locked.
     assert_eq!(link["channel_locked"], json!(false));
@@ -503,7 +534,10 @@ fn link_snapshot_forwards_the_rf_unverified_verdict() {
         r#"{"rf_unverified": false, "channel_locked": true}"#,
         0,
     );
-    assert_eq!(link_snapshot(149, &path)["rf_unverified"], json!(false));
+    assert_eq!(
+        link_snapshot(Some(149), &path)["rf_unverified"],
+        json!(false)
+    );
 }
 
 #[test]
@@ -514,15 +548,24 @@ fn link_snapshot_rf_unverified_is_null_when_it_cannot_be_sourced() {
     // Absent from the snapshot (a sidecar written before the field existed):
     // unknown, never a confident false claiming the path was proven.
     write_sidecar_aged(&path, r#"{"channel_locked": true}"#, 0);
-    assert_eq!(link_snapshot(149, &path)["rf_unverified"], Value::Null);
+    assert_eq!(
+        link_snapshot(Some(149), &path)["rf_unverified"],
+        Value::Null
+    );
 
     // Present but not a boolean: a garbled body is no reading either.
     write_sidecar_aged(&path, r#"{"rf_unverified": "yes"}"#, 0);
-    assert_eq!(link_snapshot(149, &path)["rf_unverified"], Value::Null);
+    assert_eq!(
+        link_snapshot(Some(149), &path)["rf_unverified"],
+        Value::Null
+    );
 
     // An explicit JSON null is already no reading.
     write_sidecar_aged(&path, r#"{"rf_unverified": null}"#, 0);
-    assert_eq!(link_snapshot(149, &path)["rf_unverified"], Value::Null);
+    assert_eq!(
+        link_snapshot(Some(149), &path)["rf_unverified"],
+        Value::Null
+    );
 }
 
 #[test]
@@ -536,7 +579,7 @@ fn link_snapshot_rf_unverified_is_null_on_a_stale_snapshot() {
     let body = r#"{"rf_unverified": false, "channel_locked": true, "tx_bytes_per_s": 750000}"#;
 
     write_sidecar_aged(&path, body, 30);
-    let stale = link_snapshot(149, &path);
+    let stale = link_snapshot(Some(149), &path);
     assert_eq!(stale["rf_unverified"], Value::Null);
     // The sibling liveness counters are gated on the SAME freshness window: a
     // stale advancing tx_bytes is the frozen-last-known reading a dead link
@@ -547,7 +590,7 @@ fn link_snapshot_rf_unverified_is_null_on_a_stale_snapshot() {
     // The same body inside the ceiling reports the real verdict AND the live
     // counters.
     write_sidecar_aged(&path, body, 2);
-    let fresh = link_snapshot(149, &path);
+    let fresh = link_snapshot(Some(149), &path);
     assert_eq!(fresh["rf_unverified"], json!(false));
     assert_eq!(fresh["tx_bytes_per_s"], json!(750000));
     assert_eq!(fresh["channel_locked"], json!(true));
@@ -565,7 +608,7 @@ fn link_snapshot_stale_counters_read_null_not_frozen() {
             "video_inbound_bytes_per_s": 900000, "rx_silent_seconds": 0.0}"#;
 
     write_sidecar_aged(&path, body, 30);
-    let stale = link_snapshot(149, &path);
+    let stale = link_snapshot(Some(149), &path);
     for key in [
         "tx_bytes_per_s",
         "valid_rx_packets_per_s",
@@ -582,7 +625,7 @@ fn link_snapshot_stale_counters_read_null_not_frozen() {
 
     // Inside the ceiling the same body reports the live counters verbatim.
     write_sidecar_aged(&path, body, 2);
-    let fresh = link_snapshot(149, &path);
+    let fresh = link_snapshot(Some(149), &path);
     assert_eq!(fresh["tx_bytes_per_s"], json!(750000));
     assert_eq!(fresh["valid_rx_packets_per_s"], json!(42.5));
     assert_eq!(fresh["channel_locked"], json!(true));

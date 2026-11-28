@@ -154,7 +154,7 @@ export const NUMBER_BOUNDS: Record<string, NumberBound> = {
   "mavlink.baud_rate": { min: 1200, max: 2000000, int: true },
   "mavlink.system_id": { min: 1, max: 255, int: true },
   "mavlink.component_id": { min: 1, max: 255, int: true },
-  "ground_station.mesh.channel": { min: 1, max: 196, int: true },
+  "ground_station.mesh.channel": { min: 1, max: 13, int: true },
   "ground_station.wfb_relay.receiver_port": { min: 1, max: 65535, int: true },
   "ground_station.wfb_receiver.listen_port": { min: 1, max: 65535, int: true },
   "network.hotspot.channel": { min: 1, max: 196, int: true },
@@ -227,7 +227,10 @@ export function isReadOnly(dotpath: string): boolean {
 export const REDACTION_SENTINEL = "***";
 
 export const REDACTED_PATHS: ReadonlySet<string> = new Set([
+  "network.hotspot.password",
+  "network.wifi_client.password",
   "security.api.api_key",
+  "security.hmac_secret",
   "server.self_hosted.api_key",
 ]);
 

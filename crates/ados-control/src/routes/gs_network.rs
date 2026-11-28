@@ -52,6 +52,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::state::AppState;
@@ -165,18 +166,23 @@ const AP_DEFAULT_CHANNEL: i64 = 6;
 ///
 /// 404s with the profile-mismatch body on a drone. Otherwise composes the six
 /// uplink legs from the durable seams (config, the Wi-Fi command socket, and the
-/// store), each degrading to its Python view-helper default rather than failing,
-/// so the route is guaranteed-200 on a ground station.
+/// store), so the route is guaranteed-200 on a ground station. Config fields come
+/// from the effective config (schema defaults overlaid with `config.yaml`); a
+/// malformed config adds `configError` and nulls every config-derived field
+/// rather than reporting defaults the node is not running.
 pub async fn get_ground_station_network(State(state): State<AppState>) -> Response {
     if !is_ground_station() {
         return profile_mismatch();
     }
-    let cfg = crate::config::load_config_object_default();
+    let config_path =
+        std::env::var("ADOS_CONFIG").unwrap_or_else(|_| crate::config::CONFIG_YAML.to_string());
+    let loaded = load_network_config(Path::new(&config_path));
+    let cfg = loaded.as_ref().cloned().unwrap_or_else(|_| json!({}));
     let active_uplink = active_uplink_from(
         &state.run_dir.join("uplink-active"),
         latest_uplink_active(&state).await,
     );
-    let body = json!({
+    let mut body = json!({
         "ap": ap_view(&cfg).await,
         "wifi_client": wifi_client_view().await,
         "ethernet": ethernet_view().await,
@@ -185,7 +191,58 @@ pub async fn get_ground_station_network(State(state): State<AppState>) -> Respon
         "priority": priority_list(),
         "share_uplink": share_uplink_flag(&cfg),
     });
+    if let Err(e) = loaded {
+        mark_config_error(&mut body, &e);
+    }
     Json(body).into_response()
+}
+
+/// JSON pointer of the AP slice the view projects.
+const HOTSPOT_POINTER: &str = "/network/hotspot";
+/// JSON pointer of the uplink-sharing flag the view projects.
+const SHARE_UPLINK_POINTER: &str = "/ground_station/share_uplink";
+
+/// The `network.hotspot` fields the AP view reports, typed so a wrong-typed
+/// value is a load error rather than a silent fall back to the default.
+#[derive(Debug, Deserialize, Serialize)]
+struct HotspotSection {
+    ssid: String,
+    channel: u8,
+    interface: String,
+}
+
+impl Default for HotspotSection {
+    fn default() -> Self {
+        Self {
+            ssid: "ADOS-{device_id}".to_string(),
+            channel: 6,
+            interface: String::new(),
+        }
+    }
+}
+
+/// The effective config the view reads, after checking that the slices it
+/// projects deserialize into their types. Any failure is the `configError`.
+fn load_network_config(path: &Path) -> Result<Value, String> {
+    let cfg = ados_config::schema::effective(path)?;
+    ados_config::schema::load_slice::<HotspotSection>(path, HOTSPOT_POINTER)?;
+    ados_config::schema::load_slice::<bool>(path, SHARE_UPLINK_POINTER)?;
+    Ok(cfg)
+}
+
+/// Replace every config-derived field of the network view with `null` and name
+/// the load fault in `configError`. The live legs (running state, clients,
+/// uplinks) stay as probed.
+fn mark_config_error(body: &mut Value, error: &str) {
+    if let Some(ap) = body.get_mut("ap").and_then(Value::as_object_mut) {
+        for key in ["ssid", "channel", "interface"] {
+            ap.insert(key.to_string(), Value::Null);
+        }
+    }
+    if let Some(obj) = body.as_object_mut() {
+        obj.remove("share_uplink");
+        obj.insert("configError".to_string(), json!(error));
+    }
 }
 
 // ---------------------------------------------------------------------------

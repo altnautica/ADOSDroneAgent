@@ -1,18 +1,21 @@
 [Unit]
 Description=ADOS GPIO Output Service (status buzzer / LED)
 PartOf=ados-supervisor.service
+# Opt-in, off by default: the unit runs the native GPIO-output binary only when
+# the operator has enabled it AND the binary is present. Otherwise systemd
+# skips the unit and the supervisor reports it idle (condition_unmet), so it is
+# inert on a board with no GPIO header or where the operator has not opted in.
+# Enable for a bench with:
+#   touch /etc/ados/gpio-rust-enabled && systemctl restart ados-gpio
+ConditionPathExists=/etc/ados/gpio-rust-enabled
+ConditionFileIsExecutable=/opt/ados/bin/ados-gpio
 StartLimitIntervalSec=0
 
 [Service]
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are observable.
 Slice=ados.slice
-# Opt-in, off by default: the unit runs the native GPIO-output binary only when
-# the operator has enabled it AND the binary is present. Otherwise it execs
-# /bin/true, a clean no-op, so the unit is inert on a board with no GPIO header
-# or where the operator has not opted in. Enable for a bench with:
-#   touch /etc/ados/gpio-rust-enabled && systemctl restart ados-gpio
 Type=simple
-ExecStart=/bin/sh -c 'if [ -e /etc/ados/gpio-rust-enabled ] && [ -x /opt/ados/bin/ados-gpio ]; then exec /opt/ados/bin/ados-gpio; else exec /bin/true; fi'
+ExecStart=/opt/ados/bin/ados-gpio
 Restart=always
 # Exit 0 means this node has nothing for the unit to run (feature off, role
 # not applicable, display absent); it must not respawn every RestartSec. Any

@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use ados_protocol::pilot::{AvoidMode, ControlMode, PlaceClass, Profile, RcReceiver};
 use serde::{Deserialize, Serialize};
 
+pub mod persist;
+
 /// Default agent config path.
 pub const CONFIG_PATH: &str = "/etc/ados/config.yaml";
 
@@ -298,40 +300,6 @@ impl Settings {
     }
 }
 
-/// Write `section.key = value` into the YAML config, preserving every other
-/// key, through a temp file and rename.
-pub fn persist(path: &Path, section: &str, key: &str, value: &str) -> Result<(), String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("read {}: {e}", path.display())),
-    };
-    let mut doc: serde_norway::Value = if text.trim().is_empty() {
-        serde_norway::Value::Mapping(Default::default())
-    } else {
-        serde_norway::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))?
-    };
-    let root = doc.as_mapping_mut().ok_or("config root is not a mapping")?;
-    let entry = root
-        .entry(serde_norway::Value::from(section))
-        .or_insert_with(|| serde_norway::Value::Mapping(Default::default()));
-    if !entry.is_mapping() {
-        *entry = serde_norway::Value::Mapping(Default::default());
-    }
-    if let Some(m) = entry.as_mapping_mut() {
-        // Integer-valued keys (the RC slot) are written as numbers.
-        let v = value
-            .parse::<i64>()
-            .map(serde_norway::Value::from)
-            .unwrap_or_else(|_| serde_norway::Value::from(value));
-        m.insert(serde_norway::Value::from(key), v);
-    }
-    let out = serde_norway::to_string(&doc).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("yaml.pilot-tmp");
-    std::fs::write(&tmp, out).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("rename {}: {e}", path.display()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,9 +319,15 @@ mod tests {
             "agent:\n  name: test\ncontrol:\n  rc_ados_position: 3\n",
         )
         .unwrap();
-        persist(&p, "control", "mode", "fc_manual").unwrap();
-        persist(&p, "pilot", "avoid", "off").unwrap();
-        persist(&p, "control", "rc_ados_position", "4").unwrap();
+        persist::write(
+            &p,
+            &[
+                ("control", "mode", "fc_manual".into()),
+                ("pilot", "avoid", "off".into()),
+            ],
+        )
+        .unwrap();
+        persist::write(&p, &[("control", "rc_ados_position", "4".into())]).unwrap();
         let s = Settings::load(&p);
         assert_eq!(s.control.mode, ControlMode::FcManual);
         assert_eq!(s.control.rc_ados_position, 4);
@@ -418,7 +392,7 @@ mod tests {
         assert_eq!(s.pilot.place_class, PlaceClass::Confined);
         assert_eq!(s.pilot.prop_tip_radius_m, Some(0.377));
         assert!((s.pilot.effective_margin_m() - 0.477).abs() < 1e-6);
-        persist(&p, "pilot", "place_class", "open").unwrap();
+        persist::write(&p, &[("pilot", "place_class", "open".into())]).unwrap();
         let s = Settings::load(&p);
         assert_eq!(s.pilot.place_class, PlaceClass::Open);
         assert_eq!(s.pilot.obstacle_margin_m, 1.5);

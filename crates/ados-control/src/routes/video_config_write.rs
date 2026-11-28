@@ -101,7 +101,11 @@ async fn apply_video_config(socket: &Path, config_path: &Path, body: &VideoConfi
         return detail(StatusCode::UNPROCESSABLE_ENTITY, message);
     }
     // The configured trio fills whatever half of a knob the request leaves out.
-    let (cfg_mcs, cfg_k, cfg_n) = VideoConfig::load_from(config_path).data_plane();
+    // A malformed config has no trustworthy trio, so the write is refused.
+    let (cfg_mcs, cfg_k, cfg_n) = match VideoConfig::load_from(config_path) {
+        Ok(cfg) => cfg.data_plane(),
+        Err(e) => return detail(StatusCode::CONFLICT, format!("configError: {e}")),
+    };
     let mut warnings: Vec<String> = Vec::new();
     let mut persist: BTreeMap<&'static str, Yaml> = BTreeMap::new();
 

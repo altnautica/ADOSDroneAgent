@@ -30,9 +30,9 @@ compatibility:\n  ados_version: \">=0.1.0\"\n\
 agent:\n  entrypoint: agent/py/x.py\n  permissions:\n    - event.publish\n    - mavlink.read\n\
 gcs:\n  entrypoint: gcs/index.js\n  contributes:\n    panels:\n      - id: main\n";
 
-struct Fixture {
-    dir: tempfile::TempDir,
-    state: AppState,
+pub(super) struct Fixture {
+    pub(super) dir: tempfile::TempDir,
+    pub(super) state: AppState,
     paths: Paths,
 }
 
@@ -65,11 +65,17 @@ fn fixture_with(
     let paths = plugin_paths(root);
     let backend = Arc::new(RecordingBackend::default());
     let factory_paths = paths.clone();
+    // The enrolled signer store and the revocation list live in the tempdir,
+    // never the host's.
+    let keys_dir = root.join("plugin-keys");
+    let revocations = root.join("plugin-revocations.json");
     let lifecycle = PluginLifecycle::new(
         move || {
             PluginSupervisor::new(factory_paths.clone(), false, None, "1.0.0")
                 .with_backend(backend.clone())
                 .with_profile(profile)
+                .with_trusted_keys_dir(keys_dir.clone())
+                .with_revocations_path(revocations.clone())
         },
         download,
         paths.run_dir.clone(),
@@ -115,7 +121,7 @@ fn fixture_with(
     Fixture { dir, state, paths }
 }
 
-fn fixture() -> Fixture {
+pub(super) fn fixture() -> Fixture {
     fixture_with("drone", r#"{"paired": false}"#, None)
 }
 
@@ -165,7 +171,7 @@ async fn send(state: &AppState, request: Request<Body>) -> (StatusCode, Vec<u8>)
     (status, body)
 }
 
-async fn get(state: &AppState, uri: &str) -> (StatusCode, Vec<u8>) {
+pub(super) async fn get(state: &AppState, uri: &str) -> (StatusCode, Vec<u8>) {
     send(
         state,
         Request::builder().uri(uri).body(Body::empty()).unwrap(),

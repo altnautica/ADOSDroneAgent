@@ -154,13 +154,21 @@ impl AuxEgress {
     /// The drone side still uses the command-socket path ([`Self::new`]) because
     /// the radio service owns the open/close lifecycle there.
     pub async fn connected_to_udp(target_port: u16) -> Result<Self, AuxEgressError> {
-        let egress = Self {
+        let egress = Self::direct(target_port);
+        egress.ensure_open().await?;
+        Ok(egress)
+    }
+
+    /// The direct loopback route of [`Self::connected_to_udp`] without the
+    /// eager open: no I/O here, the first send opens the socket. For a
+    /// long-lived caller that must not lose the route to one failed open at
+    /// startup.
+    pub fn direct(target_port: u16) -> Self {
+        Self {
             route: Route::Direct(target_port),
             request_timeout: AUX_REQUEST_TIMEOUT,
             conn: Mutex::new(None),
-        };
-        egress.ensure_open().await?;
-        Ok(egress)
+        }
     }
 
     /// Whether the egress socket is currently held open by this client.

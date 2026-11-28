@@ -42,6 +42,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use ados_groundlink::gs_config::MeshConfig;
 use ados_supervisor::config::VALID_ROLES;
 use ados_supervisor::role::{role_units, ALL_ROLE_UNITS};
 
@@ -138,93 +139,35 @@ fn config_agent_profile_at(config: &Path) -> String {
     cfg.agent.map(|a| a.profile).unwrap_or_else(default_profile)
 }
 
-/// The `ground_station.mesh` slice the mesh-config route projects. Each field
-/// carries the exact default the Python `MeshConfig` model uses, so an absent
-/// section reads byte-identically (`mesh_id: null`, `carrier: "802.11s"`,
-/// `channel: 1`, `bat_iface: "bat0"`, `interface_override: null`).
-#[derive(Debug, Clone, Deserialize)]
-struct MeshConfigSection {
-    #[serde(default)]
-    interface_override: Option<String>,
-    #[serde(default = "default_carrier")]
-    carrier: String,
-    #[serde(default)]
-    mesh_id: Option<String>,
-    #[serde(default = "default_channel")]
-    channel: i64,
-    #[serde(default = "default_bat_iface")]
-    bat_iface: String,
+/// JSON pointer of the configured mesh role.
+const ROLE_POINTER: &str = "/ground_station/role";
+/// JSON pointer of the mesh transport slice.
+const MESH_POINTER: &str = "/ground_station/mesh";
+
+/// The configured `ground_station.role` (schema default `direct`), or the load
+/// error when `config.yaml` is malformed.
+fn configured_role_at(config: &Path) -> Result<String, String> {
+    ados_config::schema::load_slice(config, ROLE_POINTER)
 }
 
-fn default_carrier() -> String {
-    "802.11s".to_string()
+/// The `ground_station.mesh` slice in the type the mesh service runs on, or the
+/// load error when `config.yaml` is malformed.
+fn mesh_config_at(config: &Path) -> Result<MeshConfig, String> {
+    ados_config::schema::load_slice(config, MESH_POINTER)
 }
 
-fn default_channel() -> i64 {
-    1
-}
-
-fn default_bat_iface() -> String {
-    "bat0".to_string()
-}
-
-impl Default for MeshConfigSection {
-    fn default() -> Self {
-        MeshConfigSection {
-            interface_override: None,
-            carrier: default_carrier(),
-            mesh_id: None,
-            channel: default_channel(),
-            bat_iface: default_bat_iface(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct GroundStationSection {
-    #[serde(default)]
-    mesh: MeshConfigSection,
-    #[serde(default = "default_gs_role")]
-    role: String,
-}
-
-fn default_gs_role() -> String {
-    "direct".to_string()
-}
-
-impl Default for GroundStationSection {
-    fn default() -> Self {
-        // Match the Python `GroundStationConfig` defaults: an absent section still
-        // reads `role: "direct"` (the role route's `configured` default), not an
-        // empty string. The `#[derive(Default)]` for `String` would give `""`.
-        GroundStationSection {
-            mesh: MeshConfigSection::default(),
-            role: default_gs_role(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct MeshRouteConfig {
-    #[serde(default)]
-    ground_station: GroundStationSection,
-}
-
-impl MeshRouteConfig {
-    /// Load the `ground_station` slice from the config path. A missing or
-    /// unparseable file yields the all-defaults slice, so both the role and
-    /// mesh-config routes still answer a usable body.
-    fn load() -> Self {
-        Self::load_from(&config_path())
-    }
-
-    /// The path-injectable core of [`load`], for tests: read the slice from an
-    /// explicit config path without touching the process environment.
-    fn load_from(config: &Path) -> Self {
-        std::fs::read_to_string(config)
-            .ok()
-            .and_then(|text| serde_norway::from_str(&text).ok())
-            .unwrap_or_default()
+/// The mesh-config route body: the transport fields, or `configError` alone
+/// when the config cannot be loaded (never the defaults).
+fn mesh_config_body(mesh: Result<MeshConfig, String>) -> Value {
+    match mesh {
+        Ok(mesh) => json!({
+            "mesh_id": mesh.mesh_id,
+            "carrier": mesh.carrier,
+            "channel": mesh.channel,
+            "bat_iface": mesh.bat_iface,
+            "interface_override": mesh.interface_override,
+        }),
+        Err(e) => json!({ "configError": e }),
     }
 }
 
@@ -304,27 +247,32 @@ fn slice_gateways(detail: &Map<String, Value>) -> Value {
 /// 404 with `E_PROFILE_MISMATCH` off a ground station. Otherwise always 200 with
 /// `{role, configured, supported, units, all_mesh_units}`: `role` from the on-disk
 /// sentinel, `configured` from the agent config (default `direct`), the supported list,
-/// the units the current role owns, and every role-owned unit.
+/// the units the current role owns, and every role-owned unit. A malformed config
+/// replaces `configured` with `configError`.
 pub async fn get_role() -> Response {
     use axum::response::IntoResponse;
     if !is_ground_station() {
         return profile_mismatch();
     }
-    let cfg = MeshRouteConfig::load();
+    let configured = configured_role_at(&config_path());
     let current = ados_config::read_mesh_role(&ados_config::mesh_role_path());
-    Json(role_body(&current, &cfg.ground_station.role)).into_response()
+    Json(role_body(&current, &configured)).into_response()
 }
 
 /// The role read's body for the sentinel's `current` role and the config's
-/// `configured` one.
-fn role_body(current: &str, configured: &str) -> Value {
-    json!({
+/// `configured` one (or the config load error).
+fn role_body(current: &str, configured: &Result<String, String>) -> Value {
+    let mut body = json!({
         "role": current,
-        "configured": configured,
         "supported": VALID_ROLES,
         "units": role_units(current),
         "all_mesh_units": ALL_ROLE_UNITS,
-    })
+    });
+    match configured {
+        Ok(role) => body["configured"] = json!(role),
+        Err(e) => body["configError"] = json!(e),
+    }
+    body
 }
 
 // ---------------------------------------------------------------------------
@@ -404,22 +352,14 @@ pub async fn get_mesh_gateways(State(state): State<AppState>) -> Response {
 
 /// `GET /api/v1/ground-station/mesh/config` → the configured mesh transport fields. 404
 /// with `E_PROFILE_MISMATCH` off a ground station, otherwise always 200 with `{mesh_id,
-/// carrier, channel, bat_iface, interface_override}` off the agent config (with the
-/// config-model defaults when the section is absent).
+/// carrier, channel, bat_iface, interface_override}` off the effective agent config, or
+/// `{configError}` when the config is malformed.
 pub async fn get_mesh_config() -> Response {
     use axum::response::IntoResponse;
     if !is_ground_station() {
         return profile_mismatch();
     }
-    let mesh = MeshRouteConfig::load().ground_station.mesh;
-    Json(json!({
-        "mesh_id": mesh.mesh_id,
-        "carrier": mesh.carrier,
-        "channel": mesh.channel,
-        "bat_iface": mesh.bat_iface,
-        "interface_override": mesh.interface_override,
-    }))
-    .into_response()
+    Json(mesh_config_body(mesh_config_at(&config_path()))).into_response()
 }
 
 #[cfg(test)]

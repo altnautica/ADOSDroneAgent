@@ -9,7 +9,7 @@ use ados_protocol::mavlink::ardupilotmega::MavMessage;
 use ados_protocol::pilot;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
-use crate::config::{self, Settings};
+use crate::config::{persist::Persister, Settings};
 use crate::core::{Out, Pilot, Reply};
 use crate::ipc::{CoreReq, SetupHandler, Shared};
 
@@ -154,7 +154,8 @@ pub struct Daemon {
     owner_tx: watch::Sender<ados_protocol::pilot::Owner>,
     status_tx: watch::Sender<SetupView>,
     settings: Settings,
-    config_path: PathBuf,
+    /// The config writer: `main` flushes it once more at shutdown.
+    pub persister: Persister,
     /// ADOS time (wall, or the simulator's feed): the core's tick and stamps.
     pub clock: ados_time::Clock,
     /// The lockstep barrier's participants socket, under
@@ -189,7 +190,7 @@ impl Daemon {
             owner_tx,
             status_tx,
             settings,
-            config_path,
+            persister: Persister::new(config_path),
             clock: ados_time::Clock::wall(),
             lockstep: None,
         }
@@ -239,7 +240,10 @@ impl Daemon {
             fc_tx: self.fc_link.tx.clone(),
             frames: self.fc_link.frames.subscribe(),
             publish,
-            config_path: self.config_path,
+            persister: {
+                self.persister.start();
+                self.persister
+            },
             axes_tx: self.axes_tx,
             owner_tx: self.owner_tx,
             status_tx: self.status_tx,
@@ -258,7 +262,8 @@ struct Core {
     fc_tx: mpsc::Sender<MavMessage>,
     frames: broadcast::Receiver<(u8, u8, MavMessage)>,
     publish: broadcast::Sender<Arc<Vec<u8>>>,
-    config_path: PathBuf,
+    /// The config writer task: persisted choices, in order, never torn.
+    persister: Persister,
     axes_tx: watch::Sender<[f32; 4]>,
     owner_tx: watch::Sender<ados_protocol::pilot::Owner>,
     status_tx: watch::Sender<SetupView>,
@@ -427,14 +432,7 @@ impl Core {
                     section,
                     key,
                     value,
-                } => {
-                    let path = self.config_path.clone();
-                    tokio::task::spawn_blocking(move || {
-                        if let Err(e) = config::persist(&path, section, key, &value) {
-                            tracing::warn!(error = %e, section, key, "pilot_config_persist_failed");
-                        }
-                    });
-                }
+                } => self.persister.send(section, key, value),
             }
         }
     }

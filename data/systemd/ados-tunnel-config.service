@@ -6,16 +6,17 @@ PartOf=ados-supervisor.service
 # config persist path (never hand-managed), so a node that never opts in skips
 # this unit cleanly at boot.
 ConditionPathExists=/etc/ados/tunnel-enabled
+# The native binary is fetched best-effort (the channel is opt-in); until it
+# lands systemd skips the unit and the supervisor reports it idle
+# (condition_unmet).
+ConditionFileIsExecutable=/opt/ados/bin/ados-tunnel-config
 StartLimitIntervalSec=0
 
 [Service]
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are observable.
 Slice=ados.slice
 Type=simple
-# The native binary is fetched best-effort (the channel is opt-in); until it
-# lands the guard execs /bin/true so the unit is a clean no-op rather than a
-# restart loop.
-ExecStart=/bin/sh -c 'if [ -x /opt/ados/bin/ados-tunnel-config ]; then exec /opt/ados/bin/ados-tunnel-config; else exec /bin/true; fi'
+ExecStart=/opt/ados/bin/ados-tunnel-config
 # In-process config reload: the service re-reads /etc/ados/config.yaml on
 # SIGHUP and re-runs its gates, so a config change (enable, open the write
 # gate) applies without dropping the unit and without an operator systemctl.

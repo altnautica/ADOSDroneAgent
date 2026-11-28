@@ -45,8 +45,11 @@ mod install;
 mod jobs;
 mod manage;
 mod read;
+mod signers;
 mod token;
 
+#[cfg(test)]
+mod signers_tests;
 #[cfg(test)]
 mod tests;
 
@@ -74,6 +77,7 @@ pub use read::{
     get_attestation, get_catalog, get_gcs_asset, get_locale, get_manifest, get_plugin,
     get_readiness, list_plugins,
 };
+pub use signers::list_signers;
 pub use token::mint_capability_token;
 
 /// Builds a supervisor configured for this node.

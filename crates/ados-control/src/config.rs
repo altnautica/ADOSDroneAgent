@@ -451,13 +451,6 @@ pub fn load_config_object(path: &Path) -> serde_json::Value {
     }
 }
 
-/// [`load_config_object`] against the configured config path, honoring the
-/// `ADOS_CONFIG` override the systemd unit sets.
-pub fn load_config_object_default() -> serde_json::Value {
-    let path = std::env::var("ADOS_CONFIG").unwrap_or_else(|_| CONFIG_YAML.to_string());
-    load_config_object(Path::new(&path))
-}
-
 #[cfg(test)]
 #[path = "config_tests.rs"]
 mod tests;

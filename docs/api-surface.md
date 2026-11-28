@@ -68,6 +68,7 @@ limiter, pairing gate, MCP-scope admission.
 | WS | `/api/plugins/jobs/{job_id}` |  |
 | POST | `/api/plugins/parse` |  |
 | POST | `/api/plugins/parse_from_url` |  |
+| GET | `/api/plugins/signers` |  |
 | DELETE | `/api/plugins/{plugin_id}` |  |
 | GET | `/api/plugins/{plugin_id}` |  |
 | GET | `/api/plugins/{plugin_id}/attestation` |  |
@@ -275,7 +276,7 @@ limiter, pairing gate, MCP-scope admission.
 | DELETE | `/whep/{session_id}` |  |
 | PATCH | `/whep/{session_id}` |  |
 
-250 native routes.
+251 native routes.
 
 ## Residual — FastAPI behind the front's proxy, same :8080
 

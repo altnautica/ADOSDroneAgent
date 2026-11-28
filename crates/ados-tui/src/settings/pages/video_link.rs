@@ -119,6 +119,12 @@ impl Page {
             );
             return items;
         };
+        // The agent could not load its config file: it reports the fault in
+        // place of the values, so show that instead of empty rows.
+        if let Some(e) = cfg.get("configError").and_then(Value::as_str) {
+            items.push(note(core, format!("Config file error: {e}"), true));
+            return items;
+        }
         for (field, label, help, kind) in specs() {
             items.push(Item::Row(kit::row(
                 field,
@@ -292,6 +298,23 @@ mod tests {
         page.rows.focus_key(&items, "mcs");
         assert!(page.on_command(core, Command::Activate));
         assert_eq!(core.overlays.len(), 1, "a number opens its editor");
+    }
+
+    #[test]
+    fn a_config_error_replaces_the_rows() {
+        let mut app = crate::ui::tests::test_app();
+        let core = &mut app.core;
+        kit::put(
+            core,
+            ResourceId::VideoConfig,
+            json!({"configError":"config unparseable","adaptive":{}}),
+        );
+        let items = Page::default().items(core);
+        assert!(
+            !items.iter().any(|i| matches!(i, Item::Row(_))),
+            "no editable rows without a loaded config"
+        );
+        assert_eq!(items.len(), 2, "the header and the error note");
     }
 
     #[test]

@@ -12,24 +12,26 @@
 use std::path::Path;
 use std::time::Duration;
 
-use tokio::process::Command;
 use tokio::time::{sleep, Instant};
 
 /// Poll `ip -4 addr show dev <iface>` every [`super::TUNNEL_POLL_INTERVAL`] until it
-/// exits 0 (the tunnel iface exists with an inet addr) or `timeout` elapses.
+/// exits 0 (the tunnel iface exists with an inet addr) or `timeout` elapses. Each
+/// probe is bounded by the time left, so a hung `ip` is killed at the deadline.
 pub async fn wait_for_iface(iface: &str, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
-        let ok = Command::new("ip")
-            .args(["-4", "addr", "show", "dev", iface])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .await
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if ok {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let outcome =
+            ados_proc::run::run("ip", &["-4", "addr", "show", "dev", iface], &[], left).await;
+        if outcome.success() {
             return true;
+        }
+        if outcome == ados_proc::run::RunOutcome::TimedOut {
+            tracing::warn!(
+                command = "ip -4 addr show",
+                iface,
+                "bind_iface_probe_timed_out"
+            );
         }
         sleep(super::TUNNEL_POLL_INTERVAL).await;
     }

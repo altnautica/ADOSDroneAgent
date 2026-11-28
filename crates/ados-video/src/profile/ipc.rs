@@ -46,9 +46,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_protocol::ipc::bind_command_socket;
+use ados_protocol::ipc::supervise::serve_supervised;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::UnixStream;
 
 use super::lease::{check_lease_holder, lease_seconds_in_range};
 use super::{EncoderControl, EncoderState, VideoProfile};
@@ -75,43 +77,23 @@ const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Serve the encoder command socket until `shutdown` fires.
 ///
-/// Best-effort: a bind failure is logged and the task returns, because a rig
-/// with no writable run dir must still stream video — it just cannot be
-/// retargeted at runtime.
+/// A failed bind is retried and a broken listener is bound again
+/// ([`serve_supervised`]). Video never waits on it: a rig whose run dir is not
+/// writable yet still streams, and becomes retargetable once the bind lands.
 pub async fn serve(
     control: Arc<EncoderControl>,
     path: &Path,
     shutdown: ados_protocol::shutdown::Shutdown,
 ) {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    // A stale socket from a crashed run would make bind fail with EADDRINUSE.
-    let _ = std::fs::remove_file(path);
-    let listener = match UnixListener::bind(path) {
-        Ok(l) => l,
-        Err(e) => {
-            tracing::warn!(error = %e, path = %path.display(), "encoder_cmd_bind_failed");
-            return;
-        }
-    };
-    tracing::info!(path = %path.display(), "encoder_cmd_listening");
-    loop {
-        tokio::select! {
-            _ = shutdown.wait() => break,
-            accepted = listener.accept() => {
-                match accepted {
-                    Ok((stream, _)) => {
-                        let control = Arc::clone(&control);
-                        tokio::spawn(async move { handle_conn(stream, control).await });
-                    }
-                    Err(e) => {
-                        tracing::warn!(error = %e, "encoder_cmd_accept_failed");
-                    }
-                }
-            }
-        }
-    }
+    serve_supervised(
+        "video-encoder",
+        || bind_command_socket(path, 0o660),
+        |stream| {
+            tokio::spawn(handle_conn(stream, Arc::clone(&control)));
+        },
+        shutdown,
+    )
+    .await;
     let _ = std::fs::remove_file(path);
 }
 

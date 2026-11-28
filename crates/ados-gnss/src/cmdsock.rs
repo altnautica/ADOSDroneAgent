@@ -9,10 +9,12 @@
 
 use std::path::{Path, PathBuf};
 
+use ados_protocol::ipc::supervise::serve_supervised;
 use ados_protocol::shutdown::Shutdown;
 use ados_sensorbus::time::mono_ns;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
 
 use crate::service::{Shared, E_BAD_REQUEST};
 use crate::status::linked_peer_count;
@@ -101,38 +103,32 @@ pub fn handle(shared: &Shared, line: &str, peers_path: &Path) -> Value {
     }
 }
 
-/// Serve the command socket until shutdown.
+/// Serve the command socket until shutdown. A failed bind is retried and a
+/// broken listener is bound again ([`serve_supervised`]).
 pub async fn serve(shared: Shared, sock: PathBuf, peers_path: PathBuf, shutdown: Shutdown) {
-    let listener = match ados_protocol::ipc::bind_command_socket(&sock, 0o660) {
-        Ok(l) => l,
-        Err(e) => {
-            tracing::warn!(path = %sock.display(), error = %e, "gnss_cmd_socket_bind_failed");
-            return;
-        }
-    };
-    loop {
-        let stream = tokio::select! {
-            _ = shutdown.wait() => break,
-            r = listener.accept() => match r {
-                Ok((s, _)) => s,
-                Err(_) => continue,
-            },
-        };
-        let shared = shared.clone();
-        let peers_path = peers_path.clone();
-        tokio::spawn(async move {
-            let (rd, mut wr) = stream.into_split();
-            let mut line = String::new();
-            let mut reader = BufReader::new(rd).take(MAX_LINE);
-            if reader.read_line(&mut line).await.is_err() {
-                return;
-            }
-            let reply = handle(&shared, line.trim(), &peers_path);
-            let mut out = reply.to_string();
-            out.push('\n');
-            let _ = wr.write_all(out.as_bytes()).await;
-            let _ = wr.shutdown().await;
-        });
-    }
+    serve_supervised(
+        "gnss-cmd",
+        || ados_protocol::ipc::bind_command_socket(&sock, 0o660),
+        |stream| {
+            tokio::spawn(answer(shared.clone(), stream, peers_path.clone()));
+        },
+        shutdown,
+    )
+    .await;
     let _ = std::fs::remove_file(&sock);
+}
+
+/// Read one request line from `stream` and write its reply.
+async fn answer(shared: Shared, stream: UnixStream, peers_path: PathBuf) {
+    let (rd, mut wr) = stream.into_split();
+    let mut line = String::new();
+    let mut reader = BufReader::new(rd).take(MAX_LINE);
+    if reader.read_line(&mut line).await.is_err() {
+        return;
+    }
+    let reply = handle(&shared, line.trim(), &peers_path);
+    let mut out = reply.to_string();
+    out.push('\n');
+    let _ = wr.write_all(out.as_bytes()).await;
+    let _ = wr.shutdown().await;
 }

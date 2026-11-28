@@ -5,7 +5,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ados_protocol::pilot::{self, ControlMode, Owner};
@@ -81,12 +81,12 @@ async fn run(
     loop {
         tokio::select! {
             v = version_frames.recv() => if let Ok(frame) = v {
-                inner.engine.lock().expect("engine lock").on_version_frame(&frame);
+                inner.engine.lock().unwrap_or_else(PoisonError::into_inner).on_version_frame(&frame);
             },
             f = frames.recv() => match f {
                 Ok((sys, comp, msg)) => {
                     let now = inner.now();
-                    inner.engine.lock().expect("engine lock").on_fc(sys, comp, &msg, now);
+                    inner.engine.lock().unwrap_or_else(PoisonError::into_inner).on_fc(sys, comp, &msg, now);
                 }
                 Err(broadcast::error::RecvError::Lagged(n)) => tracing::warn!(skipped = n, "fc_setup_frames_lagged"),
                 Err(broadcast::error::RecvError::Closed) => return,
@@ -114,7 +114,7 @@ async fn run(
                 };
                 let owner_tuning = *handle.owner.borrow() == Owner::Tuning;
                 let (msgs, effects, out_frames, need, step, abort) = {
-                    let mut e = inner.engine.lock().expect("engine lock");
+                    let mut e = inner.engine.lock().unwrap_or_else(PoisonError::into_inner);
                     e.set_inputs(inputs);
                     e.set_pilot_tuning(owner_tuning);
                     e.tick(now);
@@ -127,7 +127,7 @@ async fn run(
                 // saves; the stored one goes to the pilot once the FC identity
                 // is known, and again with a new propeller size.
                 let load = {
-                    let mut e = inner.engine.lock().expect("engine lock");
+                    let mut e = inner.engine.lock().unwrap_or_else(PoisonError::into_inner);
                     if let Some(s) = status.airframe.as_ref().filter(|s| airframe_rev != Some(s.record.rev)) {
                         if e.airframe().is_some_and(|(u, _, _)| u == s.uid) {
                             e.set_airframe(&s.uid, s.record.clone(), now);
@@ -159,7 +159,7 @@ async fn run(
                 if !out_frames.is_empty() {
                     let encoded: Vec<Vec<u8>> =
                         out_frames.iter().filter_map(|f| pilot::encode_op("setup.stream", f).ok()).collect();
-                    let mut subs = inner.subscribers.lock().expect("subscribers lock");
+                    let mut subs = inner.subscribers.lock().unwrap_or_else(PoisonError::into_inner);
                     subs.retain(|s| !s.is_closed());
                     for s in subs.iter() {
                         for b in &encoded {
@@ -203,7 +203,7 @@ async fn apply(inner: &Arc<Inner>, handle: &PilotHandle, eff: Effect) {
             inner
                 .engine
                 .lock()
-                .expect("engine lock")
+                .unwrap_or_else(PoisonError::into_inner)
                 .tuning_result(ok, now);
             if !ok {
                 tracing::warn!("fc_setup_tuning_refused");
@@ -237,7 +237,7 @@ impl SetupHandler for SetupService {
                 inner
                     .subscribers
                     .lock()
-                    .expect("subscribers lock")
+                    .unwrap_or_else(PoisonError::into_inner)
                     .push(sink);
                 return rmpv::Value::Map(vec![(rmpv::Value::from("ok"), rmpv::Value::from(true))]);
             }
@@ -247,7 +247,7 @@ impl SetupHandler for SetupService {
             let reply = inner
                 .engine
                 .lock()
-                .expect("engine lock")
+                .unwrap_or_else(PoisonError::into_inner)
                 .request(&op, &json, now);
             rmpv::ext::to_value(&reply).unwrap_or(rmpv::Value::Nil)
         })

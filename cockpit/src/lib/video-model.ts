@@ -48,6 +48,8 @@ export interface VideoConfig {
   };
   /** The adaptive bitrate / FEC controller's switch; null when not reported. */
   adaptive: boolean | null;
+  /** The agent's config load error; encoder and radio are then all null. */
+  configError: string | null;
 }
 
 export interface VideoLatency {
@@ -112,6 +114,7 @@ export function parseVideoConfig(raw: unknown): VideoConfig | null {
       preset: str(radio?.preset),
     },
     adaptive: typeof adaptive === "boolean" ? adaptive : null,
+    configError: str(o.configError),
   };
 }
 
