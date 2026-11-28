@@ -13,21 +13,14 @@ import { ChevronRight, CircleStop, Cpu } from "lucide-react";
 import type { ReadinessItem } from "../hud/cockpit-frames";
 import { ConfirmPanel, FOCUS_RING, Note, WizardButton } from "./controls";
 import { GuidedView, type ActiveRun } from "./guided-view";
-import {
-  cardTarget,
-  firmwareLabel,
-  overviewPrimary,
-  readinessFlags,
-  runningStep,
-  vehicleClassLabel,
-  type SetupCard,
-} from "./overview";
+import { cardTarget, firmwareLabel, overviewPrimary, readinessFlags, runningStep, type SetupCard } from "./overview";
 import { SetupOverview } from "./overview-view";
 import { currentStep } from "./parse";
 import { ReportCard, RevertOffer } from "./report-card";
 import { setupText } from "./strings";
 import type { SetupStatus, SetupStep, Wizard, WizardState } from "./types";
 import type { FcSetupController } from "./use-fc-setup";
+import { vehicleClassLabel } from "./vehicle-class";
 
 /** The narrowest wizard (in its own em) that gets the side stepper beside the
  *  guided step: a 14 em stepper plus a step card with room for its picture

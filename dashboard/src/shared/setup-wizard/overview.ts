@@ -1,18 +1,12 @@
 // The Aircraft setup overview: the wizard's steps grouped into component
 // cards (Frame, Sensors, Radio, ...), each card's state and one-line summary,
-// the progress count, and which primary button the overview offers. Pure
-// functions over the wire types, so every surface derives the same thing.
-
-import type { TFunction } from "i18next";
+// the flight controller's readiness flags on them, the progress count, and
+// which primary button the overview offers. Pure functions over the wire
+// types, so every surface derives the same thing.
 
 import type { ReadinessItem } from "../hud/cockpit-frames";
 import { formatValue, hasSetupText, optionText, setupText } from "./strings";
 import type { SetupStatus, SetupStep, Wizard, WizardState } from "./types";
-
-/** The vehicle class in words (`setupWizard.vehicleClass.*`), else as sent. */
-export function vehicleClassLabel(t: TFunction, cls: string | null): string | null {
-  return cls === "multirotor" || cls === "fixedwing" || cls === "vtol" ? t(`setupWizard.vehicleClass.${cls}`) : cls;
-}
 
 /** Flight-controller firmware names as their projects write them. */
 const FIRMWARE_NAMES: Readonly<Record<string, string>> = {
@@ -231,7 +225,7 @@ const INTERNAL_RESULT_KEYS: Readonly<Record<string, true>> = { uid: true, uid_so
 /** A snapshot name or stamp (`2026-11-24T13-09-07Z.param`, or an ISO time)
  *  as a local date and time; null when it is neither. */
 export function snapshotTime(stamp: string): string | null {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2})[-:](\d{2})[-:](\d{2})Z/.exec(stamp);
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2})[-:](\d{2})[-:](\d{2})(?:[-.]\d+)?Z/.exec(stamp);
   const d = new Date(m ? `${m[1]}T${m[2]}:${m[3]}:${m[4]}Z` : stamp);
   return Number.isNaN(d.getTime()) ? null : d.toLocaleString();
 }

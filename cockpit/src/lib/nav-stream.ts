@@ -33,7 +33,8 @@ import {
   parseNavState,
   parseOccupancyLive,
 } from "@/shared/hud/nav-types";
-import { WS_TICKET_PROTOCOL, mintWsTicket } from "@/shared/ws-ticket";
+import { WS_TICKET_PROTOCOL } from "@/shared/ws-ticket";
+import { mintWsTicket } from "@/shared/ws-ticket-mint";
 import { useNavStreamStore, type NavFrame } from "@/stores/nav-stream-store";
 
 /** The scope a `/api/v1/nav/stream` ticket is minted for. */

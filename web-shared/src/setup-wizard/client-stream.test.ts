@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../ws-ticket", () => ({
+vi.mock("../ws-ticket-mint", () => ({
   mintWsTicket: vi.fn(async () => "ticket"),
-  ticketProtocols: (t: string) => [t],
 }));
 
-import { openSetupStream } from "./client";
+import { openSetupStream } from "./transport";
 
 // A socket on a silently dead link: `close()` starts the closing handshake,
 // and the browser fires `close` only once that handshake times out, so the

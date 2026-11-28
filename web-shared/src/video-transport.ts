@@ -40,7 +40,7 @@ import { startHls } from "./hls";
 import i18n from "./i18n";
 import { jitterTunedReader } from "./jitter";
 import { videoStatsBetween, type InboundVideoCounters, type VideoStats, type VideoStatsSample } from "./video-stats";
-import { startWhep } from "./whep";
+import { startWhep } from "./whep-session";
 
 export type TransportKind = "whep" | "hls";
 export type VideoFeedState = "connecting" | "live" | "frozen" | "failed";

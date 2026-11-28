@@ -1,26 +1,14 @@
-// Minimal WHEP client: POST an SDP offer, apply the answer, keep the resource
-// URL from `Location` so the session can be DELETEd on close.
+// The WHEP wire, shared by every surface that plays the agent's WebRTC video
+// (byte copy in Mission Control, gated by the master
+// scripts/check-cockpit-spec.sh):
 //
 //   POST <whep_url>  Content-Type: application/sdp  Body: <offer SDP>
 //   201 Created      Location: <resource URL>        Body: <answer SDP>
+//   DELETE <resource URL>                            ends the session
 //
-// One recvonly video transceiver (the stream carries no audio; offering an
-// audio transceiver negotiates an m= section that never delivers bytes).
-
-import { credentialHeaders } from "./api-fetch";
-import { withMediaAuth } from "./media-auth";
-
-export interface WhepSession {
-  pc: RTCPeerConnection;
-  resourceUrl: string | null;
-  close: () => Promise<void>;
-}
-
-export interface WhepResult {
-  ok: boolean;
-  session?: WhepSession;
-  error?: string;
-}
+// The front authenticates `/whep` like any other data-plane route, so the
+// caller passes the credential headers it holds. How a surface builds and
+// watches its peer connection is its own; this module is the exchange.
 
 /** The WHEP endpoint for one camera leg: `?camera=<id>` selects a concurrent
  *  leg on the agent's proxy; no id means the primary leg. */
@@ -31,103 +19,33 @@ export function whepUrlFor(base: string, cameraId?: string | null): string {
 }
 
 /**
- * Resolve a WHEP `Location` header to an absolute URL. The agent answers with
- * a path (`/whep/<session>`), so it is resolved against the page's own URL; a
- * relative WHEP endpoint is not a valid base on its own, and resolving against
- * it threw, which silently skipped the DELETE and leaked the media server's
- * consumer slot on every teardown.
+ * Resolve a WHEP `Location` header to an absolute URL against `base` (the
+ * absolute WHEP endpoint). The agent answers with a path (`/whep/<session>`);
+ * resolving against a relative endpoint threw, which silently skipped the
+ * DELETE and leaked the media server's consumer slot on every teardown.
  */
-export function resolveWhepResource(location: string, pageHref: string): string | null {
+export function resolveWhepResource(location: string, base: string): string | null {
   try {
-    return new URL(location, pageHref).toString();
+    return new URL(location, base).toString();
   } catch {
     return null;
   }
 }
 
-const ICE_GATHER_MS = 1500;
-const DELETE_TIMEOUT_MS = 2000;
-
-export async function startWhep(
-  whepUrl: string,
-  videoEl: HTMLVideoElement,
-  opts: { signal?: AbortSignal } = {},
-): Promise<WhepResult> {
-  const pc = new RTCPeerConnection({ bundlePolicy: "max-bundle" });
-  pc.addTransceiver("video", { direction: "recvonly" });
-
-  const stream = new MediaStream();
-  videoEl.srcObject = stream;
-  pc.ontrack = (ev) => {
-    for (const t of ev.streams[0]?.getTracks() ?? [ev.track]) stream.addTrack(t);
-  };
-
-  let resourceUrl: string | null = null;
-  let closed = false;
-
-  const close = async () => {
-    if (closed) return;
-    closed = true;
-    if (resourceUrl) {
-      // The handshake signal is usually aborted by now; a fresh short-lived one
-      // lets the DELETE reach the media server and free the consumer slot.
-      const ac = new AbortController();
-      const t = setTimeout(() => ac.abort(), DELETE_TIMEOUT_MS);
-      try {
-        await fetch(resourceUrl, {
-          method: "DELETE",
-          headers: credentialHeaders(),
-          signal: ac.signal,
-        });
-      } catch {
-        // Tearing down regardless.
-      } finally {
-        clearTimeout(t);
-      }
-    }
-    // A recvonly connection has no senders; stop the receiver tracks and the
-    // copies handed to the element's stream so no track outlives the session.
-    pc.getReceivers().forEach((r) => r.track?.stop());
-    stream.getTracks().forEach((t) => {
-      t.stop();
-      stream.removeTrack(t);
-    });
-    pc.close();
-    if (videoEl.srcObject === stream) videoEl.srcObject = null;
-  };
-
+/** The WHEP endpoint as an absolute URL: a relative one (`/whep` on the
+ *  agent's own pages) resolves against the page. */
+function absoluteEndpoint(whepUrl: string): string {
+  const page = typeof window !== "undefined" ? window.location.href : undefined;
   try {
-    await pc.setLocalDescription(await pc.createOffer());
-    // The media server expects candidates in-band in the offer.
-    await waitForIceGathering(pc, ICE_GATHER_MS);
-    const localDesc = pc.localDescription;
-    if (!localDesc) throw new Error("Failed to build SDP offer.");
-
-    // Header first; the URL copy survives proxies and redirects that drop it.
-    const res = await fetch(withMediaAuth(whepUrl), {
-      method: "POST",
-      headers: { "Content-Type": "application/sdp", ...credentialHeaders() },
-      body: localDesc.sdp,
-      signal: opts.signal,
-    });
-    if (!res.ok) throw new Error(`WHEP ${res.status}: ${res.statusText}`);
-
-    const location = res.headers.get("Location");
-    if (location) {
-      const pageHref =
-        typeof window !== "undefined" ? window.location.href : new URL(whepUrl).toString();
-      resourceUrl = resolveWhepResource(location, pageHref);
-    }
-
-    await pc.setRemoteDescription({ type: "answer", sdp: await res.text() });
-    return { ok: true, session: { pc, resourceUrl, close } };
-  } catch (err) {
-    await close();
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return new URL(whepUrl, page).toString();
+  } catch {
+    return whepUrl;
   }
 }
 
-function waitForIceGathering(pc: RTCPeerConnection, timeoutMs: number): Promise<void> {
+/** Resolve once `pc` has gathered its ICE candidates (the media server
+ *  expects them in-band in the offer), or after `timeoutMs`. */
+export function waitForIceGathering(pc: RTCPeerConnection, timeoutMs: number): Promise<void> {
   return new Promise<void>((resolve) => {
     if (pc.iceGatheringState === "complete") {
       resolve();
@@ -144,4 +62,67 @@ function waitForIceGathering(pc: RTCPeerConnection, timeoutMs: number): Promise<
     const timer = setTimeout(done, timeoutMs);
     pc.addEventListener("icegatheringstatechange", onChange);
   });
+}
+
+export interface WhepOfferOptions {
+  /** Credential headers for the front (`X-ADOS-Key`, a dashboard session). */
+  headers: Record<string, string>;
+  /** The URL the offer is POSTed to when it differs from `whepUrl` (the same
+   *  endpoint with a media credential in its query). */
+  offerUrl?: string;
+  signal?: AbortSignal;
+}
+
+export interface WhepAnswer {
+  answerSdp: string;
+  /** The session resource to DELETE on teardown, or null when the server
+   *  named none. */
+  resourceUrl: string | null;
+}
+
+/** POST `offerSdp` to `whepUrl` and read the answer. A refusal throws with
+ *  the reason in words. */
+export async function postWhepOffer(whepUrl: string, offerSdp: string, opts: WhepOfferOptions): Promise<WhepAnswer> {
+  const res = await fetch(opts.offerUrl ?? whepUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/sdp", ...opts.headers },
+    body: offerSdp,
+    signal: opts.signal,
+  });
+  if (!res.ok) {
+    throw new Error(
+      res.status === 404
+        ? "No video stream on agent (WHEP 404, video pipeline not running)"
+        : res.status === 401 || res.status === 403
+          ? `WHEP request refused: ${res.status} (node API key missing or rejected)`
+          : `WHEP request failed: ${res.status} ${res.statusText}`,
+    );
+  }
+  const location = res.headers.get("Location");
+  const resourceUrl = location ? resolveWhepResource(location, absoluteEndpoint(whepUrl)) : null;
+  try {
+    return { answerSdp: await res.text(), resourceUrl };
+  } catch (err) {
+    // The session exists on the server; free it rather than leak the slot.
+    if (resourceUrl) void deleteWhepResource(resourceUrl, opts.headers);
+    throw err;
+  }
+}
+
+const DELETE_TIMEOUT_MS = 2000;
+
+/** End a WHEP session. Fire-and-forget safe: `keepalive` lets it outlive a
+ *  closing page, a short deadline of its own lets it run after the
+ *  handshake's signal was aborted, and a failure is swallowed (the caller
+ *  is tearing down regardless). */
+export async function deleteWhepResource(resourceUrl: string, headers: Record<string, string>): Promise<void> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), DELETE_TIMEOUT_MS);
+  try {
+    await fetch(resourceUrl, { method: "DELETE", headers, keepalive: true, signal: ac.signal });
+  } catch {
+    // Tearing down regardless.
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -293,7 +293,7 @@ describe("the battery failsafe fix on the pill", () => {
   it("links the fix to Aircraft setup and runs the ADOS profile step", () => {
     const src = readFileSync(path.resolve(__dirname, "../components/panels/status-tiles.tsx"), "utf8");
     expect(src).toContain('to="/settings/aircraft-setup"');
-    expect(src).toContain("rerunStep(BATTERY_FAILSAFE_FIX_STEP.wizard, BATTERY_FAILSAFE_FIX_STEP.step)");
+    expect(src).toContain("rerunStep(t.pageSetupTransport, BATTERY_FAILSAFE_FIX_STEP.wizard, BATTERY_FAILSAFE_FIX_STEP.step)");
   });
 });
 

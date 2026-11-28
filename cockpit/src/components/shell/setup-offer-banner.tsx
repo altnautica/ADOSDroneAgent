@@ -16,6 +16,7 @@ import { liveArmed, tourAirborne } from "@/lib/controller-tour";
 import { useChromeScale } from "@/lib/ui-scale";
 import { specText } from "@/shared/hud/spec-text";
 import { fetchSetupStatus } from "@/shared/setup-wizard/client";
+import { pageSetupTransport } from "@/shared/setup-wizard/transport";
 import type { SetupStatus } from "@/shared/setup-wizard/types";
 import { useProfile } from "@/shared/use-profile";
 import { useFlightStore } from "@/stores/flight-store";
@@ -41,7 +42,7 @@ export function SetupOfferBanner() {
     if (profile !== "drone") return;
     const ctl = new AbortController();
     const read = () =>
-      fetchSetupStatus(ctl.signal).then(setStatus, () => {
+      fetchSetupStatus(pageSetupTransport, ctl.signal).then(setStatus, () => {
         // no setup engine on this node, or it did not answer: no offer
       });
     void read();

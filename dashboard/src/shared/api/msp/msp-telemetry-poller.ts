@@ -38,7 +38,8 @@ import {
   type SensorFlag,
 } from "./telemetry-decoders";
 import { WebSocketTransport, mavlinkWsUrl } from "./transport";
-import { WS_TICKET_PROTOCOL, mintWsTicket } from "../../ws-ticket";
+import { WS_TICKET_PROTOCOL } from "../../ws-ticket";
+import { mintWsTicket } from "../../ws-ticket-mint";
 
 // ── Poll groups ────────────────────────────────────────────────
 

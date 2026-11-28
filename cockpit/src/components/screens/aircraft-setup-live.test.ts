@@ -21,15 +21,19 @@ const client = vi.hoisted(() => ({
 
 vi.mock("@/shared/setup-wizard/client", async (importOriginal) => {
   const real = await importOriginal<typeof SetupClient>();
-  return {
-    ...real,
-    fetchSetupStatus: client.fetchSetupStatus,
-    openSetupStream: (onFrame: (frame: SetupFrame) => void) => {
+  return { ...real, fetchSetupStatus: client.fetchSetupStatus };
+});
+
+vi.mock("@/shared/setup-wizard/transport", () => ({
+  pageSetupTransport: {
+    get: () => Promise.reject(new Error("unused")),
+    post: () => Promise.reject(new Error("unused")),
+    openStream: (onFrame: (frame: SetupFrame) => void) => {
       client.onFrame = onFrame;
       return () => undefined;
     },
-  };
-});
+  },
+}));
 
 // React's act() checks this flag before it flushes updates.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

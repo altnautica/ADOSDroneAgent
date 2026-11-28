@@ -4,6 +4,7 @@
 // enums and yes/no inputs. Every control is at least 48 px at the base size.
 
 import { FOCUS_RING } from "./controls";
+import { motorOrderSvg } from "./setup-images";
 import { formatValue, motorOrderTile, optionText, setupImageUrl, setupText } from "./strings";
 import type { InputOption, SetupValue, StepInput } from "./types";
 
@@ -80,7 +81,7 @@ export function InputField({
           // A motor-order picture is drawn inline, cropped square to its
           // motors with the numbers enlarged (its corner title and legend
           // repeat the tile's label); other pictures as they are.
-          const motors = motorOrderTile(key);
+          const motors = motorOrderTile(motorOrderSvg(key));
           const image = motors ? null : setupImageUrl(key);
           if (pictures) {
             return (

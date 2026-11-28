@@ -15,7 +15,8 @@
 // the pilot watches each open dashboard's link on its own; the page says
 // `bye` when it goes away.
 
-import { mintWsTicket, ticketProtocols } from "@/shared/ws-ticket";
+import { ticketProtocols } from "@/shared/ws-ticket";
+import { mintWsTicket } from "@/shared/ws-ticket-mint";
 
 export const PILOT_STREAM_SCOPE = "pilot.control";
 export const PILOT_STREAM_PATH = "/api/v1/pilot/stream";

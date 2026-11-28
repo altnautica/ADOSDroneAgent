@@ -8,8 +8,7 @@ import { MspFcClient } from "@/shared/api/msp/fc-settings";
 let statusReply: Uint8Array | Error = new Uint8Array(16);
 const sent: Uint8Array[] = [];
 
-vi.mock("@/shared/ws-ticket", () => ({
-  WS_TICKET_PROTOCOL: "ados-ws-ticket",
+vi.mock("@/shared/ws-ticket-mint", () => ({
   mintWsTicket: async () => null,
 }));
 

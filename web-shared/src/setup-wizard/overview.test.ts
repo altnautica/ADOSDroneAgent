@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "../api-fetch";
-import { fcSetupUrls, loadErrorText } from "./client";
+import { SetupRequestError, fcSetupUrls, fetchSetupStatus, setupErrorKey, setupFailureText } from "./client";
 import {
   cardState,
   cardSummary,
@@ -17,7 +16,9 @@ import {
   wizardProgress,
 } from "./overview";
 import { parseInput, parseStatus, parseWizard } from "./parse";
-import { motorOrderMarkup, setupErrorText, setupLabel, setupText } from "./strings";
+import { motorOrderSvg } from "./setup-images";
+import { motorOrderMarkup, motorOrderTile, setupLabel, setupRefusalText, setupText } from "./strings";
+import { pageSetupTransport } from "./transport";
 import type { SetupStep, StepState, Wizard, WizardState } from "./types";
 
 function step(id: string, state: StepState, extra: Partial<SetupStep> = {}): SetupStep {
@@ -142,37 +143,52 @@ describe("frame picture picker", () => {
     const svg =
       '<svg><circle cx="10.0" cy="20.0" r="13"/><text x="10.0" y="20.0" fill="#EDEDED" stroke="none">1</text>' +
       '<circle cx="30.0" cy="40.0" r="13"/><text x="30.0" y="40.0" fill="#EDEDED" stroke="none">2</text></svg>';
-    const sources = { "../cockpit-spec/setup-images/motor_order_quad_x.svg": svg };
-    const out = motorOrderMarkup("motor_order_quad_x", 2, sources)!;
+    const out = motorOrderMarkup(svg, 2)!;
     expect(out).toContain('<circle cx="30.0" cy="40.0" r="15" style="fill:hsl(var(--warn));stroke:hsl(var(--warn))"/>');
     expect(out).toContain('<circle cx="10.0" cy="20.0" r="13"/>');
-    expect(motorOrderMarkup("motor_order_quad_x", 9, sources)).toBeNull();
-    expect(motorOrderMarkup("accel_level", 1, sources)).toBeNull();
+    expect(motorOrderMarkup(svg, 9)).toBeNull();
+    expect(motorOrderMarkup(motorOrderSvg("accel_level"), 1)).toBeNull();
+    expect(motorOrderTile(motorOrderSvg("motor_order_quad_x"))).toContain('viewBox="66 12 188 188"');
     // Every shipped motor-order picture can mark each of its motors.
     const layouts: Array<[string, number]> = [
       ["motor_order_quad_x", 4], ["motor_order_quad_plus", 4], ["motor_order_quad_h", 4],
       ["motor_order_hexa_x", 6], ["motor_order_hexa_plus", 6], ["motor_order_octa_x", 8], ["motor_order_octa_plus", 8],
     ];
     for (const [key, motors] of layouts) {
-      for (let n = 1; n <= motors; n += 1) expect(motorOrderMarkup(key, n), `${key} motor ${n}`).toContain("hsl(var(--warn))");
+      for (let n = 1; n <= motors; n += 1) {
+        expect(motorOrderMarkup(motorOrderSvg(key), n), `${key} motor ${n}`).toContain("hsl(var(--warn))");
+      }
     }
   });
 });
 
 describe("setup errors", () => {
-  it("reads a 503 status read as setup not available on this node", () => {
-    const err = new ApiError("503 ADOS pilot not reachable", 503, { detail: "ADOS pilot not reachable" });
-    expect(loadErrorText(err)).toBe(setupText("setup.blocker.setup_unavailable"));
-    expect(loadErrorText(new ApiError("503", 503, { ok: false, err: "setup_unavailable" }))).toBe(
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads a 503 as setup not available on this node", () => {
+    const err = new SetupRequestError(503, null, "503 ADOS pilot not reachable");
+    expect(setupFailureText(err)).toBe(setupText("setup.blocker.setup_unavailable"));
+    expect(setupFailureText(new SetupRequestError(503, "setup_unavailable", "503"))).toBe(
       setupText("setup.blocker.setup_unavailable"),
     );
-    expect(loadErrorText(new Error("network down"))).toBe("network down");
+    expect(setupFailureText(new Error("network down"))).toBe("network down");
   });
 
-  it("words an engine refusal code from setup.err, then setup.blocker", () => {
-    expect(setupErrorText("armed")).toBe("Disarm first");
-    expect(setupErrorText("ground_not_done")).toBe("Complete the aircraft setup first");
-    expect(setupErrorText("no_such_code")).toBe("no_such_code");
+  it("words an engine refusal code from setup.err, then setup.blocker, else the generic refusal", () => {
+    expect(setupRefusalText("armed")).toBe("Disarm first");
+    expect(setupRefusalText("ground_not_done")).toBe("Complete the aircraft setup first");
+    expect(setupRefusalText("no_such_code")).toBe(setupText("setup.err.precondition"));
+  });
+
+  it("the page transport carries the engine's key on a refusal", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ ok: false, err: "armed" }), { status: 409 })),
+    );
+    const err = await fetchSetupStatus(pageSetupTransport).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SetupRequestError);
+    expect((err as SetupRequestError).status).toBe(409);
+    expect(setupErrorKey(err)).toBe("armed");
   });
 });
 

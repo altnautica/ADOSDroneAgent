@@ -15,7 +15,7 @@ import { layerFrames } from "@/lib/layer-frames";
 import { connectNavStream } from "@/lib/nav-stream";
 import type { VideoFeedState } from "@/shared/video-transport";
 
-vi.mock("@/shared/ws-ticket", () => ({ WS_TICKET_PROTOCOL: "ticket", mintWsTicket: async () => null }));
+vi.mock("@/shared/ws-ticket-mint", () => ({ mintWsTicket: async () => null }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

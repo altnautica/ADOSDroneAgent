@@ -6,10 +6,11 @@ import { useTranslation } from "react-i18next";
 import { ChevronRight, FileClock } from "lucide-react";
 
 import { FOCUS_RING, HoldButton } from "./controls";
-import { firmwareLabel, resultRows, snapshotTime, vehicleClassLabel } from "./overview";
+import { firmwareLabel, resultRows, snapshotTime } from "./overview";
 import { formatValue, setupLabel, setupText } from "./strings";
 import type { SetupReport, SetupSnapshot, Wizard } from "./types";
 import type { FcSetupController } from "./use-fc-setup";
+import { vehicleClassLabel } from "./vehicle-class";
 
 /** When the snapshot was taken, as a local date and time (the engine names
  *  it `2026-11-24T13-09-07Z`); the file name only when it is not a time. */

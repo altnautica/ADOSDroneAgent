@@ -16,7 +16,7 @@ import {
 import { HIDE_AFTER_MS } from "@/shared/hud/layer-engine";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
-vi.mock("@/shared/ws-ticket", () => ({ WS_TICKET_PROTOCOL: "ticket", mintWsTicket: async () => null }));
+vi.mock("@/shared/ws-ticket-mint", () => ({ mintWsTicket: async () => null }));
 
 const PILOT = {
   owner: "pilot",

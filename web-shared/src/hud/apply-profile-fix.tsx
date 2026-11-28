@@ -8,7 +8,8 @@ import { useTranslation } from "react-i18next";
 
 import { abortWizard, fetchSetupStatus, rerunStep, runStepAction, setupErrorKey } from "../setup-wizard/client";
 import { HoldButton } from "../setup-wizard/controls";
-import { formatValue, setupErrorText, setupText } from "../setup-wizard/strings";
+import { formatValue, setupRefusalText, setupText } from "../setup-wizard/strings";
+import { pageSetupTransport } from "../setup-wizard/transport";
 import type { ParamRow, SetupStep } from "../setup-wizard/types";
 import { useFcSetup } from "../setup-wizard/use-fc-setup";
 
@@ -28,7 +29,7 @@ type ApplyPhase =
 /** A refused request in words: the engine's code through `setup.err.*`. */
 function errorText(err: unknown): string {
   const key = setupErrorKey(err);
-  return key ? setupErrorText(key) : err instanceof Error ? err.message : String(err);
+  return key ? setupRefusalText(key) : err instanceof Error ? err.message : String(err);
 }
 
 /** The step's own failure text, else the generic one. */
@@ -103,7 +104,7 @@ export function ProfileReview({ step, skin }: { step: SetupStep; skin: AlertSkin
  *  waiting for the operator (an earlier review left open, here or on another
  *  client); null otherwise. */
 async function openReview(wizard: string, stepId: string): Promise<SetupStep | null> {
-  const status = await fetchSetupStatus();
+  const status = await fetchSetupStatus(pageSetupTransport);
   if (status.running?.wizard !== wizard || status.running.step !== stepId) return null;
   const step = status.wizards.find((w) => w.id === wizard)?.steps.find((x) => x.step === stepId);
   return step && step.state === "waiting_user" ? step : null;
@@ -136,7 +137,7 @@ export function ApplyProfileFix({
   }, [s.phase, onReview]);
   useEffect(
     () => () => {
-      if (phase.current === "review") abortWizard(wizard).catch(() => undefined);
+      if (phase.current === "review") abortWizard(pageSetupTransport, wizard).catch(() => undefined);
     },
     [wizard],
   );
@@ -144,7 +145,7 @@ export function ApplyProfileFix({
     setS(step.state === "failed" ? { phase: "error", text: stepFailure(step, t("alerts.apply.failed")) } : { phase: "review", step });
   const read = () => {
     setS({ phase: "reading" });
-    rerunStep(wizard, stepId).then(reviewOrFail, (err: unknown) => {
+    rerunStep(pageSetupTransport, wizard, stepId).then(reviewOrFail, (err: unknown) => {
       // The step is already waiting from an earlier review: pick it up.
       if (setupErrorKey(err) !== "wizard_running") {
         setS({ phase: "error", text: errorText(err) });
@@ -158,11 +159,11 @@ export function ApplyProfileFix({
   };
   const cancel = () => {
     setS({ phase: "idle" });
-    abortWizard(wizard).catch(() => undefined);
+    abortWizard(pageSetupTransport, wizard).catch(() => undefined);
   };
   const write = (step: SetupStep, actionId: string) => {
     setS({ phase: "writing", step });
-    runStepAction(wizard, stepId, actionId).then(
+    runStepAction(pageSetupTransport, wizard, stepId, actionId).then(
       (next) =>
         setS(
           next.state === "done"

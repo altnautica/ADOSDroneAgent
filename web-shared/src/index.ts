@@ -14,14 +14,10 @@ export {
   type FetchOptions,
 } from "./api-fetch";
 export { withMediaAuth } from "./media-auth";
-export { WS_TICKET_PROTOCOL, mintWsTicket, ticketProtocols } from "./ws-ticket";
-export {
-  resolveWhepResource,
-  startWhep,
-  whepUrlFor,
-  type WhepResult,
-  type WhepSession,
-} from "./whep";
+export { WS_TICKET_PROTOCOL, ticketProtocols } from "./ws-ticket";
+export { mintWsTicket } from "./ws-ticket-mint";
+export { resolveWhepResource, whepUrlFor } from "./whep";
+export { startWhep, type WhepResult, type WhepSession } from "./whep-session";
 export { HLS_MAX_FATAL_NETWORK_ERRORS, startHls, type HlsResult, type HlsSession } from "./hls";
 export {
   VIDEO_NO_FRAME_MS,

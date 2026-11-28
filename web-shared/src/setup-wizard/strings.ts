@@ -2,28 +2,16 @@
 // (`{v, locale, strings:{"<dotted.key>": "English {arg}"}}`) and
 // `setup-images/<key>.svg`, where a step's `image` is the file stem. Every
 // surface resolves the engine's text keys through the same file, so the wizard
-// reads the same on all of them. The pictures are looked up by glob, so the
-// bundle carries exactly the files the spec ships.
+// reads the same on all of them. How the pictures are bundled differs per
+// surface, so they are located through the sibling `setup-images` module each
+// surface provides.
 
 import setupStrings from "../cockpit-spec/setup-strings.json";
 
+import { MOTOR_MARK_COLOUR, imageUrlFor } from "./setup-images";
 import type { SetupValue } from "./types";
 
 const STRINGS: Readonly<Record<string, string>> = setupStrings.strings;
-
-const IMAGE_URLS = import.meta.glob<string>("../cockpit-spec/setup-images/*.svg", {
-  eager: true,
-  query: "?url",
-  import: "default",
-});
-
-/** The motor-order pictures as markup, so the outputs step can mark the motor
- *  under test. */
-const MOTOR_SVGS = import.meta.glob<string>("../cockpit-spec/setup-images/motor_order_*.svg", {
-  eager: true,
-  query: "?raw",
-  import: "default",
-});
 
 /** Fill `{arg}` placeholders from `args`; an unknown placeholder stays as written. */
 export function interpolate(template: string, args: Record<string, SetupValue>): string {
@@ -47,17 +35,27 @@ export function setupText(
   return template === undefined ? key : interpolate(template, args);
 }
 
-/** Whether the spec carries `key`. */
+/** Whether the spec carries text for `key`. */
 export function hasSetupText(key: string): boolean {
   return key in STRINGS;
 }
 
-/** The words for an engine refusal code (`{ok:false, err:"armed"}`): its
- *  `setup.err.<code>`, else `setup.blocker.<code>`, else the code. */
-export function setupErrorText(code: string): string {
-  if (`setup.err.${code}` in STRINGS) return setupText(`setup.err.${code}`);
-  if (`setup.blocker.${code}` in STRINGS) return setupText(`setup.blocker.${code}`);
-  return setupText(code);
+/** Text for an engine refusal or blocker, which may arrive as a full key
+ *  (`setup.err.armed`, `setup.blocker.detecting`) or a bare code (`armed`,
+ *  `wizard_running`). A bare code resolves as `setup.err.<code>`, then
+ *  `setup.blocker.<code>`; anything the spec does not carry reads as the
+ *  worded `setup.err.precondition`, never the raw code. */
+export function setupRefusalText(
+  code: string,
+  args: Record<string, SetupValue> = {},
+  table: Readonly<Record<string, string>> = STRINGS,
+): string {
+  const bare = code.replace(/^setup\.(err|blocker)\./, "");
+  const candidates = code.startsWith("setup.")
+    ? [code, `setup.err.${bare}`, `setup.blocker.${bare}`]
+    : [`setup.err.${bare}`, `setup.blocker.${bare}`];
+  const hit = candidates.find((k) => k in table);
+  return setupText(hit ?? "setup.err.precondition", args, table);
 }
 
 /** An enum option's text: its own `label_key`, else the engine's convention
@@ -83,35 +81,30 @@ export function paramNote(step: string, name: string): string | null {
   return STRINGS[`setup.${step}.param.${name}`] ?? null;
 }
 
+/** The bundled URL of `setup-images/<key>.svg`, or null when the spec has none. */
+export function setupImageUrl(key: string | null): string | null {
+  return key ? imageUrlFor(key) : null;
+}
+
 /** The square around a motor-order picture's motors and spin arrows (every
  *  shipped layout keeps them within x 66..254, y 12..200 of its 320×200
  *  canvas); the corner title and CW/CCW legend fall outside it. */
 const MOTOR_TILE_VIEWBOX = "66 12 188 188";
 
-/** A motor-order picture as picker-tile markup: cropped square to its
- *  motors, sized by its container, the motor numbers enlarged so they read
- *  on a small tile. Null when `key` is not a motor-order picture. */
-export function motorOrderTile(key: string | null, sources: Readonly<Record<string, string>> = MOTOR_SVGS): string | null {
-  if (!key) return null;
-  const svg = sources[`../cockpit-spec/setup-images/${key}.svg`];
+/** A motor-order picture's markup (`svg`) as picker-tile markup: cropped
+ *  square to its motors, sized by its container, the motor numbers enlarged
+ *  so they read on a small tile. Null when there is no picture. */
+export function motorOrderTile(svg: string | null): string | null {
   if (!svg) return null;
   return svg
     .replace(/viewBox="[^"]*"\s+width="[^"]*"\s+height="[^"]*"/, `viewBox="${MOTOR_TILE_VIEWBOX}" width="100%" height="100%"`)
     .replace(/font-size="13"( font-weight="600" text-anchor="middle")/g, 'font-size="18"$1');
 }
 
-/** The bundled URL of `setup-images/<key>.svg`, or null when the spec has none. */
-export function setupImageUrl(key: string | null): string | null {
-  if (!key) return null;
-  return IMAGE_URLS[`../cockpit-spec/setup-images/${key}.svg`] ?? null;
-}
-
-/** A motor-order picture as markup with motor `n` (the number drawn on it)
- *  filled in the warning colour, or null when `key` is not a motor-order
- *  picture or has no motor `n`. */
-export function motorOrderMarkup(key: string | null, n: number, sources: Readonly<Record<string, string>> = MOTOR_SVGS): string | null {
-  if (!key) return null;
-  const svg = sources[`../cockpit-spec/setup-images/${key}.svg`];
+/** A motor-order picture's markup (`svg`) with motor `n` (the number drawn
+ *  on it) filled in the surface's warning colour, or null when there is no
+ *  picture or it has no motor `n`. */
+export function motorOrderMarkup(svg: string | null, n: number): string | null {
   if (!svg) return null;
   const motor = new RegExp(
     `<circle cx="([\\d.]+)" cy="([\\d.]+)" r="([\\d.]+)"/>\\s*(<text x="\\1" y="\\2" )fill="#EDEDED"([^>]*>${n}</text>)`,
@@ -120,7 +113,7 @@ export function motorOrderMarkup(key: string | null, n: number, sources: Readonl
   return svg.replace(
     motor,
     (_all, x: string, y: string, r: string, open: string, rest: string) =>
-      `<circle cx="${x}" cy="${y}" r="${Number(r) + 2}" style="fill:hsl(var(--warn));stroke:hsl(var(--warn))"/>${open}fill="#111111"${rest}`,
+      `<circle cx="${x}" cy="${y}" r="${Number(r) + 2}" style="fill:${MOTOR_MARK_COLOUR};stroke:${MOTOR_MARK_COLOUR}"/>${open}fill="#111111"${rest}`,
   );
 }
 

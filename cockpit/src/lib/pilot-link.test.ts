@@ -19,7 +19,7 @@ import {
   usePilotLinkStore,
 } from "@/lib/pilot-link";
 
-vi.mock("@/shared/ws-ticket", () => ({ WS_TICKET_PROTOCOL: "ticket", mintWsTicket: async () => null }));
+vi.mock("@/shared/ws-ticket-mint", () => ({ mintWsTicket: async () => null }));
 
 const FIXTURE = path.resolve(__dirname, "../../../crates/ados-control/tests/fixtures/pilot-requests.json");
 const shared = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, Record<string, unknown>>;

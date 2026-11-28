@@ -322,8 +322,10 @@ function VehicleStatus() {
           to="/settings/aircraft-setup"
           onClick={() => {
             // The setup page's stream shows the step's result.
-            void import("@/shared/setup-wizard/client")
-              .then((m) => m.rerunStep(BATTERY_FAILSAFE_FIX_STEP.wizard, BATTERY_FAILSAFE_FIX_STEP.step))
+            void Promise.all([import("@/shared/setup-wizard/client"), import("@/shared/setup-wizard/transport")])
+              .then(([m, t]) =>
+                m.rerunStep(t.pageSetupTransport, BATTERY_FAILSAFE_FIX_STEP.wizard, BATTERY_FAILSAFE_FIX_STEP.step),
+              )
               .catch(() => undefined);
           }}
           data-testid="status-fix-battery-failsafe"

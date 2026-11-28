@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import "@/shared/i18n";
-import { ApiError } from "@/shared/api-fetch";
+import { SetupRequestError } from "@/shared/setup-wizard/client";
 import type * as SetupClient from "@/shared/setup-wizard/client";
 import type { SetupStep } from "@/shared/setup-wizard/types";
 import { CHROME_ALERT_SKIN, type AlertActions } from "@/shared/hud/alert-centre";
@@ -154,7 +154,7 @@ describe("alert row", () => {
     let el = await render(createElement("ul", null, createElement(AlertRow, { alert: alert(), actions: actions(), skin: CHROME_ALERT_SKIN, snoozed: false })));
     await click(q(el, "alert-fix-apply"));
     await click(q(el, "alert-apply-cancel"));
-    expect(abortWizard).toHaveBeenCalledWith("ground");
+    expect(abortWizard).toHaveBeenCalledWith(expect.anything(), "ground");
     expect(q(el, "alert-fix-apply")).not.toBeNull();
     await act(async () => root.unmount());
     host.remove();
@@ -166,13 +166,13 @@ describe("alert row", () => {
     el = await render(createElement("ul", null, createElement(AlertRow, { alert: alert(), actions: actions(), skin: CHROME_ALERT_SKIN, snoozed: false })));
     await click(q(el, "alert-fix-apply"));
     await act(async () => root.unmount());
-    expect(abortWizard).toHaveBeenCalledWith("ground");
+    expect(abortWizard).toHaveBeenCalledWith(expect.anything(), "ground");
     await render(createElement("div"));
   });
 
   it("picks up the review an earlier Apply left open instead of failing on wizard_running", async () => {
     rerunStep.mockImplementationOnce(async () => {
-      throw new ApiError("409", 409, { ok: false, err: "wizard_running" });
+      throw new SetupRequestError(409, "wizard_running", "409");
     });
     fetchSetupStatus.mockImplementationOnce(async () => ({
       uid: "u",
@@ -192,7 +192,7 @@ describe("alert row", () => {
 
   it("words a refusal through setup.err, never the raw code", async () => {
     rerunStep.mockImplementationOnce(async () => {
-      throw new ApiError("409", 409, { ok: false, err: "wizard_running" });
+      throw new SetupRequestError(409, "wizard_running", "409");
     });
     fetchSetupStatus.mockImplementationOnce(async () => ({
       uid: "u",

@@ -9,17 +9,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   abortWizard,
   fetchSetupStatus,
-  loadErrorText,
-  openSetupStream,
   rerunStep,
   resumeWizard,
   revertToSnapshot,
   runStepAction,
-  setupErrorKey,
+  setupFailureText,
   startWizard,
 } from "./client";
 import { applyFrame, needsFullStatus, withStep, withWizard } from "./parse";
-import { setupErrorText } from "./strings";
+import { pageSetupTransport as transport } from "./transport";
 import type { SetupStatus, SetupStep, SetupValue, Wizard } from "./types";
 
 export interface FcSetupController {
@@ -48,12 +46,6 @@ export interface FcSetupController {
   rerun: (step: SetupStep) => Promise<boolean>;
   /** Restore a parameter snapshot; resolves to the restored count, or null on failure. */
   revert: (snapshot: string) => Promise<number | null>;
-}
-
-function requestMessage(err: unknown): string {
-  const key = setupErrorKey(err);
-  if (key) return setupErrorText(key);
-  return err instanceof Error ? err.message : String(err);
 }
 
 export interface UseFcSetupOptions {
@@ -91,7 +83,7 @@ export function useFcSetup({ stream = true }: UseFcSetupOptions = {}): FcSetupCo
   const read = useCallback(() => {
     reading.current = true;
     lastRead.current = Date.now();
-    return fetchSetupStatus()
+    return fetchSetupStatus(transport)
       .then(
         (next): ReadOutcome => {
           failed.current = false;
@@ -113,7 +105,7 @@ export function useFcSetup({ stream = true }: UseFcSetupOptions = {}): FcSetupCo
       setStatus(outcome.next);
       setLoadError(null);
     } else {
-      setLoadError(loadErrorText(outcome.err));
+      setLoadError(setupFailureText(outcome.err));
     }
     setLoading(false);
   }, []);
@@ -128,7 +120,7 @@ export function useFcSetup({ stream = true }: UseFcSetupOptions = {}): FcSetupCo
     // while the agent was restarting): frames never carry the uid or
     // firmware, so the screen would otherwise stay stale until a reload.
     const stop = stream
-      ? openSetupStream(
+      ? transport.openStream(
           (frame) => {
             setStatus((s) => (s ? applyFrame(s, frame) : s));
             const due = !reading.current && Date.now() - lastRead.current >= FRAME_REREAD_MS;
@@ -152,7 +144,7 @@ export function useFcSetup({ stream = true }: UseFcSetupOptions = {}): FcSetupCo
     try {
       return await run();
     } catch (err) {
-      if (mounted.current) setRequestError(requestMessage(err));
+      if (mounted.current) setRequestError(setupFailureText(err));
       return null;
     } finally {
       if (mounted.current) setBusy(null);
@@ -176,22 +168,24 @@ export function useFcSetup({ stream = true }: UseFcSetupOptions = {}): FcSetupCo
     requestError,
     busy,
     refresh,
-    start: async (wizard) => applyWizard(await request(wizard, () => startWizard(wizard))),
-    resume: async (wizard) => applyWizard(await request(wizard, () => resumeWizard(wizard))),
+    start: async (wizard) => applyWizard(await request(wizard, () => startWizard(transport, wizard))),
+    resume: async (wizard) => applyWizard(await request(wizard, () => resumeWizard(transport, wizard))),
     abort: async (wizard) => {
-      applyWizard(await request(wizard, () => abortWizard(wizard)));
+      applyWizard(await request(wizard, () => abortWizard(transport, wizard)));
     },
     action: async (step, actionId, args) => {
       applyStep(
         await request(`${step.wizard}/${step.step}/${actionId}`, () =>
-          runStepAction(step.wizard, step.step, actionId, args),
+          runStepAction(transport, step.wizard, step.step, actionId, args),
         ),
       );
     },
     rerun: async (step) =>
-      applyStep(await request(`${step.wizard}/${step.step}/run`, () => rerunStep(step.wizard, step.step))),
+      applyStep(
+        await request(`${step.wizard}/${step.step}/run`, () => rerunStep(transport, step.wizard, step.step)),
+      ),
     revert: async (snapshot) => {
-      const restored = await request("revert", () => revertToSnapshot(snapshot));
+      const restored = await request("revert", () => revertToSnapshot(transport, snapshot));
       if (restored !== null) await refresh();
       return restored;
     },

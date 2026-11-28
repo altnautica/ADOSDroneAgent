@@ -19,7 +19,8 @@ import { useNavStore } from "@/stores/nav-store";
 import { useProfile } from "@/shared/use-profile";
 import type { NavCommand } from "@/nav/navigator";
 import type { ButtonEvent } from "@/lib/types";
-import { WS_TICKET_PROTOCOL, mintWsTicket } from "@/shared/ws-ticket";
+import { WS_TICKET_PROTOCOL } from "@/shared/ws-ticket";
+import { mintWsTicket } from "@/shared/ws-ticket-mint";
 
 /** The scope a `/ws/buttons` ticket must be minted for (matches the native
  *  `SCOPE_BUTTON_EVENTS` in crates/ados-control). */

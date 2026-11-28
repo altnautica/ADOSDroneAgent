@@ -14,6 +14,7 @@ import { useSyncExternalStore } from "react";
 
 import { BATTERY_FAILSAFE_FIX_STEP } from "@/shared/hud/battery-failsafe-fix";
 import { rerunStep } from "@/shared/setup-wizard/client";
+import { pageSetupTransport } from "@/shared/setup-wizard/transport";
 import { setupNeeded } from "@/shared/setup-wizard/parse";
 import type { SetupStatus } from "@/shared/setup-wizard/types";
 import type { OpenStepRequest } from "@/shared/setup-wizard/wizard-view";
@@ -71,7 +72,7 @@ export function usePendingSetupStep(): OpenStepRequest | null {
  *  shows the step's result; a refused run reads on that step as before. */
 export function fixBatteryFailsafe(): void {
   openAircraftSetup();
-  rerunStep(BATTERY_FAILSAFE_FIX_STEP.wizard, BATTERY_FAILSAFE_FIX_STEP.step).catch(() => undefined);
+  rerunStep(pageSetupTransport, BATTERY_FAILSAFE_FIX_STEP.wizard, BATTERY_FAILSAFE_FIX_STEP.step).catch(() => undefined);
 }
 
 export const SETUP_OFFERED_KEY = "ados-cockpit-setup-offered";

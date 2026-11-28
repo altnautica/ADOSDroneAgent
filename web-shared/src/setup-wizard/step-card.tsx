@@ -12,11 +12,13 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, ChevronRight, Gamepad2, Navigation, ShieldCheck, TriangleAlert } from "lucide-react";
 
 import { FOCUS_RING, HoldButton, ProgressRing, StatePill, WizardButton } from "./controls";
-import { firmwareLabel, isCancelled, resultRows, vehicleClassLabel } from "./overview";
+import { firmwareLabel, isCancelled, resultRows } from "./overview";
 import { inputArgs, liveRows, outputQuestion } from "./parse";
+import { motorOrderSvg } from "./setup-images";
 import { InputField } from "./step-inputs";
 import { formatValue, motorOrderMarkup, paramNote, setupImageUrl, setupLabel, setupText } from "./strings";
 import type { ParamRow, SetupAction, SetupStep, SetupValue, StepInput } from "./types";
+import { vehicleClassLabel } from "./vehicle-class";
 
 /** The step id whose actions render as the "Meet ADOS Pilot" screen. */
 export const ADOS_INTRO_STEP = "ados_intro";
@@ -65,7 +67,7 @@ export function StepCard({ step, busy, error, onAction }: StepCardProps) {
   // the picture picker is the visual, so the step's own picture is not drawn.
   const pickers = step.inputs.filter((i) => Object.keys(i.images).length > 0);
   const fields = step.inputs.filter((i) => Object.keys(i.images).length === 0);
-  const motorSvg = question?.kind === "motor" ? motorOrderMarkup(step.image, question.index) : null;
+  const motorSvg = question?.kind === "motor" ? motorOrderMarkup(motorOrderSvg(step.image), question.index) : null;
   const image = motorSvg || pickers.length ? null : setupImageUrl(step.image);
   const live = liveRows(step);
   const showRing = step.progress !== null || step.state === "running";
