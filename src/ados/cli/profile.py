@@ -12,10 +12,10 @@ Two commands:
 * ``ados profile show`` — print the current resolution chain and the
   resolved value the agent will report.
 * ``ados profile set <profile>`` — persist the operator's choice to
-  ``/etc/ados/profile.conf`` and ``/etc/ados/config.yaml`` agent.profile
-  so the next agent restart honors it. The command itself does NOT
-  restart the agent; the operator runs ``sudo systemctl restart
-  ados-supervisor`` (or reboots) when ready.
+  ``/etc/ados/profile.conf`` and ``/etc/ados/config.yaml`` agent.profile,
+  then move the node's units onto it with ``ados-supervisor
+  switch-profile`` (the one-shot the setup API runs), waiting for it to
+  finish. ``--no-restart`` persists only.
 """
 
 from __future__ import annotations
@@ -32,6 +32,9 @@ from ados.core.paths import CONFIG_YAML, PROFILE_CONF
 from ados.core.profile import _read_profile_conf_value, current_profile_and_role
 
 _VALID = ("drone", "ground_station", "visor")
+
+#: How to apply a choice persisted with ``--no-restart``.
+SWITCH_HINT = "sudo systemd-run --wait --collect /opt/ados/bin/ados-supervisor switch-profile"
 
 
 @click.group("profile", help="Show or override the agent profile.")
@@ -63,7 +66,7 @@ def show(as_json: bool) -> None:
         click.echo(f"resolved role:             {resolved_role}")
 
 
-@profile_group.command("set", help="Persist a profile choice for this node.")
+@profile_group.command("set", help="Persist a profile choice and switch the node to it.")
 @click.argument("value", type=click.Choice(list(_VALID) + ["ground-station"]))
 @click.option(
     "--role",
@@ -76,9 +79,8 @@ def show(as_json: bool) -> None:
     is_flag=True,
     default=False,
     help=(
-        "Skip the automatic systemctl restart of profile-sensitive units. "
-        "Operator is responsible for restarting the agent before the new "
-        "profile takes effect."
+        "Persist the choice only; skip the unit switch. Apply it later "
+        "with `ados profile set` again or the printed command."
     ),
 )
 @click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
@@ -106,53 +108,30 @@ def set_profile(value: str, role: str | None, no_restart: bool, as_json: bool) -
         click.echo(f"error: {exc}", err=True)
         raise SystemExit(1)
 
-    # Restart profile-sensitive units so the new gate (in wfb/__main__.py
-    # and friends) is picked up without a manual second step. Without
-    # this, a `profile set ground_station` leaves ados-wfb running the
-    # drone-side WfbManager from the prior profile, racing wfb-stats.json
-    # with the about-to-start ados-wfb-rx unit on next reload.
-    restart_attempts: list[dict] = []
+    # Move the units onto the profile through the same one-shot the setup API
+    # runs (`ados-supervisor switch-profile` in a transient unit): stop the
+    # supervisor, stop and disable the other profile's units, enable this
+    # profile's, start the supervisor. A bare restart carried every running
+    # unit of the old profile into the new one.
+    switch: dict[str, Any] | None = None
     if not no_restart:
-        import subprocess
+        from ados.setup.profile import dispatch_profile_switch
 
-        # Order: stop wfb first to release the radio, then restart the
-        # profile-specific RX unit on ground. supervisor wraps everything
-        # else so the bulk of the agent restarts cleanly.
-        candidates = ["ados-wfb", "ados-wfb-rx", "ados-supervisor"]
-        for unit in candidates:
-            try:
-                r = subprocess.run(
-                    ["systemctl", "restart", unit],
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                )
-                restart_attempts.append({
-                    "unit": unit,
-                    "returncode": r.returncode,
-                    "stderr": (r.stderr or "").strip()[:200],
-                })
-            except subprocess.SubprocessError as exc:
-                restart_attempts.append({
-                    "unit": unit,
-                    "returncode": -1,
-                    "stderr": str(exc)[:200],
-                })
+        ok, message = dispatch_profile_switch(wait=True)
+        switch = {"ok": ok, "message": message}
 
     payload = {
-        "ok": True,
+        "ok": switch is None or switch["ok"],
         "profile": target,
         "role": role_to_persist,
         "restart_required": no_restart,
-        "restarted_units": restart_attempts,
-        "restart_hint": (
-            "sudo systemctl restart ados-supervisor"
-            if no_restart
-            else None
-        ),
+        "switch": switch,
+        "restart_hint": SWITCH_HINT if no_restart else None,
     }
     if as_json:
         click.echo(json.dumps(payload))
+        if not payload["ok"]:
+            raise SystemExit(1)
         return
     label = (
         f"{target} (role: {role_to_persist})"
@@ -160,18 +139,13 @@ def set_profile(value: str, role: str | None, no_restart: bool, as_json: bool) -
         else target
     )
     click.echo(f"Profile set to {label}.")
-    if no_restart:
-        click.echo("Restart the agent to apply: sudo systemctl restart ados-supervisor")
+    if switch is None:
+        click.echo(f"Apply it with: {SWITCH_HINT}")
+    elif switch["ok"]:
+        click.echo("Units switched to the new profile; the agent restarted.")
     else:
-        successes = [r["unit"] for r in restart_attempts if r["returncode"] == 0]
-        failures = [r for r in restart_attempts if r["returncode"] != 0]
-        if successes:
-            click.echo(f"Restarted: {', '.join(successes)}")
-        for f in failures:
-            click.echo(
-                f"warn: failed to restart {f['unit']}: {f['stderr']}",
-                err=True,
-            )
+        click.echo(f"error: {switch['message']}", err=True)
+        raise SystemExit(1)
 
 
 # ---------------------------------------------------------------------------

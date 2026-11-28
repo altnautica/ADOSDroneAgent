@@ -1,5 +1,7 @@
 [Unit]
 Description=ADOS display presence probe (apply-verify-auto-revert)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it lands.
+ConditionFileIsExecutable=/opt/ados/bin/ados-display-probe
 # Runs only while a display overlay is on probation: an SPI-LCD overlay was
 # applied to the boot config before the panel was confirmed present. This
 # oneshot fires once on the next boot to either CONFIRM the panel (clear

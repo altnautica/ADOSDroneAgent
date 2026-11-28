@@ -1,5 +1,7 @@
 [Unit]
 Description=ADOS camera presence probe (apply-verify-auto-revert)
+# Its binary is fetched best-effort: skip cleanly until it lands.
+ConditionFileIsExecutable=/opt/ados/bin/ados-camera-probe
 # Runs only while a camera overlay is on probation: a CSI camera overlay was
 # written to the boot config before the sensor could be confirmed present,
 # because on most boards the sensor does not enumerate until the overlay is in

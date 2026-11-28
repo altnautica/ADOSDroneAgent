@@ -415,7 +415,7 @@ def _record_dispatch(monkeypatch) -> list[str]:
         calls.append("restart")
         return True, "queued"
 
-    monkeypatch.setattr(profile_mod, "_dispatch_profile_switch", switch)
+    monkeypatch.setattr(profile_mod, "dispatch_profile_switch", switch)
     monkeypatch.setattr(profile_mod, "_restart_supervisor", restart)
     return calls
 
@@ -518,7 +518,7 @@ def test_the_switch_runs_the_supervisor_one_shot_as_a_transient_unit(
 ) -> None:
     import subprocess
 
-    from ados.setup.profile import _dispatch_profile_switch
+    from ados.setup.profile import dispatch_profile_switch
 
     seen: list[list[str]] = []
 
@@ -527,7 +527,7 @@ def test_the_switch_runs_the_supervisor_one_shot_as_a_transient_unit(
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    assert _dispatch_profile_switch() == (True, "profile switch dispatched via systemd-run")
+    assert dispatch_profile_switch() == (True, "profile switch dispatched via systemd-run")
     assert seen == [
         [
             "systemd-run",

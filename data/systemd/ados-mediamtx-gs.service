@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS ground-station media server (mediamtx)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-groundlink
 After=ados-wfb-rx.service
 PartOf=ados-supervisor.service
 StartLimitIntervalSec=0

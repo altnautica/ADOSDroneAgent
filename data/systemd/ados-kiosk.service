@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS HDMI Kiosk (ground-station profile)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-kiosk
 # Order after the services that serve the cockpit on :8080 (the native control
 # front + the FastAPI app it proxies). This is only an ordering HINT — systemd
 # "started" is not "HTTP-ready" — so the service ALSO polls the target URL until

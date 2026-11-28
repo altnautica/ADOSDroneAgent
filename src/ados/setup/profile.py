@@ -162,7 +162,13 @@ def _restart_supervisor() -> tuple[bool, str]:
         return False, f"supervisor restart unavailable: {exc}"
 
 
-def _dispatch_profile_switch() -> tuple[bool, str]:
+#: How long ``ados profile set`` waits for the switch it ran: the one-shot stops
+#: the supervisor (every ``PartOf=`` unit with it), stops and disables the
+#: other profile's units, then starts the supervisor.
+PROFILE_SWITCH_WAIT_S = 300
+
+
+def dispatch_profile_switch(*, wait: bool = False) -> tuple[bool, str]:
     """Run ``ados-supervisor switch-profile`` as a transient unit.
 
     A profile change is more than a supervisor restart: the previous
@@ -175,7 +181,12 @@ def _dispatch_profile_switch() -> tuple[bool, str]:
     runs: in a transient unit parented by systemd, outside both. The one-shot
     waits a moment before stopping anything, so this response is sent first.
 
-    Returns ``(ok, message)``; ``ok`` means the unit was queued.
+    The API queues the unit (``wait=False``): it is stopped with the
+    supervisor. ``ados profile set`` runs from an operator shell outside the
+    agent, so it waits (``wait=True``) and reports the switch's own result.
+
+    Returns ``(ok, message)``; without ``wait`` ``ok`` means the unit was
+    queued, with it that the switch finished and the supervisor started.
     """
     import subprocess
 
@@ -183,20 +194,32 @@ def _dispatch_profile_switch() -> tuple[bool, str]:
         "systemd-run",
         f"--unit={PROFILE_SWITCH_UNIT}",
         "--collect",
-        "--no-block",
+        "--wait" if wait else "--no-block",
         "--quiet",
         str(SUPERVISOR_BINARY),
         "switch-profile",
     ]
     try:
         result = subprocess.run(
-            cmd, check=False, capture_output=True, text=True, timeout=10
+            cmd,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=PROFILE_SWITCH_WAIT_S if wait else 10,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"profile switch unavailable: {exc}"
     if result.returncode == 0:
+        if wait:
+            return True, "profile switch completed via systemd-run"
         return True, "profile switch dispatched via systemd-run"
     stderr = (result.stderr or "").strip()
+    if wait:
+        detail = f": {stderr}" if stderr else ""
+        return False, (
+            f"profile switch failed (exit {result.returncode}){detail}; "
+            f"see journalctl -u {PROFILE_SWITCH_UNIT}"
+        )
     return False, f"systemd-run failed: {stderr}"
 
 
@@ -365,12 +388,12 @@ def apply_profile(
 def dispatch_profile_restart(data: dict[str, object]) -> str:
     """Apply a profile or role change to the running node; record the outcome in ``data``.
 
-    A profile change runs the unit switch (:func:`_dispatch_profile_switch`);
+    A profile change runs the unit switch (:func:`dispatch_profile_switch`);
     a ground-station role change on the same profile restarts the supervisor.
     Returns the sentence to append to the operator-facing message.
     """
     if data.get("profile_switch"):
-        ok_restart, restart_msg = _dispatch_profile_switch()
+        ok_restart, restart_msg = dispatch_profile_switch()
     else:
         ok_restart, restart_msg = _restart_supervisor()
     data["auto_restart_attempted"] = True

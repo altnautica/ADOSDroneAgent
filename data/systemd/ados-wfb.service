@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS WFB-ng Link Manager
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-radio
 After=ados-mavlink.service
 PartOf=ados-supervisor.service
 StartLimitIntervalSec=0

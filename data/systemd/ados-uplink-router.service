@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS Uplink Router (ground-station profile)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-net
 After=NetworkManager.service
 PartOf=ados-supervisor.service
 Requires=ados-supervisor.service

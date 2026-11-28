@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS mesh pairing service (accept window, UDP 5801 join listener, relay join)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-groundlink
 After=ados-batman.service
 Wants=ados-batman.service
 PartOf=ados-supervisor.service

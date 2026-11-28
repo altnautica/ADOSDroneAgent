@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS WFB-ng RX (ground-station direct role)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-groundlink
 # After= the network and the mavlink unit, NOT the supervisor itself.
 # An earlier revision had After=ados-supervisor.service which deadlocked
 # the supervisor's own startup: when the supervisor's start_service

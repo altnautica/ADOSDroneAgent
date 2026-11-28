@@ -410,6 +410,37 @@ mod tests {
         }
     }
 
+    /// A unit whose binary may be absent (best-effort, or another profile's)
+    /// must skip on `ConditionFileIsExecutable=` rather than exit 203/EXEC
+    /// every RestartSec: a drone switched to a ground station crash-looped
+    /// every ground-station unit on the bench (2026-11-28). The MAVLink router
+    /// is Hard-gated (its absence fails the install health gate) and the power
+    /// script ships with the units, so neither carries the condition.
+    #[test]
+    fn every_unit_running_an_optional_binary_skips_when_it_is_absent() {
+        const ALWAYS_PRESENT: &[&str] = &["ados-mavlink.service", "ados-power.service"];
+        for (name, body) in shipped_units() {
+            let Some(program) = body.lines().find_map(|l| {
+                let cmd = l.trim().strip_prefix("ExecStart=")?;
+                let program = cmd
+                    .trim_start_matches(['-', '+', '!', '@', ':'])
+                    .split_whitespace()
+                    .next()?;
+                program.starts_with("/opt/ados/bin/").then(|| program.to_string())
+            }) else {
+                continue;
+            };
+            if ALWAYS_PRESENT.contains(&name.as_str()) {
+                continue;
+            }
+            let condition = format!("ConditionFileIsExecutable={program}");
+            assert!(
+                body.lines().any(|l| l.trim() == condition),
+                "{name}: runs {program} without {condition}"
+            );
+        }
+    }
+
     #[test]
     fn restore_swaps_and_is_its_own_inverse() {
         let (_dir, d) = tmp();

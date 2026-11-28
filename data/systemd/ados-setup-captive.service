@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS Captive Portal DNS + HTTP responder (first-boot only)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-captive
 After=ados-hostapd.service
 PartOf=ados-supervisor.service
 # Only run while setup is incomplete. Once the sentinel exists the unit

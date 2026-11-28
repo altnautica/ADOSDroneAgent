@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS WFB-ng relay (mesh relay role)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-groundlink
 After=ados-batman.service
 Wants=ados-batman.service
 PartOf=ados-supervisor.service

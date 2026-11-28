@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS batman-adv local wireless mesh (ground-station mesh role)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-groundlink
 After=systemd-networkd.service
 PartOf=ados-supervisor.service
 # Runs only for the `relay` and `receiver` roles. The supervisor writes

@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS OLED UI (ground-station profile)
+# Its binary is profile-specific and fetched best-effort: skip cleanly until it
+# lands instead of exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-display
 PartOf=ados-supervisor.service
 # Start only when a display surface was recognized at install/probe time.
 # The marker is written by install-display-overlay.sh (bound SPI LCD, HDMI,

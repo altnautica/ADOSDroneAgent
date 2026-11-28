@@ -1,5 +1,8 @@
 [Unit]
 Description=ADOS Logging and Telemetry Store
+# Its binary is fetched best-effort: skip cleanly until it lands instead of
+# exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-logd
 # Order after time sync where one exists, so the store's age-based retention is
 # not the first thing to run against a clock that is still the kernel build
 # date. Ordering only (no Wants): on a board with no time source the unit must
