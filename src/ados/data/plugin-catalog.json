@@ -5,7 +5,7 @@
     {
       "id": "com.altnautica.mavlink-gimbal-v2",
       "name": "ADOS MAVLink Gimbal v2 Controller",
-      "version": "1.5.4",
+      "version": "1.5.5",
       "description": "MAVLink Gimbal v2 control: manual sliders, ROI lock-on-target, and an 'Aim at this target' action that keeps the gimbal on a vision-locked detection.",
       "author": "Altnautica",
       "homepage": "https://github.com/altnautica/ADOSExtensions/tree/main/extensions/mavlink-gimbal-v2",
@@ -13,13 +13,13 @@
       "risk": "medium",
       "category": "drivers",
       "halves": ["agent", "gcs"],
-      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/mavlink-gimbal-v2-v1.5.4/com.altnautica.mavlink-gimbal-v2-1.5.4.signed.adosplug",
-      "archive_sha256": "5385b9694d5049e6cb1d697688016181ce96ddcdada80fb9c67c1767e0547315"
+      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/mavlink-gimbal-v2-v1.5.5/com.altnautica.mavlink-gimbal-v2-1.5.5.signed.adosplug",
+      "archive_sha256": "fc667cae5e5330252e1b6ff247b60fed694bc9ab311baf9fc126ef9bef9da028"
     },
     {
       "id": "com.altnautica.follow-me",
       "name": "ADOS Follow-Me",
-      "version": "0.5.2",
+      "version": "0.7.2",
       "description": "Lock onto an operator-designated subject and follow it at a distance and an angle (behind, side or lead) or orbit it, flown by the agent's pilot with obstacle avoidance. A flight Skill in the cockpit skill picker, a click-a-target Follow action, and a per-drone settings tab.",
       "author": "Altnautica",
       "homepage": "https://github.com/altnautica/ADOSExtensions/tree/main/extensions/follow-me",
@@ -27,13 +27,13 @@
       "risk": "high",
       "category": "ai",
       "halves": ["agent", "gcs"],
-      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/follow-me-v0.5.2/com.altnautica.follow-me-0.5.2.signed.adosplug",
-      "archive_sha256": "44fc691661b6adc4f0209d8a39df3da60d9c05051deebe6a962051cc53560f62"
+      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/follow-me-v0.7.2/com.altnautica.follow-me-0.7.2.signed.adosplug",
+      "archive_sha256": "371fee43f216dd1e15c01ffe82b0490b198a73c411437dc23f6fa3a30a25209c"
     },
     {
       "id": "com.altnautica.siyi-pod",
       "name": "ADOS SIYI Optical Pod",
-      "version": "0.6.4",
+      "version": "0.6.5",
       "description": "Native driver for the SIYI optical-pod line (A2 mini, A8 mini, ZR10, ZR30, ZT6, ZT30) with per-model capability negotiation: gimbal, zoom, focus, photo/record, thermal palette and gain, and a laser rangefinder with subject geolocation.",
       "author": "Altnautica",
       "homepage": "https://github.com/altnautica/ADOSExtensions/tree/main/extensions/siyi-pod",
@@ -41,13 +41,13 @@
       "risk": "high",
       "category": "drivers",
       "halves": ["agent", "gcs"],
-      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/siyi-pod-v0.6.4/com.altnautica.siyi-pod-0.6.4.signed.adosplug",
-      "archive_sha256": "555e7c5216eb9f7f91ae29d1fc391f3cb2b368e80be4b65a2a8e71ed283d473a"
+      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/siyi-pod-v0.6.5/com.altnautica.siyi-pod-0.6.5.signed.adosplug",
+      "archive_sha256": "a94605501fd233fb7353c320220c3977d5551b5092e9f7ce889482f2262b820f"
     },
     {
       "id": "com.altnautica.capture",
       "name": "ADOS Capture",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Record capture sessions on a drone or Visor and hand them to a reconstruction node.",
       "author": "Altnautica",
       "homepage": "https://github.com/altnautica/ADOSExtensions/tree/main/extensions/capture",
@@ -55,13 +55,13 @@
       "risk": "high",
       "category": "ai",
       "halves": ["agent", "gcs"],
-      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/capture-v1.0.0/com.altnautica.capture-1.0.0.signed.adosplug",
-      "archive_sha256": "fe93351022955601d135a9857d31e77e95c736ae96423db8a8ff517c7f3c0b87"
+      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/capture-v1.0.1/com.altnautica.capture-1.0.1.signed.adosplug",
+      "archive_sha256": "c20382c4e0526bb5d8590572b818c6dddb57055e539da977fdd69051b7d8087b"
     },
     {
       "id": "com.altnautica.navigation",
       "name": "ADOS Navigation",
-      "version": "1.0.0",
+      "version": "1.0.3",
       "description": "GNSS-denied navigation: optical flow, LiDAR SLAM and VIO poses, a live occupancy map, and the external-navigation bridge to the flight controller.",
       "author": "Altnautica",
       "homepage": "https://github.com/altnautica/ADOSExtensions/tree/main/extensions/navigation",
@@ -69,8 +69,8 @@
       "risk": "high",
       "category": "ai",
       "halves": ["agent", "gcs"],
-      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/navigation-v1.0.0/com.altnautica.navigation-1.0.0.signed.adosplug",
-      "archive_sha256": "c9ae359bbd01e1bf0bf7fe902b1ded556175d70c445c1eb106d7d27fda993056"
+      "download_url": "https://github.com/altnautica/ADOSExtensions/releases/download/navigation-v1.0.3/com.altnautica.navigation-1.0.3.signed.adosplug",
+      "archive_sha256": "ddd43d1248a1bf92f9ea70a511e2c0c864fe208be8fe3187382a10e406659701"
     },
     {
       "id": "com.altnautica.reconstruct",

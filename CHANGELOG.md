@@ -6,6 +6,16 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.124.35] - 2026-11-30
+
+The bundled catalog pins the follow-me 0.7.2, MAVLink gimbal v2 1.5.5 and SIYI pod 0.6.5 extensions, the first releases that run on this agent, and moves Capture to 1.0.1 and Navigation to 1.0.3, their latest releases. The FLIR Lepton extension is not published.
+
+### Changed
+- The dashboard build names its chunk layout: third-party modules loaded at startup go to a `vendor` chunk and startup JSON to a `text` chunk, so the main chunk stays within its size budget under the current bundler. The JS loaded at startup is the same size as before.
+
+### Security
+- RUSTSEC-2026-0620 (curve25519-dalek AVX-512 backend) does not apply: the 4.x line selects that backend only on a nightly compiler, and every agent build uses stable. The advisory is ignored in `crates/deny.toml` with that reason until the signing crates move to a fixed release.
+
 ## [0.124.34] - 2026-11-28
 
 Release together with the follow-me 0.7.2, MAVLink gimbal v2 1.5.5, SIYI pod 0.6.5 and FLIR Lepton 1.4.5 extensions, with the bundled catalog pointing at them: earlier releases of those extensions use `ctx.config_kv` or the `flight` tool class, which this version refuses.
