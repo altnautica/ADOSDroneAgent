@@ -1,0 +1,1 @@
+import{en as e,tn as t}from"./vendor-CSJwdFkr.js";import{n}from"./api-fetch-0vzK7Dco.js";function r(t,r,i=!1){return e({queryKey:[t,r],queryFn:({signal:e})=>n(r,{signal:e}),refetchInterval:i||!1,staleTime:5e3})}function i(e,n,i=!1){return t(r(e,n,i))}export{i as n,r as t};

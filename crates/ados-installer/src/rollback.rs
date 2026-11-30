@@ -426,7 +426,9 @@ mod tests {
                     .trim_start_matches(['-', '+', '!', '@', ':'])
                     .split_whitespace()
                     .next()?;
-                program.starts_with("/opt/ados/bin/").then(|| program.to_string())
+                program
+                    .starts_with("/opt/ados/bin/")
+                    .then(|| program.to_string())
             }) else {
                 continue;
             };

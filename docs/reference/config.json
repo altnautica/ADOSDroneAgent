@@ -93,7 +93,7 @@
       "enum": null,
       "key": "api.rest.port",
       "maximum": 65535,
-      "minimum": 0,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -494,10 +494,15 @@
     {
       "default": 0,
       "description": "Rotation",
-      "enum": null,
+      "enum": [
+        0,
+        90,
+        180,
+        270
+      ],
       "key": "cameras[].rotation",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": null,
+      "minimum": null,
       "secret": false,
       "type": "integer"
     },
@@ -968,7 +973,7 @@
       "enum": null,
       "key": "ground_station.wfb_receiver.listen_port",
       "maximum": 65535,
-      "minimum": 0,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -988,7 +993,7 @@
       "enum": null,
       "key": "ground_station.wfb_relay.receiver_port",
       "maximum": 65535,
-      "minimum": 0,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -1027,15 +1032,21 @@
       "description": "Keep Count",
       "enum": null,
       "key": "logging.keep_count",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 100,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
     {
       "default": "info",
       "description": "Level",
-      "enum": null,
+      "enum": [
+        "debug",
+        "info",
+        "warning",
+        "error",
+        "critical"
+      ],
       "key": "logging.level",
       "maximum": null,
       "minimum": null,
@@ -1047,8 +1058,8 @@
       "description": "Max Size Mb",
       "enum": null,
       "key": "logging.max_size_mb",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 4096,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -1369,8 +1380,8 @@
       "description": "Baud Rate",
       "enum": null,
       "key": "mavlink.baud_rate",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 3000000,
+      "minimum": 1200,
       "secret": false,
       "type": "integer"
     },
@@ -1380,7 +1391,7 @@
       "enum": null,
       "key": "mavlink.component_id",
       "maximum": 255,
-      "minimum": 0,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -1532,7 +1543,7 @@
       "enum": null,
       "key": "mavlink.system_id",
       "maximum": 255,
-      "minimum": 0,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -1581,8 +1592,8 @@
       "description": "Channel",
       "enum": null,
       "key": "network.hotspot.channel",
-      "maximum": 255,
-      "minimum": 0,
+      "maximum": 196,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -1994,7 +2005,7 @@
       "description": "Cooldown S",
       "enum": null,
       "key": "network.wifi_selfheal.cooldown_s",
-      "maximum": 4294967295,
+      "maximum": 86400,
       "minimum": 0,
       "secret": false,
       "type": "integer"
@@ -2014,8 +2025,8 @@
       "description": "Fail Threshold",
       "enum": null,
       "key": "network.wifi_selfheal.fail_threshold",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 1000,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -2034,8 +2045,8 @@
       "description": "Beacon Interval",
       "enum": null,
       "key": "pairing.beacon_interval",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 3600,
+      "minimum": 5,
       "secret": false,
       "type": "integer"
     },
@@ -2054,8 +2065,8 @@
       "description": "Heartbeat Interval",
       "enum": null,
       "key": "pairing.heartbeat_interval",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 3600,
+      "minimum": 5,
       "secret": false,
       "type": "integer"
     },
@@ -2923,7 +2934,10 @@
     {
       "default": "websockets",
       "description": "Mqtt Transport",
-      "enum": null,
+      "enum": [
+        "tcp",
+        "websockets"
+      ],
       "key": "server.mqtt_transport",
       "maximum": null,
       "minimum": null,
@@ -3297,8 +3311,8 @@
       "description": "Default Spacing",
       "enum": null,
       "key": "swarm.default_spacing",
-      "maximum": 9223372036854775807,
-      "minimum": -9223372036854775808,
+      "maximum": 10000,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -3317,8 +3331,8 @@
       "description": "Alignment",
       "enum": null,
       "key": "swarm.flock.alignment",
-      "maximum": 9223372036854775807,
-      "minimum": -9223372036854775808,
+      "maximum": 200,
+      "minimum": 0,
       "secret": false,
       "type": "integer"
     },
@@ -3327,8 +3341,8 @@
       "description": "Cohesion",
       "enum": null,
       "key": "swarm.flock.cohesion",
-      "maximum": 9223372036854775807,
-      "minimum": -9223372036854775808,
+      "maximum": 200,
+      "minimum": 0,
       "secret": false,
       "type": "integer"
     },
@@ -3337,8 +3351,8 @@
       "description": "Neighbors",
       "enum": null,
       "key": "swarm.flock.neighbors",
-      "maximum": 9223372036854775807,
-      "minimum": -9223372036854775808,
+      "maximum": 24,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -3347,8 +3361,8 @@
       "description": "Radius M",
       "enum": null,
       "key": "swarm.flock.radius_m",
-      "maximum": 9223372036854775807,
-      "minimum": -9223372036854775808,
+      "maximum": 500,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -3357,8 +3371,8 @@
       "description": "Separation Gain",
       "enum": null,
       "key": "swarm.flock.separation_gain",
-      "maximum": 9223372036854775807,
-      "minimum": -9223372036854775808,
+      "maximum": 200,
+      "minimum": 0,
       "secret": false,
       "type": "integer"
     },
@@ -3391,8 +3405,8 @@
       "description": "Hard M",
       "enum": null,
       "key": "swarm.separation.hard_m",
-      "maximum": 9223372036854775807,
-      "minimum": -9223372036854775808,
+      "maximum": 200,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -3401,8 +3415,8 @@
       "description": "Radius M",
       "enum": null,
       "key": "swarm.separation.radius_m",
-      "maximum": 9223372036854775807,
-      "minimum": -9223372036854775808,
+      "maximum": 200,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -3474,8 +3488,8 @@
       "description": "Bitrate Kbps",
       "enum": null,
       "key": "video.camera.bitrate_kbps",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 50000,
+      "minimum": 250,
       "secret": false,
       "type": "integer"
     },
@@ -3523,8 +3537,8 @@
       "description": "Fps",
       "enum": null,
       "key": "video.camera.fps",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 120,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -3533,8 +3547,8 @@
       "description": "Height",
       "enum": null,
       "key": "video.camera.height",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 2160,
+      "minimum": 120,
       "secret": false,
       "type": "integer"
     },
@@ -3571,10 +3585,15 @@
     {
       "default": 0,
       "description": "Rotation",
-      "enum": null,
+      "enum": [
+        0,
+        90,
+        180,
+        270
+      ],
       "key": "video.camera.rotation",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": null,
+      "minimum": null,
       "secret": false,
       "type": "integer"
     },
@@ -3643,8 +3662,8 @@
       "description": "Width",
       "enum": null,
       "key": "video.camera.width",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 3840,
+      "minimum": 160,
       "secret": false,
       "type": "integer"
     },
@@ -4067,8 +4086,8 @@
       "description": "Channel",
       "enum": null,
       "key": "video.wfb.channel",
-      "maximum": 255,
-      "minimum": 0,
+      "maximum": 196,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -4087,8 +4106,8 @@
       "description": "Fec K",
       "enum": null,
       "key": "video.wfb.fec_k",
-      "maximum": 255,
-      "minimum": 0,
+      "maximum": 32,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -4097,8 +4116,8 @@
       "description": "Fec N",
       "enum": null,
       "key": "video.wfb.fec_n",
-      "maximum": 255,
-      "minimum": 0,
+      "maximum": 32,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -4127,8 +4146,8 @@
       "description": "Hop Loss Threshold Percent",
       "enum": null,
       "key": "video.wfb.hop_loss_threshold_percent",
-      "maximum": null,
-      "minimum": null,
+      "maximum": 100,
+      "minimum": 0,
       "secret": false,
       "type": "number"
     },
@@ -4137,8 +4156,8 @@
       "description": "Hop Period Seconds",
       "enum": null,
       "key": "video.wfb.hop_period_seconds",
-      "maximum": 4294967295,
-      "minimum": 0,
+      "maximum": 3600,
+      "minimum": 5,
       "secret": false,
       "type": "integer"
     },
@@ -4147,8 +4166,8 @@
       "description": "Hop Rssi Threshold Dbm",
       "enum": null,
       "key": "video.wfb.hop_rssi_threshold_dbm",
-      "maximum": null,
-      "minimum": null,
+      "maximum": 0,
+      "minimum": -100,
       "secret": false,
       "type": "number"
     },
@@ -4167,7 +4186,7 @@
       "description": "Mcs Index",
       "enum": null,
       "key": "video.wfb.mcs_index",
-      "maximum": 255,
+      "maximum": 11,
       "minimum": 0,
       "secret": false,
       "type": "integer"
@@ -4301,8 +4320,8 @@
       "description": "Tx Power Dbm",
       "enum": null,
       "key": "video.wfb.tx_power_dbm",
-      "maximum": 127,
-      "minimum": -128,
+      "maximum": 30,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -4311,8 +4330,8 @@
       "description": "Tx Power Max Dbm",
       "enum": null,
       "key": "video.wfb.tx_power_max_dbm",
-      "maximum": 127,
-      "minimum": -128,
+      "maximum": 30,
+      "minimum": 1,
       "secret": false,
       "type": "integer"
     },
@@ -4645,7 +4664,7 @@
       "description": "Models Cache Max Mb",
       "enum": null,
       "key": "vision.models_cache_max_mb",
-      "maximum": 4294967295,
+      "maximum": 1000000,
       "minimum": 0,
       "secret": false,
       "type": "integer"

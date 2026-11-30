@@ -31,6 +31,23 @@ export default defineConfig(({ mode }) => {
       emptyOutDir: true,
       sourcemap: false,
       target: "es2022",
+      // The chunk layout is declared, not left to the bundler's automatic
+      // splitting, whose defaults move between releases. The entry chunk holds
+      // the app's own startup code, which is what the CI main-bundle budget
+      // measures; the third-party libraries and the bundled text tables
+      // (English locale, cockpit spec strings) every page loads at startup sit
+      // in their own chunks beside it. Libraries only lazy pages use
+      // (hls.js, the chart library) are not `$initial` and stay lazy.
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: "vendor", test: /[\\/]node_modules[\\/]/, tags: ["$initial"] },
+              { name: "text", test: /\.json$/, tags: ["$initial"] },
+            ],
+          },
+        },
+      },
     },
   };
 });

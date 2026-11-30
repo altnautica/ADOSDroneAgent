@@ -226,7 +226,9 @@
       "api_restartable": true,
       "appliance_only": false,
       "category": "hardware",
-      "condition_paths": [],
+      "condition_paths": [
+        "/etc/ados/gpio-rust-enabled"
+      ],
       "description": "ADOS GPIO Output Service (status buzzer / LED)",
       "drops_link": false,
       "install": "universal",

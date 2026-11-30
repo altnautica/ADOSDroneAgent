@@ -24,7 +24,7 @@ const BASE = process.env.BASE ?? "http://127.0.0.1:4286/cockpit/";
 const SHOTS = process.env.SHOTS ?? path.join(process.cwd(), "e2e-shots");
 fs.mkdirSync(SHOTS, { recursive: true });
 
-const SPEC_DIR = path.join(__dirname, "..", "src", "shared", "cockpit-spec");
+const SPEC_DIR = path.join(__dirname, "..", "..", "web-shared", "src", "cockpit-spec");
 const STRINGS = JSON.parse(fs.readFileSync(path.join(SPEC_DIR, "setup-strings.json"), "utf8")).strings;
 const RULES = JSON.parse(fs.readFileSync(path.join(SPEC_DIR, "tips.json"), "utf8")).rules;
 

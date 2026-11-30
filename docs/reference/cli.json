@@ -1465,11 +1465,11 @@
       "help": "Run a plugin's pytest suite under the SDK test harness.",
       "options": [
         {
-          "default": "tests",
+          "default": null,
           "flags": [
             "--tests-dir"
           ],
-          "help": "Subdirectory under plugin_dir containing pytest tests.",
+          "help": "Subdirectory under plugin_dir containing pytest tests. Default: tests, or agent/tests when plugin_dir has no tests directory.",
           "required": false,
           "type": "text"
         },
@@ -1528,7 +1528,7 @@
           "required": true
         }
       ],
-      "help": "Persist a profile choice for this node.",
+      "help": "Persist a profile choice and switch the node to it.",
       "options": [
         {
           "default": null,
@@ -1544,7 +1544,7 @@
           "flags": [
             "--no-restart"
           ],
-          "help": "Skip the automatic systemctl restart of profile-sensitive units. Operator is responsible for restarting the agent before the new profile takes effect.",
+          "help": "Persist the choice only; skip the unit switch. Apply it later with `ados profile set` again or the printed command.",
           "required": false,
           "type": "boolean"
         },

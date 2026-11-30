@@ -150,6 +150,53 @@
     },
     {
       "default": null,
+      "description": "Description",
+      "enum": null,
+      "path": "agent.contributes.tools[].description",
+      "required": false,
+      "type": "string|null"
+    },
+    {
+      "default": null,
+      "description": "Inputschema",
+      "enum": null,
+      "path": "agent.contributes.tools[].inputSchema",
+      "required": false,
+      "type": "object|null"
+    },
+    {
+      "default": null,
+      "description": "Name",
+      "enum": null,
+      "path": "agent.contributes.tools[].name",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "default": null,
+      "description": "Safety Class",
+      "enum": [
+        "read",
+        "secret_read",
+        "safe_write",
+        "admin",
+        "flight_action",
+        "destructive"
+      ],
+      "path": "agent.contributes.tools[].safety_class",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "default": null,
+      "description": "Title",
+      "enum": null,
+      "path": "agent.contributes.tools[].title",
+      "required": false,
+      "type": "string|null"
+    },
+    {
+      "default": null,
       "description": "Behaviors",
       "enum": null,
       "path": "agent.contributes.vision.behaviors",
@@ -854,6 +901,53 @@
       "path": "gcs.contributes.tools",
       "required": false,
       "type": "array"
+    },
+    {
+      "default": null,
+      "description": "Description",
+      "enum": null,
+      "path": "gcs.contributes.tools[].description",
+      "required": false,
+      "type": "string|null"
+    },
+    {
+      "default": null,
+      "description": "Inputschema",
+      "enum": null,
+      "path": "gcs.contributes.tools[].inputSchema",
+      "required": false,
+      "type": "object|null"
+    },
+    {
+      "default": null,
+      "description": "Name",
+      "enum": null,
+      "path": "gcs.contributes.tools[].name",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "default": null,
+      "description": "Safety Class",
+      "enum": [
+        "read",
+        "secret_read",
+        "safe_write",
+        "admin",
+        "flight_action",
+        "destructive"
+      ],
+      "path": "gcs.contributes.tools[].safety_class",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "default": null,
+      "description": "Title",
+      "enum": null,
+      "path": "gcs.contributes.tools[].title",
+      "required": false,
+      "type": "string|null"
     },
     {
       "default": null,

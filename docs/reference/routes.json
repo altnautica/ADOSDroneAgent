@@ -424,6 +424,15 @@
       "websocket": false
     },
     {
+      "method": "GET",
+      "notes": null,
+      "path": "/api/plugins/signers",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
       "method": "DELETE",
       "notes": null,
       "path": "/api/plugins/{plugin_id}",
@@ -2391,17 +2400,17 @@
       "path": "/api/vision/detections/latest",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
-      "method": "WS",
+      "method": "GET",
       "notes": null,
       "path": "/api/vision/detections/ws",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
-      "websocket": true
+      "served_by": "native",
+      "websocket": false
     },
     {
       "method": "DELETE",
@@ -2427,7 +2436,7 @@
       "path": "/api/vision/models",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2445,7 +2454,7 @@
       "path": "/api/vision/models/{model_id}/download",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2454,7 +2463,7 @@
       "path": "/api/vision/models/{model_id}/status",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
@@ -2463,7 +2472,7 @@
       "path": "/api/vision/plugin-models/{plugin_id}/deliver",
       "public": false,
       "relay_forbidden": false,
-      "served_by": "residual",
+      "served_by": "native",
       "websocket": false
     },
     {
