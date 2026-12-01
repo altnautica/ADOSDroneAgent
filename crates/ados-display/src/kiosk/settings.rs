@@ -107,7 +107,8 @@ pub fn kiosk_settings(config: &Value) -> KioskSettings {
 
 /// `(inode, mtime_ns)` of the config file, or `None` when it is absent. The
 /// config writers replace the file atomically, so either half changing means a
-/// new file landed.
+/// new file landed. Hosts without inodes use the length in its place, so two
+/// writes within one timestamp tick still differ when their sizes do.
 pub fn config_signature(path: &Path) -> Option<(u64, i128)> {
     let meta = std::fs::metadata(path).ok()?;
     #[cfg(unix)]
@@ -125,7 +126,7 @@ pub fn config_signature(path: &Path) -> Option<(u64, i128)> {
             .ok()?
             .duration_since(std::time::UNIX_EPOCH)
             .ok()?;
-        Some((0, mtime.as_nanos() as i128))
+        Some((meta.len(), mtime.as_nanos() as i128))
     }
 }
 
