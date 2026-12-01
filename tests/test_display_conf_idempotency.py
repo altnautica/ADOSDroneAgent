@@ -19,6 +19,10 @@ from pathlib import Path
 
 import pytest
 
+# The helper is a bash script run with a Windows path, which the `bash` on a
+# Windows host (WSL's launcher on CI runners) cannot open.
+pytestmark = pytest.mark.posix
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HELPER_PATH = REPO_ROOT / "scripts" / "lib" / "display-conf-helpers.sh"
 
