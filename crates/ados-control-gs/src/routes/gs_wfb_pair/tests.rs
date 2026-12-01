@@ -315,6 +315,7 @@ fn a_shared_key_that_is_not_base64_is_refused() {
     assert!(decode_shared_key("not base64!!").is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn the_shared_key_is_written_owner_only() {
     use std::os::unix::fs::PermissionsExt as _;

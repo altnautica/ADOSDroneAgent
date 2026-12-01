@@ -113,7 +113,9 @@ fn enumerate_ports_in(by_id_dir: &Path, dev_dir: &Path) -> Vec<MavlinkPort> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     #[test]
@@ -126,6 +128,7 @@ mod tests {
         assert!(ports.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn bare_tty_nodes_are_listed_and_non_candidates_skipped() {
         let dir = tempfile::tempdir().unwrap();
@@ -150,6 +153,7 @@ mod tests {
         assert!(!paths.iter().any(|p| p.ends_with("/random")));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_by_id_link_supplies_the_description_and_dedups_the_bare_node() {
         let dir = tempfile::tempdir().unwrap();

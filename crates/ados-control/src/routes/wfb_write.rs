@@ -451,5 +451,5 @@ fn persist_tx_power(path: &Path, dbm: i64) -> Result<(), ConfigWriteError> {
     .map(|_| ())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

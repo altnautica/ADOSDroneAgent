@@ -5,6 +5,7 @@ use super::*;
 /// Bind the Unix listener through the shared command-plane helper: stale socket
 /// removed, mode `0o660`, group `ados-operator`, and a peer-credential check on
 /// every accept, so only root and the operator group reach the trusted plane.
+#[cfg(unix)]
 pub fn bind_unix(path: &Path) -> std::io::Result<OperatorListener> {
     ados_protocol::ipc::bind_command_socket(path, 0o660)
 }
@@ -109,6 +110,7 @@ pub(super) fn bind_one(
 /// driven on its own task so one slow client cannot stall the accept loop. The
 /// listener admits only root and operator-group peers; the Unix edge carries no
 /// peer address.
+#[cfg(unix)]
 pub async fn serve_unix(listener: OperatorListener, app: Router, stop: oneshot::Receiver<()>) {
     tokio::pin!(stop);
     loop {
@@ -194,6 +196,7 @@ where
         async move {
             let mut req = req.map(Body::new);
             match edge {
+                #[cfg(unix)]
                 ConnEdge::Unix => {
                     req.extensions_mut().insert(CallerClass::OnBox);
                 }

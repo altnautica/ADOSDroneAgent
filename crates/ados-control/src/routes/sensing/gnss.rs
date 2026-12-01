@@ -193,6 +193,6 @@ pub(crate) async fn post_rtcm_at(sock: &Path, body: &[u8]) -> Result<Json<RtcmAc
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "gnss_tests.rs"]
 mod tests;

@@ -188,8 +188,6 @@ fn load_mapping(path: &Path) -> Result<Mapping, ConfigWriteError> {
 /// blocking `flock` cannot be given a deadline). The lock releases when the
 /// returned file is dropped.
 fn acquire_lock(lock_path: &Path, timeout: Duration) -> Result<File, ConfigWriteError> {
-    use std::os::unix::fs::OpenOptionsExt as _;
-
     let err = |reason: String| ConfigWriteError::Lock {
         path: lock_path.display().to_string(),
         reason,
@@ -197,14 +195,17 @@ fn acquire_lock(lock_path: &Path, timeout: Duration) -> Result<File, ConfigWrite
     if let Some(parent) = lock_path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| err(e.to_string()))?;
     }
-    let file = std::fs::OpenOptions::new()
-        .write(true)
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true)
         .create(true)
         // A lock target only; never truncate it.
-        .truncate(false)
-        .mode(0o600)
-        .open(lock_path)
-        .map_err(|e| err(e.to_string()))?;
+        .truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    let file = opts.open(lock_path).map_err(|e| err(e.to_string()))?;
 
     let deadline = Instant::now() + timeout;
     loop {
@@ -228,8 +229,6 @@ fn acquire_lock(lock_path: &Path, timeout: Duration) -> Result<File, ConfigWrite
 /// [`CONFIG_MODE`], fsynced, renamed over the target, then the directory fsynced
 /// so the rename itself is durable.
 fn write_owner_only(path: &Path, body: &[u8]) -> std::io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
     let dir = path
         .parent()
@@ -246,13 +245,20 @@ fn write_owner_only(path: &Path, body: &[u8]) -> std::io::Result<()> {
     ));
 
     let written = (|| -> std::io::Result<()> {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(CONFIG_MODE)
-            .open(&tmp)?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            opts.mode(CONFIG_MODE);
+        }
+        let mut f = opts.open(&tmp)?;
         // The create mode is filtered by the umask; set it outright.
-        f.set_permissions(std::fs::Permissions::from_mode(CONFIG_MODE))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            f.set_permissions(std::fs::Permissions::from_mode(CONFIG_MODE))?;
+        }
         f.write_all(body)?;
         f.sync_all()?;
         std::fs::rename(&tmp, path)
@@ -261,7 +267,10 @@ fn write_owner_only(path: &Path, body: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    File::open(dir)?.sync_all()
+    // A directory cannot be opened as a file off Unix; there is nothing to sync.
+    #[cfg(unix)]
+    File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
 /// Get (creating) the mapping at `key` under `parent`. A value there that is not
@@ -285,7 +294,7 @@ pub fn section_path<'a>(root: &'a mut Mapping, keys: &[&str]) -> &'a mut Mapping
     keys.iter().fold(root, |map, key| section(map, key))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

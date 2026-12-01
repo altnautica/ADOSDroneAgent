@@ -200,6 +200,7 @@ mod tests {
         serde_json::from_slice(&bytes).unwrap()
     }
 
+    #[cfg(unix)]
     /// Write an executable shell script standing in for `ffmpeg`. Each script
     /// gets its own name so no test rewrites a file another one is executing.
     fn fake_grabber(dir: &Path, name: &str, body: &str) -> std::path::PathBuf {
@@ -218,6 +219,7 @@ mod tests {
         assert_eq!(json_body(resp).await["error"], "E_NO_FRAME");
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_failing_or_silent_grabber_is_a_503_no_frame() {
         let dir = tempfile::tempdir().unwrap();
@@ -229,6 +231,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_delivered_frame_is_a_jpeg_stamped_inside_the_grab() {
         let dir = tempfile::tempdir().unwrap();

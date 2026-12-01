@@ -39,6 +39,7 @@ async fn pair_pending_503s_when_the_daemon_socket_is_absent() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn pair_pending_relays_a_daemon_snapshot_with_an_open_window() {
     // Stand up a one-shot daemon stub on a Unix socket that answers the
@@ -73,6 +74,7 @@ async fn pair_pending_relays_a_daemon_snapshot_with_an_open_window() {
     );
 }
 
+#[cfg(unix)]
 /// A fake pairing daemon answering each op with `answer(op)`.
 fn fake_daemon(dir: &Path, answer: fn(&str) -> Value) -> PathBuf {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -104,6 +106,7 @@ fn window_writes_are_receiver_only() {
     assert!(receiver_gate(&cfg, &dir.path().join("profile.conf"), &role).is_none());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn accept_relays_the_window_code_and_a_refusal_is_a_503() {
     let dir = tempfile::tempdir().unwrap();
@@ -129,6 +132,7 @@ async fn accept_relays_the_window_code_and_a_refusal_is_a_503() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn approve_maps_a_closed_window_and_an_unknown_request() {
     let dir = tempfile::tempdir().unwrap();
@@ -180,6 +184,7 @@ fn a_receiver_cannot_join_a_mesh_but_a_direct_node_can() {
     assert!(join_gate(&cfg, &dir.path().join("profile.conf"), &role).is_none());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_join_relays_the_mesh_and_carries_the_daemon_error_code() {
     let dir = tempfile::tempdir().unwrap();

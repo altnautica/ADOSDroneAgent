@@ -26,6 +26,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6};
+#[cfg(any(unix, test))]
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -56,6 +57,7 @@ use crate::proxy_auth::{
 };
 use crate::routes::detail;
 use crate::security_state::SecurityState;
+#[cfg(unix)]
 use ados_protocol::ipc::OperatorListener;
 use ados_protocol::mcp_token::scope_allows_class;
 use ados_protocol::pairing_posture::{classify_caller, CallerClass};
@@ -69,7 +71,9 @@ mod ws_ticket;
 #[cfg(test)]
 use edge::McpDecision;
 use edge::{tcp_edge, EdgeAuth};
-pub use listener::{bind_tcp, bind_unix, serve_tcp, serve_unix, BindScope};
+pub use listener::{bind_tcp, serve_tcp, BindScope};
+#[cfg(unix)]
+pub use listener::{bind_unix, serve_unix};
 pub use ws_ticket::MEDIA_SESSION_QUERY_KEY;
 use ws_ticket::*;
 
@@ -110,6 +114,7 @@ pub struct LocalAddr(pub SocketAddr);
 enum ConnEdge {
     /// The operator Unix socket: only root and operator-group peers reach it,
     /// so every request on it is [`CallerClass::OnBox`].
+    #[cfg(unix)]
     Unix,
     /// The LAN TCP front: the peer and local addresses are stamped and
     /// [`tcp_edge`] classifies the caller per request (it needs the request's

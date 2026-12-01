@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! The vision surface end to end: SDK -> live plugin host -> engine socket.
 //!
 //! The host is the production [`RealHost`], its vision client dialing a

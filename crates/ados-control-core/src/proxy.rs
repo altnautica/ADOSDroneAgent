@@ -28,13 +28,13 @@
 
 use std::path::{Path, PathBuf};
 
+use ados_protocol::local_socket::UnixStream;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::response::Response;
 use http::{HeaderName, StatusCode};
 use hyper::body::Incoming;
 use hyper_util::rt::TokioIo;
-use tokio::net::UnixStream;
 
 use crate::routes::detail;
 use crate::routing;
@@ -373,7 +373,7 @@ fn is_hop_by_hop(name: &HeaderName) -> bool {
     HOP_BY_HOP.iter().any(|h| name.as_str() == *h)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use http::HeaderValue;

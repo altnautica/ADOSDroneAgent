@@ -4,10 +4,10 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::pilot;
 use axum::extract::ws::{Message, WebSocket};
 use serde_json::{json, Value};
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 use ados_control_core::routes::ws::{client_still_open, send_json};

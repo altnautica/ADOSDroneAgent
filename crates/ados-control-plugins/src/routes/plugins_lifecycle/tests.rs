@@ -2,7 +2,9 @@
 //! plugin layout and a recording service backend.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -659,6 +661,7 @@ async fn a_builtin_installs_unsigned_from_the_agent_package() {
     assert_eq!(envelope(&body), (14, "not_found"));
 }
 
+#[cfg(unix)]
 /// Answer one HTTP request on a Unix socket with `response`, handing back the
 /// request head it read.
 fn serve_once_unix(path: &Path, response: Vec<u8>) -> tokio::task::JoinHandle<String> {
@@ -747,6 +750,7 @@ async fn a_plugin_declaring_no_models_records_none() {
     assert_eq!(installs[0].model_status, None);
 }
 
+#[cfg(unix)]
 fn http_socket(f: &Fixture) -> PathBuf {
     let dir = f.paths.run_dir.join("plugin-http").join(WEB_ID);
     std::fs::create_dir_all(&dir).unwrap();
@@ -764,6 +768,7 @@ async fn the_passthrough_is_503_without_a_plugin_socket() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_passthrough_rewrites_the_path_and_drops_the_operator_key() {
     let f = fixture();
@@ -826,6 +831,7 @@ async fn read_frame(conn: &mut tokio::net::TcpStream) -> (u8, Vec<u8>) {
     (hdr[0] & 0x0f, payload)
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_passthrough_websocket_pipes_both_ways_and_answers_the_ticket_protocol() {
     let f = fixture();

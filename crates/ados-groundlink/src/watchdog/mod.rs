@@ -572,7 +572,7 @@ mod tests {
     // ---- the 10 golden scenarios ------------------------------------------
 
     // 1. Video flowing (timestamp fresh) → watchdog does nothing.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_video_flowing_no_action() {
         let rx = FakeRx::new();
         let presence = FakePresence::new(None, None);
@@ -598,7 +598,7 @@ mod tests {
     }
 
     // 2. Video silent BUT peer present → "paired, no video", no sweep, no kill.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_silent_but_peer_present_does_not_sweep_or_kill() {
         let rx = FakeRx::new();
         let presence = FakePresence::new(Some(5.0), None); // fresh
@@ -624,7 +624,7 @@ mod tests {
     }
 
     // 3. Video silent AND no peer, reacquire succeeds → channel relocked.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_silent_no_peer_reacquire_succeeds_no_terminate() {
         let rx = FakeRx::new();
         let presence = FakePresence::new(None, None); // no peer ever
@@ -649,7 +649,7 @@ mod tests {
     }
 
     // 4. Video silent AND no peer, reacquire fails → terminate for restart.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_silent_no_peer_reacquire_fails_terminates() {
         let rx = FakeRx::new();
         let presence = FakePresence::new(None, None);
@@ -664,7 +664,7 @@ mod tests {
 
     // 5. Video silent, no peer, peer announced a channel → beacon-guided lock
     //    tried before the blind sweep.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_silent_no_peer_beacon_guided_lock_tried_first() {
         let rx = FakeRx::new();
         // No fresh presence (age None), but an announced channel 44.
@@ -689,7 +689,7 @@ mod tests {
     }
 
     // 6. Cold start (never linked) + silent + no peer → hold home, no sweep.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_cold_start_never_linked_holds_home_no_sweep() {
         let rx = FakeRx::new();
         let presence = FakePresence::new(None, None);
@@ -714,7 +714,7 @@ mod tests {
     }
 
     // 7. Cold start past hold budget → one self-heal sweep, locks + persists.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_cold_start_budget_elapsed_runs_one_self_heal_sweep() {
         let rx = FakeRx::new();
         let presence = FakePresence::new(None, None);
@@ -740,7 +740,7 @@ mod tests {
     }
 
     // 8. Cold self-heal sweep finds nothing → return to home channel, no kill.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_cold_start_budget_elapsed_sweep_fails_returns_home() {
         let rx = FakeRx::new();
         let presence = FakePresence::new(None, None);
@@ -767,7 +767,7 @@ mod tests {
     }
 
     // 9. Linked + silent + presence gap inside the loss window → hold, no sweep.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_silent_marginal_presence_gap_holds_no_sweep() {
         let rx = FakeRx::new();
         // 60 s: past the 30 s fresh window but inside the 120 s loss window.
@@ -793,7 +793,7 @@ mod tests {
 
     // 10. Linked + silent + presence gone past the loss window → genuine loss,
     //     sweep runs.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_silent_presence_lost_beyond_window_sweeps() {
         let rx = FakeRx::new();
         // 200 s: beyond the 120 s loss window.
@@ -888,7 +888,7 @@ mod tests {
     // sweeps nor terminates. This is the GS self-heal teardown regression the
     // wiring fixes: without the live-counter observation a healthy stream whose
     // presence beacon is being dropped would trip the genuine-loss kill.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn test_healthy_video_no_beacon_does_not_tear_down() {
         let counter = FlowingCounter::new();
         let rx = FakeRx::new();
@@ -908,7 +908,7 @@ mod tests {
 
     // ---- F4: the live receive-health publish seam --------------------------
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn health_seam_mirrors_reacquire_kills_on_genuine_loss() {
         let health = SharedRxHealth::new();
         // No peer, nothing decodes → the genuine-loss path runs and the band
@@ -926,7 +926,7 @@ mod tests {
         assert_eq!(health.reacquire_kills(), 1);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn health_seam_publishes_silence_each_poll() {
         // Even on a no-action poll (silent below threshold) the seam records the
         // current valid-decode silence so the sidecar reports a real number.

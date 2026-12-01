@@ -423,8 +423,10 @@ pub(crate) fn atomic_write_0600(path: &Path, body: &[u8]) -> std::io::Result<()>
     }
     // The rename is only durable once the directory entry is: without this a
     // power cut right after a claim or unpair answered can bring the old record
-    // back on the next boot.
-    std::fs::File::open(parent)?.sync_all()
+    // back on the next boot. A directory cannot be opened as a file off Unix.
+    #[cfg(unix)]
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -74,6 +74,7 @@ fn reposition_refuses_every_unflyable_point() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn reposition_reaches_the_latched_fc_as_a_command_int() {
     let dir = tempfile::tempdir().unwrap();
@@ -163,6 +164,7 @@ fn reposition_refuses_the_null_point() {
 }
 
 /// A fake FC that records the first command it reads and ACCEPTS a reposition.
+#[cfg(unix)]
 fn reposition_fc(listener: UnixListener) -> tokio::task::JoinHandle<Vec<u8>> {
     tokio::spawn(async move {
         let (stream, _addr) = listener.accept().await.unwrap();
@@ -250,6 +252,7 @@ async fn reposition_is_refused_while_the_fc_returns_or_lands() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn reposition_in_guided_is_sent_without_a_mode_change() {
     let dir = tempfile::tempdir().unwrap();

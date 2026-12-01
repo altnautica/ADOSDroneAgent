@@ -154,6 +154,7 @@ async fn an_unknown_failure_with_nothing_persisted_is_not_reported_saved() {
     assert!(msg.contains("E_BUSY"), "{msg}");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn video_cmd_round_trips_a_reply() {
     let dir = tempfile::tempdir().unwrap();

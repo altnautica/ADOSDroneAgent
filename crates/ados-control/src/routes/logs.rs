@@ -238,7 +238,9 @@ async fn pump_tail(
 /// Open the store's tail over its Unix socket: the streaming response body, or
 /// `None` when the store is absent or refuses.
 async fn open_tail(socket: &std::path::Path, path: &str) -> Option<hyper::body::Incoming> {
-    let stream = tokio::net::UnixStream::connect(socket).await.ok()?;
+    let stream = ados_protocol::local_socket::UnixStream::connect(socket)
+        .await
+        .ok()?;
     let (mut sender, conn) =
         hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
             .await
@@ -274,6 +276,6 @@ fn sse_frame(line: &str, service: Option<&str>) -> Option<String> {
 }
 
 // The test file sits beside this one: a `logs/` directory is gitignored.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "logs_tests.rs"]
 mod tests;

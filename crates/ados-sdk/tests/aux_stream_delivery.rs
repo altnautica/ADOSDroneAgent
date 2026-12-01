@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! Auxiliary-stream application delivery: Rust plugin <-> Rust host over real
 //! Contract C.
 //!

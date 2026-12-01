@@ -6,9 +6,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::pilot;
 use serde_json::Value;
-use tokio::net::UnixStream;
 
 /// Write the encoded request `body` to the pilot at `socket` and return the
 /// first reply whose `op` is `reply_op`, as JSON with its `op` key removed.

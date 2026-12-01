@@ -318,5 +318,5 @@ pub use media::WhepAnswer;
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests_host;

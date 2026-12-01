@@ -275,6 +275,7 @@ fn persist_share_uplink_round_trips_false() {
 
 // ── share_uplink route: the daemon's apply verdict ──────────────────────
 
+#[cfg(unix)]
 #[tokio::test]
 async fn share_uplink_reports_the_daemons_apply_verdict() {
     let dir = tempfile::tempdir().unwrap();
@@ -373,6 +374,7 @@ fn modem_cap_mb_converts_to_cap_gb_when_cap_gb_absent() {
 
 // ── the ported Wi-Fi client join / leave ────────────────────────────────
 
+#[cfg(unix)]
 /// Serve one canned newline-JSON reply on a temp AF_UNIX socket, the same
 /// shape `ados-net`'s command socket speaks.
 async fn canned_socket(dir: &std::path::Path, reply: &str) -> std::path::PathBuf {
@@ -399,6 +401,7 @@ fn join(ssid: &str, force: Option<bool>) -> GsWifiJoinRequest {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_successful_join_returns_the_four_field_body() {
     let dir = tempfile::tempdir().unwrap();
@@ -417,6 +420,7 @@ async fn a_successful_join_returns_the_four_field_body() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_ap_busy_refusal_is_the_409_that_asks_for_force() {
     // The ground station's AP and its client mode contend for wlan0, so
@@ -440,6 +444,7 @@ async fn an_ap_busy_refusal_is_the_409_that_asks_for_force() {
     assert_eq!(body["needs_force"], json!(true));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_daemon_failure_is_the_join_failed_500() {
     let dir = tempfile::tempdir().unwrap();
@@ -484,6 +489,7 @@ async fn an_empty_ssid_is_rejected_before_the_socket_round_trip() {
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_leave_returns_the_daemon_reply_with_the_transport_flag_stripped() {
     let dir = tempfile::tempdir().unwrap();
@@ -529,6 +535,7 @@ fn ap_settings_hostapd_cannot_take_are_refused_before_the_daemon() {
 
 /// A daemon that accepted a join but is still waiting on NetworkManager has
 /// not failed; the change is in flight.
+#[cfg(unix)]
 #[tokio::test(start_paused = true)]
 async fn a_join_or_leave_the_daemon_has_not_answered_is_in_progress() {
     let dir = tempfile::tempdir().unwrap();

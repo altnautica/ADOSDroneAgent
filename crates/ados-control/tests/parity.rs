@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! Golden-fixture parity + auth-gate integration tests for the native control
 //! surface.
 //!

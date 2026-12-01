@@ -21,10 +21,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_protocol::ipc::read_newline_line;
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::retry::RetryPace;
 use serde_json::Value;
 use tokio::io::BufReader;
-use tokio::net::UnixStream;
 use tokio::sync::oneshot;
 
 /// Cap on one published line. The table is bounded (64 entries of ~18 small fields),
@@ -315,6 +315,7 @@ mod tests {
 
     /// A live round trip over a real Unix socket, including the replay-on-connect the
     /// producer does: the reader must pick up a table published before it connected.
+    #[cfg(unix)]
     #[tokio::test]
     async fn the_reader_connects_to_a_real_socket_and_stops_on_its_handle() {
         let dir = tempfile::tempdir().unwrap();

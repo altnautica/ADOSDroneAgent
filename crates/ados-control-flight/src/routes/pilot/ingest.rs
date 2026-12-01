@@ -11,9 +11,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::pilot::{self, CameraModel, ViewDemand};
 use serde_json::Value;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 use ados_control_core::nav::{NavHub, NavKind};
@@ -82,7 +82,7 @@ impl Drop for AbortOnDrop {
 
 /// Read whole frames off the socket into `tx` until it closes or fails.
 async fn read_frames(
-    mut rd: tokio::net::unix::OwnedReadHalf,
+    mut rd: ados_protocol::local_socket::OwnedReadHalf,
     tx: mpsc::Sender<std::io::Result<Vec<u8>>>,
 ) {
     loop {
@@ -161,7 +161,7 @@ async fn session(path: &PathBuf, hub: &NavHub) -> std::io::Result<()> {
 }
 
 async fn send_demand(
-    wr: &mut tokio::net::unix::OwnedWriteHalf,
+    wr: &mut ados_protocol::local_socket::OwnedWriteHalf,
     d: &ados_control_core::nav::ViewDemand,
 ) -> std::io::Result<()> {
     let body = pilot::encode_op("view_demand", &demand_body(d)).map_err(std::io::Error::other)?;
@@ -170,7 +170,7 @@ async fn send_demand(
         .map_err(std::io::Error::other)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

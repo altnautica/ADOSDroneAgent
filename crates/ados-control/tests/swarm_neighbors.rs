@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! End-to-end proof of the swarm bus, from a peer's on-air bytes to the JSON
 //! Mission Control reads.
 //!

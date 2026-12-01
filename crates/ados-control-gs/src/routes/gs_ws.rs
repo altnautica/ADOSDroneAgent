@@ -71,6 +71,7 @@ use ados_control_core::routes::ws::{
     caller_of, client_still_open, close_frame, decide_ws_auth, keepalive_beat, keepalive_ticker,
     send_bounded, send_json, upgrade_with, ws_reject, WsAuth,
 };
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::pairing_posture::CallerClass;
 
 use ados_control_core::state::AppState;
@@ -155,7 +156,7 @@ async fn relay_subscription(
         return;
     }
 
-    let stream = match tokio::net::UnixStream::connect(state.paths.run_dir.join(sock_name)).await {
+    let stream = match UnixStream::connect(state.paths.run_dir.join(sock_name)).await {
         Ok(s) => s,
         Err(exc) => {
             // Report the unavailable bus, then close.

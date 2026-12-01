@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! Vision frame delivery: Rust plugin <-> Rust host over real Contract C.
 //!
 //! Stands up a live `ados-plugin-host` server with a host that arms a vision

@@ -21,11 +21,11 @@
 use std::path::{Path, PathBuf};
 
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::plugin::{Envelope, PROTOCOL_VERSION};
 use rmpv::Value;
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 
 /// The control method that applies a per-plugin config write.
 const METHOD_CONFIG_SET: &str = "config.set";
@@ -257,6 +257,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test(start_paused = true)]
     async fn a_host_that_accepts_and_stalls_times_out() {
         let dir = tempfile::tempdir().unwrap();

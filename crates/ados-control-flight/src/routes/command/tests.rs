@@ -2,8 +2,11 @@ use super::*;
 use ados_protocol::mavlink::ardupilotmega::{
     MavResult, MavSeverity, COMMAND_ACK_DATA, STATUSTEXT_DATA,
 };
+#[cfg(unix)]
 use ados_protocol::mavlink_socket::encode_record;
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(unix)]
 use tokio::net::UnixListener;
 
 /// The default FC target the frame tests address and answer from.
@@ -718,6 +721,7 @@ fn the_typed_answers_match_the_untyped_bodies() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_close_after_in_progress_reports_in_progress_not_silence() {
     let dir = tempfile::tempdir().unwrap();
@@ -749,6 +753,7 @@ async fn a_close_after_in_progress_reports_in_progress_not_silence() {
 /// A minimal fake FC on a unix socket: accept one client, drain its
 /// length-prefixed command frames, then (after `delay`) broadcast `responses`
 /// back framed the way the router does.
+#[cfg(unix)]
 async fn fake_fc(listener: UnixListener, responses: Vec<Vec<u8>>, delay: Duration) {
     let (stream, _addr) = listener.accept().await.unwrap();
     let (mut rd, mut wr) = stream.into_split();
@@ -788,6 +793,7 @@ fn test_cfg() -> AckConfig {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn send_awaiting_ack_returns_accepted() {
     let dir = tempfile::tempdir().unwrap();
@@ -815,6 +821,7 @@ async fn send_awaiting_ack_returns_accepted() {
     server.await.unwrap();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn send_awaiting_ack_rejection_carries_statustext() {
     let dir = tempfile::tempdir().unwrap();
@@ -846,6 +853,7 @@ async fn send_awaiting_ack_rejection_carries_statustext() {
     server.await.unwrap();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn send_awaiting_ack_in_progress_then_final() {
     let dir = tempfile::tempdir().unwrap();
@@ -880,6 +888,7 @@ async fn send_awaiting_ack_in_progress_then_final() {
     server.await.unwrap();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn send_awaiting_ack_no_ack_is_honest() {
     let dir = tempfile::tempdir().unwrap();
@@ -901,6 +910,7 @@ async fn send_awaiting_ack_no_ack_is_honest() {
     server.await.unwrap();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn send_awaiting_ack_ignores_an_ack_for_another_command() {
     let dir = tempfile::tempdir().unwrap();
@@ -967,6 +977,7 @@ fn state_with_socket(dir: &std::path::Path, sock: std::path::PathBuf) -> AppStat
     .with_params_path(dir.join("params.json"))
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn targets_the_latched_fc_system_id() {
     let dir = tempfile::tempdir().unwrap();
@@ -1049,5 +1060,6 @@ async fn targets_the_latched_fc_system_id() {
 #[path = "reposition_tests.rs"]
 mod reposition;
 
+#[cfg(unix)]
 #[path = "pilot_tests.rs"]
 mod pilot;

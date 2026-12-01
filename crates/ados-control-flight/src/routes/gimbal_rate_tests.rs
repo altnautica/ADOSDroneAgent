@@ -1,10 +1,14 @@
 use super::*;
-use axum::response::{IntoResponse, Response};
+use axum::response::IntoResponse;
+#[cfg(unix)]
+use axum::response::Response;
 use serde_json::json;
 
 use std::sync::atomic::AtomicUsize;
 
+#[cfg(unix)]
 use tokio::io::AsyncReadExt;
+#[cfg(unix)]
 use tokio::net::UnixListener;
 
 /// An `AppState` whose MAVLink client points at `sock`; every other path is
@@ -66,6 +70,7 @@ fn decode(frame: &[u8]) -> ([f32; 7], u16, u8, u8) {
     (params, cmd, payload[30], payload[31])
 }
 
+#[cfg(unix)]
 async fn body_json(resp: Response) -> Value {
     let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
         .await
@@ -145,6 +150,7 @@ async fn an_unrenewed_rate_is_stopped_after_its_hold() {
 
 /// The route sends the rate to the FC, then a zero rate once the hold runs
 /// out without a renewal.
+#[cfg(unix)]
 #[tokio::test]
 async fn the_route_sends_the_rate_and_stops_it_when_the_hold_runs_out() {
     let dir = tempfile::tempdir().unwrap();
