@@ -698,10 +698,12 @@ mod tests {
     }
 
     // --- stderr drain over a real pipe ---------------------------------
+    // These spawn `bash`, which on a Windows host may be WSL's launcher.
 
     /// Spawn `bash -c "<emit>"` through ManagedProcess and drain its stderr so
     /// the test exercises the real `ChildStderr` line stream the orchestrator
     /// hands in.
+    #[cfg(unix)]
     async fn drain_emitted(emit_script: &str) -> ProgressTracker {
         let mut p = ManagedProcess::spawn(
             "test-wfb-tee",
@@ -716,6 +718,7 @@ mod tests {
         tracker
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn drain_stamps_progress_and_advances_frame() {
         // Emit a real diagnostic, then a progress block, to stderr (>&2).
@@ -737,6 +740,7 @@ mod tests {
         assert!(!wfb_tee_progress_is_stale(last, Instant::now()));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn drain_rate_limits_diagnostics() {
         // Emit 20 real diagnostic lines in one window; the drain logs at most

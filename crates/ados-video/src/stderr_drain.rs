@@ -226,6 +226,8 @@ mod tests {
         assert_eq!(counter.load(Ordering::Acquire), 2);
     }
 
+    // Spawns `bash`, which on a Windows host may be WSL's launcher.
+    #[cfg(unix)]
     #[tokio::test]
     async fn drains_a_flood_to_completion() {
         // A flood of diagnostics must be drained without panicking; the rate
