@@ -41,11 +41,11 @@ use std::time::Duration;
 
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
 use ados_protocol::framebus::methods;
+use ados_protocol::local_socket::OwnedReadHalf;
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::plugin::{Envelope, PROTOCOL_VERSION};
 use rmpv::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::unix::OwnedReadHalf;
-use tokio::net::UnixStream;
 use tokio::sync::{broadcast, mpsc, Mutex};
 use tokio::task::JoinHandle;
 
@@ -159,7 +159,7 @@ enum Push {
 /// The request-side half: the socket writer plus the response receiver the
 /// reader feeds. Held behind the connection mutex.
 struct RequestChannel {
-    write_half: tokio::net::unix::OwnedWriteHalf,
+    write_half: ados_protocol::local_socket::OwnedWriteHalf,
     responses: mpsc::Receiver<Result<Value, String>>,
 }
 
@@ -300,5 +300,5 @@ impl Drop for VisionClient {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

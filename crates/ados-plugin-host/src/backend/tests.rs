@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use super::launchd::LAUNCHD_ENTRY_SCRIPT;
 use super::*;
 
@@ -130,6 +131,7 @@ fn systemd_writes_the_slice_and_unit_and_reloads_only_on_change() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn launchd_renders_a_plist_that_reads_the_token_file_at_each_start() {
     let dir = tempfile::tempdir().unwrap();
@@ -163,6 +165,7 @@ fn launchd_renders_a_plist_that_reads_the_token_file_at_each_start() {
     assert_eq!(recorded[2], format!("launchctl kickstart {target}"));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_launchd_entry_script_exports_the_token_file_verbatim() {
     // The token is `a|b=c` style text: nothing in it may be evaluated.

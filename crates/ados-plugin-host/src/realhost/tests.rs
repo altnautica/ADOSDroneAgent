@@ -1441,6 +1441,7 @@ fn a_published_batch_is_bound_to_its_plugin() {
     assert_eq!(designating.detections[0], locked);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn vision_methods_proxy_to_a_wired_engine() {
     // With a vision client wired to a fake engine socket, the vision methods
@@ -2064,6 +2065,7 @@ fn gpio_methods_are_gated_on_the_gpio_output_capability() {
 // ---- radio.aux_stream.open / radio.aux_stream.close ------------------
 
 /// An aux-stream owner record for connection `(plugin_id, session)`.
+#[cfg(unix)]
 fn aux_owner(plugin_id: &str, session: u64) -> Option<(String, u64)> {
     Some((plugin_id.to_string(), session))
 }
@@ -2507,6 +2509,7 @@ fn command_target_comes_from_args_then_the_observed_autopilot() {
     assert!(command_target(&bad, Some((3, 1))).is_err());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn guided_setpoint_global_int_builds_and_decodes() {
     // A global-int setpoint with a commanded position decodes back to msg 86
@@ -2637,6 +2640,7 @@ fn mavlink_tunnel_send_validates_before_any_send() {
     assert!(err_body(host.mavlink_tunnel_send("p", &oversize)).contains("exceeds"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn mavlink_tunnel_send_frame_reaches_the_router_and_round_trips_the_payload() {
     // With a live mavlink client wired to a stub router socket, the handler
@@ -2732,6 +2736,7 @@ async fn a_tap_already_on_disk_is_not_replayed_to_the_first_subscriber() {
 
 /// A stand-in cloud relay: accepts `count` connections on `path`, decodes each
 /// request frame, and answers with `reply`. Returns the decoded requests.
+#[cfg(unix)]
 fn cloud_relay_stub(
     path: std::path::PathBuf,
     count: usize,
@@ -2758,6 +2763,7 @@ fn cloud_relay_stub(
     })
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cloud_publish_forwards_under_the_callers_identity() {
     let dir = tempfile::tempdir().unwrap();
@@ -2838,6 +2844,7 @@ async fn the_shared_detection_stream_needs_the_detection_capability() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_relay_refusal_and_a_bad_name_are_errors_to_the_plugin() {
     let dir = tempfile::tempdir().unwrap();
@@ -3278,7 +3285,9 @@ fn mdns_methods_are_gated_on_the_network_capabilities() {
 }
 
 mod host_only_tests;
+#[cfg(unix)]
 mod rate_setpoint_tests;
+#[cfg(unix)]
 mod router_link_tests;
 
 #[test]

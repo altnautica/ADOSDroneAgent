@@ -27,9 +27,9 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use ados_protocol::local_socket::UnixStream;
 use serde_json::Value;
 use tokio::io::{AsyncRead, BufReader};
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 use ados_protocol::logd::{EventFrame, IngestFrame, Level, TelemetryFrame};

@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use super::sidecar::{map_get, mv};
 use super::*;
 use ados_protocol::framebus::{ModelExecution, ModelKind};
@@ -36,6 +37,7 @@ fn rknn_backend_records_socket_and_errors_without_sidecar() {
     assert!(m.infer(&[0u8; 4], 1, 1, FrameFormat::Rgb24).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn rknn_infer_round_trips_with_mock_sidecar() {
     use std::io::{Read, Write};
@@ -204,6 +206,7 @@ fn a_sidecar_that_is_not_answering_is_not_inference_capable() {
     assert!(!SidecarBackend::new(stale.to_str().unwrap(), "rknn").is_inference_capable());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_sidecar_that_dies_stops_reporting_capable_on_the_failed_exchange() {
     use std::os::unix::net::UnixListener;

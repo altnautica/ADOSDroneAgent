@@ -12,10 +12,7 @@ impl PluginSupervisor {
         }
         let dir = plugin_http_dir(&self.paths.run_dir, &manifest.id);
         std::fs::create_dir_all(&dir)?;
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o770))?;
-        }
+        set_mode(&dir, 0o770)?;
         // A sandboxed unit runs as the plugin's own user; the dir must be its
         // to create the socket in.
         self.hand_over(&dir, &manifest.id)?;
@@ -100,9 +97,8 @@ impl PluginSupervisor {
         }
         let socket_dir = plugin_socket_dir(&self.paths.socket_dir, plugin_id);
         if !socket_dir.is_dir() {
-            use std::os::unix::fs::PermissionsExt;
             std::fs::create_dir_all(&socket_dir)?;
-            std::fs::set_permissions(&socket_dir, std::fs::Permissions::from_mode(0o755))?;
+            set_mode(&socket_dir, 0o755)?;
         }
         if !token_credential_path(plugin_id, Some(&self.paths.socket_dir)).is_file() {
             let granted = self
@@ -305,12 +301,31 @@ pub(super) fn is_one_component(name: &str) -> bool {
     )
 }
 
+/// Set `path`'s permission bits to `mode`.
+#[cfg(unix)]
+pub(super) fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+}
+
+/// Non-unix hosts have no mode bits; the file keeps the ACL it inherited.
+#[cfg(not(unix))]
+pub(super) fn set_mode(_path: &Path, _mode: u32) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Create `dir` 0700, returning whether this call created it. An existing
 /// directory is left as it is; anything else there (a symlink included) is an
 /// error.
 pub(super) fn create_private_dir(dir: &Path) -> Result<bool, LifecycleError> {
-    use std::os::unix::fs::DirBuilderExt;
-    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+    #[cfg(unix)]
+    let created = {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(dir)
+    };
+    #[cfg(not(unix))]
+    let created = std::fs::DirBuilder::new().create(dir);
+    match created {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
             if std::fs::symlink_metadata(dir)?.is_dir() {

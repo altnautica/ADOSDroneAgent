@@ -3,12 +3,14 @@
 use super::*;
 
 /// Account calls recorded instead of touching the account database.
+#[cfg(unix)]
 #[derive(Default)]
 struct RecordingAccounts {
     calls: parking_lot::Mutex<Vec<String>>,
     handed: parking_lot::Mutex<Vec<PathBuf>>,
 }
 
+#[cfg(unix)]
 impl crate::plugin_account::PluginAccounts for RecordingAccounts {
     fn ensure(&self, plugin_id: &str) -> Result<(), SupervisorError> {
         self.calls.lock().push(format!("ensure {plugin_id}"));
@@ -32,6 +34,7 @@ fn install_thermal(sup: &mut PluginSupervisor) {
     .unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn install_makes_the_data_dir_the_runner_is_pointed_at_and_remove_honours_keep_data() {
     use std::os::unix::fs::PermissionsExt;
@@ -83,6 +86,7 @@ fn install_makes_the_data_dir_the_runner_is_pointed_at_and_remove_honours_keep_d
     );
 }
 
+#[cfg(unix)]
 /// An existing data dir is the plugin account's: a later pass hands it
 /// over again but creates and chowns nothing under it, so a link the
 /// plugin planted there never aims the host's root writes elsewhere.

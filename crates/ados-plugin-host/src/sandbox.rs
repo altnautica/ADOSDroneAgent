@@ -545,6 +545,7 @@ mod tests {
 
     /// The no-grant filesystem lines, restated as literals so a change to what a
     /// plugin can see is a deliberate edit here, not a side effect.
+    #[cfg(unix)]
     const NO_GRANT_FILESYSTEM: &[&str] = &[
         "TemporaryFileSystem=/run/ados:ro",
         "BindReadOnlyPaths=-/run/ados/logd.sock",
@@ -557,6 +558,7 @@ mod tests {
          -/etc/ados/plugin-config.json -/srv -/mnt -/media -/boot",
     ];
 
+    #[cfg(unix)]
     #[test]
     fn the_agent_run_dir_is_hidden_whatever_is_granted() {
         let none = sandbox_directives(&caps(&[]), true, &[], &[]);
@@ -755,6 +757,7 @@ mod tests {
         assert!(!sandbox_directives(&caps(&["hardware.gpu"]), true, &[], &[]).contains(&readers));
     }
 
+    #[cfg(unix)]
     /// The bus socket and the clock sidecar are bound as their directory: the
     /// sidecar is replaced by rename and the socket re-created on restart, and
     /// a single-file bind would pin the inode present at unit start.
@@ -817,6 +820,7 @@ mod tests {
             .any(|l| l.contains(ados_protocol::ipc::OPERATOR_GROUP)));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_capture_grant_binds_the_marker_dir_sidecar_dir_and_root() {
         let lines = sandbox_directives(&caps(&[CAPTURE_STORAGE_WRITE_CAP]), true, &[], &[]);
@@ -853,6 +857,7 @@ mod tests {
         assert!(capture_root_bind(&granted, None).is_empty());
     }
 
+    #[cfg(unix)]
     /// The voxel-map grant joins the map's group and binds the map directory,
     /// and nothing else; no other grant does either.
     #[test]

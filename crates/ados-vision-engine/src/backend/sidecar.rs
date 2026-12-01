@@ -4,10 +4,11 @@ use super::*;
 
 mod wire;
 use wire::*;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) use wire::{map_get, mv};
 
 /// Cap on a single framed message, matching the sidecar's `MAX_FRAME_BYTES`.
+#[cfg(unix)]
 const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 
 /// How long one liveness observation of a sidecar is trusted before it is
@@ -69,8 +70,15 @@ impl SidecarHealth {
 /// socket inode behind, so an existence check reports the dead case as healthy,
 /// which is the exact fabrication this guards against. The connection is closed
 /// immediately; the sidecar's accept loop treats it as a client that hung up.
+#[cfg(unix)]
 fn probe_sidecar(socket_path: &str) -> bool {
     UnixStream::connect(socket_path).is_ok()
+}
+
+/// Non-unix hosts cannot reach a sidecar socket.
+#[cfg(not(unix))]
+fn probe_sidecar(_socket_path: &str) -> bool {
+    false
 }
 
 impl SidecarBackend {

@@ -1,5 +1,6 @@
 use super::capture::segment_path;
 use super::*;
+#[cfg(unix)]
 use serde_json::json;
 use std::path::Path;
 use tokio::sync::Mutex;
@@ -98,6 +99,7 @@ async fn start_without_ffmpeg_is_ffmpeg_not_found() {
     assert_eq!(err.code, "E_FFMPEG_NOT_FOUND");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn start_and_stop_full_cycle_against_a_fake_ffmpeg() {
     let _guard = PATH_LOCK.lock().await;
@@ -174,6 +176,7 @@ async fn start_and_stop_full_cycle_against_a_fake_ffmpeg() {
 /// touches the output file. With stderr piped and never read, the write
 /// blocks once the pipe fills and the output never appears — exactly the
 /// recording that silently stops growing mid-flight.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_chatty_ffmpeg_keeps_recording() {
     let _guard = PATH_LOCK.lock().await;
@@ -232,6 +235,7 @@ async fn a_chatty_ffmpeg_keeps_recording() {
 /// atom not found" — the whole flight recording, not its tail. This test
 /// captures the literal argv the recorder hands ffmpeg so a future
 /// simplification of the invocation cannot silently give that back.
+#[cfg(unix)]
 #[tokio::test]
 async fn the_capture_is_muxed_as_a_fragmented_mp4() {
     let _guard = PATH_LOCK.lock().await;
@@ -323,6 +327,7 @@ fn segments_are_numbered_beside_the_first_file() {
 
 /// A capture whose ffmpeg exits while the recording is wanted continues in
 /// a new segment, and stop reports every segment and the interruption.
+#[cfg(unix)]
 #[tokio::test]
 async fn an_interrupted_capture_continues_in_a_new_segment() {
     // The fake's own `sleep` resolves on PATH, which sibling tests mutate.

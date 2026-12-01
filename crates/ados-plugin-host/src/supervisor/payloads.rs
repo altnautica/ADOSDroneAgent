@@ -68,13 +68,12 @@ pub(super) fn place_payloads(
             use std::io::Read;
             std::fs::File::open(&dest)?.read(&mut head)?
         };
-        use std::os::unix::fs::PermissionsExt;
         let mode = if executables.runs(path, &head[..n]) {
             0o755
         } else {
             0o644
         };
-        std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(mode))?;
+        set_mode(&dest, mode)?;
         placed.push(AttestedFile::payload(path.clone(), sha256, None));
     }
     Ok(placed)

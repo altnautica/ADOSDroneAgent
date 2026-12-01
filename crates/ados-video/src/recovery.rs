@@ -94,17 +94,26 @@ pub fn tap_recovery(source_ready: bool) -> TapRecovery {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::sync::atomic::{AtomicBool, Ordering};
+    #[cfg(unix)]
     use std::sync::Arc;
 
+    #[cfg(unix)]
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    #[cfg(unix)]
     use tokio::net::TcpListener;
     use tokio::time::Instant;
 
+    #[cfg(unix)]
     use crate::config::{AgentVideoConfig, CameraConfig, VisionTapConfig, WfbVideoConfig};
+    #[cfg(unix)]
     use crate::encoder::EncoderEnv;
+    #[cfg(unix)]
     use crate::health::PipelineState;
+    #[cfg(unix)]
     use crate::mediamtx::MediamtxManager;
+    #[cfg(unix)]
     use crate::orchestrator::VideoOrchestrator;
 
     #[test]
@@ -169,6 +178,7 @@ mod tests {
 
     /// A stand-in for the mediamtx control API: every `GET` answers 200 with
     /// the path's `ready` flag read from `ready`.
+    #[cfg(unix)]
     async fn fake_mediamtx_api(ready: Arc<AtomicBool>) -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -204,6 +214,7 @@ mod tests {
     /// `main` is published again, the vision tap AND the SEI tap both come
     /// back, with no wait of their own and without one tap's respawn holding
     /// the other over to a later tick.
+    #[cfg(unix)]
     #[tokio::test]
     async fn every_tap_respawns_inside_the_tick_the_source_returns() {
         let dir = tempfile::tempdir().unwrap();

@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! End to end against a temp sensor-bus broker: a UDP receiver source and the
 //! PPS reader loop.
 

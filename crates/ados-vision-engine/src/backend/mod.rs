@@ -25,7 +25,9 @@ use ados_protocol::framebus::{
     BoundingBox, Detection, DetectionHead, FrameFormat, LockState, ModelMetadata,
 };
 use anyhow::{anyhow, Context, Result};
+#[cfg(unix)]
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

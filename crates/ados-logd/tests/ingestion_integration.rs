@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! End-to-end ingestion test: bring the daemon up against a temp store, connect
 //! a client to the ingest socket, send each frame kind plus an arm/disarm
 //! sequence, stop the daemon, and assert every row landed (redacted where it

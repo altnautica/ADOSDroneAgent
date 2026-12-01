@@ -21,9 +21,11 @@
 //! set and its per-module status), `reg` (the regulatory posture + bring-up
 //! event), `config` + `paths` (wiring).
 
+#[cfg(unix)]
 pub mod cmdsock;
 pub mod config;
 pub mod control_mode;
+#[cfg(unix)]
 pub mod daemon;
 pub mod hid;
 pub mod injector;

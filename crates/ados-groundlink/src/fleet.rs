@@ -202,6 +202,7 @@ impl FleetRegistry {
     /// Write the registry to `path` atomically (temp file + rename), creating
     /// the parent directory if needed. Blocking disk I/O — call from a
     /// synchronous context, never directly on the reactor.
+    #[cfg(unix)]
     pub fn persist(&self, path: &Path) -> std::io::Result<()> {
         use std::io::Write;
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -230,6 +231,26 @@ impl FleetRegistry {
         // An existing temp file keeps its original mode through `open`, so set
         // it explicitly rather than trusting the create-time mode.
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// Non-unix hosts have no mode bits: the same atomic write, keeping the ACL
+    /// the file inherits.
+    #[cfg(not(unix))]
+    pub fn persist(&self, path: &Path) -> std::io::Result<()> {
+        use std::io::Write;
+
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let body = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
+        let tmp = path.with_extension("json.tmp");
+        {
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&body)?;
+            f.sync_all()?;
+        }
         std::fs::rename(&tmp, path)?;
         Ok(())
     }
@@ -291,6 +312,7 @@ mod tests {
         (dir, d)
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_persisted_registry_is_not_world_readable() {
         // It landed 0644 because the mode was never set. The registry records
@@ -307,6 +329,7 @@ mod tests {
         assert_eq!(mode, 0o600, "the fleet registry must not be world-readable");
     }
 
+    #[cfg(unix)]
     #[test]
     fn rewriting_over_a_stale_temp_file_still_lands_private() {
         // `open` on an existing file keeps its original mode, so a leftover

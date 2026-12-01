@@ -62,8 +62,10 @@ pub mod ring;
 pub mod sei;
 pub mod sim_pacing;
 pub mod source;
+#[cfg(unix)]
 pub mod subject_bus;
 pub mod trigger;
+#[cfg(unix)]
 pub mod visionsock;
 mod work_rate;
 pub mod work_status;

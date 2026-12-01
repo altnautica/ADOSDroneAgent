@@ -10,6 +10,7 @@ pub mod auto_pair;
 pub mod bind;
 pub mod config;
 #[cfg(unix)]
+#[cfg(unix)]
 pub mod daemon;
 pub mod fc_state;
 pub mod hardware;
@@ -33,6 +34,7 @@ pub mod sdnotify;
 pub mod service_memory;
 pub mod sleep_guard;
 pub mod usb_rehome;
+#[cfg(unix)]
 pub mod video_cmd;
 pub mod wifi_powersave;
 pub mod wifi_selfheal;

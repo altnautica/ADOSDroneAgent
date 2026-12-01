@@ -22,10 +22,10 @@ use std::sync::{mpsc, Arc};
 
 use crate::ring::FrameTiming;
 use ados_protocol::framebus::FrameFormat;
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::tap::{decode_tap_header, TAP_HEADER_LEN};
 use anyhow::Result;
 use tokio::io::AsyncReadExt;
-use tokio::net::UnixStream;
 
 mod rtsp;
 mod v4l2;
@@ -263,8 +263,10 @@ impl FrameSource for TapSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::time::Duration;
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn tap_source_reads_a_written_frame() {
         use tokio::net::UnixListener;

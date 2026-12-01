@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use ados_protocol::framebus::{FrameFormat, TIMEBASE_HOST, VISION_DETECTION_VERSION};
 use ados_time::{wire, SimFeed};
+#[cfg(unix)]
 use tokio::io::AsyncReadExt;
 
 use super::*;
@@ -426,6 +427,7 @@ async fn the_measured_latency_stands_in_when_none_is_configured() {
 }
 
 /// One `DONE` frame's `done_ns`.
+#[cfg(unix)]
 async fn read_done(s: &mut tokio::net::UnixStream) -> u64 {
     let mut b = [0u8; wire::DONE_LEN];
     tokio::time::timeout(Duration::from_secs(3), s.read_exact(&mut b))
@@ -437,6 +439,7 @@ async fn read_done(s: &mut tokio::net::UnixStream) -> u64 {
 
 /// `DONE` frames until one at `want_ns` (the participant writes its latest
 /// report, so earlier lower ones may or may not show).
+#[cfg(unix)]
 async fn read_done_until(s: &mut tokio::net::UnixStream, want_ns: u64) {
     loop {
         let d = read_done(s).await;
@@ -447,6 +450,7 @@ async fn read_done_until(s: &mut tokio::net::UnixStream, want_ns: u64) {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn in_lockstep_a_camera_holds_the_barrier_per_frame_and_per_held_result() {
     let dir = tempfile::tempdir().unwrap();
@@ -491,6 +495,7 @@ async fn in_lockstep_a_camera_holds_the_barrier_per_frame_and_per_held_result() 
     assert_eq!(n, 0);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_report_after_the_lane_was_lost_registers_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -520,6 +525,7 @@ async fn a_report_after_the_lane_was_lost_registers_nothing() {
     assert!(conns <= 1, "{conns} connections");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_lockstep_lane_held_past_its_frame_learns_depth_then_leaves() {
     let dir = tempfile::tempdir().unwrap();

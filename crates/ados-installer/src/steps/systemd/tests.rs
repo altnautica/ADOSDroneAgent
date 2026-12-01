@@ -283,6 +283,7 @@ fn retired_units_are_not_in_the_live_source_set() {
     assert!(!RETIRED_UNITS.contains(&"ados-cloud.service"));
 }
 
+#[cfg(unix)]
 #[test]
 fn front_dropins_set_the_lan_port_split() {
     // The control drop-in binds the native surface to the LAN port; the api
@@ -465,6 +466,7 @@ fn dropin_paths_match_the_uninstall_removal_list() {
     }
 }
 
+#[cfg(unix)]
 /// The capture state dir is recreated every boot, writable and setgid for the
 /// dedicated capture group only (never the operator group that guards the
 /// command sockets), so a sandboxed capture plugin can drop the `active`

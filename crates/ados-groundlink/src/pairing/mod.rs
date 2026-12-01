@@ -53,5 +53,5 @@ pub const DEFAULT_ACCEPT_WINDOW_S: u64 = 60;
 /// Invite time-to-live (seconds).
 pub const INVITE_TTL_S: i64 = 120;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

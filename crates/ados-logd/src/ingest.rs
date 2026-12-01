@@ -25,22 +25,32 @@
 //! producer thread is never made to wait without bound.
 
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use tokio::io::AsyncReadExt;
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
+#[cfg(unix)]
 use tokio::sync::mpsc;
 
+#[cfg(unix)]
 use ados_protocol::frame::{decode_len, FrameError, HEADER_SIZE};
-use ados_protocol::logd::{IngestFrame, Level, LogdError, LOGD_MAX_FRAME};
+use ados_protocol::logd::IngestFrame;
+#[cfg(unix)]
+use ados_protocol::logd::{Level, LogdError, LOGD_MAX_FRAME};
 
 /// How long a high-severity frame is allowed to wait for channel capacity
 /// before it is dropped. Bounded so a producer never blocks without limit even
 /// for a `WARN`/`ERROR` record; the writer drains far faster than this in the
 /// common case, so the wait is almost never reached.
+#[cfg(unix)]
 const HIGH_SEVERITY_SEND_TIMEOUT: Duration = Duration::from_millis(50);
 
 /// The broad class of an ingest frame, used to pick the drop policy and to bin
@@ -81,6 +91,7 @@ impl FrameClass {
 
 /// True when a frame must be preserved through backpressure (an event, or a log
 /// at `WARN`/`ERROR`). Low-severity logs and high-rate telemetry are droppable.
+#[cfg(unix)]
 fn is_high_severity(frame: &IngestFrame) -> bool {
     match frame {
         IngestFrame::Event(_) => true,
@@ -109,10 +120,12 @@ impl IngestStats {
         }
     }
 
+    #[cfg(unix)]
     fn record_accepted(&self) {
         self.accepted.fetch_add(1, Ordering::Relaxed);
     }
 
+    #[cfg(any(unix, test))]
     fn record_dropped(&self, class: FrameClass) {
         self.dropped[Self::class_idx(class)].fetch_add(1, Ordering::Relaxed);
     }
@@ -148,11 +161,13 @@ impl IngestStats {
 }
 
 /// The bound Unix listener plus the path it owns (for cleanup on shutdown).
+#[cfg(unix)]
 pub struct IngestSocket {
     listener: UnixListener,
     path: PathBuf,
 }
 
+#[cfg(unix)]
 impl IngestSocket {
     /// Bind the ingest socket at `path`. Removes a stale socket from a prior run
     /// (otherwise `bind` fails with `EADDRINUSE`), creates the parent directory
@@ -176,6 +191,7 @@ impl IngestSocket {
 /// served by its own task that reads framed msgpack and forwards decoded frames
 /// to `tx`. The loop returns when the shutdown future completes; in-flight
 /// client tasks observe the closed channel on the next send and end.
+#[cfg(unix)]
 pub async fn run_accept_loop<F>(
     socket: IngestSocket,
     tx: mpsc::Sender<IngestFrame>,
@@ -218,6 +234,7 @@ pub async fn run_accept_loop<F>(
 /// the connection, crashes the accept loop or touches another client.
 /// `operator` is whether the peer is on the operator plane; a peer that is not
 /// has every record namespaced as a plugin's before it is stored.
+#[cfg(unix)]
 async fn serve_client(
     mut stream: UnixStream,
     tx: mpsc::Sender<IngestFrame>,
@@ -249,14 +266,17 @@ async fn serve_client(
 }
 
 /// The source prefix a plugin-plane record is stored under.
+#[cfg(unix)]
 const PLUGIN_SOURCE_PREFIX: &str = "plugin:";
 /// The key prefix a plugin-plane metric or hardware signal is stored under.
+#[cfg(unix)]
 const PLUGIN_KEY_PREFIX: &str = "plugin.";
 
 /// Namespace a record from a peer outside the operator plane as a plugin's:
 /// a log or event source gains `plugin:`, a metric key and every hardware
 /// signal key gain `plugin.`. Idempotent, so a record that already carries the
 /// prefix is not double-marked.
+#[cfg(unix)]
 fn mark_plugin_origin(frame: &mut IngestFrame) {
     fn prefixed(s: &mut String, prefix: &str) {
         if !s.starts_with(prefix) {
@@ -280,6 +300,7 @@ fn mark_plugin_origin(frame: &mut IngestFrame) {
 }
 
 /// One read off a client connection.
+#[cfg(unix)]
 enum Read {
     /// A decoded frame.
     Frame(IngestFrame),
@@ -293,6 +314,7 @@ enum Read {
 /// partial header read) is [`Read::Eof`]; a body that was read in full but did
 /// not decode is [`Read::Undecodable`], so the caller can skip it and keep the
 /// stream.
+#[cfg(unix)]
 async fn read_frame(stream: &mut UnixStream) -> Result<Read, ReadError> {
     let mut header = [0u8; HEADER_SIZE];
     match stream.read_exact(&mut header).await {
@@ -313,6 +335,7 @@ async fn read_frame(stream: &mut UnixStream) -> Result<Read, ReadError> {
 /// Forward one decoded frame to the writer, applying the per-class drop policy
 /// on a full channel. Returns `Err(())` only when the channel is closed (the
 /// writer has gone away), which ends the client loop.
+#[cfg(unix)]
 async fn forward(
     tx: &mpsc::Sender<IngestFrame>,
     stats: &IngestStats,
@@ -352,6 +375,7 @@ async fn forward(
 }
 
 /// Errors that end a client connection: the stream can no longer be framed.
+#[cfg(unix)]
 #[derive(Debug, thiserror::Error)]
 enum ReadError {
     #[error("io error: {0}")]

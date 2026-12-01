@@ -30,6 +30,7 @@ fn fake_net_root(dir: &std::path::Path, ifaces: &[(&str, &str)]) -> std::path::P
     root
 }
 
+#[cfg(unix)]
 #[test]
 fn station_resolves_past_a_radio_that_enumerated_first() {
     // The inversion that motivated the change: `wlan0` is the USB injection
@@ -141,6 +142,7 @@ async fn leaving_after_the_network_dropped_still_restores_the_ap() {
     assert!(!m.holds_lock());
 }
 
+#[cfg(unix)]
 #[test]
 fn station_refuses_to_take_the_interface_the_radio_reports() {
     // The radio's own published verdict outranks classification: even when

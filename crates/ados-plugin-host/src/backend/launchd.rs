@@ -44,8 +44,15 @@ impl LaunchdBackend {
             .join(format!("{}.plist", Self::label_for(name)))
     }
 
+    #[cfg(unix)]
     fn domain() -> String {
         format!("gui/{}", ados_protocol::launchd::current_uid())
+    }
+
+    /// launchd exists only on macOS; a non-unix host has no user domain to name.
+    #[cfg(not(unix))]
+    fn domain() -> String {
+        "gui".to_string()
     }
 
     fn target(name: &str) -> String {

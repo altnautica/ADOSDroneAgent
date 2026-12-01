@@ -64,6 +64,7 @@ async fn main() {
     }
 }
 
+#[cfg(unix)]
 async fn shutdown() {
     use tokio::signal::unix::{signal, SignalKind};
     match signal(SignalKind::terminate()) {
@@ -77,4 +78,9 @@ async fn shutdown() {
             let _ = tokio::signal::ctrl_c().await;
         }
     }
+}
+
+#[cfg(not(unix))]
+async fn shutdown() {
+    let _ = tokio::signal::ctrl_c().await;
 }

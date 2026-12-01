@@ -32,16 +32,21 @@
 //! out of the follower by a swap with a spare buffer; the previous
 //! publication's buffer becomes the next spare once no batch still reads it.
 
+#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
 
+#[cfg(unix)]
 use ados_protocol::voxmap::{voxmap_path, Follower, Planes, VoxSnapshot, VoxmapMeta, VOX_OCCUPIED};
 use ados_vision::subject::FreeSpace;
 
 use super::VisionEngine;
+#[cfg(unix)]
 use crate::depth::feed::FrameTime;
 
 /// One publication tied to the local frame.
+#[cfg(unix)]
 #[derive(Debug)]
 pub(super) struct VoxView {
     snap: VoxSnapshot,
@@ -50,9 +55,11 @@ pub(super) struct VoxView {
 }
 
 /// The map one batch reads: a live publication, or none (every point free).
+#[cfg(unix)]
 #[derive(Debug, Clone, Default)]
 pub(super) struct MapView(Option<Arc<VoxView>>);
 
+#[cfg(unix)]
 impl MapView {
     #[cfg(test)]
     fn is_live(&self) -> bool {
@@ -60,6 +67,7 @@ impl MapView {
     }
 }
 
+#[cfg(unix)]
 impl FreeSpace for MapView {
     fn is_free(&self, p: [f32; 3]) -> bool {
         let Some(v) = &self.0 else {
@@ -73,16 +81,19 @@ impl FreeSpace for MapView {
 }
 
 /// The voxel map read for the subject's predictions, behind its own lock.
+#[cfg(unix)]
 pub(super) struct VoxSpace {
     inner: Mutex<Refresher>,
 }
 
+#[cfg(unix)]
 impl Default for VoxSpace {
     fn default() -> Self {
         Self::new(voxmap_path())
     }
 }
 
+#[cfg(unix)]
 impl VoxSpace {
     pub(super) fn new(path: PathBuf) -> Self {
         Self {
@@ -109,6 +120,7 @@ impl VoxSpace {
     }
 }
 
+#[cfg(unix)]
 struct Refresher {
     follower: Follower,
     /// The buffer the next publication is handed out in.
@@ -116,6 +128,7 @@ struct Refresher {
     view: Option<Arc<VoxView>>,
 }
 
+#[cfg(unix)]
 impl Refresher {
     fn refresh(
         &mut self,
@@ -147,6 +160,7 @@ impl Refresher {
     }
 }
 
+#[cfg(unix)]
 impl VisionEngine {
     /// The voxel map the subject's predictions read at `now_ms` (ADOS time,
     /// [`VisionEngine::now_ms`]); `host_ms` is the same instant on the host
@@ -164,7 +178,39 @@ impl VisionEngine {
     }
 }
 
-#[cfg(test)]
+/// Non-unix hosts have no shared-memory map reader: the map is never live
+/// and every point is free, as with no map published.
+#[cfg(not(unix))]
+#[derive(Debug, Clone, Default)]
+pub(super) struct MapView;
+
+#[cfg(not(unix))]
+impl FreeSpace for MapView {
+    fn is_free(&self, _p: [f32; 3]) -> bool {
+        true
+    }
+}
+
+#[cfg(not(unix))]
+#[derive(Default)]
+pub(super) struct VoxSpace {}
+
+#[cfg(not(unix))]
+impl VoxSpace {
+    pub(super) fn refresh(&self) -> MapView {
+        MapView
+    }
+}
+
+#[cfg(not(unix))]
+impl VisionEngine {
+    /// The voxel map the subject's predictions read: none on this host.
+    pub(super) fn voxmap_view(&self, _now_ms: u64, _host_ms: u64) -> MapView {
+        self.voxmap.refresh()
+    }
+}
+
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use ados_protocol::voxmap::{VoxTier, VoxmapWriter, VOX_FREE};

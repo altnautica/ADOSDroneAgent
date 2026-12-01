@@ -163,7 +163,9 @@ pub fn router_work_counter(snapshot: &Value) -> Option<u64> {
 /// unreadable: no reading, no verdict.
 pub async fn read_router_work_counter(sock: &Path) -> Option<u64> {
     let read = async {
-        let mut stream = tokio::net::UnixStream::connect(sock).await.ok()?;
+        let mut stream = ados_protocol::local_socket::UnixStream::connect(sock)
+            .await
+            .ok()?;
         ados_protocol::state::read_state_value(&mut stream)
             .await
             .ok()
@@ -213,7 +215,9 @@ pub fn swarm_work_counter(table: &Value) -> Option<u64> {
 pub async fn read_swarm_work_counter(sock: &Path) -> Option<u64> {
     use tokio::io::AsyncBufReadExt;
     let read = async {
-        let stream = tokio::net::UnixStream::connect(sock).await.ok()?;
+        let stream = ados_protocol::local_socket::UnixStream::connect(sock)
+            .await
+            .ok()?;
         let mut line = String::new();
         tokio::io::BufReader::new(stream)
             .read_line(&mut line)

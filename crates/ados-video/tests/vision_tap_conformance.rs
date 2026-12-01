@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! Regression net for the video-pipeline → vision-engine tap seam.
 //!
 //! The failure this guards against: two services in one build silently disagree

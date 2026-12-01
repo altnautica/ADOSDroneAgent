@@ -174,16 +174,20 @@ impl SwarmSetpointStatus {
 struct FileStamp {
     modified: Option<SystemTime>,
     len: u64,
+    /// The inode; non-unix hosts compare `(modified, len)` only.
+    #[cfg(unix)]
     ino: u64,
 }
 
 impl FileStamp {
     fn of(path: &Path) -> Option<Self> {
+        #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
         let meta = std::fs::metadata(path).ok()?;
         Some(Self {
             modified: meta.modified().ok(),
             len: meta.len(),
+            #[cfg(unix)]
             ino: meta.ino(),
         })
     }

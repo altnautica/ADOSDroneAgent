@@ -1,6 +1,7 @@
 //! What a pass deletes, and how: only sessions, through the tree, never
 //! through a link.
 
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
 
 use super::*;
@@ -23,6 +24,7 @@ fn a_pass_without_eviction_deletes_nothing() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn only_directories_with_a_manifest_are_sessions() {
     let (_tmp, sys, root) = fixture(100 * GIB, GIB);
@@ -76,6 +78,7 @@ fn a_large_session_is_removed_with_progress_inside_it() {
 
 /// A directory outside the capture root that a symlink may point at, with a
 /// file at its top and one level down.
+#[cfg(unix)]
 fn precious(base: &Path) -> PathBuf {
     let target = base.join("precious");
     fs::create_dir_all(target.join("sub")).unwrap();
@@ -84,11 +87,13 @@ fn precious(base: &Path) -> PathBuf {
     target
 }
 
+#[cfg(unix)]
 fn assert_intact(target: &Path) {
     assert!(target.join("keep.txt").exists());
     assert!(target.join("sub/keep.txt").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_swapped_for_a_symlink_after_the_scan_is_not_followed() {
     let tmp = tempfile::tempdir().unwrap();
@@ -110,6 +115,7 @@ fn a_session_swapped_for_a_symlink_after_the_scan_is_not_followed() {
     assert!(tmp.path().join("moved/frames/data.bin").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn links_inside_a_session_are_removed_never_followed() {
     let tmp = tempfile::tempdir().unwrap();

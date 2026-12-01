@@ -126,6 +126,7 @@ fn device_path_resolves_the_event_basename() {
 
 // ── the get_primary round-trip ──────────────────────────────────────────
 
+#[cfg(unix)]
 async fn fake_hid_socket(dir: &Path, canned: Value) -> PathBuf {
     use tokio::net::UnixListener;
     let sock = dir.join("hid-cmd.sock");
@@ -143,6 +144,7 @@ async fn fake_hid_socket(dir: &Path, canned: Value) -> PathBuf {
     sock
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn query_primary_reads_the_bound_id() {
     let dir = tempfile::tempdir().unwrap();
@@ -157,6 +159,7 @@ async fn query_primary_reads_the_bound_id() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn query_primary_is_none_when_unbound_or_unreachable() {
     let dir = tempfile::tempdir().unwrap();

@@ -7,13 +7,19 @@
 //! RTCM3 output). This service does not write `gnss.base` to the agent
 //! config: `PUT /api/v1/gnss/base` saves it after this reply is `ok`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
+#[cfg(unix)]
 use ados_protocol::ipc::supervise::serve_supervised;
+#[cfg(unix)]
 use ados_protocol::shutdown::Shutdown;
 use ados_sensorbus::time::mono_ns;
 use serde_json::{json, Value};
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::UnixStream;
 
 use crate::service::{Shared, E_BAD_REQUEST};
@@ -21,6 +27,7 @@ use crate::status::linked_peer_count;
 use ados_positioning::base::{BaseMode, Llh};
 
 /// Largest request line accepted.
+#[cfg(unix)]
 const MAX_LINE: u64 = 4096;
 
 fn err(code: &str, detail: impl Into<String>) -> Value {
@@ -105,6 +112,7 @@ pub fn handle(shared: &Shared, line: &str, peers_path: &Path) -> Value {
 
 /// Serve the command socket until shutdown. A failed bind is retried and a
 /// broken listener is bound again ([`serve_supervised`]).
+#[cfg(unix)]
 pub async fn serve(shared: Shared, sock: PathBuf, peers_path: PathBuf, shutdown: Shutdown) {
     serve_supervised(
         "gnss-cmd",
@@ -119,6 +127,7 @@ pub async fn serve(shared: Shared, sock: PathBuf, peers_path: PathBuf, shutdown:
 }
 
 /// Read one request line from `stream` and write its reply.
+#[cfg(unix)]
 async fn answer(shared: Shared, stream: UnixStream, peers_path: PathBuf) {
     let (rd, mut wr) = stream.into_split();
     let mut line = String::new();

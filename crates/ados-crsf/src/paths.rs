@@ -37,7 +37,7 @@ pub(crate) fn test_env_guard() -> tokio::sync::MutexGuard<'static, ()> {
 }
 
 /// Take the shared `ADOS_RUN_DIR` lock from an async test.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) async fn test_env_guard_async() -> tokio::sync::MutexGuard<'static, ()> {
     TEST_ENV_LOCK.lock().await
 }
@@ -60,6 +60,8 @@ mod tests {
         );
     }
 
+    // Asserts the `/`-joined run path a Unix host produces.
+    #[cfg(unix)]
     #[test]
     fn run_path_honours_the_env_override() {
         let _g = env_guard();

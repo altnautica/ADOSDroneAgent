@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! End-to-end round trips through the vision bridge of the plugin host.
 //!
 //! A client built only from `ados-protocol` types handshakes against a live

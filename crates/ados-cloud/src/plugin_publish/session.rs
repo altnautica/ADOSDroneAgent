@@ -24,6 +24,7 @@ pub(super) fn open_session(config: &CloudConfig, key: &str) -> Option<Session> {
     }
 }
 
+#[cfg(unix)]
 pub(super) async fn write_reply(
     stream: &mut UnixStream,
     reply: &CloudPublishReply,

@@ -5,7 +5,10 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use ados_protocol::pilot::{self, Request};
+#[cfg(unix)]
+use ados_protocol::pilot;
+use ados_protocol::pilot::Request;
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{broadcast, mpsc, oneshot};
 
@@ -37,6 +40,7 @@ pub struct Shared {
 }
 
 /// Bind `path` (replacing a stale socket) and serve until the task is dropped.
+#[cfg(unix)]
 pub async fn serve(path: &Path, shared: Shared) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -56,6 +60,16 @@ pub async fn serve(path: &Path, shared: Shared) -> std::io::Result<()> {
     }
 }
 
+/// Non-unix hosts have no `pilot.v1` socket.
+#[cfg(not(unix))]
+pub async fn serve(_path: &Path, _shared: Shared) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "unix sockets are unavailable on this platform",
+    ))
+}
+
+#[cfg(unix)]
 fn set_mode(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o660)) {
@@ -63,6 +77,7 @@ fn set_mode(path: &Path) {
     }
 }
 
+#[cfg(unix)]
 async fn client(stream: UnixStream, shared: Shared) -> Result<(), pilot::PilotWireError> {
     let (mut rd, mut wr) = stream.into_split();
     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(256);
@@ -140,6 +155,7 @@ async fn client(stream: UnixStream, shared: Shared) -> Result<(), pilot::PilotWi
     result
 }
 
+#[cfg(unix)]
 fn op_name(req: &Request) -> &'static str {
     match req {
         Request::LeaseAcquire { .. } => "lease.acquire",
@@ -147,6 +163,7 @@ fn op_name(req: &Request) -> &'static str {
     }
 }
 
+#[cfg(unix)]
 fn error_map(err: &str) -> rmpv::Value {
     rmpv::Value::Map(vec![
         (rmpv::Value::from("ok"), rmpv::Value::from(false)),
@@ -154,6 +171,7 @@ fn error_map(err: &str) -> rmpv::Value {
     ])
 }
 
+#[cfg(unix)]
 fn spawn_forwarder(mut rx: broadcast::Receiver<Arc<Vec<u8>>>, out: mpsc::Sender<Vec<u8>>) {
     tokio::spawn(async move {
         loop {

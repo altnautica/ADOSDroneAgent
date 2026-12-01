@@ -14,6 +14,7 @@
 //! camera then takes the exposure midpoint and sequence of the trigger record
 //! the frame joined to.
 
+#[cfg(target_os = "linux")]
 use std::time::Duration;
 
 use super::{BufferPool, BufferReturn, FrameSource, RawFrame};
@@ -30,6 +31,7 @@ pub const TIMESTAMP_MONOTONIC: u32 = 0x0000_2000;
 pub const TSTAMP_SRC_MASK: u32 = 0x0007_0000;
 pub const TSTAMP_SRC_SOE: u32 = 0x0001_0000;
 /// `V4L2_BUF_FLAG_ERROR`: the driver filled the buffer but its data is corrupt.
+#[cfg(target_os = "linux")]
 pub const BUF_FLAG_ERROR: u32 = 0x0000_0040;
 
 /// `V4L2_CID_EXPOSURE_AUTO`, its manual mode, and `V4L2_CID_EXPOSURE_ABSOLUTE`
@@ -43,10 +45,13 @@ pub const CID_GAIN: u32 = 0x0098_0913;
 
 /// Frames between exposure-control reads: the value only changes when auto
 /// exposure moves it, and a control read is a syscall per frame otherwise.
+#[cfg(target_os = "linux")]
 const EXPOSURE_POLL_FRAMES: u64 = 30;
 /// Buffers queued to the driver.
+#[cfg(target_os = "linux")]
 pub(crate) const DRIVER_BUFFERS: u32 = 4;
 /// How long a dequeue may block before the thread re-checks its consumer.
+#[cfg(target_os = "linux")]
 pub(crate) const DEQUEUE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Frames waiting between the capture thread and the engine.
 const HANDOFF: usize = 2;
@@ -104,6 +109,7 @@ pub fn buffer_timing(
 }
 
 /// The V4L2 pixel format of a frame-bus format.
+#[cfg(any(target_os = "linux", test))]
 pub fn fourcc(format: FrameFormat) -> [u8; 4] {
     match format {
         FrameFormat::Gray8 => *b"GREY",
@@ -117,6 +123,7 @@ pub fn fourcc(format: FrameFormat) -> [u8; 4] {
 }
 
 /// Bytes per pixel row of the first plane (the stride a driver pads).
+#[cfg(target_os = "linux")]
 pub fn row_bytes(format: FrameFormat, width: u32) -> usize {
     let w = width as usize;
     match format {
@@ -132,6 +139,7 @@ pub fn row_bytes(format: FrameFormat, width: u32) -> usize {
 /// bytes, into `out` packed at `row_bytes` per row. Planar formats (NV12,
 /// YUV 4:2:0) pad every plane row the same way, so the copy walks every row of
 /// every plane. `false` when the buffer is too short for the frame.
+#[cfg(any(target_os = "linux", test))]
 pub fn copy_rows(src: &[u8], stride: usize, row_bytes: usize, out: &mut [u8]) -> bool {
     if stride == row_bytes || stride == 0 {
         let Some(frame) = src.get(..out.len()) else {
@@ -288,6 +296,7 @@ impl FrameSource for V4l2Source {
 
 /// Exposure in ns read back from the device, polled every
 /// [`EXPOSURE_POLL_FRAMES`] frames.
+#[cfg(target_os = "linux")]
 pub(crate) fn poll_due(frame: u64) -> bool {
     frame.is_multiple_of(EXPOSURE_POLL_FRAMES)
 }

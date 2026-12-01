@@ -148,6 +148,7 @@ fn the_router_is_judged_on_decoded_frames_only_while_its_fc_link_is_open() {
     assert_eq!(router_work_counter(&json!({"transport_open": true})), None);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_router_whose_frame_count_stops_is_stalled_while_it_keeps_publishing() {
     // The wedged-reader case: the router keeps answering on its state
@@ -278,6 +279,7 @@ fn the_swarm_bus_is_judged_on_beacons_only_while_it_has_beacons_to_move() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_drone_bus_whose_beacons_stop_is_stalled_while_it_keeps_publishing() {
     // The bus keeps answering on its table socket at 2 Hz (its process I/O

@@ -196,6 +196,7 @@ pub fn plan_evictions(sessions: &[Session], need: u64, evict_unuploaded: bool) -
 }
 
 /// Entries removed between two `keepalive` calls inside one session tree.
+#[cfg(target_os = "linux")]
 const REMOVE_CHUNK: usize = 256;
 
 /// Remove one session directory, returning the bytes freed. A session that is

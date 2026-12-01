@@ -59,8 +59,10 @@ pub fn load_state(mesh_dir: &Path) -> Option<RelayRekeyState> {
 /// the PSK (0600), the receiver hint (0644) and, when present, the WFB rx key
 /// (0600).
 pub fn persist_bundle(env: &PairingEnv, bundle: &InviteBundle) -> std::io::Result<()> {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(&env.mesh_dir)?;
+    #[cfg(unix)]
     std::fs::set_permissions(&env.mesh_dir, std::fs::Permissions::from_mode(0o755))?;
     atomic_write(
         &env.mesh_id_path,

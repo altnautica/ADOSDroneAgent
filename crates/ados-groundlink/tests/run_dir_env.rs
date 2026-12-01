@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! The `ADOS_RUN_DIR` env-override read path for the Contract-E run-dir paths.
 //!
 //! This test genuinely exercises the process-global env read in

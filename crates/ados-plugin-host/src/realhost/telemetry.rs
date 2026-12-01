@@ -21,7 +21,7 @@ pub(super) async fn state_pump(
     path: &std::path::Path,
     tx: &broadcast::Sender<Arc<Value>>,
 ) -> std::io::Result<()> {
-    let stream = tokio::net::UnixStream::connect(path).await?;
+    let stream = ados_protocol::local_socket::UnixStream::connect(path).await?;
     let mut reader = tokio::io::BufReader::new(stream);
     while let Some(state) = ados_protocol::state::read_state_value(&mut reader).await? {
         // Between plugin sessions nobody listens; skip the conversion then.

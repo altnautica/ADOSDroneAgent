@@ -262,6 +262,7 @@ async fn a_refused_offer_is_whep_unavailable() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_rig_goes_to_the_control_planes_route_and_its_answer_comes_back() {
     let dir = tempfile::tempdir().unwrap();

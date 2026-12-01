@@ -15,10 +15,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ados_protocol::follow_beacon::{FollowBeacon, FOLLOW_BEACON_TOPIC};
+use ados_protocol::local_socket::{OwnedWriteHalf, UnixStream};
 use serde::Serialize;
 use tokio::io::{AsyncWriteExt, BufReader};
-use tokio::net::unix::OwnedWriteHalf;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 // Reconnect pacing is wall time: it paces a local socket, not a control lane.

@@ -19,8 +19,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ados_protocol::buttons::ButtonPress;
+use ados_protocol::local_socket::UnixStream;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 use tokio::sync::broadcast;
 
 /// Broadcast depth. Presses are human-rate; a subscriber this far behind is

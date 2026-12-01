@@ -260,6 +260,7 @@ fn the_grid_reads_the_same_from_the_new_model_size_and_output_range() {
     assert_eq!(old_grids[1].scale_source, ScaleSource::None);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_metric_frame_reaches_a_frames_socket_subscriber() {
     use ados_protocol::ipc::{connect_with_retry, read_length_prefixed};

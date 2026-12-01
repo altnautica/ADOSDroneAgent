@@ -29,6 +29,7 @@ pub trait ModePins {
 }
 
 /// The chip index in a `gpiochipN` / `/dev/gpiochipN` name.
+#[cfg(any(target_os = "linux", test))]
 pub fn chip_index(name: &str) -> io::Result<u32> {
     name.trim_start_matches("/dev/")
         .strip_prefix("gpiochip")

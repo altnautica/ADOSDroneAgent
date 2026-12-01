@@ -2,18 +2,38 @@
 //! thread so the control loop only swaps buffers.
 
 use std::sync::{Arc, Mutex, PoisonError};
+#[cfg(unix)]
 use std::time::Duration;
 
-use ados_protocol::voxmap::{voxmap_path, Follower, Planes, VoxSnapshot};
+use ados_protocol::voxmap::VoxSnapshot;
+#[cfg(unix)]
+use ados_protocol::voxmap::{voxmap_path, Follower, Planes};
 
 /// How often the reader thread looks for a new publication, ms: a 10 Hz map
 /// is handed on within a control tick of its publication.
+#[cfg(unix)]
 pub const POLL_MS: u64 = 10;
 
 /// The map Navigation publishes, both planes (the distance plane serves
 /// [`super::VoxWorld::clearance`]), opened only from a trusted writer.
+#[cfg(unix)]
 pub fn navigation_map() -> Follower {
     Follower::new(voxmap_path(), true, Planes::Both)
+}
+
+/// The feed of the map Navigation publishes ([`navigation_map`]).
+#[cfg(unix)]
+pub fn navigation_feed() -> std::io::Result<VoxFeed> {
+    VoxFeed::spawn(navigation_map())
+}
+
+/// Non-unix hosts have no shared-memory map reader: a feed that never
+/// yields a publication, as on a vehicle with no 3D sensor.
+#[cfg(not(unix))]
+pub fn navigation_feed() -> std::io::Result<VoxFeed> {
+    Ok(VoxFeed {
+        slot: Arc::new(Mutex::new(Slot::default())),
+    })
 }
 
 /// The newest publication not yet taken, and a used buffer to read into.
@@ -33,6 +53,7 @@ pub struct VoxFeed {
 
 impl VoxFeed {
     /// Start polling `source` on a thread named `pilot-voxmap`.
+    #[cfg(unix)]
     pub fn spawn(mut source: Follower) -> std::io::Result<Self> {
         let slot = Arc::new(Mutex::new(Slot::default()));
         let shared = Arc::clone(&slot);

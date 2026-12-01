@@ -11,7 +11,9 @@ use crate::encoder::EncoderKind;
 use crate::mediamtx::MediamtxManager;
 use crate::orchestrator::input_stage::InputRespawn;
 use crate::process::ManagedProcess;
-use crate::recovery::{INPUT_WATCH_INTERVAL, STAGE_STOP_GRACE};
+#[cfg(unix)]
+use crate::recovery::INPUT_WATCH_INTERVAL;
+use crate::recovery::STAGE_STOP_GRACE;
 
 /// A stand-in for the mediamtx control API: every `GET` answers 200 with the
 /// `main` path's `ready` flag read from `ready`.
@@ -95,6 +97,7 @@ async fn streaming_orch(
 /// camera does not answer yet, so no encoder is spawned against it; the moment
 /// it answers, the probe sees it and the encoder is respawned, with mediamtx
 /// (and so the WHEP path) up the whole time.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_source_outage_respawns_only_the_encoder_the_moment_the_source_answers() {
     let dir = tempfile::tempdir().unwrap();
@@ -158,6 +161,7 @@ async fn a_source_outage_respawns_only_the_encoder_the_moment_the_source_answers
 
 /// A captured (frame-bus) or otherwise reachable source: the publisher leaving
 /// `main` respawns the encoder at once and keeps mediamtx.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_lost_publisher_with_a_reachable_source_respawns_the_encoder_at_once() {
     let dir = tempfile::tempdir().unwrap();
@@ -232,6 +236,7 @@ async fn a_frozen_mediamtx_is_not_kept_through_a_lost_path() {
 /// An encoder-only respawn that never gets a packet through: the next failure
 /// seen on mediamtx's side restarts mediamtx rather than respawning the
 /// encoder again forever. A first packet restores the encoder-only path.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_respawn_that_never_publishes_escalates_to_a_mediamtx_restart() {
     let dir = tempfile::tempdir().unwrap();

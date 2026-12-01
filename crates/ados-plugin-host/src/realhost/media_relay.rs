@@ -121,7 +121,10 @@ impl MediaRelay {
 
     /// One exchange with the control plane over its Unix socket.
     async fn control(&self, method: &str, path: &str, body: &[u8]) -> io::Result<HttpReply> {
-        let stream = connect(tokio::net::UnixStream::connect(&self.control_sock)).await?;
+        let stream = connect(ados_protocol::local_socket::UnixStream::connect(
+            &self.control_sock,
+        ))
+        .await?;
         bounded(exchange(
             stream,
             method,

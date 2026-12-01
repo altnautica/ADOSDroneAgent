@@ -35,34 +35,58 @@ pub mod rows;
 pub mod sse;
 pub mod stats;
 
+#[cfg(unix)]
 use std::convert::Infallible;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+#[cfg(unix)]
+use anyhow::Context;
+use anyhow::Result;
+#[cfg(unix)]
 use axum::body::Body;
+#[cfg(unix)]
 use axum::extract::{Request, State};
+#[cfg(unix)]
 use axum::http::StatusCode;
+#[cfg(unix)]
 use axum::middleware::{self, Next};
+#[cfg(unix)]
 use axum::response::{IntoResponse, Response};
+#[cfg(unix)]
 use axum::routing::{get, post};
+#[cfg(unix)]
 use axum::{Json, Router};
+#[cfg(unix)]
 use hyper::body::Incoming;
+#[cfg(unix)]
 use hyper_util::rt::{TokioExecutor, TokioIo};
+#[cfg(unix)]
 use hyper_util::server::conn::auto::Builder as ConnBuilder;
+#[cfg(unix)]
 use tokio::net::TcpListener;
-use tokio::sync::{broadcast, mpsc, oneshot};
+#[cfg(unix)]
+use tokio::sync::oneshot;
+use tokio::sync::{broadcast, mpsc};
+#[cfg(unix)]
 use tower::Service;
 
+#[cfg(unix)]
 use ados_protocol::ipc::OperatorListener;
 use ados_protocol::logd::IngestFrame;
+#[cfg(unix)]
 use ados_protocol::pairing_posture::{classify_caller, CallerClass};
 
 use crate::writer::ControlMsg;
 
+#[cfg(unix)]
 use self::auth::{PairingState, PeerRateLimiter, RateLimiter};
+#[cfg(unix)]
 use self::routes::AppState;
+#[cfg(unix)]
 use self::sse::{ExportSlots, TailSlots};
 use crate::ingest::IngestStats;
 
@@ -72,6 +96,7 @@ pub const SYNCED_PATH: &str = "/v1/synced";
 
 /// Per-edge auth state attached to the TCP layer. The Unix listener does not
 /// install the layer at all, so on-box callers are never gated.
+#[cfg(unix)]
 #[derive(Clone)]
 struct EdgeAuth {
     pairing: Arc<PairingState>,
@@ -84,6 +109,7 @@ struct EdgeAuth {
 /// Where a LAN-edge request came from: the TCP peer and the local address it
 /// reached. Attached to every request on the TCP listener so the auth layer can
 /// classify the caller; the Unix listener attaches none.
+#[cfg(unix)]
 #[derive(Clone, Copy, Debug)]
 struct TcpPeer {
     peer: std::net::IpAddr,
@@ -92,6 +118,7 @@ struct TcpPeer {
 
 /// Build the `/v1` Router for a given app state. The same Router is served on
 /// both edges; the auth/rate-limit layer is added per edge by the caller.
+#[cfg(unix)]
 fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/v1/query", get(routes::query))
@@ -108,6 +135,7 @@ fn build_router(state: AppState) -> Router {
 }
 
 /// The 404 handler returns the same error envelope shape as the rest of the API.
+#[cfg(unix)]
 async fn not_found() -> Response {
     let body = serde_json::json!({
         "error": { "code": "not_found", "message": "no such path" }
@@ -127,6 +155,7 @@ async fn not_found() -> Response {
 /// flood drain that shared bucket and lock out the keyed operator. The pairing
 /// read behind the auth check is a short-TTL cache, so running it per request
 /// costs a lock and a compare, not a file read.
+#[cfg(unix)]
 async fn tcp_edge(State(edge): State<EdgeAuth>, request: Request, next: Next) -> Response {
     let path = request.uri().path().to_string();
     // The mark-synced write is reachable ONLY on the trusted local socket: the
@@ -184,6 +213,7 @@ async fn tcp_edge(State(edge): State<EdgeAuth>, request: Request, next: Next) ->
 }
 
 /// The 429 envelope both TCP-edge budgets answer with once spent.
+#[cfg(unix)]
 fn rate_limited() -> Response {
     let body = serde_json::json!({
         "error": { "code": "rate_limited", "message": "read budget exceeded; slow down" }
@@ -204,6 +234,7 @@ fn rate_limited() -> Response {
 // This is a wiring seam: each argument is an independently-owned resource handed
 // in by the daemon, so bundling them into a struct adds indirection without
 // buying clarity. Matches the `query_sessions` precedent in `rows.rs`.
+#[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
 pub async fn spawn_query_server<F>(
     db_path: PathBuf,
@@ -307,9 +338,35 @@ where
     Ok(())
 }
 
+/// Non-unix hosts have no on-box query socket, the always-required read
+/// plane: the server fails to start, as a failed socket bind does on Linux.
+#[cfg(not(unix))]
+#[allow(clippy::too_many_arguments)]
+pub async fn spawn_query_server<F>(
+    _db_path: PathBuf,
+    query_socket: PathBuf,
+    _tcp_port: u16,
+    _broadcast: broadcast::Sender<IngestFrame>,
+    _ingest: Arc<IngestStats>,
+    _pairing_path: PathBuf,
+    _mark_synced: mpsc::Sender<ControlMsg>,
+    _writer_health: crate::writer::WriterHealth,
+    _shutdown: F,
+) -> Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    Err(anyhow::Error::new(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "unix sockets are unavailable on this platform",
+    ))
+    .context(format!("bind query socket {}", query_socket.display())))
+}
+
 /// Bind the Unix listener through the shared command-plane helper: stale socket
 /// removed, mode `0o660`, group `ados-operator`, and a peer-credential check on
 /// every accept.
+#[cfg(unix)]
 fn bind_unix(path: &Path) -> std::io::Result<OperatorListener> {
     ados_protocol::ipc::bind_command_socket(path, 0o660)
 }
@@ -317,6 +374,7 @@ fn bind_unix(path: &Path) -> std::io::Result<OperatorListener> {
 /// Serve the Router on the Unix listener: accept connections and hand each to
 /// hyper with the axum service, until the stop signal fires. Each connection is
 /// driven on its own task so one slow client cannot stall the accept loop.
+#[cfg(unix)]
 async fn serve_unix(listener: OperatorListener, app: Router, stop: oneshot::Receiver<()>) {
     tokio::pin!(stop);
     loop {
@@ -341,6 +399,7 @@ async fn serve_unix(listener: OperatorListener, app: Router, stop: oneshot::Rece
 /// Serve the Router on the TCP listener, mirroring the unix accept loop. Each
 /// request carries the accepted peer and local address, which the edge auth
 /// classifies the caller from alongside the forwarding headers.
+#[cfg(unix)]
 async fn serve_tcp(listener: TcpListener, app: Router, stop: oneshot::Receiver<()>) {
     tokio::pin!(stop);
     loop {
@@ -369,6 +428,7 @@ async fn serve_tcp(listener: TcpListener, app: Router, stop: oneshot::Receiver<(
 /// Drive one accepted connection through hyper with the axum service. Generic
 /// over the IO so the same code serves a Unix stream and a TCP stream; a TCP
 /// connection's peer is attached to each of its requests.
+#[cfg(unix)]
 async fn serve_conn<I>(io: TokioIo<I>, app: Router, tcp_peer: Option<TcpPeer>)
 where
     I: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -395,8 +455,8 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod edge_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

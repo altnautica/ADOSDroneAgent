@@ -56,6 +56,7 @@ fn render(m: &PluginManifest, granted: &[&str]) -> String {
     )
 }
 
+#[cfg(unix)]
 #[test]
 fn a_service_unit_runs_in_the_plugin_slice_under_the_plugin_sandbox() {
     let m = manifest("      - name: api\n        command: bin/api\n");
@@ -71,6 +72,7 @@ fn a_service_unit_runs_in_the_plugin_slice_under_the_plugin_sandbox() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_service_shares_the_plugins_identity_on_the_host_socket() {
     // A declared service reaches the host SDK exactly as the main process

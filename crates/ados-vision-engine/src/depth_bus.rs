@@ -11,20 +11,26 @@
 //! grid it would have to age out. A subscriber whose queue fills is dropped
 //! by the broadcast server, so the engine never backs up behind it.
 
+#[cfg(unix)]
 use std::sync::Arc;
 
 use ados_protocol::frame::encode_frame;
+#[cfg(unix)]
 use ados_protocol::ipc::IpcBroadcast;
 use ados_protocol::vision_depth::DepthRecord;
+#[cfg(unix)]
 use ados_protocol::vision_depth_frame::FRAME_MAX_BYTES;
 
+#[cfg(unix)]
 use crate::engine::VisionEngine;
 
 /// Per-client outbound queue depth: a few seconds of depth and surfaces
 /// frames at their highest rate.
+#[cfg(unix)]
 const DEPTH_QUEUE_DEPTH: usize = 32;
 
 /// Per-client outbound queue depth for metric frames: three seconds at 5 Hz.
+#[cfg(unix)]
 const FRAME_QUEUE_DEPTH: usize = 16;
 
 /// The largest record: a grid is under a kilobyte, a zone list a few.
@@ -40,6 +46,7 @@ pub fn encode_record_frame(record: &DepthRecord) -> anyhow::Result<Vec<u8>> {
 /// Serve both broadcasts, `vision-depth.sock` at `records_path` and
 /// `vision-depth-frames.sock` at `frames_path`, until `cancel`. Each runs on
 /// its own: one that fails is logged at once and leaves the other serving.
+#[cfg(unix)]
 pub async fn serve_all(
     engine: Arc<VisionEngine>,
     records_path: &str,
@@ -61,6 +68,7 @@ pub async fn serve_all(
 
 /// Bind `vision-depth.sock` and forward every depth record to it until
 /// `cancel`.
+#[cfg(unix)]
 pub async fn serve(
     engine: Arc<VisionEngine>,
     socket_path: &str,
@@ -89,6 +97,7 @@ pub async fn serve(
 
 /// Bind `vision-depth-frames.sock` and forward every metric depth frame to it
 /// until `cancel`.
+#[cfg(unix)]
 pub async fn serve_frames(
     engine: Arc<VisionEngine>,
     socket_path: &str,
@@ -115,7 +124,7 @@ pub async fn serve_frames(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use ados_protocol::ipc::{connect_with_retry, read_length_prefixed};

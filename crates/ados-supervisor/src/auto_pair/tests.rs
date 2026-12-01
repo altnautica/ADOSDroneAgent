@@ -265,6 +265,7 @@ fn failover_state_wire_strings() {
     assert_eq!(FailoverState::CloudRelay.as_str(), "cloud_relay");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn failover_emit_ships_state_and_severity_per_transition() {
     use ados_protocol::frame::{decode_len, HEADER_SIZE};
@@ -336,6 +337,7 @@ async fn failover_emit_ships_state_and_severity_per_transition() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn writer_writes_on_transition_dedups_and_resets() {
     use std::os::unix::fs::PermissionsExt;

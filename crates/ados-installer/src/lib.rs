@@ -19,6 +19,7 @@ pub mod env;
 pub mod graph;
 pub mod host;
 pub mod journal;
+#[cfg(unix)]
 pub mod macos;
 pub mod net;
 pub mod net_stack;

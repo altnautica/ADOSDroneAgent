@@ -26,6 +26,6 @@ impl RealHost {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "camera_control_tests.rs"]
 mod tests;

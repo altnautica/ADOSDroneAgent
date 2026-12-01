@@ -205,6 +205,7 @@ mod tests {
         assert_eq!(version_drift(None, None), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn on_path_finds_a_ubiquitous_binary() {
         // `sh` is on PATH (or in /usr/bin) on every CI runner + dev host.

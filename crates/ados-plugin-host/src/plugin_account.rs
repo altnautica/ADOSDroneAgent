@@ -19,6 +19,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -32,6 +33,7 @@ pub use ados_protocol::vision_rpc::VISION_READERS_GROUP;
 pub const PLUGIN_USER_PREFIX: &str = "ados-plg-";
 
 /// How long one account-management command may take.
+#[cfg(unix)]
 const ACCOUNT_CALL_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The first 8 hex digits of `sha256(plugin_id)`: a stable, fixed-width tag that
@@ -83,10 +85,18 @@ pub fn host_accounts(control_dir: &Path) -> Accounts {
     })
 }
 
+#[cfg(unix)]
 fn is_root() -> bool {
     nix::unistd::geteuid().is_root()
 }
 
+/// Non-unix hosts have no root account: every account call is a no-op there.
+#[cfg(not(unix))]
+fn is_root() -> bool {
+    false
+}
+
+#[cfg(unix)]
 fn run(program: &str, args: &[&str]) -> Result<(), SupervisorError> {
     crate::backend::run_bounded(program, args, None, ACCOUNT_CALL_TIMEOUT).map(|_| ())
 }
@@ -94,6 +104,7 @@ fn run(program: &str, args: &[&str]) -> Result<(), SupervisorError> {
 /// Create the shared plugin groups when absent: [`PLUGIN_GROUP`], every
 /// plugin's primary group, and [`VISION_READERS_GROUP`], which a plugin joins
 /// with its frame-read grant. Root only; a no-op elsewhere.
+#[cfg(unix)]
 pub fn ensure_groups() -> Result<(), SupervisorError> {
     if !is_root() {
         return Ok(());
@@ -110,7 +121,14 @@ pub fn ensure_groups() -> Result<(), SupervisorError> {
     Ok(())
 }
 
+/// Non-unix hosts have no system groups to create.
+#[cfg(not(unix))]
+pub fn ensure_groups() -> Result<(), SupervisorError> {
+    Ok(())
+}
+
 /// The uid of `plugin_id`'s user, when it exists.
+#[cfg(unix)]
 pub fn plugin_uid(plugin_id: &str) -> Option<u32> {
     nix::unistd::User::from_name(&plugin_user_for(plugin_id))
         .ok()
@@ -118,6 +136,13 @@ pub fn plugin_uid(plugin_id: &str) -> Option<u32> {
         .map(|u| u.uid.as_raw())
 }
 
+/// Non-unix hosts have no per-plugin users.
+#[cfg(not(unix))]
+pub fn plugin_uid(_plugin_id: &str) -> Option<u32> {
+    None
+}
+
+#[cfg(unix)]
 impl PluginAccounts for LocalAccounts {
     fn ensure(&self, plugin_id: &str) -> Result<(), SupervisorError> {
         if !is_root() {
@@ -162,6 +187,23 @@ impl PluginAccounts for LocalAccounts {
     }
 }
 
+/// Non-unix hosts have no account database: creating and removing a plugin's
+/// user are no-ops, as for a non-root caller on unix.
+#[cfg(not(unix))]
+impl PluginAccounts for LocalAccounts {
+    fn ensure(&self, _plugin_id: &str) -> Result<(), SupervisorError> {
+        Ok(())
+    }
+
+    fn remove(&self, _plugin_id: &str) -> Result<(), SupervisorError> {
+        Ok(())
+    }
+
+    fn hand_over(&self, dir: &Path, plugin_id: &str) -> Result<(), SupervisorError> {
+        chown_to_plugin(dir, plugin_id)
+    }
+}
+
 impl PluginAccounts for HostAccounts {
     fn ensure(&self, plugin_id: &str) -> Result<(), SupervisorError> {
         if !is_root() || plugin_uid(plugin_id).is_some() {
@@ -194,6 +236,7 @@ impl PluginAccounts for HostAccounts {
 /// [`PLUGIN_GROUP`]. Only root can hand a dir over; any other process leaves
 /// it with itself. A missing account is an error: a unit that cannot write
 /// its own dir would start broken.
+#[cfg(unix)]
 fn chown_to_plugin(dir: &Path, plugin_id: &str) -> Result<(), SupervisorError> {
     if !is_root() {
         return Ok(());
@@ -212,6 +255,13 @@ fn chown_to_plugin(dir: &Path, plugin_id: &str) -> Result<(), SupervisorError> {
             dir.display()
         ))),
     }
+}
+
+/// Non-unix hosts have no plugin accounts to hand a dir to; it stays with the
+/// invoking user, as on a non-root unix host.
+#[cfg(not(unix))]
+fn chown_to_plugin(_dir: &Path, _plugin_id: &str) -> Result<(), SupervisorError> {
+    Ok(())
 }
 
 #[cfg(test)]

@@ -25,7 +25,9 @@ mod source;
 
 pub use query::RayHit;
 pub use scan::{ScanBin, WORLD_SCAN_BINS};
-pub use source::{navigation_map, VoxFeed};
+#[cfg(unix)]
+pub use source::navigation_map;
+pub use source::{navigation_feed, VoxFeed};
 
 use ados_protocol::pilot::SensingTier;
 // A map whose `seq` has not advanced for longer than this (pilot clock) is

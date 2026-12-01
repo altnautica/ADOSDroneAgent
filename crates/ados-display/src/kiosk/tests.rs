@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::collections::HashMap;
 
 use super::*;
@@ -55,6 +56,7 @@ fn a_desktop_session_honours_the_resolved_gpu_renderer() {
     assert!(sw.argv.iter().any(|a| a == "--disable-gpu"));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_windowed_path_runs_as_the_session_user_without_a_sweep() {
     let dir = tempfile::tempdir().unwrap();
@@ -90,6 +92,7 @@ fn the_windowed_path_runs_as_the_session_user_without_a_sweep() {
     assert_eq!(env["XDG_RUNTIME_DIR"], "/run/user/1000");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_cage_path_strips_display_and_scopes_the_gpu_libraries() {
     let dir = tempfile::tempdir().unwrap();

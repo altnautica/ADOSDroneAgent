@@ -27,7 +27,7 @@ pub async fn armed_from_state<R: tokio::io::AsyncRead + Unpin>(reader: &mut R) -
 pub async fn read_fc_armed_at(sock: &Path) -> Option<bool> {
     let mut stream = tokio::time::timeout(
         Duration::from_secs(1),
-        tokio::net::UnixStream::connect(sock),
+        ados_protocol::local_socket::UnixStream::connect(sock),
     )
     .await
     .ok()?

@@ -15,6 +15,7 @@
 //! contracts. The binary is functional but ships dark (no systemd unit enabled)
 //! until the install layer wires it.
 
+#[cfg(unix)]
 pub mod daemon;
 pub mod db;
 pub mod hw;

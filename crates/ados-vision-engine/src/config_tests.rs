@@ -29,6 +29,7 @@ fn no_vision_block_keeps_profile_but_disabled() {
     assert!(!c.is_ground_station());
 }
 
+#[cfg(unix)]
 #[test]
 fn full_vision_block_loads() {
     let yaml = "\

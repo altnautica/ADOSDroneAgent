@@ -384,7 +384,7 @@ mod unpack;
 pub use payload::*;
 pub use unpack::*;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod payload_tests;
 
 #[cfg(test)]

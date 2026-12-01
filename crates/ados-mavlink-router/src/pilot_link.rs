@@ -32,8 +32,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::pilot::{self, ControlMode};
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 // Steady time for the downlink period (and the pilot's liveness on a wall
 // clock), read through Tokio's clock: wall time in a service, simulated time

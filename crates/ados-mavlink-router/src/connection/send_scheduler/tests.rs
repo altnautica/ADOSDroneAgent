@@ -638,6 +638,7 @@ async fn a_concatenated_buffer_crosses_whole() {
 /// The lockstep start gate a simulator holds its start for: a detached
 /// router (FC transport closed) reports neither attached nor ready, an open
 /// transport attached, and a fresh FC HEARTBEAT ready.
+#[cfg(unix)]
 #[tokio::test]
 async fn the_start_gate_says_attached_on_an_open_transport_and_ready_once_the_fc_is_heard() {
     use ados_protocol::simclock::wire::{DONE_ATTACHED, DONE_GATE, DONE_READY};
@@ -671,6 +672,7 @@ async fn the_start_gate_says_attached_on_an_open_transport_and_ready_once_the_fc
 }
 
 /// The flags of the next `DONE` frame a fake barrier reads.
+#[cfg(unix)]
 async fn next_done_flags(s: &mut tokio::net::UnixStream) -> u8 {
     use ados_protocol::simclock::wire::{Done, DONE_LEN};
     use tokio::io::AsyncReadExt;

@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! A live run of the daemon: does it actually bind its socket and publish?
 //!
 //! The radio is Linux-only and needs `CAP_NET_RAW`, so no beacon is transmitted or

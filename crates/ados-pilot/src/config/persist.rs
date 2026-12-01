@@ -146,6 +146,12 @@ pub fn write(path: &Path, entries: &[Entry]) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp);
         return Err(format!("write {}: {e}", path.display()));
     }
+    sync_parent(path)
+}
+
+/// Flush the rename to disk through the parent directory.
+#[cfg(unix)]
+fn sync_parent(path: &Path) -> Result<(), String> {
     let dir = match path.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),
@@ -153,6 +159,13 @@ pub fn write(path: &Path, entries: &[Entry]) -> Result<(), String> {
     std::fs::File::open(dir)
         .and_then(|d| d.sync_all())
         .map_err(|e| format!("sync {}: {e}", dir.display()))
+}
+
+/// A directory cannot be opened as a file on non-unix hosts; the rename is
+/// the durability point there.
+#[cfg(not(unix))]
+fn sync_parent(_path: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 #[cfg(test)]

@@ -2,8 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
@@ -30,6 +32,7 @@ impl FakeSystemd {
         }
         fake
     }
+    #[cfg(unix)]
     fn host(&self, unit: &str, task: tokio::task::AbortHandle) {
         self.hosted.lock().insert(unit.to_string(), task);
     }
@@ -142,6 +145,7 @@ async fn a_direct_to_relay_transition_leaves_one_wfb_plane() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_transition_survives_the_stop_of_the_unit_that_requested_it() {
     // The requester lives in the receive-plane unit the transition stops

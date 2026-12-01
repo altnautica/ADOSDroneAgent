@@ -249,6 +249,9 @@ pub fn write_atomic_durable(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "ados".to_string());
     let tmp = parent.join(format!("{file_name}.{}.tmp", std::process::id()));
+    // Non-unix hosts have no mode bits: the file keeps the ACL it inherited.
+    #[cfg(not(unix))]
+    let _ = mode;
 
     let write = (|| -> std::io::Result<()> {
         let mut opts = std::fs::OpenOptions::new();

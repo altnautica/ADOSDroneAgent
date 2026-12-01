@@ -32,7 +32,7 @@ impl Wlan0Lock {
             }
         }
 
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(unix, not(target_os = "linux")))]
         {
             use std::os::unix::io::AsRawFd;
             // LOCK_EX = 2, LOCK_NB = 4 on BSD/macOS and Linux alike.
@@ -43,10 +43,16 @@ impl Wlan0Lock {
                 Err(std::io::Error::last_os_error())
             }
         }
+
+        #[cfg(windows)]
+        {
+            file.try_lock()?;
+            Ok(Self { _file: file })
+        }
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 impl Drop for Wlan0Lock {
     fn drop(&mut self) {
         use std::os::unix::io::AsRawFd;
@@ -57,9 +63,17 @@ impl Drop for Wlan0Lock {
     }
 }
 
+#[cfg(windows)]
+impl Drop for Wlan0Lock {
+    fn drop(&mut self) {
+        // Best-effort; closing the handle also releases the lock.
+        let _ = self._file.unlock();
+    }
+}
+
 // On Linux nix::Flock's own Drop releases (LOCK_UN) and closes the fd.
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 extern "C" {
     #[link_name = "flock"]
     fn flock_ffi(fd: i32, operation: i32) -> i32;

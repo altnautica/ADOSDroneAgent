@@ -72,6 +72,7 @@ impl VideoStreamsSnapshot {
     /// and discard, never fatal. Mirrors [`crate::camera_state::CameraStateSnapshot::write_to`].
     pub fn write_to(&self, path: &Path) -> std::io::Result<()> {
         use std::io::Write;
+        #[cfg(unix)]
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
         if let Some(parent) = path.parent() {
@@ -80,15 +81,15 @@ impl VideoStreamsSnapshot {
         let tmp = path.with_extension("tmp");
         let body = serde_json::to_vec(self).map_err(std::io::Error::other)?;
         {
-            let mut f = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .mode(0o644)
-                .open(&tmp)?;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            #[cfg(unix)]
+            opts.mode(0o644);
+            let mut f = opts.open(&tmp)?;
             f.write_all(&body)?;
             f.sync_all()?;
         }
+        #[cfg(unix)]
         std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644))?;
         std::fs::rename(&tmp, path)?;
         Ok(())

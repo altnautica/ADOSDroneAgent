@@ -37,6 +37,7 @@ fn software_disables_the_gpu_and_gpu_names_no_gl_implementation() {
     assert!(render_flags(Renderer::Gpu).is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn cage_argv_persists_the_profile_and_keeps_the_cache_in_tmpfs() {
     let argv = cage_argv(BROWSER, "http://target/cockpit", Renderer::Software);
@@ -55,6 +56,7 @@ fn cage_argv_persists_the_profile_and_keeps_the_cache_in_tmpfs() {
     assert!(!storage.contains("/root/"));
 }
 
+#[cfg(unix)]
 #[test]
 fn windowed_argv_matches_the_session_and_scopes_storage() {
     let cache = format!("/run/user/1000/{KIOSK_STORAGE_SUBDIR}");

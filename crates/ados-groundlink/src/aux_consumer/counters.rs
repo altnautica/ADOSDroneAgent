@@ -11,6 +11,7 @@ impl AuxCounters {
     }
 
     /// Count pilot state messages a slow pilot-relay subscriber did not take.
+    #[cfg(unix)]
     pub(crate) fn note_pilot_state_subscriber_dropped(&self, n: u64) {
         self.0
             .pilot_state_subscriber_dropped

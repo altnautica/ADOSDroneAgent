@@ -94,13 +94,14 @@ impl StateSource {
     }
 
     /// Copy the service reads into `ctx`, fetching them first when the last
-    /// fetch is older than [`SERVICE_READ_PERIOD`].
+    /// fetch finished more than [`SERVICE_READ_PERIOD`] ago. The period counts
+    /// from the end of a fetch, so routes slower than the period (unreachable
+    /// services waiting out their timeouts) never refetch on every tick.
     pub(super) fn apply_services(&mut self, ctx: &mut PageContext) {
-        let now = Instant::now();
-        if self.services.due(now) {
+        if self.services.due(Instant::now()) {
             let routes = ServiceRoutes::for_profile(&self.service_profile());
             self.services.reads = self.fetch_services(routes);
-            self.services.fetched_at = Some(now);
+            self.services.fetched_at = Some(Instant::now());
         }
         self.services.reads.apply(ctx);
     }

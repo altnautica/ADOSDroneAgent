@@ -23,7 +23,7 @@ impl StateIpcReader {
                 if *shutdown.borrow() {
                     return;
                 }
-                match tokio::net::UnixStream::connect(&path).await {
+                match ados_protocol::local_socket::UnixStream::connect(&path).await {
                     Ok(stream) => {
                         let mut reader = tokio::io::BufReader::new(stream);
                         loop {

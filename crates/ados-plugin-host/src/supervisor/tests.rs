@@ -1456,12 +1456,14 @@ fn a_backend_without_a_sandbox_installs_first_party_agents_only() {
         .unwrap();
 }
 
+#[cfg(unix)]
 fn bin_manifest(arch_os: &str) -> String {
     format!(
             "id: com.example.multi\nversion: 1.0.0\ncompatibility:\n  ados_version: \">=0.1.0\"\nagent:\n  entrypoint: \"bin:multi-link\"\n  runtime: rust\n  binaries:\n    multi-link:\n      {arch_os}: bin/{arch_os}/multi-link\n"
         )
 }
 
+#[cfg(unix)]
 #[test]
 fn a_bin_entrypoint_without_this_hosts_binary_is_refused() {
     let dir = tempfile::tempdir().unwrap();
@@ -1514,6 +1516,7 @@ fn a_bin_entrypoint_without_this_hosts_binary_is_refused() {
     )));
 }
 
+#[cfg(unix)]
 fn payload_manifest(sha256: &str, size: usize) -> String {
     format!(
             "id: com.altnautica.payload\nversion: 1.0.0\ncompatibility:\n  ados_version: \">=0.1.0\"\nagent:\n  entrypoint: \"bin:tool\"\n  runtime: rust\n  binaries:\n    tool:\n      {arch}: bin/tool\n  payloads:\n    - path: bin/tool\n      source: https://github.com/example/releases/download/v1/tool\n      sha256: {sha256}\n      size_bytes: {size}\n    - path: models/other-arch.bin\n      source: https://github.com/example/releases/download/v1/other\n      sha256: {zeros}\n      size_bytes: 4\n      arch_os: riscv64-none\n",
@@ -1522,6 +1525,7 @@ fn payload_manifest(sha256: &str, size: usize) -> String {
         )
 }
 
+#[cfg(unix)]
 #[test]
 fn payloads_land_only_when_their_pinned_digest_matches() {
     let dir = tempfile::tempdir().unwrap();
@@ -1582,6 +1586,7 @@ fn payloads_land_only_when_their_pinned_digest_matches() {
         .all(|f| !f.payload));
 }
 
+#[cfg(unix)]
 /// A fetched payload the manifest does not run installs `0755` only when it
 /// starts with an ELF or `#!` header, the same rule as archive members.
 #[test]
@@ -1618,6 +1623,7 @@ fn payload_modes_follow_the_exec_header_rule() {
     assert_eq!(mode("models/empty"), 0o644);
 }
 
+#[cfg(unix)]
 fn runtime_zip() -> Vec<u8> {
     let mut buf = Vec::new();
     {
@@ -1632,12 +1638,14 @@ fn runtime_zip() -> Vec<u8> {
     buf
 }
 
+#[cfg(unix)]
 fn unpack_manifest(sha256: &str, size: usize) -> String {
     format!(
         "id: com.altnautica.unpack\nversion: 1.0.0\ncompatibility:\n  ados_version: \">=0.1.0\"\nagent:\n  entrypoint: bin/tool\n  runtime: rust\n  payloads:\n    - path: lib/runtime\n      source: https://github.com/example/releases/download/v1/runtime.zip\n      sha256: {sha256}\n      size_bytes: {size}\n      unpack: zip\n"
     )
 }
 
+#[cfg(unix)]
 /// An `unpack: zip` payload lands as a directory of verified files: refused
 /// whole on a digest mismatch (nothing unpacked, nothing left behind), and on
 /// a match every file is in the tree with the archive modes, listed in the

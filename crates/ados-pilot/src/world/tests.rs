@@ -1,7 +1,8 @@
 use ados_protocol::pilot::SensingTier;
+#[cfg(unix)]
+use ados_protocol::voxmap::VoxmapWriter;
 use ados_protocol::voxmap::{
-    VoxSnapshot, VoxTier, VoxmapMeta, VoxmapWriter, ESDF_CAP_DM, VOX_FREE, VOX_OCCUPIED,
-    VOX_UNKNOWN,
+    VoxSnapshot, VoxTier, VoxmapMeta, ESDF_CAP_DM, VOX_FREE, VOX_OCCUPIED, VOX_UNKNOWN,
 };
 
 use super::*;
@@ -224,6 +225,7 @@ fn an_ekf_reset_keeps_the_map_where_it_is() {
     assert!(!w.occupied([3.1, 0.1, -3.9]));
 }
 
+#[cfg(unix)]
 #[test]
 fn the_feed_hands_each_publication_over_once() {
     // The writer takes only a directory it owns that nobody else may write,

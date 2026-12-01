@@ -174,6 +174,7 @@ impl VideoOrchestrator {
     /// and leaves the leg down with nothing spawned, and the ladder retries the
     /// bind on its next tick. The decoder itself is spawned by the leg only
     /// when a vision engine connects (see [`crate::tap_lazy`]).
+    #[cfg(unix)]
     pub async fn start_vision_tap(&mut self) {
         if !self.vision_enabled() {
             return;
@@ -223,6 +224,15 @@ impl VideoOrchestrator {
             format = %v.pixel_format(),
             "vision_tap_listening"
         );
+    }
+
+    /// Non-unix twin of the vision tap bring-up: the tap is served on a unix
+    /// socket, so the leg stays down and the encode + radio path is untouched.
+    #[cfg(not(unix))]
+    pub async fn start_vision_tap(&mut self) {
+        if self.vision_enabled() {
+            tracing::warn!("vision_tap_unavailable: unix sockets are unavailable on this platform");
+        }
     }
 
     /// Stop the vision frame tap leg (and its decoder, if one is running).

@@ -37,19 +37,24 @@
 //! preference. The socket only mutates the radio it owns; it never round-trips
 //! the on-disk config (the REST layer owns persistence).
 
+#[cfg(unix)]
 use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI8, Ordering};
 use std::sync::Arc;
 
+#[cfg(unix)]
 use ados_protocol::ipc::{bind_command_socket, serve_rpc};
+#[cfg(unix)]
 use serde::Deserialize;
+#[cfg(unix)]
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use crate::process::RadioProcesses;
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
+#[cfg(unix)]
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
 /// Sentinel for "no power applied yet" in [`TxPowerState::effective`].
@@ -141,6 +146,7 @@ pub struct CmdState {
     pub unrestricted: bool,
 }
 
+#[cfg(unix)]
 #[derive(Debug, Deserialize)]
 struct Request {
     op: String,
@@ -164,6 +170,7 @@ struct Request {
 /// runs as root on target) hygiene. Each connection is one newline-terminated
 /// request -> one newline-terminated response (the trailing newline is added by
 /// the shared serve loop; the handler returns the response body).
+#[cfg(unix)]
 pub async fn serve(state: CmdState, sock_path: &Path) -> std::io::Result<()> {
     let listener = bind_command_socket(sock_path, 0o660)?;
     tracing::info!(path = %sock_path.display(), "wfb command socket listening");
@@ -180,10 +187,20 @@ pub async fn serve(state: CmdState, sock_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Non-unix twin of [`serve`]: the wfb command socket is a unix socket.
+#[cfg(not(unix))]
+pub async fn serve(_state: CmdState, _sock_path: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "unix sockets are unavailable on this platform",
+    ))
+}
+
 /// A request that has been parsed + field-validated and is ready to apply to
 /// the radio. Parsing this OUT of the raw bytes is pure (no radio access), so
 /// every malformed-request rejection happens before the service ever locks the
 /// process group.
+#[cfg(unix)]
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     SetFec {
@@ -217,6 +234,7 @@ enum Command {
 /// The outcome of parsing a request line: an apply-ready [`Command`], or a
 /// terminal response for a malformed/unknown request (so the caller can reply
 /// without touching the radio).
+#[cfg(unix)]
 enum Parsed {
     Cmd(Command),
     Reply(Value),
@@ -227,6 +245,7 @@ enum Parsed {
 /// terminal [`Parsed::Reply`]; a well-formed request resolves to a [`Command`].
 /// Numeric range validation (FEC ratio, MCS range) is deferred to the setters so
 /// the error vocabulary stays identical to the packaged manager's.
+#[cfg(unix)]
 fn parse_command(line: &[u8]) -> Parsed {
     let req: Request = match serde_json::from_slice(line) {
         Ok(r) => r,
@@ -282,6 +301,7 @@ fn parse_command(line: &[u8]) -> Parsed {
 /// by the `parse_command` tests); the apply half locks the live process group,
 /// which forks `wfb_tx`, so it is covered on-rig + by the `process.rs` setter
 /// tests rather than here.
+#[cfg(unix)]
 async fn dispatch(line: &[u8], state: &CmdState) -> Value {
     let cmd = match parse_command(line) {
         Parsed::Cmd(c) => c,
@@ -295,6 +315,7 @@ async fn dispatch(line: &[u8], state: &CmdState) -> Value {
 /// The auto/manual tier toggle flips the enable flag BEFORE the manual trio is
 /// applied so the controller does not race the pinned values back on its next
 /// tick.
+#[cfg(unix)]
 async fn apply(cmd: Command, state: &CmdState) -> Value {
     match cmd {
         Command::SetFec { fec_k, fec_n } => {
@@ -397,6 +418,7 @@ async fn apply(cmd: Command, state: &CmdState) -> Value {
 /// accepts no in-budget ramp step yields null; the REST layer still persists
 /// the operator's preference on that path. The request is recorded either way
 /// so every later bring-up applies it.
+#[cfg(unix)]
 async fn set_tx_power_cmd<F, Fut>(
     tx_power: &TxPowerState,
     unrestricted: bool,
@@ -421,7 +443,7 @@ where
     json!({"ok": true, "effective_dbm": effective})
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

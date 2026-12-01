@@ -37,16 +37,20 @@ use ados_protocol::cloud_publish::{
     self as wire, CloudPublishKind, CloudPublishReply, CloudPublishRequest,
 };
 use ados_protocol::framebus::{DetectionBatch, VISION_DETECTION_VERSION};
+#[cfg(unix)]
 use ados_protocol::ipc::{bind_command_socket, read_length_prefixed, OperatorListener};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
+#[cfg(unix)]
 use tokio::io::AsyncWriteExt;
+#[cfg(unix)]
 use tokio::net::UnixStream;
 use tokio::sync::{watch, Notify, Semaphore};
 
 use crate::config::CloudConfig;
 use crate::mqtt::transport::{MqttQos, MqttTransport, RumqttcTransport};
 use crate::mqtt::{topic_plugin_stream, topic_vision_detections, PLUGIN_PUBLISH_LANE};
+#[cfg(unix)]
 use crate::pairing::PairingState;
 
 mod queue;
@@ -67,9 +71,11 @@ pub const STREAM_QUEUE_BYTES: usize = 2 * 1024 * 1024;
 pub const RECORD_POSTS_IN_FLIGHT: usize = 4;
 
 /// A connection that sends no request for this long is closed.
+#[cfg(unix)]
 const CONNECTION_IDLE: Duration = Duration::from_secs(30);
 
 /// Bound on writing one reply.
+#[cfg(unix)]
 const REPLY_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How often the pairing state is re-read for the stream gate.
@@ -84,6 +90,7 @@ const CONNECT_WAIT: Duration = Duration::from_secs(5);
 const STATS_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Pause after a failed `accept()` so a persistent error cannot spin.
+#[cfg(unix)]
 const ACCEPT_RETRY_BACKOFF: Duration = Duration::from_millis(200);
 
 /// Longest refusal reason sent back to the caller.
@@ -193,6 +200,7 @@ pub async fn post_record(
 /// file per record; tests supply a fixed answer.
 pub type KeySource = fn() -> Option<String>;
 
+#[cfg(unix)]
 fn pairing_key() -> Option<String> {
     PairingState::load().api_key().map(str::to_string)
 }
@@ -299,6 +307,7 @@ impl PluginPublishRelay {
 
     /// Accept connections until `shutdown`. Each connection runs on its own
     /// task, so a slow peer never holds up another.
+    #[cfg(unix)]
     pub async fn serve(
         self: Arc<Self>,
         listener: OperatorListener,
@@ -326,6 +335,7 @@ impl PluginPublishRelay {
     /// Answer requests on one connection until it closes, idles out, or sends
     /// a frame that cannot be read (which desynchronises the stream, so the
     /// connection ends after the refusal).
+    #[cfg(unix)]
     pub async fn serve_connection(&self, mut stream: UnixStream) {
         loop {
             let read = tokio::time::timeout(
@@ -439,6 +449,7 @@ impl PluginPublishRelay {
 
 /// Serve the cloud-publish socket and its broker publisher until `shutdown`.
 /// Binds on every node and posture so a caller always gets an answer.
+#[cfg(unix)]
 pub async fn run(
     config: Arc<CloudConfig>,
     http: Arc<reqwest::Client>,

@@ -54,7 +54,6 @@ dependencies = [
  "ados-sensorbus",
  "ados-time",
  "anyhow",
- "nix 0.29.0",
  "prost",
  "rmp-serde",
  "sd-notify",

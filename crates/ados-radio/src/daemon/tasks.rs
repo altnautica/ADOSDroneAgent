@@ -9,6 +9,7 @@ use ados_protocol::shutdown::Shutdown;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+#[cfg(unix)]
 use crate::aux_cmd::{self, AuxCmdState};
 use crate::bitrate::BitrateController;
 use crate::cmdsock::{self, CmdState};
@@ -40,6 +41,7 @@ pub(super) struct GroupTasks {
     pub(super) bitrate_ctrl: JoinHandle<()>,
     pub(super) cmd_server: JoinHandle<()>,
     pub(super) radio_cmd_server: JoinHandle<()>,
+    #[cfg(unix)]
     pub(super) aux_cmd_server: JoinHandle<()>,
     pub(super) hop: JoinHandle<()>,
     pub(super) beacon: JoinHandle<()>,
@@ -242,23 +244,26 @@ impl GroupTasks {
         // hoisted above the respawn loop; this bring-up's command socket just
         // takes a clone, so a subscriber attached after a respawn is fed by the
         // same still-running receive half.
-        let aux_cmd_state = AuxCmdState::radio(
-            g.proc.clone(),
-            Arc::new(svc.cfg.clone()),
-            svc.aux_app_tx.clone(),
-        );
-        let aux_cmd_cancel = cancel.clone();
-        let aux_cmd_sock_path = crate::paths::run_path("radio-aux.sock");
-        let aux_cmd_server = tokio::spawn(async move {
-            tokio::select! {
-                r = aux_cmd::serve(aux_cmd_state, Path::new(&aux_cmd_sock_path)) => {
-                    if let Err(e) = r {
-                        tracing::warn!(error = %e, "aux_command_socket_serve_ended");
+        #[cfg(unix)]
+        let aux_cmd_server = {
+            let aux_cmd_state = AuxCmdState::radio(
+                g.proc.clone(),
+                Arc::new(svc.cfg.clone()),
+                svc.aux_app_tx.clone(),
+            );
+            let aux_cmd_cancel = cancel.clone();
+            let aux_cmd_sock_path = crate::paths::run_path("radio-aux.sock");
+            tokio::spawn(async move {
+                tokio::select! {
+                    r = aux_cmd::serve(aux_cmd_state, Path::new(&aux_cmd_sock_path)) => {
+                        if let Err(e) = r {
+                            tracing::warn!(error = %e, "aux_command_socket_serve_ended");
+                        }
                     }
+                    _ = aux_cmd_cancel.wait() => {}
                 }
-                _ = aux_cmd_cancel.wait() => {}
-            }
-        });
+            })
+        };
 
         let hop_cancel = cancel.clone();
         let hop_iface = g.iface.clone();
@@ -371,6 +376,7 @@ impl GroupTasks {
             bitrate_ctrl,
             cmd_server,
             radio_cmd_server,
+            #[cfg(unix)]
             aux_cmd_server,
             hop,
             beacon,
@@ -396,6 +402,7 @@ impl GroupTasks {
         self.bitrate_ctrl.abort();
         self.cmd_server.abort();
         self.radio_cmd_server.abort();
+        #[cfg(unix)]
         self.aux_cmd_server.abort();
         self.hop.abort();
         self.beacon.abort();

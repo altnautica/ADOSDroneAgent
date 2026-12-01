@@ -289,6 +289,7 @@ mod tests {
     /// hop standing in for `wfb_tx` → air → `wfb_rx` → the rig's plane consumer,
     /// the aux decode, and the channel filter. The mock proves the chunking
     /// layer; only this proves the chunking layer survives the bearer.
+    #[cfg(unix)]
     #[tokio::test]
     async fn the_substrate_round_trips_a_multichunk_body_over_the_aux_bridge() {
         let pair = crate::transport::aux_fixture::crossed_pair().await;

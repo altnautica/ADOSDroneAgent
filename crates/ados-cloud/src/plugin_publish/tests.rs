@@ -1,6 +1,6 @@
 use super::*;
 use ados_protocol::framebus::{BoundingBox, Detection};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 fn http_client() -> Arc<reqwest::Client> {
@@ -295,6 +295,7 @@ async fn a_record_the_cloud_refuses_carries_the_clouds_reason_back() {
     assert_eq!(r.counters.records_failed.load(Ordering::Relaxed), 1);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_socket_answers_each_request_on_one_connection_and_refuses_an_oversize_frame() {
     let dir = tempfile::tempdir().unwrap();

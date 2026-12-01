@@ -5,6 +5,7 @@ use crate::config::{link_id, FLEET_MAX_SLOTS, SLOT_GROUND};
 /// to completion. `wfb_tx` prints a dropped-packets line every stats interval
 /// while congested; with stderr on an undrained pipe it blocks in
 /// `fprintf(stderr)` once 64 KiB accumulate and stops transmitting.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_plane_never_blocks_on_its_own_stderr() {
     let dir = tempfile::tempdir().unwrap();
@@ -26,6 +27,7 @@ async fn a_plane_never_blocks_on_its_own_stderr() {
 /// Capping a running plane's log empties it for good: the plane keeps
 /// writing at the new end of the file rather than at its old offset, which
 /// would leave the file as large as before with a hole at the front.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_capped_log_restarts_small_under_a_running_plane() {
     let dir = tempfile::tempdir().unwrap();

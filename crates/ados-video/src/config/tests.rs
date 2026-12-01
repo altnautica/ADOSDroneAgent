@@ -64,6 +64,7 @@ pub(super) fn write_tmp(yaml: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     (dir, path)
 }
 
+#[cfg(unix)]
 #[test]
 fn agent_video_defaults_on_missing_file() {
     let c = AgentVideoConfig::load_from(std::path::Path::new("/nonexistent/config.yaml"));
@@ -106,6 +107,7 @@ video:
     assert_eq!(c.vision.pixel_format(), "nv12");
 }
 
+#[cfg(unix)]
 #[test]
 fn vision_tap_partial_block_fills_defaults() {
     // Only enabled flipped on; everything else must take the defaults.

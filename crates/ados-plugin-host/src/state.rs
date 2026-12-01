@@ -246,8 +246,16 @@ fn with_added_suffix(path: &Path, suffix: &str) -> PathBuf {
 /// real `flock(LOCK_EX)` held by an owning [`nix::fcntl::Flock`] guard that
 /// releases on drop, on Linux and macOS alike: every writer of the state file
 /// (the plugin host, the control plane, the cloud relay) takes it.
+///
+/// Non-unix hosts hold the same exclusive lock through std's [`File::lock`],
+/// released when the file closes on drop.
+///
+/// [`File::lock`]: std::fs::File::lock
 pub struct StateLock {
+    #[cfg(unix)]
     _flock: nix::fcntl::Flock<std::fs::File>,
+    #[cfg(not(unix))]
+    _file: std::fs::File,
 }
 
 impl StateLock {
@@ -265,9 +273,17 @@ impl StateLock {
             .write(true)
             .truncate(false)
             .open(&lock_path)?;
-        let flock = nix::fcntl::Flock::lock(file, nix::fcntl::FlockArg::LockExclusive)
-            .map_err(|(_, e)| LifecycleError::Io(std::io::Error::other(e)))?;
-        Ok(StateLock { _flock: flock })
+        #[cfg(unix)]
+        {
+            let flock = nix::fcntl::Flock::lock(file, nix::fcntl::FlockArg::LockExclusive)
+                .map_err(|(_, e)| LifecycleError::Io(std::io::Error::other(e)))?;
+            Ok(StateLock { _flock: flock })
+        }
+        #[cfg(not(unix))]
+        {
+            file.lock()?;
+            Ok(StateLock { _file: file })
+        }
     }
 }
 

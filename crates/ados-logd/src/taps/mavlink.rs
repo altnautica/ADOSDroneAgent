@@ -23,9 +23,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ados_protocol::local_socket::UnixStream;
 use base64::Engine;
 use tokio::io::AsyncRead;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 

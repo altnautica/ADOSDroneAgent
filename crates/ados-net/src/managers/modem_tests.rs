@@ -538,9 +538,11 @@ async fn is_up_reflects_iface_operstate() {
 
 /// A D-Bus fake whose single bearer reports a static IPv4 config and whose
 /// `Connected` property is scripted.
+#[cfg(unix)]
 struct BearerDbus {
     connected: AtomicBool,
 }
+#[cfg(unix)]
 #[async_trait]
 impl ModemDbus for BearerDbus {
     async fn bring_up(&self, apn: &str) -> Result<DbusConnectResult, String> {

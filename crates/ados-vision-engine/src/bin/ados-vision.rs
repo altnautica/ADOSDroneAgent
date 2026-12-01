@@ -14,39 +14,69 @@
 //! here: NPU inference is reached through the Python sidecar, ONNX is an opt-in
 //! cargo feature, and the default build runs the mock backend.
 
+#[cfg(unix)]
 use std::path::Path;
+#[cfg(unix)]
 use std::sync::Arc;
 
+#[cfg(unix)]
 use ados_protocol::framebus::mono_ns;
+#[cfg(unix)]
 use ados_protocol::framebus::{FrameDescriptor, ModelKind};
+#[cfg(unix)]
 use ados_protocol::paths::run_dir;
+#[cfg(unix)]
 use ados_vision_engine::backend::{select_backend, BackendPrefs};
+#[cfg(unix)]
 use ados_vision_engine::cameras::{camera_specs, needs_triggers, CameraSpec, SourceFactory};
+#[cfg(unix)]
 use ados_vision_engine::config::{DepthPlan, VisionConfig};
+#[cfg(unix)]
 use ados_vision_engine::daemon_support::{
     backoff, board_soc, init_tracing, reopen_pause, sd_ready, wait_for_shutdown,
 };
+#[cfg(unix)]
 use ados_vision_engine::depth::feed;
+#[cfg(unix)]
 use ados_vision_engine::depth::geometry::geometries_of;
+#[cfg(unix)]
 use ados_vision_engine::depth_bus;
+#[cfg(unix)]
 use ados_vision_engine::detection_bus;
+#[cfg(unix)]
 use ados_vision_engine::engine::{CameraMotionSetup, DepthSetup, VisionEngine};
+#[cfg(unix)]
 use ados_vision_engine::frame_bus;
+#[cfg(unix)]
 use ados_vision_engine::perception_scheduler::PerceptionScheduler;
+#[cfg(unix)]
 use ados_vision_engine::sim_pacing::{frame_clock_ns, SimPacing};
+#[cfg(unix)]
 use ados_vision_engine::source::{AnySource, FrameSource, SimClock};
+#[cfg(unix)]
 use ados_vision_engine::work_status::{self, InputLiveness, WorkStatus, INPUT_SILENCE_TIMEOUT};
+#[cfg(unix)]
 use ados_vision_engine::{export_feed, subject_bus, visionsock};
 
 // A crate root resolves `mod` next to itself, where Cargo would take a file
 // for a binary of its own; the module lives in the binary's own directory.
+#[cfg(unix)]
 #[path = "ados-vision/camera.rs"]
 mod camera;
+#[cfg(unix)]
 use camera::run_camera;
 
 /// Canonical agent config file.
+#[cfg(unix)]
 const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 
+#[cfg(not(unix))]
+fn main() -> std::process::ExitCode {
+    eprintln!("ados-vision: runs only on Linux (the drone and ground-station service); this build is for development on other hosts");
+    std::process::ExitCode::from(2)
+}
+
+#[cfg(unix)]
 #[tokio::main]
 async fn main() {
     init_tracing();
@@ -488,6 +518,7 @@ async fn main() {
 }
 
 /// One engine-run detection model plus how the perception scheduler paces it.
+#[cfg(unix)]
 #[derive(Debug, Clone)]
 struct ModelPace {
     id: String,

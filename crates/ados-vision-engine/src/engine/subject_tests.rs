@@ -4,12 +4,16 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Duration;
 
 use ados_protocol::framebus::{BoundingBox, FrameFormat, TIMEBASE_HOST};
+#[cfg(unix)]
 use ados_protocol::ipc::{connect_with_retry, read_length_prefixed};
 use ados_protocol::vision_depth_frame::{DepthFit, FRAME_COLS, FRAME_ROWS};
-use ados_protocol::vision_subject::{SubjectSources, SUBJECT_MAX_BYTES};
+use ados_protocol::vision_subject::SubjectSources;
+#[cfg(unix)]
+use ados_protocol::vision_subject::SUBJECT_MAX_BYTES;
 
 use super::*;
 use crate::backend::MockBackend;
@@ -295,6 +299,7 @@ fn nothing_is_published_without_a_camera_geometry_or_pose() {
 }
 
 /// The next record a socket reader receives.
+#[cfg(unix)]
 async fn read_record(client: &mut tokio::net::UnixStream) -> SubjectRecord {
     let body = tokio::time::timeout(
         Duration::from_secs(5),
@@ -307,6 +312,7 @@ async fn read_record(client: &mut tokio::net::UnixStream) -> SubjectRecord {
     SubjectRecord::from_msgpack(&body).unwrap()
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_reader_that_connects_after_a_release_gets_the_release() {
     let dir = tempfile::tempdir().unwrap();

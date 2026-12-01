@@ -16,10 +16,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::pilot;
 use ados_protocol::simclock::Clock;
 use rmpv::Value;
-use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::handlers::EventBus;
@@ -451,5 +451,5 @@ pub fn flight_event_for(subscriber_id: &str, payload: &Value) -> bool {
     get(payload, "plugin_id").and_then(Value::as_str) == Some(subscriber_id)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

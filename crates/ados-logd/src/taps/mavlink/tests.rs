@@ -198,6 +198,7 @@ async fn run_mavlink_tap_against_an_absent_socket_retries_then_stops_on_shutdown
         .expect("frame tap task did not panic");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn run_mavlink_tap_reads_a_live_socket_then_reconnects_on_eof() {
     use tokio::io::AsyncWriteExt;

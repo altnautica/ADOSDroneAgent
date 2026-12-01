@@ -134,6 +134,7 @@ fn scan_missing_proc_root_is_empty_not_error() {
 
 // --- emit_samples ships one metric per unit -----------------------------
 
+#[cfg(unix)]
 #[tokio::test]
 async fn emit_samples_ships_one_tagged_metric_per_unit() {
     use ados_protocol::frame::{decode_len, HEADER_SIZE};

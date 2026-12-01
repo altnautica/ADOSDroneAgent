@@ -281,6 +281,7 @@ impl HostapdManager {
 /// `O_EXCL` is the point: it makes concurrent first-boot generation safe
 /// without having to order the processes that do it. The caller adopts the
 /// existing file on `AlreadyExists`, so every process converges on one value.
+#[cfg(unix)]
 fn create_new_with_mode(path: &std::path::Path, body: &[u8], mode: u32) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -293,8 +294,21 @@ fn create_new_with_mode(path: &std::path::Path, body: &[u8], mode: u32) -> std::
     f.sync_all()
 }
 
+/// Non-unix hosts have no mode bits: create-new without them.
+#[cfg(not(unix))]
+fn create_new_with_mode(path: &std::path::Path, body: &[u8], _mode: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    f.write_all(body)?;
+    f.sync_all()
+}
+
 /// Write `body` to `path` with an explicit unix mode (owner-controlled secret
 /// files). Truncating, direct write followed by a chmod, not an atomic rename.
+#[cfg(unix)]
 fn write_with_mode(path: &std::path::Path, body: &[u8], mode: u32) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
@@ -309,4 +323,10 @@ fn write_with_mode(path: &std::path::Path, body: &[u8], mode: u32) -> std::io::R
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
     Ok(())
+}
+
+/// Non-unix hosts have no mode bits: a truncating write without them.
+#[cfg(not(unix))]
+fn write_with_mode(path: &std::path::Path, body: &[u8], _mode: u32) -> std::io::Result<()> {
+    std::fs::write(path, body)
 }

@@ -6,16 +6,19 @@
 //! Its owner is the record readers check the file against: only that uid can
 //! create the file, and a reader refuses a file anyone else owns.
 
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use super::*;
 
 /// The map directory's name under the run dir.
+#[cfg(unix)]
 const VOXMAP_DIR_NAME: &str = "voxmap";
 
 /// The one plugin of `holders` (the installs holding the grant), or `None`
 /// when there is not exactly one: two writers of one map would each be
 /// trusted, so neither is.
+#[cfg(unix)]
 fn sole_writer<'a>(holders: &[&'a str]) -> Option<&'a str> {
     match holders {
         [one] => Some(*one),
@@ -23,6 +26,7 @@ fn sole_writer<'a>(holders: &[&'a str]) -> Option<&'a str> {
     }
 }
 
+#[cfg(unix)]
 impl PluginSupervisor {
     /// Hand the voxel-map directory to its single writer, or back to root.
     ///
@@ -63,12 +67,20 @@ impl PluginSupervisor {
     }
 }
 
+/// Non-unix hosts run no plugin as its own user, so the directory needs no
+/// hand-over, as on a unix host that is not root.
+#[cfg(not(unix))]
+impl PluginSupervisor {
+    pub(super) fn assign_voxmap_writer(&self) {}
+}
+
 /// Make `dir` (created when missing) `owner`'s, group
 /// [`ados_protocol::voxmap::VOXMAP_GROUP`] when it exists, mode `0750`, then
 /// remove every entry in it someone else owns: a file the previous writer
 /// left is not the new writer's, and would only block it or be refused.
 /// The ownership changes first, so a previous writer can add nothing after
 /// the sweep.
+#[cfg(unix)]
 fn hand_voxmap_dir(dir: &Path, owner: u32) -> std::io::Result<()> {
     match std::fs::symlink_metadata(dir) {
         Ok(md) if md.is_dir() => {}
@@ -106,7 +118,7 @@ fn hand_voxmap_dir(dir: &Path, owner: u32) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

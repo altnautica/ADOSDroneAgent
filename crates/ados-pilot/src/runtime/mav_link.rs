@@ -5,11 +5,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_protocol::local_socket::{OwnedWriteHalf, UnixStream};
 use ados_protocol::mavlink::{self, ardupilotmega::MavMessage, MavHeader};
 use ados_protocol::mavlink_socket;
 use tokio::io::AsyncWriteExt;
-use tokio::net::unix::OwnedWriteHalf;
-use tokio::net::UnixStream;
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 use super::{COMPID, SYSID};

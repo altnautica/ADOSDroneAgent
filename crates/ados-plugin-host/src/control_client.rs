@@ -26,22 +26,29 @@
 //! a plain `Result<_, String>` describing the miss rather than a typed error
 //! anyone is expected to match on.
 
+#[cfg(unix)]
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
+#[cfg(unix)]
 use ados_protocol::plugin::{Envelope, PROTOCOL_VERSION};
 use rmpv::Value;
 
+#[cfg(unix)]
+use crate::control::control_socket_path;
 use crate::control::{
-    control_socket_path, METHOD_PLUGIN_ACCOUNT, METHOD_PLUGIN_PURGE_DATA, METHOD_PLUGIN_RECONCILE,
-    METHOD_TOKEN_ROTATE,
+    METHOD_PLUGIN_ACCOUNT, METHOD_PLUGIN_PURGE_DATA, METHOD_PLUGIN_RECONCILE, METHOD_TOKEN_ROTATE,
 };
 
 /// Timeout for one control round trip. Generous against a loaded SBC, short
 /// enough that a wedged daemon cannot stall an operator's CLI call.
+#[cfg(unix)]
 const TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Ask the daemon to reconcile its served sockets against plugin state.
@@ -106,6 +113,7 @@ pub fn account(control_dir: &Path, plugin_id: &str, ensure: bool) -> Result<(), 
 }
 
 /// One request/response round trip. Returns the response args on success.
+#[cfg(unix)]
 fn request(control_dir: &Path, method: &str, args: Value) -> Result<Value, String> {
     let path = control_socket_path(control_dir);
     let mut stream =
@@ -149,4 +157,13 @@ fn request(control_dir: &Path, method: &str, args: Value) -> Result<Value, Strin
         Some(msg) => Err(msg),
         None => Ok(resp.args),
     }
+}
+
+/// Non-unix dev hosts have no control socket: every call reports the miss,
+/// which callers already log and carry on from.
+#[cfg(not(unix))]
+fn request(_control_dir: &Path, method: &str, _args: Value) -> Result<Value, String> {
+    Err(format!(
+        "{method}: unix sockets are unavailable on this platform"
+    ))
 }

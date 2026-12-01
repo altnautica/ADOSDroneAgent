@@ -27,11 +27,11 @@ use std::time::Duration;
 
 use ados_protocol::framebus::mono_ns;
 use ados_protocol::ipc::read_newline_line;
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::mavlink::ardupilotmega::MavSensorOrientation;
 use ados_protocol::mavlink::{parse_any, MavMessage};
 use serde::Deserialize;
 use tokio::io::{AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 
 /// The topic the planar scan arrives on, and the only publisher trusted for it.
 pub const SCAN_TOPIC: &str = "plugin.navigation.scan";

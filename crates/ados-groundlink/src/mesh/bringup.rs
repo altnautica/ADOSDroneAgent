@@ -367,7 +367,10 @@ pub const DIRECT_ROLE_REQUEST: &str =
 /// Ask the supervisor (the owner of role transitions) to move this node to
 /// `direct`. Best-effort: an unreachable supervisor is logged.
 pub async fn request_direct_role(sock: &Path) {
-    let connect = tokio::time::timeout(ROLE_REQUEST_TIMEOUT, tokio::net::UnixStream::connect(sock));
+    let connect = tokio::time::timeout(
+        ROLE_REQUEST_TIMEOUT,
+        ados_protocol::local_socket::UnixStream::connect(sock),
+    );
     let mut stream = match connect.await {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => {
