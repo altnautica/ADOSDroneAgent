@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "ados-lora-service"
-version = "0.124.34"
+version = "0.124.35"
 dependencies = [
  "ados-lora",
  "ados-protocol",
@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "ados-protocol"
-version = "0.124.34"
+version = "0.124.35"
 dependencies = [
  "base64",
  "blake2",
