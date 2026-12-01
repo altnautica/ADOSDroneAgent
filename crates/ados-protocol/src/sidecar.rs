@@ -77,10 +77,16 @@ pub struct Versioned {
 /// permissions when the target exists and is created 0644 otherwise. See
 /// [`write_atomic`] for the write sequence.
 pub fn write_durable(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(path)
-        .map(|m| m.permissions().mode() & 0o7777)
-        .unwrap_or(0o644);
+    #[cfg(unix)]
+    let mode = {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path)
+            .map(|m| m.permissions().mode() & 0o7777)
+            .unwrap_or(0o644)
+    };
+    // No mode bits off Unix; `write_atomic` ignores the value there.
+    #[cfg(not(unix))]
+    let mode = 0o644;
     write_atomic(path, data, mode)
 }
 
@@ -101,10 +107,11 @@ pub fn write_json_atomic<T: Serialize + ?Sized>(
 /// concurrent writers, threads or processes, never share a temp file), sets
 /// the exact mode regardless of umask, fsyncs it, renames it over `path`, and
 /// fsyncs the directory so the rename itself survives a power cut. On any
-/// error the temp file is removed.
+/// error the temp file is removed. Off Unix there are no mode bits and no
+/// directory handle to fsync, so `mode` is ignored and the rename is the last
+/// step.
 pub fn write_atomic(path: &std::path::Path, data: &[u8], mode: u32) -> std::io::Result<()> {
     use std::io::Write;
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -115,17 +122,28 @@ pub fn write_atomic(path: &std::path::Path, data: &[u8], mode: u32) -> std::io::
     let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
     tmp_name.push(format!(".tmp-{}", hex::encode(suffix)));
     let tmp = parent.join(tmp_name);
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(&tmp)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(mode);
+    }
+    #[cfg(not(unix))]
+    let _ = mode;
+    let mut f = opts.open(&tmp)?;
     let result = (|| {
-        f.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            f.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        }
         f.write_all(data)?;
         f.sync_all()?;
         std::fs::rename(&tmp, path)?;
-        std::fs::File::open(parent)?.sync_all()
+        #[cfg(unix)]
+        std::fs::File::open(parent)?.sync_all()?;
+        Ok(())
     })();
     drop(f);
     if result.is_err() {
@@ -327,6 +345,7 @@ mod tests {
         assert_eq!(names.len(), 1, "{names:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn write_atomic_sets_mode_and_creates_parent() {
         use std::os::unix::fs::PermissionsExt;

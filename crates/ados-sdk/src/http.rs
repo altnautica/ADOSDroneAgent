@@ -8,15 +8,21 @@
 //! been authenticated as the operator. The plugin serves plain HTTP/1.1 on the
 //! listener with whatever server stack it links.
 
+#[cfg(unix)]
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 
 use ados_protocol::plugin::ENV_PLUGIN_HTTP_SOCKET;
+#[cfg(unix)]
 use tokio::net::UnixListener;
 
 /// Mode of the bound socket: the plugin's own user and the agent group may
 /// connect, which is how the control plane reaches it.
+#[cfg(unix)]
 const SOCKET_MODE: u32 = 0o660;
 
 /// The HTTP socket path from the process environment, or `None` when the host
@@ -42,6 +48,7 @@ where
 /// other file at `path` is refused with [`io::ErrorKind::AlreadyExists`] rather
 /// than deleted. The bound socket is set to mode `0660`. Must be called from
 /// inside a tokio runtime.
+#[cfg(unix)]
 pub fn bind(path: &Path) -> io::Result<UnixListener> {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_socket() => std::fs::remove_file(path)?,
@@ -62,7 +69,9 @@ pub fn bind(path: &Path) -> io::Result<UnixListener> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    #[cfg(unix)]
     use tokio::net::UnixStream;
 
     #[test]
@@ -76,6 +85,7 @@ mod tests {
         assert_eq!(socket_path_with(|_| None), None);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn bind_replaces_a_stale_socket_and_serves() {
         let dir = tempfile::tempdir().unwrap();
@@ -102,6 +112,7 @@ mod tests {
         server.await.unwrap();
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn bind_refuses_to_delete_a_regular_file() {
         let dir = tempfile::tempdir().unwrap();

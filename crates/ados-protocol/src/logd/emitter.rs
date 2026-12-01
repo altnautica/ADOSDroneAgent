@@ -32,8 +32,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::local_socket::UnixStream;
 use tokio::io::AsyncWriteExt;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 use crate::logd::{EventFrame, Fields, IngestFrame, Level, TelemetryFrame};
@@ -449,7 +449,7 @@ async fn shipper_task(rx: mpsc::Receiver<EventFrame>, path: PathBuf, stats: Arc<
     run_shipper(rx, path, stats, encode_batch).await;
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::time::Duration;
 

@@ -33,30 +33,54 @@
 //! as a process that produced them itself, and a service that cannot see the
 //! difference reports remote traffic as locally originated.
 
+#[cfg(unix)]
 use std::future::Future;
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(unix)]
 use bytes::Bytes;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
+#[cfg(unix)]
+use tokio::io::AsyncWriteExt;
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
+#[cfg(unix)]
 use tokio::sync::{mpsc, oneshot, Mutex};
+#[cfg(unix)]
 use tokio::task::JoinHandle;
 
 use crate::frame;
 
+#[cfg(unix)]
 mod broadcast;
+#[cfg(unix)]
 mod client_conn;
+#[cfg(unix)]
 mod listener;
 mod rpc;
 pub mod supervise;
-pub(crate) use broadcast::*;
+#[cfg(unix)]
+use broadcast::*;
+#[cfg(unix)]
 pub use listener::*;
 pub use rpc::*;
+
+/// How long the accept loops back off after a failed `accept()` before
+/// retrying. Long enough that a persistent error cannot hot-spin the reactor,
+/// short enough that a transient one costs a client no perceptible delay.
+/// Shared by [`IpcBroadcast`] and [`serve_rpc`] so the two accept loops cannot
+/// drift into different recovery policies.
+pub(crate) const ACCEPT_RETRY_BACKOFF: Duration = Duration::from_millis(200);
 
 /// The control payload a writer sends to declare that the bytes it is about to
 /// forward did not originate on this node.
@@ -148,6 +172,7 @@ pub fn is_plugin_peer(
 /// connects. It has no ticket, so on a paired node it can never verify, and
 /// the PIC arbiter lets it through only on an affirmative "nobody holds
 /// control" report.
+#[cfg(unix)]
 fn plugin_plane_claim(uid: u32) -> InjectorClaim {
     InjectorClaim {
         client_id: format!("uid:{uid}"),
@@ -160,6 +185,7 @@ fn plugin_plane_claim(uid: u32) -> InjectorClaim {
 ///
 /// The queue carries [`Bytes`], not `Vec<u8>`: one broadcast buffer is handed to
 /// every attached client, so a `Vec` made that a full copy per client per frame.
+#[cfg(unix)]
 struct ClientHandle {
     tx: mpsc::Sender<Bytes>,
     writer: JoinHandle<()>,
@@ -168,6 +194,7 @@ struct ClientHandle {
 
 /// A Unix-socket broadcast server. Drops slow clients; optionally replays the
 /// last buffer on connect; optionally decodes inbound length-prefixed frames.
+#[cfg(unix)]
 pub struct IpcBroadcast {
     path: PathBuf,
     queue_depth: usize,
@@ -247,6 +274,7 @@ pub fn operator_peer_allowed(
 /// per-accept check is the second line: it holds when the chgrp could not be
 /// applied, when the mode is widened by hand, or when a descriptor to the
 /// socket is passed to a process that could not have opened it.
+#[cfg(unix)]
 pub struct OperatorListener {
     inner: UnixListener,
     path: PathBuf,
@@ -257,7 +285,9 @@ pub struct OperatorListener {
 }
 
 mod peer_class;
-pub use peer_class::{bind_reader_socket, classify_peer, PeerClass};
+#[cfg(unix)]
+pub use peer_class::bind_reader_socket;
+pub use peer_class::{classify_peer, PeerClass};
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

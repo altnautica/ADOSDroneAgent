@@ -30,7 +30,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{UdpSocket, UnixStream};
+use tokio::net::UdpSocket;
+
+use crate::local_socket::UnixStream;
 use tokio::sync::Mutex;
 
 use crate::aux_mux::{self, AuxChannel};
@@ -374,7 +376,7 @@ impl AuxEgress {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use tokio::net::UnixListener;

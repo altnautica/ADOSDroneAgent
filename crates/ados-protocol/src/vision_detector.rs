@@ -10,9 +10,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use crate::local_socket::UnixStream;
 use rmpv::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 
 use crate::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
 use crate::framebus::methods;
@@ -136,5 +136,5 @@ async fn list_models(socket_path: &Path) -> Option<Value> {
     reply.error.is_none().then_some(reply.args)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

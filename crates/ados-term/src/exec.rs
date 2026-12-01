@@ -356,6 +356,7 @@ mod tests {
         assert_eq!(r.code, None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn command_runners_honor_the_working_directory() {
         let dir = std::env::temp_dir();

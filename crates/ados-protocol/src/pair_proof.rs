@@ -499,9 +499,12 @@ mod tests {
         assert!(!stray);
         assert_eq!(read_pair_proof_from(&path).unwrap(), p);
 
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, PAIR_PROOF_MODE);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, PAIR_PROOF_MODE);
+        }
     }
 
     #[test]

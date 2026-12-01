@@ -362,6 +362,6 @@ pub fn discover_v4l2(host: &dyn CameraHost) -> Vec<DiscoveredCamera> {
     cameras
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "cameras_tests.rs"]
 mod tests;

@@ -43,10 +43,10 @@
 use std::path::Path;
 use std::time::Duration;
 
+use crate::local_socket::UnixStream;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
-use tokio::net::UnixStream;
 
 use crate::frame::{encode_frame, FrameError};
 
@@ -447,7 +447,7 @@ mod bin {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use tokio::io::AsyncReadExt;

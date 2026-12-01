@@ -1,9 +1,12 @@
 //! Command sockets with a reader group: peers that may connect and read, but
 //! carry neither the service identity nor the operator group.
 
+#[cfg(unix)]
 use std::io;
+#[cfg(unix)]
 use std::path::Path;
 
+#[cfg(unix)]
 use super::{bind_socket_file, group_gid, set_socket_group, OperatorListener, OPERATOR_GROUP};
 
 /// What an admitted peer on a command socket is.
@@ -54,6 +57,7 @@ pub fn classify_peer(
 ///
 /// Like [`tokio::net::UnixListener::bind`], this must be called from within a
 /// Tokio runtime context.
+#[cfg(unix)]
 pub fn bind_reader_socket(
     path: impl AsRef<Path>,
     mode: u32,
@@ -120,6 +124,7 @@ mod tests {
 
     /// A socket bound for a reader group classifies this process (the server's
     /// own uid) as a service peer through the real accept path.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_reader_socket_classifies_its_own_uid_as_service() {
         let dir = tempfile::tempdir().unwrap();

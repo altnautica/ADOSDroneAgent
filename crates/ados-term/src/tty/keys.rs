@@ -113,6 +113,7 @@ pub(super) fn map_ct_key(k: CtKeyEvent) -> Option<KeyEvent> {
 /// keys typed faster than the read loop, arrive in one `read()`; decoding only
 /// the first silently dropped the rest, so a pasted Wi-Fi password kept one
 /// character.
+#[cfg(any(target_os = "linux", test))]
 pub fn parse_keys(bytes: &[u8]) -> Vec<KeyEvent> {
     let mut out = Vec::new();
     let mut rest = bytes;
@@ -128,6 +129,7 @@ pub fn parse_keys(bytes: &[u8]) -> Vec<KeyEvent> {
 /// its final byte, `ESC` plus one byte is one key (an Alt chord or an SS3
 /// prefix), a UTF-8 lead byte takes its continuation bytes, anything else is one
 /// byte.
+#[cfg(any(target_os = "linux", test))]
 fn key_len(bytes: &[u8]) -> usize {
     let len = match bytes[0] {
         0x1B => match bytes.get(1) {

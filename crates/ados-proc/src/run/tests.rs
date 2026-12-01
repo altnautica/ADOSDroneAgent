@@ -7,6 +7,7 @@ fn sh(script: &str) -> Cmd {
 }
 
 /// Wait up to a second for `pid` to be gone or a zombie awaiting init.
+#[cfg(unix)]
 fn gone(pid: &str) -> bool {
     (0..100).any(|_| {
         let dead = std::fs::read_to_string(format!("/proc/{pid}/stat"))
@@ -83,6 +84,7 @@ async fn output_keeps_binary_stdout() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn runs_in_the_given_directory() {
     let dir = tempfile::tempdir().unwrap();
@@ -91,6 +93,7 @@ async fn runs_in_the_given_directory() {
     assert_eq!(out.stdout().trim(), want.to_str().unwrap());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn async_timeout_kills_the_whole_group() {
     let pid_file = tempfile::NamedTempFile::new().unwrap();
@@ -126,6 +129,7 @@ fn blocking_captures_exit_code_and_both_streams() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn blocking_feeds_stdin_and_honours_cwd() {
     let dir = tempfile::tempdir().unwrap();
@@ -143,6 +147,7 @@ fn blocking_missing_program_is_a_spawn_failure() {
     assert!(matches!(out, RunOutcome::SpawnFailed(_)));
 }
 
+#[cfg(unix)]
 #[test]
 fn blocking_timeout_kills_and_reaps_the_child() {
     let pid_file = tempfile::NamedTempFile::new().unwrap();
@@ -158,6 +163,7 @@ fn blocking_timeout_kills_and_reaps_the_child() {
     assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn blocking_timeout_kills_the_whole_group() {
     let pid_file = tempfile::NamedTempFile::new().unwrap();
@@ -171,6 +177,7 @@ fn blocking_timeout_kills_the_whole_group() {
     assert!(gone(&pid), "grandchild {pid} outlived the group kill");
 }
 
+#[cfg(unix)]
 #[test]
 fn blocking_a_member_left_holding_the_pipes_cannot_outrun_the_timeout() {
     let pid_file = tempfile::NamedTempFile::new().unwrap();

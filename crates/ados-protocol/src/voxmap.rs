@@ -66,15 +66,21 @@
 //! The writer hands the file to [`VOXMAP_GROUP`] too, so a reader outside
 //! root can be let in by group; trust never rests on the group.
 
+#[cfg(unix)]
 mod follower;
+#[cfg(unix)]
 mod reader;
+#[cfg(unix)]
 mod writer;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
 
+#[cfg(unix)]
 pub use follower::{Follower, Planes, REOPEN_MS, STALE_MS};
+#[cfg(unix)]
 pub use reader::{ReadStatus, VoxmapReader, READ_ATTEMPTS};
+#[cfg(unix)]
 pub use writer::VoxmapWriter;
 
 /// Registry version of the `nav.voxmap.v1` contract.

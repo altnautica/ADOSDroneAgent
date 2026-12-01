@@ -270,5 +270,5 @@ impl Interval {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

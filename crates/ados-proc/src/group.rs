@@ -82,10 +82,15 @@ impl Spec<'_> {
 }
 
 fn append_log(path: &std::path::Path) -> io::Result<std::fs::File> {
+    // An append-only handle may not truncate off Unix (Windows refuses
+    // `set_len` without write-data access), so empty the file first there.
+    #[cfg(not(unix))]
+    std::fs::File::create(path)?;
     let file = std::fs::OpenOptions::new()
         .append(true)
         .create(true)
         .open(path)?;
+    #[cfg(unix)]
     file.set_len(0)?;
     Ok(file)
 }

@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! Full replan time (front end, alternatives, corridor, trajectory, backup)
 //! in a 30 × 30 × 12 m window at 0.15 m: a dense voxel map of a Poisson
 //! forest with ground, known within 12 m of the window centre. Time is the

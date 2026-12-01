@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::local_socket::UnixStream;
 use serde_json::Value;
 use tokio::io::BufReader;
-use tokio::net::UnixStream;
 
 use crate::retry::{RetryPace, OS_STATE};
 use crate::state::read_state_value;

@@ -77,6 +77,7 @@ impl Fake {
     }
 
     /// Take `<base>/<at>` out of the mount table (the directory stays).
+    #[cfg(unix)]
     pub fn unmount(&mut self, at: &str) {
         let needle = format!(" {} ", self.base.join(at).display());
         self.mounts.retain(|m| !m.contains(&needle));
@@ -115,6 +116,7 @@ pub(super) fn volume(free: u64) -> Volume {
 }
 
 #[test]
+#[cfg(unix)]
 fn auto_root_picks_an_nvme_volume_with_room() {
     let mut f = Fake::new();
     f.disk("mmcblk0", "0", &["mmcblk0p2"]);
@@ -147,6 +149,7 @@ fn auto_root_falls_back_without_a_roomy_nvme() {
 }
 
 #[test]
+#[cfg(unix)]
 fn an_explicit_root_is_taken_as_given() {
     let f = Fake::new();
     let cfg = CaptureStorageConfig {

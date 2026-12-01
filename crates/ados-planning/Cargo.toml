@@ -10,6 +10,6 @@ description = "Obstacle-aware motion planning over an occupancy query: jump poin
 
 [dependencies]
 
-[dev-dependencies]
+[target.'cfg(unix)'.dev-dependencies]
 # Thread CPU clock for the replan timing test.
 libc = "0.2"

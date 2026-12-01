@@ -21,12 +21,14 @@ serde_json = { workspace = true }
 serde_bytes = "0.11"
 rmp-serde = { workspace = true }
 thiserror = { workspace = true }
-nix = { workspace = true, features = ["time"] }
 tokio = { workspace = true }
 tracing = { workspace = true }
 # Rig validation against the vendored contract JSON Schema; already in the
 # lock through the plugin host.
 jsonschema = { version = "0.18", features = ["draft202012"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["time"] }
 
 [build-dependencies]
 # The vendored contract .proto files compile in-process (no system protoc).

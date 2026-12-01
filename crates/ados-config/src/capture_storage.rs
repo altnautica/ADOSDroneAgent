@@ -289,7 +289,7 @@ pub fn capture_state(usage: &CaptureUsage, volume: &Volume) -> CaptureState {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod sticky_tests;
 #[cfg(test)]
 mod tests;

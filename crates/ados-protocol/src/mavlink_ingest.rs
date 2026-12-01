@@ -38,8 +38,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::local_socket::UnixStream;
 use tokio::io::AsyncWriteExt;
-use tokio::net::UnixStream;
 use tokio::sync::Mutex;
 
 use crate::frame::{encode_frame, FrameError, MAVLINK_MAX_FRAME};
@@ -165,7 +165,7 @@ impl MavlinkIngest {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use tokio::io::AsyncReadExt;
