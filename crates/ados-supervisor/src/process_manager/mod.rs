@@ -8,10 +8,12 @@
 //! a missing manager binary or a timeout as a soft failure (`false` / no-op) so
 //! the caller logs and proceeds rather than aborting the supervisor.
 
+#[cfg(unix)]
 mod launchd;
 mod select;
 mod systemd;
 
+#[cfg(unix)]
 pub use launchd::LaunchdManager;
 pub use select::{select, NullManager};
 pub use systemd::SystemdManager;

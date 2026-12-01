@@ -72,6 +72,9 @@ impl Transport {
 }
 
 /// The transmit and receive halves of the bus's radio.
+// Off Linux the native variant is the zero-sized stub that never opens, so the
+// size gap to the loopback backend costs nothing.
+#[cfg_attr(not(target_os = "linux"), allow(clippy::large_enum_variant))]
 pub enum Radio {
     Native(NativeRadio),
     Loopback(loopback::Radio),

@@ -1,6 +1,7 @@
 use super::*;
 use ados_protocol::state::{encode_v1, encode_v2};
 use serde_json::json;
+#[cfg(unix)]
 use tokio::io::AsyncWriteExt;
 
 #[tokio::test]
@@ -26,6 +27,7 @@ async fn armed_from_state_reads_both_wire_forms_fail_closed() {
     assert_eq!(armed_from_state(&mut no_field).await, None);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn read_fc_armed_at_reads_a_fake_state_socket() {
     let dir = tempfile::tempdir().unwrap();

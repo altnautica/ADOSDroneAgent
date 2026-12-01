@@ -38,6 +38,7 @@ pub fn save(revoked: &BTreeSet<String>) -> std::io::Result<()> {
 }
 
 /// Persist to an explicit path (test seam).
+#[cfg(unix)]
 pub fn save_to(path: &Path, revoked: &BTreeSet<String>) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -66,6 +67,27 @@ pub fn save_to(path: &Path, revoked: &BTreeSet<String>) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Non-unix hosts have no mode bits: the same tmp-and-rename write, keeping
+/// the ACL the file inherits.
+#[cfg(not(unix))]
+pub fn save_to(path: &Path, revoked: &BTreeSet<String>) -> std::io::Result<()> {
+    use std::io::Write;
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("tmp");
+    let sorted: Vec<&String> = revoked.iter().collect();
+    let body = serde_json::to_vec(&sorted).map_err(std::io::Error::other)?;
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&body)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 /// Add a device-id to the revocation list (idempotent).
 pub fn revoke(path: &Path, device_id: &str) -> std::io::Result<()> {
     let mut rs = load_from(path);
@@ -88,6 +110,7 @@ pub fn is_revoked(path: &Path, device_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
@@ -98,6 +121,7 @@ mod tests {
         assert!(!is_revoked(&p, "anything"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn save_writes_sorted_list_with_0600() {
         let dir = tempfile::tempdir().unwrap();

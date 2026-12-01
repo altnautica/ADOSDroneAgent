@@ -41,6 +41,7 @@ fn unknown_is_rank_3() {
     assert_eq!(rank, 3);
 }
 
+#[cfg(unix)]
 #[test]
 fn vid_pid_parent_walk_finds_ids_on_parent_device() {
     // Model the sysfs shape: the resolved `device` node is the USB
@@ -59,6 +60,7 @@ fn vid_pid_parent_walk_finds_ids_on_parent_device() {
     assert_eq!(vid_pid_from_device_dir(&interface), Some((0x0BDA, 0xA81A)));
 }
 
+#[cfg(unix)]
 #[test]
 fn usb_path_walk_names_the_usb_device_node() {
     // The interface node (`1-1.2:1.0`) has no ids; its parent device node
@@ -87,6 +89,7 @@ fn vid_pid_walk_returns_none_when_no_ancestor_has_ids() {
     assert_eq!(vid_pid_from_device_dir(&leaf), None);
 }
 
+#[cfg(unix)]
 #[test]
 fn speed_parent_walk_reads_speed_off_the_device_node() {
     // `speed` lives on the USB device node (same as the ids), one level up

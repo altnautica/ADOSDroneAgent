@@ -8,6 +8,7 @@
 //! for a lane whose writers share one channel. A UDP datagram carries whole
 //! frames by itself and is not reassembled.
 
+#[cfg(any(unix, test))]
 use std::collections::HashMap;
 
 use super::{extract_frames, FC_MAX_SINGLE_WRITE};
@@ -19,6 +20,7 @@ const CLIENT_BUF_CAP: usize = 64 * 1024;
 /// Connections that may hold a partial frame at once on a shared lane. A
 /// connection that closed mid-frame leaves its entry behind; past this many
 /// the stale entries are dropped.
+#[cfg(any(unix, test))]
 const MAX_PENDING_CONNS: usize = 64;
 
 /// Reassembles one client's byte stream into whole MAVLink frames.
@@ -52,6 +54,7 @@ impl ClientFramer {
     }
 
     /// Whether no partial frame is buffered.
+    #[cfg(any(unix, test))]
     fn is_idle(&self) -> bool {
         self.buf.is_empty()
     }
@@ -60,11 +63,13 @@ impl ClientFramer {
 /// One [`ClientFramer`] per connection of a shared lane, keyed by the
 /// connection serial. An entry lives only while its connection holds a
 /// partial frame.
+#[cfg(any(unix, test))]
 #[derive(Debug, Default)]
 pub(crate) struct ConnFramers {
     by_conn: HashMap<u64, ClientFramer>,
 }
 
+#[cfg(any(unix, test))]
 impl ConnFramers {
     /// Feed `data` written by connection `conn`; returns its finished frames
     /// batched as [`ClientFramer::push`] does.

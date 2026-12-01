@@ -27,7 +27,9 @@ pub async fn query_primary(socket: &Path) -> Option<String> {
     pub(super) const MAX_REPLY_BYTES: usize = 64 * 1024;
 
     let request = json!({"op": "get_primary"});
-    let mut stream = tokio::net::UnixStream::connect(socket).await.ok()?;
+    let mut stream = ados_protocol::local_socket::UnixStream::connect(socket)
+        .await
+        .ok()?;
     let line = format!("{}\n", serde_json::to_string(&request).ok()?);
     stream.write_all(line.as_bytes()).await.ok()?;
     stream.flush().await.ok()?;

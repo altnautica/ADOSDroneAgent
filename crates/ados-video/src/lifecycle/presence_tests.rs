@@ -2,9 +2,11 @@
 //! and the camera a secondary leg's encoder is given.
 
 use super::*;
+#[cfg(unix)]
 use crate::camera_presence::PresenceSources;
 use crate::config::{AgentVideoConfig, CameraConfig, CameraLeg};
 use crate::encoder::EncoderEnv;
+#[cfg(unix)]
 use ados_protocol::camera_state::PipelineOutcome;
 use ados_protocol::hwcaps::Probed;
 
@@ -34,10 +36,12 @@ fn orchestrator(cameras_yaml: &str) -> VideoOrchestrator {
     )
 }
 
+#[cfg(unix)]
 fn sidecar(path: &std::path::Path) -> serde_json::Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_captured_camera_whose_device_vanishes_reads_missing() {
     let dir = tempfile::tempdir().unwrap();

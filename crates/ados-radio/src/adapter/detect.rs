@@ -337,7 +337,7 @@ async fn usb_speed_mbps(iface: &str) -> Option<u32> {
 /// carrying `speed`, and parse it as Mbps. Bounded to a few hops like
 /// [`vid_pid_from_device_dir`]; `None` when no ancestor within the bound holds
 /// the file. Pure so a fixture sysfs tree exercises it off a real SBC.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn speed_from_device_dir(start: &std::path::Path) -> Option<u32> {
     const MAX_PARENT_HOPS: usize = 4;
     let mut dir = start.to_path_buf();
@@ -413,7 +413,7 @@ pub(super) async fn usb_path(iface: &str) -> Option<String> {
 /// carries `idVendor`, and return that node's directory name (the bus-port
 /// path, e.g. `1-1.2`). Bounded like [`vid_pid_from_device_dir`]; `None` when
 /// no ancestor within the bound is a USB device node.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
 fn usb_path_from_device_dir(start: &std::path::Path) -> Option<String> {
     const MAX_PARENT_HOPS: usize = 4;
     let mut dir = start.to_path_buf();

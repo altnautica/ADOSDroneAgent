@@ -1,12 +1,18 @@
 use super::*;
 use ados_protocol::aux_egress::AuxEgress;
+#[cfg(unix)]
 use ados_protocol::aux_mux;
-use ados_protocol::aux_mux::{AuxChannel, AUX_HEADER_LEN, AUX_MAX_PAYLOAD};
+#[cfg(unix)]
+use ados_protocol::aux_mux::AuxChannel;
+use ados_protocol::aux_mux::{AUX_HEADER_LEN, AUX_MAX_PAYLOAD};
 use ados_protocol::mavlink::STX_V2;
 use ados_protocol::shutdown::Shutdown;
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::{UdpSocket, UnixListener};
 use tokio::sync::broadcast;
 
@@ -33,6 +39,7 @@ fn v2_frame(msg_id: u32, payload_len: usize) -> Vec<u8> {
 /// A fake radio command socket. `disabled` makes every open refuse the way
 /// the operator dead switch does; otherwise opens succeed and point at
 /// `tx_port`.
+#[cfg(unix)]
 fn fake_radio(sock_path: PathBuf, tx_port: u16, disabled: bool) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let listener = UnixListener::bind(&sock_path).unwrap();
@@ -51,6 +58,7 @@ fn fake_radio(sock_path: PathBuf, tx_port: u16, disabled: bool) -> tokio::task::
 }
 
 /// Wait until the fake radio's socket exists, so a test never races it.
+#[cfg(unix)]
 async fn await_socket(path: &Path) {
     for _ in 0..100 {
         if path.exists() {
@@ -177,6 +185,7 @@ fn the_shipped_defaults_can_carry_a_whole_aux_frame() {
 
 /// Drive the tee over a fake radio, returning the counters and everything
 /// the aux transmit port received.
+#[cfg(unix)]
 async fn run_tee(
     frames_to_send: Vec<Vec<u8>>,
     disabled: bool,
@@ -219,6 +228,7 @@ async fn run_tee(
     (counters.snapshot(), received)
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_flight_controller_frame_reaches_the_aux_transmit_port_intact() {
     let heartbeat = v2_frame(0, 9);
@@ -240,6 +250,7 @@ async fn a_flight_controller_frame_reaches_the_aux_transmit_port_intact() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn an_oversized_frame_is_dropped_whole_and_never_truncated() {
     // Larger than one aux frame can carry. Sending a prefix of it would put
@@ -255,6 +266,7 @@ async fn an_oversized_frame_is_dropped_whole_and_never_truncated() {
     assert_eq!(aux_mux::decode(&received[0]).unwrap().1, &ok[..]);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn several_frames_ride_one_datagram() {
     // The reason batching exists: the lane loses PACKETS, not bytes. On a
@@ -293,6 +305,7 @@ async fn several_frames_ride_one_datagram() {
     assert!(out.iter().all(|f| *f == frame));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn no_datagram_exceeds_the_lane_payload_budget() {
     // A batch must flush before it would overflow, or the encode refuses and
@@ -323,6 +336,7 @@ async fn no_datagram_exceeds_the_lane_payload_budget() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn frames_over_the_byte_budget_are_shed_rather_than_queued() {
     // A bucket that admits two frames and no more within the test's span.
@@ -350,6 +364,7 @@ async fn frames_over_the_byte_budget_are_shed_rather_than_queued() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_congested_lane_sheds_the_noisy_stream_and_keeps_the_heartbeat() {
     // One frame of headroom above the reserve, so bulk gets exactly one
@@ -388,6 +403,7 @@ async fn a_congested_lane_sheds_the_noisy_stream_and_keeps_the_heartbeat() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_disabled_lane_forwards_nothing_and_stops_retrying() {
     let (counters, received) =

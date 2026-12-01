@@ -24,18 +24,22 @@
 //! by the broadcast server (slow-client policy), so the engine never backs up
 //! behind a stalled reader.
 
+#[cfg(unix)]
 use std::sync::Arc;
 
 use ados_protocol::frame::{encode_frame, FrameError};
 use ados_protocol::framebus::FrameDescriptor;
+#[cfg(unix)]
 use ados_protocol::ipc::IpcBroadcast;
 use ados_protocol::state::STATE_V2_MAX_FRAME;
 
+#[cfg(unix)]
 use crate::engine::VisionEngine;
 
 /// Per-client outbound queue depth for the frames broadcast. Descriptors are
 /// tiny and arrive at camera rate (tens per second); 64 frames is roughly a
 /// couple of seconds of headroom before a stalled subscriber is pruned.
+#[cfg(unix)]
 const FRAMES_QUEUE_DEPTH: usize = 64;
 
 /// Encode a [`FrameDescriptor`] as a complete broadcast frame: a 4-byte
@@ -54,6 +58,7 @@ pub fn encode_descriptor_frame(desc: &FrameDescriptor) -> anyhow::Result<Vec<u8>
 /// it as a length-prefixed msgpack frame, until `cancel` is notified. Mirrors
 /// [`crate::detection_bus::serve`]; callers run it inside their own
 /// `tokio::spawn`.
+#[cfg(unix)]
 pub async fn serve(
     engine: Arc<VisionEngine>,
     socket_path: &str,
@@ -92,7 +97,9 @@ pub async fn serve(
 mod tests {
     use super::*;
     use ados_protocol::framebus::{FrameFormat, FRAMEBUS_DESCRIPTOR_VERSION};
+    #[cfg(unix)]
     use ados_protocol::ipc::{connect_with_retry, read_length_prefixed};
+    #[cfg(unix)]
     use std::time::Duration;
 
     fn sample_descriptor() -> FrameDescriptor {
@@ -127,6 +134,7 @@ mod tests {
         assert_eq!(decoded, desc);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn published_frame_reaches_a_socket_subscriber() {
         let engine = crate::engine::VisionEngine::new(Box::new(crate::backend::MockBackend), 4);

@@ -12,13 +12,18 @@
 //! bound whole and follows every rename and socket re-creation. A locked GNSS
 //! PPS source is also handed to chrony through its `SOCK` refclock.
 
+#[cfg(unix)]
 pub mod bus;
 pub mod clock;
 pub mod config;
+#[cfg(unix)]
 pub mod daemon;
+#[cfg(unix)]
 pub mod engine;
 pub mod fit;
 pub mod streams;
 
+#[cfg(unix)]
 pub use bus::spawn_bus;
+#[cfg(unix)]
 pub use engine::Engine;

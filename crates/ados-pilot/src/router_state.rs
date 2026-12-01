@@ -5,9 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use ados_protocol::local_socket::UnixStream;
 use serde_json::Value;
 use tokio::io::BufReader;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 /// The feed topic the mission state arrives under (see `Pilot::on_feed`).
@@ -107,6 +107,7 @@ async fn session(path: &Path, tx: &mpsc::Sender<(String, Value)>) -> std::io::Re
 mod tests {
     use super::*;
     use serde_json::json;
+    #[cfg(unix)]
     use tokio::io::AsyncWriteExt;
 
     #[test]
@@ -160,6 +161,7 @@ mod tests {
         assert_eq!(typed.seq, None);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn snapshots_from_the_state_socket_are_forwarded_then_null_on_loss() {
         let dir = tempfile::tempdir().unwrap();

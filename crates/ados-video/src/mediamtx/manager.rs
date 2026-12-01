@@ -241,7 +241,7 @@ impl MediamtxManager {
     }
 
     /// The running mediamtx's PID (tests only).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn pid(&self) -> Option<u32> {
         self.process.as_ref().and_then(ManagedProcess::pid)
     }

@@ -233,6 +233,7 @@ async fn rekey_mesh(env: &PairingEnv, remaining: &[PairedRelay]) {
 
 /// Write `data` to `path` through a tmp file and a rename, with `mode` set
 /// before the rename so the file never exists more open.
+#[cfg(unix)]
 pub fn atomic_write(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -253,5 +254,24 @@ pub fn atomic_write(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> 
         f.sync_all()?;
     }
     std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Non-unix hosts have no mode bits: the same tmp-and-rename write, keeping
+/// the ACL the file inherits.
+#[cfg(not(unix))]
+pub fn atomic_write(path: &Path, data: &[u8], _mode: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+    }
     std::fs::rename(&tmp, path)
 }

@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! The broker on a temp socket, fed through `Publisher`: sync pairs lock the
 //! hub clock and an IMU stream lands in the stream table.
 

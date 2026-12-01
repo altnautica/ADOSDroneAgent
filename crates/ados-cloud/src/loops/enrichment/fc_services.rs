@@ -92,6 +92,7 @@ pub(super) fn fold_fc(obj: &mut Map<String, Value>) {
 /// per frame (v1 newline-JSON or v2 length-prefixed msgpack), so this reads a v2
 /// snapshot as well — the installer ships v2, and a v1-only read silently yields
 /// nothing against it.
+#[cfg(unix)]
 pub(super) fn read_state_snapshot() -> Option<Value> {
     // The router's vehicle-state socket; `ADOS_STATE_SOCK` overrides it for tests.
     let path = std::env::var_os("ADOS_STATE_SOCK")
@@ -104,6 +105,12 @@ pub(super) fn read_state_snapshot() -> Option<Value> {
     // timeout / clean EOF / framing error collapses to `None` so a stalled or
     // absent router never holds the tick (the same tolerance the byte-loop had).
     read_state_value_blocking(&mut stream).ok().flatten()
+}
+
+/// Non-unix hosts have no state socket: the FC fields stay omitted.
+#[cfg(not(unix))]
+pub(super) fn read_state_snapshot() -> Option<Value> {
+    None
 }
 
 /// Fold the `ados-*` service fleet in from one `systemctl list-units`. Omits the

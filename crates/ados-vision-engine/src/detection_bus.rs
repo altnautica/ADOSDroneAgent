@@ -19,19 +19,23 @@
 //! fills is dropped by the broadcast server (slow-client policy), so the engine
 //! never backs up behind a stalled reader.
 
+#[cfg(unix)]
 use std::sync::Arc;
 
 use ados_protocol::frame::{encode_frame, FrameError};
 use ados_protocol::framebus::DetectionBatch;
+#[cfg(unix)]
 use ados_protocol::ipc::IpcBroadcast;
 use ados_protocol::state::STATE_V2_MAX_FRAME;
 
+#[cfg(unix)]
 use crate::engine::VisionEngine;
 
 /// Per-client outbound queue depth for the detections broadcast. Detection
 /// batches are small and arrive at inference rate (a few to tens per second);
 /// 64 frames is roughly a couple of seconds of headroom before a stalled
 /// browser subscriber is pruned.
+#[cfg(unix)]
 const DETECTIONS_QUEUE_DEPTH: usize = 64;
 
 /// Encode a [`DetectionBatch`] as a complete broadcast frame: a 4-byte
@@ -54,6 +58,7 @@ pub fn encode_batch_frame(batch: &DetectionBatch) -> anyhow::Result<Vec<u8>> {
 /// not block; the forwarding runs in a spawned task whose handle is awaited via
 /// `cancel`. (Callers run this inside a `tokio::spawn` of their own, mirroring
 /// `visionsock::serve`.)
+#[cfg(unix)]
 pub async fn serve(
     engine: Arc<VisionEngine>,
     socket_path: &str,
@@ -96,7 +101,9 @@ pub async fn serve(
 mod tests {
     use super::*;
     use ados_protocol::framebus::{BoundingBox, Detection, VISION_DETECTION_VERSION};
+    #[cfg(unix)]
     use ados_protocol::ipc::{connect_with_retry, read_length_prefixed};
+    #[cfg(unix)]
     use std::time::Duration;
 
     fn sample_batch() -> DetectionBatch {
@@ -146,6 +153,7 @@ mod tests {
         assert_eq!(decoded, batch);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn published_detection_reaches_a_socket_subscriber() {
         let engine = crate::engine::VisionEngine::new(Box::new(crate::backend::MockBackend), 4);
@@ -192,6 +200,7 @@ mod tests {
     /// reaches its wait) must still end it. The service stops by firing the
     /// signal once and joining every task, so a signal that only wakes current
     /// waiters left a busy loop running until the service manager killed it.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_stop_fired_before_the_server_waits_still_ends_it() {
         let engine = crate::engine::VisionEngine::new(Box::new(crate::backend::MockBackend), 4);
@@ -205,6 +214,7 @@ mod tests {
             .unwrap();
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn late_subscriber_gets_the_last_batch_replayed() {
         let engine = crate::engine::VisionEngine::new(Box::new(crate::backend::MockBackend), 4);

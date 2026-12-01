@@ -60,6 +60,7 @@ pub mod daemon;
 pub mod dispatch;
 pub mod download;
 pub mod errors;
+#[cfg(unix)]
 pub mod event_export;
 pub mod handlers;
 pub mod host;
@@ -72,6 +73,7 @@ pub mod pilot_client;
 pub mod plugin_account;
 #[cfg(feature = "host")]
 pub mod realhost;
+#[cfg(unix)]
 pub mod reconcile;
 pub mod sandbox;
 pub mod server;
@@ -104,11 +106,12 @@ pub use handlers::{Event, EventBus};
 pub use host::{FlightServices, HostResult, HostServices};
 pub use invoke::{InvokeRegistry, InvokeRequest, DEFAULT_INVOKE_TIMEOUT};
 pub use manifest::{AgentRuntime, PluginManifest};
+#[cfg(unix)]
 pub use reconcile::{PluginReconciler, ReconcileReport};
 pub use sandbox::{sandbox_directives, sandbox_enforced_caps};
-pub use server::{
-    default_socket_dir, plugin_socket_path, PluginIpcServer, RefreshRegistry, ServerError,
-};
+pub use server::{default_socket_dir, plugin_socket_path, ServerError};
+#[cfg(unix)]
+pub use server::{PluginIpcServer, RefreshRegistry};
 pub use signing::{is_first_party_signer, FIRST_PARTY_SIGNERS};
 pub use state::{PluginInstall, PluginSource, PluginStatus};
 pub use supervisor::{semver_in_range, InstallResult, Paths, PluginSupervisor};

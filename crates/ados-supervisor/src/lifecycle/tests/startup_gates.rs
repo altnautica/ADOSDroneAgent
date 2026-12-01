@@ -6,7 +6,9 @@ use super::*;
 
 use std::path::{Path, PathBuf};
 
-use ados_config::capture_storage::{self as cs, FsSpace, SysRoots, GIB};
+#[cfg(target_os = "linux")]
+use ados_config::capture_storage as cs;
+use ados_config::capture_storage::{FsSpace, SysRoots, GIB};
 
 /// A capture volume with room, whatever path it is asked about.
 fn roomy(_: &Path) -> Option<FsSpace> {

@@ -187,6 +187,7 @@ async fn an_msp_chunk_containing_a_mavlink_magic_byte_never_carves_a_garbage_fra
 /// while a client on the MAVLink socket stays silent (the frame lane never
 /// fires for an MSP FC). Stands up both sockets, wires the two producers exactly
 /// as the router's `main()`, drives a real MSP `read_loop`, and observes both.
+#[cfg(unix)]
 #[tokio::test]
 async fn the_msp_socket_carries_raw_bytes_while_the_mavlink_socket_stays_silent() {
     use ados_protocol::frame::{encode_frame, MAVLINK_MAX_FRAME};

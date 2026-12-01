@@ -20,6 +20,7 @@ pub mod cadence;
 pub mod clock;
 pub mod config;
 pub mod connection;
+#[cfg(unix)]
 pub mod daemon;
 pub mod demo;
 pub mod fc_sensors;

@@ -144,6 +144,7 @@ pub(super) fn decode_embedding(resp: &rmpv::Value) -> Result<Vec<f32>> {
 
 /// One blocking framed request/response against the sidecar socket. A fresh
 /// connection per call; the sidecar keys loaded models by id across connections.
+#[cfg(unix)]
 pub(super) fn round_trip(socket_path: &str, req: &rmpv::Value) -> Result<rmpv::Value> {
     let mut body = Vec::new();
     rmpv::encode::write_value(&mut body, req).context("encode request")?;
@@ -170,6 +171,14 @@ pub(super) fn round_trip(socket_path: &str, req: &rmpv::Value) -> Result<rmpv::V
     let mut buf = vec![0u8; n];
     stream.read_exact(&mut buf)?;
     rmpv::decode::read_value(&mut &buf[..]).context("decode response")
+}
+
+/// Non-unix hosts cannot reach a sidecar socket.
+#[cfg(not(unix))]
+pub(super) fn round_trip(socket_path: &str, _req: &rmpv::Value) -> Result<rmpv::Value> {
+    Err(anyhow!(
+        "connect sidecar at {socket_path}: unix sockets are unavailable on this platform"
+    ))
 }
 
 pub(in crate::backend) fn map_get<'a>(

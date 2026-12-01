@@ -221,6 +221,7 @@ fn a_frame_no_picture_accounts_for_loses_the_pairing() {
     assert_eq!(p.pop(), Err(PairingLost));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_sim_clock_publishes_sync_pairs_on_the_bus() {
     let dir = tempfile::tempdir().unwrap();

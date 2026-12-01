@@ -265,6 +265,7 @@ pub(crate) fn directory_headers<R: Read + Seek>(
 }
 
 /// Room on the filesystem holding `dir` for `bytes` more.
+#[cfg(unix)]
 pub(crate) fn check_room(dir: &Path, bytes: u64, rel: &str) -> Result<(), ArchiveError> {
     let st = nix::sys::statvfs::statvfs(dir)
         .map_err(|e| ArchiveError(format!("payload {rel}: cannot read free space: {e}")))?;
@@ -276,6 +277,13 @@ pub(crate) fn check_room(dir: &Path, bytes: u64, rel: &str) -> Result<(), Archiv
             "payload {rel} declares {bytes} bytes; {free} are free"
         )));
     }
+    Ok(())
+}
+
+/// Non-unix hosts skip the free-space probe; the write itself reports a full
+/// disk.
+#[cfg(not(unix))]
+pub(crate) fn check_room(_dir: &Path, _bytes: u64, _rel: &str) -> Result<(), ArchiveError> {
     Ok(())
 }
 

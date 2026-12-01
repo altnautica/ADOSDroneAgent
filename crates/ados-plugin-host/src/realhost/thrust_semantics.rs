@@ -107,10 +107,18 @@ fn classify(fc: Option<FcRecord>, params: &Params) -> ThrustReading {
 /// rewrite normally changes the inode as well as the time.
 type Stamp = Option<(u64, SystemTime, u64)>;
 
+#[cfg(unix)]
 fn stamp(path: &Path) -> Stamp {
     use std::os::unix::fs::MetadataExt;
     let m = std::fs::metadata(path).ok()?;
     Some((m.ino(), m.modified().ok()?, m.len()))
+}
+
+/// Non-unix hosts have no inode: the stamp is the modification time and length.
+#[cfg(not(unix))]
+fn stamp(path: &Path) -> Stamp {
+    let m = std::fs::metadata(path).ok()?;
+    Some((0, m.modified().ok()?, m.len()))
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {

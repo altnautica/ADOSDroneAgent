@@ -9,6 +9,13 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+#[cfg(unix)]
 fn main() -> std::process::ExitCode {
     ados_logd::daemon::run()
+}
+
+#[cfg(not(unix))]
+fn main() -> std::process::ExitCode {
+    eprintln!("ados-logd: runs only on Linux (the drone and ground-station service); this build is for development on other hosts");
+    std::process::ExitCode::from(2)
 }

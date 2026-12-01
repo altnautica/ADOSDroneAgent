@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! End-to-end Unix-socket round trips through the plugin host with a `RealHost`.
 //!
 //! Where `round_trip.rs` proves the wire and gate, this proves the real

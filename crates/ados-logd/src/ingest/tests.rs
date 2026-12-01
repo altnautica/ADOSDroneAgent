@@ -1,5 +1,5 @@
 use super::*;
-use ados_protocol::logd::{EventFrame, LogFrame, TelemetryFrame};
+use ados_protocol::logd::{EventFrame, Level, LogFrame, TelemetryFrame};
 
 #[test]
 fn frame_class_maps_each_variant() {
@@ -13,6 +13,7 @@ fn frame_class_maps_each_variant() {
     assert_eq!(FrameClass::of(&hw), FrameClass::Hw);
 }
 
+#[cfg(unix)]
 #[test]
 fn high_severity_keeps_events_and_warn_plus_logs() {
     // Events and WARN/ERROR logs are preserved through backpressure.
@@ -55,6 +56,7 @@ fn high_severity_keeps_events_and_warn_plus_logs() {
     )));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn forward_drops_low_severity_when_channel_is_full() {
     // A one-slot channel: fill it, then a droppable frame is shed and the
@@ -84,6 +86,7 @@ async fn forward_drops_low_severity_when_channel_is_full() {
     assert_eq!(stats.dropped(FrameClass::Telemetry), 1);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn forward_drops_high_severity_only_after_the_bounded_wait() {
     // With no reader draining, a full one-slot channel forces even a
@@ -111,6 +114,7 @@ async fn forward_drops_high_severity_only_after_the_bounded_wait() {
     assert_eq!(stats.dropped(FrameClass::Event), 1);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn forward_signals_closed_channel() {
     let (tx, rx) = mpsc::channel::<IngestFrame>(1);
@@ -137,6 +141,7 @@ fn dropped_by_class_snapshot_has_all_classes() {
 
 /// Drive `serve_client` over a socket pair with the given frames on the
 /// wire, returning what reached the writer channel and the stats.
+#[cfg(unix)]
 async fn serve_wire(wire: Vec<u8>, operator: bool) -> (Vec<IngestFrame>, Arc<IngestStats>) {
     use tokio::io::AsyncWriteExt;
     let (mut producer, server) = UnixStream::pair().unwrap();
@@ -155,6 +160,7 @@ async fn serve_wire(wire: Vec<u8>, operator: bool) -> (Vec<IngestFrame>, Arc<Ing
 
 /// A plugin-plane peer cannot write under a core service's name: its log
 /// and event sources are namespaced, as are its metric and signal keys.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_plugin_peer_cannot_write_as_a_core_service() {
     let mut hw = ados_protocol::logd::HwSnapshot::new(4);
@@ -205,6 +211,7 @@ async fn a_plugin_peer_cannot_write_as_a_core_service() {
 /// supplementary group and nothing on the operator plane. The decision
 /// `is_operator_peer` makes on its credentials keeps it off the operator
 /// plane, so what it writes on the ingest socket stays `plugin:`-attributed.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_sensor_bus_reader_stays_plugin_attributed() {
     const SERVER_UID: u32 = 0;
@@ -235,6 +242,7 @@ async fn a_sensor_bus_reader_stays_plugin_attributed() {
 
 /// A frame that arrives whole but does not decode is skipped; the frames
 /// the producer batched behind it still reach the writer.
+#[cfg(unix)]
 #[tokio::test]
 async fn an_undecodable_frame_is_skipped_not_fatal() {
     let mut future = LogFrame::new(1, "s", Level::Info, "from a newer producer");

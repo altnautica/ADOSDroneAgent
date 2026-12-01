@@ -15,9 +15,11 @@
 
 pub mod acquire;
 pub mod adapter_plan;
+#[cfg(unix)]
 pub mod app_lane;
 pub mod aux_consumer;
 pub mod aux_peers;
+#[cfg(unix)]
 pub mod cmdsock;
 // The service entry (signal handling is unix-only; the pure-logic core above
 // still builds and tests on a non-Linux host).
@@ -35,6 +37,7 @@ pub mod mesh_events;
 pub mod pair_state;
 pub mod pairing;
 pub mod paths;
+#[cfg(unix)]
 pub mod pilot_relay;
 pub mod presence;
 pub mod receiver;

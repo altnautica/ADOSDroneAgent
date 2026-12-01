@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! The reactive lifecycle: enable, rotate and revoke without a restart.
 //!
 //! Three failures shared one cause — the daemon took a snapshot at boot where a

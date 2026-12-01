@@ -75,6 +75,7 @@ pub fn should_rediscover(
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn fingerprint_tracks_devices_and_their_links() {
         let root = tempfile::tempdir().unwrap();

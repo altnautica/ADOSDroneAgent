@@ -55,6 +55,7 @@ fn fractional_low_speed_truncates_to_whole_mbps() {
     assert_eq!(devs[0].speed_mbps, 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn interfaces_and_bus_roots_without_ids_are_skipped() {
     let dir = tempfile::tempdir().unwrap();

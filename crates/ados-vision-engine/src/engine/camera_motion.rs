@@ -92,6 +92,7 @@ impl VisionEngine {
 
     /// The flight controller runs on the simulation clock (see
     /// [`CameraMotionSetup::fc_on_sim_clock`]).
+    #[cfg(unix)]
     pub(super) fn fc_on_sim_clock(&self) -> bool {
         self.camera_motion().setup.fc_on_sim_clock
     }

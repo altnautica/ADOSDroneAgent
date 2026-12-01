@@ -165,6 +165,7 @@ fn trim_ascii_whitespace(b: &[u8]) -> &[u8] {
     &b[start..end]
 }
 
+#[cfg(unix)]
 fn write_text_0644(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -180,6 +181,7 @@ fn write_text_0644(path: &Path, text: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn write_bytes_0600(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -195,9 +197,30 @@ fn write_bytes_0600(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Non-unix hosts have no mode bits: the file keeps the ACL it inherits.
+#[cfg(not(unix))]
+fn write_text_0644(path: &Path, text: &str) -> std::io::Result<()> {
+    write_synced(path, text.as_bytes())
+}
+
+/// Non-unix hosts have no mode bits: the file keeps the ACL it inherits.
+#[cfg(not(unix))]
+fn write_bytes_0600(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_synced(path, bytes)
+}
+
+#[cfg(not(unix))]
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::File::create(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
@@ -226,6 +249,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn receiver_generates_id_and_psk_0600() {
         let dir = tempfile::tempdir().unwrap();

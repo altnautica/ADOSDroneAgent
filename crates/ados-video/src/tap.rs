@@ -30,14 +30,22 @@
 //! attached and no frame for [`VISION_TAP_PROGRESS_TIMEOUT`] ends as
 //! [`TapSessionEnd::Stalled`] and the decoder is restarted.
 
+#[cfg(unix)]
 use std::sync::Arc;
 use std::time::Duration;
 
-use ados_protocol::framebus::{mono_ns, FrameFormat};
+#[cfg(unix)]
+use ados_protocol::framebus::mono_ns;
+use ados_protocol::framebus::FrameFormat;
+#[cfg(unix)]
 use ados_protocol::tap::write_tap_frame;
+#[cfg(unix)]
 use tokio::io::{AsyncRead, AsyncReadExt};
+#[cfg(unix)]
 use tokio::net::UnixListener;
+#[cfg(unix)]
 use tokio::sync::watch;
+#[cfg(unix)]
 use tokio::time::timeout;
 
 use crate::process::ManagedProcess;
@@ -51,6 +59,7 @@ pub use crate::wfb_tee::WFB_TEE_PROGRESS_TIMEOUT as VISION_TAP_PROGRESS_TIMEOUT;
 /// Upper bound on a single engine write. A hung engine must not stall the whole
 /// tap (which would back-pressure ffmpeg into a false zombie restart): on a
 /// timeout the reframer drops that engine and keeps draining ffmpeg.
+#[cfg(unix)]
 const ENGINE_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Build the exact `ffmpeg` arg vector for the decoupled vision frame tap.
@@ -140,6 +149,7 @@ pub fn spawn_vision_tap(
 
 /// Bind the tap's serving socket, removing any stale socket file first so a
 /// leftover from a hard crash cannot make the bind fail with `EADDRINUSE`.
+#[cfg(unix)]
 pub fn bind_vision_tap(sink: &str) -> std::io::Result<UnixListener> {
     // A stale socket inode from a prior run is the only thing at this path (the
     // reframer is the sole writer); remove it best-effort before binding.
@@ -177,6 +187,7 @@ pub const ENGINE_IDLE_STOP: Duration = Duration::from_secs(30);
 ///   wedges the tap.
 /// - With `idle` set, the session ends [`TapSessionEnd::EngineIdle`] once no
 ///   engine has been attached for that long.
+#[cfg(unix)]
 pub async fn serve_tap_session<R>(
     listener: &UnixListener,
     mut engine: Option<tokio::net::UnixStream>,
@@ -299,6 +310,7 @@ where
 }
 
 /// Sleep until `deadline`, or forever when there is none.
+#[cfg(unix)]
 async fn sleep_until_opt(deadline: Option<tokio::time::Instant>) {
     match deadline {
         Some(d) => tokio::time::sleep_until(d).await,
@@ -309,6 +321,7 @@ async fn sleep_until_opt(deadline: Option<tokio::time::Instant>) {
 /// Serve a decoder's frames on `listener` until its stdout ends or the
 /// listener fails, with no idle stop. The lazy leg ([`crate::tap_lazy`]) runs
 /// [`serve_tap_session`] directly; this form serves a single fixed source.
+#[cfg(unix)]
 pub async fn run_vision_tap_server<R>(
     listener: UnixListener,
     stdout: R,
@@ -324,7 +337,9 @@ pub async fn run_vision_tap_server<R>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use ados_protocol::tap::{decode_tap_header, TAP_HEADER_LEN};
+    #[cfg(unix)]
     use tokio::net::UnixStream as ClientStream;
 
     #[test]
@@ -396,6 +411,7 @@ mod tests {
     /// The whole reframer seam: a fake ffmpeg stdout (an in-memory duplex pipe we
     /// feed fixed-size frames into) → the reframer → a connected engine client
     /// reads ADVT-headered frames back with the exact pixel bytes.
+    #[cfg(unix)]
     #[tokio::test]
     async fn reframer_serves_advt_frames_to_a_connecting_engine() {
         use tokio::io::AsyncReadExt as _;

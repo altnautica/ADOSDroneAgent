@@ -229,6 +229,10 @@ fn follow_occluded(name: &str, case: fn(u64, bool) -> (sim::Sim, follow::Follow)
 
 /// Trunks on the walker's way pass between it and a vehicle behind.
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "the intent-versus-ring margin is a few hundredths: another libm's trigonometry moves it"
+)]
 fn dst_follow_intent_keeps_the_subject_in_sight_past_trunks() {
     follow_occluded("trunks", follow::trunks);
 }

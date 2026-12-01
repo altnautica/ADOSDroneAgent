@@ -46,12 +46,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(unix)]
 use ados_protocol::ipc::bind_command_socket;
+#[cfg(unix)]
 use ados_protocol::ipc::supervise::serve_supervised;
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::paths;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 
 use super::lease::{check_lease_holder, lease_seconds_in_range};
 use super::{EncoderControl, EncoderState, VideoProfile};
@@ -75,6 +77,7 @@ const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 /// A failed bind is retried and a broken listener is bound again
 /// ([`serve_supervised`]). Video never waits on it: a rig whose run dir is not
 /// writable yet still streams, and becomes retargetable once the bind lands.
+#[cfg(unix)]
 pub async fn serve(
     control: Arc<EncoderControl>,
     path: &Path,
@@ -92,6 +95,22 @@ pub async fn serve(
     let _ = std::fs::remove_file(path);
 }
 
+/// Non-unix twin of [`serve`]: the command socket is a unix socket, so it is
+/// never bound; the call parks until `shutdown` fires.
+#[cfg(not(unix))]
+pub async fn serve(
+    _control: Arc<EncoderControl>,
+    path: &Path,
+    shutdown: ados_protocol::shutdown::Shutdown,
+) {
+    tracing::warn!(
+        path = %path.display(),
+        "video-encoder command socket not served: unix sockets are unavailable on this platform"
+    );
+    shutdown.wait().await;
+}
+
+#[cfg(unix)]
 async fn handle_conn(stream: UnixStream, control: Arc<EncoderControl>) {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();

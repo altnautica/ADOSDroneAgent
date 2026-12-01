@@ -3,6 +3,7 @@
 
 use super::*;
 
+#[cfg(unix)]
 #[test]
 fn the_capture_root_is_created_or_reported_full() {
     let (_tmp, sys, root) = fixture(1000 * GIB, 800 * GIB);
@@ -35,6 +36,7 @@ fn the_capture_root_is_created_or_reported_full() {
     assert_eq!(pass.sidecar.capture_root, blocked.display().to_string());
 }
 
+#[cfg(unix)]
 #[test]
 fn refresh_passes_reuse_settled_sizes_and_remeasure_the_recording_one() {
     let (_tmp, sys, root) = fixture(1000 * GIB, 800 * GIB);
@@ -66,6 +68,7 @@ fn refresh_passes_reuse_settled_sizes_and_remeasure_the_recording_one() {
     assert!(cache.is_empty(), "a vanished session leaves the cache");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_roomy_volume_is_ok_and_untouched() {
     let (_tmp, sys, root) = fixture(1000 * GIB, 800 * GIB);
@@ -90,6 +93,7 @@ fn a_roomy_volume_is_ok_and_untouched() {
     assert_eq!(pass.sidecar.updated_ns, 7);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pass_writes_the_sidecar() {
     let (tmp, sys, root) = fixture(1000 * GIB, 800 * GIB);

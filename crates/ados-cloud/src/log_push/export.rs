@@ -259,7 +259,7 @@ pub(super) async fn uds_request(
 ) -> std::io::Result<(u16, Vec<u8>)> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let mut stream = tokio::net::UnixStream::connect(socket).await?;
+    let mut stream = ados_protocol::local_socket::UnixStream::connect(socket).await?;
     let mut head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
     if let Some(b) = body {
         head.push_str("Content-Type: application/json\r\n");

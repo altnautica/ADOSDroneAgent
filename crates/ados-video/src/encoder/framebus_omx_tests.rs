@@ -6,6 +6,7 @@ use super::*;
 /// The Cubie A7S as the HAL describes it (`encoder_api: vendor`) with
 /// `omxh264videoenc` present, the leg probed as ffmpeg exactly as the
 /// orchestrator probes a frame-bus camera.
+#[cfg(unix)]
 #[test]
 fn a_framebus_source_on_a_vendor_board_takes_the_omx_encoder() {
     let p = framebus_params(EncoderKind::Ffmpeg, Some(FrameFormat::Rgb24));

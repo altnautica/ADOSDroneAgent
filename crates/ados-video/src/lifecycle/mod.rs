@@ -26,7 +26,11 @@ use crate::mediamtx::MAIN_PATH;
 use crate::orchestrator::VideoOrchestrator;
 use crate::process::{kill_orphans, kill_publisher_orphans, ManagedProcess};
 use crate::sei_tap::sei_tap_args;
-use crate::tap::{self, spawn_vision_tap, ENGINE_IDLE_STOP};
+#[cfg(any(unix, test))]
+use crate::tap;
+#[cfg(unix)]
+use crate::tap::{spawn_vision_tap, ENGINE_IDLE_STOP};
+#[cfg(unix)]
 use crate::tap_lazy::{run_lazy_vision_tap, TapGeometry, TapLegState};
 use crate::wfb_tee::{drain_wfb_tee_stderr, orphan_pattern, spawn_wfb_tee, ProgressTracker};
 

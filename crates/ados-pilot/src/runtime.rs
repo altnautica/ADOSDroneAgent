@@ -234,7 +234,7 @@ impl Daemon {
         // Scans are stamped on the host's CLOCK_MONOTONIC: FC attitudes are
         // logged on it to level each scan at its capture.
         pilot.mono_ns = ados_protocol::framebus::mono_ns;
-        let vox = crate::world::VoxFeed::spawn(crate::world::navigation_map())?;
+        let vox = crate::world::navigation_feed()?;
         let core = Core {
             clock: self.clock,
             lockstep,

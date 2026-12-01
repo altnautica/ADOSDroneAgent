@@ -16,26 +16,41 @@
 //! [`TokenIssuer`] mints and verifies (HMAC-SHA256 over the sorted-caps
 //! payload, 600 s TTL). This server re-implements none of that; it composes it.
 
+#[cfg(unix)]
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
+#[cfg(unix)]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(unix)]
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
+#[cfg(unix)]
 use ados_protocol::plugin::{
     CapabilityToken, Envelope, TokenIssuer, PROTOCOL_VERSION, TELEMETRY_STATE_MAX_HZ,
     TELEMETRY_STATE_TOPIC, TOKEN_REFRESH_METHOD,
 };
+#[cfg(unix)]
 use rmpv::Value;
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(unix)]
 use tokio::net::UnixStream;
+#[cfg(unix)]
 use tokio::sync::{broadcast, mpsc};
+#[cfg(unix)]
 use tokio::task::{JoinError, JoinHandle, JoinSet};
 
+#[cfg(unix)]
 use crate::dispatch::{gate, Gate, Method};
+#[cfg(unix)]
 use crate::handlers::{self, Event, EventBus, PublishOutcome, SharedTopics};
+#[cfg(unix)]
 use crate::host::{HostError, HostResult, HostServices};
+#[cfg(unix)]
 use crate::invoke::{InvokeRegistry, InvokeRequest};
+#[cfg(unix)]
 use crate::token_secret::TokenMint;
 
 /// Default plugin socket directory. Part of the plugin wire contract: the
@@ -65,6 +80,7 @@ pub fn plugin_socket_path(socket_dir: &Path, plugin_id: &str) -> PathBuf {
 /// the old one. Anything else at the path (a file, a symlink, a directory
 /// another user owns) is removed first, so nothing but the host can write where
 /// the socket is bound.
+#[cfg(unix)]
 fn prepare_plugin_socket_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     match std::fs::symlink_metadata(dir) {
@@ -81,6 +97,7 @@ fn prepare_plugin_socket_dir(dir: &Path) -> std::io::Result<()> {
 /// Whether this process owns the file `meta` describes: its uid is the
 /// effective uid. The same check on Linux and macOS, where the plugin host
 /// runs as root and as the operator respectively.
+#[cfg(unix)]
 fn owned_by_this_process(meta: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt;
     meta.uid() == nix::unistd::geteuid().as_raw()
@@ -89,9 +106,11 @@ fn owned_by_this_process(meta: &std::fs::Metadata) -> bool {
 /// How long an accept loop waits after a failed `accept()` before trying again.
 /// Fixed, with no cap on attempts, so a socket recovers on its own once the
 /// transient condition (fd pressure) clears.
+#[cfg(unix)]
 pub(crate) const ACCEPT_RETRY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The shortest gap between two `telemetry.state` pushes to one plugin.
+#[cfg(unix)]
 const TELEMETRY_STATE_MIN_INTERVAL: Duration =
     Duration::from_millis(1000 / TELEMETRY_STATE_MAX_HZ as u64);
 
@@ -99,14 +118,17 @@ const TELEMETRY_STATE_MIN_INTERVAL: Duration =
 /// have running at once. Past it, the next slow call waits for one to finish,
 /// so a plugin flooding slow calls degrades to sequential instead of growing
 /// the task set without bound.
+#[cfg(unix)]
 const DETACHED_MAX_IN_FLIGHT: usize = 32;
 
 /// How long a new connection has to complete its `hello`. A peer that
 /// connects and stalls is dropped instead of holding a task and an fd.
+#[cfg(unix)]
 const HELLO_DEADLINE: Duration = Duration::from_secs(5);
 
 /// The largest frame accepted before the `hello` authenticates the peer. A
 /// hello is a token and a few fields; nothing larger is read until it verifies.
+#[cfg(unix)]
 const HELLO_MAX_FRAME: usize = 64 * 1024;
 
 /// Most connections one plugin socket serves at once: the main process, its
@@ -116,6 +138,7 @@ pub const PLUGIN_MAX_CONNECTIONS: usize = 16;
 
 /// The read size a frame body grows by, so a short or stalled frame never
 /// costs its announced length up front.
+#[cfg(unix)]
 const READ_CHUNK: usize = 64 * 1024;
 
 /// Errors raised while running one plugin's socket server.
@@ -127,6 +150,7 @@ pub enum ServerError {
 
 /// Wall-clock unix seconds, clamped to 0 before the epoch (a freshly booted
 /// SBC before NTP sync), matching the issuer's clamp.
+#[cfg(unix)]
 fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -135,6 +159,7 @@ fn now_secs() -> i64 {
 }
 
 /// Wall-clock unix milliseconds. Mirrors `events.now_ms`.
+#[cfg(unix)]
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -152,11 +177,13 @@ fn now_ms() -> i64 {
 /// each connection registers its own sender; [`push`](Self::push) hands a
 /// freshly minted token to every one of them, and each connection swaps its
 /// in-memory token and forwards a `token.refresh` event.
+#[cfg(unix)]
 #[derive(Default)]
 pub struct RefreshRegistry {
     inner: Mutex<HashMap<String, Vec<mpsc::Sender<CapabilityToken>>>>,
 }
 
+#[cfg(unix)]
 impl RefreshRegistry {
     pub fn new() -> Self {
         RefreshRegistry {
@@ -202,6 +229,7 @@ impl RefreshRegistry {
 /// A plugin RPC server bound to one socket. Holds the token issuer and the
 /// event bus shared with the rest of the host, plus the host-service facade the
 /// dispatcher routes host-coupled methods through.
+#[cfg(unix)]
 pub struct PluginIpcServer<H: HostServices> {
     socket_dir: PathBuf,
     token_issuer: Arc<TokenIssuer>,
@@ -220,6 +248,7 @@ pub struct PluginIpcServer<H: HostServices> {
     shared_topics: Arc<SharedTopics>,
 }
 
+#[cfg(unix)]
 impl<H: HostServices> PluginIpcServer<H> {
     pub fn new(
         socket_dir: impl AsRef<Path>,
@@ -393,6 +422,7 @@ impl<H: HostServices> PluginIpcServer<H> {
 }
 
 /// One accepted connection from a plugin runner.
+#[cfg(unix)]
 struct Connection<H: HostServices> {
     plugin_id: String,
     /// This connection's session, from [`HostServices::begin_session`], taken
@@ -423,19 +453,31 @@ struct Connection<H: HostServices> {
     shared_topics: Arc<SharedTopics>,
 }
 
+#[cfg(unix)]
 mod conn_state;
+#[cfg(unix)]
 mod delivery;
+#[cfg(unix)]
 mod dispatch;
+#[cfg(unix)]
 mod handshake;
+#[cfg(unix)]
 mod revoke;
+#[cfg(unix)]
 mod serve;
+#[cfg(unix)]
 mod subscribe;
+#[cfg(unix)]
 mod wire;
 
+#[cfg(unix)]
 use conn_state::*;
+#[cfg(unix)]
 use delivery::*;
+#[cfg(unix)]
 use dispatch::*;
+#[cfg(unix)]
 use wire::*;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

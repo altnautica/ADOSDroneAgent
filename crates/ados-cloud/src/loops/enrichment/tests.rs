@@ -203,6 +203,7 @@ fn build_native_enrichment_omits_cpu_on_first_tick_and_is_an_object() {
 /// not cascade into its neighbour.
 static STATE_SOCK_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+#[cfg(unix)]
 #[test]
 fn read_state_snapshot_lifts_fc_fields_from_a_socket() {
     let _guard = STATE_SOCK_ENV_LOCK

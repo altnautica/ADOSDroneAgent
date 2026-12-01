@@ -18,6 +18,7 @@
 //! the `bind-state` sidecar (`ados_protocol::paths::bind_state_json`) that any process can read lock-free.
 
 pub mod bind_event;
+#[cfg(unix)]
 pub mod control;
 pub mod fsm;
 pub mod iface;

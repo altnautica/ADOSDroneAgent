@@ -317,6 +317,7 @@ fn the_wallclock_stamp_follows_when_frames_arrive() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_framebus_source_takes_the_rockchip_vpu_when_mpp_is_present() {
     let p = framebus_params(EncoderKind::Ffmpeg, Some(FrameFormat::Rgb24));

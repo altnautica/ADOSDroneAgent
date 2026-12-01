@@ -1,5 +1,6 @@
 //! Enabled and DFS channel sets for an interface.
 
+#[cfg(target_os = "linux")]
 use super::*;
 
 /// The 5 GHz channel numbers this adapter can actually use for the link.

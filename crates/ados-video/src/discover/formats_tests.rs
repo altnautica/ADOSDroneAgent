@@ -94,6 +94,7 @@ fn the_offered_formats_stand_in_for_a_missing_capability_list() {
     assert_eq!(input_format(&r).as_deref(), Some("yuyv422"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_secondary_leg_finds_its_capabilities_by_device_path() {
     let r = usb_discovery(r#"["yuyv"]"#, YUYV_ONLY);

@@ -31,12 +31,15 @@
 //! The OLED/HDMI display layers (the `ados-display` crate) land separately.
 
 pub mod buttons;
+#[cfg(unix)]
 pub mod buttons_ipc;
 #[cfg(unix)]
 pub mod daemon;
+#[cfg(unix)]
 pub mod hid_cmd;
 pub mod input;
 pub mod paths;
+#[cfg(unix)]
 pub mod pic_ipc;
 pub mod pic_sidecar;
 pub mod pic_view;

@@ -116,10 +116,12 @@ impl std::error::Error for TxCmdError {}
 impl From<std::io::Error> for TxCmdError {
     fn from(e: std::io::Error) -> Self {
         // A UDP datagram to a closed loopback port draws an ICMP port-unreachable
-        // that surfaces on the next recv as ECONNREFUSED. That is the "no wfb_tx
-        // listening" case the respawn fallback exists for, so classify it rather
-        // than burying it in a generic io error.
-        if e.kind() == std::io::ErrorKind::ConnectionRefused {
+        // that surfaces on the next recv as ECONNREFUSED (WSAECONNRESET on
+        // Windows). That is the "no wfb_tx listening" case the respawn fallback
+        // exists for, so classify it rather than burying it in a generic io error.
+        let unreachable = e.kind() == std::io::ErrorKind::ConnectionRefused
+            || (cfg!(windows) && e.kind() == std::io::ErrorKind::ConnectionReset);
+        if unreachable {
             Self::Unreachable
         } else {
             Self::Io(e)

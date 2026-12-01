@@ -4,20 +4,24 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use super::{LaunchdManager, ProcessManager, SystemdManager};
+#[cfg(unix)]
+use super::LaunchdManager;
+use super::{ProcessManager, SystemdManager};
 
 /// Select the process-manager backend for the host OS: systemd on Linux,
 /// launchd on macOS, and an inert no-op manager anywhere else so the pure-logic
-/// core still builds and its tests run. Every backend type compiles on every
-/// host; only the runtime selection differs.
+/// core still builds and its tests run. Every backend type except launchd
+/// (which needs a unix uid) compiles on every host; only the runtime selection
+/// differs.
 pub fn select() -> Arc<dyn ProcessManager> {
     if cfg!(target_os = "linux") {
-        Arc::new(SystemdManager)
-    } else if cfg!(target_os = "macos") {
-        Arc::new(LaunchdManager)
-    } else {
-        Arc::new(NullManager)
+        return Arc::new(SystemdManager);
     }
+    #[cfg(unix)]
+    if cfg!(target_os = "macos") {
+        return Arc::new(LaunchdManager);
+    }
+    Arc::new(NullManager)
 }
 
 /// Inert backend for a host with no supported service manager. Every verb is a

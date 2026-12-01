@@ -46,6 +46,7 @@ async fn apply_keypair_rejects_a_bad_blob_before_touching_any_unit() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn write_atomic_sets_mode_and_content() {
     use std::os::unix::fs::PermissionsExt;

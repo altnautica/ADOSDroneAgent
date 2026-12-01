@@ -31,8 +31,8 @@ use ados_hid::buttons::{
     board_pins_or_default, default_button_mapping, merge_mapping, BUTTON_PINS,
 };
 use ados_hmi::press::{ButtonEvent, PressKind};
+use ados_protocol::local_socket::UnixStream;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 /// Depth of the channel from the reader task to the render loop. Presses are a

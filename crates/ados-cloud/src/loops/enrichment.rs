@@ -20,9 +20,11 @@
 //! match the heartbeat wire keys + the Convex `v.optional` validator surface
 //! (`cpuPercent`, `memoryUsedMb`, `services`, `fcConnected`, ...).
 
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
+#[cfg(unix)]
 use ados_protocol::state::read_state_value_blocking;
 use serde_json::{json, Map, Value};
 
@@ -33,6 +35,7 @@ pub use fc_services::{parse_systemctl_units, service_status};
 /// Max wall time to wait for one state-socket frame. The publisher streams ~10 Hz
 /// so a frame lands well inside this; on timeout the FC fields are simply omitted
 /// and the heartbeat never blocks on a stalled or absent router.
+#[cfg(unix)]
 const STATE_READ_TIMEOUT: Duration = Duration::from_millis(200);
 
 /// Max wall time for the `systemctl list-units` shell-out. Matches the Python

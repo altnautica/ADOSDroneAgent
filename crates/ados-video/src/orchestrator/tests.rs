@@ -1,5 +1,6 @@
 use std::sync::atomic::Ordering;
 
+#[cfg(unix)]
 use ados_protocol::shutdown::Shutdown;
 
 use super::*;
@@ -236,6 +237,7 @@ fn the_deferral_rule_is_a_bitrate_only_threshold_measured_against_the_live_rate(
 /// REAL capture settings, with the sidecar the swarm beacon reads following
 /// along. Everything here is production code except the loop body, which is
 /// copied from `run`'s select! arm.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_socket_promotion_retargets_the_real_orchestrator_and_the_sidecar() {
     let dir = tempfile::tempdir().unwrap();

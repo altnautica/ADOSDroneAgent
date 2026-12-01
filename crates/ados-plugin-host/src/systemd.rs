@@ -513,6 +513,7 @@ mod tests {
     /// plugin host, the exec allowlist, the socket-bind deny, the credential
     /// files under `/etc/ados` every unit hides, and the plugin's own data dir
     /// as its only writable path under the data root.
+    #[cfg(unix)]
     const RUST_UNIT_GOLDEN: &str = "\
 [Unit]
 Description=ADOS plugin com.example.rustplug
@@ -571,6 +572,7 @@ InaccessiblePaths=-/etc/ados/secrets -/etc/ados/plugin-keys -/etc/ados/pairing.j
 WantedBy=ados-supervisor.service
 ";
 
+    #[cfg(unix)]
     #[test]
     fn the_main_unit_text_is_pinned() {
         let m = PluginManifest::from_yaml_text(
@@ -625,6 +627,7 @@ WantedBy=ados-supervisor.service
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn unit_contains_slice_hardening_execstart_and_limits() {
         let unit = render(&subprocess_manifest(), &fhs(), &BTreeSet::new(), false);
@@ -679,6 +682,7 @@ WantedBy=ados-supervisor.service
         assert!(!wall.contains("ADOS_CLOCK_FEED"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_layout_follows_the_paths_it_is_built_against() {
         // A per-user install (the macOS workstation) moves every host path;
@@ -715,6 +719,7 @@ WantedBy=ados-supervisor.service
         assert!(unit.contains("BindPaths=/Users/op/.ados/plugin-data/com.example.thermal-lepton\n"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_bin_entrypoint_resolves_to_this_hosts_binary_or_is_refused() {
         let arch_os = host_arch_os();
@@ -739,6 +744,7 @@ WantedBy=ados-supervisor.service
         assert_eq!(err.0, format!("incompatible: no binary for {arch_os}"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_http_plugin_gets_its_http_dir_bound_writable() {
         let m = PluginManifest::from_yaml_text(
@@ -757,6 +763,7 @@ WantedBy=ados-supervisor.service
         assert!(!plain.contains("plugin-http"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_unit_reaches_its_own_socket_and_data_dirs_and_no_other_plugins() {
         // Two plugins on one box. Each unit hides the whole run dir and binds

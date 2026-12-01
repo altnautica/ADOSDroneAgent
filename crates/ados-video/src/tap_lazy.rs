@@ -17,17 +17,25 @@
 //! released when the engine has been gone for the idle window or the leg ends.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+#[cfg(unix)]
 use std::sync::Arc;
 use std::time::Duration;
 
 use ados_protocol::framebus::FrameFormat;
+#[cfg(unix)]
 use tokio::net::UnixListener;
 
+#[cfg(unix)]
 use crate::process::ManagedProcess;
+#[cfg(unix)]
 use crate::profile::ipc::APPLY_TIMEOUT;
+#[cfg(unix)]
 use crate::profile::lease::{LeaseGuard, VISION_LEASE_HOLDER};
+#[cfg(unix)]
 use crate::profile::EncoderControl;
+#[cfg(unix)]
 use crate::tap::{serve_tap_session, TapSessionEnd};
+#[cfg(unix)]
 use crate::wfb_tee::{drain_wfb_tee_stderr, ProgressTracker};
 
 /// Fixed wait before the decoder is respawned after it exited, stalled or
@@ -64,6 +72,7 @@ impl TapLegState {
 /// Run the lazy leg until the listener fails. `spawn` starts one decoder with
 /// stdout captured (normally [`crate::tap::spawn_vision_tap`]). `control` is
 /// the encoder the leg holds the vision lease on.
+#[cfg(unix)]
 pub async fn run_lazy_vision_tap<F>(
     listener: UnixListener,
     geometry: TapGeometry,
@@ -148,6 +157,7 @@ pub async fn run_lazy_vision_tap<F>(
 }
 
 /// Take the vision lease and wait for the encoder to apply it.
+#[cfg(unix)]
 async fn hold_vision_lease(control: &Arc<EncoderControl>) -> LeaseGuard {
     let (guard, generation) = control.hold_lease(VISION_LEASE_HOLDER);
     match control.wait_applied(generation, APPLY_TIMEOUT).await {
@@ -161,7 +171,7 @@ async fn hold_vision_lease(control: &Arc<EncoderControl>) -> LeaseGuard {
     guard
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::config::CameraConfig;

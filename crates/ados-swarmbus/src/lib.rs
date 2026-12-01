@@ -70,6 +70,7 @@ pub mod beacon;
 pub mod bus;
 pub mod config;
 pub mod crypto;
+#[cfg(unix)]
 pub mod daemon;
 pub mod fleet_join;
 pub mod frame;
@@ -78,6 +79,7 @@ pub mod neighbors;
 pub mod publish;
 pub mod radio;
 pub mod schedule;
+#[cfg(unix)]
 pub mod service;
 pub mod vehicle;
 
@@ -89,6 +91,7 @@ pub use frame::SwarmFrameKind;
 pub use ingest::{ingest_frame, Ingest, IngestReject};
 pub use neighbors::{Neighbor, NeighborTable, Recorded, SwarmCounters, MAX_NEIGHBORS};
 pub use schedule::{BEACON_HZ, BEACON_JITTER_MS, BEACON_PERIOD};
+#[cfg(unix)]
 pub use service::run;
 pub use vehicle::{beacon_from_state, MIN_USABLE_FIX_TYPE};
 

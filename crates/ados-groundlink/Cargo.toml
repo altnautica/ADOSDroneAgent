@@ -30,10 +30,6 @@ ados-protocol = { workspace = true, features = ["tracing-layer"] }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
 bytes = { workspace = true }
-# The installed-plugin inventory (id + contract version) the aux node-identity
-# consumer compares a peer against, so a version mismatch across an
-# upgrade-mixed pair is surfaced instead of silently misreading the plugin wire.
-ados-plugin-host = { path = "../ados-plugin-host" }
 # The ONE mediamtx config generator (air, ground and cloud-relay profiles) plus
 # the shared port defaults and the managed mediamtx process. `--ground-video`
 # renders and runs the ground media server through it, so the ground station
@@ -80,6 +76,13 @@ mdns-sd = "0.13"
 sd-notify = { workspace = true }
 tracing-journald = { workspace = true }
 nix = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+# The installed-plugin inventory (id + contract version) the aux node-identity
+# consumer compares a peer against, so a version mismatch across an
+# upgrade-mixed pair is surfaced instead of silently misreading the plugin wire.
+# Only the daemon reads it, and the daemon is unix-only.
+ados-plugin-host = { path = "../ados-plugin-host" }
 
 [dev-dependencies]
 tempfile = "3"

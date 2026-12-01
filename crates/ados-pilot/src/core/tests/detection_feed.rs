@@ -4,15 +4,23 @@
 //! pilot subscribes to and into its feed: the walker is placed where the
 //! camera saw them.
 
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use ados_protocol::pilot::MoverKind;
 use ados_protocol::vision_rpc::owned_model_id;
-use serde_json::{json, Value};
+#[cfg(unix)]
+use serde_json::json;
+use serde_json::Value;
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::harness::World;
-use crate::events::{run, TOPIC_DETECTION};
+#[cfg(unix)]
+use crate::events::run;
+use crate::events::TOPIC_DETECTION;
+#[cfg(unix)]
 use crate::geo;
 use crate::obstacles::Mover;
 
@@ -30,6 +38,7 @@ const YAW: f32 = -2.356;
 /// What the plugin host's event export does for the pilot's subscription:
 /// it answers the subscribe line, then sends the event on `topic` only when
 /// the pilot asked for that topic. What the pilot's client hands on.
+#[cfg(unix)]
 async fn through_export(topic: &str, payload: Value) -> Option<(String, Value)> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("_events.sock");
@@ -72,6 +81,7 @@ fn placed(topic: &str, payload: &Value) -> Vec<Mover> {
     w.p.obstacles.movers.list(w.now).copied().collect()
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_walker_the_camera_tracks_is_placed_through_the_export() {
     let batch: Value = serde_json::from_str(BATCH).unwrap();

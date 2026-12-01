@@ -4,11 +4,12 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+#[cfg(unix)]
 use super::bringup::DIRECT_ROLE_REQUEST;
 use super::gateway::{gateway_mode_for, gw_mode_args, pinned_gateway};
-use super::iface::{
-    driver_mesh_iface, pick_mesh_iface, published_mesh_adapter, ROLE_SIDECAR_MAX_AGE,
-};
+#[cfg(unix)]
+use super::iface::{driver_mesh_iface, pick_mesh_iface};
+use super::iface::{published_mesh_adapter, ROLE_SIDECAR_MAX_AGE};
 use super::secure_join::{
     bat_member, channel_freq_mhz, mesh_passphrase, parse_iw_info, wpa_supplicant_conf,
 };
@@ -188,6 +189,7 @@ fn no_usable_publication_reads_as_none() {
     assert_eq!(published_mesh_adapter("relay", dir.path(), now), None);
 }
 
+#[cfg(unix)]
 /// A fake `/sys/class/net` wireless netdev bound to `driver`.
 fn fake_netdev(sys: &Path, iface: &str, driver: &str) {
     let dev = sys.join(iface);
@@ -198,6 +200,7 @@ fn fake_netdev(sys: &Path, iface: &str, driver: &str) {
     std::os::unix::fs::symlink(&drv, dev.join("device/driver")).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn pick_prefers_override_then_published_then_driver_roles() {
     let sys = tempfile::tempdir().unwrap();
@@ -222,6 +225,7 @@ fn pick_prefers_override_then_published_then_driver_roles() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_single_control_radio_carries_the_mesh() {
     let sys = tempfile::tempdir().unwrap();
@@ -240,6 +244,7 @@ fn bat_membership_reads_the_sysfs_link() {
     assert!(!bat_member(sys.path(), "wlan9", "bat0"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn missing_identity_asks_the_supervisor_for_direct() {
     let dir = tempfile::tempdir().unwrap();

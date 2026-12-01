@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ados_protocol::logd::emitter::{EventEmitter, IngestEmitter};
-use tokio::sync::{broadcast, watch};
+#[cfg(unix)]
+use tokio::sync::broadcast;
+use tokio::sync::watch;
 
 use crate::bitrate::{new_enabled, new_snapshot, EnabledHandle, SnapshotHandle};
 use crate::cmdsock::TxPowerState;
@@ -42,6 +44,7 @@ pub(super) struct Service<'a> {
     pub(super) bitrate_snapshot: SnapshotHandle,
     pub(super) adaptive_enabled: EnabledHandle,
     pub(super) tx_power: Arc<TxPowerState>,
+    #[cfg(unix)]
     pub(super) aux_app_tx: broadcast::Sender<(u8, Vec<u8>)>,
     pub(super) operating_channel: Arc<AtomicU64>,
     pub(super) hop_state: Arc<tokio::sync::Mutex<HopState>>,
@@ -96,6 +99,7 @@ impl<'a> Service<'a> {
         // owner now, and it hands the two application channels back here over
         // `radio-aux.sock`'s `publish` op (see [`crate::aux_cmd`]), which is
         // what feeds this channel.
+        #[cfg(unix)]
         let (aux_app_tx, _) = broadcast::channel::<(u8, Vec<u8>)>(256);
         Service {
             cfg,
@@ -128,6 +132,7 @@ impl<'a> Service<'a> {
             // shared with the command socket. Process-lifetime like the adaptive flag, so
             // a live change survives a respawn and the heartbeat reports what is applied.
             tx_power: Arc::new(TxPowerState::new(cfg.tx_power_dbm, cfg.tx_power_max_dbm)),
+            #[cfg(unix)]
             aux_app_tx,
             // The live operating channel and the hop state are process-lifetime too,
             // like `retained_trio` and `tx_power`: a whole-group respawn after a

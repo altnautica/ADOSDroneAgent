@@ -376,7 +376,7 @@ fn native_payload(base: &HeartbeatBase) -> HeartbeatPayload {
         // the LAN routes read it fine. The re-pair state rides on either: the
         // radio may be down for the very bind a re-arm opened.
         radio: RadioBlock {
-            pair_rearm: ados_protocol::pair_proof::rearm_view(&crate::daemon::pair_role_for(
+            pair_rearm: ados_protocol::pair_proof::rearm_view(&crate::config::pair_role_for(
                 base.profile.as_deref().unwrap_or_default(),
             )),
             // A delivered fleet slot waits for the vehicle to disarm before

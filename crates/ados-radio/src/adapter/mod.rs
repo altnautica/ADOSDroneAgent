@@ -39,7 +39,7 @@ pub use reg::{
 };
 pub use roles::{resolve_roles, tx_adapter, AdapterPlan, ResolvedAdapter};
 pub use select::{detect_all, DetectedAdapter, DetectionOutcome};
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use txpower::ScriptedTxPower;
 pub use txpower::{
     apply_tx_power_with, parse_iface_txpower, read_tx_power, set_tx_power_modal, tx_power_ramp,

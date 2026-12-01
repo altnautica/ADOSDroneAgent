@@ -34,12 +34,16 @@
 
 use std::path::Path;
 
+#[cfg(unix)]
 use ados_protocol::ipc::{bind_command_socket, serve_rpc};
+#[cfg(unix)]
 use serde::Deserialize;
+#[cfg(unix)]
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
+#[cfg(unix)]
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
 /// A validated manual-hop request handed to the hop supervisor. The supervisor
@@ -66,6 +70,7 @@ pub enum HopVerdict {
     Rejected { reason: &'static str },
 }
 
+#[cfg(unix)]
 impl HopVerdict {
     fn to_reply(&self) -> Value {
         match self {
@@ -87,6 +92,7 @@ pub struct CmdState {
     pub operating_channel: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
+#[cfg(unix)]
 #[derive(Debug, Deserialize)]
 struct Request {
     op: String,
@@ -96,6 +102,7 @@ struct Request {
 
 /// A request that has been parsed + format-validated and is ready to route. The
 /// channel-format rejection happens here (pure), before the supervisor is asked.
+#[cfg(unix)]
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     /// A coordinated hop to a known WFB channel.
@@ -107,6 +114,7 @@ enum Command {
 /// The outcome of parsing a request line: a routed [`Command`], or a terminal
 /// reply for a malformed/unknown/out-of-set request (answered without touching
 /// the supervisor).
+#[cfg(unix)]
 enum Parsed {
     Cmd(Command),
     Reply(Value),
@@ -115,6 +123,7 @@ enum Parsed {
 /// True when `channel` is one of the standard WFB channels. The hop target must
 /// be a known channel before the request is ever forwarded; the supervisor then
 /// re-asserts in-band/regulatory membership against the live enabled set.
+#[cfg(unix)]
 fn is_known_channel(channel: u8) -> bool {
     crate::channel::standard_channels()
         .iter()
@@ -124,6 +133,7 @@ fn is_known_channel(channel: u8) -> bool {
 /// Parse + format-validate one request line. Pure: no socket/supervisor access,
 /// fully unit-testable. Bad JSON, an unknown op, a missing channel, or a channel
 /// that is not a known WFB channel resolve to a terminal [`Parsed::Reply`].
+#[cfg(unix)]
 fn parse_command(line: &[u8]) -> Parsed {
     let req: Request = match serde_json::from_slice(line) {
         Ok(r) => r,
@@ -150,6 +160,7 @@ fn parse_command(line: &[u8]) -> Parsed {
 /// newline-terminated request -> one newline-terminated response (the trailing
 /// newline is added by the shared serve loop; the handler returns the response
 /// body).
+#[cfg(unix)]
 pub async fn serve(state: CmdState, sock_path: &Path) -> std::io::Result<()> {
     let listener = bind_command_socket(sock_path, 0o660)?;
     tracing::info!(path = %sock_path.display(), "radio command socket listening");
@@ -166,9 +177,19 @@ pub async fn serve(state: CmdState, sock_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Non-unix twin of [`serve`]: the radio command socket is a unix socket.
+#[cfg(not(unix))]
+pub async fn serve(_state: CmdState, _sock_path: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "unix sockets are unavailable on this platform",
+    ))
+}
+
 /// Parse + route one request. The parse half is pure (covered by tests); a
 /// `hop` is forwarded to the supervisor and the verdict awaited, a `status`
 /// reads the shared operating channel directly.
+#[cfg(unix)]
 async fn dispatch(line: &[u8], state: &CmdState) -> Value {
     match parse_command(line) {
         Parsed::Reply(v) => v,
@@ -189,6 +210,7 @@ async fn dispatch(line: &[u8], state: &CmdState) -> Value {
 /// resolves quickly. A closed channel (the hop supervisor is not running, e.g.
 /// auto-hop fully disabled) or a dropped reply both surface as `unavailable`
 /// rather than hanging the connection.
+#[cfg(unix)]
 async fn request_hop(channel: u8, state: &CmdState) -> Value {
     let (reply_tx, reply_rx) = oneshot::channel();
     let req = ManualHopRequest {
@@ -208,7 +230,7 @@ async fn request_hop(channel: u8, state: &CmdState) -> Value {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

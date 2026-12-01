@@ -351,6 +351,7 @@ mod tests {
         tokio::time::sleep(REPLY_GRACE * 2).await;
         assert!(fired.load(Ordering::SeqCst));
     }
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     /// A tempdir wired as a [`PairPaths`] pointing the config + key-dir + sentinel
@@ -392,6 +393,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn apply_keypair_writes_the_key_0600_and_persists_state() {
         let e = env();

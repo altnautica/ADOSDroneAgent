@@ -146,7 +146,13 @@ impl UsbGadgetManager {
         for fname in ["ncm.usb0", "rndis.usb0"] {
             let link = config.join(fname);
             if !link.exists() {
+                #[cfg(unix)]
                 std::os::unix::fs::symlink(gadget.join("functions").join(fname), &link)?;
+                #[cfg(not(unix))]
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Unsupported,
+                    "configfs gadget links need a unix host",
+                ));
             }
         }
 
@@ -454,6 +460,7 @@ pid-file=/run/ados/dnsmasq-usb0.pid\n";
         assert_eq!(conf, expected);
     }
 
+    #[cfg(unix)]
     #[test]
     fn build_gadget_tree_writes_descriptors_without_trailing_newline() {
         let dir = tempfile::tempdir().unwrap();
@@ -528,6 +535,7 @@ pid-file=/run/ados/dnsmasq-usb0.pid\n";
         assert!(m.build_gadget_tree().is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn teardown_removes_the_structural_tree_and_is_idempotent() {
         let dir = tempfile::tempdir().unwrap();

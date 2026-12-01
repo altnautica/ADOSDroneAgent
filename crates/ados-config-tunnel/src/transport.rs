@@ -211,7 +211,7 @@ pub(crate) mod mock {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) mod aux_fixture {
     //! A hardware-free stand-in for the whole aux bridge: two real
     //! [`AuxTunnelTransport`]s, one per rig, crossed so each one's egress lands
@@ -325,6 +325,7 @@ mod tests {
 
     /// The bridge itself: open handshake, aux encode, UDP hop, aux decode,
     /// channel filter — in both directions.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_tunnel_frame_crosses_the_aux_bridge_verbatim() {
         let pair = aux_fixture::crossed_pair().await;
@@ -340,6 +341,7 @@ mod tests {
     /// tunnel's reassembler: the aux downlink also carries the MAVLink tee, so
     /// this is the case that decides whether a telemetry batch can be pushed
     /// into the config path.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_frame_on_another_aux_channel_is_not_delivered_to_the_tunnel() {
         let pair = aux_fixture::crossed_pair().await;

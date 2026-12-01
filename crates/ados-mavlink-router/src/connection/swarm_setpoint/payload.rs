@@ -47,10 +47,12 @@ use ados_swarm::NeighborFix;
 
 /// State-snapshot key carrying this node's active precedence level, as
 /// `ModePrecedence::as_wire`. Absent reads as `hold`.
+#[cfg(any(unix, test))]
 pub const EXTRA_PRECEDENCE: &str = "swarm_precedence";
 
 /// State-snapshot key carrying this node's emergency condition (beacon status bit
 /// 2). Absent reads as false.
+#[cfg(any(unix, test))]
 pub const EXTRA_EMERGENCY: &str = "swarm_emergency";
 
 /// Parse the `/run/ados/swarm.sock` payload into the geodetic fixes the controller

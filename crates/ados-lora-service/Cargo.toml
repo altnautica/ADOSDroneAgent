@@ -39,6 +39,8 @@ tracing-subscriber = { workspace = true, optional = true }
 # Async serial for the E22 UART and the Meshtastic node, declared per crate
 # like the other serial consumers in the workspace.
 tokio-serial = { version = "5.4", optional = true }
+
+[target.'cfg(unix)'.dependencies]
 # CLOCK_MONOTONIC, the timeline the airtime ledger keeps within one boot.
 nix = { workspace = true, features = ["time"], optional = true }
 

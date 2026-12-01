@@ -76,8 +76,16 @@ mod writer;
 #[cfg(all(test, unix))]
 mod tests;
 
+/// A map whose `seq` has not advanced for longer than this, ms, is stale.
+pub const STALE_MS: u64 = 300;
+
+/// The pace of reopening a missing, broken or silent map file, ms: a
+/// Navigation restart that recreated the file is picked up, and a vehicle
+/// without a map pays one failed open a second.
+pub const REOPEN_MS: u64 = 1_000;
+
 #[cfg(unix)]
-pub use follower::{Follower, Planes, REOPEN_MS, STALE_MS};
+pub use follower::{Follower, Planes};
 #[cfg(unix)]
 pub use reader::{ReadStatus, VoxmapReader, READ_ATTEMPTS};
 #[cfg(unix)]

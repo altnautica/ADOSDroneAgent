@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! End-to-end Unix-socket round trips through the plugin host.
 //!
 //! A client built only from `ados-protocol` types (Envelope + frame) handshakes

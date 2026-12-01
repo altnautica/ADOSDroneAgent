@@ -15,10 +15,13 @@
 use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
@@ -30,8 +33,10 @@ use super::rekey::{self, RevocationCache};
 use super::relay_rekey::{self, RelayRekeyReceiver, RelayRekeyState};
 use super::DEFAULT_ACCEPT_WINDOW_S;
 
+#[cfg(unix)]
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bound on one request line.
+#[cfg(unix)]
 const MAX_REQUEST_BYTES: u64 = 64 * 1024;
 
 /// The pairing service: the accept window, the revocation cache and the relay
@@ -223,6 +228,7 @@ pub async fn reply_for_line(service: &PairingService, line: &[u8]) -> Value {
     service.handle_op(&op, args).await
 }
 
+#[cfg(unix)]
 async fn serve_connection(service: Arc<PairingService>, stream: UnixStream) {
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read.take(MAX_REQUEST_BYTES));
@@ -243,6 +249,7 @@ async fn serve_connection(service: Arc<PairingService>, stream: UnixStream) {
 /// Serve the RPC on `path` until `shutdown` resolves. A stale socket is
 /// unlinked first; the socket is root-only (0600) because approve and revoke
 /// admit or eject relays.
+#[cfg(unix)]
 pub async fn serve(
     path: &Path,
     service: Arc<PairingService>,
@@ -283,4 +290,17 @@ pub async fn serve(
     }
     let _ = std::fs::remove_file(path);
     Ok(())
+}
+
+/// Non-unix dev hosts have no pairing socket to bind.
+#[cfg(not(unix))]
+pub async fn serve(
+    _path: &Path,
+    _service: Arc<PairingService>,
+    _shutdown: impl Future<Output = ()>,
+) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "unix sockets are unavailable on this platform",
+    ))
 }

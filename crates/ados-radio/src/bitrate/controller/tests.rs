@@ -259,6 +259,7 @@ fn disabling_the_ladder_clears_the_ceiling() {
 /// End-to-end over a real unix socket + a real sidecar file: a rung change
 /// reaches `ados-video`'s command socket with the ladder's bitrate, and the
 /// steady state that follows sends nothing.
+#[cfg(unix)]
 #[tokio::test]
 async fn reconcile_publishes_over_the_socket_then_goes_quiet() {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};

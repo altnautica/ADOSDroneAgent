@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! `gnss-cmd.sock` round trips over a temp socket.
 
 use std::path::Path;

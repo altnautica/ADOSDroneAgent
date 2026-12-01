@@ -408,6 +408,7 @@ mod tests {
         assert_eq!(load_or_create_secret(&path).unwrap(), secrets[0]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_token_credential_carries_the_runner_keys() {
         let dir = tempfile::tempdir().unwrap();

@@ -8,6 +8,7 @@ use super::*;
 // ---------------------------------------------------------------------
 
 /// Cap on the reply read so a misbehaving service can't grow the buffer.
+#[cfg(unix)]
 pub(super) const COMMAND_REPLY_CAP: u64 = 64 * 1024;
 
 /// Budget for one GPIO or radio aux command-socket exchange. Both services
@@ -124,7 +125,7 @@ pub(super) async fn aux_subscribe_pump(
     path: &std::path::Path,
     tx: &tokio::sync::broadcast::Sender<(u8, Vec<u8>)>,
 ) -> std::io::Result<()> {
-    let mut stream = tokio::net::UnixStream::connect(path).await?;
+    let mut stream = ados_protocol::local_socket::UnixStream::connect(path).await?;
     stream.write_all(b"{\"op\":\"subscribe\"}\n").await?;
     stream.flush().await?;
 

@@ -10,6 +10,7 @@
 
 pub mod cmdsock;
 pub mod config;
+#[cfg(unix)]
 pub mod daemon;
 pub mod pps;
 pub mod service;

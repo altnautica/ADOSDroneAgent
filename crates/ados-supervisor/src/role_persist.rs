@@ -33,7 +33,7 @@ pub async fn persist_configured_role(sock: &Path, role: &str) -> Result<(), Stri
         body.len()
     );
     let exchange = async {
-        let mut stream = tokio::net::UnixStream::connect(sock)
+        let mut stream = ados_protocol::local_socket::UnixStream::connect(sock)
             .await
             .map_err(|e| format!("connect {}: {e}", sock.display()))?;
         stream
@@ -84,5 +84,5 @@ impl Supervisor {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

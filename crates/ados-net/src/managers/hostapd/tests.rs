@@ -1,6 +1,7 @@
 use super::*;
 use crate::cmd::testing::ScriptedRunner;
 use crate::cmd::CmdOut;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 fn mgr(dir: &std::path::Path, device_id: &str, runner: Arc<ScriptedRunner>) -> HostapdManager {
@@ -100,6 +101,7 @@ fn a_generated_passphrase_is_stable_across_restarts() {
     assert_eq!(on_disk, format!("{generated}\n"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_generated_passphrase_is_persisted_0600() {
     use std::os::unix::fs::PermissionsExt;
@@ -194,6 +196,7 @@ fn a_written_conf_always_carries_a_wpa2_legal_passphrase() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn hostapd_conf_is_byte_exact_with_0600_mode() {
     let dir = tempfile::tempdir().unwrap();
@@ -244,6 +247,7 @@ rsn_pairwise=CCMP\n";
     assert_eq!(mode, 0o600);
 }
 
+#[cfg(unix)]
 #[test]
 fn dnsmasq_conf_is_byte_exact_with_0644_mode() {
     let dir = tempfile::tempdir().unwrap();
@@ -271,6 +275,7 @@ no-resolv\n";
     assert_eq!(mode, 0o644);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn apply_ap_config_writes_passphrase_0600_with_trailing_newline() {
     let dir = tempfile::tempdir().unwrap();

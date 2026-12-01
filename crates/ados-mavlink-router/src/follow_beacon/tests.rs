@@ -1,12 +1,15 @@
 use super::gate::{Claimed, Dropped};
 use super::*;
 use crate::connection::ClientOrigin;
+#[cfg(unix)]
+use ados_protocol::follow_beacon::FOLLOW_BEACON_TOPIC;
 use ados_protocol::follow_beacon::{
-    EST_POS, EST_VEL, FOLLOW_BEACON_TOPIC, ORIGIN_GROUND_LINK, ORIGIN_ON_BOX, ORIGIN_RELAY,
+    EST_POS, EST_VEL, ORIGIN_GROUND_LINK, ORIGIN_ON_BOX, ORIGIN_RELAY,
 };
 use ados_protocol::ipc::{InjectorClaim, IpcPeer};
 use ados_protocol::mavlink::ardupilotmega::{FOLLOW_TARGET_DATA, HEARTBEAT_DATA};
 use ados_protocol::mavlink::{serialize_v2, MavHeader};
+#[cfg(unix)]
 use tokio::io::AsyncBufReadExt;
 
 mod strip_tests;
@@ -300,6 +303,7 @@ fn observe_judges_every_follow_target_frame_in_a_write() {
     assert_eq!(status["export_connected"], false);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_export_publishes_one_line_per_beacon_on_the_event_socket() {
     let dir = tempfile::tempdir().unwrap();

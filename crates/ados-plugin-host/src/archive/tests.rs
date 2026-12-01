@@ -255,6 +255,7 @@ fn only_files_the_manifest_runs_unpack_executable() {
     assert_eq!(mode("manifest.yaml"), 0o644);
 }
 
+#[cfg(unix)]
 /// A member the manifest does not name unpacks executable only when its
 /// content starts with an ELF or `#!` header, whatever its zip mode bits or
 /// its directory say.

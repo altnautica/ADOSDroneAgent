@@ -16,7 +16,7 @@ pub mod paths;
 pub mod status;
 pub mod validate;
 
-#[cfg(feature = "daemon")]
+#[cfg(all(feature = "daemon", unix))]
 pub mod daemon;
 #[cfg(feature = "daemon")]
 pub mod transport;

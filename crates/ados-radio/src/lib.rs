@@ -9,6 +9,7 @@
 //! FHSS hop supervisor and the TX liveness watchdog.
 
 pub mod adapter;
+#[cfg(unix)]
 pub mod aux_cmd;
 pub mod bitrate;
 pub mod channel;

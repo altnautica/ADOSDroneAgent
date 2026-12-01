@@ -35,7 +35,9 @@
 //! fields and their construction.
 
 mod client_framer;
-pub(crate) use client_framer::{ClientFramer, ConnFramers};
+pub(crate) use client_framer::ClientFramer;
+#[cfg(any(unix, test))]
+pub(crate) use client_framer::ConnFramers;
 mod framing;
 pub mod imu_fallback;
 pub mod injector_gate;

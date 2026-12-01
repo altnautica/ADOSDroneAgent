@@ -331,6 +331,15 @@ impl CloudConfig {
     }
 }
 
+/// The bind role for a resolved wire profile.
+pub(crate) fn pair_role_for(wire_profile: &str) -> String {
+    if wire_profile == "ground-station" {
+        "gs".to_string()
+    } else {
+        "drone".to_string()
+    }
+}
+
 impl CloudConfig {
     /// The agent profile in the WIRE form the receiver's fleet view
     /// discriminates on (`drone` | `ground-station` | `workstation` |

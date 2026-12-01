@@ -22,23 +22,34 @@
 //! IPC socket speaks, so no new framing.
 
 use std::future::Future;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
+#[cfg(unix)]
 use ados_protocol::plugin::{Envelope, PROTOCOL_VERSION};
 use rmpv::Value;
+#[cfg(unix)]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(unix)]
 use tokio::net::UnixStream;
 use tokio::task::JoinHandle;
 
+#[cfg(unix)]
 use crate::args::{arg_str, map_get};
-use crate::invoke::{InvokeRegistry, DEFAULT_INVOKE_TIMEOUT};
+use crate::invoke::InvokeRegistry;
+#[cfg(unix)]
+use crate::invoke::DEFAULT_INVOKE_TIMEOUT;
 
+#[cfg(unix)]
 mod handlers;
 
+#[cfg(unix)]
 use handlers::{err_response, handle_lifecycle, handle_request, handle_tool_invoke};
 
 /// The directory the control socket lives in. Root-only (`0700`) and outside the
@@ -52,11 +63,13 @@ pub const CONTROL_SOCKET_NAME: &str = "_control.sock";
 
 /// How long a caller has to deliver its request frame. A peer that connects and
 /// then stalls is dropped instead of pinning a task for the daemon's lifetime.
+#[cfg(unix)]
 const REQUEST_READ_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Most control connections served at once. The callers are the agent's own
 /// routes and the reconciler, one short request each; the cap bounds the tasks
 /// and fds a stuck caller can hold.
+#[cfg(unix)]
 const CONTROL_MAX_CONNECTIONS: usize = 32;
 
 /// The control method that applies a per-plugin config write to the live store.
@@ -147,6 +160,7 @@ pub trait LifecycleControl: Send + Sync {
     fn account(&self, plugin_id: &str, ensure: bool) -> Result<(), String>;
 }
 
+#[cfg(unix)]
 async fn serve_connection<H: ConfigControl>(
     host: Arc<H>,
     invoke: Arc<InvokeRegistry>,
@@ -183,6 +197,7 @@ async fn serve_connection<H: ConfigControl>(
 
 /// Read one length-prefixed request frame. `None` on a bad length or a short
 /// read.
+#[cfg(unix)]
 async fn read_request(stream: &mut UnixStream) -> std::io::Result<Option<Vec<u8>>> {
     let mut header = [0u8; HEADER_SIZE];
     stream.read_exact(&mut header).await?;
@@ -197,6 +212,7 @@ async fn read_request(stream: &mut UnixStream) -> std::io::Result<Option<Vec<u8>
 /// Create the control dir and lock it to its owner (`0700`). The daemon runs as
 /// root, so nothing but root can traverse to the socket inside it. A dir this
 /// process cannot lock down is an error, never a silently wider socket.
+#[cfg(unix)]
 pub(crate) fn prepare_control_dir(control_dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(control_dir)?;
     std::fs::set_permissions(control_dir, std::fs::Permissions::from_mode(0o700))
@@ -211,6 +227,7 @@ pub(crate) fn prepare_control_dir(control_dir: &Path) -> std::io::Result<()> {
 /// `lifecycle` is the reconciler the `token.rotate` / `plugin.reconcile`
 /// methods act through. `None` is a daemon with no reconciler, where those two
 /// methods answer with an explicit error.
+#[cfg(unix)]
 pub fn serve_control<H: ConfigControl + 'static>(
     host: Arc<H>,
     invoke: Arc<InvokeRegistry>,
@@ -252,5 +269,19 @@ pub fn serve_control<H: ConfigControl + 'static>(
     Ok((path, task))
 }
 
-#[cfg(test)]
+/// Non-unix dev hosts have no control socket to bind.
+#[cfg(not(unix))]
+pub fn serve_control<H: ConfigControl + 'static>(
+    _host: Arc<H>,
+    _invoke: Arc<InvokeRegistry>,
+    _lifecycle: Option<Arc<dyn LifecycleControl>>,
+    _control_dir: PathBuf,
+) -> std::io::Result<(PathBuf, JoinHandle<()>)> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "unix sockets are unavailable on this platform",
+    ))
+}
+
+#[cfg(all(test, unix))]
 mod tests;

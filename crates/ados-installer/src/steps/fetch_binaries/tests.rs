@@ -79,6 +79,7 @@ fn write_script(path: &Path, body: &str) {
     set_executable(path).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn exec_probe_detects_a_rejection_that_fills_the_stderr_pipe() {
     // A loader complaint big enough to fill the ~64 KiB pipe buffer. Reading
@@ -101,6 +102,7 @@ fn exec_probe_detects_a_rejection_that_fills_the_stderr_pipe() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn exec_probe_detects_a_glibc_rejection() {
     let dir = tempfile::tempdir().unwrap();

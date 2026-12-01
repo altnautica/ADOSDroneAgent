@@ -1,5 +1,6 @@
 use super::*;
 use crate::config::CameraConfig;
+#[cfg(unix)]
 use crate::profile::base_settings;
 use crate::profile::lease::test_support::spawn_applier;
 
@@ -168,6 +169,7 @@ async fn bad_requests_are_rejected_without_touching_the_encoder() {
     assert!(ctl.leases().is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_socket_round_trip_reaches_the_real_server() {
     let dir = tempfile::tempdir().unwrap();

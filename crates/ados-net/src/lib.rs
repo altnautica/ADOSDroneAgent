@@ -7,6 +7,7 @@
 
 pub mod captive;
 pub mod cmd;
+#[cfg(unix)]
 pub mod cmdsock;
 pub mod config;
 #[cfg(unix)]
@@ -23,6 +24,7 @@ pub mod throttle;
 
 // Re-export the surface a consumer (or the daemon) reaches for.
 pub use cmd::{CmdOut, CmdRunner, TokioCmdRunner};
+#[cfg(unix)]
 pub use cmdsock::CmdState;
 pub use config::UplinkConfig;
 pub use data_cap::{DataCapTracker, SysfsUsageSource, UsageSource};

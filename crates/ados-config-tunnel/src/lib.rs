@@ -42,9 +42,11 @@
 
 use std::time::Duration;
 
+#[cfg(unix)]
 pub mod cmdsock;
 pub mod config;
 pub mod config_client;
+#[cfg(unix)]
 pub mod daemon;
 pub mod injector;
 pub mod message;

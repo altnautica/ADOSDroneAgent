@@ -67,6 +67,7 @@ fn guard_allows_disjoint_usb_devices() {
     assert_eq!(guard_verdict(&target, &control2), GuardVerdict::Allow);
 }
 
+#[cfg(unix)]
 #[test]
 fn topo_walk_finds_bind_id_and_ancestors() {
     let dir = tempfile::tempdir().unwrap();

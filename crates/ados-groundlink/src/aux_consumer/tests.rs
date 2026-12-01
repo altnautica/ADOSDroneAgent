@@ -25,12 +25,18 @@ fn the_two_ends_of_the_lane_ask_for_the_same_buffer() {
     // that forgets the other is visible here.
     assert_eq!(AUX_RECV_BUFFER_BYTES, 4 * 1024 * 1024);
 }
+#[cfg(unix)]
 use ados_protocol::frame::HEADER_SIZE;
+#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use tokio::io::AsyncReadExt;
+#[cfg(unix)]
 use tokio::net::UnixListener;
+#[cfg(unix)]
 use tokio::sync::mpsc;
 
+#[cfg(unix)]
 /// A stand-in for the MAVLink router's republish seam: accepts one
 /// connection and decodes the length-prefixed frames off it onto a channel,
 /// exactly as the real seam's reader does. Frames arriving here have
@@ -67,6 +73,7 @@ fn heartbeat() -> Vec<u8> {
     ]
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_mavlink_datagram_reaches_the_republish_seam_byte_for_byte() {
     let dir = tempfile::tempdir().unwrap();
@@ -179,6 +186,7 @@ async fn two_v1_drones_on_distinct_system_ids_are_not_a_collision() {
 /// their slots explicitly instead.
 const TEST_SLOT: u8 = 1;
 
+#[cfg(unix)]
 #[tokio::test]
 async fn two_drones_on_one_system_id_are_reported_as_a_collision() {
     // Was a characterisation test: it pinned the fact that two aircraft on
@@ -246,6 +254,7 @@ async fn two_drones_on_one_system_id_are_reported_as_a_collision() {
     server.abort();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn two_drones_on_distinct_system_ids_are_not_a_collision() {
     // The steady state a correctly-addressed fleet is in, which must stay
@@ -278,6 +287,7 @@ async fn two_drones_on_distinct_system_ids_are_not_a_collision() {
     server.abort();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_damaged_frame_of_ours_is_counted_as_damage_not_dropped_silently() {
     // Past the magic and version checks, so this is our frame arriving
@@ -327,6 +337,7 @@ async fn a_damaged_frame_of_ours_is_counted_as_damage_not_dropped_silently() {
     server.abort();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_batched_datagram_republishes_every_frame_it_carried() {
     // The drone packs several frames into one datagram because the lane
@@ -378,6 +389,7 @@ async fn a_batched_datagram_republishes_every_frame_it_carried() {
     server.abort();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_payload_that_is_not_splittable_is_still_forwarded() {
     // A drone build predating batching sends one frame per datagram. If the
@@ -498,6 +510,7 @@ async fn each_framing_failure_mode_lands_in_its_own_counter() {
     assert_eq!(snap.datagrams_received, 3);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_other_channels_are_counted_and_ignored() {
     let dir = tempfile::tempdir().unwrap();
@@ -654,6 +667,7 @@ async fn every_datagram_lands_in_exactly_one_bucket() {
     assert_eq!(snap.app_command_unexpected, 1);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_full_loop_carries_a_datagram_from_the_wire_to_the_seam() {
     // End to end over real sockets: a datagram on the lane's loopback port,
@@ -1050,6 +1064,7 @@ async fn matching_plugin_contract_versions_are_not_flagged() {
     assert_eq!(snap.identity_plugin_version_mismatch, 0);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn mavlink_on_the_provisional_lane_never_reaches_the_router_or_slot_1() {
     // A drone this ground paired but has not yet addressed: its flight

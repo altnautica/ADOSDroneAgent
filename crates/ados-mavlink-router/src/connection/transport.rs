@@ -315,7 +315,13 @@ pub(crate) async fn udp_listen_lock_first_peer(
     window: Duration,
 ) -> Option<(BoxedReadHalf, BoxedWriteHalf, String, u32)> {
     let local = sock.local_addr().ok()?;
+    // Windows fails a peek into a buffer shorter than the datagram
+    // (WSAEMSGSIZE) instead of truncating it, so it peeks into a buffer that
+    // holds the largest UDP payload.
+    #[cfg(not(windows))]
     let mut probe = [0u8; 1];
+    #[cfg(windows)]
+    let mut probe = vec![0u8; 65_536];
     let peer = match tokio::time::timeout(window, sock.peek_from(&mut probe)).await {
         Ok(Ok((_, peer))) => peer,
         Ok(Err(e)) => {

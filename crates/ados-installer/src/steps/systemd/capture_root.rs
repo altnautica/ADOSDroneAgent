@@ -137,6 +137,7 @@ mod tests {
         capture_root_grant(Some(yaml))
     }
 
+    #[cfg(unix)]
     #[test]
     fn auto_and_covered_roots_need_no_dropin() {
         assert_eq!(capture_root_grant(None), CaptureRootGrant::Covered);
@@ -160,6 +161,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_explicit_root_elsewhere_is_granted() {
         assert_eq!(

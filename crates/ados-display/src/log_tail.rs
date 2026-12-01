@@ -7,9 +7,8 @@
 //! The request, the response and every line are bounded, so a wedged or
 //! runaway store costs the render loop a timeout, never memory.
 
-use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 use std::path::Path;
+#[cfg(unix)]
 use std::time::Duration;
 
 use serde_json::Value;
@@ -21,15 +20,28 @@ pub const TAIL_LINES: usize = 32;
 const MAX_LINE_CHARS: usize = 160;
 
 /// Hard ceiling on one response. A 32-row page is a few KiB.
+#[cfg(unix)]
 const MAX_RESPONSE_BYTES: u64 = 256 * 1024;
 
 /// Per-read and per-write timeout, matching the panel's agent polls.
+#[cfg(unix)]
 const IO_TIMEOUT: Duration = Duration::from_millis(900);
 
 /// Fetch the newest agent log lines, oldest first. `None` when the store is
 /// unreachable or answers with anything but a parseable page, so the page keeps
 /// showing nothing rather than a guess.
 pub fn fetch(socket: &Path) -> Option<Vec<String>> {
+    let raw = query(socket)?;
+    let body = http_body(&raw)?;
+    lines_from_page(&body)
+}
+
+/// One bounded query round-trip; the raw HTTP response.
+#[cfg(unix)]
+fn query(socket: &Path) -> Option<Vec<u8>> {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+
     let mut stream = UnixStream::connect(socket).ok()?;
     stream.set_read_timeout(Some(IO_TIMEOUT)).ok()?;
     stream.set_write_timeout(Some(IO_TIMEOUT)).ok()?;
@@ -40,8 +52,13 @@ pub fn fetch(socket: &Path) -> Option<Vec<String>> {
     stream.write_all(request.as_bytes()).ok()?;
     let mut raw = Vec::new();
     stream.take(MAX_RESPONSE_BYTES).read_to_end(&mut raw).ok()?;
-    let body = http_body(&raw)?;
-    lines_from_page(&body)
+    Some(raw)
+}
+
+/// The store's query socket is a Unix socket; elsewhere it is unreachable.
+#[cfg(not(unix))]
+fn query(_socket: &Path) -> Option<Vec<u8>> {
+    None
 }
 
 /// The body of a `200` response, de-chunked when the response is chunked.
@@ -103,8 +120,12 @@ fn lines_from_page(body: &[u8]) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::io::{Read, Write};
+    #[cfg(unix)]
     use std::os::unix::net::UnixListener;
 
+    #[cfg(unix)]
     fn page() -> String {
         serde_json::json!({
             "meta": {"source": "logd"},
@@ -119,6 +140,7 @@ mod tests {
     }
 
     /// Serve one canned response on a Unix socket and return its path.
+    #[cfg(unix)]
     fn serve_once(dir: &Path, response: String) -> std::path::PathBuf {
         let path = dir.join("logd-query.sock");
         let listener = UnixListener::bind(&path).unwrap();
@@ -134,6 +156,7 @@ mod tests {
 
     /// The store answers newest first; the pane shows oldest first, each line
     /// carrying its stored level so the page tints it.
+    #[cfg(unix)]
     #[test]
     fn a_query_page_becomes_level_prefixed_lines_oldest_first() {
         let dir = tempfile::tempdir().unwrap();
@@ -153,6 +176,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_chunked_response_is_decoded() {
         let dir = tempfile::tempdir().unwrap();
@@ -169,6 +193,7 @@ mod tests {
 
     /// No store, an error status, or a body that is not a page: no lines, never
     /// a fabricated one.
+    #[cfg(unix)]
     #[test]
     fn an_unreachable_or_failing_store_yields_nothing() {
         let dir = tempfile::tempdir().unwrap();

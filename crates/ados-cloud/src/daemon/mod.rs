@@ -27,7 +27,7 @@ use std::sync::Mutex;
 
 use ados_plugin_host::{Paths, PluginSupervisor};
 
-use crate::config::CloudConfig;
+use crate::config::{pair_role_for, CloudConfig};
 use crate::ground_station::{bridge as gs_bridge, CloudRelayBridge};
 use crate::loops::{aux_status, beacon, command_poll, enrichment, heartbeat};
 use crate::mqtt::{run_webrtc_signaling, MavlinkMqttRelay, MspMqttRelay};
@@ -102,15 +102,6 @@ pub(super) fn sd_ready() {}
 /// profile discrimination ([`CloudConfig::wire_profile`]).
 pub(super) fn auto_pair_role(config: &CloudConfig) -> String {
     pair_role_for(&config.wire_profile())
-}
-
-/// The bind role for a resolved wire profile.
-pub(super) fn pair_role_for(wire_profile: &str) -> String {
-    if wire_profile == "ground-station" {
-        "gs".to_string()
-    } else {
-        "drone".to_string()
-    }
 }
 
 /// Whether a per-tick relay POST may fire: the agent must be paired (have an api

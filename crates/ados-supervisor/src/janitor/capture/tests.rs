@@ -146,6 +146,7 @@ fn eviction_order_uploaded_oldest_first() {
     assert_eq!(plan_evictions(&sessions, 10_000, true), [1, 0]);
 }
 
+#[cfg(unix)]
 #[test]
 fn recording_sessions_are_counted_and_judged_by_their_newest_write() {
     let (_tmp, sys, root) = fixture(100 * GIB, 800 * GIB);
@@ -182,6 +183,7 @@ fn recording_sessions_are_counted_and_judged_by_their_newest_write() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn an_in_progress_session_is_never_evicted() {
     // Under the floor, eviction of un-uploaded sessions allowed.
@@ -200,6 +202,7 @@ fn an_in_progress_session_is_never_evicted() {
     assert_eq!(pass.sidecar.capture.sessions, 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_crashed_session_is_counted_and_evicted_only_with_the_flag() {
     let (_tmp, sys, root) = fixture(100 * GIB, GIB);
@@ -236,6 +239,7 @@ fn a_crashed_session_is_counted_and_evicted_only_with_the_flag() {
     assert_eq!(gone.sidecar.capture.sessions, 0);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_running_capture_keeps_every_recording_session() {
     let (tmp, sys, root) = fixture(100 * GIB, GIB);
@@ -285,6 +289,7 @@ fn excess_is_the_larger_of_overrun_and_floor_shortfall() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pass_evicts_uploaded_sessions_first_and_keeps_the_active_one() {
     // 4.9 GiB free under the 5 GiB floor: ~0.1 GiB must come off.

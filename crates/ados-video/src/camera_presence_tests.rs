@@ -36,11 +36,13 @@ impl Fake {
     }
 
     /// Enumerate `videoN` under a USB device with these ids.
+    #[cfg(unix)]
     fn usb_camera(&self, video: &str, vid: &str, pid: &str, serial: Option<&str>) {
         self.usb_camera_at("1-1", video, vid, pid, serial);
     }
 
     /// Enumerate `videoN` under the USB device on `port` with these ids.
+    #[cfg(unix)]
     fn usb_camera_at(&self, port: &str, video: &str, vid: &str, pid: &str, serial: Option<&str>) {
         let usb = self.path(&format!("devices/usb1/{port}"));
         let intf = usb.join(format!("{port}:1.0"));
@@ -55,6 +57,7 @@ impl Fake {
         std::os::unix::fs::symlink(&intf, class.join("device")).unwrap();
     }
 
+    #[cfg(unix)]
     fn unplug_usb(&self) {
         std::fs::remove_dir_all(self.path("sys_v4l")).unwrap();
         std::fs::create_dir_all(self.path("sys_v4l")).unwrap();
@@ -62,6 +65,7 @@ impl Fake {
     }
 
     /// Unplug the USB device on `port`, which enumerated `videoN`.
+    #[cfg(unix)]
     fn unplug_port(&self, port: &str, video: &str) {
         std::fs::remove_dir_all(self.path("sys_v4l").join(video)).unwrap();
         std::fs::remove_dir_all(self.path(&format!("devices/usb1/{port}"))).unwrap();
@@ -101,6 +105,7 @@ fn by_id<'a>(all: &'a [CameraPresence], id: &str) -> &'a CameraPresence {
     all.iter().find(|p| p.id == id).expect(id)
 }
 
+#[cfg(unix)]
 #[test]
 fn a_captured_camera_reads_missing_once_its_node_is_gone() {
     let f = Fake::new();
@@ -123,6 +128,7 @@ fn a_captured_camera_reads_missing_once_its_node_is_gone() {
     assert_eq!(front.device_path.as_deref(), Some(node.as_str()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_usb_fingerprint_finds_the_camera_wherever_its_node_is() {
     let f = Fake::new();
@@ -232,6 +238,7 @@ fn a_node_with_no_roster_mirrors_discovery_as_main() {
     assert_eq!(found[0].state, CameraState::Missing);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_camera_whose_frames_do_not_decode_is_an_error_not_a_lost_device() {
     let f = Fake::new();
@@ -249,6 +256,7 @@ fn a_camera_whose_frames_do_not_decode_is_an_error_not_a_lost_device() {
     assert_eq!(front.device_path.as_deref(), Some(node.as_str()));
 }
 
+#[cfg(unix)]
 #[test]
 fn identical_cameras_are_told_apart_by_their_source_nodes() {
     let f = Fake::new();
@@ -286,6 +294,7 @@ fn identical_cameras_are_told_apart_by_their_source_nodes() {
     assert_eq!(belly.device_path.as_deref(), Some(belly_node.as_str()));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_fingerprint_two_cameras_share_names_no_node() {
     let f = Fake::new();
@@ -314,6 +323,7 @@ fn a_fingerprint_two_cameras_share_names_no_node() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_secondary_never_takes_the_node_discovery_opened_for_the_primary() {
     let f = Fake::new();
