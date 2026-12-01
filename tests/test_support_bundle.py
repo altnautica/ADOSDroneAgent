@@ -138,7 +138,7 @@ class TestCollection:
             lambda: [("raw.txt", lambda: 'api_key: "leaked-secret-value"')],
         )
         collect(tmp_path)
-        body = (tmp_path / "raw.txt").read_text()
+        body = (tmp_path / "raw.txt").read_text(encoding="utf-8")
         assert "leaked-secret-value" not in body
         assert REDACTED in body
 

@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "macos"))]
 use super::handshake::*;
 use super::*;
 use crate::realhost::RealHost;

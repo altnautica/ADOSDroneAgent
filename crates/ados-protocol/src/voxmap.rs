@@ -73,7 +73,8 @@ mod reader;
 #[cfg(unix)]
 mod writer;
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;
 
 /// A map whose `seq` has not advanced for longer than this, ms, is stale.

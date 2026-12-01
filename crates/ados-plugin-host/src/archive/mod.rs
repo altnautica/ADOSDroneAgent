@@ -379,12 +379,16 @@ fn read_signature(
 }
 
 mod payload;
+mod room;
+
+pub(crate) use room::check_room;
 mod unpack;
 
 pub use payload::*;
 pub use unpack::*;
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod payload_tests;
 
 #[cfg(test)]

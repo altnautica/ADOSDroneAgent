@@ -188,7 +188,8 @@ async fn client(
     stats.clients.fetch_sub(1, Ordering::Relaxed);
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use crate::client::read_frame;

@@ -328,7 +328,8 @@ fn unpair_at(
     .map_err(|e| e.to_string())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use tokio::net::UnixListener;

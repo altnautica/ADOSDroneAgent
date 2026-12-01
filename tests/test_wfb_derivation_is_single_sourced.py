@@ -89,7 +89,7 @@ def test_the_wfb_derivation_has_exactly_one_definition_each() -> None:
     definitions: dict[str, list[str]] = {name: [] for name in SINGLE_SOURCED}
     for path in files:
         try:
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
         except OSError:
             continue
         rel = path.relative_to(CRATES).as_posix()
@@ -136,7 +136,9 @@ def test_no_crate_carries_a_second_standard_channel_table() -> None:
     carriers = [
         p.relative_to(CRATES).as_posix()
         for p in files
-        if re.search(r"^\s*(?:pub\s+)?const STANDARD_CHANNELS\s*:", p.read_text(), re.M)
+        if re.search(
+            r"^\s*(?:pub\s+)?const STANDARD_CHANNELS\s*:", p.read_text(encoding="utf-8"), re.M
+        )
     ]
     assert len(carriers) == 1 and carriers[0].startswith(CANONICAL), (
         f"the standard-channel table must live only in {CANONICAL}; found {carriers}"

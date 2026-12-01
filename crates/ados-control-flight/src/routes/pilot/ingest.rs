@@ -170,7 +170,8 @@ async fn send_demand(
         .map_err(std::io::Error::other)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

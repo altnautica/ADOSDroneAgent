@@ -282,7 +282,8 @@ fn int(v: i64) -> Yaml {
     Yaml::Number(v.into())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use axum::response::IntoResponse;

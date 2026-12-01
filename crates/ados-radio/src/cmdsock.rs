@@ -443,7 +443,8 @@ where
     json!({"ok": true, "effective_dbm": effective})
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 
