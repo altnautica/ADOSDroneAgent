@@ -23,6 +23,8 @@ import pytest
 import ados.plugins.runner as runner
 from ados.plugins.rpc import Envelope, encode_frame, read_frame
 
+pytestmark = pytest.mark.posix
+
 PLUGIN_ID = "com.example.lifecycle"
 
 MANIFEST = f"""\

@@ -39,6 +39,7 @@ async def _wait_for(predicate, timeout: float = 2.0) -> None:
     raise AssertionError("condition not met within timeout")
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_state_client_receives_the_initial_snapshot_then_updates(tmp_sock_dir):
     """The client decodes the snapshot sent on connect, then every published one."""

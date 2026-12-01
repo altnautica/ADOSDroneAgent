@@ -80,6 +80,7 @@ def test_no_restart_persists_only(files: Path, monkeypatch: pytest.MonkeyPatch) 
     assert calls == []
 
 
+@pytest.mark.posix
 def test_the_waited_switch_runs_the_same_transient_unit(monkeypatch: pytest.MonkeyPatch) -> None:
     import subprocess
 

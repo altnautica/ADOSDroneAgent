@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import subprocess
 
+import pytest
 from click.testing import CliRunner
 
 import ados.cli._main_status as cli_status
@@ -56,6 +57,7 @@ def test_native_status_composes_from_native_routes():
     assert data["completion_percent"] == "unknown"
 
 
+@pytest.mark.posix
 def test_uninstall_macos_boots_out_agents_and_purges(tmp_path, monkeypatch):
     """`ados uninstall --purge` on macOS boots out every LaunchAgent, removes the
     plists, and deletes `~/.ados`."""
@@ -95,6 +97,7 @@ def test_uninstall_macos_boots_out_agents_and_purges(tmp_path, monkeypatch):
     assert not ados_home.exists()
 
 
+@pytest.mark.posix
 def test_uninstall_macos_without_purge_keeps_home(tmp_path, monkeypatch):
     """Without --purge, the teardown boots out the agents but preserves ~/.ados."""
     home = tmp_path

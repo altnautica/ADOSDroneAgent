@@ -9,6 +9,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import pytest
+
 from ados.sdk import clock
 
 TICK = struct.Struct("<BBBBIQQd")
@@ -48,6 +50,7 @@ def test_sleep_waits_for_sim_time() -> None:
     asyncio.run(run())
 
 
+@pytest.mark.posix
 def test_the_feed_follows_a_relay_socket() -> None:
     with tempfile.TemporaryDirectory() as d:
         path = str(Path(d) / "relay.sock")
@@ -97,6 +100,7 @@ def _recv_exact(conn: socket.socket, n: int) -> bytes:
     return buf
 
 
+@pytest.mark.posix
 def test_done_registers_beside_the_relay_and_writes_the_golden_frame(monkeypatch) -> None:
     with tempfile.TemporaryDirectory() as d:
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

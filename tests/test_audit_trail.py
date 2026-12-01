@@ -149,7 +149,7 @@ def test_the_writer_and_the_janitor_name_the_same_file() -> None:
         import ados.core.paths as paths
 
         paths = importlib.reload(paths)
-        linux_path = str(paths.AUDIT_LOG)
+        linux_path = paths.AUDIT_LOG.as_posix()
     finally:
         platform_mod.system = real_system
         importlib.reload(paths)

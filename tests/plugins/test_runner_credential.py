@@ -68,6 +68,7 @@ def _write_credential(directory: Path, body: str) -> None:
     (directory / "ados-plugin-token").write_text(body, encoding="utf-8")
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_the_bridge_presents_the_credential_token(tmp_path, monkeypatch, sock_path):
     creds = tmp_path / "creds"

@@ -206,3 +206,4 @@ addopts = "--import-mode=importlib"
 # because `python -m pytest` happens to prepend the cwd; the bare `pytest`
 # console script CI runs does not, so state the dependency.
 pythonpath = ["."]
+markers = ["posix: needs a POSIX host (AF_UNIX sockets, fcntl, file modes, symlinks, /sys and /run paths, shell scripts)"]

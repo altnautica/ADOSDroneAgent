@@ -284,6 +284,7 @@ def test_emit_never_raises_even_on_bad_record():
 # --- shipper / socket behaviour -------------------------------------------
 
 
+@pytest.mark.posix
 def test_shipper_absent_socket_does_not_raise_or_block():
     # Point at a path that does not exist: connecting must fail silently and the
     # shipper must keep draining (and dropping) without raising.
@@ -311,6 +312,7 @@ def test_shipper_absent_socket_does_not_raise_or_block():
             assert not shipper.is_alive()
 
 
+@pytest.mark.posix
 def test_shipper_delivers_frames_to_a_live_socket():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "logd.sock")
@@ -363,6 +365,7 @@ def test_shipper_delivers_frames_to_a_live_socket():
             srv.close()
 
 
+@pytest.mark.posix
 def test_shipper_reconnects_after_socket_reset():
     # The shipper backoff is lazy; force it to retry immediately by zeroing the
     # backoff window after the first failure, then bring the socket up.
@@ -387,6 +390,7 @@ def test_shipper_reconnects_after_socket_reset():
             srv.close()
 
 
+@pytest.mark.posix
 def test_shipper_backoff_advances_and_window_blocks_retry():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "logd.sock")
@@ -398,6 +402,7 @@ def test_shipper_backoff_advances_and_window_blocks_retry():
         assert shipper._ensure_connected() is False
 
 
+@pytest.mark.posix
 def test_shipper_retries_at_a_fixed_pace_with_no_cap():
     """Repeated failures never stretch the wait: a store that restarts after
     a minute is reconnected to within one fixed interval, not 30 s later."""

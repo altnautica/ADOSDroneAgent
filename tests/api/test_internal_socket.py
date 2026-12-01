@@ -5,7 +5,11 @@ from __future__ import annotations
 import socket
 import stat
 
+import pytest
+
 from ados.api import internal_socket
+
+pytestmark = pytest.mark.posix
 
 
 def test_without_an_override_the_listener_is_the_run_dir_socket(

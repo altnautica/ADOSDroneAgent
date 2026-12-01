@@ -121,6 +121,7 @@ def _run(rig) -> subprocess.CompletedProcess:
     )
 
 
+@pytest.mark.posix
 def test_probation_marker_carries_what_the_boot_probe_verifies(rig):
     result = _run(rig)
     assert result.returncode == 0, result.stderr

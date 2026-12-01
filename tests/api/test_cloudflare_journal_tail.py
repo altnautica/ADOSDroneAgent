@@ -22,8 +22,11 @@ async def test_a_subscribe_after_journalctl_exits_spawns_a_new_one(monkeypatch) 
 
     async def short_lived_journal(*_argv, **kwargs):
         spawned.append(1)
-        # Prints one line and exits, as a journalctl that died would.
-        return await real_exec(sys.executable, "-c", "print('line')", **kwargs)
+        # Prints one line and exits, as a journalctl that died would. The raw
+        # write keeps the newline LF on every host, as journalctl's output is.
+        return await real_exec(
+            sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'line\\n')", **kwargs
+        )
 
     monkeypatch.setattr(cloud.shutil, "which", lambda _name: "/usr/bin/journalctl")
     monkeypatch.setattr(cloud.asyncio, "create_subprocess_exec", short_lived_journal)

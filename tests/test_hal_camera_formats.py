@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from ados.hal.camera import CameraType, _discover_usb_cameras
 from ados.hal.v4l2_formats import (
     best_mode,
@@ -65,6 +67,7 @@ class TestParseListFormatsExt:
 
 
 class TestV4l2Driver:
+    @pytest.mark.posix
     def test_reads_the_bound_driver_from_sysfs(self, tmp_path):
         dev = tmp_path / "devices" / "usb1" / "1-1" / "1-1:1.0"
         dev.mkdir(parents=True)

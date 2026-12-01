@@ -13,6 +13,8 @@ from ados.api.runtime import ApiRuntimeFacade
 from ados.core.ipc import StateIPCClient
 from tests.state_ipc_utils import StateSocketServer
 
+pytestmark = pytest.mark.posix
+
 
 class _Clock:
     def __init__(self) -> None:

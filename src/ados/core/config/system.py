@@ -192,14 +192,14 @@ class LoggingConfig(BaseModel):
     level: Literal["debug", "info", "warning", "error", "critical"] = "info"
     max_size_mb: int = Field(default=50, ge=1, le=4096)
     keep_count: int = Field(default=5, ge=1, le=100)
-    flight_log_dir: str = str(FLIGHT_LOGS_DIR)
+    flight_log_dir: str = FLIGHT_LOGS_DIR.as_posix()
     store: LogStoreConfig = LogStoreConfig()
 
 
 class PairingConfig(BaseModel):
     model_config = REBOOT_MODEL
 
-    state_path: str = str(PAIRING_JSON)
+    state_path: str = PAIRING_JSON.as_posix()
     convex_url: str = ""  # Convex HTTP endpoint for cloud pairing
     beacon_interval: int = Field(default=30, ge=5, le=3600)  # seconds
     heartbeat_interval: int = Field(default=60, ge=5, le=3600)  # seconds

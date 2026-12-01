@@ -15,6 +15,8 @@ import stat
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from ados.core import atomic
 
 
@@ -27,6 +29,7 @@ def _mode(path: Path) -> int:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.posix
 def test_atomic_write_bytes_happy_path(tmp_path: Path) -> None:
     target = tmp_path / "blob.bin"
     payload = b"\x00\x01\x02ados"
@@ -35,6 +38,7 @@ def test_atomic_write_bytes_happy_path(tmp_path: Path) -> None:
     assert _mode(target) == 0o600
 
 
+@pytest.mark.posix
 def test_atomic_write_bytes_mode_override(tmp_path: Path) -> None:
     target = tmp_path / "blob.bin"
     atomic.atomic_write_bytes(target, b"abc", mode=0o644)
@@ -67,6 +71,7 @@ def test_atomic_write_bytes_no_temp_files_left(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.posix
 def test_atomic_write_text_happy_path(tmp_path: Path) -> None:
     target = tmp_path / "note.txt"
     atomic.atomic_write_text(target, "hello world")
@@ -85,6 +90,7 @@ def test_atomic_write_text_encoding(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.posix
 def test_atomic_write_json_happy_path(tmp_path: Path) -> None:
     target = tmp_path / "data.json"
     obj = {"alpha": 1, "beta": [True, None, "x"]}
@@ -108,6 +114,7 @@ def test_atomic_write_json_indent_none_is_compact(tmp_path: Path) -> None:
     assert "\n" not in target.read_text()
 
 
+@pytest.mark.posix
 def test_atomic_write_json_mode_override(tmp_path: Path) -> None:
     target = tmp_path / "data.json"
     atomic.atomic_write_json(target, {"x": 1}, mode=0o644)
@@ -119,6 +126,7 @@ def test_atomic_write_json_mode_override(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.posix
 def test_atomic_write_calls_fsync_for_data_and_parent(tmp_path: Path) -> None:
     target = tmp_path / "synced.json"
     real_fsync = atomic.os.fsync

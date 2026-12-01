@@ -6,6 +6,7 @@ import json
 import os
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 
 import ados.cli.logs as logs_mod
@@ -170,6 +171,7 @@ def test_push_help_lists_options() -> None:
         assert opt in result.output
 
 
+@pytest.mark.posix
 def test_push_writes_request_and_renders_pushed(tmp_path, monkeypatch) -> None:
     from ados.services.cloud import log_push_trigger as trig
 
@@ -205,6 +207,7 @@ def test_push_writes_request_and_renders_pushed(tmp_path, monkeypatch) -> None:
     assert on_disk["kinds"] == ["logs"]
 
 
+@pytest.mark.posix
 def test_push_no_wait_reports_requested(tmp_path, monkeypatch) -> None:
     from ados.services.cloud import log_push_trigger as trig
 
@@ -239,6 +242,7 @@ def _agent_down(*_a, **_k):
     raise click.ClickException("Agent is not running")
 
 
+@pytest.mark.posix
 def test_push_non_root_delegates_to_loopback_api(monkeypatch) -> None:
     monkeypatch.setattr(os, "geteuid", lambda: 1000)
     captured: dict = {}
@@ -254,6 +258,7 @@ def test_push_non_root_delegates_to_loopback_api(monkeypatch) -> None:
     assert captured["json"]["wait"] is True
 
 
+@pytest.mark.posix
 def test_push_non_root_falls_back_to_seam_when_api_down(tmp_path, monkeypatch) -> None:
     from ados.services.cloud import log_push_trigger as trig
 
@@ -282,6 +287,7 @@ def test_push_non_root_falls_back_to_seam_when_api_down(tmp_path, monkeypatch) -
     assert json.loads(req.read_text())["kinds"] == ["logs"]
 
 
+@pytest.mark.posix
 def test_push_non_root_api_down_and_seam_denied_hints_sudo(monkeypatch) -> None:
     from ados.services.cloud import log_push_trigger as trig
 
@@ -387,6 +393,7 @@ def _stub_unix_server(socket_dir):
     return sock, server
 
 
+@pytest.mark.posix
 def test_real_unix_socket_query_export_and_tail(unix_socket_dir) -> None:
     import threading
 

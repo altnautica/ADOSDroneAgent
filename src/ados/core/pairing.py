@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hmac
 import json
 import os
@@ -13,6 +12,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+from ados.core import _flock
 from ados.core.atomic import atomic_write_json
 from ados.core.logging import get_logger
 from ados.core.paths import PAIRING_JSON
@@ -88,7 +88,7 @@ class PairingManager:
 
     def __init__(self, state_path: str = PAIRING_STATE_PATH):
         self._state_path = Path(state_path)
-        self._state: dict = {}
+        self._state: dict[str, Any] = {}
         self._last_loaded_mtime: float = 0.0
         self._load_state()
 
@@ -144,7 +144,7 @@ class PairingManager:
             deadline = time.monotonic() + WRITE_LOCK_TIMEOUT_S
             while True:
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    _flock.try_lock(fd, shared=False)
                     break
                 except BlockingIOError:
                     if time.monotonic() >= deadline:
@@ -153,7 +153,7 @@ class PairingManager:
             try:
                 yield
             finally:
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                _flock.unlock(fd)
         finally:
             os.close(fd)
 
@@ -193,7 +193,8 @@ class PairingManager:
     @property
     def is_paired(self) -> bool:
         self._maybe_reload()
-        return self._state.get("paired", False)
+        paired: bool = self._state.get("paired", False)
+        return paired
 
     @property
     def api_key(self) -> str | None:
@@ -214,7 +215,7 @@ class PairingManager:
         the empty string is returned and nothing is written.
         """
         self._maybe_reload()
-        code = self._state.get("pairing_code")
+        code: str | None = self._state.get("pairing_code")
         created_at = self._state.get("code_created_at", 0)
         if (
             not self._state.get("paired")
@@ -266,8 +267,9 @@ class PairingManager:
         """
         self._maybe_reload()
         if self._state.get("paired"):
-            return self._state.get("api_key", "")
-        cached = self._state.get("pending_api_key")
+            api_key: str = self._state.get("api_key", "")
+            return api_key
+        cached: str | None = self._state.get("pending_api_key")
         if cached:
             return cached
 
@@ -343,7 +345,7 @@ class PairingManager:
             return False
         return hmac.compare_digest(key.encode(), stored.encode())
 
-    def get_info(self) -> dict:
+    def get_info(self) -> dict[str, Any]:
         """Get pairing info for the /pairing/info endpoint."""
         self._maybe_reload()
         if self._state.get("paired", False):

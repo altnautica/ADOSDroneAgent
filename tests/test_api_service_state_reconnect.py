@@ -23,6 +23,8 @@ from ados.core.ipc import StateIPCClient
 from ados.services.api.__main__ import _state_ipc_reader
 from tests.state_ipc_utils import StateSocketServer
 
+pytestmark = pytest.mark.posix
+
 
 class _Log:
     """A no-op structlog-shaped sink so the reader can log without a real logger."""

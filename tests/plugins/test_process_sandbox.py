@@ -74,6 +74,7 @@ def test_resolve_binary_rejects_shell_meta(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.posix
 def test_resolve_binary_rejects_a_symlink_escaping_the_vendor_root(
     tmp_path: Path,
 ) -> None:
@@ -107,6 +108,7 @@ def test_resolve_binary_rejects_a_symlink_escaping_the_vendor_root(
     )
 
 
+@pytest.mark.posix
 def test_resolve_binary_allows_a_symlink_that_stays_inside(tmp_path: Path) -> None:
     """The escape check must not reject every symlink, only escaping ones.
 
@@ -137,6 +139,7 @@ def test_sandbox_spawn_denies_off_allowlist(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.posix
 def test_sandbox_spawn_runs_real_binary(tmp_path: Path) -> None:
     """The allowed path still works: an authorized binary spawns and exits 0."""
     _make_fake_vendor_binary(tmp_path, "ok-bin")

@@ -14,6 +14,8 @@ import pytest
 
 import ados.services.api.__main__ as api_main
 
+pytestmark = pytest.mark.posix
+
 
 class _DeadServer:
     """A uvicorn server whose serve() returns at once (e.g. startup failed)."""

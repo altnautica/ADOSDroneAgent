@@ -246,6 +246,7 @@ class TestFingerprints:
         # degrades to an empty fingerprint rather than raising.
         assert _usb_match("/dev/video99") == {}
 
+    @pytest.mark.posix
     def test_usb_match_reads_vid_pid_serial(self, tmp_path, monkeypatch):
         from ados.hal import camera as camera_mod
 

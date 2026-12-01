@@ -13,7 +13,6 @@ The path resolves the same way the front's proxy resolves it
 
 from __future__ import annotations
 
-import grp
 import os
 import socket
 from pathlib import Path
@@ -55,6 +54,8 @@ def bind_internal_socket(path: Path | None = None, backlog: int = 2048) -> socke
     grant follows once the group owns it. A dev host without the group still
     binds, owner-only.
     """
+    import grp  # POSIX-only; imported here so the module loads on any host.
+
     target = path if path is not None else internal_socket_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     try:

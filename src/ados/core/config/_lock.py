@@ -31,13 +31,13 @@ which every agent service has.
 from __future__ import annotations
 
 import errno
-import fcntl
 import os
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from ados.core import _flock
 from ados.core.paths import CONFIG_LOCK
 
 # The read path runs on eleven concurrent unit startups. A writer holds the
@@ -69,12 +69,12 @@ def _open_lock_file(path: Path) -> int | None:
         return None
 
 
-def _acquire(fd: int, operation: int, timeout_s: float) -> bool:
-    """Poll ``flock`` in non-blocking mode until ``timeout_s`` elapses."""
+def _acquire(fd: int, shared: bool, timeout_s: float) -> bool:
+    """Poll a non-blocking lock until ``timeout_s`` elapses."""
     deadline = time.monotonic() + max(timeout_s, 0.0)
     while True:
         try:
-            fcntl.flock(fd, operation | fcntl.LOCK_NB)
+            _flock.try_lock(fd, shared)
             return True
         except OSError as exc:
             if exc.errno not in (errno.EACCES, errno.EAGAIN):
@@ -88,20 +88,20 @@ def _acquire(fd: int, operation: int, timeout_s: float) -> bool:
 
 @contextmanager
 def _config_lock(
-    operation: int, timeout_s: float, path: Path | None = None
+    shared: bool, timeout_s: float, path: Path | None = None
 ) -> Iterator[bool]:
     lock_path = path if path is not None else CONFIG_LOCK
     fd = _open_lock_file(lock_path)
     if fd is None:
         yield False
         return
-    acquired = _acquire(fd, operation, timeout_s)
+    acquired = _acquire(fd, shared, timeout_s)
     try:
         yield acquired
     finally:
         try:
             if acquired:
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                _flock.unlock(fd)
         finally:
             os.close(fd)
 
@@ -116,7 +116,7 @@ def shared_config_lock(
     either way: see the module docstring on why a read never fails for
     want of a lock.
     """
-    with _config_lock(fcntl.LOCK_SH, timeout_s, path) as acquired:
+    with _config_lock(True, timeout_s, path) as acquired:
         yield acquired
 
 
@@ -130,5 +130,5 @@ def exclusive_config_lock(
     must abandon the write; writing anyway is the lost-update hazard this
     lock exists to prevent.
     """
-    with _config_lock(fcntl.LOCK_EX, timeout_s, path) as acquired:
+    with _config_lock(False, timeout_s, path) as acquired:
         yield acquired

@@ -191,7 +191,7 @@ class CameraLeg(BaseModel):
 
 class RecordingConfig(BaseModel):
     enabled: bool = False
-    path: str = str(RECORDINGS_DIR)
+    path: str = RECORDINGS_DIR.as_posix()
     max_duration_minutes: int = Field(default=30, ge=0, le=U32_MAX)
     # How long finished segments are kept, as a duration (`24h`, `7d`).
     retention: str = "24h"

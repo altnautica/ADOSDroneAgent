@@ -149,7 +149,7 @@ def main(argv: list[str]) -> int:
         print(f"ok: {SCHEMA_PATH} matches the model")
         return 0
     SCHEMA_PATH.parent.mkdir(parents=True, exist_ok=True)
-    SCHEMA_PATH.write_text(content, encoding="utf-8")
+    SCHEMA_PATH.write_text(content, encoding="utf-8", newline="\n")
     print(f"agent-config schema written to {SCHEMA_PATH}")
     return 0
 
