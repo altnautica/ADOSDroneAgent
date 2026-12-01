@@ -35,7 +35,7 @@ pytestmark = pytest.mark.skipif(
 
 def _rust_fingerprint_fields() -> list[str]:
     """The `BoardFingerprint` struct's serialized field names, in source order."""
-    src = RUST_WRITER.read_text()
+    src = RUST_WRITER.read_text(encoding="utf-8")
     match = re.search(
         r"pub struct BoardFingerprint \{(.*?)\n\}", src, re.DOTALL
     )
@@ -130,6 +130,6 @@ def test_python_no_longer_writes_the_sidecar():
     offenders = [
         str(p.relative_to(REPO_ROOT))
         for p in (REPO_ROOT / "src" / "ados").rglob("*.py")
-        if write_calls.search(p.read_text())
+        if write_calls.search(p.read_text(encoding="utf-8"))
     ]
     assert offenders == [], f"unexpected Python board.json writer: {offenders}"

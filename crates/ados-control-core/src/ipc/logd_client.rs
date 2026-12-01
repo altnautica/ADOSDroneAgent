@@ -386,7 +386,8 @@ fn de_chunk(body: &[u8]) -> Vec<u8> {
     out
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use serde_json::json;

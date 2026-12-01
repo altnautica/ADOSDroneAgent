@@ -61,7 +61,7 @@ class TestBoardProfiles:
         import yaml
 
         path = BOARDS_DIR / filename
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
         assert "vendor" in data
         assert "soc" in data

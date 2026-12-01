@@ -124,7 +124,8 @@ pub async fn serve_frames(
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use ados_protocol::ipc::{connect_with_retry, read_length_prefixed};

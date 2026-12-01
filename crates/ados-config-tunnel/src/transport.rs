@@ -211,7 +211,8 @@ pub(crate) mod mock {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 pub(crate) mod aux_fixture {
     //! A hardware-free stand-in for the whole aux bridge: two real
     //! [`AuxTunnelTransport`]s, one per rig, crossed so each one's egress lands

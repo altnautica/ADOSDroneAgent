@@ -449,7 +449,8 @@ async fn shipper_task(rx: mpsc::Receiver<EventFrame>, path: PathBuf, stats: Arc<
     run_shipper(rx, path, stats, encode_batch).await;
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use std::time::Duration;
 

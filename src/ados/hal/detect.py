@@ -87,7 +87,7 @@ _STEM = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def _parse(path: Path) -> BoardProfile | None:
-    data = yaml.safe_load(path.read_text())
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not data:
         return None
     profile = BoardProfile(**data)

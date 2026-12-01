@@ -110,7 +110,8 @@ fn clearing_the_singleton_locks_removes_dangling_symlinks_only() {
     clear_singleton_locks(dir.path()).unwrap();
 }
 
-#[cfg(unix)]
+// `nix` is a Linux-only dependency of this crate.
+#[cfg(target_os = "linux")]
 #[test]
 fn preparing_a_profile_creates_it_private_and_clears_the_locks() {
     use std::os::unix::fs::PermissionsExt;

@@ -283,5 +283,6 @@ pub fn serve_control<H: ConfigControl + 'static>(
     ))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;

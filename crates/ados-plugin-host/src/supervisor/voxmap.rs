@@ -118,7 +118,8 @@ fn hand_voxmap_dir(dir: &Path, owner: u32) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

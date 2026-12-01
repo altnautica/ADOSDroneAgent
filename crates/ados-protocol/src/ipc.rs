@@ -289,5 +289,6 @@ mod peer_class;
 pub use peer_class::bind_reader_socket;
 pub use peer_class::{classify_peer, PeerClass};
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;

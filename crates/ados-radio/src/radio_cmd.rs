@@ -230,7 +230,8 @@ async fn request_hop(channel: u8, state: &CmdState) -> Value {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 

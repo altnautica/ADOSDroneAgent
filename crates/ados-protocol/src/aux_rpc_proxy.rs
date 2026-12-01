@@ -328,5 +328,6 @@ pub struct AuxRpcResponseIngest {
     conn: Arc<Mutex<Option<UnixStream>>>,
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;

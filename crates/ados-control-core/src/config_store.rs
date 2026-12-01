@@ -294,7 +294,8 @@ pub fn section_path<'a>(root: &'a mut Mapping, keys: &[&str]) -> &'a mut Mapping
     keys.iter().fold(root, |map, key| section(map, key))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

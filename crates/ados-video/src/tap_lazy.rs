@@ -171,7 +171,8 @@ async fn hold_vision_lease(control: &Arc<EncoderControl>) -> LeaseGuard {
     guard
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use crate::config::CameraConfig;

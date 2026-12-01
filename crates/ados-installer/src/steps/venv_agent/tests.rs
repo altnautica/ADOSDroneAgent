@@ -446,7 +446,18 @@ fn fixture_clone() -> (tempfile::TempDir, PathBuf, String, String) {
     // very thing a SHA pin depends on.
     let clone = dir.path().join("clone");
     let c = clone.to_string_lossy().into_owned();
-    git(&["clone", "-q", "--depth", "1", &format!("file://{r}"), &c]);
+    // A host default of core.autocrlf=true (Windows) would check `marker` out
+    // with CRLF; the assertions compare the committed bytes.
+    git(&[
+        "clone",
+        "-q",
+        "-c",
+        "core.autocrlf=false",
+        "--depth",
+        "1",
+        &format!("file://{r}"),
+        &c,
+    ]);
     (dir, clone, old, tip)
 }
 

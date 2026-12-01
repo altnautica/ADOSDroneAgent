@@ -309,7 +309,8 @@ async fn serve(
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use crate::ipc::{IpcBroadcast, IPC_DECLARE_OFF_BOX_SOURCE};

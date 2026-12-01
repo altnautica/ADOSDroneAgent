@@ -108,6 +108,8 @@ fn only_a_host_service_off_the_plugin_plane_may_publish() {
     ));
 }
 
+// `getgroups` is not available on macOS.
+#[cfg(not(target_os = "macos"))]
 #[tokio::test]
 async fn the_connected_peer_is_read_with_its_supplementary_groups() {
     let (a, _b) = UnixStream::pair().unwrap();

@@ -136,5 +136,6 @@ async fn list_models(socket_path: &Path) -> Option<Value> {
     reply.error.is_none().then_some(reply.args)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;

@@ -451,5 +451,6 @@ pub fn flight_event_for(subscriber_id: &str, payload: &Value) -> bool {
     get(payload, "plugin_id").and_then(Value::as_str) == Some(subscriber_id)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests;

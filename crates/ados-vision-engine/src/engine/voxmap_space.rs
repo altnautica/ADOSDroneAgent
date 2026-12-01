@@ -210,7 +210,8 @@ impl VisionEngine {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use ados_protocol::voxmap::{VoxTier, VoxmapWriter, VOX_FREE};
@@ -329,6 +330,8 @@ mod tests {
     }
 
     /// A FIFO planted at the map's path costs one prompt refused open.
+    // `nix` is a Linux-only dependency of this crate.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_fifo_at_the_path_does_not_block_the_refresh() {
         let dir = tempfile::tempdir().unwrap();

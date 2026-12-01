@@ -245,7 +245,8 @@ pub async fn post_crsf_param_write(
     command_response(crsf_cmd(&crsf_cmd_sock(&state.paths.run_dir), &request).await)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
