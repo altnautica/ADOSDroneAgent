@@ -513,6 +513,7 @@ def test_a_role_change_alone_restarts_the_supervisor(
     assert calls == ["restart"]
 
 
+@pytest.mark.posix
 def test_the_switch_runs_the_supervisor_one_shot_as_a_transient_unit(
     monkeypatch,
 ) -> None:

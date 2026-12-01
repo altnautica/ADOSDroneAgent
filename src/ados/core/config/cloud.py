@@ -48,7 +48,7 @@ class ServerConfig(BaseModel):
 
 class CloudflareTunnelConfig(BaseModel):
     enabled: bool = False
-    token_path: str = str(CLOUDFLARE_TUNNEL_TOKEN_PATH)
+    token_path: str = CLOUDFLARE_TUNNEL_TOKEN_PATH.as_posix()
     service_name: str = "cloudflared"
     setup_url: str = ""
     api_url: str = ""

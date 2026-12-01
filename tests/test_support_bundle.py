@@ -11,6 +11,7 @@ import json
 import tarfile
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from ados.cli.support import REDACTED, collect, redact, support_bundle
@@ -186,6 +187,7 @@ class TestCommand:
         assert res.exit_code == 0, res.output
         assert out.exists()
 
+    @pytest.mark.posix
     def test_the_archive_is_not_world_readable(self, tmp_path, monkeypatch):
         # Redacted is not the same as public: redaction removes what we can
         # name, and is not a promise that nothing sensitive remains.

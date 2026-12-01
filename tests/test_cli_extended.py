@@ -621,6 +621,7 @@ def test_run_upgrade_passes_force_armed_to_the_installer() -> None:
     assert "--force-armed" in seen["argv"]
 
 
+@pytest.mark.posix
 def test_run_upgrade_actually_passes_the_profile_to_the_installer() -> None:
     """The decision is worthless unless it reaches the installer's argv.
 
@@ -667,6 +668,7 @@ def test_run_upgrade_actually_passes_the_profile_to_the_installer() -> None:
     assert argv[argv.index("--profile") + 1] == "ground_station"
 
 
+@pytest.mark.posix
 def test_run_upgrade_omits_the_flag_when_the_profile_is_unknown() -> None:
     """No marker on disk: fall back to the installer's own resolution rather
     than inventing a profile, which would be the same class of bug."""

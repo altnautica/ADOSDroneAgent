@@ -143,6 +143,7 @@ async def _connected(host_and_sock) -> tuple[FakeHost, PluginIpcClient]:
     return h, client
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_connect_sends_the_handshake_before_any_call(host) -> None:
     """`connect` is not just a socket open: it must announce the plugin.
@@ -158,6 +159,7 @@ async def test_connect_sends_the_handshake_before_any_call(host) -> None:
         await client.close()
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_a_request_carries_its_capability_and_gets_its_own_reply(host) -> None:
     """Correlation is by request id, not by arrival order.
@@ -178,6 +180,7 @@ async def test_a_request_carries_its_capability_and_gets_its_own_reply(host) -> 
         await client.close()
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_concurrent_requests_each_receive_their_own_response(host) -> None:
     """The correlation claim above, actually exercised concurrently."""
@@ -193,6 +196,7 @@ async def test_concurrent_requests_each_receive_their_own_response(host) -> None
         await client.close()
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_an_error_response_raises_rather_than_returning_a_shape(host) -> None:
     """A denied call must not read as a successful empty result.
@@ -210,6 +214,7 @@ async def test_an_error_response_raises_rather_than_returning_a_shape(host) -> N
         await client.close()
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_a_subscribed_event_reaches_the_callback(host) -> None:
     """Host-initiated events route to the topic's callback.
@@ -235,6 +240,7 @@ async def test_a_subscribed_event_reaches_the_callback(host) -> None:
         await client.close()
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_close_is_safe_before_and_after_connect(short_sock_dir: Path) -> None:
     """Teardown must not raise on a client that never connected.
@@ -249,6 +255,7 @@ async def test_close_is_safe_before_and_after_connect(short_sock_dir: Path) -> N
     await client.close()  # and again
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_a_callback_can_make_a_request_without_stalling_the_reader(host) -> None:
     """A delivery callback that calls back into the host must get its answer.
@@ -277,6 +284,7 @@ async def test_a_callback_can_make_a_request_without_stalling_the_reader(host) -
         await client.close()
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_host_closing_the_connection_is_observable_and_fails_calls_fast(
     host,
@@ -298,6 +306,7 @@ async def test_host_closing_the_connection_is_observable_and_fails_calls_fast(
         await client.close()
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_ctx_msp_sends_on_the_msp_write_capability(host) -> None:
     """A Python plugin reaches the MSP byte plane through the public context."""

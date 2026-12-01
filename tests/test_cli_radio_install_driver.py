@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 
 from ados.cli.radio import radio_group
@@ -38,6 +39,7 @@ def test_install_driver_advises_update_when_no_source():
     assert "ados update" in result.output
 
 
+@pytest.mark.posix
 def test_install_driver_runs_script_as_root():
     completed = MagicMock(returncode=0)
     with (
@@ -55,6 +57,7 @@ def test_install_driver_runs_script_as_root():
     assert argv[1].endswith("install-rtl8812eu.sh")
 
 
+@pytest.mark.posix
 def test_install_driver_elevates_with_sudo_when_not_root():
     completed = MagicMock(returncode=0)
     with (

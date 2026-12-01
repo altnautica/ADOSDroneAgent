@@ -132,7 +132,7 @@ class MeshConfig(BaseModel):
     interface_override: str | None = None
     carrier: Literal["802.11s", "ibss"] = "802.11s"
     mesh_id: str | None = None
-    shared_key_path: str = str(MESH_PSK_PATH)
+    shared_key_path: str = MESH_PSK_PATH.as_posix()
     # 2.4 GHz channels 1-13 only: the mesh carrier has no 5 GHz frequency map,
     # so any other value would silently land on channel 1.
     channel: int = Field(default=1, ge=1, le=13)

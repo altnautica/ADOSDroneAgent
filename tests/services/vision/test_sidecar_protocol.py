@@ -375,6 +375,7 @@ async def _connected_stream_pair() -> _StreamPair:
     return _StreamPair(reader, writer, drop_writer)
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_stream_round_trip_load_request():
     req = LoadModelRequest("m", "/p.rknn", 320, 320, "rgb24", ["a", "b"]).to_dict()
@@ -382,6 +383,7 @@ async def test_stream_round_trip_load_request():
     assert LoadModelRequest.from_dict(out) == LoadModelRequest.from_dict(req)
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_stream_round_trip_infer_response_with_detections():
     resp = proto.ok_response(
@@ -401,6 +403,7 @@ async def test_stream_round_trip_infer_response_with_detections():
     assert det["track_id"] == 3
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_read_message_rejects_zero_length_frame():
     pair = await _connected_stream_pair()
@@ -411,6 +414,7 @@ async def test_read_message_rejects_zero_length_frame():
     await pair.close()
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_read_message_returns_none_on_clean_eof():
     pair = await _connected_stream_pair()
@@ -451,6 +455,7 @@ class _MockBackend:
         )
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_server_handles_load_then_infer(unix_socket_dir):
     sock_path = str(unix_socket_dir / "vision-mock.sock")
@@ -488,6 +493,7 @@ async def test_server_handles_load_then_infer(unix_socket_dir):
     await _stop_server(serve_task)
 
 
+@pytest.mark.posix
 @pytest.mark.asyncio
 async def test_server_returns_error_for_unknown_op(unix_socket_dir):
     sock_path = str(unix_socket_dir / "vision-err.sock")

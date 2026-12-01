@@ -595,6 +595,7 @@ def test_fake_engine_captures_published_detections():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.posix
 async def test_end_to_end_frame_reaches_plugin_handler_through_real_client():
     engine = FakeVisionEngine.with_shm_dir("uvc-0", 4, 4, FrameFormat.RGB24)
     try:
@@ -640,6 +641,7 @@ def _ring_file(path, layout: RingLayout, frames: dict[int, bytes]) -> None:
     path.write_bytes(bytes(region))
 
 
+@pytest.mark.posix
 def test_resolver_follows_a_ring_the_engine_replaced(tmp_path):
     # An engine restart unlinks each ring and re-creates it under the same
     # name with its sequence starting over; a cached mapping of the old file

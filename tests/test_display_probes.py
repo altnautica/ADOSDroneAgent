@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 # ---------------------------------------------------------------------------
 # hardware_check._check_display() — wizard-facing probe
 # ---------------------------------------------------------------------------
@@ -64,6 +66,7 @@ class TestCheckDisplay:
         assert "no SPI LCD framebuffer is bound" in item.detail
         assert "reboot" in (item.fix_hint or "").lower()
 
+    @pytest.mark.posix
     def test_conf_present_fb_bound_correct_driver_returns_ok(
         self, monkeypatch, tmp_path: Path
     ):
@@ -110,6 +113,7 @@ class TestCheckDisplay:
         assert "480x320" in item.detail
         assert "fb1" in item.detail
 
+    @pytest.mark.posix
     def test_pi_4b_no_hdmi_panel_takes_fb0(
         self, monkeypatch, tmp_path: Path
     ):

@@ -87,6 +87,7 @@ def test_spi_lcd_seed_matches_the_ili9486_framebuffer(
     assert _connected(registry, "ados.spi-lcd-rpi-a") is True
 
 
+@pytest.mark.posix
 def test_uvc_seed_ignores_a_soc_codec_node(
     tmp_path: Path, sys_class: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -96,6 +97,7 @@ def test_uvc_seed_ignores_a_soc_codec_node(
     assert _connected(registry, "ados.usb-camera-uvc") is False
 
 
+@pytest.mark.posix
 def test_uvc_seed_matches_a_uvcvideo_node(
     tmp_path: Path, sys_class: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

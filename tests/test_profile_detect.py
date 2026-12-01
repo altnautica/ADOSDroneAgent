@@ -161,6 +161,7 @@ def test_result_carries_signals_and_mesh_flag(monkeypatch) -> None:
         (False, (0, 0, False)),
     ],
 )
+@pytest.mark.posix
 def test_fc_heartbeat_probe_reads_state_socket(
     monkeypatch, fc_connected: bool, expected: tuple[int, int, bool]
 ) -> None:
@@ -212,6 +213,7 @@ def test_fc_heartbeat_probe_reads_state_socket(
         (False, (0, 0, False)),
     ],
 )
+@pytest.mark.posix
 def test_fc_heartbeat_probe_reads_state_socket_v2_msgpack(
     monkeypatch, fc_connected: bool, expected: tuple[int, int, bool]
 ) -> None:
@@ -363,6 +365,7 @@ class _FakeSerialPath:
         return _PathWithPresence(wrapped, self._present)
 
 
+@pytest.mark.posix
 def test_mavlink_serial_baseline_when_port_exists_but_vid_unknown(monkeypatch) -> None:
     """Generic USB-serial adapter at /dev/ttyACM0 with no known FC
     vendor still scores +3 air (the port-exists baseline)."""
@@ -375,6 +378,7 @@ def test_mavlink_serial_baseline_when_port_exists_but_vid_unknown(monkeypatch) -
     assert profile_detect.probe_mavlink_serial() == (0, 3, True)
 
 
+@pytest.mark.posix
 def test_mavlink_serial_boosts_when_vid_matches_known_fc(monkeypatch) -> None:
     """SpeedyBee F4 v4 (pid.codes 0x1209) on /dev/ttyACM0 awards the
     +6 air-points score so a real FC outweighs hostname tiebreakers."""
@@ -605,6 +609,7 @@ def _gps_bench(tmp_path: Path, monkeypatch, *, claimed: str | None = None):
     return fake_serial, proc, os.path.realpath(uart_a), os.path.realpath(uart_b)
 
 
+@pytest.mark.posix
 def test_gps_probe_skips_a_port_another_process_holds(tmp_path, monkeypatch) -> None:
     fake_serial, proc, uart_a, uart_b = _gps_bench(tmp_path, monkeypatch)
     fd_dir = proc / "4242" / "fd"
@@ -615,6 +620,7 @@ def test_gps_probe_skips_a_port_another_process_holds(tmp_path, monkeypatch) -> 
     assert fake_serial.opened == [uart_b]
 
 
+@pytest.mark.posix
 def test_gps_probe_skips_the_config_assigned_port_through_an_alias(
     tmp_path, monkeypatch
 ) -> None:
@@ -628,6 +634,7 @@ def test_gps_probe_skips_the_config_assigned_port_through_an_alias(
     assert fake_serial.opened == [uart_b]
 
 
+@pytest.mark.posix
 def test_gps_probe_opens_nothing_when_holders_cannot_be_read(
     tmp_path, monkeypatch
 ) -> None:
@@ -638,6 +645,7 @@ def test_gps_probe_opens_nothing_when_holders_cannot_be_read(
     assert fake_serial.opened == []
 
 
+@pytest.mark.posix
 def test_gps_probe_opens_nothing_when_the_config_is_unreadable(
     tmp_path, monkeypatch
 ) -> None:

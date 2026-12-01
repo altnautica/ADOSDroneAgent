@@ -22,6 +22,7 @@ def state_file(tmp_path: Path) -> Path:
     return tmp_path / "pairing.json"
 
 
+@pytest.mark.posix
 def test_generate_code_persists_with_0o600_mode(state_file: Path) -> None:
     mgr = PairingManager(state_path=str(state_file))
     code = mgr.get_or_create_code()
@@ -57,6 +58,7 @@ def test_get_or_create_code_keeps_one_stable_pending_key(state_file: Path) -> No
     assert first_key == second_key
 
 
+@pytest.mark.posix
 def test_claim_persists_with_0o600_mode(state_file: Path) -> None:
     mgr = PairingManager(state_path=str(state_file))
     mgr.get_or_create_code()
@@ -68,6 +70,7 @@ def test_claim_persists_with_0o600_mode(state_file: Path) -> None:
     assert on_disk["api_key"].startswith("ados_")
 
 
+@pytest.mark.posix
 def test_unpair_persists_with_0o600_mode(state_file: Path) -> None:
     mgr = PairingManager(state_path=str(state_file))
     mgr.get_or_create_code()

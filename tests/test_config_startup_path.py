@@ -18,12 +18,13 @@ concurrent write is never lost.
 
 from __future__ import annotations
 
-import fcntl
 import os
 from pathlib import Path
 
+import pytest
 import yaml
 
+from ados.core import _flock
 from ados.core.config import load_config
 from ados.core.config.maintenance import migrate_config_file
 
@@ -424,7 +425,7 @@ def test_migrate_config_file_refuses_to_write_without_the_lock(
 
     holder = os.open(str(lock), os.O_CREAT | os.O_WRONLY, 0o600)
     try:
-        fcntl.flock(holder, fcntl.LOCK_EX)
+        _flock.try_lock(holder, shared=False)
         result = migrate_config_file(cfg, timeout_s=0.2)
     finally:
         os.close(holder)
@@ -497,6 +498,7 @@ def test_migrate_config_file_refuses_an_unparseable_config(
     assert cfg.read_bytes() == before
 
 
+@pytest.mark.posix
 def test_migrate_config_file_preserves_the_file_mode(monkeypatch, tmp_path):
     """The config carries secrets and ships 0o600. An atomic replace that
     dropped the mode would publish them to every local account."""

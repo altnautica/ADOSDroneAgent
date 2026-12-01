@@ -13,6 +13,7 @@ import json
 import zipfile
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
@@ -49,6 +50,7 @@ def _write_plugin(root: Path) -> None:
     )
 
 
+@pytest.mark.posix
 def test_keygen_writes_keypair(tmp_path: Path) -> None:
     runner = CliRunner()
     result = runner.invoke(

@@ -16,13 +16,13 @@ These tests pin the three properties that stops:
 
 from __future__ import annotations
 
-import fcntl
 import os
 from pathlib import Path
 
 import pytest
 import yaml
 
+from ados.core import _flock
 from ados.core.config import ADOSConfig
 from ados.core.config.writer import (
     ConfigWriteResult,
@@ -223,7 +223,7 @@ def test_a_write_declines_rather_than_losing_a_concurrent_update(tmp_path):
 
     holder = os.open(str(lock), os.O_CREAT | os.O_WRONLY, 0o600)
     try:
-        fcntl.flock(holder, fcntl.LOCK_EX)
+        _flock.try_lock(holder, shared=False)
         result = merge_into_config(
             {"video": {"wfb": {"channel": 161}}}, path=cfg, timeout_s=0.2
         )
@@ -291,10 +291,13 @@ def test_a_write_keeps_the_document_mode(tmp_path, mode):
     the AP passphrase. A write must not widen its mode."""
     cfg = _write_doc(tmp_path)
     os.chmod(cfg, mode)
+    # Windows keeps only a read-only bit, so compare with what the host
+    # recorded for `mode` rather than the literal bits.
+    before = os.stat(cfg).st_mode & 0o777
 
     assert merge_into_config({"video": {"wfb": {"channel": 161}}}, path=cfg)
 
-    assert (os.stat(cfg).st_mode & 0o777) == mode
+    assert (os.stat(cfg).st_mode & 0o777) == before
 
 
 def _canonical(monkeypatch, cfg: Path, binary: Path) -> list[list[str]]:
