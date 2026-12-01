@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ados_protocol::frame::{decode_len, HEADER_SIZE};
+use ados_protocol::local_socket::UnixStream;
 use bytes::{Bytes, BytesMut};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 use crate::frame::{decode_body, encode, BusFrame, Kind, Origin};

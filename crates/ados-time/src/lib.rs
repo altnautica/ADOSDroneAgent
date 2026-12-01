@@ -11,13 +11,19 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Instant;
 
 use ados_config::simulation::{ClockMode, SimulationGate};
+#[cfg(unix)]
 use ados_protocol::ipc::supervise::{bind_until, serve_supervised, ACCEPT_ERROR_BACKOFF};
+#[cfg(unix)]
 use ados_protocol::shutdown::Shutdown;
+#[cfg(unix)]
 use tokio::io::AsyncReadExt;
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
+#[cfg(unix)]
 use tokio::sync::mpsc;
 
 pub mod barrier;
@@ -139,6 +145,7 @@ pub const MAX_FOLLOWERS: usize = 64;
 
 /// Bind a Unix stream socket every plugin user may connect to (mode 0666),
 /// replacing a stale one.
+#[cfg(unix)]
 fn bind_open(socket: &Path) -> std::io::Result<UnixListener> {
     use std::os::unix::fs::PermissionsExt;
     if let Some(dir) = socket.parent() {
@@ -151,10 +158,12 @@ fn bind_open(socket: &Path) -> std::io::Result<UnixListener> {
 }
 
 /// One participant's reports (`done_ns` and its flags), `None` when it left.
+#[cfg(unix)]
 type Report = (u64, Option<wire::Done>);
 
 /// Read one participant's `DONE` frames until it disconnects or sends
 /// anything else.
+#[cfg(unix)]
 async fn read_participant(id: u64, mut s: UnixStream, tx: mpsc::UnboundedSender<Report>) {
     let mut buf = [0u8; wire::DONE_LEN];
     while s.read_exact(&mut buf).await.is_ok() {
@@ -184,6 +193,7 @@ async fn read_participant(id: u64, mut s: UnixStream, tx: mpsc::UnboundedSender<
 /// [`bind_until`]): one that fails to bind, or breaks, is bound again every
 /// [`RETRY_INTERVAL`](ados_protocol::ipc::supervise::RETRY_INTERVAL) while the
 /// others keep working. Runs until its task is dropped.
+#[cfg(unix)]
 pub async fn relay(listen: SocketAddr, socket: PathBuf, participants: Option<PathBuf>) {
     // Never fired: the relay lives exactly as long as its task.
     let shutdown = Shutdown::new();
@@ -219,9 +229,23 @@ pub async fn relay(listen: SocketAddr, socket: PathBuf, participants: Option<Pat
     tokio::join!(followers, parts, udp_feed);
 }
 
+/// Hosts without Unix sockets cannot serve the relay's sockets: log it once
+/// and hold, as the Unix relay does while a socket keeps failing to bind.
+#[cfg(not(unix))]
+pub async fn relay(listen: SocketAddr, socket: PathBuf, _participants: Option<PathBuf>) {
+    tracing::warn!(
+        error = "unix sockets are unavailable on this platform",
+        %listen,
+        socket = %socket.display(),
+        "simclock_relay_unavailable"
+    );
+    std::future::pending::<()>().await
+}
+
 /// The UDP side of the relay: bind `listen` (retried while it fails), then
 /// fan each tick out to the followers and run the lockstep barrier over the
 /// participants the socket servers hand in.
+#[cfg(unix)]
 async fn feed(
     listen: SocketAddr,
     mut follower_rx: mpsc::Receiver<UnixStream>,

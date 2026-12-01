@@ -16,25 +16,43 @@
 //! handed to the optional `tap` (the clock's own consumer), which is never
 //! blocked either.
 
+#[cfg(unix)]
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
+#[cfg(unix)]
+use std::sync::atomic::Ordering;
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use ados_protocol::frame::HEADER_SIZE;
-use ados_protocol::ipc::{OperatorListener, PeerClass};
+#[cfg(unix)]
+use ados_protocol::ipc::OperatorListener;
+use ados_protocol::ipc::PeerClass;
+#[cfg(unix)]
 use bytes::{Bytes, BytesMut};
+#[cfg(unix)]
 use tokio::io::AsyncWriteExt;
+#[cfg(unix)]
 use tokio::net::UnixStream;
+#[cfg(unix)]
 use tokio::sync::{mpsc, RwLock};
 
+#[cfg(unix)]
 use crate::client::read_raw;
-use crate::frame::{decode_body, BusFrame, Kind};
+use crate::frame::Kind;
+#[cfg(unix)]
+use crate::frame::{decode_body, BusFrame};
 
+#[cfg(unix)]
 const SUB_QUEUE: usize = 1024;
 /// Pause after a failed `accept()` (fd exhaustion, ...) before the next try.
+#[cfg(unix)]
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
+#[cfg(unix)]
 struct Sub {
     kinds: Vec<Kind>,
     tx: mpsc::Sender<Bytes>,
@@ -66,6 +84,7 @@ pub fn may_publish(kind: Kind, peer: PeerClass) -> bool {
 /// Accept admitted clients forever. `tap` receives a copy of every published
 /// frame. Bind the listener with [`ados_protocol::ipc::bind_reader_socket`]
 /// (a [`ados_protocol::ipc::bind_command_socket`] listener admits no readers).
+#[cfg(unix)]
 pub async fn serve(
     listener: OperatorListener,
     tap: Option<mpsc::Sender<BusFrame>>,
@@ -94,6 +113,7 @@ pub async fn serve(
     }
 }
 
+#[cfg(unix)]
 async fn client(
     id: u64,
     stream: UnixStream,
@@ -168,7 +188,7 @@ async fn client(
     stats.clients.fetch_sub(1, Ordering::Relaxed);
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::client::read_frame;

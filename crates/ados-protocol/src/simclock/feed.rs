@@ -101,7 +101,7 @@ impl SimFeed {
         let f = Arc::clone(&feed);
         tokio::spawn(async move {
             loop {
-                if let Ok(mut s) = tokio::net::UnixStream::connect(&path).await {
+                if let Ok(mut s) = crate::local_socket::UnixStream::connect(&path).await {
                     let mut buf = [0u8; TICK_LEN];
                     while s.read_exact(&mut buf).await.is_ok() {
                         f.take(&buf);

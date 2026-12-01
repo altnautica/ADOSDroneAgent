@@ -6,10 +6,12 @@ use super::*;
 /// path held by a directory, a missing parent the process cannot create) is
 /// retried until it succeeds or the listener is cancelled, so the response
 /// dispatch path is never disabled for the rest of the process lifetime.
+#[cfg(unix)]
 pub(super) const BIND_RETRY_DELAY: Duration = Duration::from_secs(3);
 
 /// The listener loop: bind, accept connections, read length-prefixed Response
 /// payloads, dispatch to pending callers.
+#[cfg(unix)]
 pub(super) async fn run_response_listener(
     proxy: AuxRpcProxy,
     sock_path: PathBuf,
@@ -57,6 +59,23 @@ pub(super) async fn run_response_listener(
     let _ = std::fs::remove_file(&sock_path);
 }
 
+/// Hosts without Unix sockets cannot bind the response socket: report it the
+/// way a failed bind is reported, hold until cancelled, then drain the waiters.
+#[cfg(not(unix))]
+pub(super) async fn run_response_listener(
+    proxy: AuxRpcProxy,
+    sock_path: PathBuf,
+    cancel: Arc<Notify>,
+) {
+    tracing::error!(
+        error = "unix sockets are unavailable on this platform",
+        path = %sock_path.display(),
+        "aux_rpc_response_listener_bind_failed"
+    );
+    cancel.notified().await;
+    proxy.reset().await;
+}
+
 /// Read length-prefixed Response payloads off one accepted connection until EOF.
 ///
 /// [`AuxRpcResponseIngest::send`] writes exactly one fragment per
@@ -64,6 +83,7 @@ pub(super) async fn run_response_listener(
 /// its own rather than accumulated: a fragmented response is 25 frames on the
 /// wire, and one undecodable frame appended to a shared buffer would poison
 /// every frame after it for the life of the connection.
+#[cfg(unix)]
 pub(super) async fn handle_one_connection(mut stream: UnixStream, proxy: AuxRpcProxy) {
     loop {
         match read_one_frame(&mut stream).await {
@@ -84,6 +104,7 @@ pub(super) async fn handle_one_connection(mut stream: UnixStream, proxy: AuxRpcP
 }
 
 /// Read one length-prefixed frame off the stream. Returns the payload bytes.
+#[cfg(unix)]
 pub(super) async fn read_one_frame(stream: &mut UnixStream) -> std::io::Result<Vec<u8>> {
     let mut header = [0u8; HEADER_SIZE];
     stream.read_exact(&mut header).await?;

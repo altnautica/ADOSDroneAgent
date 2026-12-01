@@ -130,7 +130,9 @@ const FORBIDDEN: &[&str] = &[
 /// Whether `path` is test, bench, example or generator source, or a generated
 /// file, all of which may name the default paths.
 fn exempt(path: &Path, text: &str) -> bool {
-    let s = path.to_string_lossy();
+    // Forward slashes on every host, so the directory checks below match a
+    // Windows path too.
+    let s = path.to_string_lossy().replace('\\', "/");
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     text.starts_with("// @generated")
         || s.contains("/ados-capabilities-codegen/")
@@ -145,15 +147,20 @@ fn exempt(path: &Path, text: &str) -> bool {
         || name == "test_support.rs"
 }
 
-/// `text` with every `#[cfg(test)]` item removed: the item runs to its `;` or
-/// to the brace that closes its first `{`.
+/// `text` with every test-only item (`#[cfg(test)]`, or `#[cfg(all(test, unix))]`
+/// for a test that needs a Unix host) removed: the item runs to its `;` or to
+/// the brace that closes its first `{`.
 fn strip_cfg_test(text: &str) -> String {
-    const ATTR: &str = "#[cfg(test)]";
+    const ATTRS: [&str; 2] = ["#[cfg(test)]", "#[cfg(all(test, unix))]"];
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(i) = rest.find(ATTR) {
+    while let Some((i, attr)) = ATTRS
+        .iter()
+        .filter_map(|a| rest.find(a).map(|i| (i, *a)))
+        .min_by_key(|(i, _)| *i)
+    {
         out.push_str(&rest[..i]);
-        let item = &rest[i + ATTR.len()..];
+        let item = &rest[i + attr.len()..];
         let (semi, brace) = (item.find(';'), item.find('{'));
         let end = match (semi, brace) {
             (Some(s), Some(b)) if s < b => s + 1,

@@ -19,10 +19,14 @@ use std::future::Future;
 use std::io;
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use nix::errno::Errno;
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 
-use super::{OperatorListener, ACCEPT_RETRY_BACKOFF};
+#[cfg(unix)]
+use super::OperatorListener;
+use super::ACCEPT_RETRY_BACKOFF;
 use crate::shutdown::Shutdown;
 
 /// The fixed recovery cadence of the agent's service loops: re-binding a
@@ -54,6 +58,7 @@ pub trait Acceptor: Send + Sync + 'static {
     fn accept_conn(&self) -> impl Future<Output = io::Result<Self::Conn>> + Send;
 }
 
+#[cfg(unix)]
 impl Acceptor for UnixListener {
     type Conn = UnixStream;
 
@@ -63,6 +68,7 @@ impl Acceptor for UnixListener {
     }
 }
 
+#[cfg(unix)]
 impl Acceptor for OperatorListener {
     type Conn = UnixStream;
 
@@ -149,11 +155,19 @@ impl AcceptErrors {
 
 /// Whether an accept error means the listening socket itself is unusable, so
 /// it must be dropped and bound again rather than accepted from again.
+#[cfg(unix)]
 fn listener_is_broken(e: &io::Error) -> bool {
     matches!(
         e.raw_os_error().map(Errno::from_raw),
         Some(Errno::EBADF | Errno::EINVAL | Errno::ENOTSOCK | Errno::EOPNOTSUPP)
     )
+}
+
+/// No listener type exists on a host without Unix sockets, so nothing can
+/// report a broken one.
+#[cfg(not(unix))]
+fn listener_is_broken(_e: &io::Error) -> bool {
+    false
 }
 
 /// Serve a socket until `shutdown` fires: bind with `bind` (retried every
@@ -212,6 +226,6 @@ where
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "supervise_tests.rs"]
 mod tests;

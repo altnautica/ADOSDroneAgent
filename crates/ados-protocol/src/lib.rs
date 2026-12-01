@@ -32,6 +32,7 @@ pub mod identity;
 pub mod ipc;
 pub mod launchd;
 pub mod link_feedback;
+pub mod local_socket;
 pub mod logd;
 pub mod loopback_http;
 pub mod mavlink;

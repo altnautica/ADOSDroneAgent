@@ -9,7 +9,6 @@
 //! itself is corrected; the sessions under it keep what their writer gave them.
 
 use std::io;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
 use super::root::capture_root_refusal;
@@ -46,10 +45,17 @@ pub fn prepare_capture_root(root: &Path, gid: Option<u32>, chown: ChownFn) -> io
         ));
     }
     std::fs::create_dir_all(root)?;
-    let mut fix = RootFix::default();
     let Some(gid) = gid else {
-        return Ok(fix);
+        return Ok(RootFix::default());
     };
+    fix_owner_and_mode(root, gid, chown)
+}
+
+/// Bring an existing `root` to `root:<gid>` and [`CAPTURE_ROOT_MODE`].
+#[cfg(unix)]
+fn fix_owner_and_mode(root: &Path, gid: u32, chown: ChownFn) -> io::Result<RootFix> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let mut fix = RootFix::default();
     let meta = std::fs::metadata(root)?;
     if meta.uid() != 0 || meta.gid() != gid {
         chown(root, gid)?;
@@ -61,6 +67,12 @@ pub fn prepare_capture_root(root: &Path, gid: Option<u32>, chown: ChownFn) -> io
         fix.chmodded = true;
     }
     Ok(fix)
+}
+
+/// No owner or mode bits off Unix: nothing to bring the root to.
+#[cfg(not(unix))]
+fn fix_owner_and_mode(_root: &Path, _gid: u32, _chown: ChownFn) -> io::Result<RootFix> {
+    Ok(RootFix::default())
 }
 
 /// The capture group's gid, when the group exists on this host.
@@ -104,6 +116,6 @@ pub fn prepare_capture_root_on_host(root: &Path) -> io::Result<RootFix> {
     prepare_capture_root(root, capture_group_gid(), &chown_to_root)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "root_access_tests.rs"]
 mod tests;

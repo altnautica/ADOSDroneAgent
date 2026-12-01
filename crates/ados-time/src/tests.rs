@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 
@@ -69,6 +69,7 @@ fn wall_config_stays_on_wall() {
     assert_eq!(plugin_feed(&sim), Some("127.0.0.1:15002".parse().unwrap()));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_relay_forwards_ticks_to_followers() {
     let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -123,6 +124,7 @@ fn lockstep_needs_the_sim_clock_and_the_mode() {
 
 /// The simulator's side of one grant: send the tick, return the `ACK` that
 /// answered it within `wait`, if any.
+#[cfg(unix)]
 async fn grant(
     sim: &tokio::net::UdpSocket,
     to: SocketAddr,
@@ -146,6 +148,7 @@ async fn grant(
     wire::Ack::decode(&buf[..n])
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn the_barrier_acknowledges_a_grant_once_every_participant_is_done() {
     let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();

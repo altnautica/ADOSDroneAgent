@@ -42,6 +42,7 @@ async fn terminate_reaps_a_sleeper_inside_the_grace_window() {
     assert!(started.elapsed() < Duration::from_secs(3));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn append_log_is_emptied_at_spawn() {
     let dir = tempfile::tempdir().unwrap();

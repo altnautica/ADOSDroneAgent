@@ -44,6 +44,7 @@ fn a_known_radio_id_is_a_wfb_adapter_whatever_driver_it_bound() {
 }
 
 #[test]
+#[cfg(unix)]
 fn usb_ids_are_read_from_the_parent_device_node() {
     let dir = tempfile::tempdir().unwrap();
     let device = dir.path().join("usb1").join("1-1");
@@ -53,7 +54,6 @@ fn usb_ids_are_read_from_the_parent_device_node() {
     std::fs::write(device.join("idProduct"), "a81a\n").unwrap();
     let net = dir.path().join("net");
     std::fs::create_dir_all(net.join("wlan1")).unwrap();
-    #[cfg(unix)]
     std::os::unix::fs::symlink(&interface, net.join("wlan1").join("device")).unwrap();
     assert_eq!(usb_vid_pid_in(&net, "wlan1"), Some((0x0BDA, 0xA81A)));
     assert_eq!(usb_vid_pid_in(&net, "eth0"), None);

@@ -23,6 +23,7 @@ use super::*;
 /// Use this only for sockets that are unambiguously one-shot newline
 /// request/response. A length-prefixed, streaming, stateful (handshake), or
 /// multi-request socket keeps its own accept loop.
+#[cfg(unix)]
 pub async fn serve_rpc<H, Fut>(listener: OperatorListener, max_request: usize, handler: H)
 where
     H: Fn(Vec<u8>) -> Fut + Clone + Send + Sync + 'static,
@@ -64,11 +65,11 @@ pub async fn connect_with_retry(
     path: impl AsRef<Path>,
     retries: u32,
     delay: Duration,
-) -> io::Result<UnixStream> {
+) -> io::Result<crate::local_socket::UnixStream> {
     let path = path.as_ref();
     let mut last_err: Option<io::Error> = None;
     for attempt in 0..retries.max(1) {
-        match UnixStream::connect(path).await {
+        match crate::local_socket::UnixStream::connect(path).await {
             Ok(s) => return Ok(s),
             Err(e) => {
                 last_err = Some(e);

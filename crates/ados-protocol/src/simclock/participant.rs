@@ -52,7 +52,7 @@ impl Participant {
         let (tx, rx) = watch::channel(Report::default());
         let task = tokio::spawn(async move {
             loop {
-                if let Ok(mut s) = tokio::net::UnixStream::connect(&path).await {
+                if let Ok(mut s) = crate::local_socket::UnixStream::connect(&path).await {
                     let mut rx = rx.clone();
                     rx.mark_changed();
                     while rx.changed().await.is_ok() {

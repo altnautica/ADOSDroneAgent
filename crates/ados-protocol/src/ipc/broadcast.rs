@@ -2,13 +2,6 @@
 
 use super::*;
 
-/// How long the accept loops back off after a failed `accept()` before
-/// retrying. Long enough that a persistent error cannot hot-spin the reactor,
-/// short enough that a transient one costs a client no perceptible delay.
-/// Shared by [`IpcBroadcast`] and [`serve_rpc`] so the two accept loops cannot
-/// drift into different recovery policies.
-pub(crate) const ACCEPT_RETRY_BACKOFF: Duration = Duration::from_millis(200);
-
 /// The next accepted connection's [`IpcPeer::conn`].
 pub(super) static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
 

@@ -559,6 +559,7 @@ mod tests {
         assert!(matches!(err, RunnerError::NoBridge));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_dropped_host_session_ends_the_runner_with_an_error() {
         use ados_protocol::plugin::{Envelope, PROTOCOL_VERSION};

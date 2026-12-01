@@ -20,6 +20,7 @@ pub fn unit_to_label(unit: &str) -> String {
 
 /// Effective user id of this process, which names the launchd GUI domain
 /// (`gui/<uid>`) its jobs live in.
+#[cfg(unix)]
 pub fn current_uid() -> u32 {
     nix::unistd::geteuid().as_raw()
 }

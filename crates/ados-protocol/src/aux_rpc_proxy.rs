@@ -61,13 +61,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::aux_egress::AuxEgress;
-use crate::aux_mux::{self, AuxChannel};
+#[cfg(unix)]
+use crate::aux_mux;
+use crate::aux_mux::AuxChannel;
 use crate::aux_rpc::{self, RpcMethod};
 use crate::frame::HEADER_SIZE;
+#[cfg(unix)]
 use crate::ipc;
+use crate::local_socket::UnixStream;
 use serde::Serialize;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
+#[cfg(unix)]
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::{oneshot, Mutex, Notify};
 
 mod call;
@@ -323,5 +328,5 @@ pub struct AuxRpcResponseIngest {
     conn: Arc<Mutex<Option<UnixStream>>>,
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

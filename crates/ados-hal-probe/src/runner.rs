@@ -235,6 +235,7 @@ mod tests {
         assert!(matches!(out, ProbeOutcome::ExitedAfterMs { .. }), "{out:?}");
     }
 
+    #[cfg(unix)]
     #[test]
     fn timed_out_for_long_sleep() {
         // A sleep that vastly overruns a short budget must come back Hung

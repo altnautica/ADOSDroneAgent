@@ -1,7 +1,6 @@
 //! The engine's shared-memory frame rings as the SDK maps and reads them.
 
 use std::collections::HashMap;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -28,14 +27,34 @@ impl RingCache {
     }
 }
 
+/// Which file a mapping holds: `(st_dev, st_ino)`.
+#[cfg(unix)]
+type FileId = (u64, u64);
+
+/// Which file a mapping holds: `(modified time, length)`, since std exposes
+/// no inode identity off Unix.
+#[cfg(not(unix))]
+type FileId = (Option<std::time::SystemTime>, u64);
+
+#[cfg(unix)]
+fn file_id(meta: &std::fs::Metadata) -> FileId {
+    use std::os::unix::fs::MetadataExt;
+    (meta.dev(), meta.ino())
+}
+
+#[cfg(not(unix))]
+fn file_id(meta: &std::fs::Metadata) -> FileId {
+    (meta.modified().ok(), meta.len())
+}
+
 /// One memory-mapped frame ring: the read-only mmap, the layout recorded in its
 /// header, and which file it is.
 struct MappedRing {
     map: memmap2::Mmap,
     layout: RingLayout,
-    /// `(st_dev, st_ino)` of the mapped file, read off the descriptor that was
+    /// The [`FileId`] of the mapped file, read off the descriptor that was
     /// mapped, so it names exactly the bytes in `map`.
-    file_id: (u64, u64),
+    file_id: FileId,
     /// The highest sequence read out of this mapping.
     last_seq: u64,
 }
@@ -61,7 +80,7 @@ impl MappedRing {
 
     /// Whether `path` still names the file this mapping holds.
     fn is_named_by(&self, path: &Path) -> bool {
-        std::fs::metadata(path).is_ok_and(|m| (m.dev(), m.ino()) == self.file_id)
+        std::fs::metadata(path).is_ok_and(|m| file_id(&m) == self.file_id)
     }
 }
 
@@ -129,7 +148,7 @@ fn map_ring(path: &Path) -> Option<MappedRing> {
     Some(MappedRing {
         map,
         layout,
-        file_id: (meta.dev(), meta.ino()),
+        file_id: file_id(&meta),
         last_seq: 0,
     })
 }
