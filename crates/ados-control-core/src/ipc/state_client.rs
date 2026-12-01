@@ -26,12 +26,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::retry::RetryPace;
 use ados_protocol::state::read_state_value_into;
 use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::io::BufReader;
-use tokio::net::UnixStream;
 use tokio::sync::oneshot;
 
 /// The MAVLink service's state socket under the run directory, so a test
@@ -367,6 +367,7 @@ mod tests {
         assert_eq!(client.snapshot(), Some(sample()));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn spawn_reads_a_live_socket_then_stops_on_shutdown() {
         use tokio::io::AsyncWriteExt;

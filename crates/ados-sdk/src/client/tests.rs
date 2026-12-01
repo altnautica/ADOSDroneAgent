@@ -294,6 +294,7 @@ fn map_readers_extract_fields() {
     assert!(map_get(&args, "missing").is_none());
 }
 
+#[cfg(unix)]
 pub(super) fn token_string(caps: &[&str], expires_at: i64) -> String {
     CapabilityToken {
         plugin_id: "p".to_string(),
@@ -306,6 +307,7 @@ pub(super) fn token_string(caps: &[&str], expires_at: i64) -> String {
     .to_token_string()
 }
 
+#[cfg(unix)]
 pub(super) fn response(request_id: &str) -> Envelope {
     Envelope {
         version: ados_protocol::plugin::PROTOCOL_VERSION,
@@ -319,6 +321,7 @@ pub(super) fn response(request_id: &str) -> Envelope {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_rotated_token_is_adopted_and_presented_on_later_requests() {
     // The host re-mints on a permission change and before the TTL, then
@@ -403,6 +406,7 @@ async fn a_rotated_token_is_adopted_and_presented_on_later_requests() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_host_tool_invoke_is_answered_by_the_registered_handler() {
     let dir = tempfile::tempdir().expect("tempdir");

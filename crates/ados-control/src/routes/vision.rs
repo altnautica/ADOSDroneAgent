@@ -660,6 +660,7 @@ mod tests {
         assert_eq!(det["cameras"]["belly"]["leases"][0]["remaining_ms"], 4200);
     }
 
+    #[cfg(unix)]
     /// A one-request engine on `path` that answers `vision.request_detection`
     /// from the request it got (detecting while the hold is non-zero), and
     /// hands the decoded request back for the test to inspect.
@@ -709,6 +710,7 @@ mod tests {
         })
     }
 
+    #[cfg(unix)]
     async fn body_json(resp: Response) -> serde_json::Value {
         let bytes = axum::body::to_bytes(resp.into_body(), 1 << 16)
             .await
@@ -725,6 +727,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn demand_leases_the_camera_as_the_operator_by_default() {
         let dir = tempfile::tempdir().unwrap();
@@ -742,6 +745,7 @@ mod tests {
         assert_eq!(sent.hold_ms, 6_000);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn demand_with_a_zero_hold_releases_the_named_owner() {
         let dir = tempfile::tempdir().unwrap();
@@ -760,6 +764,7 @@ mod tests {
         assert_eq!((sent.owner.as_str(), sent.hold_ms), ("gcs-overlay", 0));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_depth_lease_carries_its_kind_to_the_engine_and_back() {
         let dir = tempfile::tempdir().unwrap();

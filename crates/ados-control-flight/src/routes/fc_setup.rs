@@ -18,6 +18,7 @@
 
 use std::time::{Duration, Instant};
 
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::pairing_posture::CallerClass;
 use ados_protocol::pilot;
 use axum::body::Bytes;
@@ -27,7 +28,6 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
-use tokio::net::UnixStream;
 
 use crate::routes::pilot::pilot_socket;
 use ados_control_core::routes::ws::{
@@ -267,6 +267,8 @@ async fn stream_loop(mut socket: WebSocket) {
         }
     }
     reader.abort();
+    // Off Unix the write half is the socket stand-in, which has no `Drop`.
+    #[cfg_attr(not(unix), allow(clippy::drop_non_drop))]
     drop(wr);
 }
 

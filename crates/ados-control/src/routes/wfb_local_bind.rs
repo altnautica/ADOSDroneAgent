@@ -18,6 +18,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ados_protocol::local_socket::UnixStream;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -25,7 +26,6 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 
 use ados_control_core::config_store::{section, section_path, update_config};
 use ados_control_core::state::AppState;
@@ -328,7 +328,7 @@ fn unpair_at(
     .map_err(|e| e.to_string())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use tokio::net::UnixListener;

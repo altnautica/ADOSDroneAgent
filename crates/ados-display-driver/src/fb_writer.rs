@@ -533,6 +533,8 @@ mod tests {
     struct FakeSink {
         writes: Arc<Mutex<Vec<Vec<u8>>>>,
         write_count: Arc<AtomicUsize>,
+        /// Writes the sink has begun, counted before the delay.
+        started: Arc<AtomicUsize>,
         fail_on: Option<usize>,
         /// Optional per-write delay so the test can fill the pending slot while
         /// the writer is "busy".
@@ -544,6 +546,7 @@ mod tests {
             Self {
                 writes: Arc::new(Mutex::new(Vec::new())),
                 write_count: Arc::new(AtomicUsize::new(0)),
+                started: Arc::new(AtomicUsize::new(0)),
                 fail_on: None,
                 delay: None,
             }
@@ -552,6 +555,7 @@ mod tests {
 
     impl FrameSink for FakeSink {
         fn write_frame(&mut self, buf: &[u8]) -> std::io::Result<()> {
+            self.started.fetch_add(1, Ordering::SeqCst);
             if let Some(d) = self.delay {
                 std::thread::sleep(d);
             }
@@ -627,10 +631,11 @@ mod tests {
         let mut sink = FakeSink::new();
         sink.delay = Some(std::time::Duration::from_millis(80));
         let recorded = sink.writes.clone();
+        let started = sink.started.clone();
         let mut w = FbWriter::spawn(sink);
         w.present(Frame::new(vec![0xA], b"frame-1"));
         // While frame-1 is being written, queue 2 and 3 back to back.
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        wait_until(|| started.load(Ordering::SeqCst) >= 1);
         w.present(Frame::new(vec![0xB], b"frame-2"));
         w.present(Frame::new(vec![0xC], b"frame-3"));
         wait_until(|| {

@@ -1,6 +1,7 @@
 use super::*;
 use axum::response::IntoResponse;
 use serde_json::Value;
+#[cfg(unix)]
 use std::path::Path;
 
 /// Read a response body as JSON.
@@ -116,6 +117,7 @@ fn the_singleton_returns_the_same_instance() {
     );
 }
 
+#[cfg(unix)]
 /// Serialises the tests that put a fake `ffmpeg` on `PATH`.
 ///
 /// `PATH` is process-global and the test harness runs these on separate
@@ -124,6 +126,7 @@ fn the_singleton_returns_the_same_instance() {
 /// across the recorder's awaits.
 static PATH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+#[cfg(unix)]
 /// A directory holding an `ffmpeg` that just sleeps, so a real capture can be
 /// driven into the running state without an encoder or a rig — the same
 /// technique `ados-video`'s own recorder cycle test uses.
@@ -139,6 +142,7 @@ fn fake_ffmpeg_dir() -> tempfile::TempDir {
     bindir
 }
 
+#[cfg(unix)]
 /// Prepend `dir` to `PATH`, returning the previous value to restore.
 fn path_prepend(dir: &Path) -> Option<String> {
     let saved = std::env::var("PATH").ok();
@@ -150,6 +154,7 @@ fn path_prepend(dir: &Path) -> Option<String> {
     saved
 }
 
+#[cfg(unix)]
 fn path_restore(saved: Option<String>) {
     match saved {
         Some(p) => std::env::set_var("PATH", p),
@@ -162,6 +167,7 @@ fn path_restore(saved: Option<String>) {
 /// These two fields were hardcoded `false`/`null`, so the ground-station
 /// status surface denied a capture that was in flight. The active leg is what
 /// regressed, so it is what this drives.
+#[cfg(unix)]
 #[tokio::test]
 async fn recording_view_follows_the_recorder_in_both_states() {
     let _guard = PATH_LOCK.lock().await;
@@ -191,6 +197,7 @@ async fn recording_view_follows_the_recorder_in_both_states() {
 }
 
 /// The stop reply carries the segment list and the interruption count.
+#[cfg(unix)]
 #[tokio::test]
 async fn gs_recording_stop_reports_segments_and_interruptions() {
     // The fake's own `sleep` resolves on PATH, which sibling tests mutate.
@@ -231,6 +238,7 @@ async fn gs_recording_stop_reports_segments_and_interruptions() {
 /// panel denied the capture its own status panel was reporting. Pinning both
 /// envelopes against ONE recorder is what stops a second derivation being
 /// added back.
+#[cfg(unix)]
 #[tokio::test]
 async fn the_listing_and_status_envelopes_agree_on_the_recording_flag() {
     let _guard = PATH_LOCK.lock().await;

@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use ados_protocol::local_socket::UnixStream;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -32,7 +33,6 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::AsyncReadExt;
-use tokio::net::UnixStream;
 
 use ados_control_core::routes::detail;
 use ados_control_core::routes::ws::{
@@ -296,6 +296,6 @@ async fn stream_loop(mut ws: WebSocket, socket: PathBuf) {
     let _ = send_bounded(&mut ws, Message::Close(None)).await;
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "vision_detections_tests.rs"]
 mod tests;

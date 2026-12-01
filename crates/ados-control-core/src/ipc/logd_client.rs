@@ -181,7 +181,8 @@ impl LogdQueryClient {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let exchange = async {
-            let mut stream = tokio::net::UnixStream::connect(&self.socket_path).await?;
+            let mut stream =
+                ados_protocol::local_socket::UnixStream::connect(&self.socket_path).await?;
             let head = format!("GET {path} HTTP/1.1\r\nHost: logd\r\nConnection: close\r\n\r\n");
             stream.write_all(head.as_bytes()).await?;
             stream.flush().await?;
@@ -385,7 +386,7 @@ fn de_chunk(body: &[u8]) -> Vec<u8> {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use serde_json::json;

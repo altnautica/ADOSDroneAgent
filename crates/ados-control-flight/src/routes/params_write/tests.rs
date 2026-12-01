@@ -131,6 +131,7 @@ fn write_typed_cache(dir: &std::path::Path, entries: &[(&str, f64, Value)]) {
 }
 
 /// A Unix socket that reads one framed MAVLink message and hands it back.
+#[cfg(unix)]
 fn one_frame_socket(sock: &std::path::Path) -> tokio::task::JoinHandle<Vec<u8>> {
     use tokio::io::AsyncReadExt;
     let listener = tokio::net::UnixListener::bind(sock).unwrap();
@@ -336,6 +337,7 @@ async fn a_value_outside_the_params_type_is_a_400() {
 
 /// PX4 takes an integer parameter as its integer bytes. Sent as the float
 /// 5.0, the vehicle would store 1084227584.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_px4_integer_write_sends_the_integer_bytes_and_type() {
     let dir = tempfile::tempdir().unwrap();
@@ -364,6 +366,7 @@ async fn a_px4_integer_write_sends_the_integer_bytes_and_type() {
 }
 
 /// ArduPilot takes the same integer as a float, with its declared type.
+#[cfg(unix)]
 #[tokio::test]
 async fn an_ardupilot_integer_write_sends_the_float_and_type() {
     let dir = tempfile::tempdir().unwrap();
@@ -391,6 +394,7 @@ async fn an_ardupilot_integer_write_sends_the_float_and_type() {
 
 /// The PARAM_SET goes to the system id the router latched from the FC's
 /// HEARTBEAT, not to the 1/1 convention.
+#[cfg(unix)]
 #[tokio::test]
 async fn param_set_targets_latched_system() {
     let dir = tempfile::tempdir().unwrap();
@@ -421,6 +425,7 @@ async fn param_set_targets_latched_system() {
 
 /// A float write whose f32 echo differs from the f64 request in the seventh
 /// digit still acks: the vehicle holds exactly what it was sent.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_landed_float_write_acks_at_f32_precision() {
     let dir = tempfile::tempdir().unwrap();
@@ -542,6 +547,7 @@ async fn send_failure_with_no_mavlink_socket_is_a_503() {
 /// poll sees the echo immediately, and the body reports `ack: true`. This
 /// exercises the full write-path against a mock socket (mirroring the command
 /// route's mock-socket test).
+#[cfg(unix)]
 #[tokio::test]
 async fn full_write_against_a_live_socket_acks_when_the_cache_holds_the_target() {
     use tokio::io::AsyncReadExt;

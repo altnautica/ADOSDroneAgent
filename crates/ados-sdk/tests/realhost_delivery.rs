@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! The SDK's relay-backed and state-backed host methods against the real host.
 //!
 //! Drives the SDK facades through a live `ados-plugin-host` server backed by

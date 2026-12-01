@@ -15,9 +15,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ados_protocol::local_socket::UnixStream;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 
 /// The deadline for a command whose daemon answers from memory (a status read,
 /// an arbiter decision, a primary-device pick).
@@ -107,7 +107,7 @@ pub async fn roundtrip_object(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use serde_json::json;

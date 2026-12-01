@@ -19,11 +19,11 @@ use std::time::Duration;
 
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
 use ados_protocol::framebus::methods;
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::plugin::{Envelope, PROTOCOL_VERSION};
 use rmpv::Value;
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 
 /// Wall bound on one vision request, covering connect, write and both reads.
 ///
@@ -158,7 +158,7 @@ impl VisionIpcClient {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use tokio::net::UnixListener;

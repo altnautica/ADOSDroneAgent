@@ -18,9 +18,11 @@
 //! systemd unit.
 
 pub mod armed_guard;
+#[cfg(unix)]
 pub mod daemon;
 pub mod front;
 pub mod mdns;
 pub mod routes;
 
+#[cfg(unix)]
 pub use daemon::{run_daemon, run_with_paths, DaemonPaths, WATCHDOG_PING_INTERVAL};

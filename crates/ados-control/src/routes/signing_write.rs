@@ -413,5 +413,5 @@ async fn observe(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

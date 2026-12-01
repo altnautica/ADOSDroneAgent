@@ -69,7 +69,7 @@ pub use token_heartbeat::post_pic_confirm_token;
 pub use token_heartbeat::post_pic_heartbeat;
 pub use token_heartbeat::PicConfirmTokenRequest;
 pub use token_heartbeat::PicHeartbeatRequest;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use token_heartbeat::*;
 
 // ---------------------------------------------------------------------------
@@ -467,5 +467,5 @@ fn injector_ticket(state: &AppState, claimed_by: Option<&Value>) -> Option<Strin
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

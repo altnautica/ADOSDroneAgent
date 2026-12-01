@@ -490,5 +490,5 @@ fn json_truthy(v: &Value) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

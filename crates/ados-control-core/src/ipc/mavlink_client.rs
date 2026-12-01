@@ -25,12 +25,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ados_protocol::frame::{decode_len, encode_frame, HEADER_SIZE, MAVLINK_MAX_FRAME};
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::mavlink_socket::{
     decode_body, MAVLINK_SOCKET_HEADER_LEN, MAVLINK_SOCKET_MAX_BODY,
 };
 use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixStream;
 
 /// The deadline for writing one command frame to the router. The router drains
 /// inbound frames continuously, so a write that cannot complete in this window
@@ -276,5 +276,5 @@ impl AckStream {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

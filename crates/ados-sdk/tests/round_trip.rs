@@ -1,3 +1,4 @@
+#![cfg(unix)]
 //! Rust plugin <-> Rust host interop over real Contract C.
 //!
 //! Stands up a live `ados-plugin-host` server backed by an unwired

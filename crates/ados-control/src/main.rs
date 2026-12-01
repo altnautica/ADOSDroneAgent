@@ -16,6 +16,13 @@
 //! write) with the config now on disk, applies the config side effects (enable
 //! markers and unit kicks), prints the report as JSON and exits.
 
+#[cfg(unix)]
 fn main() -> std::process::ExitCode {
     ados_control::daemon::run()
+}
+
+#[cfg(not(unix))]
+fn main() -> std::process::ExitCode {
+    eprintln!("ados-control: runs only on Linux (the drone and ground-station service); this build is for development on other hosts");
+    std::process::ExitCode::from(2)
 }

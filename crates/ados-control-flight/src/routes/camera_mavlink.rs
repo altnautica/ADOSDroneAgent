@@ -132,7 +132,7 @@ pub struct CameraState {
 
 impl MavlinkCameras {
     /// The same registry with other wait bounds (tests).
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(crate) fn with_timing(timing: CameraTiming) -> Self {
         Self {
             seen: Arc::default(),
@@ -444,6 +444,6 @@ pub async fn post_capture(
 mod zoom;
 pub use zoom::{post_zoom, ZoomRequest, ZoomType};
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "camera_mavlink_tests.rs"]
 mod tests;

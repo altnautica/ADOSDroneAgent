@@ -102,9 +102,22 @@ pub(super) struct JournalTail {
 }
 
 /// The `(device, inode)` pair naming the file behind `meta`.
+#[cfg(unix)]
 pub(super) fn file_identity(meta: &std::fs::Metadata) -> (u64, u64) {
     use std::os::unix::fs::MetadataExt;
     (meta.dev(), meta.ino())
+}
+
+/// The `(modified time, length)` pair standing in for the file identity on
+/// hosts without device and inode numbers.
+#[cfg(not(unix))]
+pub(super) fn file_identity(meta: &std::fs::Metadata) -> (u64, u64) {
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos() as u64);
+    (modified, meta.len())
 }
 
 impl JournalTail {

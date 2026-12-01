@@ -58,7 +58,9 @@ pub async fn observability_proxy(mut request: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use axum::body::Body;
+    #[cfg(unix)]
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
@@ -74,6 +76,7 @@ mod tests {
         assert_eq!(upstream_uri(&bare).unwrap().to_string(), "/v1/sources");
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn the_store_sees_the_tail_without_any_credential() {
         let dir = tempfile::tempdir().unwrap();

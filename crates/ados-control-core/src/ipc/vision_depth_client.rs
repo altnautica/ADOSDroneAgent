@@ -22,10 +22,10 @@ use std::time::Duration;
 
 use ados_protocol::framebus::mono_ns;
 use ados_protocol::ipc::read_length_prefixed;
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::vision_depth::{DepthGrid, DepthRecord, SurfacesFrame};
 use base64::Engine as _;
 use serde_json::{json, Value};
-use tokio::net::UnixStream;
 use tokio::sync::oneshot;
 
 use crate::nav::{NavHub, NavKind};
@@ -177,11 +177,15 @@ mod tests {
         })
     }
 
+    #[cfg(unix)]
     fn feed(hub: &NavHub, record: &DepthRecord) {
         let (kind, ts_ms, data) = record_value(record);
         hub.ingest_host(kind, ts_ms, data);
     }
 
+    // Backdates a grid by subtracting from `mono_ns`, which is boot-relative on
+    // Unix but process-local elsewhere and so can be smaller than the age.
+    #[cfg(unix)]
     #[test]
     fn grids_of_several_cameras_merge_and_a_stale_one_drops_out() {
         let hub = NavHub::new();

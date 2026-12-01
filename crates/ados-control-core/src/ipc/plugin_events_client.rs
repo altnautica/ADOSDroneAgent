@@ -17,10 +17,10 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use ados_protocol::ipc::read_newline_line;
+use ados_protocol::local_socket::UnixStream;
 use ados_protocol::retry::RetryPace;
 use serde_json::{json, Value};
 use tokio::io::{AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 use tokio::sync::oneshot;
 
 use crate::nav::pose_age::enrich_nav_state;
@@ -187,7 +187,9 @@ async fn run_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::nav::{FOLLOW_ME_ID, NAVIGATION_ID};
+    #[cfg(unix)]
     use tokio::io::AsyncBufReadExt;
 
     #[test]
@@ -255,6 +257,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn subscribes_and_feeds_the_hub_from_a_live_socket() {
         let dir = tempfile::tempdir().unwrap();
