@@ -6,6 +6,20 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.124.36] - 2026-12-01
+
+The crates and the Python agent build, lint and test on macOS and Windows as well as Linux. Behaviour on Linux is unchanged.
+
+### Changed
+- Unix sockets, Unix signals, file modes and `nix` calls sit behind `cfg(unix)`. Clients reach the local sockets through `ados_protocol::local_socket`, which reads as "service absent" on hosts without Unix sockets. A Linux-only service binary built elsewhere prints that it runs only on Linux and exits with status 2.
+- The config and pairing locks go through one portable helper: `flock` on POSIX, a byte-range lock on Windows. Tests that need a POSIX host carry the `posix` marker and skip on Windows.
+- CI lints and tests the workspace on Windows, checks it on macOS, and runs the Python tests on Windows and macOS.
+- `ados-display-driver` 0.1.4 and `ados-term` 0.1.2: test and cfg changes only.
+
+### Fixed
+- On Windows, the UDP listen transport now locks to its first peer (a 1-byte peek fails there), a send to a closed UDP port reports the peer unreachable, and config, pairing and sidecar writes no longer fail trying to fsync a directory.
+- The config schema keeps POSIX path defaults and LF line endings when regenerated on Windows.
+
 ## [0.124.35] - 2026-11-30
 
 The bundled catalog pins the follow-me 0.7.2, MAVLink gimbal v2 1.5.5 and SIYI pod 0.6.5 extensions, the first releases that run on this agent, and moves Capture to 1.0.1 and Navigation to 1.0.3, their latest releases. The FLIR Lepton extension is not published.
