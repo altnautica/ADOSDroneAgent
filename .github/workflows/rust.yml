@@ -309,10 +309,11 @@ jobs:
 
   # The Mac workstation path (`ados-installer` dispatching to its macOS
   # uninstall/status, and `ados-control`'s sysctl-backed hardware read) sits
-  # behind `#[cfg(target_os = "macos")]`, which no Linux job compiles. Without
-  # this a change that breaks it merges green and is found on a developer's Mac.
+  # behind `#[cfg(target_os = "macos")]`, which no Linux job compiles. The
+  # crates are also developed on macOS, so the whole workspace must compile
+  # there: Linux-only services build to a binary that exits with a message.
   macos-check:
-    name: macOS-only code compiles
+    name: macOS workspace compiles
     # macos-14 was retired on 2026-11-02; macos-15 is the same arm64 hardware.
     runs-on: macos-15
     timeout-minutes: 90
@@ -332,8 +333,39 @@ jobs:
           key: macos-cargo-${{ hashFiles('crates/Cargo.lock') }}
           restore-keys: macos-cargo-
 
-      - name: Check ados-installer and ados-control (all targets)
-        run: cargo check -p ados-installer -p ados-control --all-targets
+      - name: Check the workspace (all targets)
+        run: cargo check --workspace --all-targets
+
+  # Contributors build, lint and test the crates on Windows. Unix sockets,
+  # signals and file modes sit behind `cfg(unix)` with a portable fallback or
+  # an exit-2 binary, which no Linux or macOS job exercises.
+  windows-check:
+    name: Windows workspace lints and tests
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+          key: windows-cargo-${{ hashFiles('crates/Cargo.lock') }}
+          restore-keys: windows-cargo-
+
+      - name: Clippy (all targets)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
 
   # Release pipeline, run only on pushes to main:
   #

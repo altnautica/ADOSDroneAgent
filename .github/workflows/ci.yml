@@ -89,6 +89,32 @@ jobs:
             exit 1
           fi
 
+  # The Python half is developed on macOS and Windows too. Tests that need a
+  # POSIX host (AF_UNIX sockets, fcntl, file modes, /sys and /run paths) carry
+  # the `posix` marker and skip on Windows.
+  python-cross-platform:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        python-version: ["3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run tests
+        run: pytest -q
+
   # Static types. `[tool.mypy]` has declared `strict = true` since the config
   # was written and NO gate has ever executed mypy, so the setting described
   # an intention rather than a property of the tree.

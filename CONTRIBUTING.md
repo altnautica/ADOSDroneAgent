@@ -36,6 +36,21 @@ black .
 mypy src/
 ```
 
+## Developing on macOS, Windows or Linux
+
+The agent runs on Linux, but you can develop it on any of the three desktop systems.
+
+- **Rust crates.** `cargo build`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` work on macOS, Windows and Linux (run them from `crates/`). The Linux-only services still compile elsewhere; the binary prints that it runs only on Linux and exits with status 2.
+- **Linux-only code.** Code behind `cfg(target_os = "linux")` is compiled and tested by CI. To lint it locally on macOS or Windows, install [zig](https://ziglang.org/download/) and `cargo install --locked cargo-zigbuild`, add the target with `rustup target add aarch64-unknown-linux-musl`, then run from `crates/`:
+
+  ```bash
+  cargo zigbuild clippy --target aarch64-unknown-linux-musl --workspace --all-targets -- -D warnings
+  ```
+
+- **Python tests.** Tests that need a POSIX host (Unix sockets, `fcntl`, file modes, `/sys` and `/run` paths, shell scripts) carry the `posix` marker and are skipped on Windows. On Windows the virtual environment's interpreter is `.venv\Scripts\python`.
+- **Windows.** Install [Git for Windows](https://git-scm.com/download/win): several scripts run under `bash`. The repository pins shell scripts to LF line endings, so they run unchanged.
+- **Hardware.** Tests against radios, cameras, GPIO and flight controllers still need a Linux SBC.
+
 ## Code Style
 
 - **Formatter:** Black (default settings, 100 char line length)
