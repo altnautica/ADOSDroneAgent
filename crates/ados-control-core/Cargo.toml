@@ -62,7 +62,7 @@ http = { workspace = true }
 matchit = { workspace = true }
 http-body-util = { workspace = true, features = ["channel"] }
 # Raw IPV6_V6ONLY on the AF_INET6 listener (dual-stack front).
-socket2 = { version = "0.5", features = ["all"] }
+socket2 = { version = "0.6", features = ["all"] }
 # Cross-platform host hardware read for the workstation / macOS fallback.
 sysinfo = { workspace = true }
 
