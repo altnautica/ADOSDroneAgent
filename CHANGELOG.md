@@ -14,6 +14,9 @@ the project follows [Semantic Versioning](https://semver.org/).
 ### Changed
 - The follow-intent simulation test runs on every host: the intents must keep the subject in sight no less than the ring goal does, to within 0.05 summed over the seeds.
 
+### Security
+- `serde_json` 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659).
+
 ## [0.124.36] - 2026-12-01
 
 The crates and the Python agent build, lint and test on macOS and Windows as well as Linux. Behaviour on Linux is unchanged.
