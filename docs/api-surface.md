@@ -137,6 +137,7 @@ limiter, pairing gate, MCP-scope admission.
 | PUT | `/api/v1/ground-station/gamepads/primary` |  |
 | GET | `/api/v1/ground-station/input` |  |
 | PUT | `/api/v1/ground-station/input/bindings` |  |
+| PUT | `/api/v1/ground-station/input/rc` |  |
 | GET | `/api/v1/ground-station/mesh` |  |
 | GET | `/api/v1/ground-station/mesh/config` |  |
 | PUT | `/api/v1/ground-station/mesh/config` |  |
@@ -282,7 +283,7 @@ limiter, pairing gate, MCP-scope admission.
 | DELETE | `/whep/{session_id}` |  |
 | PATCH | `/whep/{session_id}` |  |
 
-257 native routes.
+258 native routes.
 
 ## Residual — FastAPI behind the front's proxy, same :8080
 

@@ -24,6 +24,9 @@
 //! {"op":"set_bindings","doc":{…the Settings › Controls document…}}
 //!     -> {"ok":true}  |  {"ok":false,"error":"E_LOCKED_BINDINGS_MISSING","missing":[…]}
 //!                     |  {"ok":false,"error":"E_INVALID_BINDINGS","message":"…"}
+//! {"op":"set_rc","rc":{…RC transmitter channel setup…}}
+//!     -> {"ok":true}  |  {"ok":false,"error":"E_MISSING_RC"}
+//!                     |  {"ok":false,"error":"E_INVALID_RC","message":"…"}
 //! ```
 //!
 //! `clear_primary` drops the running primary (and persists the cleared sidecar),
@@ -47,6 +50,7 @@ use tokio::sync::Mutex;
 
 use crate::input::HotplugTracker;
 use crate::pilot_input::bindings::{ControlsDoc, DocError};
+use crate::pilot_input::rc::RcSettings;
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
@@ -60,6 +64,8 @@ pub struct CmdState {
     pub sidecar_path: PathBuf,
     /// The live binding document the native controller loop follows.
     pub bindings: tokio::sync::watch::Sender<ControlsDoc>,
+    /// The live RC transmitter settings the native controller loop follows.
+    pub rc: tokio::sync::watch::Sender<RcSettings>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -69,6 +75,8 @@ struct Request {
     device_id: Option<String>,
     #[serde(default)]
     doc: Option<Value>,
+    #[serde(default)]
+    rc: Option<Value>,
 }
 
 /// Bind the command socket and serve one-shot requests until the listener errors.
@@ -107,6 +115,7 @@ enum Command {
     GetPrimary,
     ClearPrimary,
     SetBindings { doc: Box<ControlsDoc> },
+    SetRc { rc: RcSettings },
 }
 
 /// The outcome of parsing a request line: an apply-ready [`Command`], or a
@@ -146,6 +155,14 @@ fn parse_command(line: &[u8]) -> Parsed {
                 None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_DOC"})),
             }
         }
+        "set_rc" => match req.rc.map(serde_json::from_value::<RcSettings>) {
+            Some(Ok(rc)) => match rc.validate() {
+                Ok(()) => Parsed::Cmd(Command::SetRc { rc }),
+                Err(m) => Parsed::Reply(rc_error(&m)),
+            },
+            Some(Err(e)) => Parsed::Reply(rc_error(&e.to_string())),
+            None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_RC"})),
+        },
         other => Parsed::Reply(json!({"ok": false, "error": format!("E_UNKNOWN_OP: {other}")})),
     }
 }
@@ -158,6 +175,10 @@ pub fn bindings_error(e: &DocError) -> Value {
         }
         DocError::Invalid(m) => json!({"ok": false, "error": "E_INVALID_BINDINGS", "message": m}),
     }
+}
+
+fn rc_error(m: &str) -> Value {
+    json!({"ok": false, "error": "E_INVALID_RC", "message": m})
 }
 
 /// Parse + route one request to the tracker. The parse half is pure (covered by
@@ -216,6 +237,13 @@ async fn apply(cmd: Command, state: &CmdState) -> Value {
                 Err(e) => json!({"ok": true, "persist_error": e.to_string()}),
             }
         }
+        Command::SetRc { rc } => {
+            state.rc.send_replace(rc.clone());
+            match crate::sidecar::GroundStationInput::save_rc(&state.sidecar_path, rc) {
+                Ok(()) => json!({"ok": true}),
+                Err(e) => json!({"ok": true, "persist_error": e.to_string()}),
+            }
+        }
     }
 }
 
@@ -244,7 +272,44 @@ mod tests {
             tracker: Arc::new(Mutex::new(HotplugTracker::new(None))),
             sidecar_path: dir.join("ground-station-input.json"),
             bindings: tokio::sync::watch::channel(ControlsDoc::ados_default()).0,
+            rc: tokio::sync::watch::channel(RcSettings::default()).0,
         }
+    }
+
+    #[tokio::test]
+    async fn set_rc_validates_applies_and_persists_next_to_the_primary() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = state(dir.path());
+        let mut rx = st.rc.subscribe();
+        crate::sidecar::GroundStationInput::new("usb:1209:4f54:event5")
+            .save(&st.sidecar_path)
+            .unwrap();
+
+        assert_eq!(
+            dispatch(br#"{"op":"set_rc"}"#, &st).await["error"],
+            "E_MISSING_RC"
+        );
+        let rc = RcSettings {
+            channel_order: "AETT".to_string(),
+            ..RcSettings::default()
+        };
+        let line = serde_json::to_vec(&json!({"op":"set_rc","rc":rc})).unwrap();
+        let v = dispatch(&line, &st).await;
+        assert_eq!(v["error"], "E_INVALID_RC");
+        assert_eq!(v["message"], "channel_order must be a permutation of AETR");
+
+        let rc = RcSettings {
+            channel_order: "TAER".to_string(),
+            kill_channel: Some(7),
+            ..RcSettings::default()
+        };
+        let line = serde_json::to_vec(&json!({"op":"set_rc","rc":rc})).unwrap();
+        assert_eq!(dispatch(&line, &st).await, json!({"ok": true}));
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(*rx.borrow_and_update(), rc);
+        let saved = crate::sidecar::GroundStationInput::load(&st.sidecar_path).unwrap();
+        assert_eq!(saved.primary.as_deref(), Some("usb:1209:4f54:event5"));
+        assert_eq!(saved.rc, Some(rc));
     }
 
     #[tokio::test]

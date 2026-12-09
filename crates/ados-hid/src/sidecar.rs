@@ -29,6 +29,10 @@ pub struct GroundStationInput {
     /// /api/v1/ground-station/input/bindings`), `None` for the ADOS default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bindings: Option<crate::pilot_input::bindings::ControlsDoc>,
+    /// The RC transmitter channel setup (`PUT /api/v1/ground-station/input/rc`),
+    /// `None` for the spec defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rc: Option<crate::pilot_input::rc::RcSettings>,
 }
 
 impl GroundStationInput {
@@ -37,6 +41,7 @@ impl GroundStationInput {
         Self {
             primary: Some(primary.into()),
             bindings: None,
+            rc: None,
         }
     }
 
@@ -45,6 +50,7 @@ impl GroundStationInput {
         let mut cur = Self::load(path).unwrap_or(Self {
             primary: None,
             bindings: None,
+            rc: None,
         });
         cur.primary = primary;
         cur.save(path)
@@ -58,8 +64,20 @@ impl GroundStationInput {
         let mut cur = Self::load(path).unwrap_or(Self {
             primary: None,
             bindings: None,
+            rc: None,
         });
         cur.bindings = Some(bindings);
+        cur.save(path)
+    }
+
+    /// Change the RC transmitter settings, keeping the rest of the file.
+    pub fn save_rc(path: &Path, rc: crate::pilot_input::rc::RcSettings) -> std::io::Result<()> {
+        let mut cur = Self::load(path).unwrap_or(Self {
+            primary: None,
+            bindings: None,
+            rc: None,
+        });
+        cur.rc = Some(rc);
         cur.save(path)
     }
 
@@ -114,6 +132,7 @@ mod tests {
         let sel = GroundStationInput {
             primary: None,
             bindings: None,
+            rc: None,
         };
         sel.save(&path).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();

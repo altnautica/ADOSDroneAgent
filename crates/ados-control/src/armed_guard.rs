@@ -91,6 +91,8 @@ const GUARDED_EXACT: &[(&str, &str)] = &[
     ("POST", "/api/v1/ground-station/crsf/params"),
     // Choosing the primary gamepad moves the RC input to another controller.
     ("PUT", "/api/v1/ground-station/gamepads/primary"),
+    // Remapping the RC transmitter's sticks or switches.
+    ("PUT", "/api/v1/ground-station/input/rc"),
     // Leaving the Wi-Fi client network.
     ("DELETE", "/api/v1/network/client"),
     // Ground-station network and mesh writes.

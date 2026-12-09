@@ -230,12 +230,15 @@ where
     let has_abs_x = has_axis(dev, AbsoluteAxisType::ABS_X);
     let has_abs_y = has_axis(dev, AbsoluteAxisType::ABS_Y);
     let key_count = dev.supported_keys().map(|k| k.iter().count()).unwrap_or(0);
-    if !is_gamepad(has_abs_x, has_abs_y, key_count) {
-        return None;
-    }
     let id = dev.input_id();
     let vendor = id.vendor();
     let product = id.product();
+    // A radio in Advanced mode may expose fewer buttons; it is still listed.
+    if !is_gamepad(has_abs_x, has_abs_y, key_count)
+        && !crate::pilot_input::rc::is_rc_transmitter(vendor, product)
+    {
+        return None;
+    }
     let name = dev.name().unwrap_or("unknown").to_string();
     Some(Gamepad {
         device_id: device_id_for_usb(vendor, product, path),

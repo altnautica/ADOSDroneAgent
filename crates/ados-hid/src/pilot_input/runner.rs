@@ -14,8 +14,9 @@ use super::bindings::{ControlsDoc, ELRS_EMERGENCY_ACTION};
 use super::feedback::{feedback_alert, lightbar_rgb, PilotView, RumbleQueue};
 use super::gestures::{Context, Gestures};
 use super::linux::OpenPad;
-use super::pad::{pilot_axes, PadMap};
-use super::spec::ds4;
+use super::pad::{pilot_axes, Driver, PadMap};
+use super::rc::{self, RcSettings, RcSwitches};
+use super::spec::{ds4, stop_hold_ms};
 use super::status::{wall_ms, ControlMode, GsInputState, ModeTracker};
 use super::wire;
 
@@ -36,6 +37,21 @@ pub struct RunnerConfig {
     pub bindings: watch::Receiver<ControlsDoc>,
     /// The primary gamepad id (`usb:<vid>:<pid>:eventN`), `None` when unset.
     pub primary: watch::Receiver<Option<String>>,
+    /// The live RC transmitter settings.
+    pub rc: watch::Receiver<RcSettings>,
+}
+
+/// How the open pad is read: a gamepad map, or an RC transmitter's switches.
+enum Reader {
+    Gamepad(PadMap),
+    Rc(RcSwitches),
+}
+
+/// One poll's input: a gamepad state through the gestures, or an RC
+/// transmitter's conditioned sticks (its switches already fired).
+enum Polled {
+    Gamepad(super::pad::PadState),
+    Rc([f32; 4]),
 }
 
 fn node_for(id: &str) -> PathBuf {
@@ -134,7 +150,9 @@ pub async fn run(mut cfg: RunnerConfig) {
     let mut doc = cfg.bindings.borrow().clone();
     let mut gestures = Gestures::new(&doc.native_bindings());
     let mut rumble = RumbleQueue::default();
-    let mut pad: Option<(OpenPad, PadMap)> = None;
+    let mut rc_settings = cfg.rc.borrow().clone();
+    let mut rc_arm_block: Option<&'static str> = None;
+    let mut pad: Option<(OpenPad, Reader)> = None;
     let mut session: u32 = 0;
     let mut seq: u32 = 0;
     let mut streaming = false;
@@ -152,6 +170,12 @@ pub async fn run(mut cfg: RunnerConfig) {
             doc = cfg.bindings.borrow_and_update().clone();
             gestures = Gestures::new(&doc.native_bindings());
         }
+        if cfg.rc.has_changed().unwrap_or(false) {
+            rc_settings = cfg.rc.borrow_and_update().clone();
+            if let Some((_, Reader::Rc(sw))) = pad.as_mut() {
+                sw.reset();
+            }
+        }
         let want = cfg.primary.borrow_and_update().clone();
         if pad.as_ref().map(|(p, _)| Some(&p.id)) != Some(want.as_ref()) {
             pad = None;
@@ -159,8 +183,12 @@ pub async fn run(mut cfg: RunnerConfig) {
                 match OpenPad::open(id, &node_for(id)) {
                     Ok(p) => {
                         tracing::info!(id, driver = p.driver.as_str(), "native pad open");
-                        let map = PadMap::for_driver(p.driver);
-                        pad = Some((p, map));
+                        let reader = if p.driver == Driver::RcTransmitter {
+                            Reader::Rc(RcSwitches::default())
+                        } else {
+                            Reader::Gamepad(PadMap::for_driver(p.driver))
+                        };
+                        pad = Some((p, reader));
                         session = wire::new_session();
                         seq = 0;
                         gestures.reset();
@@ -171,9 +199,24 @@ pub async fn run(mut cfg: RunnerConfig) {
         }
 
         // Poll; a failed poll is a lost pad.
-        let state = match &pad {
-            Some((p, map)) => match p.poll() {
-                Ok(raw) => Some(map.read(&raw, spec.stream.trigger_pressed_threshold)),
+        let state = match pad.as_mut() {
+            Some((p, reader)) => match p.poll() {
+                Ok(raw) => Some(match reader {
+                    Reader::Gamepad(map) => {
+                        Polled::Gamepad(map.read(&raw, spec.stream.trigger_pressed_threshold))
+                    }
+                    Reader::Rc(sw) => {
+                        let ch = rc::channels_from_raw(&raw);
+                        let axes = rc::rc_axes(&ch, &rc_settings);
+                        let t = sw.tick(&ch, axes[2], &rc_settings, stop_hold_ms(), now);
+                        for a in &t.actions {
+                            tracing::info!(action = a.name, "native rc action");
+                            let _ = tx.try_send(wire::action(a.name));
+                        }
+                        rc_arm_block = t.arm_block;
+                        Polled::Rc(axes)
+                    }
+                }),
                 Err(e) => {
                     tracing::warn!(error = %e, "native pad lost");
                     None
@@ -183,6 +226,7 @@ pub async fn run(mut cfg: RunnerConfig) {
         };
         if state.is_none() {
             pad = None;
+            rc_arm_block = None;
         }
 
         let (view, (mode, mode_src)) = {
@@ -191,7 +235,7 @@ pub async fn run(mut cfg: RunnerConfig) {
         };
         let live = view.live(now).cloned();
 
-        if let Some(st) = &state {
+        if let Some(Polled::Gamepad(st)) = &state {
             let ctx = Context {
                 rth_active: view.rth_active(now),
                 // Unknown counts as airborne: Triangle-hold lands.
@@ -219,14 +263,18 @@ pub async fn run(mut cfg: RunnerConfig) {
 
         let should_stream = state.is_some() && view.relay_up && mode == ControlMode::Ados;
         if should_stream {
-            let st = state.as_ref().unwrap();
-            let sm = spec
-                .stick_modes
-                .get(&doc.stick_mode)
-                .unwrap_or(&spec.stick_modes[&spec.default_mode]);
-            let axes = pilot_axes(st, sm, doc.deadzone);
+            let (axes, buttons) = match state.as_ref().unwrap() {
+                Polled::Gamepad(st) => {
+                    let sm = spec
+                        .stick_modes
+                        .get(&doc.stick_mode)
+                        .unwrap_or(&spec.stick_modes[&spec.default_mode]);
+                    (pilot_axes(st, sm, doc.deadzone), st.buttons)
+                }
+                Polled::Rc(axes) => (*axes, 0),
+            };
             seq = seq.wrapping_add(1);
-            let _ = tx.try_send(wire::input(session, seq, now, axes, st.buttons));
+            let _ = tx.try_send(wire::input(session, seq, now, axes, buttons));
         } else if streaming {
             let _ = tx.try_send(wire::release(session));
         }
@@ -257,6 +305,7 @@ pub async fn run(mut cfg: RunnerConfig) {
             control_mode_source: mode_src,
             // Filled only when written: the battery read is a sysfs read.
             controller: None,
+            rc_arm_block: rc_arm_block.map(str::to_string),
         };
         let changed = last_sidecar.as_ref().is_none_or(|(at, prev)| {
             now.saturating_sub(*at) >= 1000
@@ -264,6 +313,7 @@ pub async fn run(mut cfg: RunnerConfig) {
                 || prev.streaming != side.streaming
                 || prev.control_mode != side.control_mode
                 || prev.controller.is_some() != pad.is_some()
+                || prev.rc_arm_block != side.rc_arm_block
         });
         if changed {
             let mut body = side;

@@ -628,6 +628,7 @@ fn the_guarded_set_covers_each_link_dropping_action() {
             "/api/plugins/com.example.nav/perms/mavlink.command",
         ),
         ("PUT", "/api/v1/ground-station/gamepads/primary"),
+        ("PUT", "/api/v1/ground-station/input/rc"),
     ] {
         assert!(is_guarded(method, path), "{method} {path} must be guarded");
     }

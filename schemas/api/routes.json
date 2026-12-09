@@ -679,6 +679,12 @@
       "response": null
     },
     {
+      "method": "PUT",
+      "path": "/api/v1/ground-station/input/rc",
+      "request": null,
+      "response": null
+    },
+    {
       "method": "GET",
       "path": "/api/v1/ground-station/mesh",
       "request": null,

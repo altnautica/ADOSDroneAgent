@@ -17,8 +17,8 @@ pub struct ButtonMap {
     pub channel: usize,
 }
 
-/// The default stick map (evdev ABS codes; mode-2 AETR channel order).
-pub const DEFAULT_AXIS_MAP: [AxisMap; 4] = [
+/// The DS4 stick map (evdev ABS codes; mode-2 AETR channel order).
+pub const DS4_AXIS_MAP: [AxisMap; 4] = [
     // ABS_RX → roll.
     AxisMap {
         code: 0x03,
@@ -46,9 +46,9 @@ pub const DEFAULT_AXIS_MAP: [AxisMap; 4] = [
     },
 ];
 
-/// The default switch map: the eight face/shoulder buttons onto aux channels
+/// The DS4 switch map: the eight face/shoulder buttons onto aux channels
 /// 4..=11 as two-position switches (evdev BTN_SOUTH..BTN_START codes).
-pub const DEFAULT_BUTTON_MAP: [ButtonMap; 8] = [
+pub const DS4_BUTTON_MAP: [ButtonMap; 8] = [
     ButtonMap {
         code: 0x130, // BTN_SOUTH
         channel: 4,
@@ -82,6 +82,73 @@ pub const DEFAULT_BUTTON_MAP: [ButtonMap; 8] = [
         channel: 11,
     },
 ];
+
+/// The RC transmitter stick map: an EdgeTX/OpenTX radio in USB Joystick mode
+/// reports CH1..CH8 as evdev ABS codes 0..=7, already in the radio's own
+/// channel order and sign, so they pass through unchanged onto ch 0..=7.
+pub const RC_AXIS_MAP: [AxisMap; 8] = {
+    let mut maps = [AxisMap {
+        code: 0,
+        channel: 0,
+        inverted: false,
+    }; 8];
+    let mut i = 0;
+    while i < 8 {
+        maps[i] = AxisMap {
+            code: i as u16,
+            channel: i,
+            inverted: false,
+        };
+        i += 1;
+    }
+    maps
+};
+
+/// The RC transmitter switch map: CH9..CH16 (evdev key codes 304..=311) onto
+/// ch 8..=15 as two-position switches.
+pub const RC_BUTTON_MAP: [ButtonMap; 8] = {
+    let mut maps = [ButtonMap {
+        code: 0,
+        channel: 0,
+    }; 8];
+    let mut i = 0;
+    while i < 8 {
+        maps[i] = ButtonMap {
+            code: 304 + i as u16,
+            channel: 8 + i,
+        };
+        i += 1;
+    }
+    maps
+};
+
+/// The axis and switch maps one device is read through.
+#[derive(Debug)]
+pub struct HidProfile {
+    pub axes: &'static [AxisMap],
+    pub buttons: &'static [ButtonMap],
+}
+
+/// A DS4-style gamepad.
+pub static DS4_PROFILE: HidProfile = HidProfile {
+    axes: &DS4_AXIS_MAP,
+    buttons: &DS4_BUTTON_MAP,
+};
+
+/// An EdgeTX/OpenTX radio in USB Joystick mode: its channels pass through.
+pub static RC_PROFILE: HidProfile = HidProfile {
+    axes: &RC_AXIS_MAP,
+    buttons: &RC_BUTTON_MAP,
+};
+
+/// The profile for the bound primary's device id (`usb:<vid>:<pid>:<node>`).
+pub fn profile_for_primary(id: &str) -> &'static HidProfile {
+    if ados_hid::pilot_input::rc::is_rc_transmitter_id(id) {
+        &RC_PROFILE
+    } else {
+        &DS4_PROFILE
+    }
+}
 
 /// A per-axis calibration read from the device's absinfo at open time.
 #[derive(Debug, Clone, Copy)]
@@ -129,10 +196,16 @@ impl HidChannels {
         self.values
     }
 
-    /// Apply an absolute-axis sample through the default map + the device
+    /// Apply an absolute-axis sample through the profile's map + the device
     /// calibration. Returns whether any channel changed.
-    pub fn apply_abs(&mut self, code: u16, raw: i32, cal: &[AxisCal]) -> bool {
-        let Some(map) = DEFAULT_AXIS_MAP.iter().find(|m| m.code == code) else {
+    pub fn apply_abs(
+        &mut self,
+        code: u16,
+        raw: i32,
+        cal: &[AxisCal],
+        profile: &HidProfile,
+    ) -> bool {
+        let Some(map) = profile.axes.iter().find(|m| m.code == code) else {
             return false;
         };
         let Some(cal) = cal.iter().find(|c| c.code == code) else {
@@ -146,10 +219,10 @@ impl HidChannels {
         true
     }
 
-    /// Apply a key/button edge through the default switch map. Returns whether
-    /// any channel changed.
-    pub fn apply_key(&mut self, code: u16, pressed: bool) -> bool {
-        let Some(map) = DEFAULT_BUTTON_MAP.iter().find(|m| m.code == code) else {
+    /// Apply a key/button edge through the profile's switch map. Returns
+    /// whether any channel changed.
+    pub fn apply_key(&mut self, code: u16, pressed: bool, profile: &HidProfile) -> bool {
+        let Some(map) = profile.buttons.iter().find(|m| m.code == code) else {
             return false;
         };
         let value = switch_to_channel(u8::from(pressed), 2);
@@ -161,22 +234,28 @@ impl HidChannels {
     }
 
     /// Apply one stream observation. Returns whether any channel changed.
-    pub fn apply_input(&mut self, input: HidInput, cal: &[AxisCal]) -> bool {
+    pub fn apply_input(&mut self, input: HidInput, cal: &[AxisCal], profile: &HidProfile) -> bool {
         match input {
-            HidInput::Abs { code, value } => self.apply_abs(code, value, cal),
-            HidInput::Key { code, pressed } => self.apply_key(code, pressed),
+            HidInput::Abs { code, value } => self.apply_abs(code, value, cal, profile),
+            HidInput::Key { code, pressed } => self.apply_key(code, pressed, profile),
             HidInput::Other => false,
         }
     }
 
-    /// Apply a full polled device state. Axes without a calibration (the
-    /// device does not report them) keep their current value.
-    pub fn apply_snapshot(&mut self, snapshot: &HidSnapshot, cal: &[AxisCal]) {
-        for (map, &raw) in DEFAULT_AXIS_MAP.iter().zip(snapshot.axes.iter()) {
-            self.apply_abs(map.code, raw, cal);
+    /// Apply a full polled device state, indexed in the profile's map order.
+    /// Axes without a calibration (the device does not report them) keep
+    /// their current value.
+    pub fn apply_snapshot(
+        &mut self,
+        snapshot: &HidSnapshot,
+        cal: &[AxisCal],
+        profile: &HidProfile,
+    ) {
+        for (map, &raw) in profile.axes.iter().zip(snapshot.axes.iter()) {
+            self.apply_abs(map.code, raw, cal, profile);
         }
-        for (map, &pressed) in DEFAULT_BUTTON_MAP.iter().zip(snapshot.buttons.iter()) {
-            self.apply_key(map.code, pressed);
+        for (map, &pressed) in profile.buttons.iter().zip(snapshot.buttons.iter()) {
+            self.apply_key(map.code, pressed, profile);
         }
     }
 }

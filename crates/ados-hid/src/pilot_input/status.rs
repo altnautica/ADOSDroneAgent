@@ -80,6 +80,9 @@ pub struct GsInputState {
     pub control_mode: ControlMode,
     pub control_mode_source: ModeSource,
     pub controller: Option<Controller>,
+    /// Why an RC transmitter's arm switch is refused, while it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rc_arm_block: Option<String>,
 }
 
 pub fn wall_ms() -> u64 {
@@ -176,6 +179,7 @@ mod tests {
             control_mode: ControlMode::Elrs,
             control_mode_source: ModeSource::Emergency,
             controller: None,
+            rc_arm_block: None,
         };
         s.save(&p).unwrap();
         assert_eq!(read_control_mode(&p), ControlMode::Elrs);

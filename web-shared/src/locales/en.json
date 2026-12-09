@@ -614,7 +614,8 @@
       "primaryTitle": "Make {{name}} the primary controller?",
       "primaryBody": "RC input moves to this controller.",
       "armedRefused": "Disarm first: the vehicle is armed.",
-      "armedUnknown": "The vehicle's arm state is not known yet. The primary controller changes once it reports disarmed."
+      "armedUnknown": "The vehicle's arm state is not known yet. The primary controller changes once it reports disarmed.",
+      "rc_transmitter": "RC transmitter"
     },
     "bluetooth": {
       "title": "Bluetooth",

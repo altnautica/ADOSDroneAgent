@@ -79,15 +79,15 @@ impl HidDevice for evdev::EventStream {
         })
     }
 
-    fn poll_state(&self) -> std::io::Result<HidSnapshot> {
+    fn poll_state(&self, profile: &HidProfile) -> std::io::Result<HidSnapshot> {
         let device = self.device();
         let abs = device.get_abs_state()?;
         let keys = device.get_key_state()?;
         let mut snapshot = HidSnapshot::default();
-        for (slot, map) in snapshot.axes.iter_mut().zip(DEFAULT_AXIS_MAP.iter()) {
+        for (slot, map) in snapshot.axes.iter_mut().zip(profile.axes.iter()) {
             *slot = abs[map.code as usize].value;
         }
-        for (slot, map) in snapshot.buttons.iter_mut().zip(DEFAULT_BUTTON_MAP.iter()) {
+        for (slot, map) in snapshot.buttons.iter_mut().zip(profile.buttons.iter()) {
             *slot = keys.contains(evdev::Key::new(map.code));
         }
         Ok(snapshot)
@@ -109,11 +109,13 @@ pub(super) async fn stream_device(
         tracing::warn!(node, "hid_device_open_failed");
         return ReaderExit::DeviceLost;
     };
+    let profile = profile_for_primary(bound_primary);
     // Per-axis calibration from the device's absinfo, for the mapped axes the
     // device actually reports. An axis it lacks gets no calibration, so its
     // channel keeps the default bank value instead of reading a fake center.
     let cal: Vec<AxisCal> = match device.get_abs_state() {
-        Ok(abs) => DEFAULT_AXIS_MAP
+        Ok(abs) => profile
+            .axes
             .iter()
             .filter(|m| {
                 device
@@ -138,7 +140,11 @@ pub(super) async fn stream_device(
         tracing::warn!(node, "hid_event_stream_failed");
         return ReaderExit::DeviceLost;
     };
-    tracing::info!(node, "hid_source_reading");
+    tracing::info!(
+        node,
+        rc = std::ptr::eq(profile, &RC_PROFILE),
+        "hid_source_reading"
+    );
 
     // Ends the session on shutdown, or when the operator re-selects the
     // primary so the reader reopens onto it.
@@ -159,5 +165,5 @@ pub(super) async fn stream_device(
             }
         }
     };
-    drive_device(&mut stream, &cal, merge, stop).await
+    drive_device(&mut stream, &cal, profile, merge, stop).await
 }

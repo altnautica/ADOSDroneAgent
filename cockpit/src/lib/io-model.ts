@@ -13,6 +13,8 @@ export interface GamepadDevice {
   deviceId: string;
   name: string | null;
   path: string | null;
+  /** `rc_transmitter` or `gamepad`, as the station classifies it. */
+  family: string | null;
 }
 
 export interface Gamepads {
@@ -49,7 +51,7 @@ export function parseGamepads(raw: unknown): Gamepads {
     const d = obj(item);
     const deviceId = str(d?.device_id);
     if (!d || !deviceId) continue;
-    devices.push({ deviceId, name: str(d.name), path: str(d.path) });
+    devices.push({ deviceId, name: str(d.name), path: str(d.path), family: str(d.family) });
   }
   return { devices, primaryId: str(o?.primary_id) };
 }

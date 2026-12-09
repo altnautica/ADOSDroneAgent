@@ -2,8 +2,8 @@
 # target's expected content, so agent-only CI catches a mirror that was
 # never regenerated. Do not edit by hand; run the codegen.
 0670e410ac02667db0c1fb4a99db66d42ced51db6d978add4e32ad4a209c30f5  ADOSAndroidGCS/core/mavlink/definitions/common.xml
-0fa6609a87fce33be6cc094f933100ab694f1d02df622121c8b676da3aea1194  ADOSAndroidGCS/core/agent/src/main/kotlin/com/altnautica/gcs/core/agent/model/api/AgentApi.generated.kt
 170fca1d34ca219b4909c4e9c1422fd76a0f0fae55666f0c4460b87851068da4  ADOSAndroidGCS/core/mavlink/definitions/csAirLink.xml
+5cefe9c8898854121229109ca26020f29fdddcc4acd5644e2cc466fef6fb2c41  ADOSAndroidGCS/core/agent/src/main/kotlin/com/altnautica/gcs/core/agent/model/api/AgentApi.generated.kt
 64af1ee5538344782abf8b35cf199a6cd48aa06eeb6bd41c7ae31f740a06a7f3  ADOSAndroidGCS/core/mavlink/definitions/standard.xml
 74a47674b795cecb65f17b8239d0a4908639e9bec6886fd7e6aad15746729614  ADOSAndroidGCS/core/mavlink/definitions/loweheiser.xml
 81133ba4d3343a0e627dd0d9582134f956bc9dc82322d369c561249cc2910224  ADOSAndroidGCS/core/mavlink/definitions/COPYING

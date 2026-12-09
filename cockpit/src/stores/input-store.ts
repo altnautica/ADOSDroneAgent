@@ -27,6 +27,10 @@ export interface PadSample {
   kind: PadKind;
   /** The browser reports the W3C standard layout. */
   standard: boolean;
+  /** An EdgeTX/OpenTX radio in USB Joystick mode (`lib/pad/rc.ts`). */
+  rc: boolean;
+  /** The radio's CH1..CH32 as -1..1, or null for any other pad. */
+  channels: number[] | null;
   axes: number[];
   sticks: Sticks;
   pressed: boolean[];

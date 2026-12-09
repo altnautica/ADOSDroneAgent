@@ -5,7 +5,7 @@ import { canMakePrimary, pairOutcome, parseBtDevices, parseDisplay, parseGamepad
 describe("IO reads", () => {
   it("reads the controllers and the primary, dropping entries without an id", () => {
     const pads = parseGamepads({ devices: [{ device_id: "a", name: "Pad" }, { name: "no id" }], primary_id: "a" });
-    expect(pads).toEqual({ devices: [{ deviceId: "a", name: "Pad", path: null }], primaryId: "a" });
+    expect(pads).toEqual({ devices: [{ deviceId: "a", name: "Pad", path: null, family: null }], primaryId: "a" });
     expect(parseGamepads(null)).toEqual({ devices: [], primaryId: null });
   });
 
@@ -32,7 +32,7 @@ describe("IO reads", () => {
 });
 
 describe("primary controller gate", () => {
-  const pads = { devices: [{ deviceId: "a", name: null, path: null }, { deviceId: "b", name: null, path: null }], primaryId: "a" };
+  const pads = { devices: [{ deviceId: "a", name: null, path: null, family: null }, { deviceId: "b", name: null, path: null, family: null }], primaryId: "a" };
   it("offers the guarded write only for an attached, non-primary controller while idle", () => {
     expect(canMakePrimary(pads, "b", false, null)).toBe(true);
     expect(canMakePrimary(pads, "a", false, null)).toBe(false);

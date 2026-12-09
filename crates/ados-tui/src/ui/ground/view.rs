@@ -244,7 +244,11 @@ fn gamepads(tab: &GroundTab, f: &mut Frame, area: Rect, core: &Core, out: &mut F
         .iter()
         .map(|d| {
             let id = text(d, "device_id");
-            let mut spans = vec![Span::styled(text(d, "name").to_string(), t.text())];
+            let mut name = text(d, "name").to_string();
+            if text(d, "family") == "rc_transmitter" {
+                name.push_str(" · RC transmitter");
+            }
+            let mut spans = vec![Span::styled(name, t.text())];
             if id == primary {
                 spans.push(Span::raw(" "));
                 spans.push(chip(t, "PRIMARY", t.accent()));

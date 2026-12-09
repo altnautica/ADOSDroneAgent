@@ -23,6 +23,7 @@ interface GamepadDevice {
   name?: string | null;
   path?: string | null;
   connected?: boolean;
+  family?: string;
 }
 
 interface GamepadsResponse {
@@ -232,6 +233,9 @@ export function IoRoute() {
                       <div className="min-w-0">
                         <div className="font-medium truncate">
                           {pad.name || t("io.gamepads.unnamed")}
+                          {pad.family === "rc_transmitter" ? (
+                            <Badge variant="neutral" className="ml-2">{t("io.gamepads.rc_transmitter")}</Badge>
+                          ) : null}
                         </div>
                         <div className="text-xs text-muted-foreground font-mono truncate">
                           {pad.path ?? pad.device_id}

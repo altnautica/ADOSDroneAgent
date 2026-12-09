@@ -12,6 +12,9 @@
 //!   missing ones; a valid one is forwarded to the `ados-input` daemon, which
 //!   applies it to the running loop and persists it in
 //!   `ground-station-input.json` next to the primary pad.
+//! - **`PUT /api/v1/ground-station/input/rc`** — the RC transmitter channel
+//!   setup. An invalid one is refused `422` (`E_INVALID_RC`); a valid one is
+//!   forwarded to the daemon the same way.
 
 use std::path::Path;
 
@@ -22,15 +25,17 @@ use axum::Json;
 use serde_json::{json, Value};
 
 use ados_hid::pilot_input::bindings::{ControlsDoc, DocError};
+use ados_hid::pilot_input::rc::RcSettings;
 use ados_hid::pilot_input::status::{read_control_mode, wall_ms, GsInputState};
 
 use ados_control_core::state::AppState;
 
 /// The response body from the two files (pure; tested without the daemon).
 pub(crate) fn input_body(state_path: &Path, gs_input: &Path, now_ms: u64) -> Value {
-    let bindings = ados_hid::sidecar::GroundStationInput::load(gs_input)
-        .and_then(|g| g.bindings)
-        .unwrap_or_else(ControlsDoc::ados_default);
+    let (bindings, rc) = ados_hid::sidecar::GroundStationInput::load(gs_input)
+        .map_or((None, None), |g| (g.bindings, g.rc));
+    let bindings = bindings.unwrap_or_else(ControlsDoc::ados_default);
+    let rc = rc.unwrap_or_default();
     match GsInputState::load_fresh(state_path, now_ms) {
         Some(s) => json!({
             "native_sticks": s.native_sticks,
@@ -40,6 +45,8 @@ pub(crate) fn input_body(state_path: &Path, gs_input: &Path, now_ms: u64) -> Val
             "control_mode_source": s.control_mode_source,
             "controller": s.controller,
             "bindings": bindings,
+            "rc": rc,
+            "rc_arm_block": s.rc_arm_block,
         }),
         None => json!({
             "native_sticks": false,
@@ -49,6 +56,8 @@ pub(crate) fn input_body(state_path: &Path, gs_input: &Path, now_ms: u64) -> Val
             "control_mode_source": "default",
             "controller": Value::Null,
             "bindings": bindings,
+            "rc": rc,
+            "rc_arm_block": Value::Null,
         }),
     }
 }
@@ -113,6 +122,48 @@ pub async fn put_bindings(State(state): State<AppState>, Json(doc): Json<Control
     }
 }
 
+/// The `422` body for refused RC settings.
+fn rc_refused(m: &str) -> Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({"detail": {"error": {"code": "E_INVALID_RC", "message": m}}})),
+    )
+        .into_response()
+}
+
+/// `PUT /api/v1/ground-station/input/rc`.
+pub async fn put_rc(State(state): State<AppState>, Json(rc): Json<RcSettings>) -> Response {
+    if let Err(m) = rc.validate() {
+        return rc_refused(&m);
+    }
+    let sock = state.paths.run_dir.join(ados_protocol::paths::HID_CMD_SOCK);
+    let req = json!({"op": "set_rc", "rc": rc});
+    match ados_control_core::ipc::cmd::roundtrip_object(
+        &sock,
+        &req,
+        ados_control_core::ipc::cmd::QUICK,
+    )
+    .await
+    {
+        Ok(obj) if obj.get("ok") == Some(&Value::Bool(true)) => {
+            Json(json!({"ok": true, "rc": rc})).into_response()
+        }
+        Ok(obj) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"detail": {"error": Value::Object(obj)}})),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"detail": {"error": {
+                "code": "E_RC_FAILED",
+                "message": "input daemon unreachable",
+            }}})),
+        )
+            .into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +189,7 @@ mod tests {
                 driver: "hid-playstation".into(),
                 battery_pct: Some(70),
             }),
+            rc_arm_block: Some("throttle_not_centred".into()),
         }
         .save(&side)
         .unwrap();
@@ -147,6 +199,9 @@ mod tests {
         assert_eq!(b["controller"]["battery_pct"], 70);
         assert_eq!(b["control_mode"], "ados");
         assert_eq!(b["bindings"]["kind"], "ados-controls");
+        assert_eq!(b["rc"]["channel_order"], "AETR");
+        assert_eq!(b["rc"]["arm_channel"], 5);
+        assert_eq!(b["rc_arm_block"], "throttle_not_centred");
 
         // Stale: not native, no controller, the last mode kept.
         let b = input_body(&side, &gs, 60_000);
@@ -160,6 +215,18 @@ mod tests {
         let mut doc = ControlsDoc::ados_default();
         doc.bindings.retain(|b| b.action != "arm");
         let r = refused(&doc.validate().unwrap_err());
+        assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn an_invalid_rc_channel_order_is_a_422_with_the_message() {
+        let rc = RcSettings {
+            channel_order: "AETT".into(),
+            ..RcSettings::default()
+        };
+        let m = rc.validate().unwrap_err();
+        assert_eq!(m, "channel_order must be a permutation of AETR");
+        let r = rc_refused(&m);
         assert_eq!(r.status(), StatusCode::UNPROCESSABLE_ENTITY);
     }
 }

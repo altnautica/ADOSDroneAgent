@@ -36,16 +36,19 @@ import {
 } from "@/lib/pad/ds4-map";
 import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
+import { RC_DEFAULTS, RC_SPEC, validateRcSettings, type RcArmBlock, type RcSettings } from "@/lib/pad/rc";
 
 export const CONTROLS_KEY = "ados-cockpit-controls";
 export const GS_INPUT_PATH = "/api/v1/ground-station/input";
 export const GS_BINDINGS_PATH = "/api/v1/ground-station/input/bindings";
+export const GS_RC_PATH = "/api/v1/ground-station/input/rc";
 
 interface Persisted {
   doc: ControlsDoc;
   calibration: Record<string, PadCalibration>;
   onscreen_sticks: boolean;
   tour_seen: boolean;
+  rc: RcSettings;
 }
 
 function defaults(): Persisted {
@@ -54,6 +57,7 @@ function defaults(): Persisted {
     calibration: {},
     onscreen_sticks: false,
     tour_seen: false,
+    rc: RC_DEFAULTS,
   };
 }
 
@@ -82,6 +86,7 @@ function load(): Persisted {
       calibration,
       onscreen_sticks: p.onscreen_sticks === true,
       tour_seen: p.tour_seen === true,
+      rc: validRc(p.rc) ?? base.rc,
     };
   } catch {
     return base;
@@ -101,6 +106,16 @@ function persist(p: Persisted): void {
 export interface GroundInput {
   nativeSticks: boolean;
   controller: { name: string; connection: string; batteryPct: number | null } | null;
+  /** The station's RC transmitter settings, when it reports valid ones. */
+  rc: RcSettings | null;
+  /** Why the station's radio refuses to arm, or null. */
+  rcArmBlock: string | null;
+}
+
+/** `v` as valid RC settings, else null. */
+function validRc(v: unknown): RcSettings | null {
+  const r = validateRcSettings(v, RC_SPEC);
+  return r.ok ? r.settings : null;
 }
 
 export function parseGroundInput(raw: unknown): GroundInput | null {
@@ -117,6 +132,8 @@ export function parseGroundInput(raw: unknown): GroundInput | null {
             batteryPct: typeof c.battery_pct === "number" ? c.battery_pct : null,
           }
         : null,
+    rc: validRc(r.rc),
+    rcArmBlock: typeof r.rc_arm_block === "string" ? r.rc_arm_block : null,
   };
 }
 
@@ -155,6 +172,10 @@ interface ControlsState {
   stationKiosk: boolean;
   groundInput: GroundInput | null;
   sync: SyncState;
+  /** The RC transmitter's channel setup. */
+  rc: RcSettings;
+  /** Why the radio's arm switch is refused right now, or null. */
+  rcArmBlock: RcArmBlock | null;
 
   setDraft: (rows: PadBinding[]) => void;
   discardDraft: () => void;
@@ -177,6 +198,9 @@ interface ControlsState {
   /** Read the ground station's input state (kiosk on a ground station only). */
   loadGroundInput: (signal?: AbortSignal) => Promise<void>;
   setStationKiosk: (on: boolean) => void;
+  /** Apply RC transmitter settings. Returns the validation error, or null
+   *  once applied (and, on a ground-station kiosk, sent to the station). */
+  setRc: (s: unknown) => string | null;
 }
 
 const initial = load();
@@ -189,6 +213,7 @@ export const useControlsStore = create<ControlsState>((set, get) => {
       calibration: s.calibration,
       onscreen_sticks: s.onscreenSticks,
       tour_seen: s.tourSeen,
+      rc: s.rc,
     };
   };
   const commit = () => persist(snapshot());
@@ -211,6 +236,23 @@ export const useControlsStore = create<ControlsState>((set, get) => {
     }
   };
 
+  /** On a ground-station kiosk, write the RC settings to the native input. */
+  const pushRcToStation = async (rc: RcSettings): Promise<void> => {
+    set({ sync: { state: "saving" } });
+    try {
+      await apiFetch(GS_RC_PATH, { method: "PUT", body: rc });
+      set({ sync: { state: "saved" } });
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 422) {
+        const b = e.body as { detail?: { error?: { message?: unknown } } } | null;
+        const m = b?.detail?.error?.message;
+        set({ sync: { state: "refused", missing: typeof m === "string" ? [m] : [] } });
+      } else {
+        set({ sync: { state: "error", message: e instanceof Error ? e.message : "Write failed" } });
+      }
+    }
+  };
+
   return {
     bindings: cloneBindings(initial.doc.bindings),
     draft: cloneBindings(initial.doc.bindings),
@@ -223,6 +265,8 @@ export const useControlsStore = create<ControlsState>((set, get) => {
     stationKiosk: false,
     groundInput: null,
     sync: { state: "idle" },
+    rc: initial.rc,
+    rcArmBlock: null,
 
     setDraft: (rows) => set({ draft: rows }),
     discardDraft: () => set({ draft: cloneBindings(get().bindings) }),
@@ -294,10 +338,23 @@ export const useControlsStore = create<ControlsState>((set, get) => {
     loadGroundInput: async (signal) => {
       try {
         const raw = await apiFetch(GS_INPUT_PATH, { signal });
-        set({ groundInput: parseGroundInput(raw) });
+        const ground = parseGroundInput(raw);
+        set({ groundInput: ground });
+        if (ground?.rc && get().stationKiosk && JSON.stringify(ground.rc) !== JSON.stringify(get().rc)) {
+          set({ rc: ground.rc });
+          commit();
+        }
       } catch {
         if (!signal?.aborted) set({ groundInput: null });
       }
+    },
+    setRc: (v) => {
+      const r = validateRcSettings(v, RC_SPEC);
+      if (!r.ok) return r.error;
+      set({ rc: r.settings });
+      commit();
+      if (get().stationKiosk) void pushRcToStation(r.settings);
+      return null;
     },
     setStationKiosk: (on) => {
       if (get().stationKiosk !== on) set({ stationKiosk: on && isKiosk() });

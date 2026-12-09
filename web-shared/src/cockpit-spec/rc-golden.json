@@ -1,0 +1,1065 @@
+{
+  "v": 1,
+  "$description": "Golden vectors for rc-transmitter.json. axes_cases: CH1..CH8 in (-1..1; the rest of CH1..CH32 read 0 for axes and -1 for buttons) and rcAxes out [roll, pitch, thr, yaw]. switch_cases: one RcSwitches fed step by step from a fresh state; every channel starts at -1 and each step lists only the channels that change; expect is the exact action list of that tick and arm_block the block after it. settings_cases: validateRcSettings, error null when valid.",
+  "tolerance": 0.0001,
+  "kill_hold_ms": 3000,
+  "conditioning": {
+    "stick_deadband": 0.02,
+    "throttle_deadband": 0.1,
+    "switch_on_above": 0.5
+  },
+  "axes_cases": [
+    {
+      "name": "aetr centred",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "channels": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "aetr full right forward up right",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "channels": [
+        1,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": [
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "aetr throttle inside deadband",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "channels": [
+        0,
+        0,
+        0.08,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "aetr throttle half up",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "channels": [
+        0,
+        0,
+        0.55,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": [
+        0.0,
+        0.0,
+        0.5,
+        0.0
+      ]
+    },
+    {
+      "name": "aetr throttle bottom",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "channels": [
+        0,
+        0,
+        -1,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": [
+        0.0,
+        0.0,
+        -1,
+        0.0
+      ]
+    },
+    {
+      "name": "taer order",
+      "settings": {
+        "channel_order": "TAER",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "channels": [
+        0.3,
+        0.2,
+        -0.4,
+        0.6,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": [
+        0.183673,
+        -0.387755,
+        0.222222,
+        0.591837
+      ]
+    },
+    {
+      "name": "reverse elevator",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [
+          "E"
+        ],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "channels": [
+        0,
+        0.5,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": [
+        0.0,
+        -0.489796,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "stick deadband",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "channels": [
+        0.015,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "stick just outside deadband",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "channels": [
+        -0.51,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "out": [
+        -0.5,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "switch_cases": [
+    {
+      "name": "arm after off-on with centred throttle",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 20,
+          "channels": {
+            "5": 1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "arm",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "arm refused off-centre then cycle",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0.4,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 20,
+          "channels": {
+            "5": 1
+          },
+          "thr": 0.4,
+          "expect": [],
+          "arm_block": "throttle_not_centred"
+        },
+        {
+          "t_ms": 40,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": "throttle_not_centred"
+        },
+        {
+          "t_ms": 60,
+          "channels": {
+            "5": -1
+          },
+          "thr": 0.4,
+          "expect": [
+            {
+              "name": "disarm",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        },
+        {
+          "t_ms": 80,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 100,
+          "channels": {
+            "5": 1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "arm",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "arm switch on at connect",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {
+            "5": 1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": "arm_switch_on_at_connect"
+        },
+        {
+          "t_ms": 20,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": "arm_switch_on_at_connect"
+        },
+        {
+          "t_ms": 40,
+          "channels": {
+            "5": -1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "disarm",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        },
+        {
+          "t_ms": 60,
+          "channels": {
+            "5": 1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "arm",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "disarm on switch off",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 20,
+          "channels": {
+            "5": 1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "arm",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        },
+        {
+          "t_ms": 40,
+          "channels": {},
+          "thr": 0.6,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 60,
+          "channels": {
+            "5": -1
+          },
+          "thr": 0.6,
+          "expect": [
+            {
+              "name": "disarm",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "kill fires after hold",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": 7,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 1000,
+          "channels": {
+            "7": 1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 3999,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 4000,
+          "channels": {},
+          "thr": 0,
+          "expect": [
+            {
+              "name": "kill",
+              "held_ms": 3000
+            }
+          ],
+          "arm_block": null
+        },
+        {
+          "t_ms": 4500,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "kill released early",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": 7,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 1000,
+          "channels": {
+            "7": 1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 3000,
+          "channels": {
+            "7": -1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 3500,
+          "channels": {
+            "7": 1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 4000,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 6499,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 6500,
+          "channels": {},
+          "thr": 0,
+          "expect": [
+            {
+              "name": "kill",
+              "held_ms": 3000
+            }
+          ],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "kill on at connect needs edge",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": 7,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {
+            "7": 1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 5000,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 5020,
+          "channels": {
+            "7": -1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 5040,
+          "channels": {
+            "7": 1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 8039,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 8040,
+          "channels": {},
+          "thr": 0,
+          "expect": [
+            {
+              "name": "kill",
+              "held_ms": 3000
+            }
+          ],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "rth on then off pauses",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": 9,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 20,
+          "channels": {
+            "9": 1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "rth",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        },
+        {
+          "t_ms": 40,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 60,
+          "channels": {
+            "9": -1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "pause",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "pause edge",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": 8
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 20,
+          "channels": {
+            "8": 0.5
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 40,
+          "channels": {
+            "8": 0.6
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "pause",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        },
+        {
+          "t_ms": 60,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 80,
+          "channels": {
+            "8": -1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "unassigned channels do nothing",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": null,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 20,
+          "channels": {
+            "5": 1,
+            "6": 1,
+            "7": 1,
+            "8": 1,
+            "9": 1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 3100,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 3120,
+          "channels": {
+            "5": -1,
+            "6": -1,
+            "7": -1,
+            "8": -1,
+            "9": -1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "same-tick order",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": 7,
+        "rth_channel": 6,
+        "pause_channel": null
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 100,
+          "channels": {
+            "7": 1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 3100,
+          "channels": {
+            "5": 1,
+            "6": 1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "kill",
+              "held_ms": 3000
+            },
+            {
+              "name": "arm",
+              "held_ms": 0
+            },
+            {
+              "name": "rth",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        }
+      ]
+    },
+    {
+      "name": "kill disarm and pause in one tick",
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": 7,
+        "rth_channel": null,
+        "pause_channel": 8
+      },
+      "steps": [
+        {
+          "t_ms": 0,
+          "channels": {},
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 20,
+          "channels": {
+            "5": 1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "arm",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        },
+        {
+          "t_ms": 40,
+          "channels": {
+            "7": 1
+          },
+          "thr": 0,
+          "expect": [],
+          "arm_block": null
+        },
+        {
+          "t_ms": 3040,
+          "channels": {
+            "5": -1,
+            "8": 1
+          },
+          "thr": 0,
+          "expect": [
+            {
+              "name": "kill",
+              "held_ms": 3000
+            },
+            {
+              "name": "disarm",
+              "held_ms": 0
+            },
+            {
+              "name": "pause",
+              "held_ms": 0
+            }
+          ],
+          "arm_block": null
+        }
+      ]
+    }
+  ],
+  "settings_cases": [
+    {
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "error": null
+    },
+    {
+      "settings": {
+        "channel_order": "RTEA",
+        "reverse": [
+          "T",
+          "R"
+        ],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": 32,
+        "pause_channel": 6
+      },
+      "error": null
+    },
+    {
+      "settings": {
+        "channel_order": "AETT",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "error": "channel_order must be a permutation of AETR"
+    },
+    {
+      "settings": {
+        "channel_order": "AETRA",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "error": "channel_order must be a permutation of AETR"
+    },
+    {
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [
+          "X"
+        ],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "error": "reverse must list distinct functions from AETR"
+    },
+    {
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [
+          "E",
+          "E"
+        ],
+        "arm_channel": 5,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "error": "reverse must list distinct functions from AETR"
+    },
+    {
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 4,
+        "kill_channel": null,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "error": "arm_channel must be null or 5..32"
+    },
+    {
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": 33,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "error": "kill_channel must be null or 5..32"
+    },
+    {
+      "settings": {
+        "channel_order": "AETR",
+        "reverse": [],
+        "arm_channel": 5,
+        "kill_channel": 5,
+        "rth_channel": null,
+        "pause_channel": null
+      },
+      "error": "switch channels must differ"
+    }
+  ]
+}

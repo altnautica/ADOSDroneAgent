@@ -124,10 +124,12 @@ async fn serve() -> Result<()> {
     // primary selection is a ground-station write the GCS Hardware tab drives.
     // The binding document (Settings › Controls) and the present primary pad,
     // shared with the native controller loop.
-    let saved = crate::sidecar::GroundStationInput::load(state_path).and_then(|g| g.bindings);
+    let saved = crate::sidecar::GroundStationInput::load(state_path);
+    let (saved_bindings, saved_rc) = saved.map_or((None, None), |g| (g.bindings, g.rc));
     let (bindings_tx, bindings_rx) = tokio::sync::watch::channel(
-        saved.unwrap_or_else(crate::pilot_input::bindings::ControlsDoc::ados_default),
+        saved_bindings.unwrap_or_else(crate::pilot_input::bindings::ControlsDoc::ados_default),
     );
+    let (rc_tx, rc_rx) = tokio::sync::watch::channel(saved_rc.unwrap_or_default());
     let (primary_tx, primary_rx) = tokio::sync::watch::channel::<Option<String>>(None);
     #[cfg(target_os = "linux")]
     tokio::spawn(crate::pilot_input::runner::run(
@@ -136,16 +138,18 @@ async fn serve() -> Result<()> {
             state_path: crate::paths::gs_input_state_json(),
             bindings: bindings_rx,
             primary: primary_rx,
+            rc: rc_rx,
         },
     ));
     #[cfg(not(target_os = "linux"))]
-    drop((bindings_rx, primary_rx));
+    drop((bindings_rx, primary_rx, rc_rx));
 
     {
         let cmd_state = CmdState {
             tracker: tracker.clone(),
             sidecar_path: state_path.to_path_buf(),
             bindings: bindings_tx,
+            rc: rc_tx,
         };
         tokio::spawn(async move {
             let sock = hid_cmd_sock();

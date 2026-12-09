@@ -10,6 +10,10 @@
         "device_id": {
           "type": "string"
         },
+        "family": {
+          "description": "`rc_transmitter` for an EdgeTX/OpenTX radio in USB Joystick mode,\n`gamepad` otherwise.",
+          "type": "string"
+        },
         "name": {
           "type": "string"
         },
@@ -40,7 +44,8 @@
         "path",
         "product",
         "type",
-        "vendor"
+        "vendor",
+        "family"
       ],
       "type": "object"
     }

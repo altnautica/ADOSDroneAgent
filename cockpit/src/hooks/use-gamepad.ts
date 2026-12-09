@@ -26,6 +26,7 @@ import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { isKiosk } from "@/lib/kiosk";
 import { padDisplayName, padKindOf } from "@/lib/pad/art";
 import { conditionSticks } from "@/lib/pad/conditioning";
+import { channelsFromGamepad, isRcPad, RC_SPEC } from "@/lib/pad/rc";
 import { BUTTON_INDEX } from "@/lib/pad/ds4-map";
 import type { EngineContext } from "@/lib/pad/gesture-engine";
 import { PilotFeedback, playPattern } from "@/lib/pad/rumble";
@@ -55,6 +56,8 @@ export interface PadStatus {
   connected: boolean;
   name: string | null;
   standard: boolean;
+  /** The pad is an RC transmitter (it streams sticks, but has no DS4 layout). */
+  rc: boolean;
   batteryPct: number | null;
   /** A ground station flies the sticks natively (kiosk). */
   native: boolean;
@@ -70,6 +73,7 @@ function sampleOf(pad: Gamepad): PadSample {
   const controls = useControlsStore.getState();
   const cal = controls.calibration[pad.id] ?? null;
   const standard = pad.mapping === "standard";
+  const rc = isRcPad(pad.id);
   const values = pad.buttons.map((b) => b.value);
   return {
     index: pad.index,
@@ -77,6 +81,8 @@ function sampleOf(pad: Gamepad): PadSample {
     name: padDisplayName(pad.id),
     kind: padKindOf(pad.id),
     standard,
+    rc,
+    channels: rc ? channelsFromGamepad(pad.axes, pad.buttons, RC_SPEC) : null,
     axes: [...pad.axes],
     sticks: conditionSticks(pad.axes, cal, controls.deadzone),
     pressed: pad.buttons.map((b) => b.pressed),
@@ -226,13 +232,15 @@ export function usePadStatus(): PadStatus {
   const connected = useInputStore((s) => s.pad !== null);
   const name = useInputStore((s) => s.pad?.name ?? null);
   const standard = useInputStore((s) => s.pad?.standard ?? false);
+  const rc = useInputStore((s) => s.pad?.rc ?? false);
   const ground = useControlsStore((s) => (s.stationKiosk ? s.groundInput : null));
   const native = ground?.nativeSticks === true;
   const station = ground?.controller ?? null;
   return {
     connected: connected || (native && station !== null),
     name: name ?? station?.name ?? null,
-    standard: standard || native,
+    standard: standard || rc || native,
+    rc,
     batteryPct: station?.batteryPct ?? null,
     native,
   };
@@ -245,6 +253,7 @@ export function padStatusText(pad: PadStatus): { text: string; ok: boolean | nul
   if (!pad.connected) return { text: specText("controls.no_controller"), ok: null };
   const battery = pad.batteryPct !== null ? ` ${Math.round(pad.batteryPct)}%` : "";
   if (pad.native) return { text: specText("controls.pad.native", { battery }), ok: true };
+  if (pad.rc) return { text: specText("controls.pad.rc"), ok: true };
   return pad.standard
     ? { text: specText("controls.pad.connected", { battery }), ok: true }
     : { text: specText("controls.pad.not_standard"), ok: false };

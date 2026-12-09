@@ -15,6 +15,8 @@ pub enum Driver {
     HidPlaystation,
     /// Older `hid-sony`: no ABS_RX; right stick on ABS_Z/RZ, triggers on ABS_HAT2*.
     HidSonyLegacy,
+    /// An EdgeTX/OpenTX radio in USB Joystick mode: channels, not a gamepad map.
+    RcTransmitter,
 }
 
 impl Driver {
@@ -31,6 +33,7 @@ impl Driver {
         match self {
             Self::HidPlaystation => "hid-playstation",
             Self::HidSonyLegacy => "hid-sony-legacy",
+            Self::RcTransmitter => "edgetx-joystick",
         }
     }
 }
@@ -149,7 +152,7 @@ impl PadMap {
 }
 
 /// A stick axis around its range midpoint onto -1..1.
-fn centred(a: AbsAxis) -> f32 {
+pub(super) fn centred(a: AbsAxis) -> f32 {
     if a.max <= a.min {
         return 0.0;
     }

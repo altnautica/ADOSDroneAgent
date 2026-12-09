@@ -32,7 +32,7 @@ describe("skill picker text", () => {
 });
 
 describe("controller cell text", () => {
-  const pad = (over: Partial<PadStatus>): PadStatus => ({ connected: true, name: null, standard: true, batteryPct: null, native: false, ...over });
+  const pad = (over: Partial<PadStatus>): PadStatus => ({ connected: true, name: null, standard: true, rc: false, batteryPct: null, native: false, ...over });
 
   it("reads the spec's controls.pad words, and controls.no_controller with no pad", () => {
     expect(padStatusText(pad({ connected: false }))).toEqual({ text: specText("controls.no_controller"), ok: null });

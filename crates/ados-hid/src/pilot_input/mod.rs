@@ -10,6 +10,7 @@
 //! * [`bindings`] — the binding document, its locked-action check, the native subset.
 //! * [`feedback`] — lightbar state and colour, rumble cues and the pulse queue.
 //! * [`status`] — control mode, the emergency latch, the runtime sidecar.
+//! * [`rc`] — an EdgeTX/OpenTX radio's channels, sticks and switch actions.
 //! * [`wire`] — `pilot.v1` frames.
 //! * `linux`, `runner` — the device IO and the 50 Hz loop (Linux only).
 
@@ -19,6 +20,7 @@ pub mod gestures;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod pad;
+pub mod rc;
 #[cfg(target_os = "linux")]
 pub mod runner;
 pub mod spec;

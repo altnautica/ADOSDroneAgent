@@ -78,6 +78,7 @@ mod tests {
             control_mode: ControlMode::Elrs,
             control_mode_source: ModeSource::Emergency,
             controller: None,
+            rc_arm_block: None,
         };
         s.save(&path).unwrap();
         assert_eq!(apply(&path, &merge).await, ControlMode::Elrs);

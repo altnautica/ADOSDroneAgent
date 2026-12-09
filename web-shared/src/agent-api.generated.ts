@@ -1697,6 +1697,7 @@ export interface FleetApplyView {
 export interface GamepadRecord {
   connected: boolean;
   device_id: string;
+  family: string;
   name: string;
   path: string;
   product: number;
@@ -2842,7 +2843,7 @@ export const EthernetLegSchema: z.ZodType<EthernetLeg> = z.object({ available: z
 
 export const FleetApplyViewSchema: z.ZodType<FleetApplyView> = z.object({ at_ms: z.union([z.number(), z.null()]), fleet_id: z.union([z.number(), z.null()]), fleet_slot: z.union([z.number(), z.null()]), outcome: z.string(), since_ms: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<FleetApplyView>;
 
-export const GamepadRecordSchema: z.ZodType<GamepadRecord> = z.object({ connected: z.boolean(), device_id: z.string(), name: z.string(), path: z.string(), product: z.number(), type: z.string(), vendor: z.number() }).passthrough() as unknown as z.ZodType<GamepadRecord>;
+export const GamepadRecordSchema: z.ZodType<GamepadRecord> = z.object({ connected: z.boolean(), device_id: z.string(), family: z.string(), name: z.string(), path: z.string(), product: z.number(), type: z.string(), vendor: z.number() }).passthrough() as unknown as z.ZodType<GamepadRecord>;
 
 export const GcsClientsSchema: z.ZodType<GcsClients> = z.object({ clients: z.array(z.unknown()), pic_id: z.null() }).passthrough() as unknown as z.ZodType<GcsClients>;
 
@@ -3139,6 +3140,7 @@ export const AGENT_ROUTES = {
   putV1GroundStationGamepadsPrimary: { method: "PUT", path: "/api/v1/ground-station/gamepads/primary", request: GamepadPrimaryUpdateSchema, response: GamepadPrimarySetSchema },
   getV1GroundStationInput: { method: "GET", path: "/api/v1/ground-station/input", request: null, response: null },
   putV1GroundStationInputBindings: { method: "PUT", path: "/api/v1/ground-station/input/bindings", request: null, response: null },
+  putV1GroundStationInputRc: { method: "PUT", path: "/api/v1/ground-station/input/rc", request: null, response: null },
   getV1GroundStationMesh: { method: "GET", path: "/api/v1/ground-station/mesh", request: null, response: null },
   getV1GroundStationMeshConfig: { method: "GET", path: "/api/v1/ground-station/mesh/config", request: null, response: MeshConfigReadSchema },
   putV1GroundStationMeshConfig: { method: "PUT", path: "/api/v1/ground-station/mesh/config", request: MeshConfigUpdateSchema, response: MeshConfigWrittenSchema },

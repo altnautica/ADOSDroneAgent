@@ -58,14 +58,15 @@ pub enum HidInput {
     Other,
 }
 
-/// The device's current state as one kernel poll read it, in the order of
-/// [`DEFAULT_AXIS_MAP`] and [`DEFAULT_BUTTON_MAP`].
+/// The device's current state as one kernel poll read it, indexed in the
+/// order of the reading [`HidProfile`]'s axes and buttons; slots past the
+/// profile's map lengths are unused.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HidSnapshot {
     /// Raw value of each mapped axis.
-    pub axes: [i32; DEFAULT_AXIS_MAP.len()],
+    pub axes: [i32; 8],
     /// Whether each mapped button is down.
-    pub buttons: [bool; DEFAULT_BUTTON_MAP.len()],
+    pub buttons: [bool; 8],
 }
 
 /// An open input device as the reader sees it: an event stream plus a direct
@@ -77,7 +78,7 @@ pub trait HidDevice {
 
     /// The device's current axis and button state, read from the kernel. An
     /// error means the device no longer answers.
-    fn poll_state(&self) -> std::io::Result<HidSnapshot>;
+    fn poll_state(&self, profile: &HidProfile) -> std::io::Result<HidSnapshot>;
 }
 
 /// Why a device session ended.
@@ -114,10 +115,11 @@ async fn push_frame(
 pub async fn drive_device<D: HidDevice>(
     device: &mut D,
     cal: &[AxisCal],
+    profile: &HidProfile,
     merge: &std::sync::Arc<tokio::sync::Mutex<crate::sources::SourceMerge>>,
     stop: impl Future<Output = ReaderExit>,
 ) -> ReaderExit {
-    let exit = drive_until_exit(device, cal, merge, stop).await;
+    let exit = drive_until_exit(device, cal, profile, merge, stop).await;
     merge.lock().await.clear_hid();
     exit
 }
@@ -125,12 +127,13 @@ pub async fn drive_device<D: HidDevice>(
 async fn drive_until_exit<D: HidDevice>(
     device: &mut D,
     cal: &[AxisCal],
+    profile: &HidProfile,
     merge: &std::sync::Arc<tokio::sync::Mutex<crate::sources::SourceMerge>>,
     stop: impl Future<Output = ReaderExit>,
 ) -> ReaderExit {
     let mut frame = HidChannels::default();
-    match device.poll_state() {
-        Ok(snapshot) => frame.apply_snapshot(&snapshot, cal),
+    match device.poll_state(profile) {
+        Ok(snapshot) => frame.apply_snapshot(&snapshot, cal, profile),
         Err(e) => {
             tracing::warn!(error = %e, "hid_device_poll_failed");
             return ReaderExit::DeviceLost;
@@ -147,9 +150,9 @@ async fn drive_until_exit<D: HidDevice>(
         tokio::select! {
             biased;
             exit = &mut stop => return exit,
-            _ = liveness_tick.tick() => match device.poll_state() {
+            _ = liveness_tick.tick() => match device.poll_state(profile) {
                 Ok(snapshot) => {
-                    frame.apply_snapshot(&snapshot, cal);
+                    frame.apply_snapshot(&snapshot, cal, profile);
                     push_frame(merge, &frame).await;
                 }
                 Err(e) => {
@@ -159,7 +162,7 @@ async fn drive_until_exit<D: HidDevice>(
             },
             ev = device.next_input() => match ev {
                 Ok(input) => {
-                    if frame.apply_input(input, cal) {
+                    if frame.apply_input(input, cal, profile) {
                         push_frame(merge, &frame).await;
                     }
                 }

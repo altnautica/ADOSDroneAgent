@@ -47,6 +47,8 @@ where
             "/api/v1/ground-station/input/bindings",
             gs_input_native::put_bindings,
         )
+        // `RcSettings` carries no schema either.
+        .put("/api/v1/ground-station/input/rc", gs_input_native::put_rc)
         .post_typed(
             "/api/v1/ground-station/bluetooth/scan",
             gs_bluetooth::post_bluetooth_scan,

@@ -73,7 +73,14 @@ impl OpenPad {
             .unwrap_or(255);
         Ok(Self {
             name: dev.name().unwrap_or("unknown").to_string(),
-            driver: Driver::detect(has_rx),
+            driver: if super::rc::is_rc_transmitter(
+                dev.input_id().vendor(),
+                dev.input_id().product(),
+            ) {
+                Driver::RcTransmitter
+            } else {
+                Driver::detect(has_rx)
+            },
             id: id.to_string(),
             bluetooth,
             hid_dir,

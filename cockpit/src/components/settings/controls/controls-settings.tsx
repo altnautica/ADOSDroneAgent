@@ -53,6 +53,7 @@ import { useInputStore } from "@/stores/input-store";
 import { useVoiceStore, voiceSupported } from "@/stores/voice-store";
 
 import { PadDrawingView } from "./pad-drawing-view";
+import { RcTransmitterCard } from "./rc-transmitter-card";
 
 const GESTURES: readonly Gesture[] = ["press", "tap", "hold", "double_tap"];
 const GROUP_LABEL: Record<string, string> = {
@@ -310,7 +311,7 @@ export function ControlsSettings() {
       <header className="flex flex-wrap items-center gap-[0.6rem] text-[0.85rem]">
         <span className="font-semibold">{pad ? pad.name : announced ? specText("controls.press_any_button") : specText("controls.no_controller")}</span>
         {conn ? <span className="text-muted-foreground">{specText(`controls.connection.${conn}`)}</span> : null}
-        {pad && !pad.standard ? <span className="text-warn">{specText("controls.not_standard")}</span> : null}
+        {pad && !pad.standard && !pad.rc ? <span className="text-warn">{specText("controls.not_standard")}</span> : null}
         <div className="flex overflow-hidden rounded-lg border border-border" role="radiogroup" aria-label={specText("controls.stick_mode")}>
           {(["mode2", "mode1"] as const).map((m) => (
             <button key={m} type="button" role="radio" aria-checked={s.stickMode === m} onClick={() => tapMode(m)} className={cn("touch-target px-[0.6rem]", s.stickMode === m && "bg-primary/30", modePending === m && "ring-2 ring-inset ring-primary")}>
@@ -328,6 +329,7 @@ export function ControlsSettings() {
         </span>
       </header>
       {!pad ? <p className="text-[0.85rem] text-muted-foreground">{specText("controls.press_any_button")}</p> : null}
+      {pad?.rc ? <RcTransmitterCard /> : (
       <div className="flex flex-wrap items-start gap-[0.6rem]">
         <div className="min-w-[320px] flex-[2_1_480px]">
           <PadDrawingView rows={s.draft} selected={selected} onSelect={setSelected} conflicted={conflicted} deadzone={s.deadzone} registry={registry} />
@@ -341,6 +343,7 @@ export function ControlsSettings() {
           {selected ? <ControlEditor control={selected} registry={registry} /> : <p className="text-[0.85rem] text-muted-foreground">{specText("controls.pick_hint")}</p>}
         </aside>
       </div>
+      )}
       {conflicts.length > 0 ? <p role="alert" className="text-[0.85rem] text-err" data-testid="conflict-note">{specText("controls.conflict")}</p> : null}
       {missing.length > 0 ? (
         <p role="alert" className="text-[0.85rem] text-err">

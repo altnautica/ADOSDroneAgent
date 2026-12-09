@@ -102,6 +102,9 @@ pub struct GamepadRecord {
     #[serde(rename = "type")]
     pub kind: &'static str,
     pub vendor: u16,
+    /// `rc_transmitter` for an EdgeTX/OpenTX radio in USB Joystick mode,
+    /// `gamepad` otherwise.
+    pub family: &'static str,
 }
 
 /// Upper bound on one evdev enumeration + sidecar read.
@@ -124,6 +127,11 @@ fn enumerate_gamepad_records() -> Vec<GamepadRecord> {
             path: g.path,
             product: g.product,
             kind: "usb",
+            family: if ados_hid::pilot_input::rc::is_rc_transmitter(g.vendor, g.product) {
+                "rc_transmitter"
+            } else {
+                "gamepad"
+            },
             vendor: g.vendor,
         })
         .collect()

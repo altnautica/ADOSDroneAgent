@@ -165,3 +165,19 @@ fn the_hint_says_who_holds_the_uplink() {
     let text = draw(&mut app, 120, 40);
     assert!(text.contains("Uplink held by Ops phone"), "{text}");
 }
+
+#[test]
+fn an_rc_transmitter_gamepad_is_labelled() {
+    let mut app = gs_app();
+    put(
+        &mut app,
+        ResourceId::Gamepads,
+        json!({
+            "devices": [{"device_id": "usb:1209:4f54:event5", "name": "Radio", "connected": true,
+                         "family": "rc_transmitter"}],
+            "primary_id": null
+        }),
+    );
+    let text = draw(&mut app, 120, 40);
+    assert!(text.contains("Radio · RC transmitter"), "{text}");
+}

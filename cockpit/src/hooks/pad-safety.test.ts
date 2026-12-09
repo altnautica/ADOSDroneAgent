@@ -47,6 +47,8 @@ function sample(down: ControlId[]): PadSample {
     name: "pad",
     kind: "ds4",
     standard: true,
+    rc: false,
+    channels: null,
     axes: [0, 0, 0, 0],
     sticks: { l: [0, 0], r: [0, 0] },
     pressed,

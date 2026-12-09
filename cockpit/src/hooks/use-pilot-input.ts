@@ -18,18 +18,31 @@
 import { useEffect, useState } from "react";
 
 import { buttonsBitfield, pilotAxes } from "@/lib/pad/conditioning";
-import { STREAM_INTERVAL_MS } from "@/lib/pad/ds4-map";
+import { RC_COND, rcAxes, type RcSettings } from "@/lib/pad/rc";
+import { STREAM_INTERVAL_MS, type StickMode } from "@/lib/pad/ds4-map";
 import { PilotStreamer, type StopReason } from "@/lib/pad/pilot-stream";
 import { releasePilotInput, sendPilotInput } from "@/lib/pilot-link";
 import { nativeInputActive } from "@/hooks/use-gamepad";
 import { useControlsStore } from "@/stores/controls-store";
-import { useInputStore } from "@/stores/input-store";
+import { useInputStore, type PadSample } from "@/stores/input-store";
 import { activeScreenId, useNavStore } from "@/stores/nav-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
 export interface PilotInputState {
   /** Why the controller is not streaming, or null while it streams. */
   stopped: StopReason | null;
+}
+
+/** What one pad sample streams: a standard pad's sticks through the stick
+ *  mode with its button bitfield, or a radio's channels through its RC
+ *  settings with no buttons (its switches fire actions instead). */
+export function padStreamInput(
+  pad: PadSample | null,
+  controls: { rc: RcSettings; stickMode: StickMode },
+): { connected: boolean; axes: [number, number, number, number]; buttons: number } {
+  if (!pad) return { connected: false, axes: [0, 0, 0, 0], buttons: 0 };
+  if (pad.rc) return { connected: true, axes: rcAxes(pad.channels ?? [], controls.rc, RC_COND), buttons: 0 };
+  return { connected: pad.standard, axes: pilotAxes(pad.sticks, controls.stickMode), buttons: buttonsBitfield(pad.pressed, pad.values) };
 }
 
 export function usePilotInput(): PilotInputState {
@@ -41,20 +54,19 @@ export function usePilotInput(): PilotInputState {
 
     const tick = () => {
       const pad = useInputStore.getState().pad;
-      const controls = useControlsStore.getState();
-      const usable = pad !== null && pad.standard;
+      const input = padStreamInput(pad, useControlsStore.getState());
       const nav = useNavStore.getState();
       const target = activeScreenId(nav) === "feed" && !nav.quickMenuOpen;
       const pilot = useNavStreamStore.getState().pilot?.data ?? null;
       const reason = streamer.tick({
         now: performance.now(),
         enabled: pilot?.controlMode === "ados" && !nativeInputActive(),
-        connected: usable,
+        connected: input.connected,
         hidden: document.visibilityState === "hidden",
         target,
         sampleAt: pad?.polledAt ?? null,
-        axes: pad ? pilotAxes(pad.sticks, controls.stickMode) : [0, 0, 0, 0],
-        buttons: pad ? buttonsBitfield(pad.pressed, pad.values) : 0,
+        axes: input.axes,
+        buttons: input.buttons,
       });
       if (reason !== last) {
         last = reason;

@@ -107,7 +107,7 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
             <ListItem
               key={pad.deviceId}
               icon={Gamepad2}
-              headline={pad.name ?? t("io.gamepads.unnamed")}
+              headline={`${pad.name ?? t("io.gamepads.unnamed")}${pad.family === "rc_transmitter" ? ` · ${t("io.gamepads.rc_transmitter")}` : ""}`}
               supporting={pad.path ?? pad.deviceId}
               trailing={
                 pad.deviceId === pads.primaryId ? (

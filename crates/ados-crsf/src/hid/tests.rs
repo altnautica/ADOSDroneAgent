@@ -45,7 +45,7 @@ fn abs_scaling_is_monotonic_over_a_device_range() {
 // ── the event → frame mapping ───────────────────────────────────────────
 
 fn full_cal() -> Vec<AxisCal> {
-    DEFAULT_AXIS_MAP
+    DS4_AXIS_MAP
         .iter()
         .map(|m| AxisCal {
             code: m.code,
@@ -60,49 +60,87 @@ fn stick_axes_land_on_their_aetr_channels() {
     let mut frame = HidChannels::default();
     let cal = full_cal();
     // Right stick X full right → roll full high.
-    assert!(frame.apply_abs(0x03, 32767, &cal));
+    assert!(frame.apply_abs(0x03, 32767, &cal, &DS4_PROFILE));
     assert_eq!(frame.values()[0], CHANNEL_MAX);
     // Right stick Y full forward (negative) → pitch high (inverted).
-    assert!(frame.apply_abs(0x04, -32768, &cal));
+    assert!(frame.apply_abs(0x04, -32768, &cal, &DS4_PROFILE));
     assert_eq!(frame.values()[1], CHANNEL_MAX);
     // Left stick Y full up (negative) → throttle high (inverted).
-    assert!(frame.apply_abs(0x01, -32768, &cal));
+    assert!(frame.apply_abs(0x01, -32768, &cal, &DS4_PROFILE));
     assert_eq!(frame.values()[2], CHANNEL_MAX);
     // Left stick X centered → yaw center; no change from neutral.
-    assert!(!frame.apply_abs(0x00, 0, &cal));
+    assert!(!frame.apply_abs(0x00, 0, &cal, &DS4_PROFILE));
     assert_eq!(frame.values()[3], CHANNEL_MID);
     // An unmapped axis changes nothing.
-    assert!(!frame.apply_abs(0x22, 100, &cal));
+    assert!(!frame.apply_abs(0x22, 100, &cal, &DS4_PROFILE));
 }
 
 #[test]
 fn buttons_drive_two_position_aux_channels() {
     let mut frame = HidChannels::default();
     // BTN_SOUTH press → aux ch4 high; release → low.
-    assert!(frame.apply_key(0x130, true));
+    assert!(frame.apply_key(0x130, true, &DS4_PROFILE));
     assert_eq!(frame.values()[4], CHANNEL_MAX);
-    assert!(frame.apply_key(0x130, false));
+    assert!(frame.apply_key(0x130, false, &DS4_PROFILE));
     assert_eq!(frame.values()[4], CHANNEL_MIN);
     // A repeat of the same state is not a change.
-    assert!(!frame.apply_key(0x130, false));
+    assert!(!frame.apply_key(0x130, false, &DS4_PROFILE));
     // An unmapped key changes nothing.
-    assert!(!frame.apply_key(0x1FF, true));
+    assert!(!frame.apply_key(0x1FF, true, &DS4_PROFILE));
     // BTN_START lands on the last mapped aux channel.
-    assert!(frame.apply_key(0x13B, true));
+    assert!(frame.apply_key(0x13B, true, &DS4_PROFILE));
     assert_eq!(frame.values()[11], CHANNEL_MAX);
 }
 
 #[test]
 fn every_mapped_channel_is_distinct_and_in_range() {
     let mut seen = std::collections::HashSet::new();
-    for m in DEFAULT_AXIS_MAP {
+    for m in DS4_AXIS_MAP {
         assert!(m.channel < CHANNEL_COUNT);
         assert!(seen.insert(m.channel), "duplicate channel {}", m.channel);
     }
-    for m in DEFAULT_BUTTON_MAP {
+    for m in DS4_BUTTON_MAP {
         assert!(m.channel < CHANNEL_COUNT);
         assert!(seen.insert(m.channel), "duplicate channel {}", m.channel);
     }
+}
+
+// ── the RC transmitter pass-through profile ─────────────────────────────
+
+#[test]
+fn rc_profile_passes_axes_through_uninverted() {
+    let mut frame = HidChannels::default();
+    let cal: Vec<AxisCal> = RC_AXIS_MAP
+        .iter()
+        .map(|m| AxisCal {
+            code: m.code,
+            min: -1024,
+            max: 1024,
+        })
+        .collect();
+    // ABS_Z (CH3) at max → ch2 high.
+    assert!(frame.apply_abs(0x02, 1024, &cal, &RC_PROFILE));
+    assert_eq!(frame.values()[2], CHANNEL_MAX);
+}
+
+#[test]
+fn rc_profile_maps_the_first_button_onto_ch8() {
+    let mut frame = HidChannels::default();
+    // BTN_SOUTH (CH9) pressed → ch8 high.
+    assert!(frame.apply_key(0x130, true, &RC_PROFILE));
+    assert_eq!(frame.values()[8], CHANNEL_MAX);
+}
+
+#[test]
+fn profile_follows_the_primary_device_id() {
+    assert!(std::ptr::eq(
+        profile_for_primary("usb:1209:4f54:event4"),
+        &RC_PROFILE
+    ));
+    assert!(std::ptr::eq(
+        profile_for_primary("usb:054c:09cc:event3"),
+        &DS4_PROFILE
+    ));
 }
 
 // ── device id resolution ────────────────────────────────────────────────
@@ -184,7 +222,7 @@ impl HidDevice for StillDevice {
         std::future::pending().await
     }
 
-    fn poll_state(&self) -> std::io::Result<HidSnapshot> {
+    fn poll_state(&self, _profile: &HidProfile) -> std::io::Result<HidSnapshot> {
         if self.poll_fails.load(std::sync::atomic::Ordering::SeqCst) {
             Err(std::io::Error::from_raw_os_error(19))
         } else {
@@ -196,7 +234,7 @@ impl HidDevice for StillDevice {
 /// Throttle stick held full up, every other axis centered.
 fn throttle_up_snapshot() -> HidSnapshot {
     let mut snapshot = HidSnapshot::default();
-    for (slot, map) in snapshot.axes.iter_mut().zip(DEFAULT_AXIS_MAP.iter()) {
+    for (slot, map) in snapshot.axes.iter_mut().zip(DS4_AXIS_MAP.iter()) {
         if map.channel == 2 {
             *slot = -32768;
         }
@@ -225,6 +263,7 @@ async fn a_device_held_still_keeps_its_stick_past_the_stale_window() {
         drive_device(
             &mut device,
             &full_cal(),
+            &DS4_PROFILE,
             &reader_merge,
             std::future::pending(),
         )
@@ -267,6 +306,7 @@ async fn a_device_that_stops_answering_goes_stale_and_rc_frames_stop() {
         drive_device(
             &mut device,
             &full_cal(),
+            &DS4_PROFILE,
             &reader_merge,
             std::future::pending(),
         )

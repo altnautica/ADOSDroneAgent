@@ -5,7 +5,8 @@
 
 import { publishGamepadButtons } from "@/lib/gamepad-bus";
 import { runCockpitAction } from "@/lib/cockpit-actions";
-import { BUTTON_INDEX, cockpitActionId, TRIGGER_PRESSED, type ControlId, type PadBinding } from "@/lib/pad/ds4-map";
+import { BUTTON_INDEX, cockpitActionId, STOP_HOLD_MS, TRIGGER_PRESSED, type ControlId, type PadBinding } from "@/lib/pad/ds4-map";
+import { RC_COND, rcAxes, RcSwitches, type RcSettings } from "@/lib/pad/rc";
 import {
   GestureEngine,
   gimbalPitchRate,
@@ -18,6 +19,7 @@ import {
 import { playPattern, playPulse } from "@/lib/pad/rumble";
 import type { NavCommand } from "@/nav/navigator";
 import { useInputStore, type PadSample } from "@/stores/input-store";
+import { useControlsStore } from "@/stores/controls-store";
 
 /** Menu navigation off the Feed (standard-mapping indices). */
 const NAV_COMMANDS: Readonly<Record<number, NavCommand>> = {
@@ -97,6 +99,11 @@ export class PadRouter {
    *  until they come up, so a press the capture took never fires a binding
    *  or completes a hold afterwards. */
   private heldThrough = new Set<number>();
+  /** An RC transmitter's switches fire the pilot actions on their edges. */
+  private readonly rcSwitches = new RcSwitches();
+  private rcSettings: RcSettings | null = null;
+  /** The radio's `Gamepad.index` while it is the active pad, else null. */
+  private rcIndex: number | null = null;
 
   constructor(
     private bindings: readonly PadBinding[],
@@ -146,6 +153,41 @@ export class PadRouter {
     this.was = [];
     this.cleanTap.clear();
     this.heldThrough.clear();
+    this.rcSwitches.reset();
+    if (useControlsStore.getState().rcArmBlock !== null) useControlsStore.setState({ rcArmBlock: null });
+  }
+
+  /** A radio: its switch channels fire arm, disarm, kill, RTH and pause on
+   *  the Feed; it drives no menu, gesture or gimbal. Off the Feed the
+   *  built-in actions are not registered, so nothing fires and every tick is
+   *  a fresh baseline: back on the Feed an arm switch left on stays blocked
+   *  until cycled. On a station whose native input flies the radio, the
+   *  switches tick but fire nothing, so no action runs twice. */
+  private stepRc(sample: PadSample, now: number): void {
+    const controls = useControlsStore.getState();
+    if (controls.rc !== this.rcSettings || sample.index !== this.rcIndex) {
+      this.rcSettings = controls.rc;
+      this.rcIndex = sample.index;
+      this.rcSwitches.reset();
+    }
+    const ch = sample.channels ?? [];
+    const thr = rcAxes(ch, controls.rc, RC_COND)[2];
+    const t = this.rcSwitches.tick(ch, thr, controls.rc, RC_COND, STOP_HOLD_MS, now);
+    const onFeed = this.route !== "nav";
+    if (onFeed && !this.deps.context().nativeSafety) {
+      for (const a of t.actions) runCockpitAction(cockpitActionId(a.name)!, "hold");
+    }
+    if (!onFeed) this.rcSwitches.reset();
+    if (t.arm_block !== controls.rcArmBlock) useControlsStore.setState({ rcArmBlock: t.arm_block });
+  }
+
+  /** The active pad is no longer the radio: its next sample is a fresh
+   *  baseline. */
+  private leaveRc(): void {
+    if (this.rcIndex === null) return;
+    this.rcIndex = null;
+    this.rcSwitches.reset();
+    if (useControlsStore.getState().rcArmBlock !== null) useControlsStore.setState({ rcArmBlock: null });
   }
 
   /** The poller stopped. */
@@ -160,10 +202,13 @@ export class PadRouter {
   step(sample: PadSample, now: number): void {
     const input = useInputStore.getState();
     useInputStore.setState({ pad: sample, padAnnounced: true });
-    const pressed = sample.pressed;
+    // A radio's button channels are switches: they never reach the hold
+    // buttons or the menu edges.
+    const pressed = sample.rc ? [] : sample.pressed;
     const was = this.was;
     this.was = pressed;
     publishGamepadButtons(pressed);
+    if (!sample.rc) this.leaveRc();
     if (pressed.some((p, i) => p && !was[i])) input.setSource("gamepad");
     if (input.capture) {
       // The bindings lose the pad: every release they owe fires now, and a
@@ -192,6 +237,10 @@ export class PadRouter {
     }
     this.route = next;
 
+    if (sample.rc) {
+      this.stepRc(sample, now);
+      return;
+    }
     if (!sample.standard) return;
     if (this.route === "nav") {
       for (const [indexStr, cmd] of Object.entries(NAV_COMMANDS)) {
