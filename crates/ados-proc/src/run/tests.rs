@@ -192,6 +192,23 @@ fn blocking_a_member_left_holding_the_pipes_cannot_outrun_the_timeout() {
     assert!(gone(&pid), "left-behind member {pid} outlived the call");
 }
 
+#[cfg(windows)]
+#[test]
+fn a_timed_out_command_takes_its_children_with_it() {
+    let started = Instant::now();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    // `; true` keeps `sleep` a separate child of `sh` rather than an exec.
+    let out = runtime.block_on(sh("sleep 30; true").run(Duration::from_millis(200)));
+    assert_eq!(out, RunOutcome::TimedOut);
+    // A child left alive holds the output pipes, and the runtime's shutdown
+    // waits on their blocked reads.
+    drop(runtime);
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
 #[test]
 fn foreground_reports_the_exit_status() {
     let status = sh("exit 4").run_foreground().unwrap();

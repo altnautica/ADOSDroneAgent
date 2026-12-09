@@ -1,8 +1,6 @@
 use super::*;
-#[cfg(unix)]
 use tokio::time::Instant;
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_command_that_never_returns_is_bounded_and_reports_failure() {
     // The SUP-WATCHDOG-DECOUPLED shape: a network-repair call that hangs
@@ -18,7 +16,6 @@ async fn a_command_that_never_returns_is_bounded_and_reports_failure() {
     );
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_capturing_command_that_never_returns_is_bounded() {
     let started = Instant::now();

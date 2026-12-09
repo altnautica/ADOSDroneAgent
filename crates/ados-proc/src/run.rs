@@ -8,7 +8,8 @@
 //! Both forms spawn the child as the leader of its own process group and kill
 //! the whole group when the timeout elapses, before the leader exits or before
 //! a member it left behind closes the output pipes, so a hung tool and
-//! anything it forked never outlive the call.
+//! anything it forked never outlive the call. On Windows a job object holding
+//! the child and everything it starts plays the process group's part.
 
 use std::io::{self, Read, Write};
 use std::process::Stdio;
@@ -174,6 +175,8 @@ pub(crate) async fn output_async(cmd: &Cmd, timeout: Duration) -> Outcome<Vec<u8
             Err(e) => return Outcome::SpawnFailed(e.to_string()),
         }
     };
+    #[cfg(windows)]
+    let job = child.raw_handle().and_then(job::Job::contain);
     let pid = child.id();
     let stdin = child.stdin.take();
     let data = cmd.stdin.as_deref();
@@ -206,6 +209,10 @@ pub(crate) async fn output_async(cmd: &Cmd, timeout: Duration) -> Outcome<Vec<u8
             if let Some(pid) = pid {
                 kill_pgid(pid);
             }
+            #[cfg(windows)]
+            if let Some(job) = &job {
+                job.terminate();
+            }
             Outcome::TimedOut
         }
     }
@@ -224,6 +231,8 @@ pub(crate) fn output_blocking(cmd: &Cmd, timeout: Duration) -> Outcome<Vec<u8>> 
             Err(e) => return Outcome::SpawnFailed(e.to_string()),
         }
     };
+    #[cfg(windows)]
+    let job = job::Job::contain(std::os::windows::io::AsRawHandle::as_raw_handle(&child));
     if let (Some(mut pipe), Some(data)) = (child.stdin.take(), cmd.stdin.clone()) {
         // On its own thread: a child that writes before it has read
         // everything must not deadlock against this feed.
@@ -253,6 +262,10 @@ pub(crate) fn output_blocking(cmd: &Cmd, timeout: Duration) -> Outcome<Vec<u8>> 
                     _ => {
                         // The group outlives its reaped leader only while a
                         // member remains, so its id is still this group's.
+                        #[cfg(windows)]
+                        if let Some(job) = &job {
+                            job.terminate();
+                        }
                         kill_pgid(child.id());
                         Outcome::TimedOut
                     }
@@ -260,12 +273,20 @@ pub(crate) fn output_blocking(cmd: &Cmd, timeout: Duration) -> Outcome<Vec<u8>> 
             }
             Ok(None) => {}
             Err(e) => {
+                #[cfg(windows)]
+                if let Some(job) = &job {
+                    job.terminate();
+                }
                 kill_group(&mut child);
                 return Outcome::WaitFailed(e.to_string());
             }
         }
         let now = Instant::now();
         if now >= deadline {
+            #[cfg(windows)]
+            if let Some(job) = &job {
+                job.terminate();
+            }
             kill_group(&mut child);
             // The drain threads are left to finish on their own: a member
             // that escaped the group could hold a pipe open indefinitely.
@@ -315,6 +336,9 @@ fn kill_group(child: &mut std::process::Child) {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[cfg(windows)]
+mod job;
 
 #[cfg(test)]
 mod tests;
