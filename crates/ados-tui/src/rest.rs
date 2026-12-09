@@ -310,8 +310,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         std::thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
-                let mut buf = [0u8; 1024];
-                let _ = stream.read(&mut buf); // consume the request line + headers
+                read_request(&mut stream);
                 let response = format!(
                     "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
@@ -320,6 +319,32 @@ mod tests {
             }
         });
         format!("http://{addr}")
+    }
+
+    /// Consume the whole request, headers and `Content-Length` body. A socket
+    /// closed with request bytes still unread is reset on Windows, and the
+    /// client then sees the reset instead of the response.
+    fn read_request(stream: &mut std::net::TcpStream) {
+        let mut req = Vec::new();
+        let mut buf = [0u8; 1024];
+        loop {
+            let head_end = req.windows(4).position(|w| w == b"\r\n\r\n");
+            if let Some(end) = head_end {
+                let head = String::from_utf8_lossy(&req[..end]).to_ascii_lowercase();
+                let len = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                if req.len() >= end + 4 + len {
+                    return;
+                }
+            }
+            match stream.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => req.extend_from_slice(&buf[..n]),
+            }
+        }
     }
 
     #[test]
