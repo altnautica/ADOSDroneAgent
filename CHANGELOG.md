@@ -6,6 +6,18 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.124.38] - 2026-12-09
+
+An EdgeTX or OpenTX radio in USB Joystick (Classic) mode works as a controller, plugged into the ground station, the operator's PC or an Android phone.
+
+### Added
+- The radio's sticks fly the drone from CH1 to CH4 in a configurable channel order (AETR by default) with per-function reverse. Throttle is a climb-rate demand: mid-stick holds height, with a 10 % deadband.
+- Switch channels fire pilot actions on their edges: arm and disarm (CH5 by default), an emergency stop held on for 3 s, return home and pause. Arming needs a centred throttle, and an arm switch already on when the radio connects must be cycled first.
+- `PUT /api/v1/ground-station/input/rc` stores the ground station's channel setup, and `GET /api/v1/ground-station/input` reports it as `rc` with the current `rc_arm_block`. The route is refused while armed.
+- `GET /api/v1/ground-station/gamepads` records carry `family` (`rc_transmitter` or `gamepad`), shown in the cockpit, the dashboard and the terminal UI. The native input reports the radio's driver as `edgetx-joystick`.
+- In `elrs` control mode with the radio as the primary controller, the CRSF lane sends the radio's own channels unchanged.
+- The cockpit's Settings › Controls shows an RC transmitter card with the channel order, reverse, switch channels and a live channel monitor.
+
 ## [0.124.37] - 2026-12-09
 
 ### Fixed
