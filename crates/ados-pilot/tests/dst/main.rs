@@ -183,6 +183,11 @@ const FOLLOW_SEEDS: std::ops::RangeInclusive<u64> = 1..=4;
 /// occluding trunks and round a corner.
 const FOLLOW_VISIBILITY: f32 = 0.85;
 
+/// How far below the ring goal's summed visibility the intents may land
+/// and still count as at least as good: another libm's trigonometry moves
+/// the sum by a few hundredths.
+const FOLLOW_TIE_MARGIN: f32 = 0.05;
+
 /// Every follow run: out of the trunks' margin, and the subject's
 /// separation kept (3 m unless 3.4 m over its head).
 fn follow_safe(name: &str, seed: u64, f: &follow::Follow) {
@@ -200,8 +205,8 @@ fn follow_safe(name: &str, seed: u64, f: &follow::Follow) {
 
 /// One occluder case on every seed, flown with intents and with today's
 /// ring goal: with intents the vehicle sees the subject at least
-/// [`FOLLOW_VISIBILITY`] of every walk, and more of them all than the ring
-/// goal does.
+/// [`FOLLOW_VISIBILITY`] of every walk, and, summed over the seeds, no less
+/// than the ring goal does to within [`FOLLOW_TIE_MARGIN`].
 fn follow_occluded(name: &str, case: fn(u64, bool) -> (sim::Sim, follow::Follow)) {
     let (mut ring, mut intent) = (0.0, 0.0);
     for seed in FOLLOW_SEEDS {
@@ -222,17 +227,13 @@ fn follow_occluded(name: &str, case: fn(u64, bool) -> (sim::Sim, follow::Follow)
         intent += f.visibility();
     }
     assert!(
-        intent > ring,
-        "{name}: intents saw {intent:.2}, the ring {ring:.2}"
+        intent + FOLLOW_TIE_MARGIN > ring,
+        "{name}: intents saw {intent:.2}, the ring {ring:.2} (margin {FOLLOW_TIE_MARGIN})"
     );
 }
 
 /// Trunks on the walker's way pass between it and a vehicle behind.
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "the intent-versus-ring margin is a few hundredths: another libm's trigonometry moves it"
-)]
 fn dst_follow_intent_keeps_the_subject_in_sight_past_trunks() {
     follow_occluded("trunks", follow::trunks);
 }
