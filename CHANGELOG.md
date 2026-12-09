@@ -6,6 +6,14 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.124.37] - 2026-12-09
+
+### Fixed
+- On Windows, a command that times out now takes every process it started with it (a job object, the Windows counterpart of the Unix process group), so a hung child no longer keeps its output pipes, or the caller, waiting.
+
+### Changed
+- The follow-intent simulation test runs on every host: the intents must keep the subject in sight no less than the ring goal does, to within 0.05 summed over the seeds.
+
 ## [0.124.36] - 2026-12-01
 
 The crates and the Python agent build, lint and test on macOS and Windows as well as Linux. Behaviour on Linux is unchanged.
