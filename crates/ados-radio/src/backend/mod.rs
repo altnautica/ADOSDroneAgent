@@ -16,6 +16,8 @@
 
 pub mod kernel;
 pub mod select;
+#[cfg(feature = "userspace-usb")]
+pub mod userspace;
 
 use std::sync::Arc;
 use std::time::Instant;
