@@ -835,7 +835,8 @@
       "description": "Carrier",
       "enum": [
         "802.11s",
-        "ibss"
+        "ibss",
+        "raw"
       ],
       "key": "ground_station.mesh.carrier",
       "maximum": null,
@@ -872,6 +873,26 @@
       "minimum": null,
       "secret": false,
       "type": "string|null"
+    },
+    {
+      "default": 36,
+      "description": "Raw Channel",
+      "enum": null,
+      "key": "ground_station.mesh.raw_channel",
+      "maximum": 177,
+      "minimum": 36,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": 20,
+      "description": "Share Pct",
+      "enum": null,
+      "key": "ground_station.mesh.share_pct",
+      "maximum": 50,
+      "minimum": 5,
+      "secret": false,
+      "type": "integer"
     },
     {
       "default": "/etc/ados/mesh/psk.key",
@@ -2431,7 +2452,9 @@
         "rxtx",
         "rx",
         "tx",
-        "mesh"
+        "mesh",
+        "survey",
+        "idle"
       ],
       "key": "radio.adapters[].role",
       "maximum": null,
@@ -3918,6 +3941,16 @@
       "type": "integer"
     },
     {
+      "default": "auto",
+      "description": "Adapter",
+      "enum": null,
+      "key": "video.wfb.adapter",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
       "default": true,
       "description": "Adaptive Bitrate Enabled",
       "enum": null,
@@ -4082,6 +4115,16 @@
       "type": "string"
     },
     {
+      "default": true,
+      "description": "Cca Disabled",
+      "enum": null,
+      "key": "video.wfb.cca_disabled",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "boolean"
+    },
+    {
       "default": 149,
       "description": "Channel",
       "enum": null,
@@ -4152,6 +4195,16 @@
       "type": "number"
     },
     {
+      "default": "coordinated",
+      "description": "Hop Mode",
+      "enum": null,
+      "key": "video.wfb.hop_mode",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
       "default": 60,
       "description": "Hop Period Seconds",
       "enum": null,
@@ -4170,6 +4223,32 @@
       "minimum": -100,
       "secret": false,
       "type": "number"
+    },
+    {
+      "default": [
+        149,
+        153,
+        157,
+        161,
+        165
+      ],
+      "description": "Hop Set",
+      "enum": null,
+      "key": "video.wfb.hop_set",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "array"
+    },
+    {
+      "default": 20,
+      "description": "Hop Slot Ms",
+      "enum": null,
+      "key": "video.wfb.hop_slot_ms",
+      "maximum": 65535,
+      "minimum": 0,
+      "secret": false,
+      "type": "integer"
     },
     {
       "default": "",
@@ -4282,6 +4361,66 @@
       "type": "boolean"
     },
     {
+      "default": "auto",
+      "description": "Downstream Adapter",
+      "enum": null,
+      "key": "video.wfb.relay.downstream_adapter",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
+      "default": 161,
+      "description": "Downstream Channel",
+      "enum": null,
+      "key": "video.wfb.relay.downstream_channel",
+      "maximum": 255,
+      "minimum": 0,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": 1,
+      "description": "Mcs",
+      "enum": null,
+      "key": "video.wfb.relay.mcs",
+      "maximum": 9,
+      "minimum": 0,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": "auto",
+      "description": "Upstream Adapter",
+      "enum": null,
+      "key": "video.wfb.relay.upstream_adapter",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
+    },
+    {
+      "default": 149,
+      "description": "Upstream Channel",
+      "enum": null,
+      "key": "video.wfb.relay.upstream_channel",
+      "maximum": 255,
+      "minimum": 0,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": 1,
+      "description": "Upstream Slot",
+      "enum": null,
+      "key": "video.wfb.relay.upstream_slot",
+      "maximum": 255,
+      "minimum": 1,
+      "secret": false,
+      "type": "integer"
+    },
+    {
       "default": null,
       "description": "Rendezvous Channel",
       "enum": null,
@@ -4290,6 +4429,19 @@
       "minimum": 0,
       "secret": false,
       "type": "integer|null"
+    },
+    {
+      "default": "endpoint",
+      "description": "Role",
+      "enum": [
+        "endpoint",
+        "relay"
+      ],
+      "key": "video.wfb.role",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
     },
     {
       "default": false,
@@ -4348,6 +4500,16 @@
       "minimum": null,
       "secret": false,
       "type": "string"
+    },
+    {
+      "default": 20,
+      "description": "Width Mhz",
+      "enum": null,
+      "key": "video.wfb.width_mhz",
+      "maximum": 255,
+      "minimum": 0,
+      "secret": false,
+      "type": "integer"
     },
     {
       "default": "auto",

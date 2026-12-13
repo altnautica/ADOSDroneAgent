@@ -58,20 +58,19 @@ pub fn open(name: &str, kind: Kind) -> std::io::Result<File> {
     Ok(file)
 }
 
+/// How long one `ip` call may take.
+const IP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Run `ip <args>`; the error carries its stderr.
 pub async fn ip(args: &[&str]) -> Result<(), String> {
-    let out = tokio::process::Command::new("ip")
+    let out = ados_proc::Cmd::new("ip")
         .args(args)
-        .output()
+        .output(IP_TIMEOUT)
         .await
-        .map_err(|e| format!("ip: {e}"))?;
-    if out.status.success() {
+        .into_text();
+    if out.success() {
         Ok(())
     } else {
-        Err(format!(
-            "ip {}: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
+        Err(format!("ip {}: {:?} {}", args.join(" "), out.code(), out.stderr().trim()))
     }
 }

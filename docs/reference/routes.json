@@ -1090,6 +1090,15 @@
       "websocket": false
     },
     {
+      "method": "PUT",
+      "notes": null,
+      "path": "/api/v1/ground-station/input/rc",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
       "method": "GET",
       "notes": null,
       "path": "/api/v1/ground-station/mesh",
@@ -1966,6 +1975,15 @@
       "method": "GET",
       "notes": null,
       "path": "/api/v1/radio/adapters",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "PUT",
+      "notes": null,
+      "path": "/api/v1/radio/adapters/role",
       "public": false,
       "relay_forbidden": false,
       "served_by": "native",

@@ -9,3 +9,8 @@ crates/ados-macpin/src/engine/linux.rs published crate: udevadm and ip calls of 
 crates/ados-protocol/src/reach.rs published crate: hostname and busctl reads for the reach names
 crates/ados-protocol/src/wfb_status/reg_domain.rs published crate: the bounded `iw reg get` read
 crates/ados-term/src/exec.rs published crate: the installer TUI's command runner (streams output to the terminal)
+
+# The desktop job helper owns exactly one child with inherited stdio, ended
+# through a Windows job object or its closed stdin; a process group does not
+# exist on Windows.
+crates/ados-linkd/src/job.rs desktop job helper: one supervised child with inherited stdio, killed by its job object

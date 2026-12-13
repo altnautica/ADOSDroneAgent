@@ -502,6 +502,40 @@
     {
       "api_restartable": true,
       "appliance_only": false,
+      "category": null,
+      "condition_paths": [],
+      "description": "ADOS radio bind tunnel over the radio driver (%i)",
+      "drops_link": false,
+      "install": "none",
+      "memory_max": "32M",
+      "name": "ados-radio-bind@",
+      "profiles": [
+        "drone",
+        "ground_station"
+      ],
+      "roles": [],
+      "start_on_install": false
+    },
+    {
+      "api_restartable": true,
+      "appliance_only": false,
+      "category": "hardware",
+      "condition_paths": [],
+      "description": "ADOS Userspace Radio Driver",
+      "drops_link": true,
+      "install": "none",
+      "memory_max": "64M",
+      "name": "ados-radiod",
+      "profiles": [
+        "drone",
+        "ground_station"
+      ],
+      "roles": [],
+      "start_on_install": false
+    },
+    {
+      "api_restartable": true,
+      "appliance_only": false,
       "category": "hardware",
       "condition_paths": [
         "|/run/ados/sensor-hub-present",

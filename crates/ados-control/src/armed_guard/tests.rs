@@ -557,6 +557,7 @@ fn guard_verdict_per_unit() {
             "ados-mavlink",
             "ados-mediamtx-gs",
             "ados-pic",
+            "ados-radiod",
             "ados-supervisor",
             "ados-swarmbus",
             "ados-uplink-router",
