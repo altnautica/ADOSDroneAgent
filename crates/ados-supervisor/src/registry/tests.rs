@@ -5,8 +5,9 @@ fn registry_has_expected_shape() {
     let specs = build_specs();
     // ados-discovery and ados-health were removed; ados-vision-hailo and
     // ados-lora added; the sensor plane (clock, sensor hub, GNSS) added; the
-    // pilot (the on-board command authority) added.
-    assert_eq!(specs.len(), 33, "service count drifted from the catalog");
+    // pilot (the on-board command authority) added; the userspace radio
+    // driver added.
+    assert_eq!(specs.len(), 34, "service count drifted from the catalog");
     // The sensor plane is Hardware tier, gated to the profiles that carry it.
     for (name, gate) in [
         ("ados-clock", "drone|ground_station|visor"),
@@ -102,7 +103,8 @@ fn registry_has_hailo_and_no_deleted_units() {
 fn headless_keep_set_is_exactly_the_lean_core() {
     // The lean headless profile boots only the Rust core: the MAVLink
     // router, the swarm state bus, the durable store, the camera encode, the
-    // radio TX, and the native HTTP front. Everything else (FastAPI, cloud,
+    // radio TX, the native HTTP front, and the userspace radio driver that
+    // carries the radio TX when the backend runs it. Everything else (FastAPI, cloud,
     // health, GS units, on-demand) is NOT in the KEEP set, so the headless
     // gate blocks it. The store is in the set because it is Rust (zero-Python
     // holds) and a lean flight node is the node an operator cannot reach —
@@ -122,7 +124,8 @@ fn headless_keep_set_is_exactly_the_lean_core() {
             "ados-logd",
             "ados-video",
             "ados-wfb",
-            "ados-control"
+            "ados-control",
+            "ados-radiod"
         ],
         "headless KEEP set drifted"
     );
