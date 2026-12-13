@@ -71,6 +71,11 @@ pub async fn ip(args: &[&str]) -> Result<(), String> {
     if out.success() {
         Ok(())
     } else {
-        Err(format!("ip {}: {:?} {}", args.join(" "), out.code(), out.stderr().trim()))
+        Err(format!(
+            "ip {}: {:?} {}",
+            args.join(" "),
+            out.code(),
+            out.stderr().trim()
+        ))
     }
 }

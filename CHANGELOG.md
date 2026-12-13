@@ -6,7 +6,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.125.1] - 2026-12-13
+## [0.125.2] - 2026-12-14
 
 ### Fixed
 - The bind tunnel's address setup on the userspace radio path runs each `ip` call with a 5 s timeout and its own process group.
