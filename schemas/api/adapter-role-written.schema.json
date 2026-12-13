@@ -1,0 +1,43 @@
+{
+  "$defs": {
+    "AdapterRole": {
+      "description": "What an adapter is used for.\n\n`rxtx` receives and carries the transmit lanes, `rx` only receives, `tx`\nonly transmits, and `mesh` is left out of WFB entirely for the batman-adv\nmesh carrier. `survey` measures channel activity for the hop target (the\nuserspace radio driver), and `idle` is left untouched.",
+      "enum": [
+        "rxtx",
+        "rx",
+        "tx",
+        "mesh",
+        "survey",
+        "idle"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The stored assignment.",
+  "properties": {
+    "matched_by": {
+      "description": "The matcher key the entry is stored under (`usb_path` or `mac`).",
+      "type": "string"
+    },
+    "matcher": {
+      "description": "The matcher value.",
+      "type": "string"
+    },
+    "restart_required": {
+      "description": "The radio services apply roles when they start.",
+      "type": "boolean"
+    },
+    "role": {
+      "$ref": "#/$defs/AdapterRole"
+    }
+  },
+  "required": [
+    "matched_by",
+    "matcher",
+    "role",
+    "restart_required"
+  ],
+  "title": "AdapterRoleWritten",
+  "type": "object"
+}

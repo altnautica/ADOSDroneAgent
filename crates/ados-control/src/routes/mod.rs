@@ -36,6 +36,7 @@ pub mod network_client_read;
 pub mod observability;
 pub mod pairing;
 pub mod peer_backfill;
+pub mod radio_adapter_role;
 pub mod radio_adapters;
 pub mod radio_fleet_apply;
 pub mod reachable_addr;

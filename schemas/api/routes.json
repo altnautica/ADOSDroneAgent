@@ -1249,6 +1249,12 @@
       "response": "RadioAdaptersBody"
     },
     {
+      "method": "PUT",
+      "path": "/api/v1/radio/adapters/role",
+      "request": "AdapterRoleUpdate",
+      "response": "AdapterRoleWritten"
+    },
+    {
       "method": "DELETE",
       "path": "/api/v1/security/api-key",
       "request": null,
@@ -1552,6 +1558,8 @@
   "schemas": {
     "AcceptCodeRequest": "accept-code-request.schema.json",
     "AcceptCodeResponse": "accept-code-response.schema.json",
+    "AdapterRoleUpdate": "adapter-role-update.schema.json",
+    "AdapterRoleWritten": "adapter-role-written.schema.json",
     "AgentStatus": "agent-status.schema.json",
     "AgentTime": "agent-time.schema.json",
     "AgentVersion": "agent-version.schema.json",

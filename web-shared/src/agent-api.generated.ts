@@ -15,6 +15,19 @@ export interface AcceptCodeResponse {
   paired_at: number | null;
 }
 
+export interface AdapterRoleUpdate {
+  mac?: string | null;
+  role: AdapterRole;
+  usb_path?: string | null;
+}
+
+export interface AdapterRoleWritten {
+  matched_by: string;
+  matcher: string;
+  restart_required: boolean;
+  role: AdapterRole;
+}
+
 export interface AgentStatus {
   board: unknown;
   dependencies: Record<string, boolean>;
@@ -2390,6 +2403,10 @@ export const AcceptCodeRequestSchema: z.ZodType<AcceptCodeRequest> = z.object({ 
 
 export const AcceptCodeResponseSchema: z.ZodType<AcceptCodeResponse> = z.object({ device_id: z.union([z.string(), z.null()]), error: z.union([z.string(), z.null()]), message: z.union([z.string(), z.null()]), ok: z.boolean(), owner_id: z.union([z.string(), z.null()]), paired_at: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<AcceptCodeResponse>;
 
+export const AdapterRoleUpdateSchema: z.ZodType<AdapterRoleUpdate> = z.object({ mac: z.union([z.string(), z.null()]).optional(), role: z.lazy(() => AdapterRoleSchema), usb_path: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<AdapterRoleUpdate>;
+
+export const AdapterRoleWrittenSchema: z.ZodType<AdapterRoleWritten> = z.object({ matched_by: z.string(), matcher: z.string(), restart_required: z.boolean(), role: z.lazy(() => AdapterRoleSchema) }).passthrough() as unknown as z.ZodType<AdapterRoleWritten>;
+
 export const AgentStatusSchema: z.ZodType<AgentStatus> = z.object({ board: z.unknown(), dependencies: z.record(z.string(), z.boolean()), fcCommandDownGated: z.boolean(), fcFirmware: z.string(), fcLinkHint: z.string(), fcMspArmed: z.union([z.boolean(), z.null()]), fcReachable: z.boolean(), fcSource: z.string(), fcVariant: z.union([z.string(), z.null()]), fc_baud: z.number(), fc_connected: z.boolean(), fc_port: z.string(), hasAccelerator: z.boolean(), health: z.lazy(() => SystemHealthSchema), heartbeatAgeS: z.union([z.number(), z.null()]), host_kind: z.string(), mavlinkAlive: z.boolean(), npuTops: z.number(), perceptionOffloadTarget: z.union([z.string(), z.null()]), perceptionTier: z.string(), profile: z.string(), role: z.union([z.string(), z.null()]), share_on_lan: z.boolean(), sim: z.boolean(), transportOpen: z.boolean(), uptime_seconds: z.number(), version: z.string() }).passthrough() as unknown as z.ZodType<AgentStatus>;
 
 export const AgentTimeSchema: z.ZodType<AgentTime> = z.object({ monotonic_ns: z.number(), ntp_synced: z.boolean(), time_ns: z.number() }).passthrough() as unknown as z.ZodType<AgentTime>;
@@ -3244,6 +3261,7 @@ export const AGENT_ROUTES = {
   wsV1PilotStream: { method: "WS", path: "/api/v1/pilot/stream", request: null, response: null },
   getV1PluginsCatalog: { method: "GET", path: "/api/v1/plugins/catalog", request: null, response: PluginCatalogSchema },
   getV1RadioAdapters: { method: "GET", path: "/api/v1/radio/adapters", request: null, response: RadioAdaptersBodySchema },
+  putV1RadioAdaptersRole: { method: "PUT", path: "/api/v1/radio/adapters/role", request: AdapterRoleUpdateSchema, response: AdapterRoleWrittenSchema },
   deleteV1SecurityApiKey: { method: "DELETE", path: "/api/v1/security/api-key", request: null, response: OkAckSchema },
   postV1SecurityApiKeyRotate: { method: "POST", path: "/api/v1/security/api-key/rotate", request: null, response: ApiKeyRotatedSchema },
   getV1Sensors: { method: "GET", path: "/api/v1/sensors", request: null, response: null },

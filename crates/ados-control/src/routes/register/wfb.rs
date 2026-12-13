@@ -1,7 +1,9 @@
 //! The node's own WFB radio link: status, history, pairing and the writes.
 
 use crate::front::FrontState;
-use crate::routes::{radio_adapters, wfb, wfb_local_bind, wfb_pair_write, wfb_write};
+use crate::routes::{
+    radio_adapter_role, radio_adapters, wfb, wfb_local_bind, wfb_pair_write, wfb_write,
+};
 use ados_control_core::routes::table::Routes;
 
 pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
@@ -28,4 +30,10 @@ pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
         // Every WFB adapter with its role, per-adapter receive counters and
         // the receive-diversity block.
         .get_typed("/api/v1/radio/adapters", radio_adapters::get_radio_adapters)
+        // The operator's role for one adapter (applied when the radio
+        // services next start).
+        .put_typed(
+            "/api/v1/radio/adapters/role",
+            radio_adapter_role::put_adapter_role,
+        )
 }
