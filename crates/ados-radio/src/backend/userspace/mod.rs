@@ -8,12 +8,12 @@ pub mod control;
 pub mod planes;
 mod rxlink;
 
-use std::sync::atomic::{AtomicI16, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use ados_radio_wire::{
-    AdapterInfo, AdapterState, Caps, CcaMode, FwKind, Msg, RegMode, RxMsg, SecOffset, StatsMsg,
-    RX_MATCH_LEN,
+    AdapterInfo, AdapterState, Caps, CcaMode, EventKind, FwKind, Msg, RegMode, RxMsg, SecOffset,
+    StatsMsg, RX_MATCH_LEN,
 };
 use ados_wfb_engine::RateSel;
 use tokio::sync::mpsc;
@@ -118,12 +118,14 @@ pub struct Session {
     pub client: Arc<RadiodClient>,
     pub adapter: AdapterInfo,
     pub caps: Caps,
-    pub events: mpsc::Receiver<AdapterEvent>,
+    events: Option<mpsc::Receiver<AdapterEvent>>,
     rx: Option<mpsc::Receiver<RxMsg>>,
     /// The channel the daemon last confirmed landing on; 0 until one did.
     channel: AtomicU8,
     /// The TX power the daemon last read back, qdBm; `i16::MIN` until read.
     readback_qdbm: AtomicI16,
+    /// The adapter was unplugged or its firmware stopped answering.
+    lost: AtomicBool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -207,16 +209,38 @@ impl Session {
             client: Arc::new(client),
             adapter,
             caps,
-            events: pushes.events,
+            events: Some(pushes.events),
             rx: Some(pushes.rx),
             channel: AtomicU8::new(0),
             readback_qdbm: AtomicI16::new(i16::MIN),
+            lost: AtomicBool::new(false),
         })
     }
 
     /// The receive stream, once (the planes own it).
     pub fn take_rx(&mut self) -> Option<mpsc::Receiver<RxMsg>> {
         self.rx.take()
+    }
+
+    /// The adapter event stream, once.
+    pub fn take_events(&mut self) -> Option<mpsc::Receiver<AdapterEvent>> {
+        self.events.take()
+    }
+
+    /// Fold one adapter event: an unplug or a firmware fault loses the
+    /// adapter for this session. Returns whether it did.
+    pub fn note_event(&self, ev: &AdapterEvent) -> bool {
+        let lost = matches!(ev.kind, EventKind::Unplugged | EventKind::FwFault);
+        tracing::warn!(kind = ?ev.kind, detail = ev.detail, lost, "radio.userspace.adapter_event");
+        if lost {
+            self.lost.store(true, Ordering::Relaxed);
+        }
+        lost
+    }
+
+    /// The adapter is gone for this session; a fresh bring-up must reopen it.
+    pub fn adapter_lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
     }
 
     pub async fn set_channel(

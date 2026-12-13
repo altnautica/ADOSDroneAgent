@@ -47,7 +47,8 @@ struct Live {
     session: Arc<Session>,
     planes: PlaneHandle,
     link: Arc<tokio::sync::Mutex<LinkStats>>,
-    uplink: JoinHandle<()>,
+    /// The uplink fold and the adapter event watcher.
+    tasks: [JoinHandle<()>; 2],
 }
 
 /// Userspace USB backend: the adapter through the daemon, the planes on the
@@ -78,7 +79,7 @@ impl UserspaceUsbBackend {
     async fn release(&self) {
         let live = self.live.lock().unwrap_or_else(|e| e.into_inner()).take();
         let Some(live) = live else { return };
-        live.uplink.abort();
+        live.tasks.iter().for_each(JoinHandle::abort);
         live.planes.lock().await.kill_all().await;
         let close = ados_radio_wire::Msg::CloseAdapter {
             id: live.session.adapter.id,
@@ -147,6 +148,7 @@ impl RadioBackend for UserspaceUsbBackend {
             })?;
         let key = load_keypair(Path::new(WFB_TX_KEY)).map_err(io)?;
         let rx = session.take_rx().ok_or(RadioError::NotUp)?;
+        let mut events = session.take_events().ok_or(RadioError::NotUp)?;
         let (tx_planes, rx_planes) = drone_planes(req.cfg);
         let adapter = session.adapter.id;
         let planes = UserspacePlanes::start(
@@ -169,6 +171,12 @@ impl RadioBackend for UserspaceUsbBackend {
         );
         let session = Arc::new(session);
         let uplink = tokio::spawn(uplink_loop(planes.rx_links(), Arc::clone(&req.link)));
+        let watch_session = Arc::clone(&session);
+        let watcher = tokio::spawn(async move {
+            while let Some(ev) = events.recv().await {
+                watch_session.note_event(&ev);
+            }
+        });
         let processes = plane_handle(UserspaceControl::new(
             Arc::clone(&session),
             planes,
@@ -178,7 +186,7 @@ impl RadioBackend for UserspaceUsbBackend {
             session,
             planes: Arc::clone(&processes),
             link: req.link,
-            uplink,
+            tasks: [uplink, watcher],
         });
         Ok(LivePlanes { processes, tx_dbm })
     }

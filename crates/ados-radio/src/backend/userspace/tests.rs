@@ -4,7 +4,7 @@ use super::client::RadiodClient;
 use super::planes::{RxPlane, TxPlane, UserspacePlanes};
 use super::*;
 use ados_radio_wire::{
-    decode, encode, msg_type, ErrorCode, RateKind, RxMsg, TxMsg, RX_FLAG_CRC_OK,
+    decode, encode, msg_type, ErrorCode, EventKind, RateKind, RxMsg, TxMsg, RX_FLAG_CRC_OK,
 };
 use ados_wfb_engine::{generate_keys, OutFrame, RxConfig, RxMeta, TxConfig, WfbRx, WfbTx};
 use bytes::Bytes;
@@ -414,5 +414,18 @@ async fn plane_control_drives_the_userspace_planes() {
     ctl.close_aux_stream().await;
     assert!(!ctl.aux_active() && !ctl.aux_wanted());
     assert_eq!(ctl.data_tx_pid(), None);
+    assert_eq!(ctl.exited_plane(), None);
+
+    // A thermal re-lock is logged only; an unplug loses the adapter and ends
+    // the planes once, so the service respawns the group.
+    let ev = |kind| client::AdapterEvent {
+        id: 2,
+        kind,
+        detail: 0,
+    };
+    assert!(!ctl.session().note_event(&ev(EventKind::ThermalRelock)));
+    assert_eq!(ctl.exited_plane(), None);
+    assert!(ctl.session().note_event(&ev(EventKind::Unplugged)));
+    assert_eq!(ctl.exited_plane(), Some("radio_adapter"));
     assert_eq!(ctl.exited_plane(), None);
 }

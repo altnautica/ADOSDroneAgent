@@ -149,11 +149,21 @@ impl PlaneControl for UserspaceControl {
         None
     }
     fn exited_plane(&mut self) -> Option<&'static str> {
-        if self.planes.client().is_closed() && !self.reported_exit {
-            self.reported_exit = true;
-            return Some("radiod");
+        if self.reported_exit {
+            return None;
         }
-        None
+        // A lost daemon connection or a lost adapter ends every plane: the
+        // service respawns the group, which reopens the adapter once the
+        // daemon offers it again.
+        let exited = if self.planes.client().is_closed() {
+            Some("radiod")
+        } else if self.session.adapter_lost() {
+            Some("radio_adapter")
+        } else {
+            None
+        };
+        self.reported_exit = exited.is_some();
+        exited
     }
     fn control_progress(&self) -> (TxPlaneTotals, u64) {
         (self.totals(CONTROL_PORT), self.planes.reports())
