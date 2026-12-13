@@ -22,8 +22,13 @@ use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
 
 use super::client::RadiodClient;
+use super::rxlink::RxLink;
+use crate::link_quality::LinkStats;
 use crate::process::TxPlaneCounters;
 use crate::tx_liveness::TxPkt;
+
+mod io;
+use io::{report_loop, rx_loop, tick_loop, udp_to_air};
 
 /// How often transmit planes run their timers (FEC block close, session
 /// re-announce).
@@ -79,9 +84,33 @@ struct RxSide {
     plane: RxPlane,
     wfb: std::sync::Mutex<WfbRx>,
     last_valid: std::sync::Mutex<Option<Instant>>,
+    link: std::sync::Mutex<RxLink>,
     /// Non-blocking std socket: a send never waits, and needs no runtime
     /// readiness poll before the first datagram.
     out: std::net::UdpSocket,
+}
+
+/// Read side of the receive planes' per-second link blocks, held apart from
+/// the planes so a supervisor can fold them without the plane lock.
+#[derive(Clone)]
+pub struct RxLinks(RxList);
+
+impl RxLinks {
+    /// The latest block of the receive plane on `radio_port`, with a sequence
+    /// number that advances once per interval. `None` when no such plane runs
+    /// or no interval has closed yet.
+    pub fn latest(&self, radio_port: u8) -> Option<(u64, LinkStats)> {
+        read(&self.0)
+            .iter()
+            .find(|s| s.plane.radio_port == radio_port)
+            .and_then(|s| s.link.lock().unwrap_or_else(|e| e.into_inner()).latest())
+    }
+
+    pub fn has_plane(&self, radio_port: u8) -> bool {
+        read(&self.0)
+            .iter()
+            .any(|s| s.plane.radio_port == radio_port)
+    }
 }
 
 type TxList = Arc<RwLock<Vec<Arc<TxSide>>>>;
@@ -122,7 +151,11 @@ impl UserspacePlanes {
         let reports = Arc::new(AtomicU64::new(0));
         let tasks = vec![
             tokio::spawn(tick_loop(Arc::clone(&tx), Arc::clone(&client), adapter)),
-            tokio::spawn(report_loop(Arc::clone(&tx), Arc::clone(&reports))),
+            tokio::spawn(report_loop(
+                Arc::clone(&tx),
+                Arc::clone(&rx),
+                Arc::clone(&reports),
+            )),
             tokio::spawn(rx_loop(rx_frames, Arc::clone(&rx), adapter)),
         ];
         let planes = Self {
@@ -155,6 +188,11 @@ impl UserspacePlanes {
 
     pub fn client(&self) -> &Arc<RadiodClient> {
         &self.client
+    }
+
+    /// The receive planes' per-second link blocks.
+    pub fn rx_links(&self) -> RxLinks {
+        RxLinks(Arc::clone(&self.rx))
     }
 
     /// Start a transmit plane at the current modulation.
@@ -208,6 +246,7 @@ impl UserspacePlanes {
                 plane: p,
                 wfb: std::sync::Mutex::new(WfbRx::new(cfg, &self.key)),
                 last_valid: std::sync::Mutex::new(None),
+                link: std::sync::Mutex::new(RxLink::default()),
                 out,
             }));
         Ok(())
@@ -342,136 +381,4 @@ pub enum PlaneError {
     Engine(#[from] TxError),
     #[error("no transmit plane on radio port {0}")]
     NoSuchPlane(u8),
-}
-
-fn chains(v: &[i8], missing: i8) -> [i8; 2] {
-    [
-        v.first().copied().unwrap_or(missing),
-        v.get(1).copied().unwrap_or(missing),
-    ]
-}
-
-/// Wire frame for one engine output frame on `adapter`.
-pub fn tx_msg(adapter: u32, f: OutFrame) -> TxMsg {
-    let r = f.rate;
-    let mut flags = 0u16;
-    if r.sgi {
-        flags |= TX_FLAG_SGI;
-    }
-    if r.ldpc {
-        flags |= TX_FLAG_LDPC;
-    }
-    if r.stbc {
-        flags |= TX_FLAG_STBC;
-    }
-    TxMsg {
-        id: adapter,
-        flags,
-        rate_kind: if r.vht { RateKind::Vht } else { RateKind::Ht },
-        rate: r.mcs,
-        nss: 1,
-        width_mhz: r.width_mhz,
-        power_offset_qdb: 0,
-        channel: 0,
-        mpdu: Bytes::from(f.mpdu),
-    }
-}
-
-fn send_frames(side: &TxSide, client: &RadiodClient, adapter: u32, frames: &mut Vec<OutFrame>) {
-    for f in frames.drain(..) {
-        side.counters.frames.fetch_add(1, Ordering::Relaxed);
-        let len = f.mpdu.len() as u64;
-        if client.send_tx(tx_msg(adapter, f)) {
-            side.counters.frame_bytes.fetch_add(len, Ordering::Relaxed);
-        } else {
-            side.counters.frames_dropped.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-}
-
-async fn udp_to_air(sock: UdpSocket, side: Arc<TxSide>, client: Arc<RadiodClient>, adapter: u32) {
-    let mut buf = vec![0u8; 65_536];
-    let mut frames = Vec::new();
-    loop {
-        let Ok(n) = sock.recv(&mut buf).await else {
-            continue;
-        };
-        side.counters.datagrams.fetch_add(1, Ordering::Relaxed);
-        side.counters
-            .bytes_in
-            .fetch_add(n as u64, Ordering::Relaxed);
-        side.wfb.lock().await.push(&buf[..n], &mut frames);
-        send_frames(&side, &client, adapter, &mut frames);
-    }
-}
-
-async fn tick_loop(tx: TxList, client: Arc<RadiodClient>, adapter: u32) {
-    let mut iv = tokio::time::interval(TICK);
-    iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut frames = Vec::new();
-    loop {
-        iv.tick().await;
-        let now = Instant::now();
-        for side in read(&tx) {
-            side.wfb.lock().await.tick(now, &mut frames);
-            send_frames(&side, &client, adapter, &mut frames);
-        }
-    }
-}
-
-/// Once a second, fold each plane's interval into its watchdog counters, the
-/// way the process planes fold one transmitter stats line.
-async fn report_loop(tx: TxList, reports: Arc<AtomicU64>) {
-    let mut iv = tokio::time::interval(Duration::from_secs(1));
-    iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        iv.tick().await;
-        reports.fetch_add(1, Ordering::Relaxed);
-        for side in read(&tx) {
-            let c = &side.counters;
-            let now = (
-                c.bytes_in.load(Ordering::Relaxed),
-                c.frame_bytes.load(Ordering::Relaxed),
-                c.frames_dropped.load(Ordering::Relaxed),
-            );
-            let mut prev = side.reported.lock().unwrap_or_else(|e| e.into_inner());
-            side.stats.record(&TxPkt {
-                bytes_in: now.0 - prev.0,
-                bytes_injected: now.1 - prev.1,
-                packets_dropped: now.2 - prev.2,
-            });
-            *prev = now;
-        }
-    }
-}
-
-async fn rx_loop(mut frames: mpsc::Receiver<RxMsg>, rx: RxList, adapter: u32) {
-    let mut payloads = Vec::new();
-    while let Some(m) = frames.recv().await {
-        if m.id != adapter || m.flags & ados_radio_wire::RX_FLAG_CRC_OK == 0 {
-            continue;
-        }
-        let meta = RxMeta {
-            rssi_dbm: chains(&m.rssi_dbm, i8::MIN),
-            snr_db: chains(&m.snr_db, 0),
-            adapter: m.id,
-            tsf_us: m.tsf_us,
-        };
-        let sides = rx.read().unwrap_or_else(|e| e.into_inner());
-        for side in sides.iter() {
-            side.wfb.lock().unwrap_or_else(|e| e.into_inner()).on_frame(
-                &m.mpdu,
-                &meta,
-                &mut payloads,
-            );
-            if !payloads.is_empty() {
-                *side.last_valid.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-            }
-            for p in payloads.drain(..) {
-                // A consumer that is not listening, or a full socket buffer,
-                // drops the datagram; decoding goes on.
-                let _ = side.out.send(&p);
-            }
-        }
-    }
 }

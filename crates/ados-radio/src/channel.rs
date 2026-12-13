@@ -9,6 +9,7 @@
 //! then rotates rather than blindly staying put.
 
 use std::collections::BTreeSet;
+use std::future::Future;
 
 /// Standard 5 GHz WFB channels: (channel number, centre freq MHz). 20 MHz BW.
 ///
@@ -89,11 +90,16 @@ pub fn rank_channels(detected: &[(u32, i32)]) -> Vec<(u8, u32)> {
 /// still hand the hop loop back.
 const SCAN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// Every standard channel at zero interference: the flat ranking a failed or
+/// unavailable scan leaves the caller.
+pub fn unranked_channels() -> Vec<(u8, u32)> {
+    standard_channels().iter().map(|&(c, _)| (c, 0)).collect()
+}
+
 /// Run `iw <iface> scan` and rank the standard channels. On any failure (e.g.
 /// monitor mode rejects the scan, `iw` missing, timeout) returns every channel
 /// at zero interference — the caller decides what to do with a flat ranking.
 pub async fn scan_channels(iface: &str) -> Vec<(u8, u32)> {
-    let zero: Vec<(u8, u32)> = standard_channels().iter().map(|&(c, _)| (c, 0)).collect();
     match ados_proc::run::run("iw", &[iface, "scan"], &[], SCAN_TIMEOUT).await {
         ados_proc::RunOutcome::Exited {
             code: Some(0),
@@ -102,9 +108,9 @@ pub async fn scan_channels(iface: &str) -> Vec<(u8, u32)> {
         } => rank_channels(&parse_scan_results(&stdout)),
         ados_proc::RunOutcome::TimedOut => {
             tracing::warn!(iface, "iw_scan_timeout");
-            zero
+            unranked_channels()
         }
-        _ => zero,
+        _ => unranked_channels(),
     }
 }
 
@@ -131,26 +137,30 @@ fn apply_enabled_filter(allowed: Vec<u8>, enabled: Option<&BTreeSet<u8>>) -> Vec
 }
 
 /// Pick a hop target: the quietest in-band, regulatory-enabled channel that is
-/// not `current`. Scans live; if the scan is flat/failed, rotates to the next
-/// candidate so a hop still moves off a bad channel.
+/// not `current`. Runs `scan` (the radio's live ranking) only when a candidate
+/// exists; if the ranking is flat, rotates to the next candidate so a hop
+/// still moves off a bad channel.
 ///
 /// `enabled` is the set of channels the local adapter's regulatory domain
-/// permits (from `adapter::enabled_channels`). When it is `Some` and non-empty
-/// the candidate set is intersected with it; if that intersection is empty the
-/// function returns `current` (no hop), so the drone never announces a channel
-/// the pair cannot share. Returns `current` when no other candidate exists.
-pub async fn pick_hop_target(
-    iface: &str,
+/// permits. When it is `Some` and non-empty the candidate set is intersected
+/// with it; if that intersection is empty the function returns `current` (no
+/// hop), so the drone never announces a channel the pair cannot share. Returns
+/// `current` when no other candidate exists.
+pub async fn pick_hop_target<F>(
+    scan: F,
     current: u8,
     band: &str,
     enabled: Option<&BTreeSet<u8>>,
-) -> u8 {
+) -> u8
+where
+    F: Future<Output = Vec<(u8, u32)>>,
+{
     let allowed = apply_enabled_filter(band_channels(band), enabled);
     // No regulatory-enabled in-band channel → stay put (no hop).
     if allowed.is_empty() {
         return current;
     }
-    let ranked = scan_channels(iface).await;
+    let ranked = scan.await;
     pick_from_ranking(&ranked, current, band, enabled)
 }
 
@@ -262,7 +272,8 @@ mod tests {
         // pick_hop_target returns `current` (no hop). No scan is reached because
         // the candidate list is empty before the scan.
         let enabled: BTreeSet<u8> = [36, 40, 44, 48].into_iter().collect();
-        let got = pick_hop_target("wlan-nonexistent", 149, "u-nii-3", Some(&enabled)).await;
+        let scan = async { unreachable!("no candidate, so no scan") };
+        let got = pick_hop_target(scan, 149, "u-nii-3", Some(&enabled)).await;
         assert_eq!(got, 149);
     }
 }

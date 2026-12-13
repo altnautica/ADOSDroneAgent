@@ -12,6 +12,7 @@ use std::path::Path;
 
 use serde_json::json;
 
+use crate::backend::BackendKind;
 use crate::bitrate::BitrateSnapshot;
 use crate::config::WfbConfig;
 use crate::link_quality::LinkStats;
@@ -34,18 +35,25 @@ pub(crate) struct AdapterInfo {
     /// True when the adapter is on a slow USB link (full-speed) and so may
     /// advance tx_bytes while emitting no usable RF.
     pub(crate) usb_degraded: bool,
+    /// The backend that selected (and drives) this adapter.
+    pub(crate) backend: Option<BackendKind>,
+    /// The radio driver daemon's version, when that backend drives it.
+    pub(crate) daemon_version: Option<String>,
 }
 
 impl AdapterInfo {
-    /// The scanned-and-none-found record: the adapter scan RAN and proved no
-    /// injection-capable radio exists. Passing this (instead of `None`) keeps
-    /// the injection verdict a MEASURED `false` — the loud stranded-radio
-    /// signal — while the USB fields stay absent, because nothing enumerated
-    /// and there is no link-health reading to report. `None` means the scan
-    /// has not happened (unpaired / reg-blocked before selection), where no
-    /// verdict of any kind exists yet.
-    pub(crate) fn none_found() -> Self {
-        Self::default()
+    /// The scanned-and-none-found record: `backend`'s adapter scan RAN and
+    /// proved no injection-capable radio exists. Passing this (instead of
+    /// `None`) keeps the injection verdict a MEASURED `false` — the loud
+    /// stranded-radio signal — while the USB fields stay absent, because
+    /// nothing enumerated and there is no link-health reading to report.
+    /// `None` means the scan has not happened (unpaired / reg-blocked before
+    /// selection), where no verdict of any kind exists yet.
+    pub(crate) fn none_found(backend: BackendKind) -> Self {
+        Self {
+            backend: Some(backend),
+            ..Self::default()
+        }
     }
 }
 
@@ -283,10 +291,16 @@ pub(crate) fn build_stats_value(
         // decode stats of its own, so this is true only when a verified return
         // signal (a control-plane ack or a peer beacon) was heard recently.
         "channel_locked": channels.locked,
-        // Which radio backend is driving the link. Always "kernel": the Linux
-        // monitor-mode + wfb_tx/wfb_rx path, so Mission Control can badge the
-        // live radio path.
-        "backend": "kernel",
+        // Which radio backend selected and drives the adapter: "kernel" (Linux
+        // monitor mode + wfb_tx/wfb_rx) or "userspace" (the radio driver
+        // daemon + the in-process link engine), so Mission Control can badge
+        // the live radio path. `null` before any adapter scan ran.
+        "backend": adapter.and_then(|a| a.backend).map(BackendKind::as_wire),
+        // The radio driver daemon's version (userspace backend), else null.
+        "radiod_version": adapter.and_then(|a| a.daemon_version.as_deref()),
+        // The radio's own measure of its last channel change, microseconds;
+        // null where the backend does not measure it.
+        "hop_us_last": counters.hop_us_last,
         "profile": "drone",
         // Count of radio-group respawns since service start (watchdog kills,
         // hop restarts, return-home restarts) — surfaces churn to the panel.

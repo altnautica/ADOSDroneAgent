@@ -227,4 +227,55 @@ pub trait RadioBackend: Send + Sync {
 
     /// Stop the planes and release the adapter. Idempotent.
     async fn shut_down(&self) -> Result<(), RadioError>;
+
+    /// Find the adapter this backend would drive, with the channel sets the
+    /// regulatory gates judge for it. Touches no radio state.
+    async fn detect(&self, cfg: &WfbConfig) -> Detection;
+
+    /// Live radio facts, read each heartbeat. Fields are `None` where the
+    /// backend did not read them (or no radio is up).
+    async fn read_info(&self) -> RadioInfo;
+
+    /// Channels ranked for a hop target as `(channel, busy score)`, lower is
+    /// quieter; every standard channel at 0 when no survey ran.
+    async fn scan_channels(&self) -> Vec<(u8, u32)>;
+
+    /// After a scan, put the adapter back in the receive mode the planes need
+    /// on `channel`.
+    async fn restore_after_scan(&self, channel: u8);
+}
+
+/// What adapter detection found.
+#[derive(Debug, Clone, Default)]
+pub struct Detection {
+    /// Every adapter seen, for the adapters sidecar.
+    pub scanned: Vec<crate::adapter::WifiAdapterInfo>,
+    /// How many of those were compatible (injection-capable chipset).
+    pub compatible: usize,
+    /// The adapter to drive, if one was proven.
+    pub selected: Option<Selected>,
+}
+
+/// The adapter detection selected, with the channel sets the gates judge for
+/// it: every channel the regulatory picture enables, and those needing DFS
+/// clearance. Empty sets mean "could not determine".
+#[derive(Debug, Clone)]
+pub struct Selected {
+    pub adapter: DetectedAdapter,
+    pub enabled: std::collections::BTreeSet<u8>,
+    pub dfs: std::collections::BTreeSet<u8>,
+}
+
+/// Live radio facts.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RadioInfo {
+    /// The channel the radio reports being on.
+    pub channel: Option<u8>,
+    /// The measured TX power.
+    pub txpower_dbm: Option<f32>,
+    /// The radio driver daemon's version (userspace backend).
+    pub daemon_version: Option<String>,
+    /// Duration of the last channel change in microseconds, as the radio
+    /// measured it (userspace backend).
+    pub hop_us_last: Option<u32>,
 }

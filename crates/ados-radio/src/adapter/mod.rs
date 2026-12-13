@@ -34,8 +34,8 @@ pub use monitor::{
     get_interface_mode, restore_monitor_if_needed, set_managed_mode, set_monitor_mode_verified,
 };
 pub use reg::{
-    assert_reg_ready, dfs_channels, enabled_channels, read_reg_status, reconcile_reg_domain,
-    set_reg_domain, ReassertOutcome, RegError, RegStatus,
+    assert_reg_ready, dfs_channels, enabled_channels, global_channel_sets, read_reg_status,
+    reconcile_reg_domain, set_reg_domain, ReassertOutcome, RegError, RegStatus,
 };
 pub use roles::{resolve_roles, tx_adapter, AdapterPlan, ResolvedAdapter};
 pub use select::{detect_all, DetectedAdapter, DetectionOutcome};

@@ -49,6 +49,7 @@ impl TxPlaneTracker {
 /// `cancel`. `stats` is the data plane's process-lifetime counter handle, so a
 /// retune respawn keeps feeding the same window.
 pub async fn tx_health_watchdog(
+    backend: &crate::backend::DynBackend,
     iface: &str,
     stats: Arc<TxPlaneCounters>,
     counters: CounterHandle,
@@ -72,10 +73,11 @@ pub async fn tx_health_watchdog(
                 // pinned at the muted not-permitted floor (the RTL8812EU `set
                 // type monitor` mute), killing wfb_tx can never un-mute it: the
                 // fault is in the driver/PHY, so route to a PHY recovery.
-                let muted = crate::adapter::read_tx_power(iface)
+                let muted = backend
+                    .read_info()
                     .await
-                    .map(|dbm| dbm <= crate::adapter::MUTED_TX_POWER_DBM)
-                    .unwrap_or(false);
+                    .txpower_dbm
+                    .is_some_and(|dbm| dbm <= crate::adapter::MUTED_TX_POWER_DBM);
                 if muted {
                     tracing::warn!(
                         iface,

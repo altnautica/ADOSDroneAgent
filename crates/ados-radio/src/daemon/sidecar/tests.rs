@@ -144,9 +144,8 @@ fn sidecar_carries_truthful_channel_and_reg_fields() {
     // channel_locked is the proof-derived value, not hardcoded true.
     assert_eq!(v["channel_locked"], true);
     assert_eq!(v["rf_unverified"], false);
-    // The radio backend is the kernel monitor-mode path today (ADOS Direct
-    // Link: the userspace USB backend is a later wave).
-    assert_eq!(v["backend"], "kernel");
+    // No adapter record was passed, so no backend is claimed.
+    assert_eq!(v["backend"], serde_json::Value::Null);
     // link_state mirrors the lifecycle state string. The default LinkStats
     // sentinel (0 decoded packets) is a transmit-dominant drone injecting
     // RF, not a degraded link, so it surfaces as connected.
@@ -432,7 +431,7 @@ fn stats_report_a_measured_no_adapter_verdict_after_a_scan() {
         &ChannelTruth::configured(149),
         &RegSnapshot::default(),
         5,
-        Some(&AdapterInfo::none_found()),
+        Some(&AdapterInfo::none_found(BackendKind::KernelMonitor)),
         &LinkStats::default(),
         &WfbConfig::default(),
         0,
@@ -458,6 +457,8 @@ fn stats_report_a_resolved_adapters_verdicts_as_real_booleans() {
             injection_ok: true,
             usb_speed_mbps: speed,
             usb_degraded: degraded,
+            backend: Some(BackendKind::UserspaceUsb),
+            daemon_version: Some("1.0.0".to_string()),
         };
         let body = build_stats_value(
             "connected",
@@ -475,6 +476,8 @@ fn stats_report_a_resolved_adapters_verdicts_as_real_booleans() {
         assert_eq!(body["adapter_injection_ok"], true);
         assert_eq!(body["adapter_usb_degraded"], degraded);
         assert_eq!(body["adapter_usb_speed_mbps"], speed.unwrap());
+        assert_eq!(body["backend"], "userspace");
+        assert_eq!(body["radiod_version"], "1.0.0");
     }
     // An adapter whose USB speed could not be read has no degraded
     // verdict, even though it was resolved: `usb_degraded` derives from
@@ -485,6 +488,8 @@ fn stats_report_a_resolved_adapters_verdicts_as_real_booleans() {
         injection_ok: true,
         usb_speed_mbps: None,
         usb_degraded: false,
+        backend: Some(BackendKind::KernelMonitor),
+        daemon_version: None,
     };
     let body = build_stats_value(
         "connected",

@@ -10,7 +10,7 @@
 /// `ados_protocol::sidecar::check_sidecar_version` and reads anyway on a
 /// mismatch. Kept in step with the registry in `contracts.toml`. Version 2
 /// adds the ground station's per-adapter `adapters` list and `diversity` block.
-pub const WFB_STATS_SIDECAR_VERSION: u16 = 2;
+pub const WFB_STATS_SIDECAR_VERSION: u16 = 3;
 
 /// Schema version of the `hop-supervisor.json` sidecar. Written by both the
 /// drone hop supervisor and the ground-station hop-follow persister, so both

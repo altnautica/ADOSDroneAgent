@@ -6,7 +6,9 @@ pub mod backend;
 pub mod client;
 pub mod control;
 pub mod planes;
+mod rxlink;
 
+use std::sync::atomic::{AtomicI16, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use ados_radio_wire::{
@@ -118,6 +120,10 @@ pub struct Session {
     pub caps: Caps,
     pub events: mpsc::Receiver<AdapterEvent>,
     rx: Option<mpsc::Receiver<RxMsg>>,
+    /// The channel the daemon last confirmed landing on; 0 until one did.
+    channel: AtomicU8,
+    /// The TX power the daemon last read back, qdBm; `i16::MIN` until read.
+    readback_qdbm: AtomicI16,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -203,6 +209,8 @@ impl Session {
             caps,
             events: pushes.events,
             rx: Some(pushes.rx),
+            channel: AtomicU8::new(0),
+            readback_qdbm: AtomicI16::new(i16::MIN),
         })
     }
 
@@ -227,7 +235,20 @@ impl Session {
                     fast,
                 })
                 .await?,
-        )
+        )?;
+        // The daemon acknowledges only after the synthesizer locked.
+        self.channel.store(number, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// The channel the daemon last confirmed.
+    pub fn channel(&self) -> Option<u8> {
+        Some(self.channel.load(Ordering::Relaxed)).filter(|&c| c != 0)
+    }
+
+    /// The TX power the daemon last read back from the chip, qdBm.
+    pub fn readback_qdbm(&self) -> Option<i16> {
+        Some(self.readback_qdbm.load(Ordering::Relaxed)).filter(|&q| q != i16::MIN)
     }
 
     /// Returns `(applied, read back)` in qdBm.
@@ -244,7 +265,10 @@ impl Session {
                 applied_qdbm,
                 readback_qdbm,
                 ..
-            } => Ok((applied_qdbm, readback_qdbm)),
+            } => {
+                self.readback_qdbm.store(readback_qdbm, Ordering::Relaxed);
+                Ok((applied_qdbm, readback_qdbm))
+            }
             other => Err(SessionError::Unexpected(other.type_byte())),
         }
     }

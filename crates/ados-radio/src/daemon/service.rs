@@ -232,7 +232,7 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
                                 .is_ok()
                             {
                                 tracing::info!(iface, "watchdog_phy_recovered_in_place");
-                                tasks.rearm_tx_watchdog(&g);
+                                tasks.rearm_tx_watchdog(&svc.backend, &g);
                                 continue;
                             }
                             tracing::warn!(iface, "watchdog_phy_recovery_failed: killing wfb_tx");

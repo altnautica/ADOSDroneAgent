@@ -31,7 +31,7 @@ use crate::adapter;
 use crate::config::WfbConfig;
 use signals::{wait_for_shutdown, wait_for_shutdown_flag};
 
-const CONFIG_YAML: &str = "/etc/ados/config.yaml";
+pub(crate) const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 /// Poll interval while waiting for the WFB TX key (unpaired state).
 const KEY_WAIT_INTERVAL: Duration = Duration::from_secs(5);
 /// Minimum gap between two heartbeat regulatory reconciles. One reconcile runs

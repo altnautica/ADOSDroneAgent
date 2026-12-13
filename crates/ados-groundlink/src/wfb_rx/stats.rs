@@ -241,6 +241,9 @@ pub fn build_gs_stats(
         // ("kernel") so Mission Control badges the live radio path from either rig
         // (additive).
         "backend": "kernel",
+        // The receive path runs no radio driver daemon and measures no retune.
+        "radiod_version": serde_json::Value::Null,
+        "hop_us_last": serde_json::Value::Null,
         // Link-quality block (parity with the air side). Signal-strength fields are
         // null until a packet is actually decoded (see `measured` above) so the
         // no-measurement sentinel never masquerades as a real weak-signal reading.

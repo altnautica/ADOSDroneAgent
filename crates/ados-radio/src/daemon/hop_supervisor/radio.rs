@@ -11,7 +11,6 @@ use async_trait::async_trait;
 
 use crate::backend::DynBackend;
 use crate::config::WfbConfig;
-use crate::daemon::bringup::phy::channel_from_iface;
 use crate::hop::{HOP_ACK_PORT, HOP_CONTROL_PORT};
 use crate::paths::{read_bind_sentinel_active, run_path, write_sidecar, WFB_TX_KEY};
 use crate::reg_gate::Posture;
@@ -76,14 +75,18 @@ pub(crate) struct LoopbackControl {
     iface: String,
     /// The send socket; `None` for a receive-only listener.
     send: Option<tokio::net::UdpSocket>,
+    /// Where the live channel is read; `None` for a receive-only listener.
+    backend: Option<DynBackend>,
 }
 
 impl LoopbackControl {
-    /// A control plane that sends from a fresh ephemeral socket.
-    pub(crate) async fn bind(iface: &str) -> std::io::Result<Self> {
+    /// A control plane that sends from a fresh ephemeral socket. `iface`
+    /// labels the radio in logs.
+    pub(crate) async fn bind(iface: &str, backend: DynBackend) -> std::io::Result<Self> {
         Ok(Self {
             iface: iface.to_string(),
             send: Some(tokio::net::UdpSocket::bind("0.0.0.0:0").await?),
+            backend: Some(backend),
         })
     }
 
@@ -92,6 +95,7 @@ impl LoopbackControl {
         Self {
             iface: String::new(),
             send: None,
+            backend: None,
         }
     }
 }
@@ -124,7 +128,7 @@ impl ControlPlane for LoopbackControl {
     }
 
     async fn live_channel(&self) -> Option<u8> {
-        channel_from_iface(&self.iface).await
+        self.backend.as_ref()?.read_info().await.channel
     }
 }
 
@@ -178,11 +182,12 @@ impl HopRadio for LiveRadio {
     }
 
     async fn pick_hop_target(&self, current: u8, enabled: Option<&BTreeSet<u8>>) -> u8 {
-        crate::channel::pick_hop_target(self.iface(), current, &self.cfg.band, enabled).await
+        let scan = self.backend.scan_channels();
+        crate::channel::pick_hop_target(scan, current, &self.cfg.band, enabled).await
     }
 
     async fn restore_monitor_if_needed(&self, current: u8) {
-        crate::adapter::restore_monitor_if_needed(self.iface(), current).await
+        self.backend.restore_after_scan(current).await
     }
 
     fn bind_active(&self) -> bool {

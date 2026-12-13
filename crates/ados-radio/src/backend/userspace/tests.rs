@@ -203,12 +203,15 @@ async fn udp_payload_goes_out_as_engine_frames_the_ground_decodes() {
     let (datagrams, bytes_in, _, accepted) = planes.tx_counts(0).unwrap();
     assert_eq!((datagrams, bytes_in), (1, payload_len()));
     assert!(accepted > bytes_in, "frames carry headers and FEC parity");
-    // The per-second report feeds the transmit watchdogs' counters.
+    // The per-second report feeds the transmit watchdogs' counters. Session
+    // re-announces keep adding frames, so the reported total sits between the
+    // count read above and the count now.
     tokio::time::sleep(Duration::from_millis(1200)).await;
     let t = planes.watchdog_stats(0).unwrap().totals();
     assert!(t.lines >= 1);
     assert_eq!(t.bytes_in, payload_len());
-    assert_eq!(t.bytes_injected, accepted);
+    let accepted_now = planes.tx_counts(0).unwrap().3;
+    assert!((accepted..=accepted_now).contains(&t.bytes_injected));
 }
 
 fn payload_len() -> u64 {
@@ -324,6 +327,23 @@ async fn received_frames_come_out_on_the_receive_plane_port() {
     assert_eq!(&buf[..n], b"hop ack");
     assert!(planes.last_valid_rx().is_some());
     assert_eq!(planes.rx_stats(1).unwrap().packets_outgoing, 1);
+
+    // The next per-second interval carries the decode and the signal of the
+    // strongest chain, at the PHY the frames arrived on.
+    let links = planes.rx_links();
+    let block = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            if let Some((_, b)) = links.latest(1).filter(|(_, b)| b.packets_received > 0) {
+                return b;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!((block.rssi_dbm, block.rssi_min), (-40.0, -45.0));
+    assert_eq!((block.mcs_index, block.bandwidth_mhz), (Some(1), Some(20)));
+    assert!(links.latest(3).is_none() && !links.has_plane(3));
 }
 
 #[tokio::test]

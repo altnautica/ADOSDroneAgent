@@ -223,7 +223,7 @@ pub(super) async fn stats_reader_loop(
     let mut lines = ados_proc::lines::BoundedLines::new(stdout);
     let mut mon = crate::link_quality::LinkQualityMonitor::new();
     while let Some(line) = lines.next_line().await {
-        let now_iso = now_iso();
+        let now_iso = crate::link_quality::now_iso();
         if let Some(stats) = mon.feed_line(&line, &now_iso) {
             if let Some(n) = &rx_stats_lines {
                 n.fetch_add(1, Ordering::Relaxed);
@@ -246,11 +246,4 @@ pub(super) async fn tx_stats_reader_loop(
             stats.record(&pkt);
         }
     }
-}
-
-/// Current ISO-8601 UTC timestamp for the link-stats `timestamp` field.
-pub(super) fn now_iso() -> String {
-    time::OffsetDateTime::now_utc()
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_default()
 }

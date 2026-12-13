@@ -18,6 +18,16 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+mod interval;
+pub use interval::{RxInterval, RxSignal};
+
+/// Current ISO-8601 UTC timestamp for the link-stats `timestamp` field.
+pub fn now_iso() -> String {
+    time::OffsetDateTime::now_utc()
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
+}
+
 /// Default stats interval (the `-l 1000` ms → 1 s) used for the bitrate divisor.
 const STATS_INTERVAL_S: f64 = 1.0;
 

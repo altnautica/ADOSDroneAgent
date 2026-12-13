@@ -38,7 +38,7 @@ CONTRACT_VERSIONS: dict[str, int] = {
 SIDECAR_VERSIONS: dict[str, int] = {
     "cloud-link": 1,
     "offload-link": 1,
-    "wfb-stats": 2,
+    "wfb-stats": 3,
     "hop-supervisor": 1,
     "peer-presence": 1,
     "mgmt-link": 1,
@@ -285,11 +285,11 @@ SIDECAR_CATALOG: dict[str, dict[str, object]] = {
         "description": "Drone perception offload-link state: a paired reachable workstation the drone is offloading to, feeding the perception-tier decision.",
     },
     "wfb-stats": {
-        "version": 2,
+        "version": 3,
         "wire": "json",
         "transport": "/run/ados/wfb-stats.json",
         "status": "sidecar",
-        "description": "WFB link statistics: RSSI, packet counters, derived link state, and per-adapter receive counters with the diversity block.",
+        "description": "WFB link statistics: RSSI, packet counters, derived link state, per-adapter receive counters with the diversity block, and the radio path (kernel or userspace backend, radio driver version, last retune time).",
     },
     "hop-supervisor": {
         "version": 1,

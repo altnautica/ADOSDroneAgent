@@ -11,6 +11,7 @@ use tokio::task::JoinHandle;
 
 #[cfg(unix)]
 use crate::aux_cmd::{self, AuxCmdState};
+use crate::backend::DynBackend;
 use crate::bitrate::BitrateController;
 use crate::cmdsock::{self, CmdState};
 use crate::process::TxPlaneCounters;
@@ -52,6 +53,7 @@ pub(super) struct GroupTasks {
 /// Spawn the data-plane TX health watchdog (also re-armed after an in-place
 /// PHY recovery).
 fn spawn_tx_watchdog(
+    backend: &DynBackend,
     cancel: &Shutdown,
     iface: &str,
     counters: &CounterHandle,
@@ -59,11 +61,12 @@ fn spawn_tx_watchdog(
 ) -> JoinHandle<WatchdogFired> {
     let tx_cancel = cancel.clone();
     let tx_iface = iface.to_string();
+    let tx_backend = backend.clone();
     let tx_counters = counters.clone();
     let tx_stats = data_stats.clone();
-    tokio::spawn(
-        async move { tx_health_watchdog(&tx_iface, tx_stats, tx_counters, tx_cancel).await },
-    )
+    tokio::spawn(async move {
+        tx_health_watchdog(&tx_backend, &tx_iface, tx_stats, tx_counters, tx_cancel).await
+    })
 }
 
 impl GroupTasks {
@@ -94,7 +97,8 @@ impl GroupTasks {
         let data_stats = g.proc.lock().await.data_stats();
         let heartbeat = spawn_heartbeat(svc, g, cancel.clone(), &data_stats);
 
-        let watchdog1 = spawn_tx_watchdog(&cancel, &g.iface, &g.counters, &data_stats);
+        let watchdog1 =
+            spawn_tx_watchdog(&svc.backend, &cancel, &g.iface, &g.counters, &data_stats);
 
         let recvq_cancel = cancel.clone();
         let recvq_counters = g.counters.clone();
@@ -282,6 +286,7 @@ impl GroupTasks {
         let beacon_cancel = presence_cancel.clone();
         let beacon_key = hop_key;
         let beacon_iface = g.iface.clone();
+        let beacon_backend = svc.backend.clone();
         let beacon_fallback = g.rendezvous_ch;
         let beacon_device = device_id.clone();
         let beacon = tokio::spawn(async move {
@@ -290,6 +295,7 @@ impl GroupTasks {
                     emit_presence_beacons(
                         &beacon_device,
                         &beacon_iface,
+                        beacon_backend,
                         beacon_fallback,
                         &key,
                         beacon_cancel,
@@ -388,8 +394,14 @@ impl GroupTasks {
     }
 
     /// Re-arm the TX health watchdog after an in-place PHY recovery.
-    pub(super) fn rearm_tx_watchdog(&mut self, g: &GroupCtx) {
-        self.watchdog1 = spawn_tx_watchdog(&self.cancel, &g.iface, &g.counters, &self.data_stats);
+    pub(super) fn rearm_tx_watchdog(&mut self, backend: &DynBackend, g: &GroupCtx) {
+        self.watchdog1 = spawn_tx_watchdog(
+            backend,
+            &self.cancel,
+            &g.iface,
+            &g.counters,
+            &self.data_stats,
+        );
     }
 
     /// Abort every worker so none outlives its radio group.

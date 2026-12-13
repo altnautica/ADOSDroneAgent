@@ -2,17 +2,23 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, Instant};
 
+use ados_radio_wire::{AdapterInfo, AdapterState};
 use ados_wfb_engine::load_keypair;
+use tokio::task::JoinHandle;
 
 use super::control::UserspaceControl;
-use super::planes::UserspacePlanes;
+use super::planes::{RxLinks, UserspacePlanes};
 use super::{drone_planes, rate_from_cfg, Session};
+use crate::adapter::{DetectedAdapter, WifiAdapterInfo};
 use crate::backend::{
-    BackendAvailability, BackendKind, BringUp, LivePlanes, PlaneStats, RadioBackend, RadioError,
+    BackendAvailability, BackendKind, BringUp, Detection, LivePlanes, PlaneStats, RadioBackend,
+    RadioError, RadioInfo, Selected,
 };
 use crate::cmdsock::TxPowerState;
 use crate::config::WfbConfig;
+use crate::link_quality::{LinkStats, UplinkAggregator, UplinkPlane};
 use crate::paths::WFB_TX_KEY;
 use crate::process::{plane_handle, PlaneHandle};
 use crate::reg_gate::Posture;
@@ -30,7 +36,7 @@ pub fn probe_userspace(cfg: &WfbConfig) -> BackendAvailability {
     probe::adapters(&radiod_socket()).map_or(
         BackendAvailability::Unavailable("radio driver daemon not reachable"),
         |list| match super::pick_adapter(&list, &cfg.adapter) {
-            Some(a) if a.state == ados_radio_wire::AdapterState::Free => BackendAvailability::Ready,
+            Some(a) if a.state == AdapterState::Free => BackendAvailability::Ready,
             Some(_) => BackendAvailability::Unavailable("selected adapter is in use"),
             None => BackendAvailability::Unavailable("no RTL8812EU adapter on the radio driver"),
         },
@@ -40,6 +46,8 @@ pub fn probe_userspace(cfg: &WfbConfig) -> BackendAvailability {
 struct Live {
     session: Arc<Session>,
     planes: PlaneHandle,
+    link: Arc<tokio::sync::Mutex<LinkStats>>,
+    uplink: JoinHandle<()>,
 }
 
 /// Userspace USB backend: the adapter through the daemon, the planes on the
@@ -64,6 +72,20 @@ impl UserspaceUsbBackend {
             .as_ref()
             .map(|l| Arc::clone(&l.session))
             .ok_or(RadioError::NotUp)
+    }
+
+    /// Stop the planes and the uplink fold, and hand the adapter back.
+    async fn release(&self) {
+        let live = self.live.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let Some(live) = live else { return };
+        live.uplink.abort();
+        live.planes.lock().await.kill_all().await;
+        let close = ados_radio_wire::Msg::CloseAdapter {
+            id: live.session.adapter.id,
+        };
+        if let Err(e) = live.session.client.request(close).await {
+            tracing::warn!(error = %e, "radio.userspace.close_failed");
+        }
     }
 
     async fn apply_power(session: &Session, tx: &TxPowerState, region: &Posture) -> Option<i8> {
@@ -146,6 +168,7 @@ impl RadioBackend for UserspaceUsbBackend {
             "radio.userspace.up"
         );
         let session = Arc::new(session);
+        let uplink = tokio::spawn(uplink_loop(planes.rx_links(), Arc::clone(&req.link)));
         let processes = plane_handle(UserspaceControl::new(
             Arc::clone(&session),
             planes,
@@ -154,6 +177,8 @@ impl RadioBackend for UserspaceUsbBackend {
         *self.live.lock().unwrap_or_else(|e| e.into_inner()) = Some(Live {
             session,
             planes: Arc::clone(&processes),
+            link: req.link,
+            uplink,
         });
         Ok(LivePlanes { processes, tx_dbm })
     }
@@ -187,43 +212,150 @@ impl RadioBackend for UserspaceUsbBackend {
     }
 
     async fn stop_planes(&self) -> Result<(), RadioError> {
-        let live = self.live.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(live) = live {
-            live.planes.lock().await.kill_all().await;
-        }
+        self.release().await;
         Ok(())
     }
 
     async fn plane_stats(&self) -> PlaneStats {
-        let planes = self
+        let handles = self
             .live
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .map(|l| Arc::clone(&l.planes));
-        let Some(planes) = planes else {
+            .map(|l| (Arc::clone(&l.planes), Arc::clone(&l.link)));
+        let Some((planes, link)) = handles else {
             return PlaneStats::default();
         };
-        let p = planes.lock().await;
+        let data_tx_bytes = Some(planes.lock().await.data_stats().totals().bytes_injected);
+        let last_valid_rx = link.lock().await.measured_at;
         PlaneStats {
-            data_tx_bytes: Some(p.data_stats().totals().bytes_injected),
+            data_tx_bytes,
+            last_valid_rx,
             ..PlaneStats::default()
         }
     }
 
+    /// Stop the planes and hand the adapter back to the daemon.
     async fn shut_down(&self) -> Result<(), RadioError> {
-        let live = self.live.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(live) = live {
-            live.planes.lock().await.kill_all().await;
-            let _ = live
-                .session
-                .client
-                .request(ados_radio_wire::Msg::CloseAdapter {
-                    id: live.session.adapter.id,
-                })
-                .await;
-        }
+        self.release().await;
         Ok(())
+    }
+
+    /// The daemon's adapter list, the one `video.wfb.adapter` selects, and the
+    /// channel sets of the host's global regulatory domain (the daemon's
+    /// adapters have no kernel PHY to ask).
+    async fn detect(&self, cfg: &WfbConfig) -> Detection {
+        let socket = radiod_socket();
+        let list = tokio::task::spawn_blocking(move || probe::adapters(&socket))
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let scanned: Vec<WifiAdapterInfo> = list.iter().map(scanned_record).collect();
+        let selected = match super::pick_adapter(&list, &cfg.adapter) {
+            Some(a) if a.state == AdapterState::Free => {
+                let (enabled, dfs) = crate::adapter::global_channel_sets().await;
+                Some(Selected {
+                    adapter: detected(a),
+                    enabled,
+                    dfs,
+                })
+            }
+            _ => None,
+        };
+        Detection {
+            compatible: scanned.len(),
+            scanned,
+            selected,
+        }
+    }
+
+    /// The channel the daemon last confirmed, the power it read back from the
+    /// chip, and its last retune time.
+    async fn read_info(&self) -> RadioInfo {
+        let Ok(session) = self.session() else {
+            return RadioInfo::default();
+        };
+        let stats = session.stats().await.ok();
+        RadioInfo {
+            channel: session.channel(),
+            txpower_dbm: session.readback_qdbm().map(|q| f32::from(q) / 4.0),
+            daemon_version: Some(session.client.daemon_version().to_owned()),
+            hop_us_last: stats.filter(|s| s.retunes > 0).map(|s| s.retune_us_last),
+        }
+    }
+
+    /// The daemon runs no survey yet: a flat ranking, so the hop picks the
+    /// next enabled channel.
+    async fn scan_channels(&self) -> Vec<(u8, u32)> {
+        crate::channel::unranked_channels()
+    }
+
+    /// Nothing to restore: no scan left the adapter.
+    async fn restore_after_scan(&self, _channel: u8) {}
+}
+
+const CHIPSET: &str = "RTL8812EU";
+const DRIVER: &str = "ados-radiod";
+
+/// The adapter as the selection and the sidecars see it. The daemon's USB
+/// topology path stands in for an interface name.
+fn detected(a: &AdapterInfo) -> DetectedAdapter {
+    DetectedAdapter {
+        ifname: a.bus_path.clone(),
+        mac: None,
+        usb_path: Some(a.bus_path.clone()),
+        driver: DRIVER.to_owned(),
+        chipset: CHIPSET.to_owned(),
+        verified: true,
+        usb_speed_mbps: None,
+        usb_degraded: false,
+    }
+}
+
+fn scanned_record(a: &AdapterInfo) -> WifiAdapterInfo {
+    WifiAdapterInfo {
+        interface_name: a.bus_path.clone(),
+        driver: DRIVER.to_owned(),
+        chipset: CHIPSET.to_owned(),
+        supports_monitor: true,
+        current_mode: None,
+        phy: String::new(),
+        usb_vid: Some(a.vid),
+        usb_pid: Some(a.pid),
+        usb_speed_mbps: None,
+        is_wfb_compatible: true,
+        capabilities: Vec::new(),
+    }
+}
+
+/// Fold the uplink receive planes' per-second blocks into the shared link
+/// block, the way the process path folds each uplink receiver's stats lines.
+async fn uplink_loop(links: RxLinks, link: Arc<tokio::sync::Mutex<LinkStats>>) {
+    const PLANES: [(u8, UplinkPlane); 2] = [(1, UplinkPlane::Control), (3, UplinkPlane::Aux)];
+    let mut agg = UplinkAggregator::new();
+    let mut seen = [0u64; 2];
+    let mut open = [false; 2];
+    let mut iv = tokio::time::interval(Duration::from_secs(1));
+    iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        iv.tick().await;
+        for (i, (port, plane)) in PLANES.into_iter().enumerate() {
+            let block = match links.latest(port) {
+                Some((seq, stats)) if seq != seen[i] => {
+                    seen[i] = seq;
+                    open[i] = true;
+                    agg.observe(plane, stats, Instant::now())
+                }
+                None if open[i] && !links.has_plane(port) => {
+                    seen[i] = 0;
+                    open[i] = false;
+                    agg.plane_closed(plane, Instant::now())
+                }
+                _ => continue,
+            };
+            *link.lock().await = block;
+        }
     }
 }
 

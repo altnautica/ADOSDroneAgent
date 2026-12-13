@@ -34,6 +34,7 @@ pub(super) fn spawn_heartbeat(
     let hb_rendezvous = g.rendezvous_ch;
     let hb_link = g.link.clone();
     let hb_iface = g.iface.clone();
+    let hb_backend = svc.backend.clone();
     let hb_data_stats = data_stats.clone();
     let hb_restart = svc.restart_count.clone();
     let hb_counters = g.counters.clone();
@@ -84,13 +85,13 @@ pub(super) fn spawn_heartbeat(
                     // congested transmitter writes one line a second for as
                     // long as it runs; keep each under its cap.
                     crate::process::cap_plane_logs().await;
-                    // One `iw dev <if> info` per tick, parsed into the live
-                    // channel and the TX-power readback. The readback drives
-                    // the PHY-mute flag (the TX PHY pinned at the muted
-                    // not-permitted floor injects frames but radiates nothing)
-                    // and is published as the measured TX power.
-                    let info = crate::adapter::read_iface_info(&hb_iface).await;
-                    let readback = info.and_then(|i| i.txpower_dbm);
+                    // One radio read per tick: the live channel and the
+                    // TX-power readback. The readback drives the PHY-mute
+                    // flag (the TX PHY pinned at the muted not-permitted
+                    // floor injects frames but radiates nothing) and is
+                    // published as the measured TX power.
+                    let info = hb_backend.read_info().await;
+                    let readback = info.txpower_dbm;
                     let phy_muted = readback
                         .map(|dbm| dbm <= crate::adapter::MUTED_TX_POWER_DBM)
                         .unwrap_or(false);
@@ -99,6 +100,7 @@ pub(super) fn spawn_heartbeat(
                         let mut c = hb_counters.lock().await;
                         c.phy_muted = phy_muted;
                         c.tx_power_readback_dbm = readback;
+                        c.hop_us_last = info.hop_us_last;
                         *c
                     };
                     // Uplink valid-decode rate: the latest per-interval
@@ -213,10 +215,10 @@ pub(super) fn spawn_heartbeat(
 
                     let bsnap = hb_bitrate.lock().await.clone();
 
-                    // Truthful channel: the LIVE interface channel from this
-                    // tick's info read, not the configured value. A momentary
-                    // read failure keeps the last-known live value.
-                    if let Some(live) = info.and_then(|i| i.channel) {
+                    // Truthful channel: the LIVE channel from this tick's
+                    // radio read, not the configured value. A momentary read
+                    // failure keeps the last-known live value.
+                    if let Some(live) = info.channel {
                         last_live_channel = live;
                     }
                     let channels = ChannelTruth {

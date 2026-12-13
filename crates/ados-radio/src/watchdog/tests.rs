@@ -476,7 +476,11 @@ async fn tx_health_watchdog_cancels_promptly() {
     let counters = new_counters();
     let cancel = Shutdown::new();
     cancel.trigger();
+    let backend: crate::backend::DynBackend = Arc::new(crate::backend::KernelMonitorBackend::new(
+        crate::config::WfbConfig::default(),
+    ));
     let fired = tx_health_watchdog(
+        &backend,
         "ados-test-nonexistent-iface",
         Arc::new(TxPlaneCounters::default()),
         counters,

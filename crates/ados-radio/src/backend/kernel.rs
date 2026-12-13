@@ -18,7 +18,8 @@ use crate::process::{plane_handle, PlaneHandle, RadioProcesses, TxPlaneCounters}
 use crate::reg_gate::Posture;
 
 use super::{
-    BackendAvailability, BackendKind, BringUp, LivePlanes, PlaneStats, RadioBackend, RadioError,
+    BackendAvailability, BackendKind, BringUp, Detection, LivePlanes, PlaneStats, RadioBackend,
+    RadioError, RadioInfo, Selected,
 };
 
 /// The radio one successful bring-up left running.
@@ -296,5 +297,59 @@ impl RadioBackend for KernelMonitorBackend {
             adapter::set_managed_mode(&live.iface).await;
         }
         Ok(())
+    }
+
+    /// Scan every adapter, resolve the configured roles, and read the
+    /// selected adapter's enabled and DFS channel sets from its PHY.
+    async fn detect(&self, cfg: &WfbConfig) -> Detection {
+        let outcome = adapter::detect_all(&cfg.interface).await;
+        let roles_cfg =
+            crate::config::RadioAdaptersConfig::load_from(Path::new(crate::daemon::CONFIG_YAML));
+        let plan = adapter::AdapterPlan::new(adapter::resolve_roles(
+            &outcome.verified(),
+            &roles_cfg,
+            false,
+        ));
+        let selected = match plan.map(|p| p.tx().adapter.clone()) {
+            Some(adapter) => Some(Selected {
+                enabled: adapter::enabled_channels(&adapter.ifname).await,
+                dfs: adapter::dfs_channels(&adapter.ifname).await,
+                adapter,
+            }),
+            None => None,
+        };
+        Detection {
+            compatible: outcome.compatible_monitor(),
+            scanned: outcome.scanned,
+            selected,
+        }
+    }
+
+    /// One `iw dev <if> info`: the live channel and the TX-power readback.
+    async fn read_info(&self) -> RadioInfo {
+        let Ok(iface) = self.iface() else {
+            return RadioInfo::default();
+        };
+        let info = adapter::read_iface_info(&iface).await;
+        RadioInfo {
+            channel: info.and_then(|i| i.channel),
+            txpower_dbm: info.and_then(|i| i.txpower_dbm),
+            ..RadioInfo::default()
+        }
+    }
+
+    /// `iw <if> scan`, ranked by access-point count.
+    async fn scan_channels(&self) -> Vec<(u8, u32)> {
+        match self.iface() {
+            Ok(iface) => crate::channel::scan_channels(&iface).await,
+            Err(_) => crate::channel::unranked_channels(),
+        }
+    }
+
+    /// A scan can drop the interface out of monitor mode; put it back.
+    async fn restore_after_scan(&self, channel: u8) {
+        if let Ok(iface) = self.iface() {
+            adapter::restore_monitor_if_needed(&iface, channel).await;
+        }
     }
 }

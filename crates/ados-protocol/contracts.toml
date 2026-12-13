@@ -319,12 +319,12 @@ description = "Drone perception offload-link state: a paired reachable workstati
 
 [[sidecar]]
 id = "wfb-stats"
-version = 2
+version = 3
 path = "/run/ados/wfb-stats.json"
 max_age_ms = 10000
 writer = "ados-radio, ados-groundlink"
 rust_const = "ados_protocol::paths::WFB_STATS_JSON"
-description = "WFB link statistics: RSSI, packet counters, derived link state, and per-adapter receive counters with the diversity block."
+description = "WFB link statistics: RSSI, packet counters, derived link state, per-adapter receive counters with the diversity block, and the radio path (kernel or userspace backend, radio driver version, last retune time)."
 
 [[sidecar]]
 id = "hop-supervisor"

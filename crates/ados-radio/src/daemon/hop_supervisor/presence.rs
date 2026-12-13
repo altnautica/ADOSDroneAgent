@@ -9,11 +9,12 @@ use super::*;
 pub(crate) async fn emit_presence_beacons(
     device_id: &str,
     iface: &str,
+    backend: crate::backend::DynBackend,
     fallback_channel: u8,
     pair_key: &[u8; 32],
     cancel: Shutdown,
 ) {
-    let Ok(control) = LoopbackControl::bind(iface).await else {
+    let Ok(control) = LoopbackControl::bind(iface, backend).await else {
         return;
     };
     emit_presence_beacons_on(&control, device_id, fallback_channel, pair_key, cancel).await;

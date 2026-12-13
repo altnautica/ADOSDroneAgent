@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::adapter;
-use crate::backend::{BringUp, LivePlanes, RadioError};
+use crate::backend::{BringUp, LivePlanes, RadioError, Selected};
 use crate::config::WfbConfig;
 use crate::hop::{pair_key_for, respawn_channel};
 use crate::link_proof::RxProof;
@@ -95,21 +95,14 @@ pub(super) async fn bring_up_group(
     gates::domain_gate(svc, rendezvous_ch).await?;
 
     // ── Adapter selection ─────────────────────────────────────────────
-    // Detect and verify every adapter (the full list feeds the adapters
-    // sidecar), resolve the configured roles, and transmit on the adapter
-    // the roles select. The outcome carries the scan counts for the loud
-    // no-injection diagnostic. The air side has no mesh carrier.
-    let outcome = adapter::detect_all(&cfg.interface).await;
+    // The backend detects every adapter it can see (the full list feeds the
+    // adapters sidecar), selects the one to drive, and reads the channel sets
+    // the regulatory gates judge for it. The air side has no mesh carrier.
+    let detection = svc.backend.detect(cfg).await;
     // Publish the full detected list so the GCS panel + the permanent-Python
     // seam see the scan verdict regardless of whether a radio was found.
-    write_adapters_sidecar(&outcome.scanned);
-    let roles_cfg = crate::config::RadioAdaptersConfig::load_from(Path::new(super::CONFIG_YAML));
-    let plan = adapter::AdapterPlan::new(adapter::resolve_roles(
-        &outcome.verified(),
-        &roles_cfg,
-        false,
-    ));
-    let Some(adapter) = plan.map(|p| p.tx().adapter.clone()) else {
+    write_adapters_sidecar(&detection.scanned);
+    let Some(selected) = detection.selected else {
         // No RTL injection-capable adapter could be proven. Fail LOUDLY with
         // the diagnostic counts (total detected + compatible-and-monitor),
         // and keep the sidecar's stranded-radio signal — adapter chipset
@@ -118,8 +111,9 @@ pub(super) async fn bring_up_group(
         // than a false "connecting" with zero injected frames. The USB
         // link-health fields stay null: nothing enumerated.
         tracing::error!(
-            total_adapters = outcome.total(),
-            compatible = outcome.compatible_monitor(),
+            total_adapters = detection.scanned.len(),
+            compatible = detection.compatible,
+            backend = svc.backend.kind().as_wire(),
             note = "no RTL injection-capable adapter verified; not starting TX",
             "wfb_no_injection_adapter"
         );
@@ -133,7 +127,7 @@ pub(super) async fn bring_up_group(
             svc.tx_power.requested(),
             // The scanned-and-none-found record: the injection verdict is
             // a measured false, not the null an unscanned rig reports.
-            Some(&AdapterInfo::none_found()),
+            Some(&AdapterInfo::none_found(svc.backend.kind())),
             &LinkStats::default(),
             cfg,
             svc.restart_count.load(Ordering::Relaxed),
@@ -144,17 +138,21 @@ pub(super) async fn bring_up_group(
         );
         return Err(park_retry());
     };
+    let Selected {
+        adapter,
+        enabled: gate_enabled,
+        dfs: gate_dfs,
+    } = selected;
 
     tracing::info!(
         iface = %adapter.ifname,
         chipset = %adapter.chipset,
         verified = adapter.verified,
+        backend = svc.backend.kind().as_wire(),
         "adapter_selected"
     );
 
     let iface = &adapter.ifname;
-    let gate_enabled: BTreeSet<u8> = adapter::enabled_channels(iface).await;
-    let gate_dfs: BTreeSet<u8> = adapter::dfs_channels(iface).await;
     gates::channel_gate(svc, rendezvous_ch, &gate_enabled, &gate_dfs).await?;
     // The channel this bring-up tunes: the rendezvous home on a fresh start,
     // or the committed hop channel while the peer was heard recently, so a
@@ -265,6 +263,8 @@ pub(super) async fn bring_up_group(
         injection_ok: adapter.verified,
         usb_speed_mbps: adapter.usb_speed_mbps,
         usb_degraded: adapter.usb_degraded,
+        backend: Some(svc.backend.kind()),
+        daemon_version: svc.backend.read_info().await.daemon_version,
     };
     // Live regulatory status for the sidecar (the wanted domain is constant
     // for this bring-up; the live read is a cheap `iw reg get`). Re-read by

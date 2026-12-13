@@ -140,7 +140,7 @@ pub(crate) async fn run_hop_supervisor(
     manual_rx: tokio::sync::mpsc::Receiver<ManualHopRequest>,
     cancel: Shutdown,
 ) {
-    let Ok(control) = LoopbackControl::bind(iface).await else {
+    let Ok(control) = LoopbackControl::bind(iface, backend.clone()).await else {
         cancel.wait().await;
         return;
     };

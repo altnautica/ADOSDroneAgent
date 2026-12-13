@@ -10,9 +10,11 @@
 use super::{run_cmd, run_cmd_output};
 
 mod channels;
+mod global;
 mod reassert;
 
 pub use channels::*;
+pub use global::global_channel_sets;
 pub use reassert::*;
 
 /// True when `domain` is a well-formed regulatory domain code: exactly two
