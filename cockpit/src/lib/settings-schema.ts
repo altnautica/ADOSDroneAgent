@@ -186,6 +186,8 @@ export const CURATED_GROUPS: CuratedGroup[] = [
       "video.wfb.adaptive_bitrate_enabled",
       "video.wfb.auto_pair_enabled",
       "video.wfb.sei_latency",
+      "video.wfb.role",
+      "video.wfb.relay",
     ],
   },
   {
@@ -196,6 +198,8 @@ export const CURATED_GROUPS: CuratedGroup[] = [
     paths: [
       "ground_station.mesh.carrier",
       "ground_station.mesh.channel",
+      "ground_station.mesh.raw_channel",
+      "ground_station.mesh.share_pct",
       "ground_station.mesh.mesh_id",
       "ground_station.mesh.bat_iface",
       "ground_station.wfb_relay",

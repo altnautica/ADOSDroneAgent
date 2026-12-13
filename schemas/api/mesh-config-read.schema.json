@@ -40,6 +40,26 @@
         "string",
         "null"
       ]
+    },
+    "raw_channel": {
+      "description": "5 GHz channel of the `raw` carrier.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "share_pct": {
+      "description": "Percent of each cycle the `raw` carrier transmits on a shared adapter.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
     }
   },
   "title": "MeshConfigRead",

@@ -126,6 +126,19 @@ pub async fn run() -> ExitCode {
         return ExitCode::SUCCESS;
     };
 
+    if cfg.role == crate::config::ROLE_RELAY {
+        // An airborne relay carries another drone's link, not its own.
+        #[cfg(feature = "userspace-usb")]
+        crate::backend::userspace::air_relay::run(&cfg, shutdown_rx).await;
+        #[cfg(not(feature = "userspace-usb"))]
+        {
+            tracing::error!("radio.air_relay.needs_userspace_backend");
+            let _ = shutdown_rx.wait_for(|s| *s).await;
+        }
+        tracing::info!("wfb_service_stopped");
+        return ExitCode::SUCCESS;
+    }
+
     // The survey adapter, when one is configured, ranks the hop targets.
     #[cfg(feature = "userspace-usb")]
     crate::backend::userspace::survey::spawn_configured(ados_protocol::shutdown::Shutdown::new());

@@ -112,9 +112,9 @@ pub fn wpa_conf_path(wpa_dir: &Path, iface: &str) -> PathBuf {
     wpa_dir.join(format!("wpa_supplicant-{iface}.conf"))
 }
 
-/// Write `text` as a 0600 file in a 0700 directory (it carries the passphrase).
+/// Write `body` as a 0600 file in a 0700 directory (it carries a secret).
 #[cfg(unix)]
-pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn write_private(path: &Path, body: impl AsRef<[u8]>) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
     if let Some(dir) = path.parent() {
@@ -130,17 +130,17 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
         .mode(0o600)
         .open(path)?;
     f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    f.write_all(text.as_bytes())
+    f.write_all(body.as_ref())
 }
 
 /// Non-unix hosts have no mode bits: the file and its directory keep the ACL
 /// they inherit.
 #[cfg(not(unix))]
-pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn write_private(path: &Path, body: impl AsRef<[u8]>) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, text)
+    std::fs::write(path, body)
 }
 
 /// Parse `iw dev <if> info`: the interface type and the joined mesh id / SSID.

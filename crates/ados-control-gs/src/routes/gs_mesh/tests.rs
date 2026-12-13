@@ -53,6 +53,8 @@ fn mesh_config_defaults_match_the_model_when_the_section_is_absent() {
         "mesh_id": null,
         "carrier": "802.11s",
         "channel": 1,
+        "raw_channel": 36,
+        "share_pct": 20,
         "bat_iface": "bat0",
         "interface_override": null,
     });
@@ -69,6 +71,8 @@ fn mesh_config_reads_the_configured_values() {
             "mesh_id": "site-a",
             "carrier": "ibss",
             "channel": 6,
+            "raw_channel": 36,
+        "share_pct": 20,
             "bat_iface": "bat1",
             "interface_override": "wlan2",
         })

@@ -58,9 +58,9 @@ mod mesh_config;
 
 use merge::*;
 pub use mesh_config::put_mesh_config;
-pub use mesh_config::MeshConfigUpdate;
 #[cfg(test)]
 use mesh_config::*;
+pub use mesh_config::{MeshConfigUpdate, MeshConfigWritten};
 
 /// How long the role write waits for the supervisor's reply: the transition
 /// stops and starts up to four systemd units, each bounded by the supervisor's
@@ -76,6 +76,9 @@ const DEFAULT_CARRIER: &str = "802.11s";
 
 /// The mesh-channel config default (the config schema's `MeshConfig.channel`).
 const DEFAULT_MESH_CHANNEL: i64 = 1;
+
+/// The raw-carrier channel default (the config schema's `MeshConfig.raw_channel`).
+const DEFAULT_RAW_CHANNEL: i64 = 36;
 
 // ---------------------------------------------------------------------------
 // Path seams.

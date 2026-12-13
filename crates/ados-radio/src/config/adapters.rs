@@ -93,11 +93,11 @@ impl RadioAdaptersConfig {
             .collect()
     }
 
-    /// The USB path of the adapter given the survey role, if any.
-    pub fn survey_path(&self) -> Option<String> {
+    /// The USB path of the first adapter given `role`, if any.
+    pub fn path_for(&self, role: AdapterRole) -> Option<String> {
         self.adapters
             .iter()
-            .find(|e| e.role == AdapterRole::Survey)
+            .find(|e| e.role == role)
             .and_then(|e| e.matcher.usb_path.as_deref().map(|p| p.trim().to_owned()))
     }
 }

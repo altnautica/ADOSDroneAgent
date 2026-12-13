@@ -290,13 +290,14 @@ fn system_block_nulls_disk_without_both_byte_signals() {
 }
 
 #[test]
-fn mesh_block_projects_the_five_fields() {
+fn mesh_block_projects_the_snapshot_fields() {
     let snap: Map<String, Value> = json!({
         "up": true,
         "neighbors": [{"id": "a"}, {"id": "b"}],
         "selected_gateway": "node-1",
         "partition": false,
         "mesh_id": "mesh-xyz",
+        "carrier": "raw",
         "extra": "ignored",
     })
     .as_object()
@@ -309,6 +310,7 @@ fn mesh_block_projects_the_five_fields() {
         "selected_gateway": "node-1",
         "partition": false,
         "mesh_id": "mesh-xyz",
+        "carrier": "raw",
         "stale": false,
     });
     assert_eq!(block, want);
@@ -368,6 +370,7 @@ fn an_aged_mesh_sidecar_is_reported_stale_not_served_as_live() {
     assert_eq!(
         keys,
         [
+            "carrier",
             "mesh_id",
             "partition",
             "peer_count",

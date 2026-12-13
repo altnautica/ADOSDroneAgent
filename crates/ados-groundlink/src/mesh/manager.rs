@@ -99,6 +99,11 @@ pub fn apply_poll(snap: &mut MeshSnapshot, poll: MeshPoll) {
         .as_deref()
         .and_then(active_hard_if)
         .unwrap_or_default();
+    // The bring-up falls back to the raw carrier when no kernel-driven mesh
+    // radio exists, whatever the configured carrier says.
+    if snap.mesh_iface == super::raw::MESH_IFNAME {
+        snap.carrier = super::raw::CARRIER.to_string();
+    }
     snap.mesh_id = poll.mesh_id.unwrap_or_default();
     snap.up = poll.bat_up && poll.neighbors.is_some();
     if snap.up && snap.neighbors.is_empty() {
@@ -208,6 +213,16 @@ mod tests {
         assert_eq!(snap.mesh_id, "ados-abc");
         assert!(!snap.partition);
         assert_eq!(snap.selected_gateway.as_deref(), Some("11:22:33:44:55:66"));
+    }
+
+    #[test]
+    fn a_mesh_on_the_raw_tap_reports_the_raw_carrier() {
+        let mut snap = MeshSnapshot::new("relay", "bat0", "802.11s");
+        let mut poll = live_poll("adosmesh0 aa:bb:cc:dd:ee:ff 0.5s 240\n");
+        poll.hard_ifs = Some("adosmesh0: active\n".into());
+        apply_poll(&mut snap, poll);
+        assert_eq!(snap.mesh_iface, "adosmesh0");
+        assert_eq!(snap.carrier, "raw");
     }
 
     #[test]

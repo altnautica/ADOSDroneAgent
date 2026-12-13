@@ -100,7 +100,7 @@ pub fn read_ranking() -> Option<Vec<(u8, u32)>> {
 /// survey only listens, so it runs without a pinned regulatory posture.
 pub fn spawn_configured(cancel: Shutdown) {
     let cfg = crate::config::RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path());
-    let Some(bus_path) = cfg.survey_path() else {
+    let Some(bus_path) = cfg.path_for(crate::config::AdapterRole::Survey) else {
         return;
     };
     tokio::spawn(async move {

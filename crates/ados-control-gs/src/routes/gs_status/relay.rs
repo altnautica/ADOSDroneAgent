@@ -3,8 +3,8 @@
 use super::*;
 
 /// The `/status` `mesh` sub-block from the store's `mesh.state` event, projecting
-/// the five fields the live route reads off `mesh-state.json` (`up`, `peer_count`
-/// = neighbor count, `selected_gateway`, `partition`, `mesh_id`). `None` when the
+/// the fields the live route reads off `mesh-state.json` (`up`, `peer_count`
+/// = neighbor count, `selected_gateway`, `partition`, `mesh_id`, `carrier`). `None` when the
 /// store is unreachable, holds no such event, or holds only a stale one, so the
 /// caller falls back to the sidecar.
 pub(super) async fn latest_status_mesh_block(state: &AppState) -> Option<MeshBlock> {
@@ -16,6 +16,9 @@ pub(super) async fn latest_status_mesh_block(state: &AppState) -> Option<MeshBlo
 /// no current snapshot exists.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct MeshBlock {
+    /// The carrier the snapshot names (`raw` on the raw-injection carrier),
+    /// passed through.
+    pub carrier: Value,
     /// The mesh id the snapshot names, passed through.
     pub mesh_id: Value,
     pub partition: Option<bool>,
@@ -38,6 +41,7 @@ pub(super) fn mesh_block_from_snapshot(snap: &Map<String, Value>) -> MeshBlock {
         .map(|a| a.len())
         .unwrap_or(0);
     MeshBlock {
+        carrier: snap.get("carrier").cloned().unwrap_or(Value::Null),
         mesh_id: snap.get("mesh_id").cloned().unwrap_or(Value::Null),
         partition: Some(snap.get("partition").is_some_and(json_truthy)),
         peer_count: Some(peer_count),
@@ -47,7 +51,7 @@ pub(super) fn mesh_block_from_snapshot(snap: &Map<String, Value>) -> MeshBlock {
     }
 }
 
-/// The `mesh` block when no current snapshot exists: the same five keys, every
+/// The `mesh` block when no current snapshot exists: the same keys, every
 /// value `null`, `stale: true`.
 ///
 /// The keys stay so a consumer reading `up` gets `null` (unknown) rather than
@@ -56,6 +60,7 @@ pub(super) fn mesh_block_from_snapshot(snap: &Map<String, Value>) -> MeshBlock {
 /// reporting.
 pub(super) fn mesh_block_stale() -> MeshBlock {
     MeshBlock {
+        carrier: Value::Null,
         mesh_id: Value::Null,
         partition: None,
         peer_count: None,
@@ -66,7 +71,7 @@ pub(super) fn mesh_block_stale() -> MeshBlock {
 }
 
 /// The `/status` `mesh` block from the `mesh-state.json` sidecar, projecting the
-/// same five fields. An absent / unparseable / non-object / **stale** file yields
+/// same fields. An absent / unparseable / non-object / **stale** file yields
 /// the `stale: true` block: the mesh poll loop rewrites this file each tick, so a
 /// file older than the freshness window is the last thing a dead loop wrote, and
 /// it used to be served verbatim as the current mesh state.

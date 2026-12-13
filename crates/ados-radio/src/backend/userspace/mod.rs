@@ -2,6 +2,7 @@
 //! daemon over its local socket, and the data planes run on the in-process
 //! link engine (see [`planes`]).
 
+pub mod air_relay;
 pub mod backend;
 pub mod client;
 pub mod control;

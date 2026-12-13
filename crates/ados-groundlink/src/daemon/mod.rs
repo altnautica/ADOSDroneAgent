@@ -330,7 +330,8 @@ async fn run_relay_or_receiver(
     // same poll the direct path skips; the relay/receiver FEC supervision below
     // is independent of it.
     let role_label = if is_relay { "relay" } else { "receiver" };
-    let snap = mesh::MeshSnapshot::new(role_label, "bat0", "802.11s");
+    let mesh_cfg = crate::GroundStationConfig::load_from(&ados_protocol::paths::config_path()).mesh;
+    let snap = mesh::MeshSnapshot::new(role_label, &mesh_cfg.bat_iface, &mesh_cfg.carrier);
     tokio::spawn(mesh::run_poll_loop(snap, Some(ingest.clone())));
 
     let role_task = {

@@ -209,6 +209,7 @@ pub(super) fn mesh_ctx(v: Option<&Value>) -> MeshCtx {
         peer_count: i64_field(v, "peer_count"),
         selected_gateway: string_field(v, "selected_gateway"),
         mesh_id: string_field(v, "mesh_id"),
+        carrier: string_field(v, "carrier"),
         peers,
     }
 }

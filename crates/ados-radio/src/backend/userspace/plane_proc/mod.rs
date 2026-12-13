@@ -10,7 +10,10 @@
 
 pub mod bind;
 pub mod cli;
+pub mod mesh;
 pub mod report;
+#[cfg(target_os = "linux")]
+mod tun_linux;
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -37,12 +40,16 @@ use report::{channel_mhz, RxReport, TxCounts, TxReport};
 const TICK: Duration = Duration::from_millis(20);
 
 /// Run the plane the command line describes until its adapter or the daemon
-/// goes away. `bind <drone_bind|gs_bind>` runs the bind tunnel instead.
+/// goes away. `bind <drone_bind|gs_bind>` runs the bind tunnel instead, and
+/// `mesh ...` the raw mesh carrier ([`mesh::MeshArgs`]).
 pub async fn run(args: &[String]) -> Result<(), String> {
     if let [cmd, role] = args {
         if cmd == "bind" {
             return bind::run(role).await;
         }
+    }
+    if args.first().is_some_and(|c| c == "mesh") {
+        return mesh::run(&mesh::MeshArgs::parse(&args[1..])?).await;
     }
     match cli::parse(args)? {
         Plane::Rx(a) => run_rx(a).await,
@@ -89,6 +96,19 @@ fn channel_filter(cid: u32) -> ([u8; RX_MATCH_LEN], [u8; RX_MATCH_LEN]) {
     (mask, value)
 }
 
+/// The regulatory mode and country an adapter takes under the
+/// operating-region posture: pinned to its country, or unrestricted.
+pub(crate) fn posture_region(
+    posture: &crate::reg_gate::Posture,
+) -> (ados_radio_wire::RegMode, [u8; 2]) {
+    let d = posture.domain_to_set.as_bytes();
+    if d.len() == 2 && !posture.is_unrestricted() {
+        (ados_radio_wire::RegMode::Pinned, [d[0], d[1]])
+    } else {
+        (ados_radio_wire::RegMode::Unrestricted, *b"00")
+    }
+}
+
 fn chains(v: &[i8], missing: i8) -> [i8; 2] {
     [
         v.first().copied().unwrap_or(missing),
@@ -110,7 +130,8 @@ fn ts(start: Instant) -> u64 {
 }
 
 /// An unplug or a firmware fault on one of `ours` ends the plane.
-fn lost(kind: EventKind) -> bool {
+/// An adapter event after which the adapter is gone for this connection.
+pub(crate) fn lost(kind: EventKind) -> bool {
     matches!(kind, EventKind::Unplugged | EventKind::FwFault)
 }
 

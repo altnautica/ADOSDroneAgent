@@ -31,6 +31,12 @@ fn default_shared_key_path() -> String {
 fn default_mesh_channel() -> u8 {
     1
 }
+fn default_raw_channel() -> u8 {
+    36
+}
+fn default_share_pct() -> u8 {
+    20
+}
 fn default_cloud_uplink() -> String {
     "auto".to_string()
 }
@@ -81,7 +87,8 @@ pub struct MeshConfig {
     /// Operator pin for the mesh carrier adapter; wins over every resolver.
     #[serde(default)]
     pub interface_override: Option<String>,
-    /// The L2 carrier: `802.11s` (preferred) or `ibss`.
+    /// The L2 carrier: `802.11s` (preferred on a kernel-driven radio), `ibss`,
+    /// or `raw` (raw injection over the radio driver, no join; on `raw_channel`).
     #[serde(default = "default_carrier")]
     pub carrier: String,
     /// Operator-pinned deployment mesh id; empty/absent uses the id file.
@@ -93,6 +100,13 @@ pub struct MeshConfig {
     /// 2.4 GHz carrier channel, 1-13.
     #[serde(default = "default_mesh_channel")]
     pub channel: u8,
+    /// 5 GHz channel of the `raw` carrier.
+    #[serde(default = "default_raw_channel")]
+    pub raw_channel: u8,
+    /// Percent of each cycle the `raw` carrier may transmit when it shares
+    /// the video link's adapter (5-50).
+    #[serde(default = "default_share_pct")]
+    pub share_pct: u8,
     /// The batman-adv carrier interface (default `bat0`).
     #[serde(default = "default_bat_iface")]
     pub bat_iface: String,
@@ -106,6 +120,8 @@ impl Default for MeshConfig {
             mesh_id: None,
             shared_key_path: default_shared_key_path(),
             channel: default_mesh_channel(),
+            raw_channel: default_raw_channel(),
+            share_pct: default_share_pct(),
             bat_iface: default_bat_iface(),
         }
     }

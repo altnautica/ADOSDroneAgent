@@ -17,6 +17,8 @@ pub mod gateway;
 pub mod identity;
 pub mod iface;
 pub mod manager;
+pub mod raw;
+pub mod role_request;
 pub mod secure_join;
 pub mod state;
 

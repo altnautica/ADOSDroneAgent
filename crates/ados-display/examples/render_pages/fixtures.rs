@@ -108,6 +108,7 @@ pub fn connected_context() -> PageContext {
             peer_count: Some(2),
             selected_gateway: Some("ados-aa11bb22".to_string()),
             mesh_id: Some("alt-mesh-01".to_string()),
+            carrier: Some("raw".to_string()),
             peers: Some(vec![
                 MeshPeer {
                     device_id: Some("ados-aa11bb22".to_string()),
@@ -292,6 +293,7 @@ pub fn unpaired_context() -> PageContext {
             peer_count: Some(0),
             selected_gateway: None,
             mesh_id: None,
+            carrier: None,
             peers: Some(Vec::new()),
         },
         network: NetworkCtx {
@@ -404,6 +406,7 @@ pub fn receiver_context() -> PageContext {
         peer_count: Some(3),
         selected_gateway: Some("ados-9f2c1a40".to_string()),
         mesh_id: Some("alt-mesh-01".to_string()),
+        carrier: Some("802.11s".to_string()),
         peers: Some(
             [
                 ("ados-aa11bb22", 1.0),

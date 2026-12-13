@@ -21,16 +21,19 @@ pub(super) fn merge_ground_station_role(config_path: &Path, role: &str) -> Resul
 /// return the resolved view values + whether anything was applied. Each view value
 /// resolves over the post-mutation config: the request value when
 /// supplied, else the existing on-disk value, else the config-model default
-/// (`mesh_id: null`, `carrier: "802.11s"`, `channel: 1`). `applied` is true iff at
+/// (`mesh_id: null`, `carrier: "802.11s"`, `channel: 1`, `raw_channel: 36`). `applied` is true iff at
 /// least one field was supplied and written. A document the config store refuses
 /// to write over is an `Err`, never a silent `applied: true`.
 pub(super) fn merge_mesh_config(
     config_path: &Path,
     update: &MeshConfigUpdate,
-) -> Result<(Value, String, i64, bool), String> {
+) -> Result<MeshConfigWritten, String> {
     use serde_norway::Value as Yaml;
 
-    let applied = update.mesh_id.is_some() || update.carrier.is_some() || update.channel.is_some();
+    let applied = update.mesh_id.is_some()
+        || update.carrier.is_some()
+        || update.channel.is_some()
+        || update.raw_channel.is_some();
 
     let existing = update_config(config_path, |root| {
         let existing = existing_mesh(root);
@@ -47,6 +50,12 @@ pub(super) fn merge_mesh_config(
             }
             if let Some(ch) = update.channel {
                 mesh.insert(Yaml::String("channel".to_string()), Yaml::Number(ch.into()));
+            }
+            if let Some(ch) = update.raw_channel {
+                mesh.insert(
+                    Yaml::String("raw_channel".to_string()),
+                    Yaml::Number(ch.into()),
+                );
             }
         }
         Ok(existing)
@@ -70,8 +79,18 @@ pub(super) fn merge_mesh_config(
         .channel
         .or(existing.channel)
         .unwrap_or(DEFAULT_MESH_CHANNEL);
+    let raw_channel = update
+        .raw_channel
+        .or(existing.raw_channel)
+        .unwrap_or(DEFAULT_RAW_CHANNEL);
 
-    Ok((mesh_id, carrier, channel, applied))
+    Ok(MeshConfigWritten {
+        applied,
+        carrier,
+        channel,
+        mesh_id,
+        raw_channel,
+    })
 }
 
 /// The existing `ground_station.mesh` view fields already on disk. `mesh_id` is a
@@ -82,6 +101,7 @@ pub(super) struct ExistingMesh {
     pub(super) mesh_id: Value,
     pub(super) carrier: Option<String>,
     pub(super) channel: Option<i64>,
+    pub(super) raw_channel: Option<i64>,
 }
 
 /// Read the existing `ground_station.mesh` view fields from the parsed config
@@ -103,6 +123,7 @@ pub(super) fn existing_mesh(root: &serde_norway::Mapping) -> ExistingMesh {
             .and_then(|v| v.as_str())
             .map(str::to_string),
         channel: mesh.get("channel").and_then(norway_to_i64),
+        raw_channel: mesh.get("raw_channel").and_then(norway_to_i64),
     }
 }
 

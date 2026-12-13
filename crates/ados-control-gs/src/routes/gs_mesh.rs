@@ -25,7 +25,7 @@
 //! - **`GET /api/v1/ground-station/mesh/gateways`** — the `{gateways, selected}`
 //!   slice.
 //! - **`GET /api/v1/ground-station/mesh/config`** — the configured mesh transport
-//!   fields (`mesh_id`, `carrier`, `channel`, `bat_iface`, `interface_override`)
+//!   fields (`mesh_id`, `carrier`, `channel`, `raw_channel`, `share_pct`, `bat_iface`, `interface_override`)
 //!   off the agent config, with the same defaults the config model carries when
 //!   the section is absent. Always 200 on a ground station.
 //!
@@ -99,6 +99,12 @@ pub struct MeshConfigRead {
     pub interface_override: Option<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mesh_id: Option<Option<String>>,
+    /// 5 GHz channel of the `raw` carrier.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_channel: Option<u8>,
+    /// Percent of each cycle the `raw` carrier transmits on a shared adapter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share_pct: Option<u8>,
 }
 
 /// The mesh-config route body: the transport fields, or `configError` alone
@@ -112,6 +118,8 @@ fn mesh_config_body(mesh: Result<MeshConfig, String>) -> MeshConfigRead {
             config_error: None,
             interface_override: Some(mesh.interface_override),
             mesh_id: Some(mesh.mesh_id),
+            raw_channel: Some(mesh.raw_channel),
+            share_pct: Some(mesh.share_pct),
         },
         Err(config_error) => MeshConfigRead {
             config_error: Some(config_error),

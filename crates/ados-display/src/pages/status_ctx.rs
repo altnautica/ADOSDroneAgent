@@ -21,6 +21,8 @@ pub struct MeshCtx {
     pub peer_count: Option<i64>,
     pub selected_gateway: Option<String>,
     pub mesh_id: Option<String>,
+    /// The carrier the mesh runs on (`raw` on the raw-injection carrier).
+    pub carrier: Option<String>,
     /// The peer roster, `None` when the snapshot does not carry one (the count
     /// may still be known).
     pub peers: Option<Vec<MeshPeer>>,

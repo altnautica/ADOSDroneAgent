@@ -363,6 +363,15 @@ rust_const = "ados_protocol::paths::channel_survey_json"
 description = "Channel activity a survey-role adapter measured on the userspace radio driver, one entry per surveyed channel (CCA busy events, false alarms and frames per second, and the busy score the hop target ranks by, lower is quieter). Rewritten after every pass over the channels."
 
 [[sidecar]]
+id = "air-relay"
+version = 1
+path = "/run/ados/air-relay.json"
+max_age_ms = 10000
+writer = "ados-radio"
+rust_const = "ados_protocol::paths::air_relay_json"
+description = "The airborne relay on a drone running video.wfb.role relay: the relayed upstream slot, the upstream and downstream adapters and channels, and cumulative counts of frames forwarded each way and duplicates dropped. Rewritten every two seconds while the relay runs."
+
+[[sidecar]]
 id = "mgmt-link"
 version = 1
 path = "/run/ados/mgmt-link.json"

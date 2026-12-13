@@ -238,6 +238,7 @@ fn mesh(f: &mut Frame, area: Rect, core: &Core) {
             let mut out = vec![Line::from(vec![
                 Span::styled(format!("{} ", s(v, "role")), t.bright()),
                 Span::styled(format!("{} ", s(v, "mesh_id")), t.dim()),
+                Span::styled(format!("{} ", s(v, "carrier")), t.dim()),
                 if up {
                     Span::styled(
                         format!("{} up", core.sym.ok),

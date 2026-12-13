@@ -516,12 +516,15 @@ export interface MeshConfigRead {
   configError?: string | null;
   interface_override?: string | null;
   mesh_id?: string | null;
+  raw_channel?: number | null;
+  share_pct?: number | null;
 }
 
 export interface MeshConfigUpdate {
   carrier?: string | null;
   channel?: number | null;
   mesh_id?: string | null;
+  raw_channel?: number | null;
 }
 
 export interface MeshConfigWritten {
@@ -529,6 +532,7 @@ export interface MeshConfigWritten {
   carrier: string;
   channel: number;
   mesh_id: unknown;
+  raw_channel: number;
 }
 
 export interface MeshGatewayPreferenceUpdate {
@@ -1810,6 +1814,7 @@ export interface MediamtxStatus {
 }
 
 export interface MeshBlock {
+  carrier: unknown;
   mesh_id: unknown;
   partition: boolean | null;
   peer_count: number | null;
@@ -2535,11 +2540,11 @@ export const McpMintedTokenSchema: z.ZodType<McpMintedToken> = z.object({ expire
 
 export const McpStatusSchema: z.ZodType<McpStatus> = z.object({ accept_enabled: z.boolean(), any_minted: z.boolean(), tokens: z.array(z.lazy(() => McpTokenStatusSchema)) }).passthrough() as unknown as z.ZodType<McpStatus>;
 
-export const MeshConfigReadSchema: z.ZodType<MeshConfigRead> = z.object({ bat_iface: z.union([z.string(), z.null()]).optional(), carrier: z.union([z.string(), z.null()]).optional(), channel: z.union([z.number(), z.null()]).optional(), configError: z.union([z.string(), z.null()]).optional(), interface_override: z.union([z.string(), z.null()]).optional(), mesh_id: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<MeshConfigRead>;
+export const MeshConfigReadSchema: z.ZodType<MeshConfigRead> = z.object({ bat_iface: z.union([z.string(), z.null()]).optional(), carrier: z.union([z.string(), z.null()]).optional(), channel: z.union([z.number(), z.null()]).optional(), configError: z.union([z.string(), z.null()]).optional(), interface_override: z.union([z.string(), z.null()]).optional(), mesh_id: z.union([z.string(), z.null()]).optional(), raw_channel: z.union([z.number(), z.null()]).optional(), share_pct: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<MeshConfigRead>;
 
-export const MeshConfigUpdateSchema: z.ZodType<MeshConfigUpdate> = z.object({ carrier: z.union([z.string(), z.null()]).optional(), channel: z.union([z.number(), z.null()]).optional(), mesh_id: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<MeshConfigUpdate>;
+export const MeshConfigUpdateSchema: z.ZodType<MeshConfigUpdate> = z.object({ carrier: z.union([z.string(), z.null()]).optional(), channel: z.union([z.number(), z.null()]).optional(), mesh_id: z.union([z.string(), z.null()]).optional(), raw_channel: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<MeshConfigUpdate>;
 
-export const MeshConfigWrittenSchema: z.ZodType<MeshConfigWritten> = z.object({ applied: z.boolean(), carrier: z.string(), channel: z.number(), mesh_id: z.unknown() }).passthrough() as unknown as z.ZodType<MeshConfigWritten>;
+export const MeshConfigWrittenSchema: z.ZodType<MeshConfigWritten> = z.object({ applied: z.boolean(), carrier: z.string(), channel: z.number(), mesh_id: z.unknown(), raw_channel: z.number() }).passthrough() as unknown as z.ZodType<MeshConfigWritten>;
 
 export const MeshGatewayPreferenceUpdateSchema: z.ZodType<MeshGatewayPreferenceUpdate> = z.object({ mode: z.union([z.string(), z.null()]).optional(), pinned_mac: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<MeshGatewayPreferenceUpdate>;
 
@@ -2871,7 +2876,7 @@ export const McpTokenStatusSchema: z.ZodType<McpTokenStatus> = z.object({ allowe
 
 export const MediamtxStatusSchema: z.ZodType<MediamtxStatus> = z.object({ readers: z.union([z.number(), z.null()]).optional(), ready: z.union([z.boolean(), z.null()]).optional(), running: z.boolean(), stream_name: z.union([z.string(), z.null()]).optional(), tracks: z.unknown().optional(), webrtc_port: z.number() }).passthrough() as unknown as z.ZodType<MediamtxStatus>;
 
-export const MeshBlockSchema: z.ZodType<MeshBlock> = z.object({ mesh_id: z.unknown(), partition: z.union([z.boolean(), z.null()]), peer_count: z.union([z.number(), z.null()]), selected_gateway: z.unknown(), stale: z.boolean(), up: z.union([z.boolean(), z.null()]) }).passthrough() as unknown as z.ZodType<MeshBlock>;
+export const MeshBlockSchema: z.ZodType<MeshBlock> = z.object({ carrier: z.unknown(), mesh_id: z.unknown(), partition: z.union([z.boolean(), z.null()]), peer_count: z.union([z.number(), z.null()]), selected_gateway: z.unknown(), stale: z.boolean(), up: z.union([z.boolean(), z.null()]) }).passthrough() as unknown as z.ZodType<MeshBlock>;
 
 export const ModelCacheUsageSchema: z.ZodType<ModelCacheUsage> = z.object({ max_bytes: z.number(), max_mb: z.number(), used_bytes: z.number(), used_mb: z.number() }).passthrough() as unknown as z.ZodType<ModelCacheUsage>;
 

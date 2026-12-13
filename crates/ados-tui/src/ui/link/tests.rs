@@ -118,8 +118,8 @@ fn ground_station_shows_adapter_deltas_receiver_and_mesh() {
         &mut app,
         ResourceId::Mesh,
         json!({
-            "role": "receiver", "mesh_id": "ados-abc", "up": true, "partition": false,
-            "neighbors": [{"mac": "aa:bb:cc:dd:ee:ff", "iface": "wlan1", "tq": 255, "last_seen_ms": 0}]
+            "role": "receiver", "mesh_id": "ados-abc", "carrier": "raw", "up": true, "partition": false,
+            "neighbors": [{"mac": "aa:bb:cc:dd:ee:ff", "iface": "adosmesh0", "tq": 255, "last_seen_ms": 0}]
         }),
     );
     let text = draw(&mut app, 120, 40);
@@ -132,6 +132,7 @@ fn ground_station_shows_adapter_deltas_receiver_and_mesh() {
         "4200 kbit/s",
         "aa:bb:cc:dd:ee:ff",
         "255",
+        "ados-abc raw",
     ] {
         assert!(text.contains(want), "missing {want:?}\n{text}");
     }

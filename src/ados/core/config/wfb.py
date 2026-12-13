@@ -24,6 +24,21 @@ class PairRearmConfig(BaseModel):
     stats_fresh_ceiling_s: int = Field(default=30, ge=0, le=I64_MAX)
 
 
+class WfbAirRelayConfig(BaseModel):
+    """The airborne relay (`role: relay`): forwards the link of the drone in
+    fleet slot `upstream_slot` from `upstream_channel` (on `upstream_adapter`)
+    to `downstream_channel` (on `downstream_adapter`) and the ground's uplink
+    back, without FEC decode. With one adapter it repeats on the upstream
+    channel. Adapters are USB paths or `auto`."""
+
+    upstream_slot: int = Field(default=1, ge=1, le=U8_MAX)
+    upstream_adapter: str = "auto"
+    upstream_channel: int = Field(default=149, ge=0, le=U8_MAX)
+    downstream_adapter: str = "auto"
+    downstream_channel: int = Field(default=161, ge=0, le=U8_MAX)
+    mcs: int = Field(default=1, ge=0, le=9)
+
+
 class WfbConfig(BaseModel):
     interface: str = ""
     # Fleet this node belongs to. Every node that must hear every other
@@ -228,6 +243,10 @@ class WfbConfig(BaseModel):
     # Keyed hopping channel set and slot length; both ends must match.
     hop_set: list[int] = Field(default=[149, 153, 157, 161, 165])
     hop_slot_ms: int = Field(default=20, ge=0, le=U16_MAX)
+    # Userspace backend: `endpoint` carries this drone's own link; `relay`
+    # carries another drone's link instead, per `relay`.
+    role: Literal["endpoint", "relay"] = "endpoint"
+    relay: WfbAirRelayConfig = Field(default_factory=lambda: WfbAirRelayConfig())
     # Auxiliary low-rate MAVLink/status link carried beside video.
     aux_enable: bool = True
     aux_tx_port: int = Field(default=5602, ge=0, le=U16_MAX)

@@ -14,13 +14,18 @@
     },
     "mesh_id": {
       "description": "The configured mesh id; `null` when none is pinned."
+    },
+    "raw_channel": {
+      "format": "int64",
+      "type": "integer"
     }
   },
   "required": [
     "applied",
     "carrier",
     "channel",
-    "mesh_id"
+    "mesh_id",
+    "raw_channel"
   ],
   "title": "MeshConfigWritten",
   "type": "object"

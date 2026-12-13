@@ -221,17 +221,21 @@ impl Page for MeshDetailPage {
             }
         }
 
-        // Footer: gateway + partition status.
+        // Footer: carrier, gateway and partition status.
         let gw = ctx
             .mesh
             .selected_gateway
             .clone()
             .unwrap_or_else(|| "--".to_string());
+        let gw = match ctx.mesh.carrier.as_deref() {
+            Some(carrier) => format!("{carrier} gw {gw}"),
+            None => format!("gw {gw}"),
+        };
         let footer_font = LoadedFont::new(FontFace::MonoRegular, 11);
         text(
             &mut canvas,
             &footer_font,
-            &format!("gw {gw}"),
+            &gw,
             12,
             FOOTER_Y + 6,
             palette.text_secondary,

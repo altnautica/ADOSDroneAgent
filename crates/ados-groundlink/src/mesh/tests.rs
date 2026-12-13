@@ -4,12 +4,12 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-#[cfg(unix)]
-use super::bringup::DIRECT_ROLE_REQUEST;
 use super::gateway::{gateway_mode_for, gw_mode_args, pinned_gateway};
 #[cfg(unix)]
 use super::iface::{driver_mesh_iface, pick_mesh_iface};
 use super::iface::{published_mesh_adapter, ROLE_SIDECAR_MAX_AGE};
+#[cfg(unix)]
+use super::role_request::DIRECT_ROLE_REQUEST;
 use super::secure_join::{
     bat_member, channel_freq_mhz, mesh_passphrase, parse_iw_info, wpa_supplicant_conf,
 };
@@ -259,7 +259,7 @@ async fn missing_identity_asks_the_supervisor_for_direct() {
         write.write_all(b"{\"ok\": true}\n").await.unwrap();
         line
     });
-    super::bringup::request_direct_role(&sock).await;
+    super::role_request::request_direct_role(&sock).await;
     let line = server.await.unwrap();
     assert_eq!(line, format!("{DIRECT_ROLE_REQUEST}\n"));
     let request: serde_json::Value = serde_json::from_str(&line).unwrap();

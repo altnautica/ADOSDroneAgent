@@ -7,9 +7,8 @@ use std::process::ExitCode;
 use tokio::signal::unix::{signal, SignalKind};
 
 use super::init_logging;
-use crate::mesh::bringup::{
-    request_direct_role, BringupError, BringupPaths, MeshBringup, SUPERVISE_INTERVAL,
-};
+use crate::mesh::bringup::{BringupError, BringupPaths, MeshBringup, SUPERVISE_INTERVAL};
+use crate::mesh::role_request::request_direct_role;
 use crate::pairing::{self, PairingEnv, PairingService};
 use crate::GroundStationConfig;
 

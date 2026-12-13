@@ -130,6 +130,7 @@ async fn mesh_config_merges_supplied_fields_and_keeps_the_rest() {
         mesh_id: Some("site-b".to_string()),
         carrier: Some("ibss".to_string()),
         channel: None,
+        raw_channel: None,
     };
     let resp = put_mesh_config_at(&cfg, &update).into_response();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -141,6 +142,7 @@ async fn mesh_config_merges_supplied_fields_and_keeps_the_rest() {
             "mesh_id": "site-b",
             "carrier": "ibss",
             "channel": 1,
+            "raw_channel": 36,
             "applied": true,
         })
     );
@@ -188,6 +190,7 @@ async fn mesh_config_empty_body_is_a_noop_with_defaults() {
             "mesh_id": Value::Null,
             "carrier": "802.11s",
             "channel": 1,
+            "raw_channel": 36,
             "applied": false,
         })
     );
@@ -206,6 +209,7 @@ async fn mesh_config_no_existing_section_uses_model_defaults() {
         mesh_id: None,
         carrier: None,
         channel: Some(6),
+        raw_channel: None,
     };
     let resp = put_mesh_config_at(&cfg, &update).into_response();
     let body = body_json(resp).await;
@@ -215,6 +219,7 @@ async fn mesh_config_no_existing_section_uses_model_defaults() {
             "mesh_id": Value::Null,
             "carrier": "802.11s",
             "channel": 6,
+            "raw_channel": 36,
             "applied": true,
         })
     );
@@ -227,6 +232,28 @@ async fn mesh_config_no_existing_section_uses_model_defaults() {
     assert_eq!(mesh.get("channel").and_then(norway_to_i64), Some(6));
     assert!(mesh.get("mesh_id").is_none());
     assert!(mesh.get("carrier").is_none());
+}
+
+#[tokio::test]
+async fn mesh_config_takes_the_raw_carrier_on_a_5ghz_channel() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    let update = MeshConfigUpdate {
+        carrier: Some("raw".into()),
+        raw_channel: Some(149),
+        ..Default::default()
+    };
+    let body = body_json(put_mesh_config_at(&cfg, &update).into_response()).await;
+    assert_eq!(body["carrier"], "raw");
+    assert_eq!(body["raw_channel"], 149);
+    assert_eq!(body["channel"], 1, "the 2.4 GHz channel is untouched");
+    let parsed: serde_norway::Value =
+        serde_norway::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
+    let mesh = parsed
+        .get("ground_station")
+        .and_then(|g| g.get("mesh"))
+        .unwrap();
+    assert_eq!(mesh.get("raw_channel").and_then(norway_to_i64), Some(149));
 }
 
 #[tokio::test]
@@ -246,6 +273,14 @@ async fn mesh_config_rejects_out_of_range_fields_and_writes_nothing() {
         },
         MeshConfigUpdate {
             channel: Some(14),
+            ..Default::default()
+        },
+        MeshConfigUpdate {
+            raw_channel: Some(14),
+            ..Default::default()
+        },
+        MeshConfigUpdate {
+            raw_channel: Some(178),
             ..Default::default()
         },
         MeshConfigUpdate {

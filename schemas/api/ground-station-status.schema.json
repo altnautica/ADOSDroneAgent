@@ -20,6 +20,9 @@
     "MeshBlock": {
       "description": "The `/status` mesh block. Every reading is `null` under `stale: true` when\nno current snapshot exists.",
       "properties": {
+        "carrier": {
+          "description": "The carrier the snapshot names (`raw` on the raw-injection carrier),\npassed through."
+        },
         "mesh_id": {
           "description": "The mesh id the snapshot names, passed through."
         },
@@ -52,6 +55,7 @@
         }
       },
       "required": [
+        "carrier",
         "mesh_id",
         "partition",
         "peer_count",

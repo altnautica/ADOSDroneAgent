@@ -120,8 +120,11 @@ class MeshConfig(BaseModel):
 
     `carrier` is the L2 technology on the second USB WiFi dongle:
     802.11s (native mesh, preferred) or IBSS (ad-hoc, fallback for
-    drivers without 802.11s). `mesh_id` and `shared_key_path` gate the
-    deployment so two adjacent sites on the same channel stay isolated.
+    drivers without 802.11s) on a kernel-driven radio, or `raw` (raw
+    injection on a radio driver adapter, no join, on `raw_channel`, or on
+    the video link's adapter at `share_pct` when the mesh has none of its own).
+    `mesh_id` and `shared_key_path` gate the deployment so two adjacent
+    sites on the same channel stay isolated.
     `shared_key_path` defaults to a device-derived key written on first
     boot by the ``ados-batman`` bring-up (``ados-groundlink --mesh-bringup``),
     0o600, never logged.
@@ -130,12 +133,18 @@ class MeshConfig(BaseModel):
     model_config = REBOOT_MODEL
 
     interface_override: str | None = None
-    carrier: Literal["802.11s", "ibss"] = "802.11s"
+    carrier: Literal["802.11s", "ibss", "raw"] = "802.11s"
     mesh_id: str | None = None
     shared_key_path: str = MESH_PSK_PATH.as_posix()
     # 2.4 GHz channels 1-13 only: the mesh carrier has no 5 GHz frequency map,
     # so any other value would silently land on channel 1.
     channel: int = Field(default=1, ge=1, le=13)
+    # 5 GHz channel of the raw carrier; the radio driver refuses one the
+    # operating region does not permit.
+    raw_channel: int = Field(default=36, ge=36, le=177)
+    # Percent of each 50 ms cycle the raw carrier may transmit when it shares
+    # the video link's adapter (a node with no adapter of its own for the mesh).
+    share_pct: int = Field(default=20, ge=5, le=50)
     bat_iface: str = "bat0"
 
 

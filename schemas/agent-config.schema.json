@@ -1248,6 +1248,8 @@
             "channel": 1,
             "interface_override": null,
             "mesh_id": null,
+            "raw_channel": 36,
+            "share_pct": 20,
             "shared_key_path": "/etc/ados/mesh/psk.key"
           }
         },
@@ -2126,7 +2128,7 @@
       "type": "object"
     },
     "MeshConfig": {
-      "description": "batman-adv local mesh transport settings.\n\n`carrier` is the L2 technology on the second USB WiFi dongle:\n802.11s (native mesh, preferred) or IBSS (ad-hoc, fallback for\ndrivers without 802.11s). `mesh_id` and `shared_key_path` gate the\ndeployment so two adjacent sites on the same channel stay isolated.\n`shared_key_path` defaults to a device-derived key written on first\nboot by the ``ados-batman`` bring-up (``ados-groundlink --mesh-bringup``),\n0o600, never logged.",
+      "description": "batman-adv local mesh transport settings.\n\n`carrier` is the L2 technology on the second USB WiFi dongle:\n802.11s (native mesh, preferred) or IBSS (ad-hoc, fallback for\ndrivers without 802.11s) on a kernel-driven radio, or `raw` (raw\ninjection on a radio driver adapter, no join, on `raw_channel`, or on\nthe video link's adapter at `share_pct` when the mesh has none of its own).\n`mesh_id` and `shared_key_path` gate the deployment so two adjacent\nsites on the same channel stay isolated.\n`shared_key_path` defaults to a device-derived key written on first\nboot by the ``ados-batman`` bring-up (``ados-groundlink --mesh-bringup``),\n0o600, never logged.",
       "properties": {
         "bat_iface": {
           "default": "bat0",
@@ -2137,7 +2139,8 @@
           "default": "802.11s",
           "enum": [
             "802.11s",
-            "ibss"
+            "ibss",
+            "raw"
           ],
           "title": "Carrier",
           "type": "string"
@@ -2172,6 +2175,20 @@
           ],
           "default": null,
           "title": "Mesh Id"
+        },
+        "raw_channel": {
+          "default": 36,
+          "maximum": 177,
+          "minimum": 36,
+          "title": "Raw Channel",
+          "type": "integer"
+        },
+        "share_pct": {
+          "default": 20,
+          "maximum": 50,
+          "minimum": 5,
+          "title": "Share Pct",
+          "type": "integer"
         },
         "shared_key_path": {
           "default": "/etc/ados/mesh/psk.key",
@@ -3690,7 +3707,16 @@
             "periodic_hop_enabled": false,
             "reg_domain": "US",
             "reg_gate_strict": true,
+            "relay": {
+              "downstream_adapter": "auto",
+              "downstream_channel": 161,
+              "mcs": 1,
+              "upstream_adapter": "auto",
+              "upstream_channel": 149,
+              "upstream_slot": 1
+            },
             "rendezvous_channel": null,
+            "role": "endpoint",
             "sei_latency": false,
             "topology": "host_vbus",
             "tx_power_dbm": 5,
@@ -4191,6 +4217,51 @@
       "title": "WatchdogConfig",
       "type": "object"
     },
+    "WfbAirRelayConfig": {
+      "description": "The airborne relay (`role: relay`): forwards the link of the drone in\nfleet slot `upstream_slot` from `upstream_channel` (on `upstream_adapter`)\nto `downstream_channel` (on `downstream_adapter`) and the ground's uplink\nback, without FEC decode. With one adapter it repeats on the upstream\nchannel. Adapters are USB paths or `auto`.",
+      "properties": {
+        "downstream_adapter": {
+          "default": "auto",
+          "title": "Downstream Adapter",
+          "type": "string"
+        },
+        "downstream_channel": {
+          "default": 161,
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Downstream Channel",
+          "type": "integer"
+        },
+        "mcs": {
+          "default": 1,
+          "maximum": 9,
+          "minimum": 0,
+          "title": "Mcs",
+          "type": "integer"
+        },
+        "upstream_adapter": {
+          "default": "auto",
+          "title": "Upstream Adapter",
+          "type": "string"
+        },
+        "upstream_channel": {
+          "default": 149,
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Upstream Channel",
+          "type": "integer"
+        },
+        "upstream_slot": {
+          "default": 1,
+          "maximum": 255,
+          "minimum": 1,
+          "title": "Upstream Slot",
+          "type": "integer"
+        }
+      },
+      "title": "WfbAirRelayConfig",
+      "type": "object"
+    },
     "WfbConfig": {
       "properties": {
         "adapter": {
@@ -4461,6 +4532,9 @@
           "title": "Reg Gate Strict",
           "type": "boolean"
         },
+        "relay": {
+          "$ref": "#/$defs/WfbAirRelayConfig"
+        },
         "rendezvous_channel": {
           "anyOf": [
             {
@@ -4474,6 +4548,15 @@
           ],
           "default": null,
           "title": "Rendezvous Channel"
+        },
+        "role": {
+          "default": "endpoint",
+          "enum": [
+            "endpoint",
+            "relay"
+          ],
+          "title": "Role",
+          "type": "string"
         },
         "sei_latency": {
           "default": false,
@@ -4740,6 +4823,8 @@
           "channel": 1,
           "interface_override": null,
           "mesh_id": null,
+          "raw_channel": 36,
+          "share_pct": 20,
           "shared_key_path": "/etc/ados/mesh/psk.key"
         },
         "paired_at": null,
@@ -5205,7 +5290,16 @@
           "periodic_hop_enabled": false,
           "reg_domain": "US",
           "reg_gate_strict": true,
+          "relay": {
+            "downstream_adapter": "auto",
+            "downstream_channel": 161,
+            "mcs": 1,
+            "upstream_adapter": "auto",
+            "upstream_channel": 149,
+            "upstream_slot": 1
+          },
           "rendezvous_channel": null,
+          "role": "endpoint",
           "sei_latency": false,
           "topology": "host_vbus",
           "tx_power_dbm": 5,

@@ -1,89 +1,29 @@
 //! The bind tunnel's Linux half: the TUN device and the bridge between it
 //! and the engine `Tunnel` on the radio driver.
 
-use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use ados_radio_wire::{FwKind, Msg, RegMode, SecOffset, RX_FLAG_CRC_OK};
+use ados_radio_wire::{FwKind, Msg, SecOffset, RX_FLAG_CRC_OK};
 use ados_wfb_engine::{
     load_keypair, FrameType, OutFrame, RxConfig, RxMeta, Tunnel, TxConfig, AGG_TIMEOUT, TUN_MTU,
 };
 use tokio::io::unix::AsyncFd;
 use tokio::io::Interest;
 
-use super::super::{chains, channel_filter, connect, lost, tx_msg};
+use super::super::tun_linux::{self, ip, Kind};
+use super::super::{chains, channel_filter, connect, lost, posture_region, tx_msg};
 use super::{configured_channel, link_id, profile, rate, BindProfile, BIND_KEY};
 use crate::backend::userspace::pick_adapter;
 use crate::config::WfbConfig;
 use crate::reg_gate::Posture;
-
-const IFF_TUN: i16 = 0x0001;
-const IFF_NO_PI: i16 = 0x1000;
-const TUNSETIFF: u64 = 0x4004_54ca;
-
-/// `struct ifreq` for `TUNSETIFF`: the name, then the flags.
-#[repr(C)]
-struct IfReq {
-    name: [u8; 16],
-    flags: i16,
-    _pad: [u8; 22],
-}
-
-/// Create (or attach to) the TUN interface `name`, non-blocking.
-fn open_tun(name: &str) -> std::io::Result<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .custom_flags(nix::libc::O_NONBLOCK)
-        .open("/dev/net/tun")?;
-    let mut req = IfReq {
-        name: [0; 16],
-        flags: IFF_TUN | IFF_NO_PI,
-        _pad: [0; 22],
-    };
-    req.name[..name.len()].copy_from_slice(name.as_bytes());
-    // SAFETY: TUNSETIFF reads and writes one `ifreq` the pointer refers to,
-    // which outlives the call.
-    let rc = unsafe { nix::libc::ioctl(file.as_raw_fd(), TUNSETIFF as _, &mut req) };
-    if rc < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(file)
-}
-
-async fn ip(args: &[&str]) -> Result<(), String> {
-    let out = tokio::process::Command::new("ip")
-        .args(args)
-        .output()
-        .await
-        .map_err(|e| format!("ip: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "ip {}: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
-    }
-}
 
 /// Address the interface and bring it up at the tunnel MTU.
 async fn configure(p: BindProfile) -> Result<(), String> {
     let mtu = TUN_MTU.to_string();
     ip(&["addr", "replace", p.ifaddr, "dev", p.ifname]).await?;
     ip(&["link", "set", p.ifname, "mtu", &mtu, "up"]).await
-}
-
-/// The pinned country of the operating-region posture, `None` when
-/// unrestricted.
-fn country(posture: &Posture) -> Option<[u8; 2]> {
-    let d = posture.domain_to_set.as_bytes();
-    (d.len() == 2 && !posture.is_unrestricted()).then(|| [d[0], d[1]])
 }
 
 pub async fn run(role: &str) -> Result<(), String> {
@@ -94,7 +34,8 @@ pub async fn run(role: &str) -> Result<(), String> {
     let channel = configured_channel();
     let key = load_keypair(Path::new(BIND_KEY)).map_err(|e| format!("{BIND_KEY}: {e}"))?;
 
-    let file = open_tun(p.ifname).map_err(|e| format!("tun {}: {e}", p.ifname))?;
+    let file =
+        tun_linux::open(p.ifname, Kind::Tun).map_err(|e| format!("tun {}: {e}", p.ifname))?;
     // SAFETY: the `File` moves into the `AsyncFd` and owns its descriptor
     // for the `AsyncFd`'s whole life; `as_raw_fd` always returns it.
     let tun = unsafe { AsyncFd::register_with_interest(file, Interest::READABLE) }
@@ -127,10 +68,7 @@ pub async fn run(role: &str) -> Result<(), String> {
         "open",
     )
     .await?;
-    let (mode, cc) = match country(&posture) {
-        Some(c) => (RegMode::Pinned, c),
-        None => (RegMode::Unrestricted, *b"00"),
-    };
+    let (mode, cc) = posture_region(&posture);
     request(
         Msg::SetRegulatory {
             id,

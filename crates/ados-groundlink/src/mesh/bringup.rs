@@ -1,19 +1,20 @@
 //! Mesh bring-up for the relay / receiver roles (`ados-groundlink
 //! --mesh-bringup`, the `ados-batman` unit).
 //!
-//! Joins the mesh carrier with authenticated keying through wpa_supplicant,
-//! binds it to `bat0`, and drives the batman-adv gateway mode from the role,
-//! `cloud_uplink` and the live uplink flag. A fixed-cadence supervision pass
-//! then re-joins and re-binds when the interface, its wpa_supplicant, the join
-//! or the batman membership is lost, follows the resolver to a reassigned
-//! adapter, and re-evaluates the gateway mode. Neighbour / gateway state is
-//! published by the role loops' poll (`mesh-state.json`), not here.
+//! Joins the mesh carrier with authenticated keying through wpa_supplicant
+//! (or, on the `raw` carrier, starts the raw-injection carrier process whose
+//! TAP interface needs no join), binds it to `bat0`, and drives the
+//! batman-adv gateway mode from the role, `cloud_uplink` and the live uplink
+//! flag. A fixed-cadence supervision pass then re-joins and re-binds when the
+//! interface, its wpa_supplicant or carrier process, the join or the batman
+//! membership is lost, follows the resolver to a reassigned adapter, and
+//! re-evaluates the gateway mode. Neighbour / gateway state is published by
+//! the role loops' poll (`mesh-state.json`), not here.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::gateway::{
     apply_gateway_mode, apply_persisted_gateway_preference, gateway_mode_for, modprobe_batman,
@@ -23,7 +24,7 @@ use super::secure_join::{
     bat_member, channel_freq_mhz, iface_joined, iw_set_type, mesh_passphrase, wpa_conf_path,
     wpa_supplicant_conf, write_private,
 };
-use super::{batctl, iface};
+use super::{batctl, iface, raw};
 use crate::gs_config::GroundStationConfig;
 
 /// Supervision cadence. Fixed: the loop never backs off and never gives up.
@@ -32,7 +33,6 @@ const JOIN_VERIFY_TIMEOUT: Duration = Duration::from_secs(15);
 const JOIN_VERIFY_POLL: Duration = Duration::from_millis(500);
 const WPA_STOP_GRACE: Duration = Duration::from_secs(5);
 const CMD_TIMEOUT: Duration = Duration::from_secs(5);
-const ROLE_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Where the bring-up reads and writes.
 #[derive(Debug, Clone)]
@@ -77,8 +77,14 @@ pub struct MeshBringup {
     device_id: String,
     paths: BringupPaths,
     mesh_iface: String,
+    /// Whether the mesh runs on the raw carrier (configured, or the
+    /// fallback when no kernel-driven mesh radio exists).
+    raw: bool,
+    /// The raw carrier's adapter and how it uses it.
+    raw_plan: Option<raw::RawPlan>,
     mesh_id: String,
     psk: Vec<u8>,
+    /// wpa_supplicant, or the carrier process under the `raw` carrier.
     wpa: Option<GroupChild>,
     gw_mode: Option<&'static str>,
     fault: Option<&'static str>,
@@ -97,6 +103,8 @@ impl MeshBringup {
             device_id,
             paths,
             mesh_iface: String::new(),
+            raw: false,
+            raw_plan: None,
             mesh_id: String::new(),
             psk: Vec::new(),
             wpa: None,
@@ -122,9 +130,28 @@ impl MeshBringup {
         self.mesh_id = identity.mesh_id;
         self.psk = identity.psk;
 
-        self.mesh_iface = self
-            .pick_iface()
-            .ok_or_else(|| BringupError::Fatal("no mesh interface found".into()))?;
+        self.raw = self.cfg.mesh.carrier == raw::CARRIER;
+        let kernel_iface = if self.raw { None } else { self.pick_iface() };
+        if let Some(iface) = kernel_iface {
+            self.mesh_iface = iface;
+        } else {
+            // No kernel-driven mesh radio: the raw carrier on the radio
+            // driver, on an adapter of its own or sharing the link's.
+            self.raw_plan = self.pick_raw_plan().await;
+            if self.raw_plan.is_none() {
+                let what = if self.raw {
+                    "no radio driver adapter for the raw mesh"
+                } else {
+                    "no mesh interface found"
+                };
+                return Err(BringupError::Fatal(what.into()));
+            }
+            if !self.raw {
+                tracing::info!(carrier = %self.cfg.mesh.carrier, "mesh_carrier_raw_fallback");
+                self.raw = true;
+            }
+            self.mesh_iface = raw::MESH_IFNAME.to_string();
+        }
         if !modprobe_batman().await {
             return Err(BringupError::Fatal("batman-adv module did not load".into()));
         }
@@ -136,13 +163,54 @@ impl MeshBringup {
         tracing::info!(
             role = %self.role,
             mesh_iface = %self.mesh_iface,
-            carrier = %self.cfg.mesh.carrier,
+            carrier = if self.raw { raw::CARRIER } else { self.cfg.mesh.carrier.as_str() },
+            raw_plan = ?self.raw_plan,
             mesh_id = %self.mesh_id,
             gw_mode = ?mode,
             pinned_mac = ?pinned,
             "mesh_up"
         );
         Ok(())
+    }
+
+    fn is_raw(&self) -> bool {
+        self.raw
+    }
+
+    /// The adapter given to the mesh, when one is (no daemon round trip).
+    fn dedicated_raw_adapter(&self) -> Option<String> {
+        let adapters = ados_radio::config::RadioAdaptersConfig::load_from(
+            &ados_protocol::paths::config_path(),
+        );
+        raw::adapter(
+            self.cfg.mesh.interface_override.as_deref(),
+            &self.role,
+            &self.paths.run_dir,
+            &adapters,
+        )
+    }
+
+    async fn pick_raw_plan(&self) -> Option<raw::RawPlan> {
+        let mesh = &self.cfg.mesh;
+        raw::plan(
+            self.dedicated_raw_adapter(),
+            mesh.raw_channel,
+            mesh.share_pct,
+        )
+        .await
+    }
+
+    /// Start the raw carrier on its adapter and wait for its TAP interface.
+    async fn bring_up_raw(&self) -> Option<GroupChild> {
+        let plan = self.raw_plan.clone()?;
+        let args = raw::MeshArgs {
+            adapter: plan.adapter,
+            radio: plan.radio,
+            key: raw::key_path(&self.paths.wpa_dir()),
+            mesh_id: self.mesh_id.clone(),
+            device_id: self.device_id.clone(),
+        };
+        raw::start(&args, &self.psk, &self.paths.sys_net).await
     }
 
     fn pick_iface(&self) -> Option<String> {
@@ -173,6 +241,9 @@ impl MeshBringup {
     /// set the interface type, start wpa_supplicant and wait for `iw` to show the
     /// join. Never falls back to an open join.
     async fn bring_up_iface(&self) -> Option<GroupChild> {
+        if self.is_raw() {
+            return self.bring_up_raw().await;
+        }
         let iface = self.mesh_iface.as_str();
         let carrier = self.cfg.mesh.carrier.as_str();
         let Some(set_type) = iw_set_type(carrier) else {
@@ -241,6 +312,9 @@ impl MeshBringup {
 
     /// Why the mesh is not up as configured, or `None` when it is.
     async fn mesh_fault(&mut self) -> Option<&'static str> {
+        if self.is_raw() {
+            return self.raw_fault();
+        }
         let iface = self.mesh_iface.clone();
         if iface.is_empty() || !self.paths.sys_net.join(&iface).exists() {
             return Some("iface_missing");
@@ -255,6 +329,31 @@ impl MeshBringup {
             return Some("not_joined");
         }
         if !bat_member(&self.paths.sys_net, &iface, &self.cfg.mesh.bat_iface) {
+            return Some("not_in_bat");
+        }
+        None
+    }
+
+    /// [`Self::mesh_fault`] for the `raw` carrier: the adapter, the carrier
+    /// process and its TAP interface, the batman membership.
+    fn raw_fault(&mut self) -> Option<&'static str> {
+        let current = self.raw_plan.as_ref().and_then(|p| match p.radio {
+            raw::MeshRadio::Dedicated { .. } => Some(p.adapter.as_str()),
+            raw::MeshRadio::Shared { .. } => None,
+        });
+        if self.dedicated_raw_adapter().as_deref() != current {
+            return Some("adapter_reassigned");
+        }
+        if !self.wpa.as_mut().is_some_and(GroupChild::is_running)
+            || !self.paths.sys_net.join(&self.mesh_iface).exists()
+        {
+            return Some("carrier_dead");
+        }
+        if !bat_member(
+            &self.paths.sys_net,
+            &self.mesh_iface,
+            &self.cfg.mesh.bat_iface,
+        ) {
             return Some("not_in_bat");
         }
         None
@@ -301,7 +400,16 @@ impl MeshBringup {
             if Some(reason) != self.fault {
                 tracing::warn!(iface = %self.mesh_iface, reason, "mesh_link_lost");
             }
-            if reason == "iface_missing" || reason == "iface_reassigned" {
+            if self.is_raw() && (reason == "adapter_reassigned" || reason == "carrier_dead") {
+                // The carrier keeps its TAP name; re-plan its adapter (a
+                // shared link adapter can have moved too) and restart it.
+                self.stop_wpa().await;
+                batctl::run("batctl", &["if", "del", &self.mesh_iface], CMD_TIMEOUT).await;
+                self.raw_plan = self.pick_raw_plan().await;
+                if self.raw_plan.is_some() && self.join_and_bind().await {
+                    fault = None;
+                }
+            } else if reason == "iface_missing" || reason == "iface_reassigned" {
                 // A replugged dongle can return under another name, and the
                 // resolver can hand the mesh a different adapter.
                 self.stop_wpa().await;
@@ -336,6 +444,7 @@ impl MeshBringup {
             batctl::run("batctl", &["if", "del", &iface], CMD_TIMEOUT).await;
             batctl::run("ip", &["link", "set", &iface, "down"], CMD_TIMEOUT).await;
             let _ = std::fs::remove_file(wpa_conf_path(&self.paths.wpa_dir(), &iface));
+            let _ = std::fs::remove_file(raw::key_path(&self.paths.wpa_dir()));
         }
         batctl::run(
             "ip",
@@ -358,42 +467,4 @@ async fn bind_iface_to_bat(iface: &str, bat_iface: &str) -> bool {
         return false;
     }
     true
-}
-
-/// The supervisor request that moves this node to `direct`.
-pub const DIRECT_ROLE_REQUEST: &str =
-    r#"{"op": "set_role", "role": "direct", "reason": "mesh_identity_missing"}"#;
-
-/// Ask the supervisor (the owner of role transitions) to move this node to
-/// `direct`. Best-effort: an unreachable supervisor is logged.
-pub async fn request_direct_role(sock: &Path) {
-    let connect = tokio::time::timeout(
-        ROLE_REQUEST_TIMEOUT,
-        ados_protocol::local_socket::UnixStream::connect(sock),
-    );
-    let mut stream = match connect.await {
-        Ok(Ok(s)) => s,
-        Ok(Err(e)) => {
-            tracing::error!(error = %e, "mesh_role_downgrade_unreachable");
-            return;
-        }
-        Err(_) => {
-            tracing::error!("mesh_role_downgrade_unreachable: connect timed out");
-            return;
-        }
-    };
-    if let Err(e) = stream
-        .write_all(format!("{DIRECT_ROLE_REQUEST}\n").as_bytes())
-        .await
-    {
-        tracing::error!(error = %e, "mesh_role_downgrade_unreachable");
-        return;
-    }
-    let mut reply = String::new();
-    let _ = tokio::time::timeout(
-        ROLE_REQUEST_TIMEOUT,
-        BufReader::new(stream).read_line(&mut reply),
-    )
-    .await;
-    tracing::info!(reply = %reply.trim(), "mesh_role_downgrade_requested");
 }

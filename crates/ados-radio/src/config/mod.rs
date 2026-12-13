@@ -9,6 +9,7 @@ mod fleet;
 mod link;
 mod profile;
 mod regulatory;
+mod relay;
 
 pub use adapters::{
     AdapterEntry, AdapterMatch, AdapterRole, RadioAdaptersConfig, RADIO_CONFIG_POINTER,
@@ -17,6 +18,7 @@ pub use fleet::*;
 pub use link::{link_preset_trio, BackendChoice};
 pub use profile::{ground_station_from_config_text, profile_is_ground_station, PROFILE_CONF};
 pub use regulatory::{RegulatoryConfig, RegulatoryMode};
+pub use relay::{RelayConfig, ROLE_ENDPOINT, ROLE_RELAY};
 
 fn default_channel() -> u8 {
     149
@@ -284,6 +286,18 @@ pub struct WfbConfig {
     /// match. Read from `video.wfb.hop_slot_ms`.
     #[serde(default = "default_hop_slot_ms")]
     pub hop_slot_ms: u16,
+    /// `endpoint` (the default) carries this drone's own link; `relay`
+    /// carries another drone's link instead, per `relay` (userspace backend
+    /// only). Read from `video.wfb.role`.
+    #[serde(default = "default_role")]
+    pub role: String,
+    /// The airborne relay's settings. Read from `video.wfb.relay`.
+    #[serde(default)]
+    pub relay: RelayConfig,
+}
+
+fn default_role() -> String {
+    relay::ROLE_ENDPOINT.to_owned()
 }
 
 fn default_adapter() -> String {
@@ -307,13 +321,13 @@ fn default_hop_slot_ms() -> u16 {
 }
 
 impl WfbConfig {
-    /// The configured data-plane width when it is one the backend runs, else
-    /// the 20 MHz baseline.
     /// Keyed hopping is configured.
     pub fn keyed_hop(&self) -> bool {
         self.hop_mode == crate::hop::keyed::HOP_MODE_KEYED
     }
 
+    /// The configured data-plane width when it is one the backend runs, else
+    /// the 20 MHz baseline.
     pub fn data_width_mhz(&self) -> u8 {
         match self.width_mhz {
             5 | 10 | 20 | 40 => self.width_mhz,
@@ -365,6 +379,8 @@ impl Default for WfbConfig {
             hop_mode: default_hop_mode(),
             hop_set: default_hop_set(),
             hop_slot_ms: default_hop_slot_ms(),
+            role: default_role(),
+            relay: RelayConfig::default(),
         }
     }
 }
