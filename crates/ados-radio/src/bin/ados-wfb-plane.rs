@@ -5,6 +5,7 @@
 //! ```text
 //! ados-wfb-plane rx -p <port> -i <link_id> -c <host> -u <udp out> -K <key> [-l <ms>] <adapter>...
 //! ados-wfb-plane tx -p <port> -i <link_id> -u <udp in> -K <key> [-k K -n N -T ms -B MHz -M mcs -S 0|1 -L 0|1 -G long|short] <adapter>
+//! ados-wfb-plane bind drone_bind|gs_bind
 //! ```
 
 fn main() -> std::process::ExitCode {

@@ -80,6 +80,7 @@ impl BindOrchestrator {
             session: Arc::new(Mutex::new(None)),
             cancel: Arc::new(tokio::sync::Notify::new()),
             session_in_progress: Arc::new(AtomicBool::new(false)),
+            bind_userspace: AtomicBool::new(false),
             events,
             pm,
             host,
@@ -175,8 +176,11 @@ impl BindOrchestrator {
             "bind_interrupted_by_restart: closing the bind window"
         );
         self.host.kill_stale_socats().await;
+        // The unit kind the interrupted session used is not known: stop both.
         for r in role.map_or(vec![BindRole::Drone, BindRole::Gs], |r| vec![r]) {
-            self.pm.stop(r.bind_unit()).await;
+            for userspace in [false, true] {
+                self.pm.stop(r.bind_unit(userspace)).await;
+            }
         }
         let pending = v.get("pending_apply").and_then(PendingApply::from_json);
         if let (Some(role), Some(pending)) = (role, pending) {

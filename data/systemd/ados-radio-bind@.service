@@ -1,0 +1,29 @@
+[Unit]
+Description=ADOS radio bind tunnel over the radio driver (%i)
+# Started and stopped by the supervisor's bind orchestrator in place of the
+# wfb-ng bind profile when the link runs on the userspace radio backend. The
+# instance is the bind profile: drone_bind or gs_bind.
+ConditionFileIsExecutable=/opt/ados/bin/ados-wfb-plane
+StartLimitIntervalSec=0
+
+[Service]
+Slice=ados.slice
+Type=simple
+User=root
+ExecStart=/opt/ados/bin/ados-wfb-plane bind %i
+Restart=always
+RestartSec=3
+Environment=ADOS_CONFIG=/etc/ados/config.yaml
+EnvironmentFile=-/etc/ados/env
+
+# The TUN device and its address need CAP_NET_ADMIN.
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=no
+ProtectSystem=strict
+ReadWritePaths=/run/ados
+
+MemoryMax=32M
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ados-radio-bind

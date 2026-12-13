@@ -66,7 +66,7 @@ fn at_rest(r: &Rig) -> Vec<String> {
     if !r.unit_running(r.role.normal_unit()) {
         out.push(format!("{}: normal radio unit not running", r.name));
     }
-    if r.unit_running(r.role.bind_unit()) {
+    if r.unit_running(r.role.bind_unit(false)) {
         out.push(format!("{}: bind unit still running", r.name));
     }
     if r.sentinel_active() {

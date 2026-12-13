@@ -1,6 +1,8 @@
 //! Session bookkeeping: state mutators, the no-progress watchdog, cleanup,
 //! lifecycle events and the cross-process sentinel.
 
+use std::sync::atomic::Ordering;
+
 use ados_protocol::logd::Level;
 use serde_json::{json, Value};
 
@@ -19,7 +21,9 @@ impl BindOrchestrator {
     pub(super) async fn cleanup(&self, role: BindRole) {
         self.settle_upstream_pair();
         self.host.kill_stale_socats().await;
-        self.pm.stop(role.bind_unit()).await;
+        self.pm
+            .stop(role.bind_unit(self.bind_userspace.load(Ordering::SeqCst)))
+            .await;
         self.pm.start(role.normal_unit()).await;
         // Same recovery as the success path, for a drone that holds a key: its
         // video pipeline does not re-attach to the restarted wfb_tx on its own.

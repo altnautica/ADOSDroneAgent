@@ -52,6 +52,28 @@ pub const WFB_BIND_CLIENT_SH: &str = "/usr/bin/wfb_bind_client.sh";
 pub const DRONE_BIND_UNIT: &str = "wifibroadcast@drone_bind.service";
 /// wfb-ng template bind unit for the gs side.
 pub const GS_BIND_UNIT: &str = "wifibroadcast@gs_bind.service";
+/// The radio driver bind tunnel, drone side (userspace radio backend).
+pub const USERSPACE_DRONE_BIND_UNIT: &str = "ados-radio-bind@drone_bind.service";
+/// The radio driver bind tunnel, gs side (userspace radio backend).
+pub const USERSPACE_GS_BIND_UNIT: &str = "ados-radio-bind@gs_bind.service";
+
+/// Whether the link runs on the userspace radio backend, read from the radio
+/// service's own `wfb-stats` sidecar before the bind stops it. Anything
+/// unreadable means the kernel radio, the path every older install runs.
+pub fn link_runs_userspace() -> bool {
+    backend_is_userspace(
+        std::fs::read(ados_protocol::paths::wfb_stats_json())
+            .ok()
+            .as_deref(),
+    )
+}
+
+fn backend_is_userspace(sidecar: Option<&[u8]>) -> bool {
+    sidecar
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(b).ok())
+        .is_some_and(|v| v["backend"] == "userspace")
+}
+
 /// Agent-managed normal-operation wfb TX unit (drone profile).
 pub const ADOS_WFB_DRONE_UNIT: &str = "ados-wfb.service";
 /// Agent-managed normal-operation wfb RX unit (gs profile).
@@ -152,11 +174,15 @@ impl BindRole {
         }
     }
 
-    /// The wfb-ng template bind unit that brings up the L3 tunnel.
-    pub fn bind_unit(&self) -> &'static str {
-        match self {
-            BindRole::Drone => DRONE_BIND_UNIT,
-            BindRole::Gs => GS_BIND_UNIT,
+    /// The unit that brings up the L3 bind tunnel: the wfb-ng template bind
+    /// profile on the kernel radio, the radio driver tunnel on the userspace
+    /// one.
+    pub fn bind_unit(&self, userspace: bool) -> &'static str {
+        match (self, userspace) {
+            (BindRole::Drone, false) => DRONE_BIND_UNIT,
+            (BindRole::Gs, false) => GS_BIND_UNIT,
+            (BindRole::Drone, true) => USERSPACE_DRONE_BIND_UNIT,
+            (BindRole::Gs, true) => USERSPACE_GS_BIND_UNIT,
         }
     }
 

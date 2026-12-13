@@ -289,7 +289,7 @@ impl World {
 fn rig(role: BindRole, name: &'static str) -> Rig {
     let mut units = BTreeMap::new();
     units.insert(role.normal_unit().to_string(), true);
-    units.insert(role.bind_unit().to_string(), false);
+    units.insert(role.bind_unit(false).to_string(), false);
     Rig {
         role,
         name,

@@ -80,6 +80,8 @@ const FC_VISOR: &[&str] = &["drone", "ground_station", "visor"];
 pub(super) const DRONE_VISOR: &[&str] = &["drone", "visor"];
 const DRONE: &[&str] = &["drone"];
 const GROUND: &[&str] = &["ground_station"];
+/// The two ends of the WFB link.
+const LINK: &[&str] = &["drone", "ground_station"];
 /// The profiles with a local access point, status panel and buttons.
 const GS_VISOR: &[&str] = &["ground_station", "visor"];
 /// Every profile, including the workstation-class nodes. Used for the
@@ -187,14 +189,15 @@ pub const PREBUILT: &[PrebuiltBinary] = &[
         asset_stem: None,
         profiles: GROUND,
     },
-    // One data plane over the radio driver daemon, spawned by the ground
-    // receive chain when it runs on the userspace radio backend.
+    // One data plane over the radio driver daemon: the ground receive chain
+    // spawns it on the userspace radio backend, and the bind runs its tunnel
+    // on either end.
     PrebuiltBinary {
         service: "ados-wfb-plane",
         dest: "/opt/ados/bin/ados-wfb-plane",
         gate: Gate::BestEffort,
         asset_stem: None,
-        profiles: GROUND,
+        profiles: LINK,
     },
     // The network daemon, exec'd by `ados-uplink-router.service` on the
     // ground station and the visor: uplinks, the Wi-Fi station and the setup

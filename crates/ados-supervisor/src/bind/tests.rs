@@ -20,13 +20,26 @@ fn role_round_trips_and_maps_units() {
     assert_eq!(BindRole::Drone.normal_unit(), "ados-wfb.service");
     assert_eq!(BindRole::Gs.normal_unit(), "ados-wfb-rx.service");
     assert_eq!(
-        BindRole::Drone.bind_unit(),
+        BindRole::Drone.bind_unit(false),
         "wifibroadcast@drone_bind.service"
+    );
+    assert_eq!(
+        BindRole::Gs.bind_unit(true),
+        "ados-radio-bind@gs_bind.service"
     );
     assert_eq!(BindRole::Drone.bind_iface(), "drone-bind");
     assert_eq!(BindRole::Drone.key_path(), "/etc/ados/wfb/tx.key");
     assert_eq!(BindRole::Gs.key_path(), "/etc/ados/wfb/rx.key");
     assert_eq!(BindRole::Drone.upstream_key(), "/etc/drone.key");
+}
+
+#[test]
+fn only_a_sidecar_naming_the_userspace_backend_picks_its_tunnel() {
+    assert!(backend_is_userspace(Some(br#"{"backend":"userspace"}"#)));
+    assert!(!backend_is_userspace(Some(br#"{"backend":"kernel"}"#)));
+    assert!(!backend_is_userspace(Some(br#"{"backend":null}"#)));
+    assert!(!backend_is_userspace(Some(b"not json")));
+    assert!(!backend_is_userspace(None));
 }
 
 #[test]

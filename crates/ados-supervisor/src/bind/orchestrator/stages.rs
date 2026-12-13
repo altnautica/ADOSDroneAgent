@@ -2,6 +2,8 @@
 //! key exchange behind the peer-evidence gate, and key application.
 
 use super::peer::{counter_advanced, peer_evidence_verdict, peer_poll};
+use std::sync::atomic::Ordering;
+
 use super::{AbortOnDrop, BindError, BindOrchestrator, PeerEvidence, SocatFailure};
 use crate::bind::bind_event::BindFailReason;
 use crate::bind::fsm::{BindState, PendingApply};
@@ -64,39 +66,50 @@ impl BindOrchestrator {
             self.host.generate_keypair().await.map_err(BindError::new)?;
         }
 
+        // Which radio the link runs on decides the tunnel: read before the
+        // normal unit stops and stops reporting.
+        let userspace = crate::bind::link_runs_userspace();
+        self.bind_userspace.store(userspace, Ordering::SeqCst);
+
         // Stop the normal unit so it releases the radio for the bind profile.
         // Past this point any failure MUST restart it (cleanup() does).
         self.pm.stop(role.normal_unit()).await;
 
-        // The RTL is now free (the normal unit is stopped): if the LIVE injection
-        // driver is on a stale efuse country rather than the configured private-
-        // regdb options, reload it now so the bind unit's monitor mode comes up on
-        // a country-00 driver and never asserts a foreign country as the global
-        // domain — poisoning the onboard WiFi at the source. A no-op when already
-        // current; off the async runtime (blocking modprobe). Layer of prevention
-        // beneath the bind-window reg guard, which remains the backstop.
-        self.host.reconcile_injection_driver().await;
+        // The kernel radio only: the radio driver's adapters have no kernel
+        // driver or interface to prepare.
+        if !userspace {
+            // The RTL is now free (the normal unit is stopped): if the LIVE
+            // injection driver is on a stale efuse country rather than the
+            // configured private-regdb options, reload it now so the bind
+            // unit's monitor mode comes up on a country-00 driver and never
+            // asserts a foreign country as the global domain — poisoning the
+            // onboard WiFi at the source. A no-op when already current; off
+            // the async runtime (blocking modprobe). Layer of prevention
+            // beneath the bind-window reg guard, which remains the backstop.
+            self.host.reconcile_injection_driver().await;
 
-        // Put the WFB injection adapter into NetworkManager-enumerable monitor
-        // mode before the bind unit starts. The vendored wfb-ng `wfb-server`
-        // aborts its init when `nmcli device show <iface>` cannot find the device
-        // — the case when the adapter is in managed mode, up with no carrier,
-        // which NetworkManager does not enumerate. A monitor-type iface is listed
-        // as `(unmanaged)` regardless of carrier, the state the bind unit needs
-        // and sets next anyway, so this prepares both the drone and the ground
-        // node alike (idempotent). The prep now verifies the iface reached
-        // monitor mode (readback + retry) and the result is stamped on the
-        // sentinel + emitted as a durable event, so a stuck bind is diagnosable
-        // without a wfb-server stderr trace.
-        let prep = self.host.prepare_injection_iface().await;
-        self.record_bind_precheck(role, &prep).await;
+            // Put the WFB injection adapter into NetworkManager-enumerable
+            // monitor mode before the bind unit starts. The vendored wfb-ng
+            // `wfb-server` aborts its init when `nmcli device show <iface>`
+            // cannot find the device — the case when the adapter is in
+            // managed mode, up with no carrier, which NetworkManager does not
+            // enumerate. A monitor-type iface is listed as `(unmanaged)`
+            // regardless of carrier, the state the bind unit needs and sets
+            // next anyway (idempotent). The prep verifies the iface reached
+            // monitor mode (readback + retry) and the result is stamped on
+            // the sentinel + emitted as a durable event, so a stuck bind is
+            // diagnosable without a wfb-server stderr trace.
+            let prep = self.host.prepare_injection_iface().await;
+            self.record_bind_precheck(role, &prep).await;
+        }
 
         self.set_state(BindState::OpeningTunnel).await;
 
-        // Start the bind profile (brings up the L3 tunnel).
-        if !self.pm.start(role.bind_unit()).await {
+        // Start the bind tunnel (brings up the L3 interface).
+        let bind_unit = role.bind_unit(userspace);
+        if !self.pm.start(bind_unit).await {
             return Err(BindError::with_phase(
-                format!("failed to start {}", role.bind_unit()),
+                format!("failed to start {bind_unit}"),
                 "opening_tunnel",
             ));
         }
@@ -112,7 +125,7 @@ impl BindOrchestrator {
         // try { … } finally { stop bind_unit }: the bind unit is stopped on
         // BOTH success and failure once it has been started.
         let result = self.tunnel_and_transfer(role, peer_device_id, fleet).await;
-        self.pm.stop(role.bind_unit()).await;
+        self.pm.stop(bind_unit).await;
         result
     }
 

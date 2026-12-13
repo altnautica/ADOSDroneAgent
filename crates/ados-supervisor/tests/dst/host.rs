@@ -287,7 +287,7 @@ impl SimPm {
 /// Set `unit` running or stopped, with the tunnel that follows a bind unit.
 fn set(w: &Shared, me: usize, unit: &str, running: bool) -> bool {
     let mut g = lock(w);
-    let bind_unit = g.rigs[me].role.bind_unit();
+    let bind_unit = g.rigs[me].role.bind_unit(false);
     let name = g.rigs[me].name;
     if !g.rigs[me].units.contains_key(unit) {
         return false;

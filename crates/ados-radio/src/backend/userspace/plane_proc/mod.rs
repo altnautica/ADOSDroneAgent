@@ -8,6 +8,7 @@
 //! opened it first and controls its settings; a plane only receives (with a
 //! filter on its channel id) or transmits.
 
+pub mod bind;
 pub mod cli;
 pub mod report;
 
@@ -36,8 +37,13 @@ use report::{channel_mhz, RxReport, TxCounts, TxReport};
 const TICK: Duration = Duration::from_millis(20);
 
 /// Run the plane the command line describes until its adapter or the daemon
-/// goes away.
+/// goes away. `bind <drone_bind|gs_bind>` runs the bind tunnel instead.
 pub async fn run(args: &[String]) -> Result<(), String> {
+    if let [cmd, role] = args {
+        if cmd == "bind" {
+            return bind::run(role).await;
+        }
+    }
     match cli::parse(args)? {
         Plane::Rx(a) => run_rx(a).await,
         Plane::Tx(a) => run_tx(a).await,

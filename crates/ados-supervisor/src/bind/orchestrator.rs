@@ -83,6 +83,9 @@ pub struct BindOrchestrator {
     /// `Idle` stop→`OpeningTunnel` setup window. The supervisor's radio-restart /
     /// usb-rehome gate reads THIS so it never re-claims the adapter mid-setup.
     session_in_progress: Arc<AtomicBool>,
+    /// The running (or last) session tunnels over the radio driver rather
+    /// than the wfb-ng bind profile, so cleanup stops the unit it started.
+    bind_userspace: AtomicBool,
     /// Ships the bind-session lifecycle events to the logging daemon. Best-effort
     /// and non-blocking; an absent daemon socket is dropped quietly. The log
     /// lines remain the always-on fallback.
