@@ -17,14 +17,41 @@ pub const WFB_STATS_SIDECAR_VERSION: u16 = 3;
 /// reference this one const. Bump on an incompatible field-set change.
 pub const HOP_SUPERVISOR_SIDECAR_VERSION: u16 = 1;
 
-/// Persistent WFB key directory.
+/// Persistent WFB key directory on Linux.
 pub const WFB_KEY_DIR: &str = "/etc/ados/wfb";
-/// Drone TX keypair (present ⟺ this rig is WFB-paired as a drone).
-pub const WFB_TX_KEY: &str = "/etc/ados/wfb/tx.key";
-/// Drone RX key (decrypts the GS uplink). Present ⟺ the stats RX can run.
-pub const WFB_RX_KEY: &str = "/etc/ados/wfb/rx.key";
-/// The canonical drone key shared with the ground station after bind.
+/// The environment variable that relocates the WFB key directory.
+pub const WFB_KEY_DIR_ENV: &str = "ADOS_WFB_KEY_DIR";
+/// The canonical drone key shared with the ground station after bind (Linux).
 pub const DRONE_KEY: &str = "/etc/drone.key";
+
+/// The WFB key directory: `ADOS_WFB_KEY_DIR` when set and non-empty, else
+/// [`WFB_KEY_DIR`] under the host's config root.
+pub fn wfb_key_dir() -> std::path::PathBuf {
+    std::env::var_os(WFB_KEY_DIR_ENV)
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| ados_protocol::paths::resolve(WFB_KEY_DIR))
+}
+
+/// The local TX keypair (present ⟺ this node is WFB-paired).
+pub fn wfb_tx_key() -> std::path::PathBuf {
+    wfb_key_dir().join("tx.key")
+}
+
+/// The local RX key (decrypts the peer's transmissions).
+pub fn wfb_rx_key() -> std::path::PathBuf {
+    wfb_key_dir().join("rx.key")
+}
+
+/// The shared bind key: [`DRONE_KEY`] on Linux, `drone.key` under the host's
+/// config root elsewhere.
+pub fn drone_key() -> std::path::PathBuf {
+    if cfg!(target_os = "linux") {
+        std::path::PathBuf::from(DRONE_KEY)
+    } else {
+        ados_protocol::paths::etc_dir().join("drone.key")
+    }
+}
 
 /// The wfb-ng key file size. A shared-key file of any other length is not a key.
 pub const DRONE_KEY_BYTES: usize = 64;
@@ -66,9 +93,9 @@ pub fn load_shared_key_at(path: &std::path::Path) -> SharedKey {
     }
 }
 
-/// [`load_shared_key_at`] on the canonical [`DRONE_KEY`] path.
+/// [`load_shared_key_at`] on the canonical [`drone_key`] path.
 pub fn load_shared_key() -> SharedKey {
-    load_shared_key_at(std::path::Path::new(DRONE_KEY))
+    load_shared_key_at(&drone_key())
 }
 
 /// Return the path to a run-dir file, honouring the `ADOS_RUN_DIR` override

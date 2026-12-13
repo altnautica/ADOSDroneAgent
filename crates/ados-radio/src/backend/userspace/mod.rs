@@ -115,6 +115,12 @@ pub fn base_width(cfg: &WfbConfig) -> u8 {
     }
 }
 
+/// The installed `ados-wfb-plane` binary, under the host's binaries
+/// directory.
+pub fn plane_bin() -> std::path::PathBuf {
+    ados_protocol::paths::bin_dir().join(format!("ados-wfb-plane{}", std::env::consts::EXE_SUFFIX))
+}
+
 /// The USB paths the agent config reserves outside the link (see
 /// [`pick_adapter`]).
 pub fn reserved_paths() -> Vec<String> {

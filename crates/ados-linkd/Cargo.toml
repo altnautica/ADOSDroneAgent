@@ -1,0 +1,26 @@
+[package]
+name = "ados-linkd"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Desktop ground link: the ground receive plane over the userspace radio driver, the ground media server, and MAVLink to a local ground control station over UDP."
+
+[[bin]]
+name = "ados-linkd"
+path = "src/main.rs"
+
+[dependencies]
+ados-groundlink = { path = "../ados-groundlink" }
+ados-mavlink-router = { path = "../ados-mavlink-router" }
+ados-protocol = { workspace = true }
+ados-radio = { path = "../ados-radio" }
+anyhow = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }

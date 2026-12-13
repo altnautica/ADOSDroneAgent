@@ -21,8 +21,6 @@ use super::secure_join::write_private;
 
 /// The carrier value that selects this path.
 pub const CARRIER: &str = "raw";
-/// Installed beside the other service binaries.
-const PLANE_BIN: &str = "/opt/ados/bin/ados-wfb-plane";
 const IFACE_WAIT: Duration = Duration::from_secs(15);
 const IFACE_POLL: Duration = Duration::from_millis(250);
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -77,8 +75,10 @@ pub async fn start(args: &MeshArgs, psk: &[u8], sys_net: &Path) -> Option<GroupC
         return None;
     }
     let argv = args.to_args();
+    let program = ados_radio::backend::userspace::plane_bin();
+    let program = program.to_string_lossy();
     let spec = Spec {
-        program: PLANE_BIN,
+        program: &program,
         args: &argv,
         stdout: StdoutMode::Null,
         stderr: StderrMode::Inherit,

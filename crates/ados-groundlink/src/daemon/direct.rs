@@ -4,13 +4,38 @@
 use super::receive::receive_loop;
 use super::*;
 
+use ados_protocol::mavlink_ingest::MavlinkIngest;
+
+/// The application lane sink, its socket task and the pilot sink.
+type Lanes = (
+    Option<Arc<dyn crate::aux_consumer::AppStreamSink>>,
+    Option<tokio::task::JoinHandle<()>>,
+    Option<Arc<dyn crate::aux_consumer::PilotStateSink>>,
+);
+
+/// What the hosting process supplies to the direct receive plane.
+pub struct DirectHost {
+    /// Where decoded drone MAVLink is republished: the router's socket in the
+    /// ground-station service, a UDP peer in the desktop link service.
+    pub mavlink: Arc<MavlinkIngest>,
+}
+
+impl DirectHost {
+    /// The ground-station service's: the router's MAVLink ingest socket.
+    pub fn service() -> Self {
+        Self {
+            mavlink: Arc::new(MavlinkIngest::at_default_path()),
+        }
+    }
+}
+
 /// The standalone (`direct`) receive plane.
 pub(super) async fn run_direct(
     progress: ados_supervisor::sdnotify::MonitorProgress,
-    sigterm: &mut tokio::signal::unix::Signal,
-    sigint: &mut tokio::signal::unix::Signal,
+    stop: &mut StopSignals,
+    host: DirectHost,
 ) -> Result<()> {
-    let config = match wait_for_fleet_identity(&progress, sigterm, sigint).await {
+    let config = match wait_for_fleet_identity(&progress, stop).await {
         Some(c) => c,
         None => return Ok(()),
     };
@@ -150,7 +175,7 @@ pub(super) async fn run_direct(
     // responses would land on a port nobody reads. They share the counters, the
     // peer cache, the MAVLink ingest and the RPC response ingest, all of which
     // are already keyed per device id, so the fleet reports as one aggregate.
-    let mavlink_ingest = Arc::new(ados_protocol::mavlink_ingest::MavlinkIngest::at_default_path());
+    let mavlink_ingest = host.mavlink;
     // The hand-off to the local config-over-radio service. Shared by every slot:
     // config replies correlate by request id inside the tunnel, so one ingress
     // serves the whole fleet the same way the RPC response ingest does. Built
@@ -169,53 +194,23 @@ pub(super) async fn run_direct(
     // so an upgrade-mixed pair (each half on a different plugin build) is
     // surfaced as a mismatch counter instead of silently disagreeing on the
     // plugin wire.
+    #[cfg(unix)]
     let local_plugins: Arc<std::collections::HashMap<String, u16>> = Arc::new(
         ados_plugin_host::inventory::installed_contract_versions_default()
             .into_iter()
             .collect(),
     );
-    // The plugin application lane: `radio-aux.sock`, the same socket and
-    // protocol the drone's radio service serves. The aux consumers below hand
-    // it every decoded AppStream datagram in-process (they already own the
-    // decoded ports; nothing binds them twice), and its `send` goes out on the
-    // uplink ingress the receive chain's aux `wfb_tx` reads.
-    let (app_fanout, _) = tokio::sync::broadcast::channel(crate::app_lane::APP_FANOUT_DEPTH);
-    let app_lane = match ados_radio::aux_cmd::AuxCmdState::ground(
-        config.aux_tx_port,
-        config.aux_enable,
-        app_fanout,
-    )
-    .await
-    {
-        Ok(state) => Some(state),
-        Err(e) => {
-            tracing::warn!(error = %e, "ground_app_lane_unavailable");
-            None
-        }
-    };
-    let app_lane_task = app_lane.clone().map(|state| {
-        let shutdown = aux_shutdown.clone();
-        tokio::spawn(async move {
-            let path = crate::app_lane::socket_path();
-            crate::app_lane::serve(state, &path, shutdown).await
-        })
-    });
-    // The drone pilot's socket on this ground station: operator traffic goes up
-    // the aux uplink, the pilot's state comes down through the consumers below.
-    let pilot_relay = crate::pilot_relay::PilotRelay::new(
-        ados_protocol::aux_egress::AuxEgress::connected_to_udp(config.aux_tx_port)
-            .await
-            .map_err(|e| tracing::warn!(error = %e, "pilot_relay_uplink_unavailable"))
-            .ok(),
-        aux_counters.clone(),
-    );
-    {
-        let relay = pilot_relay.clone();
-        let shutdown = aux_shutdown.clone();
-        tokio::spawn(async move {
-            crate::pilot_relay::serve(relay, &crate::pilot_relay::socket_path(), shutdown).await
-        });
-    }
+    // No plugin runtime off Unix: nothing installed to compare.
+    #[cfg(not(unix))]
+    let local_plugins: Arc<std::collections::HashMap<String, u16>> = Arc::default();
+    #[cfg(unix)]
+    let (app_stream, app_lane_task, pilot) =
+        unix_lanes(&config, &aux_counters, &aux_shutdown).await;
+    // The plugin application lane and the pilot socket are Unix-socket
+    // services; a host without them decodes the lane for MAVLink, status and
+    // identity only.
+    #[cfg(not(unix))]
+    let (app_stream, app_lane_task, pilot): Lanes = (None, None, None);
     let spawn_aux_consumer = {
         let aux_counters = aux_counters.clone();
         let aux_peers = aux_peers.clone();
@@ -228,9 +223,8 @@ pub(super) async fn run_direct(
                 ados_protocol::paths::aux_rpc_responses_sock(),
             )),
             config_tunnel: Some(config_tunnel_ingest.clone()),
-            app_stream: app_lane
-                .map(|state| Arc::new(state) as Arc<dyn crate::aux_consumer::AppStreamSink>),
-            pilot: Some(pilot_relay.clone() as Arc<dyn crate::aux_consumer::PilotStateSink>),
+            app_stream,
+            pilot,
             local_plugins: Some(local_plugins.clone()),
         };
         move |lane: crate::AuxLane| -> tokio::task::JoinHandle<()> {
@@ -328,11 +322,8 @@ pub(super) async fn run_direct(
             aux_counters,
             progress,
         ) => {}
-        _ = sigterm.recv() => {
-            tracing::info!("received SIGTERM");
-        }
-        _ = sigint.recv() => {
-            tracing::info!("received SIGINT");
+        signal = stop.recv() => {
+            tracing::info!(signal, "stop signal received");
         }
     }
 
@@ -364,6 +355,61 @@ pub(super) async fn run_direct(
     Ok(())
 }
 
+/// The plugin application lane (`radio-aux.sock`, the same socket and
+/// protocol the drone's radio service serves) and the drone pilot's socket.
+/// The aux consumers hand the lane every decoded AppStream datagram
+/// in-process (they already own the decoded ports; nothing binds them twice),
+/// and its `send` goes out on the uplink ingress the receive chain's aux
+/// transmitter reads. Operator pilot traffic goes up the aux uplink; the
+/// pilot's state comes down through the consumers.
+#[cfg(unix)]
+async fn unix_lanes(
+    config: &WfbConfig,
+    aux_counters: &crate::AuxCounters,
+    aux_shutdown: &Shutdown,
+) -> Lanes {
+    let (app_fanout, _) = tokio::sync::broadcast::channel(crate::app_lane::APP_FANOUT_DEPTH);
+    let app_lane = match ados_radio::aux_cmd::AuxCmdState::ground(
+        config.aux_tx_port,
+        config.aux_enable,
+        app_fanout,
+    )
+    .await
+    {
+        Ok(state) => Some(state),
+        Err(e) => {
+            tracing::warn!(error = %e, "ground_app_lane_unavailable");
+            None
+        }
+    };
+    let app_lane_task = app_lane.clone().map(|state| {
+        let shutdown = aux_shutdown.clone();
+        tokio::spawn(async move {
+            let path = crate::app_lane::socket_path();
+            crate::app_lane::serve(state, &path, shutdown).await
+        })
+    });
+    let pilot_relay = crate::pilot_relay::PilotRelay::new(
+        ados_protocol::aux_egress::AuxEgress::connected_to_udp(config.aux_tx_port)
+            .await
+            .map_err(|e| tracing::warn!(error = %e, "pilot_relay_uplink_unavailable"))
+            .ok(),
+        aux_counters.clone(),
+    );
+    {
+        let relay = pilot_relay.clone();
+        let shutdown = aux_shutdown.clone();
+        tokio::spawn(async move {
+            crate::pilot_relay::serve(relay, &crate::pilot_relay::socket_path(), shutdown).await
+        });
+    }
+    (
+        app_lane.map(|state| Arc::new(state) as Arc<dyn crate::aux_consumer::AppStreamSink>),
+        app_lane_task,
+        Some(pilot_relay as Arc<dyn crate::aux_consumer::PilotStateSink>),
+    )
+}
+
 /// The registered slots that have no auxiliary consumer yet.
 ///
 /// Additive by design: a slot that is bound but no longer registered is
@@ -391,8 +437,7 @@ pub(super) fn aux_slots_to_bind(want: &[u8], bound: &std::collections::BTreeSet<
 /// without a service restart.
 pub(super) async fn wait_for_fleet_identity(
     progress: &ados_supervisor::sdnotify::MonitorProgress,
-    sigterm: &mut tokio::signal::unix::Signal,
-    sigint: &mut tokio::signal::unix::Signal,
+    stop: &mut StopSignals,
 ) -> Option<WfbConfig> {
     let mut logged = false;
     loop {
@@ -429,8 +474,7 @@ pub(super) async fn wait_for_fleet_identity(
             logged = true;
         }
         tokio::select! {
-            _ = sigterm.recv() => return None,
-            _ = sigint.recv() => return None,
+            _ = stop.recv() => return None,
             _ = tokio::time::sleep(FLEET_RECONCILE_INTERVAL) => {}
         }
     }

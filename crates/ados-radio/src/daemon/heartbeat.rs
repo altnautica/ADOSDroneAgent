@@ -1,6 +1,5 @@
 //! The 2 s sidecar heartbeat of a running radio group.
 
-use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,7 +8,7 @@ use ados_protocol::shutdown::Shutdown;
 use tokio::task::JoinHandle;
 
 use crate::link_state::derive_link_state;
-use crate::paths::{read_bind_sentinel_active, WFB_TX_KEY};
+use crate::paths::{read_bind_sentinel_active, wfb_tx_key};
 use crate::process::TxPlaneCounters;
 
 use super::bringup::GroupCtx;
@@ -111,7 +110,7 @@ pub(super) fn spawn_heartbeat(
                     // drone hearing no uplink.
                     let rates = TxRates::sample(&tx_live, &stats);
                     // The key can be removed (unpair) at runtime; re-check.
-                    let tx_key_present = Path::new(WFB_TX_KEY).exists();
+                    let tx_key_present = wfb_tx_key().exists();
                     let bind_active = read_bind_sentinel_active();
                     // Received-side proof: the drone is locked only when a
                     // verified return signal was heard within the grace

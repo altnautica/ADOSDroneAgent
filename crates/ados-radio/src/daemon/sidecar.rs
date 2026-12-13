@@ -8,15 +8,13 @@
 //! `write_adapters_sidecar` writes the detected-adapter list; the key fingerprint
 //! + device-id readers feed the pair-identity block.
 
-use std::path::Path;
-
 use serde_json::json;
 
 use crate::backend::BackendKind;
 use crate::bitrate::BitrateSnapshot;
 use crate::config::WfbConfig;
 use crate::link_quality::LinkStats;
-use crate::paths::{run_path, write_sidecar, WFB_TX_KEY};
+use crate::paths::{run_path, wfb_tx_key, write_sidecar};
 use crate::watchdog::WatchdogCounters;
 
 use crate::daemon::txrate::TxRates;
@@ -211,7 +209,7 @@ pub(crate) fn build_stats_value(
     let adapter_usb_degraded = adapter.and_then(|a| a.usb_speed_mbps.map(|_| a.usb_degraded));
     // Pair identity: the fingerprint + paired flag come from the TX key on disk,
     // the peer id / paired-at / auto-pair flag from the persisted config block.
-    let fingerprint = ados_protocol::pair_proof::key_fingerprint(Path::new(WFB_TX_KEY));
+    let fingerprint = ados_protocol::pair_proof::key_fingerprint(&wfb_tx_key());
     let paired = fingerprint.is_some();
     // A real return-signal measurement requires a decoded packet. Without one
     // the signal-strength fields are the default sentinel (rssi -100), not a

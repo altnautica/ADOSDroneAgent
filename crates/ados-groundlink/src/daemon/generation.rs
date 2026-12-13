@@ -21,7 +21,7 @@ pub(super) fn spawn_link_telemetry(
         loop {
             tick.tick().await;
             let stats = link.lock().await.clone();
-            let rx_key_present = std::path::Path::new(RX_KEY).exists();
+            let rx_key_present = ados_radio::paths::wfb_rx_key().exists();
             // A ground station is a receive end: it never injects the
             // video plane, so `tx_live` is false and the unverified
             // branch is structurally unreachable here. It proves the

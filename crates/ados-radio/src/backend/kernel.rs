@@ -13,7 +13,7 @@ use crate::cmdsock::TxPowerState;
 use crate::config::WfbConfig;
 use crate::daemon::bringup::phy::{ensure_monitor_and_channel, ensure_radiating, set_channel};
 use crate::link_quality::LinkStats;
-use crate::paths::WFB_TX_KEY;
+use crate::paths::wfb_tx_key;
 use crate::process::{plane_handle, PlaneHandle, RadioProcesses, TxPlaneCounters};
 use crate::reg_gate::Posture;
 
@@ -188,9 +188,7 @@ impl RadioBackend for KernelMonitorBackend {
         // in its own session. The control plane carries HopAnnounce/HopAck over
         // the air, so it MUST run for FHSS.
         let processes =
-            match RadioProcesses::spawn(iface, req.cfg, Path::new(WFB_TX_KEY), req.link.clone())
-                .await
-            {
+            match RadioProcesses::spawn(iface, req.cfg, &wfb_tx_key(), req.link.clone()).await {
                 Ok(p) => plane_handle(p),
                 Err(e) => {
                     tracing::warn!(error = %e, "wfb_spawn_failed");

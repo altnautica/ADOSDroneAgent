@@ -1,17 +1,22 @@
 use super::direct::aux_slots_to_bind;
+#[cfg(unix)]
+use super::service::*;
 use super::*;
 use crate::wfb_rx::backend::ifaces_to_restore;
 
+#[cfg(unix)]
 fn args(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()
 }
 
+#[cfg(unix)]
 #[test]
 fn ground_video_flag_selects_media_server() {
     assert!(wants_ground_video(&args(&["--ground-video"])));
     assert!(!wants_ground_video(&args(&["--role", "direct"])));
 }
 
+#[cfg(unix)]
 #[test]
 fn service_flags_select_pairing_and_mesh_bringup() {
     use super::services::{service_mode, ServiceMode};
@@ -57,6 +62,7 @@ fn a_slot_registered_after_start_still_gets_a_consumer() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn the_role_comes_from_the_unit_argument() {
     assert_eq!(
@@ -73,6 +79,7 @@ fn the_role_comes_from_the_unit_argument() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_missing_or_unknown_role_is_an_error_not_a_guess() {
     assert!(resolve_role_from(&[]).is_err());
@@ -80,6 +87,7 @@ fn a_missing_or_unknown_role_is_an_error_not_a_guess() {
     assert!(resolve_role_from(&args(&["--role"])).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_role_unit_runs_only_under_its_own_role() {
     // After a reboot into relay the direct receive unit must stand down, or

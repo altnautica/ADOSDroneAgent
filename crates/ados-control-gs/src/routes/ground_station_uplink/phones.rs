@@ -50,10 +50,7 @@ struct PhonesFile {
 
 /// The store's path, honouring `ADOS_WFB_KEY_DIR` like the pair routes.
 pub fn phones_path() -> PathBuf {
-    std::env::var("ADOS_WFB_KEY_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/etc/ados/wfb"))
-        .join("uplink-phones.json")
+    ados_radio::paths::wfb_key_dir().join("uplink-phones.json")
 }
 
 /// Every approved phone; an absent or unreadable file is none.

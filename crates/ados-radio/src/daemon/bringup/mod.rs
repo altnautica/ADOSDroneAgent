@@ -9,7 +9,6 @@ mod gates;
 pub(crate) mod phy;
 
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -20,7 +19,7 @@ use crate::config::WfbConfig;
 use crate::hop::{pair_key_for, respawn_channel};
 use crate::link_proof::RxProof;
 use crate::link_quality::LinkStats;
-use crate::paths::{load_shared_key, SharedKey, WFB_TX_KEY};
+use crate::paths::{load_shared_key, wfb_tx_key, SharedKey};
 use crate::process::PlaneHandle;
 use crate::reg_gate::BRINGUP_RETRY_SECS;
 use crate::watchdog::{new_counters, CounterHandle, WatchdogCounters};
@@ -72,8 +71,8 @@ pub(super) async fn bring_up_group(
 ) -> Result<GroupCtx, Park> {
     let cfg = svc.cfg;
     // ── Key guard — block while unpaired ─────────────────────────────
-    if !Path::new(WFB_TX_KEY).exists() {
-        tracing::info!(key = WFB_TX_KEY, "wfb_blocked_unpaired");
+    if !wfb_tx_key().exists() {
+        tracing::info!(key = %wfb_tx_key().display(), "wfb_blocked_unpaired");
         write_stats_sidecar(
             "unpaired",
             &ChannelTruth::configured(cfg.rendezvous_channel()),

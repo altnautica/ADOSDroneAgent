@@ -552,6 +552,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ados-linkd"
+version = "0.124.38"
+dependencies = [
+ "ados-groundlink",
+ "ados-mavlink-router",
+ "ados-protocol",
+ "ados-radio",
+ "anyhow",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ados-logd"
 version = "0.124.38"
 dependencies = [

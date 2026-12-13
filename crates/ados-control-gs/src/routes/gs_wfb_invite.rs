@@ -159,10 +159,7 @@ pub enum MaterialError {
 
 /// The GS rx-side key file, honouring `ADOS_WFB_KEY_DIR` like the pair routes.
 fn rx_key_path() -> PathBuf {
-    std::env::var("ADOS_WFB_KEY_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("/etc/ados/wfb"))
-        .join("rx.key")
+    ados_radio::paths::wfb_rx_key()
 }
 
 /// Read the live material: `rx.key`, the derived hop key, the fleet registry,

@@ -129,7 +129,7 @@ pub async fn run(
         ..Default::default()
     }));
 
-    if !Path::new(ados_radio::paths::WFB_RX_KEY).exists() {
+    if !ados_radio::paths::wfb_rx_key().exists() {
         tracing::warn!("wfb_receiver_keys_missing");
     }
 

@@ -76,13 +76,9 @@ const WFB_KEY_FILE_BYTES: u64 = 64;
 // ---------------------------------------------------------------------------
 
 /// The GS rx-side key file (`<wfb key dir>/rx.key`), honouring `ADOS_WFB_KEY_DIR`
-/// (the same override the pair-state writer uses) for tests, else the canonical
-/// `/etc/ados/wfb` dir.
+/// (the same override the pair-state writer uses).
 fn rx_key_path() -> std::path::PathBuf {
-    std::env::var("ADOS_WFB_KEY_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| std::path::PathBuf::from("/etc/ados/wfb"))
-        .join("rx.key")
+    ados_radio::paths::wfb_rx_key()
 }
 
 // ---------------------------------------------------------------------------

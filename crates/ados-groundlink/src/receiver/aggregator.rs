@@ -48,7 +48,7 @@ pub async fn spawn_aggregator(
     accept_local_nic: bool,
     link_id: u32,
 ) -> std::io::Result<GroupChild> {
-    let rx_key = Path::new(ados_radio::paths::WFB_RX_KEY);
+    let rx_key = &ados_radio::paths::wfb_rx_key();
     let args = aggregate_args(drone_ifaces, listen_port, accept_local_nic, rx_key, link_id);
     crate::wfb_rx::spawn_wfb("wfb_rx", &args, StdoutMode::Piped, Some(AGGREGATOR_LOG))
 }

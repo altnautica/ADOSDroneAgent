@@ -61,7 +61,7 @@ impl PairingEnv {
             mesh_id_path: PathBuf::from(paths::MESH_ID_PATH),
             mesh_psk_path: PathBuf::from(paths::MESH_PSK_PATH),
             receiver_info_path: PathBuf::from(paths::MESH_RECEIVER_JSON),
-            wfb_rx_key_path: PathBuf::from(ados_radio::paths::WFB_RX_KEY),
+            wfb_rx_key_path: ados_radio::paths::wfb_rx_key(),
             pair_events_path: PathBuf::from(paths::run_path("pair-events.jsonl")),
             arp_table: PathBuf::from("/proc/net/arp"),
             udp_port: PAIR_UDP_PORT,

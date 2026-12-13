@@ -25,7 +25,11 @@ use crate::adapter_plan::Resolution;
 
 const CLIENT: &str = "ados-groundlink";
 /// Installed beside the other service binaries.
-const PLANE_BIN: &str = "/opt/ados/bin/ados-wfb-plane";
+static PLANE_BIN: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    ados_radio::backend::userspace::plane_bin()
+        .to_string_lossy()
+        .into_owned()
+});
 
 /// The controller connection and the adapters it holds, by USB path.
 struct Ctl {
@@ -211,14 +215,14 @@ impl GroundRadio for UserspaceRadio {
 
     fn rx_program(&self) -> Program {
         Program {
-            bin: PLANE_BIN,
+            bin: PLANE_BIN.as_str(),
             lead: &["rx"],
         }
     }
 
     fn tx_program(&self) -> Program {
         Program {
-            bin: PLANE_BIN,
+            bin: PLANE_BIN.as_str(),
             lead: &["tx"],
         }
     }

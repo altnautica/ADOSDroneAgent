@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use crate::backend::DynBackend;
 use crate::config::WfbConfig;
 use crate::hop::{HOP_ACK_PORT, HOP_CONTROL_PORT};
-use crate::paths::{read_bind_sentinel_active, run_path, write_sidecar, WFB_TX_KEY};
+use crate::paths::{read_bind_sentinel_active, run_path, wfb_tx_key, write_sidecar};
 use crate::reg_gate::Posture;
 
 /// The control plane: frames out to the transmit control plane, frames back on
@@ -195,7 +195,7 @@ impl HopRadio for LiveRadio {
     }
 
     fn paired(&self) -> bool {
-        std::path::Path::new(WFB_TX_KEY).exists()
+        wfb_tx_key().exists()
     }
 
     fn write_sidecar(&self, name: &str, value: &serde_json::Value) {

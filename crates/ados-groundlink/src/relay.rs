@@ -171,7 +171,7 @@ pub async fn spawn_forwarder(
     receiver_port: u16,
     link_id: u32,
 ) -> std::io::Result<GroupChild> {
-    let rx_key = Path::new(ados_radio::paths::WFB_RX_KEY);
+    let rx_key = &ados_radio::paths::wfb_rx_key();
     let args = forward_args(drone_ifaces, receiver_ip, receiver_port, rx_key, link_id);
     crate::wfb_rx::spawn_wfb("wfb_rx", &args, StdoutMode::Null, Some(FORWARDER_LOG))
 }
@@ -246,7 +246,7 @@ pub async fn run(
         s.mesh_adapter = plan.mesh().map(|m| m.ifname().to_string());
     }
 
-    if !Path::new(ados_radio::paths::WFB_RX_KEY).exists() {
+    if !ados_radio::paths::wfb_rx_key().exists() {
         tracing::warn!("wfb_relay_keys_missing");
     }
 

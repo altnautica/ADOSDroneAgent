@@ -1,6 +1,5 @@
 //! [`RadioBackend`] over the radio driver daemon.
 
-use std::path::Path;
 use std::sync::{Arc, Mutex as StdMutex};
 
 use ados_radio_wire::{AdapterInfo, AdapterState};
@@ -20,7 +19,7 @@ use crate::cmdsock::TxPowerState;
 use crate::config::WfbConfig;
 use crate::hop::caps::{LinkPhy, LocalCaps};
 use crate::link_quality::LinkStats;
-use crate::paths::WFB_TX_KEY;
+use crate::paths::wfb_tx_key;
 use crate::process::{plane_handle, PlaneHandle};
 use crate::reg_gate::Posture;
 
@@ -213,7 +212,7 @@ impl RadioBackend for UserspaceUsbBackend {
         if let Err(e) = session.set_cca(req.cfg.cca_disabled).await {
             tracing::warn!(error = %e, "radio.userspace.cca_not_applied");
         }
-        let key = load_keypair(Path::new(WFB_TX_KEY)).map_err(io)?;
+        let key = load_keypair(&wfb_tx_key()).map_err(io)?;
         let rx = session.take_rx().ok_or(RadioError::NotUp)?;
         let mut events = session.take_events().ok_or(RadioError::NotUp)?;
         let (tx_planes, rx_planes) = drone_planes(req.cfg);

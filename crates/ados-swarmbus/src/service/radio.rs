@@ -21,7 +21,7 @@ pub(super) async fn radio_supervisor(
     // A key file that exists but cannot be read refuses the bus: it is not
     // started on the cold-start constant. Re-checked until it reads cleanly.
     let mut keys = loop {
-        if let Some(k) = FleetKeyWatch::new(ados_radio::paths::DRONE_KEY) {
+        if let Some(k) = FleetKeyWatch::new(ados_radio::paths::drone_key()) {
             break k;
         }
         tracing::error!("swarm_bus_refused: key_unavailable");

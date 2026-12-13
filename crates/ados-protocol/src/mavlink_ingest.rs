@@ -34,8 +34,16 @@
 //! stalled router costs a caller one timeout rather than parking it forever.
 //! Callers on a live data path are expected to drop the frame on a timeout, not
 //! queue it: this lane is a convenience over a radio, never a reason to stall.
+//!
+//! ## UDP peer
+//!
+//! A host with no router (the desktop link service) republishes to a UDP
+//! peer instead ([`MavlinkIngest::udp`]): each frame is one datagram of raw
+//! MAVLink, the transport a ground control station listens on.
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::local_socket::UnixStream;
@@ -84,7 +92,7 @@ impl std::error::Error for IngestError {}
 /// A failed send drops the connection so the next send reconnects rather than
 /// writing into a dead handle forever.
 pub struct MavlinkIngest {
-    path: PathBuf,
+    target: Target,
     timeout: Duration,
     /// The connected stream, `None` until the first successful connect.
     ///
@@ -94,6 +102,17 @@ pub struct MavlinkIngest {
     /// desynchronise the reader permanently. Every path holding it is bounded
     /// by `timeout`.
     conn: Mutex<Option<UnixStream>>,
+}
+
+/// Where the frames go.
+enum Target {
+    /// The router's length-prefixed frame socket.
+    Socket(PathBuf),
+    /// One raw MAVLink datagram per frame to `peer`, from `socket`.
+    Udp {
+        socket: Arc<tokio::net::UdpSocket>,
+        peer: SocketAddr,
+    },
 }
 
 impl MavlinkIngest {
@@ -111,8 +130,17 @@ impl MavlinkIngest {
     /// pay the production timeout to prove the wedged-peer case.
     pub fn with_timeout(path: impl Into<PathBuf>, timeout: Duration) -> Self {
         Self {
-            path: path.into(),
+            target: Target::Socket(path.into()),
             timeout,
+            conn: Mutex::new(None),
+        }
+    }
+
+    /// A client sending each frame as one datagram from `socket` to `peer`.
+    pub fn udp(socket: Arc<tokio::net::UdpSocket>, peer: SocketAddr) -> Self {
+        Self {
+            target: Target::Udp { socket, peer },
+            timeout: INGEST_WRITE_TIMEOUT,
             conn: Mutex::new(None),
         }
     }
@@ -128,6 +156,19 @@ impl MavlinkIngest {
     /// producer emitting only oversized frames never opens the socket at all.
     /// See the module note on what `Ok` does not prove.
     pub async fn send_frame(&self, frame: &[u8]) -> Result<(), IngestError> {
+        let path = match &self.target {
+            Target::Socket(path) => path,
+            Target::Udp { socket, peer } => {
+                if frame.len() > MAVLINK_MAX_FRAME {
+                    return Err(IngestError::TooLarge(frame.len()));
+                }
+                return match tokio::time::timeout(self.timeout, socket.send_to(frame, peer)).await {
+                    Ok(Ok(_)) => Ok(()),
+                    Ok(Err(e)) => Err(IngestError::Send(e.to_string())),
+                    Err(_) => Err(IngestError::Send("write timed out".into())),
+                };
+            }
+        };
         let framed = encode_frame(frame, MAVLINK_MAX_FRAME).map_err(|e| match e {
             FrameError::TooLarge { len, .. } | FrameError::PayloadTooBig(len) => {
                 IngestError::TooLarge(len)
@@ -139,7 +180,7 @@ impl MavlinkIngest {
 
         let mut guard = self.conn.lock().await;
         if guard.is_none() {
-            let connect = tokio::time::timeout(self.timeout, UnixStream::connect(&self.path))
+            let connect = tokio::time::timeout(self.timeout, UnixStream::connect(path))
                 .await
                 .map_err(|_| IngestError::Unavailable("connect timed out".into()))?
                 .map_err(|e| IngestError::Unavailable(e.to_string()))?;
@@ -302,5 +343,25 @@ mod tests {
         client.send_frame(b"recovered").await.unwrap();
         assert_eq!(rx2.recv().await.unwrap(), b"recovered");
         router2.abort();
+    }
+}
+
+#[cfg(test)]
+mod udp_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_udp_peer_gets_each_frame_as_one_datagram() {
+        let gcs = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let from = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let ingest = MavlinkIngest::udp(from, gcs.local_addr().unwrap());
+        ingest.send_frame(&[0xfd, 1, 2, 3]).await.unwrap();
+        let mut buf = [0u8; 64];
+        let n = gcs.recv(&mut buf).await.unwrap();
+        assert_eq!(&buf[..n], &[0xfd, 1, 2, 3]);
+        assert_eq!(
+            ingest.send_frame(&vec![0; MAVLINK_MAX_FRAME + 1]).await,
+            Err(IngestError::TooLarge(MAVLINK_MAX_FRAME + 1))
+        );
     }
 }

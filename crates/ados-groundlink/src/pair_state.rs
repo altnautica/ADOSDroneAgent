@@ -36,12 +36,10 @@ pub enum PairError {
     Io(String),
 }
 
-/// The wfb key directory (`/etc/ados/wfb`), honouring `ADOS_WFB_KEY_DIR` for
-/// tests. Mirrors `key_mgr.get_key_paths`' base.
+/// The wfb key directory (`/etc/ados/wfb` on Linux), honouring
+/// `ADOS_WFB_KEY_DIR`.
 fn key_dir() -> PathBuf {
-    std::env::var("ADOS_WFB_KEY_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(ados_radio::paths::WFB_KEY_DIR))
+    ados_radio::paths::wfb_key_dir()
 }
 
 /// The config path the pair-state persist round-trips.

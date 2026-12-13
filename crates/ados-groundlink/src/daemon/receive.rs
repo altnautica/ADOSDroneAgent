@@ -38,8 +38,8 @@ pub(super) async fn receive_loop(
         progress.mark();
         // Pairing gate: without the rx key on disk there is nothing to receive.
         // (The Python side blocks here too; the pairing flow lands the key.)
-        if !std::path::Path::new(RX_KEY).exists() {
-            tracing::info!(expected = RX_KEY, "ground_wfb_blocked_unpaired");
+        if !ados_radio::paths::wfb_rx_key().exists() {
+            tracing::info!(expected = %ados_radio::paths::wfb_rx_key().display(), "ground_wfb_blocked_unpaired");
             // Say so on the sidecar too. This arm used to `continue` without
             // writing anything, so a ground station with no key published NOTHING
             // — and an unlinked pair had one half simply missing from every

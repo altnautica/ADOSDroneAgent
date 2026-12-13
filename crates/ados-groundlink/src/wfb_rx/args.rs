@@ -251,7 +251,7 @@ pub fn gs_tx_control_args(iface: &str, rx_key: &Path, mcs_index: u8, link_id: u3
 /// files carry both crypto_box halves so one file authenticates frames in both
 /// directions).
 pub(super) fn rx_key_path() -> PathBuf {
-    PathBuf::from(ados_radio::paths::WFB_RX_KEY)
+    ados_radio::paths::wfb_rx_key()
 }
 
 #[cfg(test)]
