@@ -301,6 +301,12 @@ pub(crate) fn build_stats_value(
         // The radio's own measure of its last channel change, microseconds;
         // null where the backend does not measure it.
         "hop_us_last": counters.hop_us_last,
+        // The data plane's live channel width, MHz (userspace backend), else
+        // null.
+        "width_mhz": counters.width_mhz,
+        // The widths the peer radio advertised within the last 5 s (bit 0..4 =
+        // 5/10/20/40/80 MHz); null when none was heard (a kernel-path peer).
+        "peer_widths": counters.peer_widths,
         "profile": "drone",
         // Count of radio-group respawns since service start (watchdog kills,
         // hop restarts, return-home restarts) — surfaces churn to the panel.

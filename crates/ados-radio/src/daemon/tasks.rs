@@ -278,9 +278,7 @@ impl GroupTasks {
         let hop_key = g.pair_key;
         let presence_cancel = cancel.clone();
         let device_id = ados_protocol::identity::device_id(None);
-        // The peer's RadioCaps, heard by the control-plane listener and acted
-        // on by the caps loop.
-        let caps_exchange = Arc::new(crate::hop::caps::CapsExchange::new(&device_id));
+        let caps_exchange = g.caps.clone();
 
         // Presence beacon emitter (10s interval). It advertises the LIVE channel
         // (read from the interface each tick), not the configured value, so a GS

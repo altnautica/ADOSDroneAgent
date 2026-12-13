@@ -35,6 +35,7 @@ pub(super) fn spawn_heartbeat(
     let hb_link = g.link.clone();
     let hb_iface = g.iface.clone();
     let hb_backend = svc.backend.clone();
+    let hb_caps = g.caps.clone();
     let hb_data_stats = data_stats.clone();
     let hb_restart = svc.restart_count.clone();
     let hb_counters = g.counters.clone();
@@ -101,6 +102,8 @@ pub(super) fn spawn_heartbeat(
                         c.phy_muted = phy_muted;
                         c.tx_power_readback_dbm = readback;
                         c.hop_us_last = info.hop_us_last;
+                        c.width_mhz = info.data_width_mhz;
+                        c.peer_widths = hb_caps.peer_fresh(Instant::now()).map(|p| p.widths);
                         *c
                     };
                     // Uplink valid-decode rate: the latest per-interval

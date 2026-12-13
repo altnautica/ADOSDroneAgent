@@ -85,6 +85,12 @@ pub struct WatchdogCounters {
     /// The radio's own measure of its last channel change, microseconds;
     /// `None` where the backend does not measure it.
     pub hop_us_last: Option<u32>,
+    /// The data plane's live channel width, MHz; `None` where the backend
+    /// does not set its own (the kernel path).
+    pub width_mhz: Option<u8>,
+    /// The widths the peer advertised in a RadioCaps under 5 s old (bit 0..4 =
+    /// 5/10/20/40/80 MHz); `None` when no fresh advertisement was heard.
+    pub peer_widths: Option<u8>,
 }
 
 /// Shared handle to the watchdog counters (mirrors the `LinkStats` share).

@@ -89,13 +89,15 @@ pub fn build_radio_block(wfb_status: Option<&Map<String, Value>>) -> Value {
         .cloned()
         .unwrap_or(Value::Null);
 
-    json!({
+    let mut block = json!({
         "state": status.get("state").cloned().unwrap_or(Value::Null),
         "iface": iface_value,
         "driver": driver,
         "channel": channel,
         "freq_mhz": freq_mhz,
-        "bandwidth_mhz": 20,
+        // The data plane's live width where the backend reports one (userspace),
+        // else the 20 MHz the kernel path always runs.
+        "bandwidth_mhz": status.get("width_mhz").filter(|v| v.is_u64()).cloned().unwrap_or(json!(20)),
         "tx_power_dbm": get_or_null(status, "tx_power_dbm"),
         "tx_power_max_dbm": get_or_null(status, "tx_power_max_dbm"),
         "topology": get_or_null(status, "topology"),
@@ -139,7 +141,18 @@ pub fn build_radio_block(wfb_status: Option<&Map<String, Value>>) -> Value {
         "tx_zombie_kills": get_or_null(status, "tx_zombie_kills"),
         "tx_bytes_per_s": get_or_null(status, "tx_bytes_per_s"),
         "restart_count": get_or_null(status, "restart_count"),
-    })
+    });
+    // Present only once the radio reports them, like the cloud block's other
+    // optional fields: the radio path (`kernel` | `userspace`) and the widths
+    // the peer radio advertised (bit 0..4 = 5/10/20/40/80 MHz).
+    if let Some(obj) = block.as_object_mut() {
+        for key in ["backend", "peer_widths"] {
+            if let Some(v) = status.get(key).filter(|v| !v.is_null()) {
+                obj.insert(key.to_owned(), v.clone());
+            }
+        }
+    }
+    block
 }
 
 /// The "no radio" skeleton every transport carries when there is no WFB status

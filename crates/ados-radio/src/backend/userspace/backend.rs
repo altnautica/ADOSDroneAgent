@@ -335,6 +335,7 @@ impl RadioBackend for UserspaceUsbBackend {
             txpower_dbm: session.readback_qdbm().map(|q| f32::from(q) / 4.0),
             daemon_version: Some(session.client.daemon_version().to_owned()),
             hop_us_last: stats.filter(|s| s.retunes > 0).map(|s| s.retune_us_last),
+            data_width_mhz: session.width(),
         }
     }
 

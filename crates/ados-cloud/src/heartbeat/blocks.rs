@@ -89,6 +89,13 @@ pub struct RadioBlock {
     pub tx_bytes_per_s: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restart_count: Option<i64>,
+    /// The radio path, `kernel` or `userspace`; omitted until the radio reports it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backend: Option<String>,
+    /// The widths the peer radio advertised within the last 5 s (bit 0..4 =
+    /// 5/10/20/40/80 MHz); omitted when none was heard.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peer_widths: Option<i64>,
     /// The auto-pair re-arm this rig's key last took (`cause`, `at`, `episodes`,
     /// `active`), from the same projection the LAN radio routes serve
     /// (`ados_protocol::pair_proof::rearm_view`). Not part of the radio's stats
@@ -161,6 +168,8 @@ impl RadioBlock {
             tx_zombie_kills: None,
             tx_bytes_per_s: None,
             restart_count: None,
+            backend: None,
+            peer_widths: None,
             pair_rearm: None,
             fleet_apply: None,
         }

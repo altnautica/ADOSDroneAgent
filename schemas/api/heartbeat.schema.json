@@ -845,6 +845,13 @@
           ],
           "default": null
         },
+        "backend": {
+          "description": "The radio path, `kernel` or `userspace`; omitted until the radio reports it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "bandwidth_mhz": {
           "type": [
             "integer",
@@ -985,6 +992,14 @@
             "null"
           ],
           "default": null
+        },
+        "peer_widths": {
+          "description": "The widths the peer radio advertised within the last 5 s (bit 0..4 =\n5/10/20/40/80 MHz); omitted when none was heard.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
         },
         "phy_muted": {
           "description": "The TX PHY pinned at the muted not-permitted floor: it injects frames but\nradiates nothing. `None` on a view with no TX PHY reading (the receive side,\nan older sidecar) — never a fabricated `false` asserting a healthy PHY.",

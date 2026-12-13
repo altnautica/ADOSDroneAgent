@@ -287,4 +287,6 @@ pub struct RadioInfo {
     /// Duration of the last channel change in microseconds, as the radio
     /// measured it (userspace backend).
     pub hop_us_last: Option<u32>,
+    /// The data plane's live channel width, MHz (userspace backend).
+    pub data_width_mhz: Option<u8>,
 }

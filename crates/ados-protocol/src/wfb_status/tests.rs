@@ -283,3 +283,25 @@ fn a_node_with_no_radio_reports_no_signal_measurement_at_all() {
     assert_eq!(live["noise_dbm"], json!(-94.0));
     assert_eq!(live["snr_db"], json!(0.0));
 }
+
+#[test]
+fn the_radio_block_reports_the_userspace_width_path_and_peer_widths_only_when_known() {
+    let mut status = Map::new();
+    status.insert("width_mhz".to_string(), json!(40));
+    status.insert("backend".to_string(), json!("userspace"));
+    status.insert("peer_widths".to_string(), json!(15));
+    let block = build_radio_block(Some(&status));
+    assert_eq!(block["bandwidth_mhz"], json!(40));
+    assert_eq!(block["backend"], json!("userspace"));
+    assert_eq!(block["peer_widths"], json!(15));
+
+    // The kernel path reports no width of its own and runs 20 MHz; unreported
+    // path and peer widths are absent, never null placeholders.
+    let mut kernel = Map::new();
+    kernel.insert("width_mhz".to_string(), Value::Null);
+    kernel.insert("peer_widths".to_string(), Value::Null);
+    let block = build_radio_block(Some(&kernel));
+    assert_eq!(block["bandwidth_mhz"], json!(20));
+    let obj = block.as_object().unwrap();
+    assert!(!obj.contains_key("backend") && !obj.contains_key("peer_widths"));
+}

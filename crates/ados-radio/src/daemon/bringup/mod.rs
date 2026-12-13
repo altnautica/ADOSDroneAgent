@@ -55,6 +55,9 @@ pub(super) struct GroupCtx {
     pub(super) proc: PlaneHandle,
     pub(super) adapter_info: AdapterInfo,
     pub(super) reg_status: adapter::RegStatus,
+    /// The peer's RadioCaps for this generation: the control-plane listener
+    /// records them, the caps loop and the heartbeat read them.
+    pub(super) caps: Arc<crate::hop::caps::CapsExchange>,
 }
 
 fn park_retry() -> Park {
@@ -310,5 +313,8 @@ pub(super) async fn bring_up_group(
         proc,
         adapter_info,
         reg_status,
+        caps: Arc::new(crate::hop::caps::CapsExchange::new(
+            &ados_protocol::identity::device_id(None),
+        )),
     })
 }
