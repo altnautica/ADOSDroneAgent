@@ -189,6 +189,13 @@ export interface WfbStatus {
   /** The auto-pair re-arm this key last took (cause, running window); null
    *  when it was never re-armed or the rig holds no key. */
   pair_rearm?: PairRearm | null;
+  /** The radio path: `kernel` (monitor mode) or `userspace` (the radio driver
+   *  daemon); null before an adapter scan ran. */
+  backend?: string | null;
+  /** The userspace radio driver's version. */
+  radiod_version?: string | null;
+  /** The radio's own measure of its last channel change, microseconds. */
+  hop_us_last?: number | null;
 }
 
 // Loose shape — the agent returns a Pydantic dump with secrets redacted.

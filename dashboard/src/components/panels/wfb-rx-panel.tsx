@@ -13,6 +13,7 @@ import { useNow } from "@/hooks/use-now";
 import { useWfb, WFB_POLL_MS } from "@/hooks/use-wfb";
 import { liveData } from "@/lib/freshness";
 import { cn } from "@/lib/utils";
+import { radioPathLabel } from "@ados/web-shared/radio-path.ts";
 import { wfbMeasured, wfbStale, wfbStateBadge } from "@/lib/wfb-state";
 import { linkKeyStatusView } from "@ados/web-shared/link-key-status.ts";
 import { fmtBitrate, fmtNum, fmtDbm } from "@ados/web-shared/format.ts";
@@ -29,6 +30,7 @@ export function WfbRxPanel() {
   const state = (w?.state ?? "unknown").toLowerCase();
   const stale = wfbStale(state);
   const iface = w?.interface ?? "";
+  const radioPath = radioPathLabel(t, w);
   const channel = w?.actual_channel ?? null;
   const freq = w?.frequency_mhz ?? null;
   const rssi = w?.rssi_dbm ?? null;
@@ -71,6 +73,13 @@ export function WfbRxPanel() {
           <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
             <div className="text-xs text-muted-foreground">{t("wfb.fields.interface")}</div>
             <div className="font-mono">{iface || "—"}</div>
+
+            {radioPath && (
+              <>
+                <div className="text-xs text-muted-foreground">{t("wfb.fields.radioPath")}</div>
+                <div className="font-mono">{radioPath}</div>
+              </>
+            )}
 
             <div className="text-xs text-muted-foreground">{t("wfb.fields.channel")}</div>
             <div className="font-mono">

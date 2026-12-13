@@ -436,8 +436,14 @@
       "notRunning": "WFB-rx is not running. Plug in an RTL8812EU adapter; the agent starts the receive pipeline once it detects one. Channel and TX power come from <code>video.wfb</code> in /etc/ados/config.yaml.",
       "fecCounts": "{{recovered}} ok · {{failed}} fail"
     },
+    "radioPath": {
+      "kernel": "kernel driver",
+      "userspace": "userspace driver {{version}}",
+      "retune": "{{ms}} ms retune"
+    },
     "fields": {
       "interface": "interface",
+      "radioPath": "radio path",
       "channel": "channel",
       "bandwidth": "bandwidth",
       "txPower": "tx power",

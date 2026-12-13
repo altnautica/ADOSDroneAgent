@@ -13,6 +13,7 @@ import { Dot, EmptyNote, ErrorNote, Row, SectionHeader, StaleBadge, Tile, TileGr
 import { readFailed } from "@/lib/read-failed";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { radioPathLabel } from "@ados/web-shared/radio-path.ts";
 import { DASH, fmtChannel, fmtDbm, fmtInt, fmtMbps } from "@ados/web-shared/format.ts";
 import { fmtDb, fmtKbpsAsMbps, fmtLossPct, fmtMhz } from "@/lib/format-status";
 import { adapterDetail, linkDiagView } from "@/lib/link-diag";
@@ -70,6 +71,9 @@ interface WfbStatus {
   reg_domain?: string | null;
   adapter_injection_ok?: boolean | null;
   supports_monitor?: boolean | null;
+  backend?: string | null;
+  radiod_version?: string | null;
+  hop_us_last?: number | null;
 }
 
 interface WfbPair {
@@ -257,6 +261,10 @@ export function LinkScreen() {
 
           <SectionHeader>{t("cockpit.link.adapter")}</SectionHeader>
           <Row label={t("cockpit.link.iface")} value={w?.interface ?? DASH} />
+          <Row
+            label={t("wfb.fields.radioPath")}
+            value={radioPathLabel(t, w) ?? DASH}
+          />
           <Row label={t("cockpit.link.chipset")} value={chipset ?? DASH} hint={adapterHint} />
           <Row
             label={t("cockpit.link.injection")}
