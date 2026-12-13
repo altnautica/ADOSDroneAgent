@@ -9,12 +9,15 @@ pub const DEFAULT_MAVLINK: &str = "127.0.0.1:14550";
 pub enum Command {
     /// The link service.
     Link { mavlink: SocketAddr },
+    /// Bind a drone over the radio, as the ground.
+    Bind,
     /// Run `program` inside a kill-on-close job.
     WinJob { program: String, args: Vec<String> },
 }
 
 pub fn parse(argv: &[String]) -> Result<Command, String> {
     match argv.split_first() {
+        Some((cmd, rest)) if cmd == "bind" && rest.is_empty() => Ok(Command::Bind),
         Some((cmd, rest)) if cmd == "win-job" => match rest.split_first() {
             Some((program, args)) => Ok(Command::WinJob {
                 program: program.clone(),
@@ -90,6 +93,8 @@ mod tests {
             }
         );
         assert!(parse(&v(&["win-job"])).is_err());
+        assert_eq!(parse(&v(&["bind"])).unwrap(), Command::Bind);
+        assert!(parse(&v(&["bind", "x"])).is_err());
     }
 
     #[test]

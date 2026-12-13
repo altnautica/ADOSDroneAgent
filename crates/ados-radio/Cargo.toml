@@ -21,7 +21,7 @@ required-features = ["userspace-usb"]
 default = ["userspace-usb"]
 # The userspace USB radio backend: the radio driver daemon over its local
 # socket, data planes on the in-process link engine.
-userspace-usb = ["dep:ados-radio-wire", "dep:ados-wfb-engine", "dep:bytes", "dep:thiserror"]
+userspace-usb = ["dep:ados-radio-wire", "dep:ados-wfb-engine", "dep:bytes", "dep:thiserror", "dep:smoltcp", "dep:flate2", "dep:sha1", "dep:base64"]
 # Hardware-free bench builds only: a `video.wfb.interface` pin that names a
 # `dummy` link is accepted as the WFB adapter. Never enabled in a release or CI
 # publish build, where the adapter gate is absolute.
@@ -54,6 +54,12 @@ ados-radio-wire = { workspace = true, optional = true }
 ados-wfb-engine = { path = "../ados-wfb-engine", optional = true }
 bytes = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
+# The ground bind without a TUN device: a userspace IPv4/TCP endpoint over the
+# bind tunnel, and the gzip/tar/base64 bundle the bind hands the drone.
+smoltcp = { version = "0.12", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp"], optional = true }
+flate2 = { workspace = true, optional = true }
+sha1 = { version = "0.10", optional = true }
+base64 = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { workspace = true }

@@ -170,6 +170,39 @@ async fn apply_keypair_gs_at(
     }))
 }
 
+/// Install the keys a bind over the radio produced on this ground: `rx.key`
+/// (the ground's key file), the shared `drone.key` the hop and presence keys
+/// derive from, and the pair state (`auto_pair_enabled=false`). No unit
+/// restart: the caller restarts its own receive plane.
+pub fn install_bound_keys(gs_key: &[u8; 64], drone_key: &[u8; 64]) -> Result<Value, PairError> {
+    install_bound_keys_at(
+        &pair_paths(),
+        &ados_radio::paths::drone_key(),
+        gs_key,
+        drone_key,
+    )
+}
+
+fn install_bound_keys_at(
+    paths: &PairPaths,
+    drone_key_path: &Path,
+    gs_key: &[u8; 64],
+    drone_key: &[u8; 64],
+) -> Result<Value, PairError> {
+    let rx = paths.rx_key();
+    atomic_write(drone_key_path, drone_key, 0o600).map_err(PairError::Io)?;
+    atomic_write(&rx, gs_key, 0o600).map_err(PairError::Io)?;
+    let paired_at = iso_now();
+    persist_pair_state_at(&paths.config, None, Some(&paired_at), Some(false))
+        .map_err(PairError::Io)?;
+    Ok(json!({
+        "paired": true,
+        "paired_at": paired_at,
+        "fingerprint": ados_protocol::pair_proof::key_fingerprint(&rx),
+        "role": "gs",
+    }))
+}
+
 /// Wipe both key files and clear the persisted pair state. Leaves
 /// `auto_pair_enabled=false`, restarts the
 /// receive unit, returns `{paired: false, role: "gs"}`.
@@ -367,6 +400,19 @@ mod tests {
             setup_complete: dir.path().join("setup-complete"),
         };
         Env { _dir: dir, paths }
+    }
+
+    #[test]
+    fn a_bound_ground_keeps_its_key_the_shared_key_and_the_pair_state() {
+        let e = env();
+        let drone_path = e._dir.path().join("drone.key");
+        let out = install_bound_keys_at(&e.paths, &drone_path, &[1; 64], &[2; 64]).unwrap();
+        assert_eq!(std::fs::read(e.paths.rx_key()).unwrap(), [1u8; 64]);
+        assert_eq!(std::fs::read(&drone_path).unwrap(), [2u8; 64]);
+        assert_eq!(out["paired"], true);
+        assert_eq!(out["fingerprint"].as_str().map(str::len), Some(16));
+        let cfg = std::fs::read_to_string(&e.paths.config).unwrap();
+        assert!(cfg.contains("auto_pair_enabled: false"), "{cfg}");
     }
 
     fn b64_64_bytes(byte: u8) -> String {

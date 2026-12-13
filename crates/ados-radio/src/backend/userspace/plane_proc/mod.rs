@@ -109,7 +109,7 @@ pub(crate) fn posture_region(
     }
 }
 
-fn chains(v: &[i8], missing: i8) -> [i8; 2] {
+pub(crate) fn chains(v: &[i8], missing: i8) -> [i8; 2] {
     [
         v.first().copied().unwrap_or(missing),
         v.get(1).copied().unwrap_or(missing),

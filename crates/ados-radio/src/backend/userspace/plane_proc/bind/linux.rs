@@ -2,22 +2,16 @@
 //! and the engine `Tunnel` on the radio driver.
 
 use std::io::{Read, Write};
-use std::path::Path;
 use std::time::{Duration, Instant};
 
-use ados_radio_wire::{FwKind, Msg, SecOffset, RX_FLAG_CRC_OK};
-use ados_wfb_engine::{
-    load_keypair, FrameType, OutFrame, RxConfig, RxMeta, Tunnel, TxConfig, AGG_TIMEOUT, TUN_MTU,
-};
+use ados_radio_wire::RX_FLAG_CRC_OK;
+use ados_wfb_engine::{OutFrame, RxMeta, AGG_TIMEOUT, TUN_MTU};
 use tokio::io::unix::AsyncFd;
 use tokio::io::Interest;
 
 use super::super::tun_linux::{self, ip, Kind};
-use super::super::{chains, channel_filter, connect, lost, posture_region, tx_msg};
-use super::{configured_channel, link_id, profile, rate, BindProfile, BIND_KEY};
-use crate::backend::userspace::pick_adapter;
-use crate::config::WfbConfig;
-use crate::reg_gate::Posture;
+use super::super::{chains, lost};
+use super::{profile, radio, BindProfile};
 
 /// Address the interface and bring it up at the tunnel MTU.
 async fn configure(p: BindProfile) -> Result<(), String> {
@@ -28,12 +22,6 @@ async fn configure(p: BindProfile) -> Result<(), String> {
 
 pub async fn run(role: &str) -> Result<(), String> {
     let p = profile(role)?;
-    let config_path = ados_protocol::paths::config_path();
-    let cfg = WfbConfig::load_from(&config_path);
-    let posture = Posture::load(&config_path);
-    let channel = configured_channel();
-    let key = load_keypair(Path::new(BIND_KEY)).map_err(|e| format!("{BIND_KEY}: {e}"))?;
-
     let file =
         tun_linux::open(p.ifname, Kind::Tun).map_err(|e| format!("tun {}: {e}", p.ifname))?;
     // SAFETY: the `File` moves into the `AsyncFd` and owns its descriptor
@@ -42,113 +30,37 @@ pub async fn run(role: &str) -> Result<(), String> {
         .map_err(|e| format!("tun {}: {e}", p.ifname))?;
     configure(p).await?;
 
-    let (client, mut pushes) = connect(format!("wfb-bind-{role}")).await?;
-    let list = match client.request(Msg::ListAdapters).await {
-        Ok(Msg::AdapterList(l)) => l,
-        other => return Err(format!("adapter list: {other:?}")),
-    };
-    let id = pick_adapter(
-        &list,
-        &cfg.adapter,
-        &crate::backend::userspace::reserved_paths(),
-    )
-    .map(|a| a.id)
-    .ok_or_else(|| format!("no RTL8812EU adapter matches {:?}", cfg.adapter))?;
-    let request = async |m: Msg, what: &str| match client.request(m).await {
-        Ok(Msg::Ok { .. } | Msg::OpenAck { .. } | Msg::TxPowerAck { .. }) => Ok(()),
-        other => Err(format!("{what}: {other:?}")),
-    };
-    request(
-        Msg::OpenAdapter {
-            id,
-            fw: FwKind::Normal,
-            rx: true,
-            tx: true,
-        },
-        "open",
-    )
-    .await?;
-    let (mode, cc) = posture_region(&posture);
-    request(
-        Msg::SetRegulatory {
-            id,
-            mode,
-            country: cc,
-        },
-        "regulatory",
-    )
-    .await?;
-    let sec = SecOffset::None;
-    request(
-        Msg::SetChannel {
-            id,
-            number: channel,
-            width_mhz: 20,
-            sec,
-            fast: false,
-        },
-        "channel",
-    )
-    .await?;
-    let dbm = if posture.is_unrestricted() {
-        cfg.tx_power_dbm
-    } else {
-        cfg.tx_power_dbm.min(cfg.tx_power_max_dbm)
-    };
-    request(
-        Msg::SetTxPower {
-            id,
-            qdbm: i16::from(dbm) * 4,
-        },
-        "power",
-    )
-    .await?;
-    let (mask, value) = channel_filter(ados_wfb_engine::channel_id(link_id(), p.rx_port));
-    request(Msg::SubscribeRx { id, mask, value }, "subscribe").await?;
-
-    let tx = TxConfig {
-        link_id: link_id(),
-        radio_port: p.tx_port,
-        fec_k: 1,
-        fec_n: 2,
-        fec_timeout_ms: 0,
-        frame_type: FrameType::Data,
-        rate: rate(),
-    };
-    let rx = RxConfig {
-        link_id: link_id(),
-        radio_port: p.rx_port,
-    };
-    let mut tunnel = Tunnel::new(tx, rx, &key).map_err(|e| format!("link engine: {e}"))?;
-    tracing::info!(role, channel, ifname = p.ifname, "bind tunnel up");
+    let mut r = radio::open(p, format!("wfb-bind-{role}")).await?;
+    let id = r.id;
+    tracing::info!(
+        role,
+        channel = r.channel,
+        ifname = p.ifname,
+        "bind tunnel up"
+    );
 
     let mut frames: Vec<OutFrame> = Vec::new();
     let mut packets: Vec<Vec<u8>> = Vec::new();
     let mut buf = vec![0u8; 65536];
     let mut tick = tokio::time::interval(AGG_TIMEOUT.min(Duration::from_millis(5)));
-    let send = |frames: &mut Vec<OutFrame>| {
-        for f in frames.drain(..) {
-            client.send_tx(tx_msg(id, f, 0));
-        }
-    };
     loop {
         tokio::select! {
             ready = tun.readable() => {
                 let mut guard = ready.map_err(|e| e.to_string())?;
                 match guard.try_io(|f| (&mut f.get_ref()).read(&mut buf)) {
                     Ok(Ok(n)) => {
-                        tunnel.send(Instant::now(), &buf[..n], &mut frames);
-                        send(&mut frames);
+                        r.tunnel.send(Instant::now(), &buf[..n], &mut frames);
+                        r.send(&mut frames);
                     }
                     Ok(Err(e)) => return Err(format!("tun read: {e}")),
                     Err(_would_block) => {}
                 }
             }
             _ = tick.tick() => {
-                tunnel.tick(Instant::now(), &mut frames);
-                send(&mut frames);
+                r.tunnel.tick(Instant::now(), &mut frames);
+                r.send(&mut frames);
             }
-            m = pushes.rx.recv() => {
+            m = r.pushes.rx.recv() => {
                 let Some(m) = m else { return Err("radio driver connection closed".into()) };
                 if m.id != id || m.flags & RX_FLAG_CRC_OK == 0 {
                     continue;
@@ -159,13 +71,13 @@ pub async fn run(role: &str) -> Result<(), String> {
                     adapter: m.id,
                     tsf_us: m.tsf_us,
                 };
-                tunnel.on_frame(&m.mpdu, &meta, &mut packets);
+                r.tunnel.on_frame(&m.mpdu, &meta, &mut packets);
                 for pkt in packets.drain(..) {
                     // A full TUN queue drops the packet; IP above retries.
                     let _ = (&mut tun.get_ref()).write(&pkt);
                 }
             }
-            ev = pushes.events.recv() => match ev {
+            ev = r.pushes.events.recv() => match ev {
                 Some(ev) if ev.id == id && lost(ev.kind) => {
                     return Err(format!("adapter {} lost ({:?})", ev.id, ev.kind));
                 }

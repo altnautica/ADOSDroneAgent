@@ -254,11 +254,17 @@ mod tests {
     }
 
     /// No radio driver daemon runs here: `auto` falls back to the kernel
-    /// radios, `userspace` stays on the daemon and waits for it.
+    /// radios where they can run and waits on the daemon elsewhere;
+    /// `userspace` always stays on the daemon and waits for it.
     #[test]
     fn selection_follows_the_choice_and_the_daemon() {
         assert_eq!(select(BackendChoice::Kernel), BackendKind::KernelMonitor);
-        assert_eq!(select(BackendChoice::Auto), BackendKind::KernelMonitor);
+        let auto = if ados_radio::backend::select::KERNEL_HOST {
+            BackendKind::KernelMonitor
+        } else {
+            BackendKind::UserspaceUsb
+        };
+        assert_eq!(select(BackendChoice::Auto), auto);
         assert_eq!(select(BackendChoice::Userspace), BackendKind::UserspaceUsb);
     }
 }

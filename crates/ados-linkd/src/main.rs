@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! ados-linkd [--mavlink <host:port>]     the link service
+//! ados-linkd bind                        bind a drone over the radio
 //! ados-linkd win-job <program> [args]    run <program> in a kill-on-close job
 //! ```
 //!
@@ -12,6 +13,11 @@
 //! MAVLink to a local ground control station over UDP: decoded vehicle frames
 //! go to `--mavlink` (default `127.0.0.1:14550`) and what the station sends
 //! back goes up the auxiliary uplink. It parks until the node is paired.
+//!
+//! `bind` runs one bind as the ground (the link service must be stopped: the
+//! bind takes the adapter), installs the keys, and prints one JSON line,
+//! `{"paired": true, "drone_version", "fingerprint"}` or
+//! `{"paired": false, "error"}`; the exit code is 0 only when paired.
 
 mod args;
 mod job;
@@ -31,6 +37,7 @@ fn main() -> ExitCode {
     match args::parse(&argv) {
         Ok(Command::WinJob { program, args }) => job::run(&program, &args),
         Ok(Command::Link { mavlink }) => run_link(mavlink),
+        Ok(Command::Bind) => run_bind(),
         Err(e) => {
             eprintln!("ados-linkd: {e}");
             ExitCode::from(2)
@@ -38,22 +45,59 @@ fn main() -> ExitCode {
     }
 }
 
-fn run_link(mavlink: SocketAddr) -> ExitCode {
+/// Logging to standard error and the runtime; `None` when the runtime
+/// cannot start.
+fn runtime() -> Option<tokio::runtime::Runtime> {
     let filter =
         tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .init();
-    let rt = match tokio::runtime::Builder::new_multi_thread()
+    match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
     {
-        Ok(rt) => rt,
+        Ok(rt) => Some(rt),
         Err(e) => {
             eprintln!("ados-linkd: runtime: {e}");
-            return ExitCode::from(2);
+            None
         }
+    }
+}
+
+fn run_bind() -> ExitCode {
+    let Some(rt) = runtime() else {
+        return ExitCode::from(2);
+    };
+    let bound = rt.block_on(ados_radio::backend::userspace::plane_proc::bind::ground::run());
+    let installed = bound.and_then(|b| {
+        let state = ados_groundlink::pair_state::install_bound_keys(
+            &b.keys.gs.to_bytes(),
+            &b.keys.drone.to_bytes(),
+        )
+        .map_err(|e| format!("installing the keys: {e:?}"))?;
+        Ok((b.drone_version, state))
+    });
+    let report = match &installed {
+        Ok((version, state)) => serde_json::json!({
+            "paired": true,
+            "drone_version": version,
+            "fingerprint": state["fingerprint"],
+        }),
+        Err(e) => serde_json::json!({"paired": false, "error": e}),
+    };
+    println!("{report}");
+    if installed.is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn run_link(mavlink: SocketAddr) -> ExitCode {
+    let Some(rt) = runtime() else {
+        return ExitCode::from(2);
     };
     match rt.block_on(link(mavlink)) {
         Ok(()) => ExitCode::SUCCESS,
