@@ -1,6 +1,8 @@
 use super::*;
 use ados_protocol::link_feedback::{LinkFeedback, LinkFeedbackSidecar};
 use std::sync::atomic::AtomicBool;
+#[cfg(target_os = "linux")]
+use tokio::sync::Mutex;
 
 fn peer_report(loss: f64, at_ms: u64) -> LinkFeedbackSidecar {
     LinkFeedbackSidecar::stamped(

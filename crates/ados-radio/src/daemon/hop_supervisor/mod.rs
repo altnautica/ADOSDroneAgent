@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use crate::backend::KernelMonitorBackend;
+use crate::backend::DynBackend;
 use crate::hop::{
     build_hop_announce, build_presence_beacon, delay_until_ms, hop_announce_interval,
     hop_announce_rounds, now_unix_ms, parse_hop_ack, parse_presence_beacon, HopState, HopTrigger,
@@ -126,7 +126,7 @@ pub(crate) fn manual_hop_verdict(
 pub(crate) async fn run_hop_supervisor(
     iface: &str,
     cfg: &WfbConfig,
-    backend: Arc<KernelMonitorBackend>,
+    backend: DynBackend,
     region: Posture,
     pair_key: &[u8; 32],
     device_id: &str,

@@ -6,11 +6,10 @@
 //! decision code runs there unchanged.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::backend::{KernelMonitorBackend, RadioBackend};
+use crate::backend::DynBackend;
 use crate::config::WfbConfig;
 use crate::daemon::bringup::phy::channel_from_iface;
 use crate::hop::{HOP_ACK_PORT, HOP_CONTROL_PORT};
@@ -135,7 +134,7 @@ impl ControlPlane for LoopbackControl {
 pub(crate) struct LiveRadio {
     pub(crate) control: LoopbackControl,
     pub(crate) cfg: WfbConfig,
-    pub(crate) backend: Arc<KernelMonitorBackend>,
+    pub(crate) backend: DynBackend,
     /// The operating-region posture every retune runs under.
     pub(crate) region: Posture,
 }

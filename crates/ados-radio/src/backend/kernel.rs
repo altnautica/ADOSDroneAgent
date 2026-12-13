@@ -14,24 +14,17 @@ use crate::config::WfbConfig;
 use crate::daemon::bringup::phy::{ensure_monitor_and_channel, ensure_radiating, set_channel};
 use crate::link_quality::LinkStats;
 use crate::paths::WFB_TX_KEY;
-use crate::process::{RadioProcesses, TxPlaneCounters};
+use crate::process::{plane_handle, PlaneHandle, RadioProcesses, TxPlaneCounters};
 use crate::reg_gate::Posture;
 
-use super::{BackendAvailability, BackendKind, BringUp, PlaneStats, RadioBackend, RadioError};
-
-/// What a kernel bring-up hands the service.
-pub struct KernelPlanes {
-    /// The running process group. The operator command socket, the bitrate
-    /// controller, the aux stream and the counter watchdogs work through it.
-    pub processes: Arc<AsyncMutex<RadioProcesses>>,
-    /// The TX power the bring-up applied and measured.
-    pub tx_dbm: i8,
-}
+use super::{
+    BackendAvailability, BackendKind, BringUp, LivePlanes, PlaneStats, RadioBackend, RadioError,
+};
 
 /// The radio one successful bring-up left running.
 struct Live {
     iface: String,
-    processes: Arc<AsyncMutex<RadioProcesses>>,
+    processes: PlaneHandle,
     data_stats: Arc<TxPlaneCounters>,
     link: Arc<AsyncMutex<LinkStats>>,
     usb_speed_mbps: Option<u32>,
@@ -122,7 +115,7 @@ async fn reassert_reg_domain(iface: &str, req: &BringUp<'_>) {
 
 #[async_trait::async_trait]
 impl RadioBackend for KernelMonitorBackend {
-    type Planes = KernelPlanes;
+    type Planes = LivePlanes;
 
     fn kind(&self) -> BackendKind {
         BackendKind::KernelMonitor
@@ -132,7 +125,7 @@ impl RadioBackend for KernelMonitorBackend {
         probe_kernel_monitor(cfg)
     }
 
-    async fn bring_up(&self, req: BringUp<'_>) -> Result<KernelPlanes, RadioError> {
+    async fn bring_up(&self, req: BringUp<'_>) -> Result<LivePlanes, RadioError> {
         let iface = req.adapter.ifname.as_str();
         let channel = req.channel;
         // Re-assert monitor mode and land on the channel first. A self-managed
@@ -197,7 +190,7 @@ impl RadioBackend for KernelMonitorBackend {
             match RadioProcesses::spawn(iface, req.cfg, Path::new(WFB_TX_KEY), req.link.clone())
                 .await
             {
-                Ok(p) => Arc::new(AsyncMutex::new(p)),
+                Ok(p) => plane_handle(p),
                 Err(e) => {
                     tracing::warn!(error = %e, "wfb_spawn_failed");
                     return Err(RadioError::PlanesNotStarted(e));
@@ -211,7 +204,7 @@ impl RadioBackend for KernelMonitorBackend {
             link: req.link,
             usb_speed_mbps: req.adapter.usb_speed_mbps,
         });
-        Ok(KernelPlanes { processes, tx_dbm })
+        Ok(LivePlanes { processes, tx_dbm })
     }
 
     /// `iw set channel`, verified. The regulatory domain is global on this

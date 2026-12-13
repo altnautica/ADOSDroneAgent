@@ -22,10 +22,12 @@ use crate::config::WfbConfig;
 
 mod args;
 mod aux_plane;
+mod control;
 mod plane;
 mod respawn;
 mod spawn;
 mod tune;
+pub use control::{plane_handle, PlaneControl, PlaneHandle};
 
 pub use args::*;
 use respawn::*;

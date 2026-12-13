@@ -49,9 +49,8 @@ use ados_protocol::ipc::{bind_command_socket, serve_rpc};
 use serde::Deserialize;
 #[cfg(unix)]
 use serde_json::{json, Value};
-use tokio::sync::Mutex;
 
-use crate::process::RadioProcesses;
+use crate::process::PlaneHandle;
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
 #[cfg(unix)]
@@ -139,7 +138,7 @@ impl TxPowerState {
 /// bring-up's group.
 #[derive(Clone)]
 pub struct CmdState {
-    pub proc: Arc<Mutex<RadioProcesses>>,
+    pub proc: PlaneHandle,
     pub adaptive_enabled: Arc<AtomicBool>,
     pub tx_power: Arc<TxPowerState>,
     /// The resolved regulatory posture: `true` under unrestricted.

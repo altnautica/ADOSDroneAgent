@@ -157,18 +157,18 @@ impl RadiodClient {
     }
 
     /// Queue one frame for transmission without waiting. A full queue drops
-    /// the frame and counts it.
-    pub fn send_tx(&self, tx: TxMsg) {
+    /// the frame and counts it. Returns whether the frame was queued.
+    pub fn send_tx(&self, tx: TxMsg) -> bool {
         let mut buf = Vec::with_capacity(tx.mpdu.len() + 24);
         encode(&Msg::Tx(tx), &mut buf);
-        match self.writer.try_send(buf) {
-            Ok(()) => {
-                self.tx_queued.fetch_add(1, Ordering::Relaxed);
-            }
-            Err(_) => {
-                self.tx_dropped.fetch_add(1, Ordering::Relaxed);
-            }
-        }
+        let ok = self.writer.try_send(buf).is_ok();
+        let c = if ok {
+            &self.tx_queued
+        } else {
+            &self.tx_dropped
+        };
+        c.fetch_add(1, Ordering::Relaxed);
+        ok
     }
 
     /// `(queued, dropped locally, refused by the daemon)` transmit counts.
@@ -178,6 +178,11 @@ impl RadiodClient {
             self.tx_dropped.load(Ordering::Relaxed),
             self.tx_refused.load(Ordering::Relaxed),
         )
+    }
+
+    /// The connection to the daemon is gone (its writer stopped).
+    pub fn is_closed(&self) -> bool {
+        self.writer.is_closed()
     }
 }
 

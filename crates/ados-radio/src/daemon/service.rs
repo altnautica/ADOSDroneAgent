@@ -12,7 +12,7 @@ use ados_protocol::logd::emitter::{EventEmitter, IngestEmitter};
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 
-use crate::backend::{select_backend, KernelMonitorBackend, RadioBackend};
+use crate::backend::{select_backend, DynBackend};
 use crate::bitrate::{new_enabled, new_snapshot, EnabledHandle, SnapshotHandle};
 use crate::cmdsock::TxPowerState;
 use crate::config::WfbConfig;
@@ -50,7 +50,7 @@ pub(super) struct Service<'a> {
     pub(super) hop_state: Arc<tokio::sync::Mutex<HopState>>,
     /// The radio backend `video.wfb.backend` selected, process-lifetime: every
     /// bring-up, retune, in-place recovery and teardown goes through it.
-    pub(super) backend: Arc<KernelMonitorBackend>,
+    pub(super) backend: DynBackend,
 }
 
 impl<'a> Service<'a> {
@@ -146,7 +146,7 @@ impl<'a> Service<'a> {
             hop_state: Arc::new(tokio::sync::Mutex::new(HopState::new(
                 cfg.rendezvous_channel(),
             ))),
-            backend: Arc::new(select_backend(cfg)),
+            backend: select_backend(cfg),
         }
     }
 }

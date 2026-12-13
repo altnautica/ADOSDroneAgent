@@ -31,7 +31,7 @@ pub(super) const AUX_SILENCE_THRESHOLD: Duration = Duration::from_secs(30);
 /// things fire: the stats lines stopping for the whole window (a loop that is
 /// no longer turning), or ingress that advanced at least once and then went
 /// flat for the window (a transmitter that WAS carrying frames and died).
-pub async fn aux_liveness_watchdog(proc: std::sync::Arc<Mutex<RadioProcesses>>, cancel: Shutdown) {
+pub async fn aux_liveness_watchdog(proc: crate::process::PlaneHandle, cancel: Shutdown) {
     let mut last_progress = Instant::now();
     let mut last_line = Instant::now();
     let mut prev: Option<TxPlaneTotals> = None;
@@ -52,7 +52,7 @@ pub async fn aux_liveness_watchdog(proc: std::sync::Arc<Mutex<RadioProcesses>>, 
         // retry is the fixed poll interval with no cap.
         let (action, totals) = {
             let mut p = proc.lock().await;
-            let action = aux_pair_action(p.aux_wanted(), p.aux_tx_pid().is_some(), p.aux_exited());
+            let action = aux_pair_action(p.aux_wanted(), p.aux_running(), p.aux_exited());
             (action, p.aux_totals())
         };
         let reset = |last_progress: &mut Instant,

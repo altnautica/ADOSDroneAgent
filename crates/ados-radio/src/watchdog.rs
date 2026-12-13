@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::Mutex;
 
-use crate::process::{RadioProcesses, TxPlaneCounters, TxPlaneTotals};
+use crate::process::{TxPlaneCounters, TxPlaneTotals};
 use crate::tx_liveness::{TxLivenessWindow, TxPkt, TxVerdict};
 
 mod aux_liveness;

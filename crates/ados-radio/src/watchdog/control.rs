@@ -73,7 +73,7 @@ impl ControlStallTracker {
 /// work: a `wfb_rx` blocked on a full pipe or a `wfb_tx` wedged in the driver is
 /// still a live PID. Returns [`WatchdogFired::Cancelled`] on `cancel`.
 pub async fn control_plane_watchdog(
-    proc: Arc<Mutex<RadioProcesses>>,
+    proc: crate::process::PlaneHandle,
     cancel: Shutdown,
 ) -> WatchdogFired {
     let control_counters = |(tx, rx): (crate::process::TxPlaneTotals, u64)| (tx.bytes_in, rx);

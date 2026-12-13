@@ -91,10 +91,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
-use tokio::sync::{broadcast, Mutex};
+use tokio::sync::broadcast;
 
 use crate::config::WfbConfig;
-use crate::process::RadioProcesses;
+use crate::process::PlaneHandle;
 
 mod apply;
 mod parse;
@@ -131,7 +131,7 @@ enum AuxLane {
     /// reaches the live radio group; `cfg` is the boot config, the source of the
     /// effective aux ports / FEC / MCS an `open` applies.
     Radio {
-        proc: Arc<Mutex<RadioProcesses>>,
+        proc: PlaneHandle,
         cfg: Arc<WfbConfig>,
     },
     /// Ground station: the uplink `wfb_tx` is owned by the receive chain and
@@ -149,7 +149,7 @@ impl AuxCmdState {
     /// `send` writes to its loopback transmit ingress, and the aux-uplink
     /// consumer in the MAVLink router feeds `rx_tx` over the `publish` op.
     pub fn radio(
-        proc: Arc<Mutex<RadioProcesses>>,
+        proc: PlaneHandle,
         cfg: Arc<WfbConfig>,
         rx_tx: broadcast::Sender<(u8, Vec<u8>)>,
     ) -> Self {

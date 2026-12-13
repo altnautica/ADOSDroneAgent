@@ -2,7 +2,9 @@
 //! daemon over its local socket, and the data planes run on the in-process
 //! link engine (see [`planes`]).
 
+pub mod backend;
 pub mod client;
+pub mod control;
 pub mod planes;
 
 use std::sync::Arc;

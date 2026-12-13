@@ -3639,6 +3639,7 @@
         "wfb": {
           "$ref": "#/$defs/WfbConfig",
           "default": {
+            "adapter": "auto",
             "adaptive_bitrate_enabled": true,
             "adaptive_mcs_max": 3,
             "auto_channel_enabled": false,
@@ -4179,6 +4180,11 @@
     },
     "WfbConfig": {
       "properties": {
+        "adapter": {
+          "default": "auto",
+          "title": "Adapter",
+          "type": "string"
+        },
         "adaptive_bitrate_enabled": {
           "default": true,
           "title": "Adaptive Bitrate Enabled",
@@ -5099,6 +5105,7 @@
           "width": 640
         },
         "wfb": {
+          "adapter": "auto",
           "adaptive_bitrate_enabled": true,
           "adaptive_mcs_max": 3,
           "auto_channel_enabled": false,

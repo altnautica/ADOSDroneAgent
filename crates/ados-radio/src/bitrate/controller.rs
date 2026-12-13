@@ -13,10 +13,9 @@ use std::time::{Duration, Instant};
 
 use ados_protocol::paths;
 use ados_video::profile::EncoderState;
-use tokio::sync::Mutex;
 
 use crate::mcs_ladder::{self, McsLadder};
-use crate::process::RadioProcesses;
+use crate::process::PlaneHandle;
 
 use super::{
     BitrateTier, EnabledHandle, Hysteresis, SnapshotHandle, TierAction, DEFAULT_TICK_INTERVAL,
@@ -114,7 +113,7 @@ impl BitrateController {
     /// surface stays current.
     pub async fn run(
         mut self,
-        proc: Arc<Mutex<RadioProcesses>>,
+        proc: PlaneHandle,
         snapshot: SnapshotHandle,
         counters: crate::watchdog::CounterHandle,
         cancel: Shutdown,
@@ -151,7 +150,7 @@ impl BitrateController {
     /// makes both streaks take longer to trip.
     async fn tick(
         &mut self,
-        proc: &Arc<Mutex<RadioProcesses>>,
+        proc: &PlaneHandle,
         snapshot: &SnapshotHandle,
         counters: &crate::watchdog::CounterHandle,
     ) {

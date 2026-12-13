@@ -248,11 +248,20 @@ pub struct WfbConfig {
     /// `mcs_index`, so the aux pair rides the same modulation rate by default.
     #[serde(default)]
     pub aux_mcs_index: Option<u8>,
-    /// Which radio backend drives the WFB link. `auto` (the
-    /// default) resolves to the kernel monitor backend on Linux. Read from
-    /// `video.wfb.backend`.
+    /// Which radio backend drives the WFB link. `auto` (the default) takes the
+    /// userspace backend when the radio driver daemon offers a free adapter,
+    /// else the kernel monitor backend. Read from `video.wfb.backend`.
     #[serde(default)]
     pub backend: BackendChoice,
+    /// Userspace backend only: the adapter's USB topology path (as the radio
+    /// driver lists it), or `auto` for the first free adapter. Read from
+    /// `video.wfb.adapter`; `interface` stays kernel-only.
+    #[serde(default = "default_adapter")]
+    pub adapter: String,
+}
+
+fn default_adapter() -> String {
+    "auto".to_owned()
 }
 
 impl Default for WfbConfig {
@@ -292,6 +301,7 @@ impl Default for WfbConfig {
             aux_fec_n: default_aux_fec_n(),
             aux_mcs_index: None,
             backend: BackendChoice::default(),
+            adapter: default_adapter(),
         }
     }
 }

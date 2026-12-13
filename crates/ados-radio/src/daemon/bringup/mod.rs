@@ -15,13 +15,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::adapter;
-use crate::backend::{BringUp, KernelPlanes, RadioBackend, RadioError};
+use crate::backend::{BringUp, LivePlanes, RadioError};
 use crate::config::WfbConfig;
 use crate::hop::{pair_key_for, respawn_channel};
 use crate::link_proof::RxProof;
 use crate::link_quality::LinkStats;
 use crate::paths::{load_shared_key, SharedKey, WFB_TX_KEY};
-use crate::process::RadioProcesses;
+use crate::process::PlaneHandle;
 use crate::reg_gate::BRINGUP_RETRY_SECS;
 use crate::watchdog::{new_counters, CounterHandle, WatchdogCounters};
 
@@ -52,7 +52,7 @@ pub(super) struct GroupCtx {
     pub(super) link: Arc<tokio::sync::Mutex<LinkStats>>,
     pub(super) counters: CounterHandle,
     pub(super) spawn_cfg: WfbConfig,
-    pub(super) proc: Arc<tokio::sync::Mutex<RadioProcesses>>,
+    pub(super) proc: PlaneHandle,
     pub(super) adapter_info: AdapterInfo,
     pub(super) reg_status: adapter::RegStatus,
 }
@@ -199,7 +199,7 @@ pub(super) async fn bring_up_group(
     if !matches!(up, Err(RadioError::ChannelNotLanded { .. })) {
         svc.hop_state.lock().await.record_bring_up(bringup_ch);
     }
-    let Ok(KernelPlanes {
+    let Ok(LivePlanes {
         processes: proc,
         tx_dbm: effective_tx_dbm,
     }) = up

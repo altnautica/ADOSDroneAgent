@@ -30,8 +30,11 @@ use crate::config::WfbConfig;
 use crate::link_quality::LinkStats;
 use crate::reg_gate::Posture;
 
-pub use kernel::{probe_kernel_monitor, KernelMonitorBackend, KernelPlanes};
-pub use select::{log_selection, resolve, select_backend, Selection};
+pub use kernel::{probe_kernel_monitor, KernelMonitorBackend};
+pub use select::{log_resolved, log_selection, resolve, select_backend, Selection};
+
+/// The backend the drone radio service runs, chosen at start.
+pub type DynBackend = Arc<dyn RadioBackend<Planes = LivePlanes>>;
 
 /// Which backend drives the link. Logged at selection; the wire string is the
 /// `backend` value the stats sidecars carry.
@@ -62,6 +65,15 @@ pub enum BackendAvailability {
     Unavailable(&'static str),
     /// This backend cannot run on this host at all (named).
     Impossible(&'static str),
+}
+
+/// What a bring-up hands the service, whatever the backend.
+pub struct LivePlanes {
+    /// The running planes. The operator command socket, the bitrate
+    /// controller, the aux stream and the counter watchdogs work through it.
+    pub processes: crate::process::PlaneHandle,
+    /// The TX power the bring-up applied and measured.
+    pub tx_dbm: i8,
 }
 
 /// Backend-agnostic plane counters. `None` means this end does not measure the

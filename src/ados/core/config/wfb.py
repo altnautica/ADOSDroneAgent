@@ -207,9 +207,13 @@ class WfbConfig(BaseModel):
     dfs_allowed: bool = False
     # Channel both sides return to on link loss; unset means `channel`.
     rendezvous_channel: int | None = Field(default=None, ge=0, le=U8_MAX)
-    # Radio backend: `auto` (kernel monitor mode on Linux), `kernel` or
+    # Radio backend: `auto` (the userspace USB backend when the radio driver
+    # daemon offers a free adapter, else kernel monitor mode), `kernel` or
     # `userspace`. An unknown value resolves to `auto`.
     backend: str = "auto"
+    # Userspace backend: the adapter's USB topology path, or `auto` for the
+    # first free one. `interface` applies to the kernel backend only.
+    adapter: str = "auto"
     # Auxiliary low-rate MAVLink/status link carried beside video.
     aux_enable: bool = True
     aux_tx_port: int = Field(default=5602, ge=0, le=U16_MAX)

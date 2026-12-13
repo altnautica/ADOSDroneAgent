@@ -200,8 +200,64 @@ async fn udp_payload_goes_out_as_engine_frames_the_ground_decodes() {
         ground.on_frame(&t.mpdu, &RxMeta::default(), &mut got);
     }
     assert_eq!(got, vec![payload]);
-    let c = planes.tx_counters(0).unwrap();
-    assert_eq!(c.datagrams.load(std::sync::atomic::Ordering::Relaxed), 1);
+    let (datagrams, bytes_in, _, accepted) = planes.tx_counts(0).unwrap();
+    assert_eq!((datagrams, bytes_in), (1, payload_len()));
+    assert!(accepted > bytes_in, "frames carry headers and FEC parity");
+    // The per-second report feeds the transmit watchdogs' counters.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let t = planes.watchdog_stats(0).unwrap().totals();
+    assert!(t.lines >= 1);
+    assert_eq!(t.bytes_in, payload_len());
+    assert_eq!(t.bytes_injected, accepted);
+}
+
+fn payload_len() -> u64 {
+    b"video bytes".len() as u64
+}
+
+#[tokio::test]
+async fn aux_planes_open_and_close_at_runtime() {
+    let mut r = rig(ADAPTER_AUTO).await.unwrap();
+    let keys = generate_keys().unwrap();
+    let rx = r.session.take_rx().unwrap();
+    let planes = UserspacePlanes::start(
+        Arc::clone(&r.session.client),
+        rx,
+        2,
+        &keys.drone,
+        rate(),
+        &[],
+        &[],
+    )
+    .await
+    .unwrap();
+    assert!(!planes.has_plane(2));
+    planes
+        .add_tx(TxPlane {
+            name: "aux",
+            radio_port: 2,
+            link_id: 0x0102,
+            udp_in: 0,
+            fec_k: 1,
+            fec_n: 2,
+            fec_timeout_ms: 0,
+        })
+        .await
+        .unwrap();
+    planes
+        .add_rx(RxPlane {
+            name: "aux",
+            radio_port: 3,
+            link_id: 0x0100,
+            udp_out: 9,
+        })
+        .await
+        .unwrap();
+    assert!(planes.has_plane(2) && planes.has_plane(3));
+    assert!(planes.remove(2));
+    assert!(planes.remove(3));
+    assert!(!planes.has_plane(2) && !planes.has_plane(3));
+    assert!(!planes.remove(2));
 }
 
 #[tokio::test]
@@ -288,4 +344,55 @@ async fn refused_transmit_frames_are_counted_not_mistaken_for_replies() {
     // The next request still gets its own answer.
     assert_eq!(r.session.set_tx_power(20).await.unwrap(), (20, 20));
     assert_eq!(c.tx_counts().2, 1);
+}
+
+#[tokio::test]
+async fn plane_control_drives_the_userspace_planes() {
+    use crate::process::PlaneControl;
+    let mut r = rig(ADAPTER_AUTO).await.unwrap();
+    let keys = generate_keys().unwrap();
+    let rx = r.session.take_rx().unwrap();
+    let cfg = WfbConfig {
+        aux_tx_port: 0,
+        aux_rx_port: 9,
+        ..WfbConfig::default()
+    };
+    let data = TxPlane {
+        name: "data",
+        radio_port: 0,
+        link_id: 0x0102,
+        udp_in: 0,
+        fec_k: cfg.fec_k,
+        fec_n: cfg.fec_n,
+        fec_timeout_ms: 0,
+    };
+    let planes = UserspacePlanes::start(
+        Arc::clone(&r.session.client),
+        rx,
+        2,
+        &keys.drone,
+        rate(),
+        &[data],
+        &[],
+    )
+    .await
+    .unwrap();
+    let mut ctl = control::UserspaceControl::new(Arc::new(r.session), planes, cfg.clone());
+
+    assert!(ctl.set_manual_tier(3, 4, 6).await);
+    assert_eq!((ctl.data_fec(), ctl.data_mcs()), ((4, 6), 3));
+    assert_eq!(ctl.planes().rate().mcs, 3);
+    assert!(!ctl.set_fec(6, 4).await, "k above n is refused");
+    assert!(!ctl.set_mcs(200).await);
+    assert_eq!(ctl.apply_counters().tx_cmd, 2);
+    // The fake daemon caps power at 60 qdBm (15 dBm).
+    assert_eq!(ctl.apply_tx_power(20, 30, false).await, Some(15));
+
+    assert!(!ctl.aux_active());
+    assert!(ctl.open_aux_stream(&cfg).await);
+    assert!(ctl.aux_active() && ctl.aux_wanted());
+    ctl.close_aux_stream().await;
+    assert!(!ctl.aux_active() && !ctl.aux_wanted());
+    assert_eq!(ctl.data_tx_pid(), None);
+    assert_eq!(ctl.exited_plane(), None);
 }
