@@ -1,6 +1,7 @@
 [package]
 name = "ados-radio-wire"
 version = "0.1.0"
+publish = false
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"

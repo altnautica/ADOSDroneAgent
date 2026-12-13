@@ -6,6 +6,28 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.125.0] - 2026-12-13
+
+A second radio path for the long-range link: a userspace USB radio driver and a built-in link engine that speaks the same over-the-air format, on Linux, macOS and Windows. The kernel path stays the default; a node runs the new path only when `video.wfb.backend` is `userspace` (or, off Linux, where the kernel path cannot run).
+
+### Added
+- `video.wfb.backend` (`auto`, `kernel`, `userspace`) and `video.wfb.adapter`. Under `auto` the link takes the userspace radio driver when it runs and offers a free adapter, and the kernel driver otherwise; off Linux it waits for the userspace driver.
+- The link engine: FEC, session crypto, data planes and the bind tunnel in Rust, interoperable with wfb-ng rigs on either path. The ground receive plane, the transmit plane and the bind run on it over the userspace driver.
+- On the userspace path: 5 and 10 MHz channels, a live 20/40 MHz width handshake, LDPC and STBC when both ends advertise them, up to 3 dB more power for control frames within the region's limit, CCA off, and keyed fast hopping when both ends support it.
+- Adapter roles `survey` and `idle` in `radio.adapters`; `PUT /api/v1/radio/adapters/role` sets one adapter's role by USB path or MAC. A survey adapter measures channel activity and ranks the hop targets on the userspace path.
+- The `raw` mesh carrier (`ground_station.mesh.raw_channel`, default 36), used automatically when no kernel mesh radio exists; with no adapter of its own the mesh shares the video link's adapter (`share_pct`, default 20).
+- The airborne relay: `video.wfb.role: relay` with `video.wfb.relay` forwards another drone's link to the ground and back without decoding it.
+- `ados-linkd`, the desktop ground link Mission Control's desktop app runs beside the radio driver, with `ados-linkd bind` binding a drone from any host.
+- The installer places the radio driver release pinned in `data/radiod.version` (checked against the release's SHA256SUMS) on drone and ground-station installs, with its unit and udev rule. The unit runs only under `backend: userspace`.
+- The radio path (kernel or userspace driver, its version, last retune time, data-plane width and peer widths) on the link status, the heartbeat, the ground-station view, the terminal UI, the dashboard and the cockpit.
+
+### Changed
+- On macOS and Windows the run, config, data, log and binaries directories default to per-user directories.
+- The air relay, mesh and bind radios keep the configured power inside `1..=tx_power_max_dbm` under either regulatory posture.
+
+### Fixed
+- The link engine no longer panics in debug builds when several blocks in a row are lost.
+
 ## [0.124.38] - 2026-12-09
 
 An EdgeTX or OpenTX radio in USB Joystick (Classic) mode works as a controller, plugged into the ground station, the operator's PC or an Android phone.
