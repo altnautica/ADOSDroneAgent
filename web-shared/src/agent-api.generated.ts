@@ -394,7 +394,9 @@ export interface GroundStationStatus {
 }
 
 export interface GsWfbView {
+  backend: string | null;
   channel: number | null;
+  radiod_version: string | null;
   tx_power_dbm: number | null;
 }
 
@@ -2493,7 +2495,7 @@ export const GroundStationNetworkSchema: z.ZodType<GroundStationNetwork> = z.obj
 
 export const GroundStationStatusSchema: z.ZodType<GroundStationStatus> = z.object({ gcs: z.lazy(() => GcsClientsSchema), host_kind: z.string(), link: z.unknown(), mesh: z.lazy(() => StatusMeshSchema), network: z.lazy(() => NetworkViewSchema), paired_drone: z.lazy(() => PairedDroneSchema), profile: z.string(), recording: z.boolean(), relay_proxy: z.unknown(), role: z.lazy(() => RoleBlockSchema), share_on_lan: z.boolean(), system: z.lazy(() => SystemBlockSchema), uplink: z.unknown(), video: z.lazy(() => VideoRecordingSchema) }).passthrough() as unknown as z.ZodType<GroundStationStatus>;
 
-export const GsWfbViewSchema: z.ZodType<GsWfbView> = z.object({ channel: z.union([z.number(), z.null()]), tx_power_dbm: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<GsWfbView>;
+export const GsWfbViewSchema: z.ZodType<GsWfbView> = z.object({ backend: z.union([z.string(), z.null()]), channel: z.union([z.number(), z.null()]), radiod_version: z.union([z.string(), z.null()]), tx_power_dbm: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<GsWfbView>;
 
 export const GsWifiJoinRequestSchema: z.ZodType<GsWifiJoinRequest> = z.object({ force: z.union([z.boolean(), z.null()]).optional(), passphrase: z.union([z.string(), z.null()]).optional(), ssid: z.string() }).passthrough() as unknown as z.ZodType<GsWifiJoinRequest>;
 

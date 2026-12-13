@@ -252,12 +252,13 @@ pub(super) fn receiver_combined_stale() -> ReceiverCombined {
 // GET /api/v1/ground-station/wfb — the live radio channel and TX power.
 // ---------------------------------------------------------------------------
 
-/// `GET /api/v1/ground-station/wfb` → `{channel, tx_power_dbm}` read from the
-/// live radio sidecar (`wfb-stats.json`): the channel the radio is actually
-/// tuned to and its effective TX power. Each is `null` when the sidecar is
-/// absent, older than `SNAPSHOT_FRESH_S`, or does not carry it — never a
-/// configured default dressed up as a reading. `404` `E_PROFILE_MISMATCH` off a
-/// ground-station node.
+/// `GET /api/v1/ground-station/wfb` → `{channel, tx_power_dbm, backend,
+/// radiod_version}` read from the live radio sidecar (`wfb-stats.json`): the
+/// channel the radio is actually tuned to, its effective TX power, and the
+/// radio path driving it. Each is `null` when the sidecar is absent, older
+/// than `SNAPSHOT_FRESH_S`, or does not carry it — never a configured default
+/// dressed up as a reading. `404` `E_PROFILE_MISMATCH` off a ground-station
+/// node.
 pub async fn get_wfb(State(state): State<AppState>) -> Json<GsWfbView> {
     Json(wfb_view_from(
         &wfb_stats_path(&state.paths.run_dir),
@@ -265,12 +266,16 @@ pub async fn get_wfb(State(state): State<AppState>) -> Json<GsWfbView> {
     ))
 }
 
-/// `GET /wfb`: the channel the radio is tuned to and its effective TX power,
-/// each `null` when the radio is not reporting it.
+/// `GET /wfb`: the channel the radio is tuned to, its effective TX power and
+/// the radio path, each `null` when the radio is not reporting it.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct GsWfbView {
     pub channel: Option<i64>,
     pub tx_power_dbm: Option<serde_json::Number>,
+    /// `kernel` (monitor mode) or `userspace` (the radio driver daemon).
+    pub backend: Option<String>,
+    /// The radio driver daemon's version, when it drives the radio.
+    pub radiod_version: Option<String>,
 }
 
 /// The path-injectable core of [`get_wfb`].
@@ -284,8 +289,11 @@ pub(super) fn wfb_view_from(path: &Path, now: SystemTime) -> GsWfbView {
         Some(Value::Number(n)) => Some(n.clone()),
         _ => None,
     };
+    let text = |key: &str| live.get(key).and_then(Value::as_str).map(str::to_owned);
     GsWfbView {
         channel,
         tx_power_dbm,
+        backend: text("backend"),
+        radiod_version: text("radiod_version"),
     }
 }

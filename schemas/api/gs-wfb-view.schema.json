@@ -1,11 +1,25 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "`GET /wfb`: the channel the radio is tuned to and its effective TX power,\neach `null` when the radio is not reporting it.",
+  "description": "`GET /wfb`: the channel the radio is tuned to, its effective TX power and\nthe radio path, each `null` when the radio is not reporting it.",
   "properties": {
+    "backend": {
+      "description": "`kernel` (monitor mode) or `userspace` (the radio driver daemon).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "channel": {
       "format": "int64",
       "type": [
         "integer",
+        "null"
+      ]
+    },
+    "radiod_version": {
+      "description": "The radio driver daemon's version, when it drives the radio.",
+      "type": [
+        "string",
         "null"
       ]
     },
@@ -18,7 +32,9 @@
   },
   "required": [
     "channel",
-    "tx_power_dbm"
+    "tx_power_dbm",
+    "backend",
+    "radiod_version"
   ],
   "title": "GsWfbView",
   "type": "object"

@@ -493,25 +493,25 @@ fn wfb_view_reports_the_live_radio_and_nothing_when_it_is_silent() {
     let now = SystemTime::now();
 
     // No sidecar: the channel is unknown, never 0.
-    assert_eq!(
-        json!(wfb_view_from(&path, now)),
-        json!({"channel": null, "tx_power_dbm": null})
-    );
+    let silent =
+        json!({"channel": null, "tx_power_dbm": null, "backend": null, "radiod_version": null});
+    assert_eq!(json!(wfb_view_from(&path, now)), silent);
 
-    std::fs::write(&path, r#"{"actual_channel": 149, "tx_power_dbm": 20}"#).unwrap();
+    std::fs::write(
+        &path,
+        r#"{"actual_channel": 149, "tx_power_dbm": 20, "backend": "userspace", "radiod_version": "0.1.0"}"#,
+    )
+    .unwrap();
     // Read after the write: a file stamped after `now` is not provably fresh.
     let now = SystemTime::now();
     assert_eq!(
         json!(wfb_view_from(&path, now)),
-        json!({"channel": 149, "tx_power_dbm": 20})
+        json!({"channel": 149, "tx_power_dbm": 20, "backend": "userspace", "radiod_version": "0.1.0"})
     );
 
     // A dead writer's last file is not a reading.
     let later = now + Duration::from_secs_f64(SNAPSHOT_FRESH_S + 5.0);
-    assert_eq!(
-        json!(wfb_view_from(&path, later)),
-        json!({"channel": null, "tx_power_dbm": null})
-    );
+    assert_eq!(json!(wfb_view_from(&path, later)), silent);
 }
 
 #[test]
