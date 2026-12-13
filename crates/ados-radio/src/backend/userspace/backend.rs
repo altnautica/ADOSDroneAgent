@@ -24,12 +24,24 @@ use crate::paths::WFB_TX_KEY;
 use crate::process::{plane_handle, PlaneHandle};
 use crate::reg_gate::Posture;
 
-/// The daemon's socket path.
+/// The daemon's socket: the registry path under the run directory on Unix,
+/// the daemon's named pipe on Windows.
 pub fn radiod_socket() -> String {
-    ados_protocol::paths::radiod_sock()
-        .to_string_lossy()
-        .into_owned()
+    #[cfg(windows)]
+    {
+        RADIOD_PIPE.to_owned()
+    }
+    #[cfg(not(windows))]
+    {
+        ados_protocol::paths::radiod_sock()
+            .to_string_lossy()
+            .into_owned()
+    }
 }
+
+/// The radio driver daemon's named pipe on Windows.
+#[cfg(windows)]
+pub const RADIOD_PIPE: &str = r"\\.\pipe\ados-radiod";
 
 /// The daemon's adapter list over a short-lived connection; empty when the
 /// daemon is not reachable.

@@ -300,10 +300,43 @@ mod tests {
             crate::paths::max_age("wfb-stats"),
             Some(Duration::from_millis(crate::paths::WFB_STATS_MAX_AGE_MS))
         );
-        // A path outside the run dir resolves as registered.
+        // A config-directory path resolves under the host's config root.
         assert_eq!(
             crate::paths::run_path("ground-station-input"),
-            std::path::PathBuf::from("/etc/ados/ground-station-input.json")
+            crate::paths::etc_dir().join("ground-station-input.json")
+        );
+    }
+
+    #[test]
+    fn host_roots_follow_the_platform() {
+        use crate::paths::{host_root, resolve, run_dir, Root};
+        let run = host_root(Root::Run);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            assert_eq!(run, std::path::PathBuf::from(crate::paths::RUN_DIR_DEFAULT));
+            assert_eq!(
+                host_root(Root::Bin),
+                std::path::PathBuf::from("/opt/ados/bin")
+            );
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            assert!(run.ends_with("run"), "{}", run.display());
+            assert!(
+                run.components().any(|c| c.as_os_str() == "ADOS"),
+                "{}",
+                run.display()
+            );
+            assert!(!host_root(Root::Config).starts_with("/etc"));
+        }
+        if std::env::var_os(crate::paths::RUN_DIR_ENV).is_none() {
+            let wfb = crate::paths::sidecar("wfb-stats").unwrap().path;
+            assert_eq!(resolve(wfb), run.join(crate::paths::WFB_STATS_JSON));
+            assert_eq!(run_dir(), run);
+        }
+        assert_eq!(
+            resolve("/srv/elsewhere.json"),
+            std::path::PathBuf::from("/srv/elsewhere.json")
         );
     }
 

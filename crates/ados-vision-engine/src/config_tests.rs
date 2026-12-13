@@ -16,7 +16,10 @@ fn missing_file_is_disabled_default() {
     assert_eq!(c.downscale_height, 480);
     assert_eq!(c.slot_count, 4);
     assert_eq!(c.backend, "auto");
-    assert_eq!(c.vision_socket_path(), "/run/ados/vision.sock");
+    assert_eq!(
+        c.vision_socket_path(),
+        format!("{}/vision.sock", default_socket_dir())
+    );
 }
 
 #[test]

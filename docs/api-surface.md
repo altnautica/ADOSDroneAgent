@@ -232,6 +232,7 @@ limiter, pairing gate, MCP-scope admission.
 | WS | `/api/v1/pilot/stream` | unauthenticated by design |
 | GET | `/api/v1/plugins/catalog` |  |
 | GET | `/api/v1/radio/adapters` |  |
+| PUT | `/api/v1/radio/adapters/role` |  |
 | DELETE | `/api/v1/security/api-key` | relay-forbidden |
 | POST | `/api/v1/security/api-key/rotate` | relay-forbidden |
 | GET | `/api/v1/sensors` |  |
@@ -283,7 +284,7 @@ limiter, pairing gate, MCP-scope admission.
 | DELETE | `/whep/{session_id}` |  |
 | PATCH | `/whep/{session_id}` |  |
 
-258 native routes.
+259 native routes.
 
 ## Residual — FastAPI behind the front's proxy, same :8080
 

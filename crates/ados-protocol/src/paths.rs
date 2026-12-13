@@ -8,23 +8,42 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// The run directory when `ADOS_RUN_DIR` is unset or empty.
+/// The Linux run directory: the registry's path prefix, and the run
+/// directory on Linux when `ADOS_RUN_DIR` is unset or empty.
 pub const RUN_DIR_DEFAULT: &str = "/run/ados";
 
 /// The environment variable that relocates the run directory.
 pub const RUN_DIR_ENV: &str = "ADOS_RUN_DIR";
 
-/// The agent config file when `ADOS_CONFIG` is unset or empty.
+/// The agent config file on Linux when `ADOS_CONFIG` is unset or empty.
 pub const CONFIG_DEFAULT: &str = "/etc/ados/config.yaml";
 
 /// The environment variable that relocates the agent config file.
 pub const CONFIG_ENV: &str = "ADOS_CONFIG";
 
-/// The persistent config directory when `ADOS_ETC_DIR` is unset or empty.
+/// The persistent config directory on Linux when `ADOS_ETC_DIR` is unset or empty.
 pub const ETC_DIR_DEFAULT: &str = "/etc/ados";
 
 /// The environment variable that relocates the persistent config directory.
 pub const ETC_DIR_ENV: &str = "ADOS_ETC_DIR";
+
+/// The persistent data directory on Linux when `ADOS_DATA_DIR` is unset or empty.
+pub const DATA_DIR_DEFAULT: &str = "/var/lib/ados";
+
+/// The environment variable that relocates the persistent data directory.
+pub const DATA_DIR_ENV: &str = "ADOS_DATA_DIR";
+
+/// The log directory on Linux when `ADOS_LOG_DIR` is unset or empty.
+pub const LOG_DIR_DEFAULT: &str = "/var/log/ados";
+
+/// The environment variable that relocates the log directory.
+pub const LOG_DIR_ENV: &str = "ADOS_LOG_DIR";
+
+/// The installed binaries directory on Linux when `ADOS_BIN_DIR` is unset or empty.
+pub const BIN_DIR_DEFAULT: &str = "/opt/ados/bin";
+
+/// The environment variable that relocates the installed binaries directory.
+pub const BIN_DIR_ENV: &str = "ADOS_BIN_DIR";
 
 /// One registered state sidecar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,13 +305,86 @@ pub const SOCKETS: &[SocketPath] = &[
     SocketPath { id: "plugin-events", path: "/run/ados/plugin-host/_events.sock", owner: "ados-plugin-host", slow_client: None },
 ];
 
-/// The run directory: `ADOS_RUN_DIR` when set and non-empty, else
-/// [`RUN_DIR_DEFAULT`].
-pub fn run_dir() -> PathBuf {
-    std::env::var_os(RUN_DIR_ENV)
+/// A per-host root directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Root {
+    /// Persistent configuration (`/etc/ados`).
+    Config,
+    /// Sockets and sidecars (`/run/ados`).
+    Run,
+    /// Persistent data and stores (`/var/lib/ados`).
+    Data,
+    /// Log files (`/var/log/ados`).
+    Logs,
+    /// Installed binaries (`/opt/ados/bin`).
+    Bin,
+}
+
+/// The host's default for `root`: the Linux directories on Linux and other
+/// Unix hosts.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn host_root(root: Root) -> PathBuf {
+    PathBuf::from(match root {
+        Root::Config => ETC_DIR_DEFAULT,
+        Root::Run => RUN_DIR_DEFAULT,
+        Root::Data => DATA_DIR_DEFAULT,
+        Root::Logs => LOG_DIR_DEFAULT,
+        Root::Bin => BIN_DIR_DEFAULT,
+    })
+}
+
+/// The host's default for `root`: per-user directories under
+/// `~/Library` on macOS, so nothing needs elevation.
+#[cfg(target_os = "macos")]
+pub fn host_root(root: Root) -> PathBuf {
+    let home = std::env::var_os("HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(RUN_DIR_DEFAULT))
+        .unwrap_or_else(std::env::temp_dir);
+    let support = home
+        .join("Library")
+        .join("Application Support")
+        .join("ADOS");
+    match root {
+        Root::Config | Root::Data => support,
+        Root::Run => support.join("run"),
+        Root::Logs => home.join("Library").join("Logs").join("ADOS"),
+        Root::Bin => home.join(".ados").join("bin"),
+    }
+}
+
+/// The host's default for `root`: per-user directories under `%APPDATA%`
+/// and `%LOCALAPPDATA%` on Windows, so nothing needs elevation.
+#[cfg(windows)]
+pub fn host_root(root: Root) -> PathBuf {
+    let base = |var: &str| {
+        std::env::var_os(var)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+    };
+    let local = base("LOCALAPPDATA").join("ADOS");
+    match root {
+        Root::Config => base("APPDATA").join("ADOS"),
+        Root::Run => local.join("run"),
+        Root::Data => local,
+        Root::Logs => local.join("logs"),
+        Root::Bin => local.join("bin"),
+    }
+}
+
+/// `env` when set and non-empty, else `fallback`.
+fn env_or(env: &str, fallback: impl FnOnce() -> PathBuf) -> PathBuf {
+    std::env::var_os(env)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(fallback)
+}
+
+/// The run directory: `ADOS_RUN_DIR` when set and non-empty, else the
+/// host's [`Root::Run`].
+pub fn run_dir() -> PathBuf {
+    env_or(RUN_DIR_ENV, || host_root(Root::Run))
 }
 
 /// The registered sidecar with this id.
@@ -305,34 +397,50 @@ pub fn socket(id: &str) -> Option<&'static SocketPath> {
     SOCKETS.iter().find(|s| s.id == id)
 }
 
-/// Resolve a registry path: a `/run/ados/...` path moves under [`run_dir`], any
-/// other absolute path is returned as registered.
+/// Resolve a registry path: a `/run/ados/...` path moves under [`run_dir`], an
+/// `/etc/ados/...` one under [`etc_dir`] and a `/var/lib/ados/...` one under
+/// [`data_dir`]; any other absolute path is returned as registered.
 pub fn resolve(path: &str) -> PathBuf {
-    match path
-        .strip_prefix(RUN_DIR_DEFAULT)
-        .and_then(|r| r.strip_prefix('/'))
-    {
-        Some(rest) => run_dir().join(rest),
-        None => PathBuf::from(path),
+    let under = |prefix: &str| path.strip_prefix(prefix).and_then(|r| r.strip_prefix('/'));
+    if let Some(rest) = under(RUN_DIR_DEFAULT) {
+        run_dir().join(rest)
+    } else if let Some(rest) = under(ETC_DIR_DEFAULT) {
+        etc_dir().join(rest)
+    } else if let Some(rest) = under(DATA_DIR_DEFAULT) {
+        data_dir().join(rest)
+    } else {
+        PathBuf::from(path)
     }
 }
 
 /// The agent config file: `ADOS_CONFIG` when set and non-empty, else
-/// [`CONFIG_DEFAULT`].
+/// `config.yaml` in the host's [`Root::Config`] ([`CONFIG_DEFAULT`] on Linux).
 pub fn config_path() -> PathBuf {
-    std::env::var_os(CONFIG_ENV)
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(CONFIG_DEFAULT))
+    env_or(CONFIG_ENV, || host_root(Root::Config).join("config.yaml"))
 }
 
-/// The persistent config directory: `ADOS_ETC_DIR` when set and non-empty, else
-/// [`ETC_DIR_DEFAULT`].
+/// The persistent config directory: `ADOS_ETC_DIR` when set and non-empty,
+/// else the host's [`Root::Config`].
 pub fn etc_dir() -> PathBuf {
-    std::env::var_os(ETC_DIR_ENV)
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(ETC_DIR_DEFAULT))
+    env_or(ETC_DIR_ENV, || host_root(Root::Config))
+}
+
+/// The persistent data directory: `ADOS_DATA_DIR` when set and non-empty,
+/// else the host's [`Root::Data`].
+pub fn data_dir() -> PathBuf {
+    env_or(DATA_DIR_ENV, || host_root(Root::Data))
+}
+
+/// The log directory: `ADOS_LOG_DIR` when set and non-empty, else the host's
+/// [`Root::Logs`].
+pub fn log_dir() -> PathBuf {
+    env_or(LOG_DIR_ENV, || host_root(Root::Logs))
+}
+
+/// The installed binaries directory: `ADOS_BIN_DIR` when set and non-empty,
+/// else the host's [`Root::Bin`].
+pub fn bin_dir() -> PathBuf {
+    env_or(BIN_DIR_ENV, || host_root(Root::Bin))
 }
 
 /// The resolved path of a registered sidecar or socket id. An id with no
