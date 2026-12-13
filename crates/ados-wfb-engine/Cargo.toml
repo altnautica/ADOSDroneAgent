@@ -25,6 +25,7 @@ argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 hex = { workspace = true }
+proptest = "1"
 serde = { workspace = true }
 serde_json = { workspace = true }
 

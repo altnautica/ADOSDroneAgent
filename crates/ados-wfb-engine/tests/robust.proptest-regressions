@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2884b734770aff71dd49efbd2eb46f69678e4cebe7aee0ec00455f14c6004fc7 # shrinks to payloads = [[], [], [], []], (k, n) = (1, 2), damages = [Duplicate(Index(2049638230412172402)), Swap(Index(3689348814741910324), Index(11068046444225730970))]

@@ -702,6 +702,29 @@ proptest! {
     fn arbitrary_input_never_panics(data in proptest::collection::vec(any::<u8>(), 0..64)) {
         let _ = decode(&data);
     }
+
+    /// A valid frame with bytes flipped, then cut short: either decoded
+    /// within the bytes given or refused, by both decoders alike.
+    #[test]
+    fn damaged_frames_are_decoded_in_bounds_or_refused(
+        m in msg(),
+        flips in proptest::collection::vec((any::<proptest::sample::Index>(), 1u8..), 0..4),
+        cut in any::<proptest::sample::Index>(),
+    ) {
+        let mut buf = Vec::new();
+        try_encode(&m, &mut buf).unwrap();
+        for (at, v) in flips {
+            let i = at.index(buf.len());
+            buf[i] ^= v;
+        }
+        buf.truncate(cut.index(buf.len() + 1));
+        let slice = decode(&buf);
+        if let Ok((_, used)) = &slice {
+            prop_assert!(*used <= buf.len());
+        }
+        let owned = decode_bytes(&Bytes::from(buf));
+        prop_assert_eq!(slice.is_ok(), owned.is_ok());
+    }
 }
 
 #[test]

@@ -201,6 +201,29 @@ fn losses_beyond_parity_cost_only_that_block() {
 }
 
 #[test]
+fn whole_lost_blocks_are_skipped_and_counted() {
+    let keys = generate_keys().unwrap();
+    let (mut tx, mut rx) = plane(&keys, 1, 2, 0);
+    let sent = payloads(10, &mut Rng(7));
+    let frames = send_all(&mut tx, &sent);
+    // Blocks 3, 4 and 5 lose both fragments, so the receiver jumps three
+    // blocks at once.
+    let kept: Vec<OutFrame> = frames
+        .into_iter()
+        .filter(|f| fragment_of(f).is_none_or(|(block, _)| !(3..=5).contains(&block)))
+        .collect();
+    let got = receive(&mut rx, &kept, &RxMeta::default());
+    let want: Vec<Vec<u8>> = sent
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !(3..=5).contains(i))
+        .map(|(_, p)| p.clone())
+        .collect();
+    assert_eq!(got, want);
+    assert_eq!(rx.stats().packets_lost, 3);
+}
+
+#[test]
 fn duplicate_frames_from_two_adapters_deliver_once() {
     let keys = generate_keys().unwrap();
     let (mut tx, mut rx) = plane(&keys, 8, 12, 0);

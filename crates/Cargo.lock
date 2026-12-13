@@ -1138,6 +1138,7 @@ dependencies = [
  "hex",
  "libc",
  "poly1305 0.9.1",
+ "proptest",
  "serde",
  "serde_json",
  "sha1 0.11.0",

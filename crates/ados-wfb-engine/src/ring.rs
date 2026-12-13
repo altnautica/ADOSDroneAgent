@@ -143,7 +143,7 @@ impl Ring {
         for i in 0..new_blocks {
             ring_idx = self.ring_push(stats, out);
             let item = &mut self.items[ring_idx];
-            item.block_idx = block_idx + (i + 1 - new_blocks) as u64;
+            item.block_idx = block_idx - (new_blocks - 1 - i) as u64;
             item.to_send = 0;
             item.held = 0;
             item.present.fill(false);
