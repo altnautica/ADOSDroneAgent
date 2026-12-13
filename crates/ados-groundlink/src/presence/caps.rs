@@ -4,7 +4,7 @@
 //! not advertise (the kernel path) and while no pair key reads cleanly.
 
 use ados_radio::hop::caps::{
-    build_radio_caps, is_narrowband, slot_clock_us_at, RadioCaps, CAPS_INTERVAL,
+    build_radio_caps, is_narrowband, slot_clock_us_at, RadioCaps, CAPS_INTERVAL, FLAG_KEYED_HOP,
 };
 use ados_radio::hop::width_switch::WidthFollower;
 
@@ -16,11 +16,12 @@ const BIND_RETRY: Duration = Duration::from_secs(5);
 
 /// Run for the service's lifetime. `base_width_mhz` is the configured data
 /// width: a narrowband width is fixed by the firmware both ends loaded, so
-/// the handshake is not followed then.
+/// the handshake is not followed then. `keyed` advertises keyed hopping.
 pub async fn caps_follow_loop(
     cache: GsPresenceCache,
     radio: Arc<dyn GroundRadio>,
     base_width_mhz: u8,
+    keyed: bool,
 ) {
     let sock = loop {
         match UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0)).await {
@@ -46,8 +47,11 @@ pub async fn caps_follow_loop(
                     }
                 }
                 let clock = slot_clock_us_at(now);
-                let advert =
+                let mut advert =
                     follower.advert(RadioCaps::advertise(&local, exchange.own_hash(), clock));
+                if keyed {
+                    advert.flags |= FLAG_KEYED_HOP;
+                }
                 if let Err(e) = sock.send_to(&build_radio_caps(&advert, &key), target).await {
                     tracing::debug!(error = %e, "ground_caps_send_failed");
                 }

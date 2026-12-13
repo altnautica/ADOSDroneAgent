@@ -36,6 +36,9 @@ pub const CAPS_FRESH: Duration = Duration::from_secs(5);
 
 /// `flags` bit 0: a width switch to the single width in `widths` is pending.
 pub const FLAG_SWITCH_PENDING: u8 = 1 << 0;
+/// `flags` bit 1: this node runs keyed hopping (`video.wfb.hop_mode: keyed`).
+/// Both ends must set it before either leaves the coordinated hop.
+pub const FLAG_KEYED_HOP: u8 = 1 << 1;
 
 /// The baseline width every node supports.
 pub const BASELINE_WIDTH_MHZ: u8 = 20;
@@ -233,6 +236,8 @@ pub fn width_shared(local: &LocalCaps, peer: &RadioCaps, width_mhz: u8) -> bool 
 pub struct CapsExchange {
     own_hash: [u8; 8],
     peer: Mutex<Option<(RadioCaps, Instant, u64)>>,
+    /// Keyed hopping is moving the radio: the coordinated hop stands down.
+    keyed_active: std::sync::atomic::AtomicBool,
 }
 
 /// The exchange of this node, identified by its device id.
@@ -247,7 +252,18 @@ impl CapsExchange {
         Self {
             own_hash: device_id_hash(device_id),
             peer: Mutex::new(None),
+            keyed_active: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// Whether keyed hopping is moving the radio now.
+    pub fn keyed_active(&self) -> bool {
+        self.keyed_active.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn set_keyed_active(&self, on: bool) {
+        self.keyed_active
+            .store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// This node's sender identity.

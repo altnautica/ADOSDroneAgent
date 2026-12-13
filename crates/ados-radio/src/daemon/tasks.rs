@@ -23,8 +23,8 @@ use crate::watchdog::{
 use super::bringup::GroupCtx;
 use super::heartbeat::spawn_heartbeat;
 use super::hop_supervisor::{
-    emit_presence_beacons, proof_only_listener, run_caps_leader, run_hop_supervisor,
-    write_hop_key_unavailable,
+    emit_presence_beacons, keyed_hopper, keyed_schedule, proof_only_listener, run_caps_leader,
+    run_hop_supervisor, write_hop_key_unavailable, BackendRadio,
 };
 use super::service::Service;
 
@@ -293,7 +293,16 @@ impl GroupTasks {
         let beacon_device = device_id.clone();
         let caps_backend = svc.backend.clone();
         let caps_width = svc.cfg.data_width_mhz();
+        let caps_keyed = svc.cfg.keyed_hop();
         let caps_leader_exchange = caps_exchange.clone();
+        let keyed_backend = svc.backend.clone();
+        let keyed_region = svc.posture.clone();
+        let keyed_sched = g
+            .pair_key
+            .as_ref()
+            .and_then(|k| keyed_schedule(svc.cfg, k, &g.enabled_channels));
+        let keyed_exchange = caps_exchange.clone();
+        let keyed_home = g.rendezvous_ch;
         let beacon = tokio::spawn(async move {
             match beacon_key {
                 // The RadioCaps loop shares the beacon task: both advertise
@@ -312,10 +321,30 @@ impl GroupTasks {
                             &beacon_iface,
                             caps_backend,
                             caps_width,
+                            caps_keyed,
                             &key,
                             caps_leader_exchange,
-                            beacon_cancel,
+                            beacon_cancel.clone(),
                         ),
+                        async {
+                            match &keyed_sched {
+                                Some(s) => {
+                                    let radio = BackendRadio {
+                                        backend: &*keyed_backend,
+                                        region: &keyed_region,
+                                    };
+                                    keyed_hopper(
+                                        &radio,
+                                        s,
+                                        &keyed_exchange,
+                                        keyed_home,
+                                        beacon_cancel.clone(),
+                                    )
+                                    .await
+                                }
+                                None => beacon_cancel.wait().await,
+                            }
+                        },
                     );
                 }
                 // No usable key: a beacon nobody can verify is worse than none.

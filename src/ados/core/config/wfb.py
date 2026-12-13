@@ -221,6 +221,13 @@ class WfbConfig(BaseModel):
     width_mhz: int = Field(default=20, ge=0, le=U8_MAX)
     # Userspace backend: transmit without clear-channel assessment.
     cca_disabled: bool = True
+    # Userspace backend: `coordinated` hops by announce and acknowledgement on
+    # link trouble; `keyed` walks `hop_set` one channel per `hop_slot_ms` slot in
+    # a keyed order once both ends advertise it, else stays coordinated.
+    hop_mode: str = "coordinated"
+    # Keyed hopping channel set and slot length; both ends must match.
+    hop_set: list[int] = Field(default=[149, 153, 157, 161, 165])
+    hop_slot_ms: int = Field(default=20, ge=0, le=U16_MAX)
     # Auxiliary low-rate MAVLink/status link carried beside video.
     aux_enable: bool = True
     aux_tx_port: int = Field(default=5602, ge=0, le=U16_MAX)

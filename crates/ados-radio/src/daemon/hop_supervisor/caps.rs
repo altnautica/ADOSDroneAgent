@@ -7,7 +7,7 @@ use super::*;
 use crate::backend::{LivePlanes, RadioBackend};
 use crate::hop::caps::{
     build_radio_caps, is_narrowband, negotiate, slot_clock_us_at, CapsExchange, LinkPhy, RadioCaps,
-    BASELINE_WIDTH_MHZ, CAPS_INTERVAL,
+    BASELINE_WIDTH_MHZ, CAPS_INTERVAL, FLAG_KEYED_HOP,
 };
 use crate::hop::width_switch::WidthLeader;
 
@@ -17,6 +17,7 @@ pub(crate) async fn run_caps_leader(
     iface: &str,
     backend: DynBackend,
     want_width: u8,
+    keyed: bool,
     pair_key: &[u8; 32],
     exchange: Arc<CapsExchange>,
     cancel: Shutdown,
@@ -24,16 +25,20 @@ pub(crate) async fn run_caps_leader(
     let Ok(control) = LoopbackControl::bind(iface, backend.clone()).await else {
         return;
     };
-    caps_leader_on(&control, &*backend, want_width, pair_key, &exchange, cancel).await;
+    caps_leader_on(
+        &control, &*backend, want_width, keyed, pair_key, &exchange, cancel,
+    )
+    .await;
 }
 
 /// The loop over `control`. `want_width` is the configured data width: 40
 /// MHz is led through the handshake, a narrowband width is fixed by the
-/// firmware both ends loaded.
+/// firmware both ends loaded. `keyed` advertises keyed hopping.
 pub async fn caps_leader_on<C: ControlPlane>(
     control: &C,
     backend: &(dyn RadioBackend<Planes = LivePlanes> + Send + Sync),
     want_width: u8,
+    keyed: bool,
     pair_key: &[u8; 32],
     exchange: &CapsExchange,
     cancel: Shutdown,
@@ -68,8 +73,11 @@ pub async fn caps_leader_on<C: ControlPlane>(
                 if applied != Some(phy) && backend.apply_link_phy(phy).await {
                     applied = Some(phy);
                 }
-                let advert =
+                let mut advert =
                     leader.advert(RadioCaps::advertise(&local, exchange.own_hash(), clock));
+                if keyed {
+                    advert.flags |= FLAG_KEYED_HOP;
+                }
                 control
                     .send_control(&build_radio_caps(&advert, pair_key))
                     .await;

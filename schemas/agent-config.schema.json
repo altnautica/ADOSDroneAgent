@@ -3664,8 +3664,17 @@
             "fleet_id": 1,
             "fleet_slot": 0,
             "hop_loss_threshold_percent": 10.0,
+            "hop_mode": "coordinated",
             "hop_period_seconds": 60,
             "hop_rssi_threshold_dbm": -75.0,
+            "hop_set": [
+              149,
+              153,
+              157,
+              161,
+              165
+            ],
+            "hop_slot_ms": 20,
             "interface": "",
             "mcs_index": 1,
             "pair_rearm": {
@@ -4343,6 +4352,11 @@
           "title": "Hop Loss Threshold Percent",
           "type": "number"
         },
+        "hop_mode": {
+          "default": "coordinated",
+          "title": "Hop Mode",
+          "type": "string"
+        },
         "hop_period_seconds": {
           "default": 60,
           "maximum": 3600,
@@ -4356,6 +4370,27 @@
           "minimum": -100,
           "title": "Hop Rssi Threshold Dbm",
           "type": "number"
+        },
+        "hop_set": {
+          "default": [
+            149,
+            153,
+            157,
+            161,
+            165
+          ],
+          "items": {
+            "type": "integer"
+          },
+          "title": "Hop Set",
+          "type": "array"
+        },
+        "hop_slot_ms": {
+          "default": 20,
+          "maximum": 65535,
+          "minimum": 0,
+          "title": "Hop Slot Ms",
+          "type": "integer"
         },
         "interface": {
           "default": "",
@@ -5144,8 +5179,17 @@
           "fleet_id": 1,
           "fleet_slot": 0,
           "hop_loss_threshold_percent": 10.0,
+          "hop_mode": "coordinated",
           "hop_period_seconds": 60,
           "hop_rssi_threshold_dbm": -75.0,
+          "hop_set": [
+            149,
+            153,
+            157,
+            161,
+            165
+          ],
+          "hop_slot_ms": 20,
           "interface": "",
           "mcs_index": 1,
           "pair_rearm": {

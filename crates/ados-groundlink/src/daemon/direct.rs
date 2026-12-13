@@ -83,7 +83,20 @@ pub(super) async fn run_direct(
         presence_cache.clone(),
         backend.manager().radio().clone(),
         config.data_width_mhz(),
+        config.keyed_hop(),
     ));
+    // Keyed hopping: follow the drone's slot schedule while both ends run it.
+    if config.keyed_hop() {
+        tokio::spawn(presence::keyed_follow_loop(
+            presence_cache.clone(),
+            backend.manager().radio().clone(),
+            backend.channel_setter(),
+            radio_group.clone(),
+            config.hop_set.clone(),
+            config.hop_slot_ms,
+            config.rendezvous_channel.unwrap_or(config.channel),
+        ));
+    }
     // Export the GS-side hop-supervisor snapshot (band + hop-follow history) to
     // /run/ados/hop-supervisor.json so the REST layer + the on-box channel-hops
     // page read the same surface the Python listener produced. Service-wide, so

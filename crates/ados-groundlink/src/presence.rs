@@ -39,6 +39,7 @@ mod cache;
 mod caps;
 mod emit;
 mod follow;
+mod keyed;
 mod listen;
 pub use caps::caps_follow_loop;
 pub use emit::{
@@ -50,6 +51,7 @@ pub use follow::{
     handle_control_frame_on, handle_provisional_frame, hop_follow_refusal, ControlPort,
     FOLLOW_VERIFY_WINDOW,
 };
+pub use keyed::keyed_follow_loop;
 pub use listen::{listen_loop, listen_supervisor, provisional_listen_supervisor};
 
 /// Beacon cadence (10 s, matching the air side).

@@ -33,6 +33,7 @@ use crate::config::WfbConfig;
 
 mod caps;
 mod execute;
+mod keyed;
 mod presence;
 mod radio;
 mod sidecars;
@@ -42,6 +43,7 @@ pub use async_trait::async_trait;
 pub use caps::caps_leader_on;
 pub(crate) use caps::run_caps_leader;
 use execute::*;
+pub use keyed::{keyed_hopper, keyed_schedule, BackendRadio, KeyedRadio};
 pub use presence::emit_presence_beacons_on;
 use presence::*;
 pub(crate) use presence::{emit_presence_beacons, proof_only_listener};
@@ -254,7 +256,7 @@ pub async fn run_hop_loop<R: HopRadio>(
         rx_proof,
         proof_reference,
         ack_tx,
-        caps,
+        caps.clone(),
         cancel.clone(),
     ));
 
@@ -298,6 +300,10 @@ pub async fn run_hop_loop<R: HopRadio>(
         tokio::select! {
             biased;
             _ = hop_tick.tick() => {
+                // Keyed hopping owns the channel while it runs.
+                if caps.keyed_active() {
+                    continue;
+                }
                 // Never change channel while a bind owns the adapter: the bind
                 // stops the normal wfb unit so its bind profile can own the radio
                 // exclusively, and a racing iw-channel + wfb_tx restart would
@@ -341,8 +347,9 @@ pub async fn run_hop_loop<R: HopRadio>(
             }
             // Reactive trigger + peer-stale return-to-home (every 5 s).
             _ = stale_tick.tick() => {
-                // Suppress all actuation during a bind, same as the periodic arm.
-                if radio.bind_active() {
+                // Suppress all actuation during a bind, same as the periodic arm,
+                // and while keyed hopping owns the channel.
+                if radio.bind_active() || caps.keyed_active() {
                     continue;
                 }
                 // Reactive: the live link crossed a loss/RSSI threshold. Gated on
@@ -424,6 +431,15 @@ pub async fn run_hop_loop<R: HopRadio>(
                         s.peer().is_some() && !s.peer_is_stale(),
                         enabled_opt,
                     )
+                };
+                // Keyed hopping owns the channel while it runs: a manual hop is
+                // refused rather than fought over.
+                let verdict = if caps.keyed_active() {
+                    HopVerdict::Rejected {
+                        reason: "keyed hopping",
+                    }
+                } else {
+                    verdict
                 };
                 // Reply BEFORE the announce so the socket returns promptly. A
                 // dropped receiver (the client hung up) is fine — the hop still

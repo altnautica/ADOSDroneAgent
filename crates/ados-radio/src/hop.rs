@@ -265,6 +265,7 @@ pub fn parse_hop_announce(pkt: &[u8], pair_key: &[u8; 32]) -> Option<(u8, &'stat
 }
 
 pub mod caps;
+pub mod keyed;
 mod state;
 pub mod width_switch;
 pub use state::{respawn_channel, HopHistoryEntry, HopState};

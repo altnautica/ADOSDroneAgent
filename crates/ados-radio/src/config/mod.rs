@@ -270,6 +270,20 @@ pub struct WfbConfig {
     /// `video.wfb.cca_disabled`.
     #[serde(default = "default_true")]
     pub cca_disabled: bool,
+    /// Userspace backend only: `coordinated` (the default) hops by announce and
+    /// acknowledgement on link trouble; `keyed` walks `hop_set` one channel per
+    /// `hop_slot_ms` slot in a keyed order once both ends advertise it, and
+    /// falls back to coordinated otherwise. Read from `video.wfb.hop_mode`.
+    #[serde(default = "default_hop_mode")]
+    pub hop_mode: String,
+    /// Keyed hopping's channel set (intersected with the regulatory set). Both
+    /// ends must list the same channels. Read from `video.wfb.hop_set`.
+    #[serde(default = "default_hop_set")]
+    pub hop_set: Vec<u8>,
+    /// Keyed hopping's slot length, milliseconds (10 to 1000). Both ends must
+    /// match. Read from `video.wfb.hop_slot_ms`.
+    #[serde(default = "default_hop_slot_ms")]
+    pub hop_slot_ms: u16,
 }
 
 fn default_adapter() -> String {
@@ -280,9 +294,26 @@ fn default_width_mhz() -> u8 {
     20
 }
 
+fn default_hop_mode() -> String {
+    "coordinated".to_owned()
+}
+
+fn default_hop_set() -> Vec<u8> {
+    vec![149, 153, 157, 161, 165]
+}
+
+fn default_hop_slot_ms() -> u16 {
+    20
+}
+
 impl WfbConfig {
     /// The configured data-plane width when it is one the backend runs, else
     /// the 20 MHz baseline.
+    /// Keyed hopping is configured.
+    pub fn keyed_hop(&self) -> bool {
+        self.hop_mode == crate::hop::keyed::HOP_MODE_KEYED
+    }
+
     pub fn data_width_mhz(&self) -> u8 {
         match self.width_mhz {
             5 | 10 | 20 | 40 => self.width_mhz,
@@ -331,6 +362,9 @@ impl Default for WfbConfig {
             adapter: default_adapter(),
             width_mhz: default_width_mhz(),
             cca_disabled: true,
+            hop_mode: default_hop_mode(),
+            hop_set: default_hop_set(),
+            hop_slot_ms: default_hop_slot_ms(),
         }
     }
 }
