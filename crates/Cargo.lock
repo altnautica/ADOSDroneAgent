@@ -438,6 +438,7 @@ dependencies = [
  "ados-proc",
  "ados-protocol",
  "ados-radio",
+ "ados-radio-wire",
  "ados-supervisor",
  "ados-video",
  "anyhow",
