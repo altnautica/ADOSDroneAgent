@@ -88,6 +88,12 @@ pub struct Wfb {
     pub fec_recovered: Option<i64>,
     pub fec_failed: Option<i64>,
     pub link_diag: Option<String>,
+    /// `kernel` or `userspace`, `None` before an adapter scan ran.
+    pub backend: Option<String>,
+    /// The userspace radio driver's version.
+    pub radiod_version: Option<String>,
+    /// The radio's own measure of its last channel change, microseconds.
+    pub hop_us_last: Option<i64>,
     pub ground: bool,
     /// A ground station re-pairing because its drone is on the air with a
     /// different key (`pair_rearm` running with cause `mis_keyed`): the
@@ -122,6 +128,9 @@ impl Wfb {
             fec_recovered: i(v, "fec_recovered"),
             fec_failed: i(v, "fec_failed"),
             link_diag: s(v, "link_diag"),
+            backend: s(v, "backend"),
+            radiod_version: s(v, "radiod_version"),
+            hop_us_last: i(v, "hop_us_last"),
             ground: v.get("profile").and_then(Value::as_str) == Some("ground_station"),
             repairing: v.get("profile").and_then(Value::as_str) == Some("ground_station")
                 && repairing_mis_keyed(v.get("pair_rearm")),

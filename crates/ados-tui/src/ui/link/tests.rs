@@ -285,3 +285,19 @@ fn a_drone_says_its_delivered_fleet_slot_applies_after_landing() {
     let text = draw(&mut app, 120, 40);
     assert!(!text.contains("fleet slot"), "{text}");
 }
+
+#[test]
+fn the_radio_path_names_the_driver_and_only_once_reported() {
+    use crate::model::link::Wfb;
+    let path = |v: Value| super::radio_path(&Wfb::from_value(&v));
+    assert_eq!(path(json!({"state": "connected"})), None);
+    assert_eq!(
+        path(json!({"backend": "kernel"})).as_deref(),
+        Some("kernel driver")
+    );
+    assert_eq!(
+        path(json!({"backend": "userspace", "radiod_version": "0.3.1", "hop_us_last": 2400}))
+            .as_deref(),
+        Some("userspace driver 0.3.1 · retune 2.4 ms")
+    );
+}

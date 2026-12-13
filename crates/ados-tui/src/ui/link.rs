@@ -39,6 +39,24 @@ fn region_label(domain: Option<&str>) -> String {
     }
 }
 
+/// The radio path on one line: the kernel driver, or the userspace driver with
+/// its version and last retune time. `None` before the radio reports it.
+fn radio_path(w: &Wfb) -> Option<String> {
+    match w.backend.as_deref()? {
+        "userspace" => {
+            let mut s = "userspace driver".to_string();
+            if let Some(v) = &w.radiod_version {
+                s.push_str(&format!(" {v}"));
+            }
+            if let Some(us) = w.hop_us_last {
+                s.push_str(&format!(" · retune {:.1} ms", us as f64 / 1000.0));
+            }
+            Some(s)
+        }
+        other => Some(format!("{other} driver")),
+    }
+}
+
 /// The ground station's received video on one line: stream state, codec,
 /// viewers and the SEI glass-to-glass latency, from `GET /api/video` and
 /// `GET /api/video/latency`. A reading the agent does not give is a dash.
@@ -153,6 +171,9 @@ impl LinkTab {
                 adapter
             },
         ));
+        if let Some(path) = radio_path(w) {
+            lines.push(kv_text(t, "Path", W, path));
+        }
         let actual = match (w.actual_channel, w.channel) {
             (Some(a), Some(c)) if a != c => format!(" (home {c})"),
             _ => String::new(),
