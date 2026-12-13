@@ -15,7 +15,7 @@ use tokio::io::unix::AsyncFd;
 use tokio::io::Interest;
 
 use super::super::tun_linux::{self, ip, Kind};
-use super::super::{chains, connect, lost, posture_region, tx_msg};
+use super::super::{budget_qdbm, chains, connect, lost, posture_region, tx_msg};
 use super::{
     in_mesh_window, node_link_id, port_filter, rate, tap_mtu, MeshArgs, MeshRadio, MAX_PEERS,
     MESH_IFNAME, MESH_PORT,
@@ -54,12 +54,7 @@ async fn control(
         fast: false,
     };
     request(client, tune, "channel").await?;
-    let dbm = if posture.is_unrestricted() {
-        cfg.tx_power_dbm
-    } else {
-        cfg.tx_power_dbm.min(cfg.tx_power_max_dbm)
-    };
-    let qdbm = i16::from(dbm) * 4;
+    let qdbm = budget_qdbm(cfg);
     request(client, Msg::SetTxPower { id, qdbm }, "power").await
 }
 

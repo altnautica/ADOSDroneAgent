@@ -188,12 +188,7 @@ async fn bring_up(
         fast: false,
     };
     request(client, tune, "channel").await?;
-    let dbm = if posture.is_unrestricted() {
-        cfg.tx_power_dbm
-    } else {
-        cfg.tx_power_dbm.min(cfg.tx_power_max_dbm)
-    };
-    let qdbm = i16::from(dbm) * 4;
+    let qdbm = super::plane_proc::budget_qdbm(cfg);
     request(client, Msg::SetTxPower { id, qdbm }, "power").await
 }
 

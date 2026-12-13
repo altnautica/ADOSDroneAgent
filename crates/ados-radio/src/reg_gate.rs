@@ -138,6 +138,13 @@ impl Posture {
     pub fn is_unrestricted(&self) -> bool {
         self.domain_to_set.is_empty()
     }
+
+    /// The ISO country a userspace radio is pinned to under this posture;
+    /// `None` under the unrestricted posture.
+    pub fn pinned_country(&self) -> Option<[u8; 2]> {
+        let d = self.domain_to_set.as_bytes();
+        (d.len() == 2 && !self.is_unrestricted()).then(|| [d[0], d[1]])
+    }
 }
 
 #[cfg(test)]
@@ -248,6 +255,7 @@ mod tests {
         assert_eq!(unrestricted.wanted_domain, "GB");
         assert!(!unrestricted.strict);
         assert!(unrestricted.is_unrestricted());
+        assert_eq!(unrestricted.pinned_country(), None);
         // No configured fallback → the default domain.
         assert_eq!(
             Posture::resolve(&RegulatoryConfig::default(), None, true).wanted_domain,
@@ -265,6 +273,7 @@ mod tests {
             assert_eq!(p.wanted_domain, "IN");
             assert_eq!(p.strict, cfg_strict);
             assert!(!p.is_unrestricted());
+            assert_eq!(p.pinned_country(), Some(*b"IN"));
         }
     }
 

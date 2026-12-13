@@ -98,14 +98,24 @@ fn channel_filter(cid: u32) -> ([u8; RX_MATCH_LEN], [u8; RX_MATCH_LEN]) {
 
 /// The regulatory mode and country an adapter takes under the
 /// operating-region posture: pinned to its country, or unrestricted.
+/// The configured link power in quarter dBm, inside the power budget
+/// (`1..=tx_power_max_dbm`) under either posture: the budget guards the
+/// adapter's supply, and the region's legal limit is the radio driver's to
+/// apply once the posture's regulatory mode is set.
+pub(crate) fn budget_qdbm(cfg: &crate::config::WfbConfig) -> i16 {
+    let max = cfg.tx_power_max_dbm.max(crate::cmdsock::TX_POWER_MIN_DBM);
+    i16::from(
+        cfg.tx_power_dbm
+            .clamp(crate::cmdsock::TX_POWER_MIN_DBM, max),
+    ) * 4
+}
+
 pub(crate) fn posture_region(
     posture: &crate::reg_gate::Posture,
 ) -> (ados_radio_wire::RegMode, [u8; 2]) {
-    let d = posture.domain_to_set.as_bytes();
-    if d.len() == 2 && !posture.is_unrestricted() {
-        (ados_radio_wire::RegMode::Pinned, [d[0], d[1]])
-    } else {
-        (ados_radio_wire::RegMode::Unrestricted, *b"00")
+    match posture.pinned_country() {
+        Some(c) => (ados_radio_wire::RegMode::Pinned, c),
+        None => (ados_radio_wire::RegMode::Unrestricted, *b"00"),
     }
 }
 

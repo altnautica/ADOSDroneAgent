@@ -173,3 +173,20 @@ async fn a_transmit_plane_turns_udp_into_frames_on_its_adapter() {
     assert_eq!(got.first().map(Vec::as_slice), Some(&b"gcs command"[..]));
     plane.abort();
 }
+
+#[test]
+fn link_power_stays_inside_the_power_budget() {
+    let cfg = |dbm: i8, max: i8| crate::config::WfbConfig {
+        tx_power_dbm: dbm,
+        tx_power_max_dbm: max,
+        ..crate::config::WfbConfig::default()
+    };
+    assert_eq!(super::budget_qdbm(&cfg(10, 15)), 40);
+    assert_eq!(super::budget_qdbm(&cfg(30, 15)), 60, "held at the ceiling");
+    assert_eq!(super::budget_qdbm(&cfg(0, 15)), 4, "held at the floor");
+    assert_eq!(
+        super::budget_qdbm(&cfg(10, 0)),
+        4,
+        "a zero ceiling is the floor"
+    );
+}

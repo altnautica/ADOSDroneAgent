@@ -7,7 +7,7 @@ use std::path::Path;
 use ados_radio_wire::{FwKind, Msg, SecOffset};
 use ados_wfb_engine::{FrameType, KeyPair, OutFrame, RxConfig, Tunnel, TxConfig};
 
-use super::super::{channel_filter, connect, posture_region, tx_msg};
+use super::super::{budget_qdbm, channel_filter, connect, posture_region, tx_msg};
 use super::{configured_channel, link_id, rate, BindProfile, BIND_KEY};
 use crate::backend::userspace::client::{Pushes, RadiodClient};
 use crate::backend::userspace::pick_adapter;
@@ -101,12 +101,7 @@ pub async fn open(p: BindProfile, client_name: String) -> Result<BindRadio, Stri
         fast: false,
     };
     request(&client, tune, "channel").await?;
-    let dbm = if posture.is_unrestricted() {
-        cfg.tx_power_dbm
-    } else {
-        cfg.tx_power_dbm.min(cfg.tx_power_max_dbm)
-    };
-    let qdbm = i16::from(dbm) * 4;
+    let qdbm = budget_qdbm(&cfg);
     request(&client, Msg::SetTxPower { id, qdbm }, "power").await?;
     let (mask, value) = channel_filter(ados_wfb_engine::channel_id(link_id(), p.rx_port));
     request(&client, Msg::SubscribeRx { id, mask, value }, "subscribe").await?;

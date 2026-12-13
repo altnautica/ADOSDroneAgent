@@ -149,12 +149,11 @@ impl UserspaceUsbBackend {
         }
     }
 
-    async fn apply_power(session: &Session, tx: &TxPowerState, region: &Posture) -> Option<i8> {
-        let want = if region.is_unrestricted() {
-            tx.requested()
-        } else {
-            tx.requested().min(tx.max_dbm())
-        };
+    /// Apply the requested power, inside the power budget under either
+    /// posture; the region's legal limit is the radio driver's, set with the
+    /// posture's regulatory mode at open.
+    async fn apply_power(session: &Session, tx: &TxPowerState) -> Option<i8> {
+        let want = tx.requested().min(tx.max_dbm());
         let applied = session
             .set_tx_power(i16::from(want) * 4)
             .await
@@ -167,12 +166,6 @@ impl UserspaceUsbBackend {
 
 fn io(e: impl std::fmt::Display) -> RadioError {
     RadioError::PlanesNotStarted(std::io::Error::other(e.to_string()))
-}
-
-/// The posture's pinned ISO country, if any.
-fn pinned_country(region: &Posture) -> Option<[u8; 2]> {
-    let d = region.domain_to_set.as_bytes();
-    (d.len() == 2 && !region.is_unrestricted()).then(|| [d[0], d[1]])
 }
 
 #[async_trait::async_trait]
@@ -193,7 +186,7 @@ impl RadioBackend for UserspaceUsbBackend {
         let mut session = Session::open(
             &radiod_socket(),
             &self.cfg.adapter,
-            pinned_country(req.region),
+            req.region.pinned_country(),
             phy::fw_for_width(base.width_mhz),
         )
         .await
@@ -204,11 +197,12 @@ impl RadioBackend for UserspaceUsbBackend {
             .map_err(|_| RadioError::ChannelNotLanded {
                 channel: req.channel,
             })?;
-        let tx_dbm = Self::apply_power(&session, req.tx_power, req.region)
-            .await
-            .ok_or(RadioError::NotRadiating {
-                channel: req.channel,
-            })?;
+        let tx_dbm =
+            Self::apply_power(&session, req.tx_power)
+                .await
+                .ok_or(RadioError::NotRadiating {
+                    channel: req.channel,
+                })?;
         if let Err(e) = session.set_cca(req.cfg.cca_disabled).await {
             tracing::warn!(error = %e, "radio.userspace.cca_not_applied");
         }
@@ -265,12 +259,12 @@ impl RadioBackend for UserspaceUsbBackend {
     async fn restore_radiating(
         &self,
         channel: u8,
-        region: &Posture,
+        _region: &Posture,
         tx_power: &TxPowerState,
     ) -> Result<i8, RadioError> {
         let session = self.session()?;
         self.tune(&session, channel, false).await?;
-        Self::apply_power(&session, tx_power, region)
+        Self::apply_power(&session, tx_power)
             .await
             .ok_or(RadioError::NotRadiating { channel })
     }
