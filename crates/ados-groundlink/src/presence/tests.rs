@@ -942,3 +942,34 @@ fn a_beacon_on_the_provisional_lane_never_counts_as_the_linked_drone_s_presence(
     assert_eq!(flag("waiting-drone1"), Some(Some(serde_json::json!(true))));
     assert_eq!(flag("linked-drone1"), Some(None), "absent on a linked peer");
 }
+
+#[tokio::test]
+async fn a_drone_radio_caps_frame_is_recorded_and_a_forged_one_is_not() {
+    use ados_radio::hop::caps::{build_radio_caps, device_id_hash, LocalCaps, RadioCaps};
+
+    let cache = GsPresenceCache::new();
+    let pair_key = test_key();
+    let sock = UdpSocket::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let local = LocalCaps {
+        widths: 0b0_1111,
+        ldpc: true,
+        stbc: true,
+        max_nss: 2,
+        hop_us: 2_000,
+    };
+    let caps = RadioCaps::advertise(&local, device_id_hash("drone-a"), 1);
+    let target = (std::net::Ipv4Addr::LOCALHOST, 9);
+
+    let forged = build_radio_caps(&caps, &derive_pair_key(Some(&[1u8; 64])));
+    handle_control_frame(&sock, &forged, &pair_key, &cache, "", target, None, SOLO).await;
+    assert_eq!(cache.caps().peer_fresh(std::time::Instant::now()), None);
+
+    let frame = build_radio_caps(&caps, &pair_key);
+    handle_control_frame(&sock, &frame, &pair_key, &cache, "", target, None, SOLO).await;
+    assert_eq!(
+        cache.caps().peer_fresh(std::time::Instant::now()),
+        Some(caps)
+    );
+}

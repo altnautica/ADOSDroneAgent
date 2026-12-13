@@ -53,6 +53,19 @@ pub trait GroundRadio: Send + Sync {
 
     /// Hand `iface` back at shutdown.
     fn release<'a>(&'a self, iface: &'a str) -> BoxFuture<'a, ()>;
+
+    /// The radio's capabilities for the RadioCaps this station advertises;
+    /// `None` on a radio that does not advertise (the kernel path).
+    fn local_caps(&self) -> Option<ados_radio::hop::caps::LocalCaps> {
+        None
+    }
+
+    /// Retune every held adapter to `width_mhz` on its channel (where the
+    /// channel has that width), so the data plane the drone sends is received.
+    /// Returns whether it was applied.
+    fn set_data_width(&self, _width_mhz: u8) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
 }
 
 /// The per-adapter bring-up inputs.

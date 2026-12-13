@@ -4,16 +4,19 @@
 //! plane processes attach to the same adapters by USB path.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 use ados_radio::backend::userspace::backend::{
     daemon_adapters, detected, radiod_socket, scanned_record,
 };
 use ados_radio::backend::userspace::client::{Pushes, RadiodClient};
+use ados_radio::backend::userspace::phy::{fw_for_width, land_width, sec_offset};
 use ados_radio::backend::userspace::{RTL8812EU_PID, RTL8812EU_VID};
 use ados_radio::backend::BackendKind;
 use ados_radio::config::RadioAdaptersConfig;
-use ados_radio_wire::{FwKind, Msg, RegMode, SecOffset};
+use ados_radio::hop::caps::LocalCaps;
+use ados_radio_wire::{Caps, Msg, RegMode};
 use tokio::sync::{Mutex, MutexGuard};
 
 use super::{log_channel_set, BoxFuture, GroundRadio, IfaceBringUp, Program};
@@ -37,15 +40,24 @@ struct Inner {
     ctl: Mutex<Option<Ctl>>,
     /// The channel the daemon last confirmed per adapter.
     channels: std::sync::Mutex<HashMap<String, u8>>,
+    /// The caps the daemon reported for the first adapter opened.
+    caps: std::sync::Mutex<Option<Caps>>,
+    /// The data-plane width the adapters tune to where the channel has it,
+    /// MHz; narrowband widths also pick the firmware at open.
+    width: AtomicU8,
 }
 
 /// The radio driver daemon backend of the receive plane.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct UserspaceRadio(Arc<Inner>);
 
 impl UserspaceRadio {
-    pub fn new() -> Self {
-        Self::default()
+    /// A radio whose adapters start at `base_width_mhz`: the configured
+    /// narrowband width, else 20 MHz.
+    pub fn new(base_width_mhz: u8) -> Self {
+        let inner = Inner::default();
+        inner.width.store(base_width_mhz, Ordering::Relaxed);
+        Self(Arc::new(inner))
     }
 }
 
@@ -73,12 +85,20 @@ impl Inner {
         let id = match ctl.ids.get(iface) {
             Some(&id) => id,
             None => {
-                let id = open(&ctl.client, iface, transmit).await?;
+                let (id, caps) = open(&ctl.client, iface, transmit, self.width()).await?;
                 ctl.ids.insert(iface.to_owned(), id);
+                self.caps
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get_or_insert(caps);
                 id
             }
         };
         Ok((guard, id))
+    }
+
+    fn width(&self) -> u8 {
+        self.width.load(Ordering::Relaxed)
     }
 
     fn record_channel(&self, iface: &str, channel: u8) {
@@ -87,7 +107,12 @@ impl Inner {
     }
 }
 
-async fn open(client: &RadiodClient, iface: &str, transmit: bool) -> Result<u32, String> {
+async fn open(
+    client: &RadiodClient,
+    iface: &str,
+    transmit: bool,
+    width_mhz: u8,
+) -> Result<(u32, Caps), String> {
     let list = match client.request(Msg::ListAdapters).await {
         Ok(Msg::AdapterList(l)) => l,
         other => return Err(format!("adapter list: {other:?}")),
@@ -99,12 +124,12 @@ async fn open(client: &RadiodClient, iface: &str, transmit: bool) -> Result<u32,
         .ok_or_else(|| format!("radio driver has no adapter at {iface}"))?;
     let open = Msg::OpenAdapter {
         id,
-        fw: FwKind::Normal,
+        fw: fw_for_width(width_mhz),
         rx: true,
         tx: transmit,
     };
     match client.request(open).await {
-        Ok(Msg::OpenAck { .. }) => Ok(id),
+        Ok(Msg::OpenAck { caps, .. }) => Ok((id, caps)),
         other => Err(format!("open {iface}: {other:?}")),
     }
 }
@@ -116,17 +141,23 @@ async fn expect_ok(client: &RadiodClient, msg: Msg) -> Result<Msg, String> {
     }
 }
 
+/// Tune `id` to `channel` at `width_mhz` where the channel has that width,
+/// else 20 MHz.
 async fn set_channel(
     client: &RadiodClient,
     id: u32,
     channel: u8,
+    width_mhz: u8,
     fast: bool,
 ) -> Result<(), String> {
+    let width_mhz = land_width(channel, width_mhz);
+    let sec = sec_offset(channel, width_mhz)
+        .ok_or_else(|| format!("channel {channel} at {width_mhz} MHz"))?;
     let msg = Msg::SetChannel {
         id,
         number: channel,
-        width_mhz: 20,
-        sec: SecOffset::None,
+        width_mhz,
+        sec,
         fast,
     };
     expect_ok(client, msg).await.map(drop)
@@ -207,13 +238,54 @@ impl GroundRadio for UserspaceRadio {
             }
         })
     }
+
+    fn local_caps(&self) -> Option<LocalCaps> {
+        let caps = (*self.0.caps.lock().unwrap_or_else(|e| e.into_inner()))?;
+        Some(LocalCaps {
+            widths: caps.widths,
+            ldpc: caps.ldpc,
+            stbc: caps.stbc,
+            max_nss: caps.max_nss,
+            hop_us: caps.hop_us_typ,
+        })
+    }
+
+    fn set_data_width(&self, width_mhz: u8) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            self.0.width.store(width_mhz, Ordering::Relaxed);
+            let guard = self.0.ctl.lock().await;
+            let Some(ctl) = guard.as_ref() else {
+                return false;
+            };
+            let channels = self
+                .0
+                .channels
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let mut ok = true;
+            for (iface, &id) in &ctl.ids {
+                let Some(&channel) = channels.get(iface) else {
+                    continue;
+                };
+                if let Err(e) = set_channel(&ctl.client, id, channel, width_mhz, false).await {
+                    tracing::warn!(interface = %iface, channel, width_mhz, error = %e, "ground_userspace_width_not_applied");
+                    ok = false;
+                }
+            }
+            tracing::info!(width_mhz, ok, "ground_userspace_data_width");
+            ok
+        })
+    }
 }
 
 impl ChannelSetter for UserspaceRadio {
     fn set_channel<'a>(&'a self, interface: &'a str, channel: u8) -> BoxFuture<'a, bool> {
         Box::pin(async move {
             let r = match self.0.lock_adapter(interface, false).await {
-                Ok((guard, id)) => set_channel(client(&guard), id, channel, true).await,
+                Ok((guard, id)) => {
+                    set_channel(client(&guard), id, channel, self.0.width(), true).await
+                }
                 Err(e) => Err(e),
             };
             match r {
@@ -271,5 +343,5 @@ async fn bring_up(inner: &Inner, iface: &str, step: IfaceBringUp) -> Result<(), 
             tracing::warn!(interface = iface, requested = dbm, error = %e, "ground_wfb_txpower_not_applied");
         }
     }
-    set_channel(client, id, step.channel, false).await
+    set_channel(client, id, step.channel, inner.width(), false).await
 }

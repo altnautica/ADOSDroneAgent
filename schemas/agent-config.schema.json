@@ -3656,6 +3656,7 @@
             "aux_tx_port": 5602,
             "backend": "auto",
             "band": "u-nii-3",
+            "cca_disabled": true,
             "channel": 149,
             "dfs_allowed": false,
             "fec_k": 8,
@@ -3683,7 +3684,8 @@
             "topology": "host_vbus",
             "tx_power_dbm": 5,
             "tx_power_max_dbm": 15,
-            "wfb_link_preset": "conservative"
+            "wfb_link_preset": "conservative",
+            "width_mhz": 20
           }
         }
       },
@@ -4289,6 +4291,11 @@
           "title": "Band",
           "type": "string"
         },
+        "cca_disabled": {
+          "default": true,
+          "title": "Cca Disabled",
+          "type": "boolean"
+        },
         "channel": {
           "default": 149,
           "maximum": 196,
@@ -4469,6 +4476,13 @@
           ],
           "title": "Wfb Link Preset",
           "type": "string"
+        },
+        "width_mhz": {
+          "default": 20,
+          "maximum": 255,
+          "minimum": 0,
+          "title": "Width Mhz",
+          "type": "integer"
         }
       },
       "title": "WfbConfig",
@@ -5122,6 +5136,7 @@
           "aux_tx_port": 5602,
           "backend": "auto",
           "band": "u-nii-3",
+          "cca_disabled": true,
           "channel": 149,
           "dfs_allowed": false,
           "fec_k": 8,
@@ -5149,7 +5164,8 @@
           "topology": "host_vbus",
           "tx_power_dbm": 5,
           "tx_power_max_dbm": 15,
-          "wfb_link_preset": "conservative"
+          "wfb_link_preset": "conservative",
+          "width_mhz": 20
         }
       }
     },

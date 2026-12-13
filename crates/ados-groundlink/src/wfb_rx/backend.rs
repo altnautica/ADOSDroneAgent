@@ -224,7 +224,9 @@ pub fn select_ground_backend(cfg: &WfbConfig, group: RadioGroup) -> DirectGround
                 sel,
                 userspace.unwrap_or(BackendAvailability::Ready),
             );
-            Arc::new(super::radio::UserspaceRadio::new())
+            Arc::new(super::radio::UserspaceRadio::new(
+                ados_radio::backend::userspace::base_width(cfg),
+            ))
         }
         _ => {
             log_resolved(cfg.backend, sel, probe_kernel_monitor(cfg));

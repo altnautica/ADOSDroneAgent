@@ -23,6 +23,7 @@ use tokio::task::JoinHandle;
 
 use super::client::RadiodClient;
 use super::rxlink::RxLink;
+use crate::hop::caps::LinkPhy;
 use crate::link_quality::LinkStats;
 use crate::process::TxPlaneCounters;
 use crate::tx_liveness::TxPkt;
@@ -34,6 +35,8 @@ use io::{report_loop, rx_loop, tick_loop, udp_to_air};
 /// How often transmit planes run their timers (FEC block close, session
 /// re-announce).
 const TICK: Duration = Duration::from_millis(20);
+/// The data plane's radio port.
+const DATA_RADIO_PORT: u8 = 0;
 
 /// One transmit plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,6 +133,9 @@ pub struct UserspacePlanes {
     rx: RxList,
     tasks: Vec<JoinHandle<()>>,
     rate: std::sync::Mutex<RateSel>,
+    /// The data plane's width and coding toward the peer, over `rate`; the
+    /// control and aux planes keep `rate` so a peer on either width hears them.
+    data_phy: std::sync::Mutex<Option<LinkPhy>>,
     /// Per-second report passes so far (the planes' own heartbeat, as a
     /// receiver's stats lines are for the process planes).
     reports: Arc<AtomicU64>,
@@ -167,6 +173,7 @@ impl UserspacePlanes {
             rx,
             tasks,
             rate: std::sync::Mutex::new(rate),
+            data_phy: std::sync::Mutex::new(None),
             reports,
         };
         for p in tx_planes {
@@ -205,7 +212,7 @@ impl UserspacePlanes {
             fec_n: p.fec_n,
             fec_timeout_ms: p.fec_timeout_ms,
             frame_type: FrameType::Data,
-            rate: self.rate(),
+            rate: self.plane_rate(p.radio_port),
         };
         let sock = UdpSocket::bind(("127.0.0.1", p.udp_in)).await?;
         let side = Arc::new(TxSide {
@@ -294,12 +301,40 @@ impl UserspacePlanes {
     pub async fn set_rate(&self, rate: RateSel) {
         *self.rate.lock().unwrap_or_else(|e| e.into_inner()) = rate;
         for side in read(&self.tx) {
-            side.wfb.lock().await.set_rate(rate);
+            let r = self.plane_rate(side.plane.radio_port);
+            side.wfb.lock().await.set_rate(r);
         }
     }
 
     pub fn rate(&self) -> RateSel {
         *self.rate.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Run the data plane (port 0) at `phy` over the base rate.
+    pub async fn set_data_phy(&self, phy: LinkPhy) {
+        *self.data_phy.lock().unwrap_or_else(|e| e.into_inner()) = Some(phy);
+        if let Ok(side) = self.tx_side(DATA_RADIO_PORT) {
+            let r = self.plane_rate(DATA_RADIO_PORT);
+            side.wfb.lock().await.set_rate(r);
+        }
+    }
+
+    /// The data plane's PHY over the base rate, `None` before one was set.
+    pub fn data_phy(&self) -> Option<LinkPhy> {
+        *self.data_phy.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The rate the plane on `radio_port` transmits at.
+    fn plane_rate(&self, radio_port: u8) -> RateSel {
+        let mut r = self.rate();
+        if radio_port == DATA_RADIO_PORT {
+            if let Some(p) = self.data_phy() {
+                r.width_mhz = p.width_mhz;
+                r.ldpc = p.ldpc;
+                r.stbc = p.stbc;
+            }
+        }
+        r
     }
 
     pub async fn tx_stats(&self, radio_port: u8) -> Result<TxStats, PlaneError> {

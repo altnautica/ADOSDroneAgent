@@ -98,6 +98,8 @@ pub(super) async fn listen_return<R: HopRadio>(
     rx_proof: RxProof,
     proof_reference: Instant,
     ack_tx: tokio::sync::mpsc::Sender<u8>,
+    // Where a verified peer RadioCaps goes.
+    caps: Arc<CapsExchange>,
     cancel: Shutdown,
 ) {
     let mut buf = [0u8; 128];
@@ -136,6 +138,11 @@ pub(super) async fn listen_return<R: HopRadio>(
                         write_peer_backfill_json(&*radio, &peer_id);
                         last_backfilled = Some(peer_id);
                     }
+                } else if let Some(c) = parse_radio_caps(pkt, &pair_key) {
+                    // A verified peer RadioCaps is received-side proof too.
+                    if caps.observe(c, Instant::now()) {
+                        rx_proof.observe(Instant::now(), proof_reference);
+                    }
                 }
             }
             _ = cancel.wait() => break,
@@ -156,6 +163,7 @@ pub(crate) async fn proof_only_listener(
     device_id: &str,
     rx_proof: crate::link_proof::RxProof,
     reference: Instant,
+    caps: Arc<CapsExchange>,
     cancel: Shutdown,
 ) {
     let control = LoopbackControl::receive_only();
@@ -174,6 +182,10 @@ pub(crate) async fn proof_only_listener(
                     rx_proof.observe(Instant::now(), reference);
                 } else if let Some(p) = parse_presence_beacon(pkt, &pair_key) {
                     if !is_self_beacon(&own_device_id, &p.device_id) {
+                        rx_proof.observe(Instant::now(), reference);
+                    }
+                } else if let Some(c) = parse_radio_caps(pkt, &pair_key) {
+                    if caps.observe(c, Instant::now()) {
                         rx_proof.observe(Instant::now(), reference);
                     }
                 }

@@ -169,8 +169,14 @@ impl BitrateController {
             // an operator `set_mcs` moves the live rung behind the ladder's back,
             // and a decision computed against a rung that is not on the air is
             // wrong in both directions.
-            let live_mcs = proc.lock().await.data_mcs();
+            let (live_mcs, phy) = {
+                let p = proc.lock().await;
+                (p.data_mcs(), p.data_phy())
+            };
             self.mcs.observe(live_mcs);
+            if let Some(phy) = phy {
+                self.mcs.set_phy(phy);
+            }
 
             let now = Instant::now();
 
@@ -197,7 +203,7 @@ impl BitrateController {
                     mcs,
                     snr_db = snr,
                     cap = self.mcs.cap(),
-                    phy_mbps = mcs_ladder::rung(mcs).map(|r| r.phy_mbps),
+                    phy_mbps = mcs_ladder::phy_mbps(mcs, &self.mcs.phy()),
                     reason = self.mcs.last_reason(),
                     "mcs_ladder_step"
                 );

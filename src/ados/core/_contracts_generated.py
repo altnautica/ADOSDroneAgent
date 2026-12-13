@@ -22,6 +22,7 @@ CONTRACT_VERSIONS: dict[str, int] = {
     "aux.frame": 1,
     "aux.node_status": 2,
     "aux.link_feedback": 1,
+    "radio.caps": 1,
     "state.v1": 1,
     "ws_ticket": 1,
     "cloud-publish": 1,
@@ -189,6 +190,13 @@ CONTRACT_CATALOG: dict[str, dict[str, object]] = {
         "transport": "udp",
         "status": "active",
         "description": "Ground-measured video-link quality reported back to the transmitting drone, so its adaptive bitrate ladder steps on a real loss sample instead of the sentinel a transmit-only radio can never leave.",
+    },
+    "radio.caps": {
+        "version": 1,
+        "wire": "binary",
+        "transport": "udp",
+        "status": "active",
+        "description": "The userspace radio's capability advertisement on control port 1 (46 bytes, magic ADRC): u8 version, u8 flags (bit0 width switch pending), u8 widths (bit 0..4 = 5/10/20/40/80 MHz), u8 ldpc, u8 stbc, u8 max_nss, u32 hop_us, 8-byte device id hash, u64 sender slot clock in microseconds, all big-endian, then the first 16 bytes of an HMAC-SHA256 under the hop pair key. Sent every second (every 100 ms while a data-plane width switch is pending or echoed) by nodes on the userspace radio backend; kernel-path nodes drop it by length. A feature is used toward a peer only while its advertisement is under 5 s old.",
     },
     "state.v1": {
         "version": 1,

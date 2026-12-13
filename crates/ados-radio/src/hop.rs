@@ -264,7 +264,9 @@ pub fn parse_hop_announce(pkt: &[u8], pair_key: &[u8; 32]) -> Option<(u8, &'stat
     Some((channel, trigger))
 }
 
+pub mod caps;
 mod state;
+pub mod width_switch;
 pub use state::{respawn_channel, HopHistoryEntry, HopState};
 
 /// Wall-clock unix milliseconds, the diagnostic stamp a PresenceBeacon carries.

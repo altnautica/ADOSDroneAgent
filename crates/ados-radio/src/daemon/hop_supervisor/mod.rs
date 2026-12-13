@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::backend::DynBackend;
+use crate::hop::caps::{parse_radio_caps, CapsExchange};
 use crate::hop::{
     build_hop_announce, build_presence_beacon, delay_until_ms, hop_announce_interval,
     hop_announce_rounds, now_unix_ms, parse_hop_ack, parse_presence_beacon, HopState, HopTrigger,
@@ -30,6 +31,7 @@ use crate::reg_gate::Posture;
 
 use crate::config::WfbConfig;
 
+mod caps;
 mod execute;
 mod presence;
 mod radio;
@@ -37,6 +39,8 @@ mod sidecars;
 
 /// The attribute an implementation of [`ControlPlane`] / [`HopRadio`] needs.
 pub use async_trait::async_trait;
+pub use caps::caps_leader_on;
+pub(crate) use caps::run_caps_leader;
 use execute::*;
 pub use presence::emit_presence_beacons_on;
 use presence::*;
@@ -137,6 +141,7 @@ pub(crate) async fn run_hop_supervisor(
     proof_reference: Instant,
     operating_channel: Arc<AtomicU64>,
     state: Arc<tokio::sync::Mutex<HopState>>,
+    caps: Arc<CapsExchange>,
     manual_rx: tokio::sync::mpsc::Receiver<ManualHopRequest>,
     cancel: Shutdown,
 ) {
@@ -161,6 +166,7 @@ pub(crate) async fn run_hop_supervisor(
         proof_reference,
         operating_channel,
         state,
+        caps,
     };
     run_hop_loop(radio, ctx, manual_rx, cancel).await;
 }
@@ -189,6 +195,8 @@ pub struct HopContext {
     /// whole-group respawn keeps the committed hop and the peer record instead
     /// of resetting to the rendezvous home.
     pub state: Arc<tokio::sync::Mutex<HopState>>,
+    /// Where the listener records the peer's verified RadioCaps.
+    pub caps: Arc<CapsExchange>,
 }
 
 /// FHSS hop supervisor. A dedicated 5810 listener decodes the control plane
@@ -212,6 +220,7 @@ pub async fn run_hop_loop<R: HopRadio>(
         proof_reference,
         operating_channel,
         state,
+        caps,
     } = ctx;
     let cfg = &cfg;
     // The unattended periodic-execution path is opt-in (off by default). The
@@ -245,6 +254,7 @@ pub async fn run_hop_loop<R: HopRadio>(
         rx_proof,
         proof_reference,
         ack_tx,
+        caps,
         cancel.clone(),
     ));
 

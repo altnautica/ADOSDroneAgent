@@ -213,7 +213,8 @@ pub async fn handle_control_frame_on<P: ControlPort>(
     ctx: ControlContext,
 ) {
     // Length gate first: a 51-byte frame is a HopAnnounce/HopAck, a 68-byte
-    // frame is a PresenceBeacon. The magic + HMAC verify inside each parser is
+    // frame is a PresenceBeacon, a 46-byte frame is a RadioCaps. The magic +
+    // HMAC verify inside each parser is
     // the second gate, so a 51-byte non-hop frame (or a forged one) is dropped
     // rather than mis-routed.
     match frame.len() {
@@ -277,6 +278,11 @@ pub async fn handle_control_frame_on<P: ControlPort>(
                 peer.rssi_dbm,
                 ctx.slot,
             );
+        }
+        ados_radio::hop::caps::RADIO_CAPS_LEN => {
+            if let Some(c) = ados_radio::hop::caps::parse_radio_caps(frame, pair_key) {
+                cache.caps().observe(c, std::time::Instant::now());
+            }
         }
         _ => {}
     }

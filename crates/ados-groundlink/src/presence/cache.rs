@@ -5,6 +5,11 @@ impl GsPresenceCache {
         Self::default()
     }
 
+    /// The drone's RadioCaps as the control-plane listener heard them.
+    pub fn caps(&self) -> &ados_radio::hop::caps::CapsExchange {
+        &self.caps
+    }
+
     /// The shared peer state, recovering it if a holder panicked: every field
     /// is a plain overwrite, so a poisoned guard still holds consistent data.
     fn state(&self) -> std::sync::MutexGuard<'_, PeerState> {

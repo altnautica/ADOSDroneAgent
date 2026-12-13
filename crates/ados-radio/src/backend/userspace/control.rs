@@ -223,4 +223,19 @@ impl PlaneControl for UserspaceControl {
             self.planes.remove(port);
         }
     }
+    fn data_phy(&self) -> Option<crate::hop::caps::LinkPhy> {
+        self.planes.data_phy()
+    }
+    async fn set_data_phy(&mut self, phy: crate::hop::caps::LinkPhy) -> bool {
+        if self.planes.data_phy() != Some(phy) {
+            self.planes.set_data_phy(phy).await;
+            tracing::info!(
+                width_mhz = phy.width_mhz,
+                ldpc = phy.ldpc,
+                stbc = phy.stbc,
+                "radio.userspace.data_phy"
+            );
+        }
+        true
+    }
 }

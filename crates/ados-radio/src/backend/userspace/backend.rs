@@ -2,15 +2,15 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, Instant};
 
 use ados_radio_wire::{AdapterInfo, AdapterState};
 use ados_wfb_engine::load_keypair;
 use tokio::task::JoinHandle;
 
 use super::control::UserspaceControl;
-use super::planes::{RxLinks, UserspacePlanes};
-use super::{drone_planes, rate_from_cfg, Session};
+use super::planes::UserspacePlanes;
+use super::rxlink::uplink_loop;
+use super::{base_width, drone_planes, phy, rate_from_cfg, Session};
 use crate::adapter::{DetectedAdapter, WifiAdapterInfo};
 use crate::backend::{
     BackendAvailability, BackendKind, BringUp, Detection, LivePlanes, PlaneStats, RadioBackend,
@@ -18,7 +18,8 @@ use crate::backend::{
 };
 use crate::cmdsock::TxPowerState;
 use crate::config::WfbConfig;
-use crate::link_quality::{LinkStats, UplinkAggregator, UplinkPlane};
+use crate::hop::caps::{LinkPhy, LocalCaps};
+use crate::link_quality::LinkStats;
 use crate::paths::WFB_TX_KEY;
 use crate::process::{plane_handle, PlaneHandle};
 use crate::reg_gate::Posture;
@@ -67,14 +68,51 @@ struct Live {
 pub struct UserspaceUsbBackend {
     cfg: WfbConfig,
     live: StdMutex<Option<Live>>,
+    /// The data-plane PHY last agreed with the peer; retunes land at its
+    /// width where the channel has one.
+    want_phy: StdMutex<LinkPhy>,
 }
 
 impl UserspaceUsbBackend {
     pub fn new(cfg: WfbConfig) -> Self {
         Self {
+            want_phy: StdMutex::new(base_phy(&cfg)),
             cfg,
             live: StdMutex::new(None),
         }
+    }
+
+    fn want_phy(&self) -> LinkPhy {
+        *self.want_phy.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Tune to `channel` at the agreed width it supports (fast when `fast_ok`
+    /// and the width is unchanged), then keep the data plane on that width.
+    async fn tune(&self, session: &Session, channel: u8, fast_ok: bool) -> Result<(), RadioError> {
+        let phy = self.want_phy();
+        let width = phy::land_width(channel, phy.width_mhz);
+        let fast = fast_ok && session.width() == Some(width);
+        session
+            .set_channel(channel, width, fast)
+            .await
+            .map_err(|_| RadioError::ChannelNotLanded { channel })?;
+        let planes = self
+            .live
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|l| Arc::clone(&l.planes));
+        if let Some(planes) = planes {
+            planes
+                .lock()
+                .await
+                .set_data_phy(LinkPhy {
+                    width_mhz: width,
+                    ..phy
+                })
+                .await;
+        }
+        Ok(())
     }
 
     fn session(&self) -> Result<Arc<Session>, RadioError> {
@@ -139,15 +177,18 @@ impl RadioBackend for UserspaceUsbBackend {
     }
 
     async fn bring_up(&self, req: BringUp<'_>) -> Result<LivePlanes, RadioError> {
+        let base = base_phy(req.cfg);
+        *self.want_phy.lock().unwrap_or_else(|e| e.into_inner()) = base;
         let mut session = Session::open(
             &radiod_socket(),
             &self.cfg.adapter,
             pinned_country(req.region),
+            phy::fw_for_width(base.width_mhz),
         )
         .await
         .map_err(io)?;
         session
-            .set_channel(req.channel, 20, false)
+            .set_channel(req.channel, base.width_mhz, false)
             .await
             .map_err(|_| RadioError::ChannelNotLanded {
                 channel: req.channel,
@@ -157,6 +198,9 @@ impl RadioBackend for UserspaceUsbBackend {
             .ok_or(RadioError::NotRadiating {
                 channel: req.channel,
             })?;
+        if let Err(e) = session.set_cca(req.cfg.cca_disabled).await {
+            tracing::warn!(error = %e, "radio.userspace.cca_not_applied");
+        }
         let key = load_keypair(Path::new(WFB_TX_KEY)).map_err(io)?;
         let rx = session.take_rx().ok_or(RadioError::NotUp)?;
         let mut events = session.take_events().ok_or(RadioError::NotUp)?;
@@ -203,10 +247,8 @@ impl RadioBackend for UserspaceUsbBackend {
     }
 
     async fn retune(&self, channel: u8, _region: &Posture) -> Result<(), RadioError> {
-        self.session()?
-            .set_channel(channel, 20, true)
-            .await
-            .map_err(|_| RadioError::ChannelNotLanded { channel })
+        let session = self.session()?;
+        self.tune(&session, channel, true).await
     }
 
     async fn restore_radiating(
@@ -216,10 +258,7 @@ impl RadioBackend for UserspaceUsbBackend {
         tx_power: &TxPowerState,
     ) -> Result<i8, RadioError> {
         let session = self.session()?;
-        session
-            .set_channel(channel, 20, false)
-            .await
-            .map_err(|_| RadioError::ChannelNotLanded { channel })?;
+        self.tune(&session, channel, false).await?;
         Self::apply_power(&session, tx_power, region)
             .await
             .ok_or(RadioError::NotRadiating { channel })
@@ -307,6 +346,45 @@ impl RadioBackend for UserspaceUsbBackend {
 
     /// Nothing to restore: no scan left the adapter.
     async fn restore_after_scan(&self, _channel: u8) {}
+
+    /// The adapter's caps from the daemon, with the last measured retune time
+    /// once one happened.
+    async fn local_caps(&self) -> Option<LocalCaps> {
+        let s = self.session().ok()?;
+        let measured = s.stats().await.ok().filter(|st| st.retunes > 0);
+        Some(LocalCaps {
+            widths: s.caps.widths,
+            ldpc: s.caps.ldpc,
+            stbc: s.caps.stbc,
+            max_nss: s.caps.max_nss,
+            hop_us: measured.map_or(s.caps.hop_us_typ, |st| st.retune_us_last),
+        })
+    }
+
+    async fn apply_link_phy(&self, mut phy: LinkPhy) -> bool {
+        // A narrowband pair keeps the width its firmware was loaded for.
+        let base = base_width(&self.cfg);
+        if phy::is_narrowband(base) {
+            phy.width_mhz = base;
+        }
+        *self.want_phy.lock().unwrap_or_else(|e| e.into_inner()) = phy;
+        let Ok(session) = self.session() else {
+            return false;
+        };
+        let Some(channel) = session.channel() else {
+            return false;
+        };
+        self.tune(&session, channel, false).await.is_ok()
+    }
+}
+
+/// The data-plane PHY before a peer agrees on more: the base width
+/// ([`base_width`]), no LDPC or STBC.
+fn base_phy(cfg: &WfbConfig) -> LinkPhy {
+    LinkPhy {
+        width_mhz: base_width(cfg),
+        ..LinkPhy::BASELINE
+    }
 }
 
 const CHIPSET: &str = "RTL8812EU";
@@ -340,36 +418,6 @@ pub fn scanned_record(a: &AdapterInfo) -> WifiAdapterInfo {
         usb_speed_mbps: None,
         is_wfb_compatible: true,
         capabilities: Vec::new(),
-    }
-}
-
-/// Fold the uplink receive planes' per-second blocks into the shared link
-/// block, the way the process path folds each uplink receiver's stats lines.
-async fn uplink_loop(links: RxLinks, link: Arc<tokio::sync::Mutex<LinkStats>>) {
-    const PLANES: [(u8, UplinkPlane); 2] = [(1, UplinkPlane::Control), (3, UplinkPlane::Aux)];
-    let mut agg = UplinkAggregator::new();
-    let mut seen = [0u64; 2];
-    let mut open = [false; 2];
-    let mut iv = tokio::time::interval(Duration::from_secs(1));
-    iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        iv.tick().await;
-        for (i, (port, plane)) in PLANES.into_iter().enumerate() {
-            let block = match links.latest(port) {
-                Some((seq, stats)) if seq != seen[i] => {
-                    seen[i] = seq;
-                    open[i] = true;
-                    agg.observe(plane, stats, Instant::now())
-                }
-                None if open[i] && !links.has_plane(port) => {
-                    seen[i] = 0;
-                    open[i] = false;
-                    agg.plane_closed(plane, Instant::now())
-                }
-                _ => continue,
-            };
-            *link.lock().await = block;
-        }
     }
 }
 

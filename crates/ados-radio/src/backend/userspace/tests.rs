@@ -100,7 +100,8 @@ async fn rig(want: &str) -> Result<Rig, SessionError> {
     let (mut client, pushes) = RadiodClient::over(rd, wr);
     client.hello(CLIENT_NAME).await?;
     assert_eq!(client.daemon_version(), "test-0.1");
-    let session = Session::open_on(client, pushes, want, None).await?;
+    let session =
+        Session::open_on(client, pushes, want, None, ados_radio_wire::FwKind::Normal).await?;
     Ok(Rig {
         session,
         tx_frames,

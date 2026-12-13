@@ -77,6 +77,13 @@ pub(super) async fn run_direct(
         let beacon_channel = config.channel;
         tokio::spawn(presence::emit_loop(move || beacon_channel));
     }
+    // The RadioCaps loop: advertise this station's radio and follow the
+    // drone's data-plane width (userspace radio path; silent otherwise).
+    tokio::spawn(presence::caps_follow_loop(
+        presence_cache.clone(),
+        backend.manager().radio().clone(),
+        config.data_width_mhz(),
+    ));
     // Export the GS-side hop-supervisor snapshot (band + hop-follow history) to
     // /run/ados/hop-supervisor.json so the REST layer + the on-box channel-hops
     // page read the same surface the Python listener produced. Service-wide, so

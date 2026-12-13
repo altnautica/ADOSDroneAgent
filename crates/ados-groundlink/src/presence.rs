@@ -36,9 +36,11 @@ use crate::wfb_rx::{self, SharedValidCounter};
 use crate::{FleetRegistry, FLEET_RECONCILE_INTERVAL, FLEET_REGISTRY_PATH};
 
 mod cache;
+mod caps;
 mod emit;
 mod follow;
 mod listen;
+pub use caps::caps_follow_loop;
 pub use emit::{
     emit_loop, hop_supervisor_payload, hop_supervisor_persist_loop, linked_peers_payload,
     linked_peers_persist_loop, HOP_PERSIST_CADENCE,
@@ -259,6 +261,8 @@ pub struct LinkedPeer {
 #[derive(Debug, Default, Clone)]
 pub struct GsPresenceCache {
     inner: Arc<Mutex<PeerState>>,
+    /// The drone's last verified RadioCaps (userspace radio path).
+    caps: Arc<ados_radio::hop::caps::CapsExchange>,
 }
 
 /// Restart-accounting snapshot for the presence listener supervisor.

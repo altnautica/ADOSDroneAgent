@@ -5,6 +5,7 @@
 pub mod backend;
 pub mod client;
 pub mod control;
+pub mod phy;
 pub mod plane_proc;
 pub mod planes;
 mod rxlink;
@@ -13,8 +14,8 @@ use std::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use ados_radio_wire::{
-    AdapterInfo, AdapterState, Caps, CcaMode, EventKind, FwKind, Msg, RegMode, RxMsg, SecOffset,
-    StatsMsg, RX_MATCH_LEN,
+    AdapterInfo, AdapterState, Caps, CcaMode, EventKind, FwKind, Msg, RegMode, RxMsg, StatsMsg,
+    RX_MATCH_LEN,
 };
 use ados_wfb_engine::RateSel;
 use tokio::sync::mpsc;
@@ -88,16 +89,27 @@ pub fn aux_planes(cfg: &WfbConfig) -> (TxPlane, RxPlane) {
     )
 }
 
-/// Modulation the planes start with: the configured MCS, HT, 20 MHz, the
-/// kernel path's defaults for every other knob.
+/// Modulation the planes start with: the configured MCS, HT, the base width
+/// ([`base_width`]), the kernel path's defaults for every other knob.
 pub fn rate_from_cfg(cfg: &WfbConfig) -> RateSel {
     RateSel {
         mcs: cfg.mcs_index,
-        width_mhz: 20,
+        width_mhz: base_width(cfg),
         sgi: false,
         ldpc: false,
         stbc: false,
         vht: false,
+    }
+}
+
+/// The width the control and aux planes run, and the data plane until a peer
+/// agrees on more: the configured narrowband width, else 20 MHz.
+pub fn base_width(cfg: &WfbConfig) -> u8 {
+    let w = cfg.data_width_mhz();
+    if phy::is_narrowband(w) {
+        w
+    } else {
+        crate::hop::caps::BASELINE_WIDTH_MHZ
     }
 }
 
@@ -123,6 +135,8 @@ pub struct Session {
     rx: Option<mpsc::Receiver<RxMsg>>,
     /// The channel the daemon last confirmed landing on; 0 until one did.
     channel: AtomicU8,
+    /// The width the daemon last confirmed landing at, MHz.
+    width: AtomicU8,
     /// The TX power the daemon last read back, qdBm; `i16::MIN` until read.
     readback_qdbm: AtomicI16,
     /// The adapter was unplugged or its firmware stopped answering.
@@ -137,6 +151,8 @@ pub enum SessionError {
     NoAdapter(String),
     #[error("radio driver answered {0:#04x} unexpectedly")]
     Unexpected(u8),
+    #[error("channel {number} has no {width_mhz} MHz tuning")]
+    NoWidth { number: u8, width_mhz: u8 },
 }
 
 fn expect_ok(m: Msg) -> Result<(), SessionError> {
@@ -153,9 +169,10 @@ impl Session {
         socket: &str,
         want: &str,
         regulatory: Option<[u8; 2]>,
+        fw: FwKind,
     ) -> Result<Self, SessionError> {
         let (client, pushes) = RadiodClient::connect(socket, CLIENT_NAME).await?;
-        Self::open_on(client, pushes, want, regulatory).await
+        Self::open_on(client, pushes, want, regulatory, fw).await
     }
 
     /// [`Session::open`] over an existing connection.
@@ -164,6 +181,7 @@ impl Session {
         pushes: client::Pushes,
         want: &str,
         regulatory: Option<[u8; 2]>,
+        fw: FwKind,
     ) -> Result<Self, SessionError> {
         let list = match client.request(Msg::ListAdapters).await? {
             Msg::AdapterList(l) => l,
@@ -175,7 +193,7 @@ impl Session {
         let caps = match client
             .request(Msg::OpenAdapter {
                 id: adapter.id,
-                fw: FwKind::Normal,
+                fw,
                 rx: true,
                 tx: true,
             })
@@ -213,6 +231,7 @@ impl Session {
             events: Some(pushes.events),
             rx: Some(pushes.rx),
             channel: AtomicU8::new(0),
+            width: AtomicU8::new(0),
             readback_qdbm: AtomicI16::new(i16::MIN),
             lost: AtomicBool::new(false),
         })
@@ -256,14 +275,21 @@ impl Session {
                     id: self.adapter.id,
                     number,
                     width_mhz,
-                    sec: SecOffset::None,
+                    sec: phy::sec_offset(number, width_mhz)
+                        .ok_or(SessionError::NoWidth { number, width_mhz })?,
                     fast,
                 })
                 .await?,
         )?;
         // The daemon acknowledges only after the synthesizer locked.
         self.channel.store(number, Ordering::Relaxed);
+        self.width.store(width_mhz, Ordering::Relaxed);
         Ok(())
+    }
+
+    /// The width the daemon last confirmed, MHz; `None` until a tune landed.
+    pub fn width(&self) -> Option<u8> {
+        Some(self.width.load(Ordering::Relaxed)).filter(|&w| w != 0)
     }
 
     /// The channel the daemon last confirmed.

@@ -186,7 +186,7 @@ pub async fn run(role: &str) -> Result<(), String> {
     let mut tick = tokio::time::interval(AGG_TIMEOUT.min(Duration::from_millis(5)));
     let send = |frames: &mut Vec<OutFrame>| {
         for f in frames.drain(..) {
-            client.send_tx(tx_msg(id, f));
+            client.send_tx(tx_msg(id, f, 0));
         }
     };
     loop {

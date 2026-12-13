@@ -352,4 +352,14 @@ impl RadioBackend for KernelMonitorBackend {
             adapter::restore_monitor_if_needed(&iface, channel).await;
         }
     }
+
+    /// The kernel path never sends RadioCaps.
+    async fn local_caps(&self) -> Option<crate::hop::caps::LocalCaps> {
+        None
+    }
+
+    /// The kernel path runs the 20 MHz baseline its interface was set to.
+    async fn apply_link_phy(&self, _phy: crate::hop::caps::LinkPhy) -> bool {
+        false
+    }
 }

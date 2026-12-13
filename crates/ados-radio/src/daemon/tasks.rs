@@ -23,7 +23,8 @@ use crate::watchdog::{
 use super::bringup::GroupCtx;
 use super::heartbeat::spawn_heartbeat;
 use super::hop_supervisor::{
-    emit_presence_beacons, proof_only_listener, run_hop_supervisor, write_hop_key_unavailable,
+    emit_presence_beacons, proof_only_listener, run_caps_leader, run_hop_supervisor,
+    write_hop_key_unavailable,
 };
 use super::service::Service;
 
@@ -277,6 +278,9 @@ impl GroupTasks {
         let hop_key = g.pair_key;
         let presence_cancel = cancel.clone();
         let device_id = ados_protocol::identity::device_id(None);
+        // The peer's RadioCaps, heard by the control-plane listener and acted
+        // on by the caps loop.
+        let caps_exchange = Arc::new(crate::hop::caps::CapsExchange::new(&device_id));
 
         // Presence beacon emitter (10s interval). It advertises the LIVE channel
         // (read from the interface each tick), not the configured value, so a GS
@@ -289,18 +293,32 @@ impl GroupTasks {
         let beacon_backend = svc.backend.clone();
         let beacon_fallback = g.rendezvous_ch;
         let beacon_device = device_id.clone();
+        let caps_backend = svc.backend.clone();
+        let caps_width = svc.cfg.data_width_mhz();
+        let caps_leader_exchange = caps_exchange.clone();
         let beacon = tokio::spawn(async move {
             match beacon_key {
+                // The RadioCaps loop shares the beacon task: both advertise
+                // this rig on the control plane for the generation's life.
                 Some(key) => {
-                    emit_presence_beacons(
-                        &beacon_device,
-                        &beacon_iface,
-                        beacon_backend,
-                        beacon_fallback,
-                        &key,
-                        beacon_cancel,
-                    )
-                    .await
+                    tokio::join!(
+                        emit_presence_beacons(
+                            &beacon_device,
+                            &beacon_iface,
+                            beacon_backend,
+                            beacon_fallback,
+                            &key,
+                            beacon_cancel.clone(),
+                        ),
+                        run_caps_leader(
+                            &beacon_iface,
+                            caps_backend,
+                            caps_width,
+                            &key,
+                            caps_leader_exchange,
+                            beacon_cancel,
+                        ),
+                    );
                 }
                 // No usable key: a beacon nobody can verify is worse than none.
                 None => beacon_cancel.wait().await,
@@ -352,6 +370,7 @@ impl GroupTasks {
                     hop_proof_reference,
                     hop_operating,
                     hop_shared_state,
+                    caps_exchange,
                     manual_hop_rx,
                     hop_cancel,
                 )
@@ -367,6 +386,7 @@ impl GroupTasks {
                     &device_id,
                     hop_proof,
                     hop_proof_reference,
+                    caps_exchange,
                     hop_cancel,
                 )
                 .await;

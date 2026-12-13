@@ -49,6 +49,7 @@
 use std::time::Instant;
 
 use crate::bitrate::{STEP_DOWN_COOLDOWN, STEP_UP_COOLDOWN, STEP_UP_REQUIRED_CLEAN_SAMPLES};
+use crate::hop::caps::LinkPhy;
 
 /// Consecutive SNR samples below the live rung's threshold before stepping down.
 /// Two, against thirty for the climb — see the module hysteresis note.
@@ -161,6 +162,45 @@ pub fn rung(mcs_index: u8) -> Option<&'static McsRung> {
     MCS_LADDER.iter().find(|r| r.mcs_index == mcs_index)
 }
 
+/// SNR a rung needs over its 20 MHz figure at 40 MHz: twice the noise bandwidth.
+pub const WIDE_SNR_PENALTY_DB: f64 = 3.0;
+/// SNR LDPC saves over the convolutional code at these rates.
+pub const LDPC_SNR_GAIN_DB: f64 = 2.0;
+
+/// How far every rung's SNR threshold moves on `phy` relative to the 20 MHz
+/// BCC table: +3 dB per doubling of width, -3 dB per halving, -2 dB with LDPC.
+pub fn snr_offset_db(phy: &LinkPhy) -> f64 {
+    let width = match phy.width_mhz {
+        5 => -6.0,
+        10 => -3.0,
+        40 => WIDE_SNR_PENALTY_DB,
+        _ => 0.0,
+    };
+    width - if phy.ldpc { LDPC_SNR_GAIN_DB } else { 0.0 }
+}
+
+/// A rung's PHY rate on `phy`: the 20 MHz figure scaled by data subcarriers
+/// (108/52 at 40 MHz) or by the narrower clock (1/2 at 10, 1/4 at 5 MHz).
+pub fn phy_mbps(mcs_index: u8, phy: &LinkPhy) -> Option<f64> {
+    let (num, den) = match phy.width_mhz {
+        5 => (1.0, 4.0),
+        10 => (1.0, 2.0),
+        40 => (108.0, 52.0),
+        _ => (1.0, 1.0),
+    };
+    rung(mcs_index).map(|r| r.phy_mbps * num / den)
+}
+
+/// [`rung_for_snr`] with every threshold moved by [`snr_offset_db`].
+pub fn rung_for_snr_on(snr_db: f64, phy: &LinkPhy) -> u8 {
+    rung_for_snr(snr_db - snr_offset_db(phy))
+}
+
+/// [`target_mcs`] on `phy`.
+pub fn target_mcs_on(snr_db: f64, cap: u8, phy: &LinkPhy) -> u8 {
+    rung_for_snr_on(snr_db, phy).min(clamp_cap(cap))
+}
+
 /// The SNR ladder's cross-tick state: the live rung, the two streaks, and the
 /// per-direction cooldown instants. Pure — `decide` is the whole decision and
 /// `now` is injected, so the asymmetry is testable without sleeping.
@@ -175,6 +215,8 @@ pub struct McsLadder {
     last_reason: String,
     /// Consecutive ticks with no usable link sample. Reset by any real sample.
     no_sample_streak: u32,
+    /// The data-plane PHY the thresholds are read for.
+    phy: LinkPhy,
 }
 
 impl McsLadder {
@@ -194,7 +236,17 @@ impl McsLadder {
             last_up_at: None,
             last_reason: "initial".to_string(),
             no_sample_streak: 0,
+            phy: LinkPhy::BASELINE,
         }
+    }
+
+    /// Read thresholds for the data plane's width and coding.
+    pub fn set_phy(&mut self, phy: LinkPhy) {
+        self.phy = phy;
+    }
+
+    pub fn phy(&self) -> LinkPhy {
+        self.phy
     }
 
     /// The rung the ladder believes is live.
@@ -240,7 +292,7 @@ impl McsLadder {
     /// exactly the live rung decays both streaks and holds.
     pub fn decide(&mut self, snr_db: f64, now: Instant) -> Option<u8> {
         self.no_sample_streak = 0;
-        let target = target_mcs(snr_db, self.cap);
+        let target = target_mcs_on(snr_db, self.cap, &self.phy);
 
         if target < self.current {
             self.bad_streak += 1;
@@ -627,5 +679,44 @@ mod tests {
         }
         assert_eq!(MCS_LADDER[0].mcs_index, MCS_FLOOR);
         assert_eq!(MCS_LADDER[MCS_LADDER.len() - 1].mcs_index, LADDER_MAX_MCS);
+    }
+
+    #[test]
+    fn forty_megahertz_needs_three_more_db_and_ldpc_gives_two_back() {
+        let wide = LinkPhy {
+            width_mhz: 40,
+            ldpc: false,
+            stbc: false,
+        };
+        let wide_ldpc = LinkPhy { ldpc: true, ..wide };
+        // 21 dB holds MCS 3 at 20 MHz but only MCS 2 at 40 MHz.
+        assert_eq!(rung_for_snr_on(21.0, &LinkPhy::BASELINE), 3);
+        assert_eq!(rung_for_snr_on(21.0, &wide), 2);
+        assert_eq!(rung_for_snr_on(22.0, &wide_ldpc), 3);
+        assert_eq!(phy_mbps(3, &wide), Some(54.0));
+        assert_eq!(phy_mbps(5, &wide), Some(108.0));
+        assert_eq!(
+            phy_mbps(
+                1,
+                &LinkPhy {
+                    width_mhz: 10,
+                    ..wide
+                }
+            ),
+            Some(6.5)
+        );
+    }
+
+    #[test]
+    fn the_ladder_reads_thresholds_for_its_phy() {
+        let t0 = Instant::now();
+        let mut l = McsLadder::new(LADDER_MAX_MCS, 3);
+        l.set_phy(LinkPhy {
+            width_mhz: 40,
+            ldpc: false,
+            stbc: false,
+        });
+        assert_eq!(l.decide(22.0, t0), None);
+        assert_eq!(l.decide(22.0, t0 + STEP_DOWN_COOLDOWN), Some(2));
     }
 }

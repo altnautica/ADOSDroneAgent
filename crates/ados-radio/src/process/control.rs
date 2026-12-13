@@ -53,6 +53,16 @@ pub trait PlaneControl: Send + Sync {
     /// Restart every plane (after a channel change).
     async fn respawn_group(&mut self, cfg: &WfbConfig, link: Arc<Mutex<LinkStats>>) -> bool;
     async fn kill_all(&mut self);
+    /// Run the data plane at `phy` (width, LDPC, STBC) over its MCS. Process
+    /// planes take their PHY from the kernel interface and return `false`.
+    async fn set_data_phy(&mut self, _phy: crate::hop::caps::LinkPhy) -> bool {
+        false
+    }
+    /// The data plane's PHY over its MCS; `None` where the plane does not set
+    /// its own (process planes).
+    fn data_phy(&self) -> Option<crate::hop::caps::LinkPhy> {
+        None
+    }
 }
 
 #[async_trait::async_trait]

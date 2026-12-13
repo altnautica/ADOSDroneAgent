@@ -234,7 +234,7 @@ async fn run_tx_on(client: RadiodClient, mut pushes: Pushes, a: TxArgs) -> Resul
     let send = |frames: &mut Vec<OutFrame>, counts: &mut TxCounts| {
         for f in frames.drain(..) {
             let len = f.mpdu.len() as u64;
-            if client.send_tx(tx_msg(info.id, f)) {
+            if client.send_tx(tx_msg(info.id, f, a.radio_port)) {
                 counts.packets_injected += 1;
                 counts.bytes_injected += len;
             } else {

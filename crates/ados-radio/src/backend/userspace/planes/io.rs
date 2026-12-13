@@ -10,8 +10,13 @@ fn chains(v: &[i8], missing: i8) -> [i8; 2] {
     ]
 }
 
-/// Wire frame for one engine output frame on `adapter`.
-pub(crate) fn tx_msg(adapter: u32, f: OutFrame) -> TxMsg {
+/// Per-packet power offset of control-plane frames: +3 dB over the data plane.
+/// The radio driver bounds it by the regulatory headroom.
+pub const CONTROL_POWER_OFFSET_QDB: i8 = 12;
+
+/// Wire frame for one engine output frame on `adapter`, sent from the plane on
+/// `radio_port` (the control plane, port 1, gets [`CONTROL_POWER_OFFSET_QDB`]).
+pub(crate) fn tx_msg(adapter: u32, f: OutFrame, radio_port: u8) -> TxMsg {
     let r = f.rate;
     let mut flags = 0u16;
     if r.sgi {
@@ -30,7 +35,11 @@ pub(crate) fn tx_msg(adapter: u32, f: OutFrame) -> TxMsg {
         rate: r.mcs,
         nss: 1,
         width_mhz: r.width_mhz,
-        power_offset_qdb: 0,
+        power_offset_qdb: if radio_port == 1 {
+            CONTROL_POWER_OFFSET_QDB
+        } else {
+            0
+        },
         channel: 0,
         mpdu: Bytes::from(f.mpdu),
     }
@@ -40,7 +49,7 @@ fn send_frames(side: &TxSide, client: &RadiodClient, adapter: u32, frames: &mut 
     for f in frames.drain(..) {
         side.counters.frames.fetch_add(1, Ordering::Relaxed);
         let len = f.mpdu.len() as u64;
-        if client.send_tx(tx_msg(adapter, f)) {
+        if client.send_tx(tx_msg(adapter, f, side.plane.radio_port)) {
             side.counters.frame_bytes.fetch_add(len, Ordering::Relaxed);
         } else {
             side.counters.frames_dropped.fetch_add(1, Ordering::Relaxed);

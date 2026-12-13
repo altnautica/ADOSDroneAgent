@@ -214,6 +214,13 @@ class WfbConfig(BaseModel):
     # Userspace backend: the adapter's USB topology path, or `auto` for the
     # first free one. `interface` applies to the kernel backend only.
     adapter: str = "auto"
+    # Userspace backend: the data-plane channel width in MHz, 5, 10, 20 or 40.
+    # 40 is used toward a peer only while both ends advertise it and the
+    # channel has a 40 MHz partner; 5 and 10 load the narrowband firmware, so
+    # both ends must match. Any other value runs 20.
+    width_mhz: int = Field(default=20, ge=0, le=U8_MAX)
+    # Userspace backend: transmit without clear-channel assessment.
+    cca_disabled: bool = True
     # Auxiliary low-rate MAVLink/status link carried beside video.
     aux_enable: bool = True
     aux_tx_port: int = Field(default=5602, ge=0, le=U16_MAX)

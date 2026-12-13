@@ -303,6 +303,7 @@ pub async fn service(w: Shared, d: Arc<Drone>) {
             proof_reference: Instant::now().into_std(),
             operating_channel: operating.clone(),
             state: d.state.clone(),
+            caps: Arc::new(ados_radio::hop::caps::CapsExchange::new(DRONE_ID)),
         };
         // The per-bring-up cancel: production fires it only on a service
         // shutdown and aborts the tasks on a respawn, as here.

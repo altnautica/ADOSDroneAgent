@@ -258,10 +258,37 @@ pub struct WfbConfig {
     /// `video.wfb.adapter`; `interface` stays kernel-only.
     #[serde(default = "default_adapter")]
     pub adapter: String,
+    /// Userspace backend only: the data-plane channel width in MHz, 5, 10, 20
+    /// or 40. 40 MHz is used toward a peer only while both ends advertise it
+    /// (RadioCaps) and the channel has a 40 MHz partner; 5 and 10 MHz load the
+    /// narrowband firmware at adapter open, so both ends must be set alike.
+    /// Read from `video.wfb.width_mhz`; any other value runs 20 MHz.
+    #[serde(default = "default_width_mhz")]
+    pub width_mhz: u8,
+    /// Userspace backend only: transmit without clear-channel assessment, so
+    /// video never waits behind other traffic on the channel. Read from
+    /// `video.wfb.cca_disabled`.
+    #[serde(default = "default_true")]
+    pub cca_disabled: bool,
 }
 
 fn default_adapter() -> String {
     "auto".to_owned()
+}
+
+fn default_width_mhz() -> u8 {
+    20
+}
+
+impl WfbConfig {
+    /// The configured data-plane width when it is one the backend runs, else
+    /// the 20 MHz baseline.
+    pub fn data_width_mhz(&self) -> u8 {
+        match self.width_mhz {
+            5 | 10 | 20 | 40 => self.width_mhz,
+            _ => 20,
+        }
+    }
 }
 
 impl Default for WfbConfig {
@@ -302,6 +329,8 @@ impl Default for WfbConfig {
             aux_mcs_index: None,
             backend: BackendChoice::default(),
             adapter: default_adapter(),
+            width_mhz: default_width_mhz(),
+            cca_disabled: true,
         }
     }
 }
