@@ -6,6 +6,11 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.125.1] - 2026-12-13
+
+### Fixed
+- The bind tunnel's address setup on the userspace radio path runs each `ip` call with a 5 s timeout and its own process group.
+
 ## [0.125.0] - 2026-12-13
 
 A second radio path for the long-range link: a userspace USB radio driver and a built-in link engine that speaks the same over-the-air format, on Linux, macOS and Windows. The kernel path stays the default; a node runs the new path only when `video.wfb.backend` is `userspace` (or, off Linux, where the kernel path cannot run).
