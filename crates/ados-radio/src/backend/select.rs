@@ -2,7 +2,9 @@
 //!
 //! - `kernel` runs the kernel monitor backend.
 //! - `auto` runs the userspace USB backend when the radio driver daemon
-//!   offers a free adapter, else the kernel backend.
+//!   offers a free adapter, else the kernel backend; off Linux, where the
+//!   kernel backend cannot run, it stays on the userspace backend and waits
+//!   for an adapter.
 //! - `userspace` runs the userspace backend; when it is not ready the reason
 //!   is logged and the bring-up retries until the daemon offers an adapter.
 //!
@@ -27,9 +29,17 @@ pub struct Selection {
     pub unavailable: Option<&'static str>,
 }
 
+/// Whether this host can run the kernel monitor backend.
+pub const KERNEL_HOST: bool = cfg!(target_os = "linux");
+
 /// Resolve the configured choice. `userspace` is the userspace backend's
-/// probe verdict, `None` where the role has no userspace backend. Pure.
-pub fn resolve(choice: BackendChoice, userspace: Option<BackendAvailability>) -> Selection {
+/// probe verdict, `None` where the role has no userspace backend;
+/// `kernel_host` is whether the kernel backend can run here. Pure.
+pub fn resolve(
+    choice: BackendChoice,
+    userspace: Option<BackendAvailability>,
+    kernel_host: bool,
+) -> Selection {
     let kernel = Selection {
         kind: BackendKind::KernelMonitor,
         unavailable: None,
@@ -43,6 +53,10 @@ pub fn resolve(choice: BackendChoice, userspace: Option<BackendAvailability>) ->
         (BackendChoice::Auto, Some(BackendAvailability::Ready)) => Selection {
             kind: BackendKind::UserspaceUsb,
             unavailable: None,
+        },
+        (BackendChoice::Auto, Some(a)) if !kernel_host => Selection {
+            kind: BackendKind::UserspaceUsb,
+            unavailable: reason(a),
         },
         (BackendChoice::Auto, _) => kernel,
         (BackendChoice::Userspace, Some(a)) => Selection {
@@ -81,7 +95,7 @@ pub fn log_resolved(choice: BackendChoice, sel: Selection, chosen: BackendAvaila
 /// Selection logging for a role without a userspace backend (the ground
 /// receive plane), with the kernel backend's probe verdict.
 pub fn log_selection(choice: BackendChoice, kernel: BackendAvailability) {
-    log_resolved(choice, resolve(choice, None), kernel);
+    log_resolved(choice, resolve(choice, None, KERNEL_HOST), kernel);
 }
 
 /// The drone radio service's backend for `cfg`.
@@ -92,7 +106,7 @@ pub fn select_backend(cfg: &WfbConfig) -> DynBackend {
         // `kernel` never asks the daemon.
         let userspace =
             (cfg.backend != BackendChoice::Kernel).then(|| UserspaceUsbBackend::probe(cfg));
-        let sel = resolve(cfg.backend, userspace);
+        let sel = resolve(cfg.backend, userspace, KERNEL_HOST);
         if sel.kind == BackendKind::UserspaceUsb {
             let verdict = userspace.unwrap_or(BackendAvailability::Ready);
             log_resolved(cfg.backend, sel, verdict);
@@ -118,19 +132,35 @@ mod tests {
     #[test]
     fn auto_takes_userspace_only_when_ready() {
         assert_eq!(
-            resolve(BackendChoice::Auto, Some(Ready)).kind,
+            resolve(BackendChoice::Auto, Some(Ready), true).kind,
             BackendKind::UserspaceUsb
         );
         assert_eq!(
-            resolve(BackendChoice::Auto, Some(DOWN)),
+            resolve(BackendChoice::Auto, Some(DOWN), true),
             Selection {
                 kind: BackendKind::KernelMonitor,
                 unavailable: None
             }
         );
         assert_eq!(
-            resolve(BackendChoice::Auto, None).kind,
+            resolve(BackendChoice::Auto, None, true).kind,
             BackendKind::KernelMonitor
+        );
+    }
+
+    #[test]
+    fn auto_off_linux_waits_on_the_userspace_backend() {
+        assert_eq!(
+            resolve(BackendChoice::Auto, Some(DOWN), false),
+            Selection {
+                kind: BackendKind::UserspaceUsb,
+                unavailable: Some("radio driver daemon not reachable")
+            }
+        );
+        assert_eq!(
+            resolve(BackendChoice::Auto, None, false).kind,
+            BackendKind::KernelMonitor,
+            "a role with no userspace backend has only the kernel one"
         );
     }
 
@@ -138,7 +168,7 @@ mod tests {
     fn kernel_choice_is_always_kernel() {
         for u in [Some(Ready), Some(DOWN), None] {
             assert_eq!(
-                resolve(BackendChoice::Kernel, u).kind,
+                resolve(BackendChoice::Kernel, u, true).kind,
                 BackendKind::KernelMonitor
             );
         }
@@ -146,14 +176,14 @@ mod tests {
 
     #[test]
     fn userspace_choice_stays_userspace_with_the_reason_or_falls_back_where_not_built() {
-        let s = resolve(BackendChoice::Userspace, Some(DOWN));
+        let s = resolve(BackendChoice::Userspace, Some(DOWN), true);
         assert_eq!(s.kind, BackendKind::UserspaceUsb);
         assert_eq!(s.unavailable, Some("radio driver daemon not reachable"));
         assert_eq!(
-            resolve(BackendChoice::Userspace, Some(Ready)).unavailable,
+            resolve(BackendChoice::Userspace, Some(Ready), true).unavailable,
             None
         );
-        let g = resolve(BackendChoice::Userspace, None);
+        let g = resolve(BackendChoice::Userspace, None, true);
         assert_eq!(g.kind, BackendKind::KernelMonitor);
         assert!(g.unavailable.is_some());
     }

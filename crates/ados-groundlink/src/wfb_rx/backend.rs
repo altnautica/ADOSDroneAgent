@@ -215,7 +215,11 @@ pub fn select_ground_backend(cfg: &WfbConfig, group: RadioGroup) -> DirectGround
         .then(|| ados_radio::backend::userspace::backend::probe_userspace(cfg));
     #[cfg(not(feature = "userspace-usb"))]
     let userspace = None;
-    let sel = resolve(cfg.backend, userspace);
+    let sel = resolve(
+        cfg.backend,
+        userspace,
+        ados_radio::backend::select::KERNEL_HOST,
+    );
     let radio: Arc<dyn GroundRadio> = match sel.kind {
         #[cfg(feature = "userspace-usb")]
         BackendKind::UserspaceUsb => {
