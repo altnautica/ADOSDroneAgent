@@ -2,6 +2,7 @@
 //! `/etc/ados/config.yaml`. Field names and defaults match the Python
 //! `WfbConfig` model (`core/config/wfb.py`).
 
+use ados_config::radio_backend::BackendChoice;
 use serde::{Deserialize, Serialize};
 
 mod adapters;
@@ -15,7 +16,7 @@ pub use adapters::{
     AdapterEntry, AdapterMatch, AdapterRole, RadioAdaptersConfig, RADIO_CONFIG_POINTER,
 };
 pub use fleet::*;
-pub use link::{link_preset_trio, BackendChoice};
+pub use link::link_preset_trio;
 pub use profile::{ground_station_from_config_text, profile_is_ground_station, PROFILE_CONF};
 pub use regulatory::{RegulatoryConfig, RegulatoryMode};
 pub use relay::{RelayConfig, ROLE_ENDPOINT, ROLE_RELAY};

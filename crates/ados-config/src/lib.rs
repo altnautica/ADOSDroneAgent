@@ -32,6 +32,7 @@ pub mod hotspot;
 pub mod log_store;
 pub mod mac_pin;
 mod profile;
+pub mod radio_backend;
 pub mod schema;
 pub mod side_effects;
 pub mod simulation;

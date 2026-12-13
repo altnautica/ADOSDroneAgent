@@ -190,6 +190,7 @@ impl Step for Systemd {
         //     (off by default); the start step brings it up after the
         //     supervisor when it is on.
         reconcile_logd_unit();
+        reconcile_radiod_unit();
 
         // 5b-bis. The native control surface is the LAN front on every node
         //     (enabled with the cross-profile set above): bind it to the LAN

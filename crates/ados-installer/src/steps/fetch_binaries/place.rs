@@ -43,7 +43,7 @@ pub(super) fn install_onnx_vision(
 
 /// `<dest>.dl` sibling used as the verify-then-rename staging path. It lives in
 /// the same directory as `dest` so the final `rename` is atomic.
-pub(super) fn dl_sibling(dest: &Path) -> PathBuf {
+pub(crate) fn dl_sibling(dest: &Path) -> PathBuf {
     let mut s = dest.as_os_str().to_owned();
     s.push(".dl");
     PathBuf::from(s)
@@ -77,7 +77,7 @@ pub fn prev_sibling(dest: &Path) -> PathBuf {
 /// only if the rename fails (e.g. a cross-filesystem dest the caller forced).
 /// Returns whether an existing binary was replaced, so the run can record it
 /// for [`crate::rollback::roll_back`].
-pub(super) fn place_binary(src: &Path, dest: &Path) -> anyhow::Result<bool> {
+pub(crate) fn place_binary(src: &Path, dest: &Path) -> anyhow::Result<bool> {
     // Retain the outgoing binary before it is replaced. A hard link keeps the
     // old inode alive at a second name without a copy, so this costs no disk
     // and cannot half-finish; a rename would leave the destination briefly
@@ -116,7 +116,7 @@ pub(super) fn place_binary(src: &Path, dest: &Path) -> anyhow::Result<bool> {
 
 /// chmod 0755 (Unix); a no-op stub on non-Unix dev hosts.
 #[cfg(unix)]
-pub(super) fn set_executable(dest: &Path) -> anyhow::Result<()> {
+pub(crate) fn set_executable(dest: &Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let perms = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(dest, perms)
@@ -124,7 +124,7 @@ pub(super) fn set_executable(dest: &Path) -> anyhow::Result<()> {
 }
 
 #[cfg(not(unix))]
-pub(super) fn set_executable(_dest: &Path) -> anyhow::Result<()> {
+pub(crate) fn set_executable(_dest: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 

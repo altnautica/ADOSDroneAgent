@@ -233,6 +233,17 @@ pub const UNITS: &[UnitSpec] = &[
         profiles: FC,
         ..BASE
     },
+    // The userspace radio driver. It runs only where `video.wfb.backend` is
+    // `userspace`: the supervisor gates on that key and the installer masks the
+    // unit otherwise, so a node on `auto` keeps the kernel path.
+    UnitSpec {
+        name: "ados-radiod.service",
+        category: Some(Hardware),
+        profiles: FC,
+        drops_link: true,
+        headless_keep: true,
+        ..BASE
+    },
     // The pairing daemon every REST pairing call reaches over its socket.
     UnitSpec {
         health_check: true,

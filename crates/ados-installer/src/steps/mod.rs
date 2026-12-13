@@ -50,6 +50,7 @@ pub mod portable_python;
 pub mod pps_overlay;
 pub mod preflight;
 pub mod purge_residue;
+pub mod radiod;
 pub mod reboot;
 pub mod rtl_regulatory;
 pub mod start;
@@ -86,6 +87,7 @@ pub fn full_install_chain() -> Vec<Box<dyn Step>> {
         Box::new(npu_provision::NpuProvision),
         Box::new(wfb_ng::WfbNg),
         Box::new(fetch_binaries::FetchBinaries),
+        Box::new(radiod::Radiod),
         Box::new(dkms::Dkms),
         Box::new(config_identity::ConfigIdentity),
         // Right after the config exists and before `systemd`/`start` bring any
@@ -139,7 +141,7 @@ mod tests {
     fn full_chain_orders_cleanly() {
         let steps = full_install_chain();
         let order = topo_order(&steps).expect("the install chain must be a valid DAG");
-        assert_eq!(order.len(), 31);
+        assert_eq!(order.len(), 32);
 
         let pos = |id: &str| order.iter().position(|x| x == id).unwrap();
         // Spot-check the load-bearing edges.
@@ -174,6 +176,10 @@ mod tests {
         assert!(pos("wfb_ng") < pos("systemd"));
         assert!(pos("venv_agent") < pos("config_identity"));
         assert!(pos("fetch_binaries") < pos("systemd"));
+        // The radio driver's binary lands before systemd deploys and
+        // reconciles its unit.
+        assert!(pos("venv_agent") < pos("radiod"));
+        assert!(pos("radiod") < pos("systemd"));
         assert!(pos("config_identity") < pos("systemd"));
         // The operating-region driver options seed runs after config + the driver
         // build, before systemd brings the radio up.

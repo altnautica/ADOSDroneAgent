@@ -70,9 +70,9 @@ mod artifact_check;
 pub use artifact_check::ignored_artifact_names;
 use artifact_check::*;
 mod place;
-pub(crate) use place::global_symlinks;
 pub use place::prev_sibling;
 use place::*;
+pub(crate) use place::{dl_sibling, global_symlinks, place_binary, set_executable};
 
 /// What to do with one binary's fetch-or-verify outcome, keyed off its catalog
 /// gate. Pure: a Hard gate's failure aborts the install; a BestEffort gate's

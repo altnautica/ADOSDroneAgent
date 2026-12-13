@@ -211,7 +211,7 @@ impl GroundBackend for DirectGroundBackend {
 /// stays on it and retries until it does.
 pub fn select_ground_backend(cfg: &WfbConfig, group: RadioGroup) -> DirectGroundBackend {
     #[cfg(feature = "userspace-usb")]
-    let userspace = (cfg.backend != ados_radio::config::BackendChoice::Kernel)
+    let userspace = (cfg.backend != ados_config::radio_backend::BackendChoice::Kernel)
         .then(|| ados_radio::backend::userspace::backend::probe_userspace(cfg));
     #[cfg(not(feature = "userspace-usb"))]
     let userspace = None;
@@ -243,7 +243,7 @@ pub fn select_ground_backend(cfg: &WfbConfig, group: RadioGroup) -> DirectGround
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ados_radio::config::BackendChoice;
+    use ados_config::radio_backend::BackendChoice;
 
     fn select(choice: BackendChoice) -> BackendKind {
         let cfg = WfbConfig {

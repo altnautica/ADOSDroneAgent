@@ -27,6 +27,8 @@ fn cfg_with_role_path(profile_wire: &str, role_path: &Path) -> AgentConfig {
         headless_mode: false,
         // The store ships off; the tests that care turn it on explicitly.
         log_store_enabled: false,
+        // The kernel path is the default; the driver tests turn it on.
+        radio_driver_wanted: false,
         mesh_role_path: role_path.to_path_buf(),
         run_dir: role_path
             .parent()
@@ -843,6 +845,24 @@ async fn the_log_store_unit_gates_on_its_config_key() {
     let mut headless = cfg_headless();
     headless.log_store_enabled = true;
     assert!(gate_allows(&spec("ados-logd"), &headless));
+}
+
+#[tokio::test]
+async fn the_radio_driver_unit_runs_only_on_an_explicit_userspace_backend() {
+    // Under `auto` a running driver takes the adapter from the kernel driver,
+    // and the installer masks the unit there, so it must stay off by default.
+    for profile in ["drone", "ground-station"] {
+        let mut off = cfg(profile);
+        off.radio_driver_wanted = false;
+        assert!(!gate_allows(&spec("ados-radiod"), &off), "{profile}");
+        let mut on = cfg(profile);
+        on.radio_driver_wanted = true;
+        assert!(gate_allows(&spec("ados-radiod"), &on), "{profile}");
+    }
+    // The radio link is in the lean headless set, and so is its driver.
+    let mut headless = cfg_headless();
+    headless.radio_driver_wanted = true;
+    assert!(gate_allows(&spec("ados-radiod"), &headless));
 }
 
 #[tokio::test(start_paused = true)]

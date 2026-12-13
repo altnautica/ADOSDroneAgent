@@ -1,0 +1,3 @@
+# ADOS userspace radio driver: the RTL8812EU adapter (0bda:a81a) is opened by
+# ados-radiod, which runs as the ados user, through usbfs.
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="a81a", MODE="0660", GROUP="ados"

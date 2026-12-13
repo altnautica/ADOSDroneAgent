@@ -191,6 +191,12 @@ pub struct AgentConfig {
     /// supervisor would start-fail a masked unit on every tick of every node
     /// that has the store turned off.
     pub log_store_enabled: bool,
+    /// Whether the userspace radio driver runs on this node: only under an
+    /// explicit `video.wfb.backend: userspace`. Read through
+    /// `ados_config::radio_backend`, the parser the link services and the
+    /// installer's mask reconcile share. Under `auto` a running driver would
+    /// take the adapter from the kernel driver, so it never starts by default.
+    pub radio_driver_wanted: bool,
     /// Where the on-disk role sentinel lives. The role gate re-reads this on
     /// every check so an operator-driven role switch (which flips the sentinel
     /// and stops/starts units without restarting this process) is reflected in
@@ -308,6 +314,8 @@ impl AgentConfig {
             mesh_role_path: mesh_role.to_path_buf(),
             run_dir: run_dir.to_path_buf(),
             log_store_enabled: log_store_wanted(config_yaml),
+            radio_driver_wanted: ados_config::radio_backend::choice(config_yaml)
+                .runs_radio_driver(),
             config_yaml: config_yaml.to_path_buf(),
         }
     }

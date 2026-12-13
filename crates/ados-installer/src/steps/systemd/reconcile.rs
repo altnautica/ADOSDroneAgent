@@ -327,6 +327,24 @@ pub(super) fn reconcile_logd_unit() {
     }
 }
 
+/// Reconcile the userspace radio driver's unit against `video.wfb.backend`:
+/// unmasked only under an explicit `userspace`, which is the gate the
+/// supervisor starts it under. Under `auto` a running driver would take the
+/// adapter from the kernel driver, so everywhere else the unit is stopped and
+/// masked. Idempotent; runs on every install, so a node switched back to the
+/// kernel path loses the unit on its next run.
+pub(super) fn reconcile_radiod_unit() {
+    const UNIT: &str = "ados-radiod.service";
+    let config = Path::new(CONFIG_DIR).join("config.yaml");
+    if ados_config::radio_backend::choice(&config).runs_radio_driver() {
+        let _ = exec::run("systemctl", &["unmask", UNIT]);
+    } else {
+        let _ = exec::run("systemctl", &["stop", UNIT]);
+        let _ = exec::run("systemctl", &["mask", UNIT]);
+        let _ = exec::run("systemctl", &["reset-failed", UNIT]);
+    }
+}
+
 /// The systemd drop-in directory + body that bind the native control surface to
 /// the LAN port as the front. Pure so the body is unit-testable.
 pub(super) const FRONT_CONTROL_DROPIN_DIR: &str = "/etc/systemd/system/ados-control.service.d";

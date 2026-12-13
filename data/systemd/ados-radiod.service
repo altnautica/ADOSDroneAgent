@@ -1,0 +1,44 @@
+[Unit]
+Description=ADOS Userspace Radio Driver
+# The driver runs only where video.wfb.backend is userspace: the supervisor
+# starts it under that gate, and the installer masks it otherwise. Its binary
+# is installed with the radio stack; skip cleanly until it lands instead of
+# exiting 203/EXEC every RestartSec.
+ConditionFileIsExecutable=/opt/ados/bin/ados-radiod
+After=ados-supervisor.service systemd-udevd.service
+PartOf=ados-supervisor.service
+StartLimitIntervalSec=0
+
+[Service]
+# Join the shared accounting slice so MemoryCurrent/CPUUsage are
+# observable per unit (the slice sets MemoryAccounting=yes).
+Slice=ados.slice
+Type=simple
+# The driver talks to the radio over USB (the adapter's udev rule gives the
+# ados group access) and serves its clients on a socket in its own runtime
+# directory; it needs no capabilities.
+User=ados
+Group=ados
+ExecStart=/opt/ados/bin/ados-radiod serve
+# Its own directory under the shared /run/ados: systemd chowns only the
+# innermost directory, so /run/ados itself stays root-owned.
+RuntimeDirectory=ados/radiod
+RuntimeDirectoryPreserve=no
+Restart=always
+RestartSec=3
+Environment=RUST_LOG=info
+EnvironmentFile=-/etc/ados/env
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+# The runtime directory is the only writable path: systemd keeps a
+# RuntimeDirectory= writable under ProtectSystem=strict.
+CapabilityBoundingSet=
+
+MemoryMax=64M
+CPUQuota=40%
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ados-radiod

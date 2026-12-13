@@ -41,6 +41,10 @@ const RADIO_UNITS: [&str; 2] = ["ados-wfb", "ados-wfb-rx"];
 /// every pass.
 const LOG_STORE_UNIT: &str = "ados-logd";
 
+/// The userspace radio driver's unit. It runs only under an explicit
+/// `video.wfb.backend: userspace`, and the installer masks it otherwise.
+const RADIO_DRIVER_UNIT: &str = "ados-radiod";
+
 /// This process's own unit, whose pending job tells the monitor that the
 /// service manager is stopping or restarting it (and so every `PartOf=` unit).
 const SUPERVISOR_UNIT: &str = "ados-supervisor";
@@ -95,6 +99,9 @@ pub fn gate_allows(spec: &ServiceSpec, config: &AgentConfig) -> bool {
     // The store is opt-in and its unit is masked when the key is off, so the
     // registry row gates on the resolved key rather than on a profile.
     if spec.name == LOG_STORE_UNIT && !config.log_store_enabled {
+        return false;
+    }
+    if spec.name == RADIO_DRIVER_UNIT && !config.radio_driver_wanted {
         return false;
     }
     if let Some(gate) = spec.profile_gate {
