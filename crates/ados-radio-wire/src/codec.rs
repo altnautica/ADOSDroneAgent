@@ -187,6 +187,25 @@ impl W<'_> {
                 self.u32(*id);
                 self.u8(*mode as u8);
             }
+            Msg::Survey {
+                id,
+                number,
+                width_mhz,
+                dwell_ms,
+            } => {
+                self.u32(*id);
+                self.u8(*number);
+                self.u8(*width_mhz);
+                self.u16(*dwell_ms);
+            }
+            Msg::SurveyResult(s) => {
+                self.u32(s.id);
+                self.u8(s.number);
+                self.u16(s.dwell_ms);
+                self.u32(s.cca);
+                self.u32(s.false_alarm);
+                self.u32(s.rx_frames);
+            }
             Msg::Ok { request_type } => self.u8(*request_type),
             Msg::Tx(m) => {
                 self.u32(m.id);

@@ -79,6 +79,8 @@ pub const HOP_SUPERVISOR_JSON: &str = "hop-supervisor.json";
 pub const HOP_SUPERVISOR_MAX_AGE_MS: u64 = 10000;
 pub const PEER_PRESENCE_JSON: &str = "peer-presence.json";
 pub const PEER_PRESENCE_MAX_AGE_MS: u64 = 10000;
+pub const CHANNEL_SURVEY_JSON: &str = "channel-survey.json";
+pub const CHANNEL_SURVEY_MAX_AGE_MS: u64 = 30000;
 pub const MGMT_LINK_JSON: &str = "mgmt-link.json";
 pub const MGMT_LINK_MAX_AGE_MS: u64 = 90000;
 pub const MGMT_FAILOVER_JSON: &str = "mgmt-failover.json";
@@ -193,6 +195,7 @@ pub const SIDECARS: &[SidecarPath] = &[
     SidecarPath { id: "wfb-stats", path: "/run/ados/wfb-stats.json", max_age_ms: Some(10000), writer: "ados-radio, ados-groundlink" },
     SidecarPath { id: "hop-supervisor", path: "/run/ados/hop-supervisor.json", max_age_ms: Some(10000), writer: "ados-radio" },
     SidecarPath { id: "peer-presence", path: "/run/ados/peer-presence.json", max_age_ms: Some(10000), writer: "ados-radio" },
+    SidecarPath { id: "channel-survey", path: "/run/ados/channel-survey.json", max_age_ms: Some(30000), writer: "ados-radio" },
     SidecarPath { id: "mgmt-link", path: "/run/ados/mgmt-link.json", max_age_ms: Some(90000), writer: "ados-supervisor" },
     SidecarPath { id: "mgmt-failover", path: "/run/ados/mgmt-failover.json", max_age_ms: Some(90000), writer: "ados-supervisor" },
     SidecarPath { id: "usb-rehome", path: "/run/ados/usb-rehome.json", max_age_ms: Some(600000), writer: "ados-supervisor" },
@@ -374,6 +377,11 @@ pub fn hop_supervisor_json() -> PathBuf {
 /// `/run/ados/peer-presence.json`, resolved under [`run_dir`].
 pub fn peer_presence_json() -> PathBuf {
     resolve("/run/ados/peer-presence.json")
+}
+
+/// `/run/ados/channel-survey.json`, resolved under [`run_dir`].
+pub fn channel_survey_json() -> PathBuf {
+    resolve("/run/ados/channel-survey.json")
 }
 
 /// `/run/ados/mgmt-link.json`, resolved under [`run_dir`].

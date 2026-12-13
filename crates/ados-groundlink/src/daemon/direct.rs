@@ -85,6 +85,11 @@ pub(super) async fn run_direct(
         config.data_width_mhz(),
         config.keyed_hop(),
     ));
+    // The survey adapter, when one is configured, measures channel activity.
+    #[cfg(feature = "userspace-usb")]
+    ados_radio::backend::userspace::survey::spawn_configured(
+        ados_protocol::shutdown::Shutdown::new(),
+    );
     // Keyed hopping: follow the drone's slot schedule while both ends run it.
     if config.keyed_hop() {
         tokio::spawn(presence::keyed_follow_loop(

@@ -2605,7 +2605,7 @@
       "type": "object"
     },
     "RadioAdapterEntry": {
-      "description": "One WFB adapter role assignment (``radio.adapters[]``).\n\n``role`` is ``rxtx`` (receives and carries the transmit lanes), ``rx``\n(receives only), ``tx`` (transmits only) or ``mesh`` (left out of WFB for\nthe mesh carrier). ``antenna`` is a free-form label surfaced per adapter.",
+      "description": "One WFB adapter role assignment (``radio.adapters[]``).\n\n``role`` is ``rxtx`` (receives and carries the transmit lanes), ``rx``\n(receives only), ``tx`` (transmits only), ``mesh`` (left out of WFB for\nthe mesh carrier), ``survey`` (measures channel activity for the hop target\non the userspace radio driver) or ``idle`` (left untouched). ``antenna`` is a free-form label surfaced per adapter.",
       "properties": {
         "antenna": {
           "anyOf": [
@@ -2631,7 +2631,9 @@
             "rxtx",
             "rx",
             "tx",
-            "mesh"
+            "mesh",
+            "survey",
+            "idle"
           ],
           "title": "Role",
           "type": "string"

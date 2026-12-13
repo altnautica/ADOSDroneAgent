@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 ///
 /// `rxtx` receives and carries the transmit lanes, `rx` only receives, `tx`
 /// only transmits, and `mesh` is left out of WFB entirely for the batman-adv
-/// mesh carrier.
+/// mesh carrier. `survey` measures channel activity for the hop target (the
+/// userspace radio driver), and `idle` is left untouched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
@@ -26,16 +27,20 @@ pub enum AdapterRole {
     Rx,
     Tx,
     Mesh,
+    Survey,
+    Idle,
 }
 
 impl AdapterRole {
-    /// The wire string (`rxtx`, `rx`, `tx`, `mesh`).
+    /// The wire string (`rxtx`, `rx`, `tx`, `mesh`, `survey`, `idle`).
     pub fn as_str(self) -> &'static str {
         match self {
             AdapterRole::Rxtx => "rxtx",
             AdapterRole::Rx => "rx",
             AdapterRole::Tx => "tx",
             AdapterRole::Mesh => "mesh",
+            AdapterRole::Survey => "survey",
+            AdapterRole::Idle => "idle",
         }
     }
 
@@ -138,6 +143,8 @@ mod tests {
             AdapterRole::Rx,
             AdapterRole::Tx,
             AdapterRole::Mesh,
+            AdapterRole::Survey,
+            AdapterRole::Idle,
         ] {
             assert_eq!(
                 serde_json::to_value(role).unwrap(),

@@ -225,6 +225,14 @@ pub const UNITS: &[UnitSpec] = &[
         idle_ok: true,
         ..gs_unit("ados-wfb-rx.service", Some(Hardware))
     },
+    // The bind tunnel on the userspace radio driver: the bind orchestrator
+    // starts one instance (`drone_bind` / `gs_bind`) for the length of a bind,
+    // in place of the kernel path's bind unit.
+    UnitSpec {
+        name: "ados-radio-bind@.service",
+        profiles: FC,
+        ..BASE
+    },
     // The pairing daemon every REST pairing call reaches over its socket.
     UnitSpec {
         health_check: true,

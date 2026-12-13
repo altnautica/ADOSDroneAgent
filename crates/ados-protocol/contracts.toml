@@ -354,6 +354,15 @@ rust_const = "ados_protocol::paths::peer_presence_json"
 description = "The drone's view of its one ground peer from the presence beacon: the peer's channel and when it was last heard."
 
 [[sidecar]]
+id = "channel-survey"
+version = 1
+path = "/run/ados/channel-survey.json"
+max_age_ms = 30000
+writer = "ados-radio"
+rust_const = "ados_protocol::paths::channel_survey_json"
+description = "Channel activity a survey-role adapter measured on the userspace radio driver, one entry per surveyed channel (CCA busy events, false alarms and frames per second, and the busy score the hop target ranks by, lower is quieter). Rewritten after every pass over the channels."
+
+[[sidecar]]
 id = "mgmt-link"
 version = 1
 path = "/run/ados/mgmt-link.json"

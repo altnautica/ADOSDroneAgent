@@ -63,7 +63,7 @@ async fn attach(client: &RadiodClient, want: &str, tx: bool) -> Result<AdapterIn
         Ok(Msg::AdapterList(l)) => l,
         other => return Err(format!("adapter list: {other:?}")),
     };
-    let info = pick_adapter(&list, want)
+    let info = pick_adapter(&list, want, &[])
         .cloned()
         .ok_or_else(|| format!("no RTL8812EU adapter matches {want:?}"))?;
     match client

@@ -106,9 +106,13 @@ pub async fn run(role: &str) -> Result<(), String> {
         Ok(Msg::AdapterList(l)) => l,
         other => return Err(format!("adapter list: {other:?}")),
     };
-    let id = pick_adapter(&list, &cfg.adapter)
-        .map(|a| a.id)
-        .ok_or_else(|| format!("no RTL8812EU adapter matches {:?}", cfg.adapter))?;
+    let id = pick_adapter(
+        &list,
+        &cfg.adapter,
+        &crate::backend::userspace::reserved_paths(),
+    )
+    .map(|a| a.id)
+    .ok_or_else(|| format!("no RTL8812EU adapter matches {:?}", cfg.adapter))?;
     let request = async |m: Msg, what: &str| match client.request(m).await {
         Ok(Msg::Ok { .. } | Msg::OpenAck { .. } | Msg::TxPowerAck { .. }) => Ok(()),
         other => Err(format!("{what}: {other:?}")),

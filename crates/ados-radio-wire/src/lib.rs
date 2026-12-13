@@ -9,7 +9,7 @@ pub use codec::{decode, decode_bytes, encode, try_encode};
 use bytes::Bytes;
 
 /// Protocol version carried in `Hello` and `HelloAck`.
-pub const PROTO_VERSION: u16 = 1;
+pub const PROTO_VERSION: u16 = 2;
 
 /// Largest accepted value of the `u32` length prefix (type byte plus payload).
 pub const MAX_FRAME_LEN: u32 = 64 * 1024;
@@ -34,31 +34,7 @@ pub const RX_FLAG_STBC: u8 = 1 << 2;
 pub const RX_FLAG_SGI: u8 = 1 << 3;
 
 /// Message type bytes.
-pub mod msg_type {
-    #![allow(missing_docs)]
-    pub const HELLO: u8 = 0x01;
-    pub const HELLO_ACK: u8 = 0x02;
-    pub const LIST_ADAPTERS: u8 = 0x10;
-    pub const ADAPTER_LIST: u8 = 0x11;
-    pub const OPEN_ADAPTER: u8 = 0x12;
-    pub const OPEN_ACK: u8 = 0x13;
-    pub const CLOSE_ADAPTER: u8 = 0x14;
-    pub const SET_CHANNEL: u8 = 0x20;
-    pub const SET_TX_POWER: u8 = 0x21;
-    pub const TX_POWER_ACK: u8 = 0x22;
-    pub const SET_REGULATORY: u8 = 0x23;
-    pub const SET_CCA: u8 = 0x24;
-    pub const OK: u8 = 0x2F;
-    pub const TX: u8 = 0x30;
-    pub const RX: u8 = 0x40;
-    pub const SUBSCRIBE_RX: u8 = 0x41;
-    pub const GET_STATS: u8 = 0x50;
-    pub const STATS: u8 = 0x51;
-    pub const GET_TSF: u8 = 0x60;
-    pub const TSF: u8 = 0x61;
-    pub const EVENT: u8 = 0x70;
-    pub const ERROR: u8 = 0x7F;
-}
+pub mod msg_type;
 
 /// Decode and strict-encode failures.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -276,6 +252,23 @@ pub struct StatsMsg {
     pub thermal_raw: u8,
 }
 
+/// One survey dwell's activity counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SurveyMsg {
+    /// Adapter id.
+    pub id: u32,
+    /// Channel surveyed.
+    pub number: u8,
+    /// Dwell actually spent, milliseconds.
+    pub dwell_ms: u16,
+    /// Clear-channel-assessment busy events (energy or preamble detected).
+    pub cca: u32,
+    /// Detections that failed to decode (false alarms).
+    pub false_alarm: u32,
+    /// Frames received with a valid checksum.
+    pub rx_frames: u32,
+}
+
 /// Asynchronous event kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
@@ -401,6 +394,20 @@ pub enum Msg {
         /// Mode.
         mode: CcaMode,
     },
+    /// Dwell on a channel and count its activity (dedicated survey adapters:
+    /// the adapter stays on the surveyed channel).
+    Survey {
+        /// Adapter id.
+        id: u32,
+        /// Channel number.
+        number: u8,
+        /// Width, MHz.
+        width_mhz: u8,
+        /// Dwell, milliseconds.
+        dwell_ms: u16,
+    },
+    /// Activity counted during a survey dwell.
+    SurveyResult(SurveyMsg),
     /// Generic success reply.
     Ok {
         /// Type byte of the request being acknowledged.
@@ -475,6 +482,8 @@ impl Msg {
             Msg::TxPowerAck { .. } => TX_POWER_ACK,
             Msg::SetRegulatory { .. } => SET_REGULATORY,
             Msg::SetCca { .. } => SET_CCA,
+            Msg::Survey { .. } => SURVEY,
+            Msg::SurveyResult(_) => SURVEY_RESULT,
             Msg::Ok { .. } => OK,
             Msg::Tx(_) => TX,
             Msg::SubscribeRx { .. } => SUBSCRIBE_RX,

@@ -77,6 +77,29 @@ impl RadioAdaptersConfig {
         ados_config::schema::load_slice::<RadioAdaptersConfig>(path, RADIO_CONFIG_POINTER)
             .unwrap_or_default()
     }
+
+    /// USB paths given a role outside the WFB link (mesh, survey, idle): the
+    /// userspace backend's automatic pick passes over them.
+    pub fn reserved_paths(&self) -> Vec<String> {
+        self.adapters
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.role,
+                    AdapterRole::Mesh | AdapterRole::Survey | AdapterRole::Idle
+                )
+            })
+            .filter_map(|e| e.matcher.usb_path.as_deref().map(|p| p.trim().to_owned()))
+            .collect()
+    }
+
+    /// The USB path of the adapter given the survey role, if any.
+    pub fn survey_path(&self) -> Option<String> {
+        self.adapters
+            .iter()
+            .find(|e| e.role == AdapterRole::Survey)
+            .and_then(|e| e.matcher.usb_path.as_deref().map(|p| p.trim().to_owned()))
+    }
 }
 
 #[cfg(test)]

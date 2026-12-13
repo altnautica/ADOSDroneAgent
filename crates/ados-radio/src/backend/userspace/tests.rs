@@ -100,8 +100,15 @@ async fn rig(want: &str) -> Result<Rig, SessionError> {
     let (mut client, pushes) = RadiodClient::over(rd, wr);
     client.hello(CLIENT_NAME).await?;
     assert_eq!(client.daemon_version(), "test-0.1");
-    let session =
-        Session::open_on(client, pushes, want, None, ados_radio_wire::FwKind::Normal).await?;
+    let session = Session::open_on(
+        client,
+        pushes,
+        want,
+        &[],
+        None,
+        ados_radio_wire::FwKind::Normal,
+    )
+    .await?;
     Ok(Rig {
         session,
         tx_frames,
@@ -119,13 +126,29 @@ fn adapter_selection_by_bus_path_or_first_free() {
         },
         adapter(2, "1-2", AdapterState::Free),
     ];
-    assert_eq!(pick_adapter(&list, ADAPTER_AUTO).map(|a| a.id), Some(2));
-    assert_eq!(pick_adapter(&list, "1-1").map(|a| a.id), Some(1));
+    assert_eq!(
+        pick_adapter(&list, ADAPTER_AUTO, &[]).map(|a| a.id),
+        Some(2)
+    );
+    assert_eq!(pick_adapter(&list, "1-1", &[]).map(|a| a.id), Some(1));
     assert!(
-        pick_adapter(&list, "1-3").is_none(),
+        pick_adapter(&list, "1-3", &[]).is_none(),
         "RTL8812BU is not driven"
     );
-    assert!(pick_adapter(&list, "9-9").is_none());
+    assert!(pick_adapter(&list, "9-9", &[]).is_none());
+    // A survey (or idle, or mesh) adapter is passed over by the automatic pick
+    // but still opens by name.
+    let survey = vec!["1-2".to_string()];
+    let more = [list.clone(), vec![adapter(4, "1-4", AdapterState::Free)]].concat();
+    assert_eq!(
+        pick_adapter(&more, ADAPTER_AUTO, &survey).map(|a| a.id),
+        Some(4)
+    );
+    assert_eq!(
+        pick_adapter(&list, ADAPTER_AUTO, &survey).map(|a| a.id),
+        None
+    );
+    assert_eq!(pick_adapter(&list, "1-2", &survey).map(|a| a.id), Some(2));
 }
 
 #[tokio::test]

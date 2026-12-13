@@ -22,6 +22,8 @@ HOP_SUPERVISOR_JSON = "hop-supervisor.json"
 HOP_SUPERVISOR_MAX_AGE_MS = 10000
 PEER_PRESENCE_JSON = "peer-presence.json"
 PEER_PRESENCE_MAX_AGE_MS = 10000
+CHANNEL_SURVEY_JSON = "channel-survey.json"
+CHANNEL_SURVEY_MAX_AGE_MS = 30000
 MGMT_LINK_JSON = "mgmt-link.json"
 MGMT_LINK_MAX_AGE_MS = 90000
 MGMT_FAILOVER_JSON = "mgmt-failover.json"
@@ -133,6 +135,7 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "wfb-stats": {"path": "/run/ados/wfb-stats.json", "max_age_ms": 10000, "writer": "ados-radio, ados-groundlink"},
     "hop-supervisor": {"path": "/run/ados/hop-supervisor.json", "max_age_ms": 10000, "writer": "ados-radio"},
     "peer-presence": {"path": "/run/ados/peer-presence.json", "max_age_ms": 10000, "writer": "ados-radio"},
+    "channel-survey": {"path": "/run/ados/channel-survey.json", "max_age_ms": 30000, "writer": "ados-radio"},
     "mgmt-link": {"path": "/run/ados/mgmt-link.json", "max_age_ms": 90000, "writer": "ados-supervisor"},
     "mgmt-failover": {"path": "/run/ados/mgmt-failover.json", "max_age_ms": 90000, "writer": "ados-supervisor"},
     "usb-rehome": {"path": "/run/ados/usb-rehome.json", "max_age_ms": 600000, "writer": "ados-supervisor"},

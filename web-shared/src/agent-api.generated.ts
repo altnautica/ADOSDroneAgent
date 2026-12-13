@@ -1479,7 +1479,7 @@ export interface SetupStatus {
   video: VideoAccess;
 }
 
-export type AdapterRole = "rxtx" | "rx" | "tx" | "mesh";
+export type AdapterRole = "rxtx" | "rx" | "tx" | "mesh" | "survey" | "idle";
 
 export interface AnomalyEvent {
   at_ms: number;
@@ -2791,7 +2791,7 @@ export const HeartbeatPayloadSchema: z.ZodType<HeartbeatPayload> = z.object({ ag
 
 export const SetupStatusSchema: z.ZodType<SetupStatus> = z.object({ access_urls: z.array(z.lazy(() => SetupAccessUrlSchema)), cloud_choice: z.lazy(() => CloudChoiceStatusSchema), completion_percent: z.number(), device_id: z.string(), device_name: z.string(), ground_role: z.string(), hardware_check: z.union([z.lazy(() => HardwareCheckStatusSchema), z.null()]), lan_host: z.string(), mavlink: z.lazy(() => MavlinkAccessSchema), network: z.lazy(() => NetworkStatusSchema), next_action: z.string(), paired: z.boolean(), pairing_code: z.union([z.string(), z.null()]), profile: z.string(), profile_source: z.enum(["detected", "tiebreaker", "override", "default", "user"]), profile_suggestion: z.lazy(() => ProfileSuggestionSchema), remote_access: z.lazy(() => RemoteAccessStatusSchema), setup_complete: z.boolean(), setup_finalized: z.boolean(), setup_skipped: z.boolean(), setup_state: z.enum(["auto", "needs_review", "configured"]), skipped_steps: z.array(z.string()), steps: z.array(z.lazy(() => SetupStepSchema)), version: z.string(), video: z.lazy(() => VideoAccessSchema) }).passthrough() as unknown as z.ZodType<SetupStatus>;
 
-export const AdapterRoleSchema: z.ZodType<AdapterRole> = z.enum(["rxtx", "rx", "tx", "mesh"]) as unknown as z.ZodType<AdapterRole>;
+export const AdapterRoleSchema: z.ZodType<AdapterRole> = z.enum(["rxtx", "rx", "tx", "mesh", "survey", "idle"]) as unknown as z.ZodType<AdapterRole>;
 
 export const AnomalyEventSchema: z.ZodType<AnomalyEvent> = z.object({ at_ms: z.number(), rule: z.lazy(() => RuleIdSchema), severity: z.lazy(() => SeveritySchema), state: z.lazy(() => TransitionStateSchema), value: z.number() }).passthrough() as unknown as z.ZodType<AnomalyEvent>;
 

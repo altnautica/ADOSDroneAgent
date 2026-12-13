@@ -649,6 +649,24 @@ fn msg() -> impl Strategy<Value = Msg> {
                 CcaMode::Normal
             }
         }),
+        (any::<u32>(), any::<u8>(), any::<u8>(), any::<u16>()).prop_map(
+            |(id, number, width_mhz, dwell_ms)| Msg::Survey {
+                id,
+                number,
+                width_mhz,
+                dwell_ms
+            }
+        ),
+        (any::<u32>(), any::<u8>(), any::<u16>(), any::<[u32; 3]>()).prop_map(
+            |(id, number, dwell_ms, [cca, false_alarm, rx_frames])| Msg::SurveyResult(SurveyMsg {
+                id,
+                number,
+                dwell_ms,
+                cca,
+                false_alarm,
+                rx_frames
+            })
+        ),
         any::<u8>().prop_map(|request_type| Msg::Ok { request_type }),
         tx,
         (any::<u32>(), any::<[u8; 24]>(), any::<[u8; 24]>())
@@ -684,4 +702,36 @@ proptest! {
     fn arbitrary_input_never_panics(data in proptest::collection::vec(any::<u8>(), 0..64)) {
         let _ = decode(&data);
     }
+}
+
+#[test]
+fn survey() {
+    golden(
+        Msg::Survey {
+            id: 2,
+            number: 157,
+            width_mhz: 20,
+            dwell_ms: 0x0190,
+        },
+        0x26,
+        &[2, 0, 0, 0, 157, 20, 0x90, 0x01],
+    );
+}
+
+#[test]
+fn survey_result() {
+    golden(
+        Msg::SurveyResult(SurveyMsg {
+            id: 2,
+            number: 157,
+            dwell_ms: 400,
+            cca: 0x0102_0304,
+            false_alarm: 7,
+            rx_frames: 9,
+        }),
+        0x27,
+        &[
+            2, 0, 0, 0, 157, 0x90, 0x01, 4, 3, 2, 1, 7, 0, 0, 0, 9, 0, 0, 0,
+        ],
+    );
 }

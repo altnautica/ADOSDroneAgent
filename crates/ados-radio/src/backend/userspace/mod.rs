@@ -9,6 +9,7 @@ pub mod phy;
 pub mod plane_proc;
 pub mod planes;
 mod rxlink;
+pub mod survey;
 
 use std::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -113,13 +114,26 @@ pub fn base_width(cfg: &WfbConfig) -> u8 {
     }
 }
 
-/// Choose the adapter: an exact `bus_path` match, or the first free
-/// supported adapter for [`ADAPTER_AUTO`].
-pub fn pick_adapter<'a>(list: &'a [AdapterInfo], want: &str) -> Option<&'a AdapterInfo> {
+/// The USB paths the agent config reserves outside the link (see
+/// [`pick_adapter`]).
+pub fn reserved_paths() -> Vec<String> {
+    crate::config::RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path())
+        .reserved_paths()
+}
+
+/// Choose the adapter: an exact `bus_path` match, or for [`ADAPTER_AUTO`] the
+/// first free supported adapter not in `reserved` (the paths `radio.adapters`
+/// gives a role outside the link: survey, idle, mesh).
+pub fn pick_adapter<'a>(
+    list: &'a [AdapterInfo],
+    want: &str,
+    reserved: &[String],
+) -> Option<&'a AdapterInfo> {
     let supported = |a: &&AdapterInfo| a.vid == RTL8812EU_VID && a.pid == RTL8812EU_PID;
     if want == ADAPTER_AUTO {
         list.iter()
             .filter(supported)
+            .filter(|a| !reserved.contains(&a.bus_path))
             .find(|a| a.state == AdapterState::Free)
     } else {
         list.iter().filter(supported).find(|a| a.bus_path == want)
@@ -172,7 +186,7 @@ impl Session {
         fw: FwKind,
     ) -> Result<Self, SessionError> {
         let (client, pushes) = RadiodClient::connect(socket, CLIENT_NAME).await?;
-        Self::open_on(client, pushes, want, regulatory, fw).await
+        Self::open_on(client, pushes, want, &reserved_paths(), regulatory, fw).await
     }
 
     /// [`Session::open`] over an existing connection.
@@ -180,6 +194,7 @@ impl Session {
         client: RadiodClient,
         pushes: client::Pushes,
         want: &str,
+        reserved: &[String],
         regulatory: Option<[u8; 2]>,
         fw: FwKind,
     ) -> Result<Self, SessionError> {
@@ -187,7 +202,7 @@ impl Session {
             Msg::AdapterList(l) => l,
             other => return Err(SessionError::Unexpected(other.type_byte())),
         };
-        let adapter = pick_adapter(&list, want)
+        let adapter = pick_adapter(&list, want, reserved)
             .cloned()
             .ok_or_else(|| SessionError::NoAdapter(want.to_owned()))?;
         let caps = match client

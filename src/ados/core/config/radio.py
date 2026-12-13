@@ -175,12 +175,13 @@ class RadioAdapterEntry(BaseModel):
     """One WFB adapter role assignment (``radio.adapters[]``).
 
     ``role`` is ``rxtx`` (receives and carries the transmit lanes), ``rx``
-    (receives only), ``tx`` (transmits only) or ``mesh`` (left out of WFB for
-    the mesh carrier). ``antenna`` is a free-form label surfaced per adapter.
+    (receives only), ``tx`` (transmits only), ``mesh`` (left out of WFB for
+    the mesh carrier), ``survey`` (measures channel activity for the hop target
+    on the userspace radio driver) or ``idle`` (left untouched). ``antenna`` is a free-form label surfaced per adapter.
     """
 
     match: RadioAdapterMatch = RadioAdapterMatch()
-    role: Literal["rxtx", "rx", "tx", "mesh"]
+    role: Literal["rxtx", "rx", "tx", "mesh", "survey", "idle"]
     antenna: str | None = None
 
 

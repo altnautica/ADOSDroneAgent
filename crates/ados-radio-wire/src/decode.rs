@@ -213,6 +213,20 @@ impl<'a> R<'a> {
                     v => return Err(bad("mode", v)),
                 },
             },
+            t::SURVEY => Msg::Survey {
+                id: self.u32()?,
+                number: self.u8()?,
+                width_mhz: self.u8()?,
+                dwell_ms: self.u16()?,
+            },
+            t::SURVEY_RESULT => Msg::SurveyResult(SurveyMsg {
+                id: self.u32()?,
+                number: self.u8()?,
+                dwell_ms: self.u16()?,
+                cca: self.u32()?,
+                false_alarm: self.u32()?,
+                rx_frames: self.u32()?,
+            }),
             t::OK => Msg::Ok {
                 request_type: self.u8()?,
             },

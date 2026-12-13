@@ -126,6 +126,9 @@ pub async fn run() -> ExitCode {
         return ExitCode::SUCCESS;
     };
 
+    // The survey adapter, when one is configured, ranks the hop targets.
+    #[cfg(feature = "userspace-usb")]
+    crate::backend::userspace::survey::spawn_configured(ados_protocol::shutdown::Shutdown::new());
     service::run_service(&cfg, shutdown_rx).await;
     tracing::info!("wfb_service_stopped");
     ExitCode::SUCCESS

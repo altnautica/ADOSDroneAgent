@@ -47,7 +47,7 @@ pub async fn daemon_adapters() -> Vec<AdapterInfo> {
 pub fn probe_userspace(cfg: &WfbConfig) -> BackendAvailability {
     probe::adapters(&radiod_socket()).map_or(
         BackendAvailability::Unavailable("radio driver daemon not reachable"),
-        |list| match super::pick_adapter(&list, &cfg.adapter) {
+        |list| match super::pick_adapter(&list, &cfg.adapter, &super::reserved_paths()) {
             Some(a) if a.state == AdapterState::Free => BackendAvailability::Ready,
             Some(_) => BackendAvailability::Unavailable("selected adapter is in use"),
             None => BackendAvailability::Unavailable("no RTL8812EU adapter on the radio driver"),
@@ -305,7 +305,7 @@ impl RadioBackend for UserspaceUsbBackend {
     async fn detect(&self, cfg: &WfbConfig) -> Detection {
         let list = daemon_adapters().await;
         let scanned: Vec<WifiAdapterInfo> = list.iter().map(scanned_record).collect();
-        let selected = match super::pick_adapter(&list, &cfg.adapter) {
+        let selected = match super::pick_adapter(&list, &cfg.adapter, &super::reserved_paths()) {
             Some(a) if a.state == AdapterState::Free => {
                 let (enabled, dfs) = crate::adapter::global_channel_sets().await;
                 Some(Selected {
@@ -339,10 +339,10 @@ impl RadioBackend for UserspaceUsbBackend {
         }
     }
 
-    /// The daemon runs no survey yet: a flat ranking, so the hop picks the
-    /// next enabled channel.
+    /// The survey adapter's ranking when one ran in the last 30 s, else a flat
+    /// ranking, so the hop picks the next enabled channel.
     async fn scan_channels(&self) -> Vec<(u8, u32)> {
-        crate::channel::unranked_channels()
+        super::survey::read_ranking().unwrap_or_else(crate::channel::unranked_channels)
     }
 
     /// Nothing to restore: no scan left the adapter.

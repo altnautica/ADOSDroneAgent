@@ -157,6 +157,11 @@ impl AdapterPlan {
         out
     }
 
+    /// The adapter that surveys channel activity, if any.
+    pub fn survey(&self) -> Option<&ResolvedAdapter> {
+        self.adapters.iter().find(|r| r.role == AdapterRole::Survey)
+    }
+
     /// The adapter left to the mesh carrier, if any.
     pub fn mesh(&self) -> Option<&ResolvedAdapter> {
         self.adapters.iter().find(|r| r.role == AdapterRole::Mesh)
