@@ -17,6 +17,10 @@ name = "ados-groundlink"
 path = "src/main.rs"
 
 [features]
+default = ["userspace-usb"]
+# The receive plane on the radio driver daemon: adapters through its local
+# socket, planes as `ados-wfb-plane` processes.
+userspace-usb = ["ados-radio/userspace-usb", "dep:ados-radio-wire"]
 # Hardware-free bench builds only; see the feature of the same name in
 # ados-radio, whose adapter selection this crate uses.
 bench-adapters = ["ados-radio/bench-adapters"]
@@ -25,6 +29,7 @@ bench-adapters = ["ados-radio/bench-adapters"]
 # Sibling Rust crates: the radio adapter/manager, the process orchestrator, and
 # the shared wire-contract types. Pulled in by path within the workspace.
 ados-radio = { path = "../ados-radio" }
+ados-radio-wire = { workspace = true, optional = true }
 ados-supervisor = { path = "../ados-supervisor" }
 ados-protocol = { workspace = true, features = ["tracing-layer"] }
 ados-config = { path = "../ados-config" }

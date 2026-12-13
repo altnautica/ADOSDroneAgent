@@ -187,6 +187,15 @@ pub const PREBUILT: &[PrebuiltBinary] = &[
         asset_stem: None,
         profiles: GROUND,
     },
+    // One data plane over the radio driver daemon, spawned by the ground
+    // receive chain when it runs on the userspace radio backend.
+    PrebuiltBinary {
+        service: "ados-wfb-plane",
+        dest: "/opt/ados/bin/ados-wfb-plane",
+        gate: Gate::BestEffort,
+        asset_stem: None,
+        profiles: GROUND,
+    },
     // The network daemon, exec'd by `ados-uplink-router.service` on the
     // ground station and the visor: uplinks, the Wi-Fi station and the setup
     // access point (it renders `/etc/ados/hostapd-gs.conf`, which

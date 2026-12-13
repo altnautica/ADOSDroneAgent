@@ -30,6 +30,17 @@ pub fn radiod_socket() -> String {
         .into_owned()
 }
 
+/// The daemon's adapter list over a short-lived connection; empty when the
+/// daemon is not reachable.
+pub async fn daemon_adapters() -> Vec<AdapterInfo> {
+    let socket = radiod_socket();
+    tokio::task::spawn_blocking(move || probe::adapters(&socket))
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
 /// Ask the daemon, synchronously, whether an adapter `cfg.adapter` selects is
 /// free. Opens nothing.
 pub fn probe_userspace(cfg: &WfbConfig) -> BackendAvailability {
@@ -253,12 +264,7 @@ impl RadioBackend for UserspaceUsbBackend {
     /// channel sets of the host's global regulatory domain (the daemon's
     /// adapters have no kernel PHY to ask).
     async fn detect(&self, cfg: &WfbConfig) -> Detection {
-        let socket = radiod_socket();
-        let list = tokio::task::spawn_blocking(move || probe::adapters(&socket))
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_default();
+        let list = daemon_adapters().await;
         let scanned: Vec<WifiAdapterInfo> = list.iter().map(scanned_record).collect();
         let selected = match super::pick_adapter(&list, &cfg.adapter) {
             Some(a) if a.state == AdapterState::Free => {
@@ -308,7 +314,7 @@ const DRIVER: &str = "ados-radiod";
 
 /// The adapter as the selection and the sidecars see it. The daemon's USB
 /// topology path stands in for an interface name.
-fn detected(a: &AdapterInfo) -> DetectedAdapter {
+pub fn detected(a: &AdapterInfo) -> DetectedAdapter {
     DetectedAdapter {
         ifname: a.bus_path.clone(),
         mac: None,
@@ -321,7 +327,7 @@ fn detected(a: &AdapterInfo) -> DetectedAdapter {
     }
 }
 
-fn scanned_record(a: &AdapterInfo) -> WifiAdapterInfo {
+pub fn scanned_record(a: &AdapterInfo) -> WifiAdapterInfo {
     WifiAdapterInfo {
         interface_name: a.bus_path.clone(),
         driver: DRIVER.to_owned(),

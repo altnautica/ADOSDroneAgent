@@ -84,6 +84,7 @@ pub mod args;
 pub mod backend;
 pub mod loops;
 mod prepare;
+pub mod radio;
 pub mod seams;
 mod spawn;
 pub mod stats;
@@ -95,8 +96,9 @@ pub use args::{
     STATE_ACTIVE, STATE_BLOCKED_UNPAIRED, STATE_NO_ADAPTER, STATE_NO_INJECTION, STATE_REG_BLOCKED,
     STATE_SEARCHING, TX_CONTROL_PORT,
 };
-pub use backend::{select_ground_backend, GroundBackend, GroundPlanes, KernelGroundBackend};
+pub use backend::{select_ground_backend, DirectGroundBackend, GroundBackend, GroundPlanes};
 pub use loops::{stats_reader_loop, zombie_watchdog};
+pub use radio::{GroundRadio, IfaceBringUp, KernelRadio, Program};
 pub use seams::{
     DataRxHandle, GroupChannelSetter, IwChannelSetter, RadioGroup, SharedValidCounter, SystemClock,
 };
@@ -206,10 +208,17 @@ pub struct WfbRxManager {
     /// The regulatory posture `prepare_interfaces` brought the interfaces up
     /// under. `None` until it first runs.
     posture: Option<Posture>,
+    /// How the adapters are reached: monitor mode, or the radio driver.
+    radio: Arc<dyn GroundRadio>,
 }
 
 impl WfbRxManager {
+    /// A manager on the kernel monitor-mode radios.
     pub fn new(config: WfbConfig) -> Self {
+        Self::with_radio(config, Arc::new(KernelRadio))
+    }
+
+    pub fn with_radio(config: WfbConfig, radio: Arc<dyn GroundRadio>) -> Self {
         // Tune the channel the regulatory gate verifies: the rendezvous channel
         // (the operator's home, or the optional pin). The drone tunes the same.
         let channel = config.rendezvous_channel();
@@ -225,7 +234,13 @@ impl WfbRxManager {
             enabled_channels: BTreeSet::new(),
             reg_snapshot: GsRegSnapshot::default(),
             posture: None,
+            radio,
         }
+    }
+
+    /// The radio backend the adapters are reached through.
+    pub fn radio(&self) -> &Arc<dyn GroundRadio> {
+        &self.radio
     }
 
     /// The regulatory picture resolved by `prepare_interfaces`. Default

@@ -12,6 +12,11 @@ description = "WFB-ng radio link manager: adapter selection, monitor-mode, TX su
 name = "ados-radio"
 path = "src/main.rs"
 
+[[bin]]
+name = "ados-wfb-plane"
+path = "src/bin/ados-wfb-plane.rs"
+required-features = ["userspace-usb"]
+
 [features]
 default = ["userspace-usb"]
 # The userspace USB radio backend: the radio driver daemon over its local

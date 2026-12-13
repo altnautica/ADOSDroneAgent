@@ -28,6 +28,7 @@ use crate::process::TxPlaneCounters;
 use crate::tx_liveness::TxPkt;
 
 mod io;
+pub(crate) use io::tx_msg;
 use io::{report_loop, rx_loop, tick_loop, udp_to_air};
 
 /// How often transmit planes run their timers (FEC block close, session

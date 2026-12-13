@@ -2,14 +2,16 @@
 //! [`ados_radio::backend`]: the same verbs, the same selection, the same plane
 //! counters.
 //!
-//! [`KernelGroundBackend`] is the one implementation: Linux monitor mode on
-//! every WFB adapter (the regulatory gate, monitor mode, TX power and the
-//! rendezvous channel), the wfb-ng receivers and ground transmitters as process
-//! groups spawned per fleet slot through the [`WfbRxManager`] it owns, and a
-//! group channel setter that keeps every adapter on one channel. The acquirer
-//! sweep and the hop follower retune through that setter
-//! ([`KernelGroundBackend::channel_setter`]); [`GroundBackend::retune`] drives
-//! it on the transmit adapter.
+//! [`DirectGroundBackend`] drives every WFB adapter of the receive group (the
+//! regulatory gate, receive mode, TX power and the rendezvous channel), the
+//! receivers and ground transmitters as process groups spawned per fleet slot
+//! through the [`WfbRxManager`] it owns, and a group channel setter that keeps
+//! every adapter on one channel. Which radios it reaches, and how, is the
+//! manager's [`GroundRadio`]: monitor mode with the wfb-ng binaries, or the
+//! radio driver daemon with plane processes. The acquirer sweep and the hop
+//! follower retune through the group setter
+//! ([`DirectGroundBackend::channel_setter`]); [`GroundBackend::retune`]
+//! drives it on the transmit adapter.
 //!
 //! The verbs return boxed futures, the crate's object-safe async form (see
 //! [`ChannelSetter`]).
@@ -19,7 +21,8 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use ados_radio::backend::{
-    log_selection, probe_kernel_monitor, BackendAvailability, BackendKind, PlaneStats, RadioError,
+    log_resolved, probe_kernel_monitor, resolve, BackendAvailability, BackendKind, PlaneStats,
+    RadioError,
 };
 use ados_radio::config::WfbConfig;
 use ados_radio::link_quality::LinkStats;
@@ -27,7 +30,8 @@ use ados_radio::reg_gate::Posture;
 
 use crate::acquire::ChannelSetter;
 
-use super::seams::{GroupChannelSetter, IwChannelSetter, RadioGroup, SharedValidCounter};
+use super::radio::{GroundRadio, KernelRadio};
+use super::seams::{GroupChannelSetter, RadioGroup, SharedValidCounter};
 use super::WfbRxManager;
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -69,8 +73,8 @@ pub struct GroundPlanes {
     pub link: Arc<tokio::sync::Mutex<LinkStats>>,
 }
 
-/// Linux monitor mode plus the wfb-ng receive chain.
-pub struct KernelGroundBackend {
+/// The direct receive plane over its radio backend.
+pub struct DirectGroundBackend {
     manager: WfbRxManager,
     /// Every WFB interface, transmit adapter first. Written at bring-up; the
     /// group setter, the hop follower and [`GroundBackend::shut_down`] read it.
@@ -80,14 +84,11 @@ pub struct KernelGroundBackend {
     planes: Mutex<Option<GroundPlanes>>,
 }
 
-impl KernelGroundBackend {
-    pub fn new(config: WfbConfig, group: RadioGroup) -> Self {
+impl DirectGroundBackend {
+    pub fn new(config: WfbConfig, group: RadioGroup, radio: Arc<dyn GroundRadio>) -> Self {
         Self {
-            manager: WfbRxManager::new(config),
-            setter: Arc::new(GroupChannelSetter::new(
-                Arc::new(IwChannelSetter),
-                group.clone(),
-            )),
+            setter: Arc::new(GroupChannelSetter::new(radio.setter(), group.clone())),
+            manager: WfbRxManager::with_radio(config, radio),
             group,
             planes: Mutex::new(None),
         }
@@ -125,9 +126,9 @@ pub(crate) async fn ifaces_to_restore(group: &RadioGroup) -> Vec<String> {
     group.lock().await.clone()
 }
 
-impl GroundBackend for KernelGroundBackend {
+impl GroundBackend for DirectGroundBackend {
     fn kind(&self) -> BackendKind {
-        BackendKind::KernelMonitor
+        self.manager.radio().kind()
     }
 
     fn probe(cfg: &WfbConfig) -> BackendAvailability {
@@ -190,15 +191,15 @@ impl GroundBackend for KernelGroundBackend {
         })
     }
 
-    /// Restore every resolved WFB adapter to managed mode, the mirror of the
-    /// drone-side teardown, so the kernel/NetworkManager can re-enumerate the
-    /// RTLs instead of finding them stranded in monitor mode.
+    /// Hand every resolved WFB adapter back, the mirror of the drone-side
+    /// teardown: monitor-mode adapters return to managed mode so the kernel
+    /// and NetworkManager can re-enumerate them; radio driver adapters are
+    /// closed on the daemon.
     fn shut_down(&self) -> BoxFuture<'_, Result<(), RadioError>> {
         Box::pin(async move {
             self.detach_planes();
             for iface in ifaces_to_restore(&self.group).await {
-                tracing::info!(interface = %iface, "restoring receive adapter to managed mode");
-                ados_radio::adapter::set_managed_mode(&iface).await;
+                self.manager.radio().release(&iface).await;
             }
             Ok(())
         })
@@ -206,7 +207,52 @@ impl GroundBackend for KernelGroundBackend {
 }
 
 /// The receive plane's backend for `cfg`, retuning the adapters in `group`.
-pub fn select_ground_backend(cfg: &WfbConfig, group: RadioGroup) -> KernelGroundBackend {
-    log_selection(cfg.backend, KernelGroundBackend::probe(cfg));
-    KernelGroundBackend::new(cfg.clone(), group)
+/// `auto` takes the radio driver when it offers a free adapter; `userspace`
+/// stays on it and retries until it does.
+pub fn select_ground_backend(cfg: &WfbConfig, group: RadioGroup) -> DirectGroundBackend {
+    #[cfg(feature = "userspace-usb")]
+    let userspace = (cfg.backend != ados_radio::config::BackendChoice::Kernel)
+        .then(|| ados_radio::backend::userspace::backend::probe_userspace(cfg));
+    #[cfg(not(feature = "userspace-usb"))]
+    let userspace = None;
+    let sel = resolve(cfg.backend, userspace);
+    let radio: Arc<dyn GroundRadio> = match sel.kind {
+        #[cfg(feature = "userspace-usb")]
+        BackendKind::UserspaceUsb => {
+            log_resolved(
+                cfg.backend,
+                sel,
+                userspace.unwrap_or(BackendAvailability::Ready),
+            );
+            Arc::new(super::radio::UserspaceRadio::new())
+        }
+        _ => {
+            log_resolved(cfg.backend, sel, probe_kernel_monitor(cfg));
+            Arc::new(KernelRadio)
+        }
+    };
+    DirectGroundBackend::new(cfg.clone(), group, radio)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ados_radio::config::BackendChoice;
+
+    fn select(choice: BackendChoice) -> BackendKind {
+        let cfg = WfbConfig {
+            backend: choice,
+            ..WfbConfig::default()
+        };
+        select_ground_backend(&cfg, RadioGroup::default()).kind()
+    }
+
+    /// No radio driver daemon runs here: `auto` falls back to the kernel
+    /// radios, `userspace` stays on the daemon and waits for it.
+    #[test]
+    fn selection_follows_the_choice_and_the_daemon() {
+        assert_eq!(select(BackendChoice::Kernel), BackendKind::KernelMonitor);
+        assert_eq!(select(BackendChoice::Auto), BackendKind::KernelMonitor);
+        assert_eq!(select(BackendChoice::Userspace), BackendKind::UserspaceUsb);
+    }
 }

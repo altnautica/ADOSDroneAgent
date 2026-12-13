@@ -198,7 +198,10 @@ fn gs_stats_carries_top_level_state_noise_and_tx_power_ceiling() {
         rendezvous: 149,
         operating: 149,
     };
-    let adapter = GsAdapterInfo::new(Some("rtl88x2eu".to_string()), true, Some(480));
+    let adapter = GsAdapterInfo {
+        backend: Some(ados_radio::backend::BackendKind::UserspaceUsb),
+        ..GsAdapterInfo::new(Some("rtl88x2eu".to_string()), true, Some(480))
+    };
     let v = build_gs_stats(
         &snap,
         "wlan1",
@@ -219,7 +222,7 @@ fn gs_stats_carries_top_level_state_noise_and_tx_power_ceiling() {
     assert_eq!(v["noise_dbm"], -91.0);
     assert_eq!(v["tx_power_max_dbm"], 30);
     assert_eq!(v["rx_silent_seconds"], 7.5);
-    assert_eq!(v["backend"], "kernel");
+    assert_eq!(v["backend"], "userspace");
     // The new keys must never be null on the ground sidecar.
     assert!(!v["state"].is_null());
     assert!(!v["noise_dbm"].is_null());

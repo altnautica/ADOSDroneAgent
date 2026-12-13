@@ -80,6 +80,7 @@ env:
     ados-plugin-host-aarch64
     ados-cloud-aarch64
     ados-groundlink-aarch64
+    ados-wfb-plane-aarch64
     ados-net-aarch64
     ados-captive-aarch64
     ados-pic-aarch64
@@ -111,6 +112,7 @@ env:
     ados-plugin-host-x86_64
     ados-cloud-x86_64
     ados-groundlink-x86_64
+    ados-wfb-plane-x86_64
     ados-net-x86_64
     ados-captive-x86_64
     ados-pic-x86_64

@@ -12,6 +12,7 @@ use super::args::{
     aux_rx_port, control_rx_port, data_rx_args, gs_aux_rx_args, gs_aux_tx_args, gs_rx_control_args,
     gs_tx_control_args, rx_key_path, video_rx_port,
 };
+use super::radio::Program;
 use super::WfbRxManager;
 
 /// How long a ground transmitter gets after `SIGTERM` before `SIGKILL`.
@@ -44,6 +45,8 @@ pub struct PrimaryChain {
 /// can stand by while a phone holds the uplink. Built with its arguments
 /// resolved, so a start after a stop respawns exactly the same processes.
 pub struct GroundTx {
+    /// The transmitter program of the receive plane's radio backend.
+    program: Program,
     control_args: Vec<String>,
     aux_args: Vec<String>,
     /// The provisional aux transmitter's arguments, `None` on the default
@@ -68,11 +71,13 @@ pub struct TxStdout {
 
 impl GroundTx {
     pub fn new(
+        program: Program,
         control_args: Vec<String>,
         aux_args: Vec<String>,
         provisional_aux_args: Option<Vec<String>>,
     ) -> Self {
         Self {
+            program,
             control_args,
             aux_args,
             provisional_aux_args,
@@ -103,21 +108,21 @@ impl GroundTx {
                 aux: None,
             });
         }
-        let mut control = spawn_wfb(
-            "wfb_tx",
+        let mut control = spawn_program(
+            self.program,
             &self.control_args,
             StdoutMode::Piped,
             Some("wfb-gs-tx-control.log"),
         )?;
-        let mut aux = spawn_wfb(
-            "wfb_tx",
+        let mut aux = spawn_program(
+            self.program,
             &self.aux_args,
             StdoutMode::Piped,
             Some("wfb-gs-aux-tx.log"),
         )?;
         let provisional_aux = match &self.provisional_aux_args {
-            Some(args) => Some(spawn_wfb(
-                "wfb_tx",
+            Some(args) => Some(spawn_program(
+                self.program,
                 args,
                 StdoutMode::Null,
                 Some("wfb-gs-provisional-aux-tx.log"),
@@ -211,6 +216,18 @@ pub(crate) fn spawn_wfb(
     )
 }
 
+/// [`spawn_wfb`] for one plane program: its leading arguments, then `args`.
+pub(crate) fn spawn_program(
+    program: Program,
+    args: &[String],
+    stdout: StdoutMode,
+    log: Option<&str>,
+) -> std::io::Result<GroupChild> {
+    let mut full: Vec<String> = program.lead.iter().map(|s| (*s).to_owned()).collect();
+    full.extend_from_slice(args);
+    spawn_wfb(program.bin, &full, stdout, log)
+}
+
 impl SlotReceivers {
     /// Whether this slot currently decodes video.
     pub fn decoding_video(&self) -> bool {
@@ -246,14 +263,14 @@ impl WfbRxManager {
         let tx_iface = self.interface.as_str();
 
         // Data RX: stdout piped for the stats reader, in its own process group.
-        let video = spawn_wfb(
-            "wfb_rx",
+        let video = spawn_program(
+            self.radio.rx_program(),
             &data_rx_args(rx, &rx_key, video_rx_port(primary_slot), drone),
             StdoutMode::Piped,
             None,
         )?;
-        let control = spawn_wfb(
-            "wfb_rx",
+        let control = spawn_program(
+            self.radio.rx_program(),
             &gs_rx_control_args(rx, &rx_key, control_rx_port(primary_slot), drone),
             StdoutMode::Null,
             Some("wfb-gs-rx-control.log"),
@@ -266,8 +283,8 @@ impl WfbRxManager {
         // consumer's enable flag: a linked ground station must be able to
         // receive whatever the drone chooses to send, and an idle wfb_rx with
         // no inbound frames costs essentially nothing.
-        let aux = spawn_wfb(
-            "wfb_rx",
+        let aux = spawn_program(
+            self.radio.rx_program(),
             &gs_aux_rx_args(rx, &rx_key, aux_rx_port(primary_slot), drone),
             StdoutMode::Null,
             Some("wfb-gs-aux-rx.log"),
@@ -288,6 +305,7 @@ impl WfbRxManager {
             )
         });
         let tx = GroundTx::new(
+            self.radio.tx_program(),
             gs_tx_control_args(tx_iface, &rx_key, self.config.mcs_index, ground),
             gs_aux_tx_args(
                 tx_iface,
@@ -314,8 +332,8 @@ impl WfbRxManager {
     pub fn spawn_uplink_watcher(&self) -> std::io::Result<GroupChild> {
         let ground =
             ados_radio::config::link_id(self.config.fleet_id, ados_radio::config::SLOT_GROUND);
-        spawn_wfb(
-            "wfb_rx",
+        spawn_program(
+            self.radio.rx_program(),
             &gs_rx_control_args(
                 &self.rx_ifaces,
                 &rx_key_path(),
@@ -356,8 +374,8 @@ impl WfbRxManager {
         let rx_key = rx_key_path();
         let drone = ados_radio::config::link_id(self.config.fleet_id, slot);
         let video = if with_video {
-            Some(spawn_wfb(
-                "wfb_rx",
+            Some(spawn_program(
+                self.radio.rx_program(),
                 &data_rx_args(rx, &rx_key, video_rx_port(slot), drone),
                 StdoutMode::Null,
                 Some(&format!("wfb-gs-video-rx-{slot}.log")),
@@ -365,14 +383,14 @@ impl WfbRxManager {
         } else {
             None
         };
-        let aux = spawn_wfb(
-            "wfb_rx",
+        let aux = spawn_program(
+            self.radio.rx_program(),
             &gs_aux_rx_args(rx, &rx_key, aux_rx_port(slot), drone),
             StdoutMode::Null,
             Some(&format!("wfb-gs-aux-rx-{slot}.log")),
         )?;
-        let control = spawn_wfb(
-            "wfb_rx",
+        let control = spawn_program(
+            self.radio.rx_program(),
             &gs_rx_control_args(rx, &rx_key, control_rx_port(slot), drone),
             StdoutMode::Null,
             Some(&format!("wfb-gs-rx-control-{slot}.log")),
@@ -409,8 +427,8 @@ impl WfbRxManager {
         };
         let rx = &self.rx_ifaces;
         let rx_key = rx_key_path();
-        let aux = spawn_wfb(
-            "wfb_rx",
+        let aux = spawn_program(
+            self.radio.rx_program(),
             &gs_aux_rx_args(
                 rx,
                 &rx_key,
@@ -420,8 +438,8 @@ impl WfbRxManager {
             StdoutMode::Null,
             Some("wfb-gs-provisional-aux-rx.log"),
         )?;
-        let control = spawn_wfb(
-            "wfb_rx",
+        let control = spawn_program(
+            self.radio.rx_program(),
             &gs_rx_control_args(
                 rx,
                 &rx_key,
@@ -442,8 +460,8 @@ impl WfbRxManager {
     pub async fn spawn_slot_video(&self, slot: u8) -> std::io::Result<GroupChild> {
         let rx_key = rx_key_path();
         let drone = ados_radio::config::link_id(self.config.fleet_id, slot);
-        spawn_wfb(
-            "wfb_rx",
+        spawn_program(
+            self.radio.rx_program(),
             &data_rx_args(&self.rx_ifaces, &rx_key, video_rx_port(slot), drone),
             StdoutMode::Null,
             Some(&format!("wfb-gs-video-rx-{slot}.log")),

@@ -97,6 +97,8 @@ pub struct GsAdapterInfo {
     /// usable RF, so the receive plane must surface it rather than report a
     /// healthy link.
     pub usb_degraded: bool,
+    /// The backend that resolved (and drives) this adapter.
+    pub backend: Option<ados_radio::backend::BackendKind>,
 }
 
 impl GsAdapterInfo {
@@ -109,6 +111,7 @@ impl GsAdapterInfo {
             injection_ok,
             usb_speed_mbps,
             usb_degraded: ados_radio::adapter::usb_speed_degraded(usb_speed_mbps),
+            backend: None,
         }
     }
 }
@@ -236,12 +239,14 @@ pub fn build_gs_stats(
         "valid_rx_packets_per_s": (valid_rx_packets_per_s * 100.0).round() / 100.0,
         "reacquire_kills": reacquire_kills,
         "video_inbound_bytes_per_s": (video_inbound_bytes_per_s * 10.0).round() / 10.0,
-        // Which radio backend is driving the receive path: the Linux monitor-mode
-        // + wfb_rx backend. Wire value mirrors the drone-side KernelMonitor backend
-        // ("kernel") so Mission Control badges the live radio path from either rig
-        // (additive).
-        "backend": "kernel",
-        // The receive path runs no radio driver daemon and measures no retune.
+        // Which radio backend resolved and drives the receive path: "kernel"
+        // (monitor mode + wfb_rx) or "userspace" (the radio driver daemon +
+        // plane processes), the same wire values as the drone sidecar so
+        // Mission Control badges the live radio path from either rig. `null`
+        // before any adapter resolved.
+        "backend": adapter.backend.map(ados_radio::backend::BackendKind::as_wire),
+        // The receive sidecar does not report the daemon version or retune
+        // time.
         "radiod_version": serde_json::Value::Null,
         "hop_us_last": serde_json::Value::Null,
         // Link-quality block (parity with the air side). Signal-strength fields are

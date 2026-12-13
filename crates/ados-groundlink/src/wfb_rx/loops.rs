@@ -28,7 +28,7 @@ use crate::watchdog::{Clock, SharedRxHealth, RX_HEALTH_SILENCE_THRESHOLD_S};
 
 use super::adapter_stats::AdapterStatsTracker;
 use super::args::{RX_HEALTH_POLL_INTERVAL_S, STATE_ACTIVE, STATE_SEARCHING};
-use super::seams::{live_channel, DataRxHandle, SharedValidCounter};
+use super::seams::{DataRxHandle, SharedValidCounter};
 use super::stats::{
     build_gs_stats, json_object_to_fields, GsAdapterInfo, GsChannelTruth, GsRegSnapshot,
 };
@@ -158,6 +158,7 @@ pub async fn stats_reader_loop(
     last_stdout_at: Arc<Mutex<f64>>,
     clock: Arc<dyn Clock>,
     interface: String,
+    radio: Arc<dyn crate::acquire::ChannelSetter>,
     channel: u8,
     rendezvous: u8,
     reg: GsRegSnapshot,
@@ -223,7 +224,7 @@ pub async fn stats_reader_loop(
             // sweep can land it away from the configured/operating channel), with
             // the last-known value held through a transient read failure.
             if channel_poll.due(now_mono) {
-                if let Some(live) = live_channel(&interface).await {
+                if let Some(live) = radio.live_channel(&interface).await {
                     last_live_channel = live;
                 }
             }

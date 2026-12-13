@@ -340,7 +340,8 @@ pub enum Msg {
         fw: FwKind,
         /// Enable receive.
         rx: bool,
-        /// Enable transmit.
+        /// Enable transmit. Every transmit opener may transmit; the first one
+        /// controls the adapter's settings until it closes.
         tx: bool,
     },
     /// Adapter opened.

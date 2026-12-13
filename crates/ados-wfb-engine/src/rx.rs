@@ -90,6 +90,11 @@ impl WfbRx {
         self.stats.clone()
     }
 
+    /// The counters without a copy, for per-frame checks.
+    pub fn stats_ref(&self) -> &RxStats {
+        &self.stats
+    }
+
     fn process(&mut self, packet: &[u8], meta: &RxMeta, out: &mut Vec<Vec<u8>>) {
         self.stats.packets_all += 1;
         self.stats.bytes_all += packet.len() as u64;

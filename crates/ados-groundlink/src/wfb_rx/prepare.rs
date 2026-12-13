@@ -3,9 +3,7 @@
 
 use ados_radio::reg_gate::Posture;
 
-use crate::acquire::ChannelSetter;
-
-use super::seams::IwChannelSetter;
+use super::radio::IfaceBringUp;
 use super::stats::GsRegSnapshot;
 use super::WfbRxManager;
 
@@ -75,8 +73,8 @@ impl WfbRxManager {
         // Read back the regulatory-permitted channel set + the DFS set so the
         // acquirer can intersect its sweep and the gate can assert the home
         // channel. An empty enabled set means "could not determine".
-        self.enabled_channels = ados_radio::adapter::enabled_channels(iface).await;
-        let dfs = ados_radio::adapter::dfs_channels(iface).await;
+        let (enabled, dfs) = self.radio.channel_sets(iface).await;
+        self.enabled_channels = enabled;
 
         // 2. Assert the rendezvous channel is enabled + non-DFS now the wiphy is
         // known, before any monitor / channel operation. Skipped under the
@@ -132,56 +130,28 @@ impl WfbRxManager {
             posture: Some(posture),
         };
 
-        // Monitor mode, TX power and the channel land on every WFB adapter, so
-        // no receive adapter is left managed or on the wrong channel.
+        // Receive mode, TX power and the channel land on every WFB adapter,
+        // so no receive adapter is left unconfigured or on the wrong channel.
+        let country = posture_country(&self.reg_snapshot).filter(|_| !unrestricted);
         for iface in self.radio_ifaces.clone() {
-            self.bring_up_iface(&iface, unrestricted).await;
+            let step = IfaceBringUp {
+                transmit: iface == self.interface,
+                tx_power_dbm: self.config.tx_power_dbm,
+                tx_power_max_dbm: self.config.tx_power_max_dbm,
+                unrestricted,
+                channel: self.channel,
+                country,
+            };
+            self.radio.bring_up_iface(&iface, step).await;
         }
         Ok(())
     }
+}
 
-    /// Steps 3-5 of [`Self::prepare_interfaces`] on one adapter. Best-effort:
-    /// a failed sub-step is logged and the chain still spawns.
-    async fn bring_up_iface(&self, iface: &str, unrestricted: bool) {
-        // 3. Monitor mode. 4× verify retry + the control-iface guard live in
-        // the helper.
-        if !ados_radio::adapter::set_monitor_mode_verified(iface, 4).await {
-            tracing::warn!(interface = iface, "ground_wfb_monitor_not_verified");
-        }
-
-        // 4. TX power, before the wfb_rx spawn, held inside the ceiling.
-        if ados_radio::adapter::set_tx_power_modal(
-            iface,
-            self.config.tx_power_dbm,
-            self.config.tx_power_max_dbm,
-            unrestricted,
-        )
-        .await
-        .is_none()
-        {
-            tracing::warn!(
-                interface = iface,
-                requested = self.config.tx_power_dbm,
-                max_dbm = self.config.tx_power_max_dbm,
-                "ground_wfb_txpower_not_applied"
-            );
-        }
-
-        // 5. Tune the netdev to the rendezvous home channel.
-        if IwChannelSetter.set_channel(iface, self.channel).await {
-            tracing::info!(
-                interface = iface,
-                channel = self.channel,
-                "ground_wfb_channel_set"
-            );
-        } else {
-            tracing::warn!(
-                interface = iface,
-                channel = self.channel,
-                "ground_wfb_channel_set_failed"
-            );
-        }
-    }
+/// The pinned two-letter country of the posture the snapshot carries.
+fn posture_country(reg: &GsRegSnapshot) -> Option<[u8; 2]> {
+    let d = reg.posture.as_ref()?.domain_to_set.as_bytes();
+    (d.len() == 2).then(|| [d[0], d[1]])
 }
 
 #[cfg(test)]

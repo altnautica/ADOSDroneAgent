@@ -9,7 +9,7 @@ use super::*;
 /// restart with bounded backoff. Every radio verb goes through `backend`.
 pub(super) async fn receive_loop(
     config: &WfbConfig,
-    backend: &mut wfb_rx::KernelGroundBackend,
+    backend: &mut wfb_rx::DirectGroundBackend,
     presence_cache: GsPresenceCache,
     hop_follower: presence::HopFollower,
     aux_counters: crate::AuxCounters,
@@ -68,7 +68,12 @@ pub(super) async fn receive_loop(
         // operator's control path are excluded and monitor mode is proven),
         // with roles from `radio.adapters`. The direct role runs no mesh
         // carrier, so no adapter is held back for it.
-        let plan = match crate::adapter_plan::resolve(&config.interface, false).await {
+        let plan = match backend
+            .manager()
+            .radio()
+            .resolve(&config.interface, false)
+            .await
+        {
             crate::adapter_plan::Resolution::Ready(plan) => plan,
             crate::adapter_plan::Resolution::NoInjection(sel) => {
                 // Injection setup did not establish. A slow USB link is the usual
@@ -76,7 +81,10 @@ pub(super) async fn receive_loop(
                 // sidecar carrying them: a stuck receive plane must self-report
                 // WHY it is deaf rather than going silent while the run
                 // loop retries.
-                let adapter = wfb_rx::GsAdapterInfo::from(&sel);
+                let adapter = wfb_rx::GsAdapterInfo {
+                    backend: Some(backend.kind()),
+                    ..wfb_rx::GsAdapterInfo::from(&sel)
+                };
                 backend.manager_mut().set_adapter(adapter.clone());
                 wfb_rx::write_no_injection_sidecar(
                     &sel.ifname,
@@ -114,7 +122,10 @@ pub(super) async fn receive_loop(
         // Carry the transmit adapter's record (chipset, injection verdict, USB
         // link health) onto the manager, so every sidecar write reports the
         // adapter actually in use rather than a default.
-        let adapter = wfb_rx::GsAdapterInfo::from(&plan.tx().adapter);
+        let adapter = wfb_rx::GsAdapterInfo {
+            backend: Some(backend.kind()),
+            ..wfb_rx::GsAdapterInfo::from(&plan.tx().adapter)
+        };
         if adapter.usb_degraded {
             tracing::warn!(
                 interface = %plan.tx().ifname(),
@@ -306,6 +317,7 @@ pub(super) async fn receive_loop(
                 last_stdout_at.clone(),
                 clock.clone(),
                 interface.clone(),
+                setter.clone(),
                 manager.channel(),
                 manager.rendezvous_channel(),
                 manager.reg_snapshot().clone(),

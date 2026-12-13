@@ -11,7 +11,7 @@ fn chains(v: &[i8], missing: i8) -> [i8; 2] {
 }
 
 /// Wire frame for one engine output frame on `adapter`.
-fn tx_msg(adapter: u32, f: OutFrame) -> TxMsg {
+pub(crate) fn tx_msg(adapter: u32, f: OutFrame) -> TxMsg {
     let r = f.rate;
     let mut flags = 0u16;
     if r.sgi {

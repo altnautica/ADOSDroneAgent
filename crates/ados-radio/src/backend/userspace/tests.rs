@@ -42,7 +42,7 @@ fn caps() -> Caps {
 
 /// Fake daemon: answers requests, forwards `Tx` frames to `tx_out`, and
 /// pushes every `RxMsg` it gets on `rx_in` to the client.
-async fn fake_daemon(
+pub(super) async fn fake_daemon(
     mut s: DuplexStream,
     tx_out: mpsc::Sender<TxMsg>,
     mut rx_in: mpsc::Receiver<RxMsg>,

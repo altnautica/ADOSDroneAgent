@@ -5,6 +5,7 @@
 pub mod backend;
 pub mod client;
 pub mod control;
+pub mod plane_proc;
 pub mod planes;
 mod rxlink;
 
