@@ -45,8 +45,7 @@ use ados_radio::config::WfbConfig;
 use ados_radio::link_quality::LinkStats;
 
 use crate::wfb_rx::{
-    self, DataRxHandle, IwChannelSetter, SharedValidCounter, SlotReceivers, SystemClock,
-    WfbRxManager,
+    self, DataRxHandle, GroundBackend, SharedValidCounter, SlotReceivers, SystemClock, WfbRxManager,
 };
 use crate::{
     fanout, mesh, presence, receiver, relay, FleetRegistry, GsPresenceCache,

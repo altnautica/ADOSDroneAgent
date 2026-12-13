@@ -1,0 +1,33 @@
+{
+  "generator": "tools/gen-vectors/gen_crypto.py",
+  "cases": [
+    {
+      "domain": "drone_bind",
+      "link_id": 10531917
+    },
+    {
+      "domain": "default",
+      "link_id": 7669206
+    },
+    {
+      "domain": "ados-gs-mesh",
+      "link_id": 12960119
+    },
+    {
+      "domain": "",
+      "link_id": 14301603
+    },
+    {
+      "domain": "wfb-ng",
+      "link_id": 4354498
+    },
+    {
+      "domain": "fleet-7",
+      "link_id": 12048257
+    },
+    {
+      "domain": "дрон",
+      "link_id": 12799650
+    }
+  ]
+}

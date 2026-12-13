@@ -267,7 +267,8 @@ impl GroupTasks {
 
         let hop_cancel = cancel.clone();
         let hop_iface = g.iface.clone();
-        let hop_proc = g.proc.clone();
+        let hop_backend = svc.backend.clone();
+        let hop_region = svc.posture.clone();
         let hop_cfg = svc.cfg.clone();
         let hop_key = g.pair_key;
         let presence_cancel = cancel.clone();
@@ -334,7 +335,8 @@ impl GroupTasks {
                 run_hop_supervisor(
                     &hop_iface,
                     &hop_cfg,
-                    hop_proc,
+                    hop_backend,
+                    hop_region,
                     &hop_key,
                     &device_id,
                     hop_link,

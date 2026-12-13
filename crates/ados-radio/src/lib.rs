@@ -4,13 +4,15 @@
 //! WFB-ng radio link manager for the ADOS Drone Agent.
 //!
 //! Owns the RTL8812EU adapter lifecycle (discovery, monitor-mode, injection
-//! validation), spawns `wfb_tx` with proper process-group isolation so
-//! the orphan-publisher bug class is structurally impossible, and drives the
-//! FHSS hop supervisor and the TX liveness watchdog.
+//! validation) behind the radio backend seam ([`backend`]), spawns `wfb_tx`
+//! with proper process-group isolation so the orphan-publisher bug class is
+//! structurally impossible, and drives the FHSS hop supervisor and the TX
+//! liveness watchdog.
 
 pub mod adapter;
 #[cfg(unix)]
 pub mod aux_cmd;
+pub mod backend;
 pub mod bitrate;
 pub mod channel;
 pub mod cmdsock;

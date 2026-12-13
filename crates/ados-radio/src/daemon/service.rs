@@ -12,6 +12,7 @@ use ados_protocol::logd::emitter::{EventEmitter, IngestEmitter};
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 
+use crate::backend::{select_backend, KernelMonitorBackend, RadioBackend};
 use crate::bitrate::{new_enabled, new_snapshot, EnabledHandle, SnapshotHandle};
 use crate::cmdsock::TxPowerState;
 use crate::config::WfbConfig;
@@ -20,8 +21,7 @@ use crate::link_quality::LinkStats;
 use crate::reg_gate::Posture;
 use crate::watchdog::WatchdogFired;
 
-use super::bringup::phy::ensure_radiating;
-use super::bringup::{bring_up_group, GroupCtx, Park};
+use super::bringup::{bring_up_group, Park};
 use super::sidecar::{write_stats_sidecar, ChannelTruth, RegPosture, RegSnapshot};
 use super::signals::wait_for_shutdown_flag;
 use super::tasks::GroupTasks;
@@ -48,6 +48,9 @@ pub(super) struct Service<'a> {
     pub(super) aux_app_tx: broadcast::Sender<(u8, Vec<u8>)>,
     pub(super) operating_channel: Arc<AtomicU64>,
     pub(super) hop_state: Arc<tokio::sync::Mutex<HopState>>,
+    /// The radio backend `video.wfb.backend` selected, process-lifetime: every
+    /// bring-up, retune, in-place recovery and teardown goes through it.
+    pub(super) backend: Arc<KernelMonitorBackend>,
 }
 
 impl<'a> Service<'a> {
@@ -143,16 +146,18 @@ impl<'a> Service<'a> {
             hop_state: Arc::new(tokio::sync::Mutex::new(HopState::new(
                 cfg.rendezvous_channel(),
             ))),
+            backend: Arc::new(select_backend(cfg)),
         }
     }
 }
 
-/// Clean shutdown: stop the tasks, the radio group, then restore the adapter
-/// to managed mode so it isn't left stuck in monitor.
-async fn stop_group(tasks: &GroupTasks, g: &GroupCtx) {
+/// Clean shutdown: stop the tasks, then the backend stops the radio group and
+/// restores the adapter to managed mode so it isn't left stuck in monitor.
+async fn stop_group(svc: &Service<'_>, tasks: &GroupTasks) {
     tasks.abort_all();
-    g.proc.lock().await.kill_all().await;
-    crate::adapter::set_managed_mode(&g.iface).await;
+    if let Err(e) = svc.backend.shut_down().await {
+        tracing::warn!(error = %e, "radio_backend_shut_down_failed");
+    }
     tracing::info!("wfb_service_stopping");
 }
 
@@ -199,7 +204,7 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
             tokio::select! {
                 biased;
                 _ = wait_for_shutdown_flag(&mut shutdown) => {
-                    stop_group(&tasks, &g).await;
+                    stop_group(&svc, &tasks).await;
                     return;
                 }
                 result = &mut tasks.watchdog1 => {
@@ -220,16 +225,12 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
                                 channel = live_ch,
                                 "watchdog_phy_muted: attempting in-place PHY recovery"
                             );
-                            if let Some(dbm) = ensure_radiating(
-                                iface,
-                                live_ch,
-                                svc.tx_power.requested(),
-                                svc.tx_power.max_dbm(),
-                                svc.unrestricted,
-                            )
-                            .await
+                            if svc
+                                .backend
+                                .restore_radiating(live_ch, &svc.posture, &svc.tx_power)
+                                .await
+                                .is_ok()
                             {
-                                svc.tx_power.record_applied(Some(dbm));
                                 tracing::info!(iface, "watchdog_phy_recovered_in_place");
                                 tasks.rearm_tx_watchdog(&g);
                                 continue;
@@ -268,21 +269,23 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
         // shutdown here rather than falling into the respawn path below, then run
         // the same clean teardown the shutdown arm runs.
         if *shutdown.borrow() {
-            stop_group(&tasks, &g).await;
+            stop_group(&svc, &tasks).await;
             return;
         }
 
         // A task exited (watchdog fired / hop ended / data-tx self-crashed) —
-        // abort the siblings so they don't accumulate, kill the whole radio
+        // abort the siblings so they don't accumulate, stop the whole radio
         // group, and respawn.
         tasks.abort_all();
         {
             // Keep the trio the dying group was running (a pinned manual tier,
             // a preset, or an adaptive step) for the next bring-up.
-            let mut p = g.proc.lock().await;
+            let p = g.proc.lock().await;
             let (fec_k, fec_n) = p.data_fec();
             retained_trio = Some((fec_k, fec_n, p.data_mcs()));
-            p.kill_all().await;
+        }
+        if let Err(e) = svc.backend.stop_planes().await {
+            tracing::warn!(error = %e, "radio_backend_stop_planes_failed");
         }
         // The radio group will respawn at the top of the loop — count it.
         svc.restart_count.fetch_add(1, Ordering::Relaxed);

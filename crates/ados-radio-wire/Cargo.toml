@@ -1,0 +1,20 @@
+[package]
+name = "ados-radio-wire"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/ados-radio-wire"
+readme = "README.md"
+description = "Message protocol between a userspace Wi-Fi radio driver process and its clients: adapters, channels, power, raw 802.11 frames with radio metadata."
+keywords = ["wifi", "radio", "ipc", "802-11", "drone"]
+categories = ["network-programming", "encoding", "aerospace::unmanned-aerial-vehicles"]
+
+[dependencies]
+bytes = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = "1"

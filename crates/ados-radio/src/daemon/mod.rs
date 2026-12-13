@@ -8,7 +8,8 @@
 
 // Focused sibling modules the orchestrator (`run` + `service::run_service`)
 // drives. Each groups one concern; the service behaves identically.
-mod bringup;
+// The kernel backend drives the bring-up's interface helpers.
+pub(crate) mod bringup;
 mod heartbeat;
 // Public for the deterministic simulation (`tests/dst`), which runs the hop
 // supervisor's real loop over a simulated radio.

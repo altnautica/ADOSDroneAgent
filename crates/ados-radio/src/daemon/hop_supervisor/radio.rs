@@ -1,20 +1,21 @@
 //! The hop supervisor's edges: the control-plane frames it sends and receives,
 //! and the radio it retunes and respawns. [`LiveRadio`] is the drone's own
-//! (loopback UDP to the wfb control planes, `iw`, the radio process group, the
-//! run-dir files); the deterministic simulation in `tests/dst` supplies its own,
-//! so the supervisor's real decision code runs there unchanged.
+//! (loopback UDP to the wfb control planes, the radio backend, `iw` for the
+//! scan and the live-channel read, the run-dir files); the deterministic
+//! simulation in `tests/dst` supplies its own, so the supervisor's real
+//! decision code runs there unchanged.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use crate::backend::{KernelMonitorBackend, RadioBackend};
 use crate::config::WfbConfig;
-use crate::daemon::bringup::phy::{channel_from_iface, set_channel};
+use crate::daemon::bringup::phy::channel_from_iface;
 use crate::hop::{HOP_ACK_PORT, HOP_CONTROL_PORT};
-use crate::link_quality::LinkStats;
 use crate::paths::{read_bind_sentinel_active, run_path, write_sidecar, WFB_TX_KEY};
-use crate::process::RadioProcesses;
+use crate::reg_gate::Posture;
 
 /// The control plane: frames out to the transmit control plane, frames back on
 /// the return port.
@@ -128,13 +129,15 @@ impl ControlPlane for LoopbackControl {
     }
 }
 
-/// The drone's radio: `iw` on the interface, the radio process group, the
-/// bind sentinel, the transmit key and the run-dir sidecars.
+/// The drone's radio: the radio backend (retune and plane restart), `iw` on
+/// the interface for the scan, the bind sentinel, the transmit key and the
+/// run-dir sidecars.
 pub(crate) struct LiveRadio {
     pub(crate) control: LoopbackControl,
     pub(crate) cfg: WfbConfig,
-    pub(crate) proc: Arc<tokio::sync::Mutex<RadioProcesses>>,
-    pub(crate) link: Arc<tokio::sync::Mutex<LinkStats>>,
+    pub(crate) backend: Arc<KernelMonitorBackend>,
+    /// The operating-region posture every retune runs under.
+    pub(crate) region: Posture,
 }
 
 #[async_trait]
@@ -165,15 +168,14 @@ impl ControlPlane for LiveRadio {
 #[async_trait]
 impl HopRadio for LiveRadio {
     async fn set_channel(&self, channel: u8) -> bool {
-        set_channel(self.iface(), channel).await
+        self.backend.retune(channel, &self.region).await.is_ok()
     }
 
     /// The group respawn reuses the live data-plane tunables (manual tier /
     /// adaptive FEC), so a hop or a return home never reverts the operator's
     /// pinned link rate back to the boot-time config.
     async fn respawn_group(&self) -> bool {
-        let mut p = self.proc.lock().await;
-        p.respawn_group(&self.cfg, self.link.clone()).await
+        self.backend.restart_planes().await.is_ok()
     }
 
     async fn pick_hop_target(&self, current: u8, enabled: Option<&BTreeSet<u8>>) -> u8 {

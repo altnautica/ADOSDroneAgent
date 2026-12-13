@@ -1,0 +1,33 @@
+[package]
+name = "ados-wfb-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Rust link engine speaking the wfb-ng wire format: FEC, session crypto, planes and tunnels over raw 802.11 frames."
+
+[dependencies]
+thiserror = { workspace = true }
+getrandom = { workspace = true }
+sha2 = { workspace = true }
+# First three SHA-1 bytes of a link domain name give the 24-bit link id.
+sha1 = "0.11"
+# Session-key packets: X25519 + XSalsa20-Poly1305 (NaCl crypto_box).
+crypto_box = { version = "0.9", default-features = false, features = ["salsa20"] }
+# Data packets: ChaCha20-Poly1305 with the original 64-bit nonce, composed
+# from the raw stream cipher and one-time authenticator.
+chacha20 = { version = "0.10", default-features = false, features = ["legacy"] }
+poly1305 = "0.9"
+# Key files computed from a password (Argon2i v1.3, 64-byte seed).
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Raw AF_PACKET socket for the wfb-engine-iface interop binary.
+libc = "0.2"

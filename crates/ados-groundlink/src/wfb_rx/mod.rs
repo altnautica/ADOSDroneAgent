@@ -59,6 +59,8 @@
 //! - `loops`: the stdout stats reader + the stdout-silence zombie watchdog.
 //! - `prepare`: interface bring-up on every WFB adapter.
 //! - `spawn`: the primary chain + per-slot receiver spawns.
+//! - `backend`: the radio backend seam the receive loop drives (bring-up,
+//!   retune, plane counters, shutdown) over this manager.
 //! - this module root: the `WfbRxManager` (config + resolved adapters +
 //!   watchdog assembly).
 //!
@@ -79,6 +81,7 @@ use crate::watchdog::{Clock, FileLockedChannelHint, LockedChannelHint, ValidPack
 
 pub mod adapter_stats;
 pub mod args;
+pub mod backend;
 pub mod loops;
 mod prepare;
 pub mod seams;
@@ -92,6 +95,7 @@ pub use args::{
     STATE_ACTIVE, STATE_BLOCKED_UNPAIRED, STATE_NO_ADAPTER, STATE_NO_INJECTION, STATE_REG_BLOCKED,
     STATE_SEARCHING, TX_CONTROL_PORT,
 };
+pub use backend::{select_ground_backend, GroundBackend, GroundPlanes, KernelGroundBackend};
 pub use loops::{stats_reader_loop, zombie_watchdog};
 pub use seams::{
     DataRxHandle, GroupChannelSetter, IwChannelSetter, RadioGroup, SharedValidCounter, SystemClock,

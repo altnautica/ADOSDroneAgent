@@ -1,5 +1,6 @@
-use super::direct::{aux_slots_to_bind, ifaces_to_restore};
+use super::direct::aux_slots_to_bind;
 use super::*;
+use crate::wfb_rx::backend::ifaces_to_restore;
 
 fn args(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()

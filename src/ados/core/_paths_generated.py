@@ -114,6 +114,7 @@ PAIRING_SOCK = "pairing.sock"
 PIC_SOCK = "pic.sock"
 RADIO_AUX_SOCK = "radio-aux.sock"
 RADIO_CMD_SOCK = "radio-cmd.sock"
+RADIOD_SOCK = "radiod.sock"
 STATE_SOCK = "state.sock"
 SUPERVISOR_SOCK = "supervisor.sock"
 SWARM_SOCK = "swarm.sock"
@@ -203,6 +204,7 @@ SOCKET_PATHS: dict[str, dict[str, str]] = {
     "pic": {"path": "/run/ados/pic.sock", "owner": "ados-hid"},
     "radio-aux": {"path": "/run/ados/radio-aux.sock", "owner": "ados-radio"},
     "radio-cmd": {"path": "/run/ados/radio-cmd.sock", "owner": "ados-radio"},
+    "radiod": {"path": "/run/ados/radiod/radiod.sock", "owner": "ados-radiod"},
     "state": {"path": "/run/ados/state.sock", "owner": "ados-mavlink-router"},
     "supervisor": {"path": "/run/ados/supervisor.sock", "owner": "ados-supervisor"},
     "swarm": {"path": "/run/ados/swarm.sock", "owner": "ados-swarmbus"},

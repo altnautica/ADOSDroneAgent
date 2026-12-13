@@ -172,6 +172,7 @@ pub const PAIRING_SOCK: &str = "pairing.sock";
 pub const PIC_SOCK: &str = "pic.sock";
 pub const RADIO_AUX_SOCK: &str = "radio-aux.sock";
 pub const RADIO_CMD_SOCK: &str = "radio-cmd.sock";
+pub const RADIOD_SOCK: &str = "radiod.sock";
 pub const STATE_SOCK: &str = "state.sock";
 pub const SUPERVISOR_SOCK: &str = "supervisor.sock";
 pub const SWARM_SOCK: &str = "swarm.sock";
@@ -265,6 +266,7 @@ pub const SOCKETS: &[SocketPath] = &[
     SocketPath { id: "pic", path: "/run/ados/pic.sock", owner: "ados-hid", slow_client: None },
     SocketPath { id: "radio-aux", path: "/run/ados/radio-aux.sock", owner: "ados-radio", slow_client: None },
     SocketPath { id: "radio-cmd", path: "/run/ados/radio-cmd.sock", owner: "ados-radio", slow_client: None },
+    SocketPath { id: "radiod", path: "/run/ados/radiod/radiod.sock", owner: "ados-radiod", slow_client: None },
     SocketPath { id: "state", path: "/run/ados/state.sock", owner: "ados-mavlink-router", slow_client: None },
     SocketPath { id: "supervisor", path: "/run/ados/supervisor.sock", owner: "ados-supervisor", slow_client: None },
     SocketPath { id: "swarm", path: "/run/ados/swarm.sock", owner: "ados-swarmbus", slow_client: None },
@@ -702,6 +704,11 @@ pub fn radio_aux_sock() -> PathBuf {
 /// `/run/ados/radio-cmd.sock`, resolved under [`run_dir`].
 pub fn radio_cmd_sock() -> PathBuf {
     resolve("/run/ados/radio-cmd.sock")
+}
+
+/// `/run/ados/radiod/radiod.sock`, resolved under [`run_dir`].
+pub fn radiod_sock() -> PathBuf {
+    resolve("/run/ados/radiod/radiod.sock")
 }
 
 /// `/run/ados/state.sock`, resolved under [`run_dir`].

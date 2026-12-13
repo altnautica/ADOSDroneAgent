@@ -6,23 +6,19 @@ use super::generation::{reconcile_fleet, spawn_link_telemetry};
 use super::*;
 
 /// The receive manager's main loop: spawn a generation, run it to completion,
-/// restart with bounded backoff.
+/// restart with bounded backoff. Every radio verb goes through `backend`.
 pub(super) async fn receive_loop(
     config: &WfbConfig,
+    backend: &mut wfb_rx::KernelGroundBackend,
     presence_cache: GsPresenceCache,
-    radio_group: wfb_rx::RadioGroup,
     hop_follower: presence::HopFollower,
     aux_counters: crate::AuxCounters,
     progress: ados_supervisor::sdnotify::MonitorProgress,
 ) {
-    let mut manager = WfbRxManager::new(config.clone());
     let clock: Arc<dyn crate::watchdog::Clock> = Arc::new(SystemClock::default());
     // Every retune (acquirer sweep, hop follow) lands on all WFB adapters at
     // once, so the diversity receiver never splits across channels.
-    let setter: Arc<dyn crate::acquire::ChannelSetter> = Arc::new(wfb_rx::GroupChannelSetter::new(
-        Arc::new(IwChannelSetter),
-        radio_group.clone(),
-    ));
+    let setter = backend.channel_setter();
     let hint = wfb_rx::default_hint();
     // Telemetry emitter for the per-generation receive-link samples shipped to
     // the logging daemon. Constructed once for the service lifetime; each
@@ -81,7 +77,7 @@ pub(super) async fn receive_loop(
                 // WHY it is deaf rather than going silent while the run
                 // loop retries.
                 let adapter = wfb_rx::GsAdapterInfo::from(&sel);
-                manager.set_adapter(adapter.clone());
+                backend.manager_mut().set_adapter(adapter.clone());
                 wfb_rx::write_no_injection_sidecar(
                     &sel.ifname,
                     &adapter,
@@ -99,7 +95,9 @@ pub(super) async fn receive_loop(
                 continue;
             }
             crate::adapter_plan::Resolution::NoAdapter => {
-                manager.set_adapter(wfb_rx::GsAdapterInfo::default());
+                backend
+                    .manager_mut()
+                    .set_adapter(wfb_rx::GsAdapterInfo::default());
                 tracing::warn!("ground_no_wfb_adapter_found");
                 // Replace whatever the last generation published: an adapter
                 // pulled mid-session must not leave `active` on the sidecar.
@@ -124,12 +122,9 @@ pub(super) async fn receive_loop(
                 "ground_wfb_adapter_usb_degraded: adapter on a slow USB link (needs 480 Mbps); RF may not be received"
             );
         }
-        manager.set_adapter(adapter.clone());
-        manager.set_plan(&plan);
-        // Record every WFB interface so the group setter retunes all of them
-        // and the shutdown path (in `run_direct`) restores each to managed mode.
-        *radio_group.lock().await = manager.radio_ifaces().to_vec();
-        let interface = manager.interface().to_string();
+        backend.manager_mut().set_adapter(adapter.clone());
+        backend.manager_mut().set_plan(&plan);
+        let interface = backend.manager().interface().to_string();
         // Stage boundary: the adapters are resolved. Stamped here as well as at
         // the top of the pass so the regulatory gate + monitor-mode + txpower
         // bring-up below — the longest legitimate single stage on this path —
@@ -137,15 +132,18 @@ pub(super) async fn receive_loop(
         progress.mark();
 
         // Bring the interfaces to receive-ready BEFORE the spawn, in the
-        // kernel-required order: the regulatory gate (set + verify the domain,
-        // then assert the rendezvous channel is permitted and non-DFS, both
-        // before monitor-mode bring-up so the home channel is never capped to the
-        // startup domain's limits), then monitor mode, TX power (brownout guard
-        // on marginal USB hosts), and the rendezvous-home channel on every WFB
-        // adapter. Re-applied each generation. On a strict-gate failure the
+        // kernel-required order: the backend records every WFB interface (so
+        // the group setter retunes all of them and the shutdown path restores
+        // each to managed mode), then runs the regulatory gate (set + verify the
+        // domain, then assert the rendezvous channel is permitted and non-DFS,
+        // both before monitor-mode bring-up so the home channel is never capped
+        // to the startup domain's limits), monitor mode, TX power (brownout
+        // guard on marginal USB hosts), and the rendezvous-home channel on every
+        // WFB adapter. Re-applied each generation. On a strict-gate failure the
         // receive chain is NOT spawned on a capped radio: park in `reg_blocked`,
         // surface it, and retry with bounded backoff.
-        if let Err(e) = manager.prepare_interfaces().await {
+        if let Err(e) = backend.bring_up().await {
+            let manager = backend.manager();
             // Surface the live domain vs the wanted one (the manager's snapshot
             // may be partial when the gate failed before reading it), so the panel
             // shows the actual regulatory conflict, not a configured-channel lie.
@@ -173,6 +171,7 @@ pub(super) async fn receive_loop(
             tokio::time::sleep(RETRY_INTERVAL).await;
             continue;
         }
+        let manager = backend.manager();
 
         // Resolve this generation's fleet slots and spawn the receive chain.
         // The lowest registered slot is the PRIMARY: its video RX carries the
@@ -250,6 +249,10 @@ pub(super) async fn receive_loop(
         let counter = SharedValidCounter::new();
         hop_follower.set_valid_counter(counter.clone());
         let link = Arc::new(Mutex::new(LinkStats::default()));
+        backend.attach_planes(wfb_rx::GroundPlanes {
+            valid: counter.clone(),
+            link: link.clone(),
+        });
         let last_stdout_at = Arc::new(Mutex::new(clock.monotonic()));
         let zombie_kills = Arc::new(AtomicU32::new(0));
         // Live receive-health publish seam: the valid-packet watchdog writes its
@@ -354,7 +357,7 @@ pub(super) async fn receive_loop(
         // the PRIMARY slot is released: the primary's video RX is the stats
         // stream and the channel acquirer's target, so a new primary has to be
         // chosen by a fresh generation.
-        let reconcile = reconcile_fleet(&manager, primary_slot, &mut secondaries, &progress);
+        let reconcile = reconcile_fleet(manager, primary_slot, &mut secondaries, &progress);
         tokio::pin!(reconcile);
 
         // The generation ends when any of: the data RX exits, the zombie
@@ -403,6 +406,7 @@ pub(super) async fn receive_loop(
             t.abort();
         }
         gen_tx.close().await;
+        backend.detach_planes();
 
         tokio::time::sleep(RETRY_INTERVAL).await;
     }

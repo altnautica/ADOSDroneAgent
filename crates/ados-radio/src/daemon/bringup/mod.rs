@@ -1,8 +1,9 @@
 //! One radio-group bring-up: the key guard, the regulatory gates, adapter
-//! selection, monitor mode + channel, the regulatory re-assert, the TX-power
-//! clamp and the process-group spawn. [`bring_up_group`] returns the live
-//! [`GroupCtx`] the run loop hands to the group's tasks, or a [`Park`] telling
-//! the loop how long to wait before the next attempt.
+//! selection, then the backend's bring-up (monitor mode + channel, the
+//! regulatory re-assert, the TX-power clamp and the plane spawn).
+//! [`bring_up_group`] returns the live [`GroupCtx`] the run loop hands to the
+//! group's tasks, or a [`Park`] telling the loop how long to wait before the
+//! next attempt.
 
 mod gates;
 pub(crate) mod phy;
@@ -14,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::adapter;
+use crate::backend::{BringUp, KernelPlanes, RadioBackend, RadioError};
 use crate::config::WfbConfig;
 use crate::hop::{pair_key_for, respawn_channel};
 use crate::link_proof::RxProof;
@@ -29,7 +31,6 @@ use super::sidecar::{
 };
 use super::txrate::TxRates;
 use super::KEY_WAIT_INTERVAL;
-use phy::{ensure_monitor_and_channel, ensure_radiating};
 
 /// A bring-up that did not reach a running group: wait this long (or until
 /// shutdown) and start the next attempt from the top of the run loop.
@@ -159,104 +160,51 @@ pub(super) async fn bring_up_group(
     // or the committed hop channel while the peer was heard recently, so a
     // respawn after a hop never splits the pair.
     let bringup_ch = respawn_channel(&*svc.hop_state.lock().await, Instant::now());
-    // Re-assert monitor mode and land on the channel before bring-up
-    // proceeds. A self-managed injection PHY (the RTL family) — or a
-    // concurrent regulatory-domain set on the same wiphy — can revert the
-    // vif to managed between adapter selection and here; a managed interface
-    // rejects `iw set channel` with EBUSY. Spawning wfb_tx on a managed /
-    // mis-tuned interface advances tx_bytes while radiating nothing a ground
-    // station can decode (advancing tx_bytes with zero usable RF), so the
-    // channel must land — verified — before TX starts. On total failure,
-    // re-enter the selection loop rather than start a dead TX.
-    if !ensure_monitor_and_channel(iface, bringup_ch).await {
-        tracing::error!(
-            iface,
-            channel = bringup_ch,
-            note =
-                "monitor mode + channel never landed (EBUSY); not starting TX, retrying bring-up",
-            "wfb_channel_set_unrecovered"
-        );
+    // Whether the wanted domain permits the rendezvous channel: the regulatory
+    // re-assert forces a domain only then. The bring-up gate read this set for
+    // THIS adapter already; reuse it (no second `iw phy channels` call).
+    let rendezvous_permitted =
+        adapter::assert_reg_ready(rendezvous_ch, &gate_enabled, &gate_dfs, cfg.dfs_allowed).is_ok();
+    // Bring the data plane up on the trio the previous group was running, so
+    // a watchdog kill or a data-tx crash never reverts a pinned manual tier,
+    // preset or adaptive step to the boot config.
+    let spawn_cfg = match retained_trio {
+        Some((fec_k, fec_n, mcs)) => crate::process::data_cfg_from_retained(cfg, fec_k, fec_n, mcs),
+        None => cfg.clone(),
+    };
+    // ── Shared live link stats (fed by the stats-RX reader task) ──────
+    let link = Arc::new(tokio::sync::Mutex::new(LinkStats::default()));
+
+    // ── The backend: monitor mode + channel, the regulatory re-assert, ──
+    // the TX-power clamp and the plane spawn. Each failure is logged where
+    // it happens and re-enters the selection loop rather than starting a
+    // dead TX.
+    let up = svc
+        .backend
+        .bring_up(BringUp {
+            cfg: &spawn_cfg,
+            adapter: &adapter,
+            channel: bringup_ch,
+            rendezvous: rendezvous_ch,
+            rendezvous_permitted,
+            region: &svc.posture,
+            tx_power: &svc.tx_power,
+            link: link.clone(),
+            events: &svc.events,
+        })
+        .await;
+    // The record follows the radio: once the channel landed, a bring-up on
+    // home after the peer went stale must not leave the hop state on the old
+    // hop channel, even when a later step parks this attempt.
+    if !matches!(up, Err(RadioError::ChannelNotLanded { .. })) {
+        svc.hop_state.lock().await.record_bring_up(bringup_ch);
+    }
+    let Ok(KernelPlanes {
+        processes: proc,
+        tx_dbm: effective_tx_dbm,
+    }) = up
+    else {
         return Err(park_retry());
-    }
-    // The record follows the radio: a bring-up on home after the peer went
-    // stale must not leave the hop state on the old hop channel.
-    svc.hop_state.lock().await.record_bring_up(bringup_ch);
-
-    // ── Regulatory re-assert (prevention layer) ──────────────────────
-    // A self-managed injection PHY (the RTL family) can leave its
-    // EEPROM-baked country as the GLOBAL regulatory domain after the
-    // monitor-mode bring-up churn above. A normal onboard FullMAC adapter
-    // then obeys that domain and can keep its association yet lose its data
-    // path (the management-WiFi break with no failover). Re-assert the
-    // configured wanted domain now, right after the churn, so the baked
-    // country never lingers as the effective global. SAFETY: only force a
-    // domain that permits the rendezvous channel — reuse the same channel
-    // gate the bring-up just passed so this can never cap the radio. The
-    // reactive WiFi self-heal (in the supervisor) stays as the backstop.
-    {
-        use crate::adapter::ReassertOutcome;
-        use crate::reg_reassert::{reg_reassert_detail, REG_REASSERT_KIND, REG_REASSERT_SEVERITY};
-        // Keep the GLOBAL domain sane to protect the onboard management WiFi
-        // (this is the prevention layer, orthogonal to the WFB-TX gate above).
-        // Under the unrestricted posture this still re-asserts the configured
-        // fallback domain (never `00`), so a self-managed baked country can
-        // never linger as the effective global and strand the onboard WiFi.
-        let wanted = svc.region_domain.as_str();
-        // The wanted domain must permit the rendezvous channel before we
-        // force it. The bring-up gate read this set for THIS adapter already;
-        // reuse it (no second `iw phy channels` call).
-        let channel_ok =
-            adapter::assert_reg_ready(rendezvous_ch, &gate_enabled, &gate_dfs, cfg.dfs_allowed)
-                .is_ok();
-        match adapter::reconcile_reg_domain(wanted, rendezvous_ch, channel_ok).await {
-            ReassertOutcome::Reasserted { from, to, .. } => {
-                svc.events.emit(
-                    REG_REASSERT_KIND,
-                    REG_REASSERT_SEVERITY,
-                    reg_reassert_detail(iface, from.as_deref(), &to, rendezvous_ch, true),
-                );
-            }
-            // In-sync / no-wanted / channel-unsafe: no durable event. The
-            // skip path already logged a warning inside reconcile_reg_domain.
-            ReassertOutcome::InSync
-            | ReassertOutcome::NoWanted
-            | ReassertOutcome::SkippedChannelUnsafe => {}
-        }
-    }
-
-    // ── Clamp TX power BEFORE wfb_tx starts injecting ─────────────────
-    // Critical on host-VBUS rigs: the driver default (~17-20 dBm) browns
-    // out the adapter. Ramps up from the configured floor on rejection, never
-    // past the configured ceiling. The power-budget clamp is NEVER lifted by
-    // the unrestricted posture — only the muted-readback handling differs
-    // (surface vs abort, see set_tx_power_modal).
-    let effective_tx_dbm = match ensure_radiating(
-        iface,
-        bringup_ch,
-        svc.tx_power.requested(),
-        svc.tx_power.max_dbm(),
-        svc.unrestricted,
-    )
-    .await
-    {
-        Some(dbm) => {
-            svc.tx_power.record_applied(Some(dbm));
-            dbm
-        }
-        None => {
-            // No in-budget TX power was accepted, or the PHY stayed pinned at
-            // the muted not-permitted floor through every recovery attempt.
-            // Starting wfb_tx now either injects into a dead PHY (every
-            // sendmsg returns ENOBUFS) or radiates at the driver default.
-            // Park and re-enter bring-up instead.
-            tracing::error!(
-                iface,
-                channel = bringup_ch,
-                note = "TX power not applied in budget or PHY muted after recovery; not starting TX, retrying bring-up",
-                "wfb_phy_muted_unrecovered"
-            );
-            return Err(park_retry());
-        }
     };
 
     // ── Load pair key for HMAC derivation ────────────────────────────
@@ -306,31 +254,10 @@ pub(super) async fn bring_up_group(
     // global reconciler keeps that sane, so `verified` still means something).
     let wanted_domain = svc.region_domain.clone();
 
-    // ── Shared live link stats (fed by the stats-RX reader task) ──────
-    let link = Arc::new(tokio::sync::Mutex::new(LinkStats::default()));
     // ── Shared watchdog counters (zombie/video-stall kills) — the same ─
     // share pattern as the link stats; the heartbeat reads these onto the
     // sidecar, the watchdogs update them on fire.
     let counters: CounterHandle = new_counters();
-
-    // ── Spawn the radio process group: data wfb_tx + tx/rx control + ──
-    // stats rx (each in its own session — the orphan fix; control plane
-    // carries HopAnnounce/HopAck over the air, so it MUST run for FHSS).
-    let key_path = Path::new(WFB_TX_KEY);
-    // Bring the data plane up on the trio the previous group was running, so
-    // a watchdog kill or a data-tx crash never reverts a pinned manual tier,
-    // preset or adaptive step to the boot config.
-    let spawn_cfg = match retained_trio {
-        Some((fec_k, fec_n, mcs)) => crate::process::data_cfg_from_retained(cfg, fec_k, fec_n, mcs),
-        None => cfg.clone(),
-    };
-    let proc = match RadioProcesses::spawn(iface, &spawn_cfg, key_path, link.clone()).await {
-        Ok(p) => Arc::new(tokio::sync::Mutex::new(p)),
-        Err(e) => {
-            tracing::warn!(error = %e, "wfb_spawn_failed");
-            return Err(park_retry());
-        }
-    };
     let pid = { proc.lock().await.data_tx_pid().unwrap_or(0) };
     let adapter_info = AdapterInfo {
         interface: iface.clone(),

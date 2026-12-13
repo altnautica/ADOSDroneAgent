@@ -844,6 +844,11 @@ path = "/run/ados/radio-cmd.sock"
 owner = "ados-radio"
 
 [[socket]]
+id = "radiod"
+path = "/run/ados/radiod/radiod.sock"
+owner = "ados-radiod"
+
+[[socket]]
 id = "state"
 path = "/run/ados/state.sock"
 owner = "ados-mavlink-router"

@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
+use crate::backend::KernelMonitorBackend;
 use crate::hop::{
     build_hop_announce, build_presence_beacon, delay_until_ms, hop_announce_interval,
     hop_announce_rounds, now_unix_ms, parse_hop_ack, parse_presence_beacon, HopState, HopTrigger,
@@ -24,8 +25,8 @@ use crate::hop::{
 };
 use crate::link_proof::RxProof;
 use crate::link_quality::LinkStats;
-use crate::process::RadioProcesses;
 use crate::radio_cmd::{HopVerdict, ManualHopRequest};
+use crate::reg_gate::Posture;
 
 use crate::config::WfbConfig;
 
@@ -118,13 +119,15 @@ pub(crate) fn manual_hop_verdict(
 }
 
 /// FHSS hop supervisor on the drone's own radio: binds the announce socket and
-/// runs [`run_hop_loop`] over [`LiveRadio`]. Waits for `cancel` when the
-/// announce socket cannot be bound.
+/// runs [`run_hop_loop`] over [`LiveRadio`], which retunes and restarts through
+/// `backend` under `region`. Waits for `cancel` when the announce socket cannot
+/// be bound.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_hop_supervisor(
     iface: &str,
     cfg: &WfbConfig,
-    proc: Arc<tokio::sync::Mutex<RadioProcesses>>,
+    backend: Arc<KernelMonitorBackend>,
+    region: Posture,
     pair_key: &[u8; 32],
     device_id: &str,
     link: Arc<tokio::sync::Mutex<LinkStats>>,
@@ -144,8 +147,8 @@ pub(crate) async fn run_hop_supervisor(
     let radio = Arc::new(LiveRadio {
         control,
         cfg: cfg.clone(),
-        proc,
-        link: link.clone(),
+        backend,
+        region,
     });
     let ctx = HopContext {
         cfg: cfg.clone(),

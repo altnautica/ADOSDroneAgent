@@ -42,24 +42,20 @@ pub(super) async fn run_direct(
     // a fatal socket error and surfaces a restart counter on a GS sidecar, so a
     // listener fault never permanently freezes the watchdog's presence input.
     let presence_cache = GsPresenceCache::new();
-    // Shared radio-group cell, written by the receive loop once it resolves the
-    // WFB adapters (transmit adapter first). Created here (before the listener
-    // spawn) so the hop follower can retune every adapter on a drone hop; the
-    // shutdown path below also restores each one to managed mode.
+    // Shared radio-group cell, written by the backend's bring-up once the
+    // receive loop resolves the WFB adapters (transmit adapter first). Created
+    // here (before the listener spawn) so the hop follower can retune every
+    // adapter on a drone hop; the backend's shutdown below also restores each
+    // one to managed mode.
     let radio_group: wfb_rx::RadioGroup = Arc::new(Mutex::new(Vec::new()));
+    let mut backend = wfb_rx::select_ground_backend(&config, radio_group.clone());
     // The hop follower retunes the GS receive radios to a drone-announced
     // channel when its countdown expires, so a coordinated hop is a brief
     // retune rather than a blackout the valid-packet watchdog has to sweep out
     // of. It verifies each follow against the receive generation's valid-packet
-    // counter, which the receive loop hands it per generation. The group setter
-    // keeps every receive adapter on the followed channel.
-    let hop_follower = presence::HopFollower::new(
-        Arc::new(wfb_rx::GroupChannelSetter::new(
-            Arc::new(IwChannelSetter),
-            radio_group.clone(),
-        )),
-        radio_group.clone(),
-    );
+    // counter, which the receive loop hands it per generation. The backend's
+    // group setter keeps every receive adapter on the followed channel.
+    let hop_follower = presence::HopFollower::new(backend.channel_setter(), radio_group.clone());
     tokio::spawn(presence::listen_supervisor(
         presence_cache.clone(),
         Some(hop_follower.clone()),
@@ -291,19 +287,18 @@ pub(super) async fn run_direct(
     ));
 
     // The adapters are auto-detected inside the receive loop (config's
-    // interface is often empty). The shared `radio_group` cell (created above
-    // for the hop follower) is the seam the loop writes once it resolves them;
-    // on a shutdown signal this side restores each to managed mode, the mirror
-    // of the drone-side teardown, so the kernel/NetworkManager can re-enumerate
-    // the RTLs instead of finding them stranded in monitor mode after the unit
-    // stops.
+    // interface is often empty). The backend's bring-up records them in the
+    // shared `radio_group` cell; on a shutdown signal the backend restores
+    // each to managed mode, the mirror of the drone-side teardown, so the
+    // kernel/NetworkManager can re-enumerate the RTLs instead of finding them
+    // stranded in monitor mode after the unit stops.
 
     // Run the receive loop until a shutdown signal arrives.
     tokio::select! {
         _ = receive_loop(
             &config,
+            &mut backend,
             presence_cache,
-            radio_group.clone(),
             hop_follower,
             aux_counters,
             progress,
@@ -338,7 +333,9 @@ pub(super) async fn run_direct(
     }
 
     // Restore the resolved WFB adapters to managed mode on the way out.
-    restore_managed_if_resolved(&radio_group).await;
+    if let Err(e) = backend.shut_down().await {
+        tracing::warn!(error = %e, "ground_backend_shut_down_failed");
+    }
     Ok(())
 }
 
@@ -412,23 +409,4 @@ pub(super) async fn wait_for_fleet_identity(
             _ = tokio::time::sleep(FLEET_RECONCILE_INTERVAL) => {}
         }
     }
-}
-
-/// Restore every receive-plane adapter to managed mode on shutdown when the
-/// loop resolved any this run. A no-op when it never did (nothing to restore).
-/// The read decision is split into [`ifaces_to_restore`] so the
-/// capture-then-restore path is unit-testable without a real NIC.
-pub(super) async fn restore_managed_if_resolved(group: &wfb_rx::RadioGroup) {
-    for iface in ifaces_to_restore(group).await {
-        tracing::info!(interface = %iface, "restoring receive adapter to managed mode");
-        ados_radio::adapter::set_managed_mode(&iface).await;
-    }
-}
-
-/// Read the shared radio-group cell and return the interfaces to restore
-/// (empty when nothing was resolved). Pure over the cell, so the capture
-/// (write from the receive loop) and the read (shutdown side) can be asserted
-/// in a unit test without touching a NIC.
-pub(super) async fn ifaces_to_restore(group: &wfb_rx::RadioGroup) -> Vec<String> {
-    group.lock().await.clone()
 }
