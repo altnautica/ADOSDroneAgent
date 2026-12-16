@@ -25,7 +25,6 @@ struct RawConfig {
     video: VideoSection,
     vision: VisionSection,
     ground_station: GroundStationSection,
-    server: ServerSection,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -34,7 +33,7 @@ struct AgentSection {
     /// `agent.profile`: `auto` (default) resolves from `profile.conf`.
     profile: String,
     /// `agent.headless`: when true, the supervisor boots only the lean KEEP set
-    /// (the Rust core), blocking FastAPI / cloud / health / GS units. Absent or
+    /// (the Rust core), blocking FastAPI / health / GS units. Absent or
     /// false → the full agent. The zero-Python flight profile.
     headless: bool,
 }
@@ -118,22 +117,6 @@ impl Default for GroundStationSection {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(default)]
-struct ServerSection {
-    /// `server.mode`: `local` (default) reaches the agent only over the LAN;
-    /// `cloud` / `self_hosted` enable the cloud relay.
-    mode: String,
-}
-
-impl Default for ServerSection {
-    fn default() -> Self {
-        Self {
-            mode: "local".to_string(),
-        }
-    }
-}
-
 /// The resolved agent identity the orchestrator gates on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentConfig {
@@ -169,11 +152,6 @@ pub struct AgentConfig {
     /// owner), and either a captured or a network entry is a video source with
     /// no local camera node.
     pub declared_cameras: ados_config::cameras::DeclaredCameras,
-    /// `server.mode` is a cloud posture (`cloud` / `self_hosted`), i.e. the
-    /// cloud relay is configured. Default `local` → false. The WFB auto-pair
-    /// loop only fails over to the cloud relay when this is true; a local-first
-    /// rig keeps retrying the local bind forever instead of giving up.
-    pub cloud_relay_enabled: bool,
     /// `ground_station.role` from config (default `direct`); the role to apply on boot.
     pub configured_gs_role: String,
     /// `agent.headless` is true: boot only the lean headless KEEP set. The
@@ -292,8 +270,6 @@ impl AgentConfig {
             .map(|t| ados_config::cameras::declared_cameras_from(&t))
             .unwrap_or_default();
 
-        let cloud_relay_enabled = matches!(raw.server.mode.as_str(), "cloud" | "self_hosted");
-
         let configured_gs_role = Some(raw.ground_station.role)
             .filter(|r| VALID_ROLES.contains(&r.as_str()))
             .unwrap_or_else(|| "direct".to_string());
@@ -308,7 +284,6 @@ impl AgentConfig {
             vision_enabled,
             npu_sidecar_wanted,
             declared_cameras,
-            cloud_relay_enabled,
             configured_gs_role,
             headless_mode,
             mesh_role_path: mesh_role.to_path_buf(),

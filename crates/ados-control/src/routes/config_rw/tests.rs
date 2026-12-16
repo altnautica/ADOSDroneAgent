@@ -33,9 +33,7 @@ fn an_absent_config_reads_as_the_full_default_model() {
     let dir = tempfile::tempdir().unwrap();
     let body = read_config_at(&dir.path().join("config.yaml")).unwrap();
     // Top-level blocks and a factory-built sub-model are all present.
-    for block in [
-        "agent", "mavlink", "video", "network", "server", "security", "ui",
-    ] {
+    for block in ["agent", "mavlink", "video", "network", "security", "ui"] {
         assert!(body.get(block).is_some(), "missing {block}");
     }
     assert_eq!(body["ui"]["theme"], json!("dark"));
@@ -76,7 +74,7 @@ fn every_set_secret_is_redacted_and_an_unset_one_is_left_empty() {
     )
     .unwrap();
     let body = read_config_at(&cfg).unwrap();
-    assert_eq!(SECRET_PATHS.len(), 5);
+    assert_eq!(SECRET_PATHS.len(), 4);
     assert_eq!(body["security"]["api"]["api_key"], json!("***"));
     assert_eq!(body["security"]["hmac_secret"], json!("***"));
     assert_eq!(body["network"]["hotspot"]["password"], json!("***"));

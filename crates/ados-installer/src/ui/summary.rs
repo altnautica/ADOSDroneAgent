@@ -81,6 +81,9 @@ pub struct SummaryData {
     /// placement — ahead of the next-step commands — because the hardware it
     /// provisions does not work until the reboot.
     pub deferred_reboot: Vec<String>,
+    /// The Tailscale lines (the login link to approve the node, or its tailnet
+    /// HTTPS address), when the install set Tailscale up. Empty otherwise.
+    pub remote_access: Vec<String>,
 }
 
 impl SummaryView for SummaryData {
@@ -123,7 +126,8 @@ pub const NEXT_STEPS: &[(&str, &str)] = &[
 ];
 
 /// The local-mode caveat + docs pointer shown in the Notes section.
-const NOTE_LOCAL_MODE: &str = "Running in LOCAL mode. Pair over the LAN, no cloud needed.";
+const NOTE_LOCAL_MODE: &str =
+    "Local-first: pair over the LAN; reach it from anywhere over your tailnet.";
 const NOTE_DOCS: &str = "Docs: docs.altnautica.com";
 /// Reachability guidance: the LAN IP is the most reliable reach and works from
 /// the hosted GCS; the `.local` (mDNS) name resolves only from a desktop app.
@@ -218,6 +222,14 @@ pub fn plain_lines(s: &SummaryData) -> Vec<String> {
     out.push("Open the console:".to_string());
     for url in console_urls(s) {
         out.push(format!("  {url}"));
+    }
+
+    if !s.remote_access.is_empty() {
+        out.push(String::new());
+        out.push("Remote access (Tailscale):".to_string());
+        for line in &s.remote_access {
+            out.push(format!("  {line}"));
+        }
     }
 
     let ap = ap_lines(s);
@@ -333,6 +345,7 @@ mod tests {
             host_kind: "appliance".to_string(),
             host_basis: String::new(),
             deferred_reboot: vec![],
+            remote_access: vec![],
         }
     }
 

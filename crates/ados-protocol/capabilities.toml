@@ -31,7 +31,7 @@
 # Edit here, then run codegen. Do not edit the generated files by hand.
 
 # ===========================================================================
-# AGENT capabilities (56)
+# AGENT capabilities (54)
 # ===========================================================================
 
 [[agent]]
@@ -503,24 +503,6 @@ risk_reason = "Opens a network entry point into a plugin process on the agent ho
 enforced = true
 
 [[agent]]
-id = "cloud.publish"
-label = "Publish data to the cloud relay"
-description = "Lets the plugin publish small messages (at most 64 KiB each) on its own cloud stream through the agent's cloud relay, so a signed-in operator can receive them off the local network. Publishing detections onto the shared detection topic additionally needs vision.detection.publish."
-category = "data_network"
-risk = "medium"
-risk_reason = "Sends plugin data off the aircraft to the cloud under the device's identity."
-enforced = true
-
-[[agent]]
-id = "cloud.records"
-label = "Store records in the operator's cloud account"
-description = "Lets the plugin write small JSON records (at most 64 KiB each) into its own collection in the operator's cloud account, where the plugin's GCS half can read them back."
-category = "data_network"
-risk = "medium"
-risk_reason = "Persists plugin data off the aircraft under the device's identity; confined to the plugin's own namespace."
-enforced = true
-
-[[agent]]
 id = "node.info.read"
 label = "Read this node's hardware and role facts"
 description = "Lets the plugin read what kind of node it runs on: the node profile, the board and whether it has a neural accelerator, the ground-station role, whether the camera pipeline is up, and the main video stream's size and frame rate. Read-only facts; no telemetry, imagery, credentials or configuration values."
@@ -539,7 +521,7 @@ risk_reason = "Exposes the operator's live location to the plugin while sharing 
 enforced = true
 
 # ===========================================================================
-# GCS capabilities (27): 13 UI slots + 14 data/command/mission/cloud/bus
+# GCS capabilities (25): 13 UI slots + 12 data/command/mission/bus
 # ===========================================================================
 
 [[gcs]]
@@ -687,14 +669,6 @@ risk = "high"
 risk_reason = "Mission changes drive autonomous flight paths."
 
 [[gcs]]
-id = "cloud.read"
-label = "Read fleet data from the cloud"
-description = "Lets the plugin read shared fleet data from the cloud backend (drone status rows, paired devices, fleet roster)."
-category = "data_network"
-risk = "low"
-risk_reason = "Read-only on the cloud rows the user is authorised for."
-
-[[gcs]]
 id = "perception.read"
 label = "Read perception state in the GCS"
 description = "Lets the plugin read the drone's perception state: where detection runs (on the drone or offloaded to a compute node), the bound compute node, and the live session health (feed freshness, throughput). Read-only on derived data; it does not open or read the camera."
@@ -750,16 +724,8 @@ category = "ui_slot"
 risk = "low"
 risk_reason = "Scoped to one node's detail panel; the surface acts only through the plugin's other capabilities."
 
-[[gcs]]
-id = "cloud.records"
-label = "Store the plugin's own records in the cloud"
-description = "Lets the plugin list, read, write and delete records in its own cloud collection for the signed-in operator (for example job history). Records are keyed by plugin, so a plugin can never read another plugin's records. Each record is capped at 64 KiB and each plugin at 5000 records."
-category = "data_network"
-risk = "low"
-risk_reason = "Confined to the plugin's own namespace for the signed-in operator."
-
 # ===========================================================================
-# Plugin RPC dispatch table (50): wire method -> dispatch-level required cap.
+# Plugin RPC dispatch table (48): wire method -> dispatch-level required cap.
 #
 # The single source of truth for the gate the native host applies BEFORE routing
 # a request. Codegen emits this into both the Rust host
@@ -1058,20 +1024,6 @@ required_cap = "radio.aux_stream"
 [[method]]
 id = "radio.aux_stream.subscribe"
 required_cap = "radio.aux_stream"
-
-# ---- cloud relay ----
-# Publish one message on the plugin's own cloud stream, or write one record into
-# the plugin's own cloud collection. The host forwards each to the cloud relay's
-# local publish socket, which stamps the device identity. Publishing onto the
-# shared detection stream is additionally checked inline against
-# vision.detection.publish.
-[[method]]
-id = "cloud.publish"
-required_cap = "cloud.publish"
-
-[[method]]
-id = "cloud.records.put"
-required_cap = "cloud.records"
 
 # ---- perception offload advertisement ----
 # A plugin that runs perception offload reports the link it holds: whether a

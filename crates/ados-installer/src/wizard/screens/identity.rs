@@ -1,4 +1,4 @@
-//! Node name and pairing-code stages.
+//! Node name stage.
 
 use ados_term::theme::Theme;
 use ados_term::tty::Tty;
@@ -7,7 +7,7 @@ use ados_term::widgets::{confirm_card, text_input, Flow};
 use crate::cli::Args;
 use crate::env;
 use crate::steps::config_identity::slugify_hostname;
-use crate::wizard::widgets::{insert_hostname_char, insert_pair_char};
+use crate::wizard::widgets::insert_hostname_char;
 
 use super::{Nav, SETUP};
 
@@ -98,59 +98,6 @@ pub(super) fn default_name(profile: &str) -> String {
         _ => "drone",
     };
     format!("ados-{short}-01")
-}
-
-// ── stage: pairing ─────────────────────────────────────────────────────────
-
-pub(super) fn pair_stage(tty: &mut Tty, theme: &Theme, args: &mut Args) -> Nav {
-    loop {
-        // Later is listed first and is the default: pairing is completely
-        // optional, since the device can be added by name or reached by its
-        // URL/IP once setup finishes, and paired anytime with `ados pair`.
-        match confirm_card(
-            tty,
-            theme,
-            SETUP,
-            "Connect to Mission Control now?",
-            &[
-                theme.dim("Optional. You can connect anytime later."),
-                theme.dim("Add it in Mission Control by its name (no code needed),"),
-                theme.dim("or just open its URL or IP once setup finishes."),
-                theme.dim("To pair from the terminal later, run: ados pair"),
-            ],
-            "Later",
-            "Enter a code",
-            true,
-        ) {
-            Flow::Value(true) => return Nav::Next,
-            Flow::Value(false) => match text_input(
-                tty,
-                theme,
-                SETUP,
-                "Enter the pairing code",
-                "",
-                "",
-                insert_pair_char,
-                |_| None,
-                |raw| {
-                    if raw.trim().is_empty() {
-                        Some("Type the code shown in Mission Control.".to_string())
-                    } else {
-                        None
-                    }
-                },
-            ) {
-                Flow::Value(code) => {
-                    args.pair = Some(code);
-                    return Nav::Next;
-                }
-                Flow::Back => continue,
-                Flow::Abort => return Nav::Abort,
-            },
-            Flow::Back => return Nav::Back,
-            Flow::Abort => return Nav::Abort,
-        }
-    }
 }
 
 // ── stage: review ──────────────────────────────────────────────────────────

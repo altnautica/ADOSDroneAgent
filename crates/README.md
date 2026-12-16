@@ -56,9 +56,9 @@ These are the agent's services and the glue between them. None of them is publis
 | `ados-video` | Video pipeline: encoder, local streaming and radio video, under process-group ownership |
 | `ados-vision-engine` | Vision engine service: frame ring, inference backends, plugin socket |
 | `ados-plugin-host` | Plugin RPC host: per-plugin sockets, token handshake and the capability gate |
-| `ados-cloud` | Opt-in cloud relay: heartbeat, command poll, MAVLink and WebRTC signaling relays |
 | `ados-groundlink` | Ground-station data plane: radio receive, video fan-out and the local mesh |
 | `ados-net` | Ground-station uplink failover and reachability probing |
+| `ados-tailscale` | Tailscale on the node: status, install, login, HTTPS publish over the tailnet, logout, and the `tailscale-status` sidecar |
 | `ados-config` | Agent config loading that reports malformed files, and the node profile |
 | `ados-config-tunnel` | Reads and writes the drone's config over the radio through MAVLink TUNNEL |
 | `ados-crsf` | CRSF / ExpressLRS RC lane: serial transport, channel transmitter and lane state |
@@ -82,7 +82,7 @@ These are the agent's services and the glue between them. None of them is publis
 |---|---|---|---|
 | ADOS Mission Control | Browser, desktop (Electron) | Ground control station: FC setup, mission planning, flight, 3D simulation, fleet | [ADOSMissionControlGCS](https://github.com/altnautica/ADOSMissionControlGCS) |
 | ADOS Drone Agent | Companion computer on the drone, or a ground node | Onboard agent: MAVLink routing, HD video, long-range radio link, plugins, remote control | [ADOSDroneAgent](https://github.com/altnautica/ADOSDroneAgent) |
-| ADOS Android GCS | Android phones and tablets | Native ground control app for agents on the LAN, direct flight controllers and the cloud | [ADOSAndroidGCS](https://github.com/altnautica/ADOSAndroidGCS) |
+| ADOS Android GCS | Android phones and tablets | Native ground control app for agents on the LAN or your tailnet, and direct flight controllers | [ADOSAndroidGCS](https://github.com/altnautica/ADOSAndroidGCS) |
 | ADOS Extensions | Drone Agent and Mission Control | First-party signed plugins, each with an agent half and a GCS half | [ADOSExtensions](https://github.com/altnautica/ADOSExtensions) |
 | ADOS MCP | Your machine | Model Context Protocol server that lets AI clients operate ADOS drones under scopes and a safety gate | [ADOS-MCP](https://github.com/altnautica/ADOS-MCP) |
 | Documentation | docs.altnautica.com | Public docs for every ADOS product | [Documentation](https://github.com/altnautica/Documentation) |

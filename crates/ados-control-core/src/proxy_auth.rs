@@ -77,10 +77,7 @@ const SETUP_MUTATION_PATHS: &[&str] = &[
 
 /// Cloud-posture-mutating setup routes that always require a credential, even
 /// while unpaired.
-const SETUP_CLOUD_PATHS: &[&str] = &[
-    "/api/v1/setup/remote-access/cloudflare",
-    "/api/v1/setup/cloud-choice",
-];
+const SETUP_CLOUD_PATHS: &[&str] = &["/api/v1/setup/remote-access/cloudflare"];
 
 /// Path prefixes that follow the same trust model as the exact setup-mutation
 /// set.
@@ -88,7 +85,7 @@ const SETUP_MUTATION_PREFIXES: &[&str] = &["/api/v1/setup/step/", "/api/v1/setup
 
 /// The one mutation exempt from HMAC verification even when HMAC is enabled:
 /// the pairing claim, made by a fresh operator who holds no secret yet. Every
-/// other pairing mutation (unpair, accept) is signed like any write.
+/// other pairing mutation (unpair) is signed like any write.
 const HMAC_EXEMPT_ROUTES: &[&str] = &["/api/pairing/claim"];
 
 /// The replay window in seconds: a signed request's timestamp must fall within

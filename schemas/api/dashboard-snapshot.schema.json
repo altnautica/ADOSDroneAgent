@@ -24,31 +24,6 @@
       ],
       "type": "object"
     },
-    "DashboardCloud": {
-      "description": "The cloud slice: server posture, device id and the caller's pairing code.",
-      "properties": {
-        "drone_id": {
-          "type": "string"
-        },
-        "mode": {
-          "description": "`server.mode` from config; null when unreadable.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "pairing_code": {
-          "description": "The live pairing code, empty when this caller may not see one.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "mode",
-        "drone_id",
-        "pairing_code"
-      ],
-      "type": "object"
-    },
     "DashboardFc": {
       "description": "The FC slice. Every heartbeat-derived field is null until a heartbeat is\nheard; the GPS fields are null until a fix is reported.",
       "properties": {
@@ -177,6 +152,18 @@
       ],
       "type": "object"
     },
+    "DashboardNode": {
+      "description": "The node slice: the device id.",
+      "properties": {
+        "drone_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "drone_id"
+      ],
+      "type": "object"
+    },
     "DashboardVideo": {
       "description": "The stream served at `main`: configured encoder settings, readiness and a\nmeasured bitrate.",
       "properties": {
@@ -245,11 +232,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "`GET /api/v1/dashboard/snapshot`: the agent webapp's one-pager poll.",
   "properties": {
-    "cloud": {
-      "$ref": "#/$defs/DashboardCloud"
-    },
     "fc": {
       "$ref": "#/$defs/DashboardFc"
+    },
+    "node": {
+      "$ref": "#/$defs/DashboardNode"
     },
     "video": {
       "$ref": "#/$defs/DashboardVideo"
@@ -258,7 +245,7 @@
   "required": [
     "video",
     "fc",
-    "cloud"
+    "node"
   ],
   "title": "DashboardSnapshot",
   "type": "object"

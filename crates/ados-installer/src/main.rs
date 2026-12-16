@@ -19,7 +19,7 @@ use ados_installer::journal::init_logging;
 use ados_installer::steps::full_install_chain;
 use ados_installer::ui::{groups::INSTALL_SPEC, groups::UNINSTALL_SPEC};
 use ados_installer::wizard::{self, WizardControl};
-use ados_installer::{pair_only, report, status, uninstall};
+use ados_installer::{report, status, uninstall};
 use ados_term::{exec, progress, progress::RenderMode, theme::Theme, tty::Tty};
 
 /// Ignore `SIGHUP` so a controlling-terminal hangup (a dropped SSH session)
@@ -66,9 +66,8 @@ async fn main() -> Result<ExitCode> {
     }
 
     // Probe whether the agent is already installed on this box (venv + deployed
-    // supervisor unit + persisted identity). A bare `--pair CODE` against an
-    // existing install resolves to a fast re-pair; on a fresh box the same
-    // invocation runs the full install (which pairs at the end).
+    // supervisor unit + persisted identity). A flagless run against an existing
+    // install resolves to an upgrade; on a fresh box it runs the full install.
     let already_installed = env::probe_install_present();
     let mode = RunMode::resolve(&args, already_installed);
     tracing::info!(?mode, already_installed, "resolved install run-mode");
@@ -111,16 +110,15 @@ async fn main() -> Result<ExitCode> {
     // `$HOME/.ados`, and the uninstall boots them out — neither touches the Linux
     // systemd / apt / venv / FHS paths the shared handlers below assume. Dispatch
     // those modes (plus Status, which must read `$HOME/.ados` not the Linux FHS)
-    // to the dedicated path; PairOnly falls through to the shared re-pair handler
-    // (it writes pairing.json, which is harmless on macOS).
-    #[cfg(target_os = "macos")]
-    match mode {
-        RunMode::Uninstall => return ados_installer::macos::uninstall(args.force),
-        RunMode::Status => return ados_installer::macos::status(&args),
-        RunMode::FreshInstall | RunMode::Upgrade | RunMode::ForceReinstall => {
-            return ados_installer::macos::run(&args)
-        }
-        _ => {}
+    // to the dedicated path.
+    if cfg!(target_os = "macos") {
+        return match mode {
+            RunMode::Uninstall => ados_installer::macos::uninstall(args.force),
+            RunMode::Status => ados_installer::macos::status(&args),
+            RunMode::FreshInstall | RunMode::Upgrade | RunMode::ForceReinstall => {
+                ados_installer::macos::run(&args)
+            }
+        };
     }
 
     match mode {
@@ -158,13 +156,6 @@ async fn main() -> Result<ExitCode> {
                 }
             }
         }
-        RunMode::PairOnly => match pair_only::run(&args) {
-            Ok(()) => Ok(ExitCode::SUCCESS),
-            Err(e) => {
-                eprintln!("pair: {e}");
-                Ok(ExitCode::from(1))
-            }
-        },
         RunMode::FreshInstall | RunMode::Upgrade | RunMode::ForceReinstall => {
             run_install(args, mode)
         }
@@ -273,10 +264,10 @@ fn run_install(mut args: Args, mode: RunMode) -> Result<ExitCode> {
 
     let mut ctx = Ctx::from_args(args, env, checkpoint);
     ctx.progress = sink.clone();
-    // Carry the wizard's region + cloud-posture choices into the config step.
+    // Carry the wizard's region choice into the config step.
     if let Some(extras) = wizard_extras {
         ctx.region_pinned = extras.region_pinned;
-        ctx.cloud_from_anywhere = extras.cloud_from_anywhere;
+        ctx.tailscale = extras.tailscale;
     }
 
     let reports = run_graph(full_install_chain(), &mut ctx);

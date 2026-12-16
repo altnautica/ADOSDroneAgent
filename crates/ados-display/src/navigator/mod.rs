@@ -236,7 +236,7 @@ impl PageNavigator {
     }
 
     /// The active page id when no modal is open, else the topmost modal id. This
-    /// is the id the recent-touch ring and the cloud heartbeat report.
+    /// is the id the recent-touch ring reports.
     pub fn current_page_id(&self) -> &str {
         self.modal_stack
             .last()

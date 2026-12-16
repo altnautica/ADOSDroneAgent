@@ -40,7 +40,6 @@ fn setup(profile: &str, i: usize) -> Value {
                     "tcp_url": format!("tcp://{n}.local:5760"), "websocket_url": format!("ws://{n}.local:8765/")},
         "video": {"state": "running", "whep_url": format!("http://{n}.local:8889/main/whep")},
         "network": {"hotspot_enabled": false},
-        "cloud_choice": {"paired": true, "backend_url": "https://command.altnautica.com", "mode": "cloud"},
         "remote_access": {"status": "disabled"},
         "telemetry": {"mode": "STABILIZE", "armed": false, "battery": {"remaining": 92.0},
                       "gps": {"fix_type": 3, "satellites": 14}, "position": {"alt_rel": wave(i, 0.3, 0.12)}},

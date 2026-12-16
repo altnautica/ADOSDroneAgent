@@ -7,11 +7,10 @@ use crate::routes::{
 use ados_control_core::routes::table::Routes;
 
 pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
-    // Link status, link-quality history, pair state and failover state.
+    // Link status, link-quality history and pair state.
     r.get_typed("/api/wfb", wfb::get_wfb_status)
         .get_typed("/api/wfb/history", wfb::get_wfb_history)
         .get_typed("/api/wfb/pair", wfb::get_wfb_pair_status)
-        .get_typed("/api/wfb/pair/failover-status", wfb::get_failover_status)
         // The operator local-radio bind (through the supervisor socket) and the
         // unpair.
         .get_typed("/api/wfb/pair/local-bind", wfb_local_bind::get_local_bind)

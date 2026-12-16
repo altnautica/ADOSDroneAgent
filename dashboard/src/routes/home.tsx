@@ -2,9 +2,9 @@ import { CloudOff, Globe, RefreshCw } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
-import { CloudPanel } from "@/components/panels/cloud-panel";
 import { CockpitLauncher } from "@/components/panels/cockpit-launcher";
 import { FcPanel } from "@/components/panels/fc-panel";
+import { RemoteAccessPanel } from "@/components/panels/remote-access-panel";
 import { HardwarePanel } from "@/components/panels/hardware-panel";
 import { MeshPanel } from "@/components/panels/mesh-panel";
 import { NetworkPanel } from "@/components/panels/network-panel";
@@ -16,7 +16,6 @@ import { VideoPanel } from "@/components/panels/video-panel";
 import { WfbRxPanel } from "@/components/panels/wfb-rx-panel";
 import { WfbTxPanel } from "@/components/panels/wfb-tx-panel";
 import { Button } from "@/components/ui/button";
-import { useCloudPostureNudge } from "@/hooks/use-cloud-posture-nudge";
 import { useConfig } from "@/hooks/use-config";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
@@ -31,9 +30,6 @@ export function HomeRoute() {
   const heartbeat = useHeartbeat();
   const { profile, role } = useNodeIdentity();
   const restarting = useUiStore((s) => s.restartPending !== null);
-  // One-shot prompt for agents still on the legacy `cloud` posture.
-  // The hook self-gates and runs at most once per agent.
-  useCloudPostureNudge(status.data?.cloud_choice?.mode);
 
   // Coherent agent-offline state: when the heartbeat has errored AND
   // we have no cached data, render a single page-level message instead
@@ -164,7 +160,7 @@ function DroneHome() {
         <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-4">
           <FcPanel />
           <WfbTxPanel />
-          <CloudPanel />
+          <RemoteAccessPanel />
         </div>
         <div className="lg:col-span-6">
           <HardwarePanel />
@@ -210,7 +206,7 @@ function GroundHome({ role }: { role: "direct" | "relay" | "receiver" }) {
         </div>
         <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-4">
           <WfbRxPanel />
-          <CloudPanel />
+          <RemoteAccessPanel />
         </div>
 
         {(role === "relay" || role === "receiver") && (

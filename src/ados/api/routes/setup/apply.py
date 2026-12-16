@@ -19,7 +19,6 @@ from ados.setup.profile import (
     dispatch_profile_restart,
 )
 from ados.setup.sections import apply_ui, apply_wfb
-from ados.setup.service import apply_cloud_choice
 
 from ._common import log
 from ._models import ApplyRequest as _ApplySections
@@ -64,14 +63,6 @@ _SECTION_LEAVES: dict[str, tuple[str, ...]] = {
         "network.wifi_client.password",
         "network.hotspot.enabled",
     ),
-    "cloud": (
-        "server.mode",
-        "server.self_hosted.url",
-        "server.self_hosted.mqtt_broker",
-        "server.self_hosted.mqtt_port",
-        "server.self_hosted.api_key",
-        "pairing.convex_url",
-    ),
     "ui": ("ui.theme",),
     "wfb": (
         "video.wfb.channel",
@@ -102,9 +93,7 @@ async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
     undo: the profile's supervisor restart is dispatched only after every
     section succeeded, and the display install (a root job) runs last. A
     rollback therefore restores the config and the board override and leaves
-    nothing running that the restored config does not describe. The one
-    exception is the self-hosted API key file, which is a secret the cloud
-    section writes and a rollback does not rewrite.
+    nothing running that the restored config does not describe.
     """
     runtime = get_agent_app()
     if any(getattr(request, name) is not None for name in _LINK_DROPPING_SECTIONS):
@@ -117,7 +106,6 @@ async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
     order: list[tuple[str, object]] = [
         ("profile", request.profile),
         ("network", request.network),
-        ("cloud", request.cloud),
         ("ui", request.ui),
         ("wfb", request.wfb),
         ("regulatory", request.regulatory),
@@ -194,15 +182,6 @@ async def _apply_single_section(
         )
     if name == "network":
         return await asyncio.to_thread(apply_network, runtime, payload)
-    if name == "cloud":
-        self_hosted = payload.self_hosted.model_dump() if payload.self_hosted else None
-        return await asyncio.to_thread(
-            lambda: apply_cloud_choice(
-                runtime,
-                mode=payload.mode,
-                self_hosted=self_hosted,
-            )
-        )
     if name == "ui":
         return await asyncio.to_thread(apply_ui, runtime, payload)
     if name == "wfb":

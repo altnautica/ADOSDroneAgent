@@ -1,24 +1,10 @@
-"""The pairing code never reaches the log."""
+"""Pairing key checks are constant time."""
 
 from __future__ import annotations
 
 import hmac
 
 from ados.core import pairing
-
-
-def test_generating_a_code_logs_the_event_without_the_code(tmp_path, monkeypatch) -> None:
-    events: list[tuple[str, dict]] = []
-    monkeypatch.setattr(
-        pairing.log, "info", lambda event, **kw: events.append((event, kw)), raising=False
-    )
-    pm = pairing.PairingManager(tmp_path / "pairing.json")
-    code = pm.get_or_create_code()
-    generated = [kw for event, kw in events if event == "pairing_code_generated"]
-    assert generated, events
-    for kw in generated:
-        assert "code" not in kw
-        assert code not in repr(kw)
 
 
 def test_validate_key_uses_a_constant_time_compare(monkeypatch) -> None:

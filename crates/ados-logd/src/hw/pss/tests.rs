@@ -46,7 +46,7 @@ fn samples_present_services_and_drops_absent_ones() {
         ("ados-video".to_string(), 202u32),
         ("ados-radio".to_string(), 303u32),
         // 404 has no rollup file at all; it must be dropped.
-        ("ados-cloud".to_string(), 404u32),
+        ("ados-logd".to_string(), 404u32),
     ];
     let sampled = sample_service_pss_in(root, &units);
     assert_eq!(

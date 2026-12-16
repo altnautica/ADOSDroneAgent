@@ -84,8 +84,8 @@ impl VideoOrchestrator {
     ///    making: the FEC ladder absorbs the difference.
     /// 3. **Anything else** (a profile switch, a geometry or fps change, or a
     ///    ceiling step at or above the threshold) — respawn only the encoder
-    ///    child. mediamtx, the radio leg, the cloud push and the vision tap all
-    ///    keep running.
+    ///    child. mediamtx, the radio leg and the vision tap all keep
+    ///    running.
     ///
     /// The deferral compares the target against what is LIVE, never against the
     /// previous request, so a sequence of small steps cannot accumulate past

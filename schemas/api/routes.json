@@ -13,12 +13,6 @@
       "response": "CanPassthroughUnavailable"
     },
     {
-      "method": "GET",
-      "path": "/api/cloud/link",
-      "request": null,
-      "response": "CloudLink"
-    },
-    {
       "method": "POST",
       "path": "/api/command",
       "request": "CommandRequest",
@@ -103,12 +97,6 @@
       "response": null
     },
     {
-      "method": "POST",
-      "path": "/api/logs/push",
-      "request": null,
-      "response": null
-    },
-    {
       "method": "GET",
       "path": "/api/logs/stream",
       "request": null,
@@ -145,6 +133,12 @@
       "response": "EnrollAnswer"
     },
     {
+      "method": "WS",
+      "path": "/api/mavlink/ws",
+      "request": null,
+      "response": null
+    },
+    {
       "method": "POST",
       "path": "/api/mcp/revoke",
       "request": "RevokeBody",
@@ -164,21 +158,9 @@
     },
     {
       "method": "POST",
-      "path": "/api/pairing/accept",
-      "request": "AcceptCodeRequest",
-      "response": "AcceptCodeResponse"
-    },
-    {
-      "method": "POST",
       "path": "/api/pairing/claim",
       "request": "ClaimRequest",
       "response": "ClaimAnswer"
-    },
-    {
-      "method": "GET",
-      "path": "/api/pairing/code",
-      "request": null,
-      "response": "PairingCode"
     },
     {
       "method": "GET",
@@ -413,6 +395,36 @@
       "path": "/api/relay/peer-secret",
       "request": "OfferedSecret",
       "response": "PeerSecretAnswer"
+    },
+    {
+      "method": "GET",
+      "path": "/api/remote-access/tailscale",
+      "request": null,
+      "response": "TailscaleStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/remote-access/tailscale/connect",
+      "request": "TailscaleConnectRequest",
+      "response": "TailscaleConnectResult"
+    },
+    {
+      "method": "POST",
+      "path": "/api/remote-access/tailscale/https",
+      "request": "TailscaleHttpsRequest",
+      "response": "TailscaleStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/remote-access/tailscale/install",
+      "request": null,
+      "response": "TailscaleStatus"
+    },
+    {
+      "method": "POST",
+      "path": "/api/remote-access/tailscale/logout",
+      "request": null,
+      "response": "TailscaleStatus"
     },
     {
       "method": "GET",
@@ -1496,12 +1508,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/wfb/pair/failover-status",
-      "request": null,
-      "response": "WfbFailover"
-    },
-    {
-      "method": "GET",
       "path": "/api/wfb/pair/local-bind",
       "request": null,
       "response": null
@@ -1556,8 +1562,6 @@
     }
   ],
   "schemas": {
-    "AcceptCodeRequest": "accept-code-request.schema.json",
-    "AcceptCodeResponse": "accept-code-response.schema.json",
     "AdapterRoleUpdate": "adapter-role-update.schema.json",
     "AdapterRoleWritten": "adapter-role-written.schema.json",
     "AgentStatus": "agent-status.schema.json",
@@ -1584,7 +1588,6 @@
     "ChannelRequest": "channel-request.schema.json",
     "ClaimAnswer": "claim-answer.schema.json",
     "ClaimRequest": "claim-request.schema.json",
-    "CloudLink": "cloud-link.schema.json",
     "CommandAnswer": "command-answer.schema.json",
     "CommandCatalog": "command-catalog.schema.json",
     "CommandRequest": "command-request.schema.json",
@@ -1660,7 +1663,6 @@
     "PairRevoked": "pair-revoked.schema.json",
     "PairWindowClosed": "pair-window-closed.schema.json",
     "PairWindowOpened": "pair-window-opened.schema.json",
-    "PairingCode": "pairing-code.schema.json",
     "PairingInfo": "pairing-info.schema.json",
     "PanelUiConfig": "panel-ui-config.schema.json",
     "ParamList": "param-list.schema.json",
@@ -1731,6 +1733,10 @@
     "StorageDiagnostics": "storage-diagnostics.schema.json",
     "SupervisorRestart": "supervisor-restart.schema.json",
     "SystemResources": "system-resources.schema.json",
+    "TailscaleConnectRequest": "tailscale-connect-request.schema.json",
+    "TailscaleConnectResult": "tailscale-connect-result.schema.json",
+    "TailscaleHttpsRequest": "tailscale-https-request.schema.json",
+    "TailscaleStatus": "tailscale-status.schema.json",
     "TicketRequest": "ticket-request.schema.json",
     "TilePacks": "tile-packs.schema.json",
     "TxPowerApplied": "tx-power-applied.schema.json",
@@ -1754,7 +1760,6 @@
     "VisionModelList": "vision-model-list.schema.json",
     "VisionModelStatus": "vision-model-status.schema.json",
     "WfbChannelWrite": "wfb-channel-write.schema.json",
-    "WfbFailover": "wfb-failover.schema.json",
     "WifiClientStatus": "wifi-client-status.schema.json",
     "WifiConfiguredList": "wifi-configured-list.schema.json",
     "WifiJoinRequest": "wifi-join-request.schema.json",

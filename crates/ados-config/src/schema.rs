@@ -372,6 +372,34 @@ mod tests {
         assert!(load_slice::<Separation>(&cfg, "/swarm/nope").is_err());
     }
 
+    /// A config an older agent wrote still carries the retired cloud-relay
+    /// keys. The effective config drops them and every slice still loads, so
+    /// an upgraded node starts cleanly before the normaliser rewrites the file.
+    #[test]
+    fn a_config_with_retired_cloud_keys_loads_without_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("config.yaml");
+        std::fs::write(
+            &cfg,
+            "server:\n  mode: cloud\n  mqtt_transport: websockets\n\
+             pairing:\n  state_path: /etc/ados/pairing.json\n  convex_url: https://backend.example.com\n  beacon_interval: 30\n\
+             video:\n  cloud_relay_url: rtsp://relay.example.com:8554\n\
+             swarm:\n  separation:\n    hard_m: 2\n",
+        )
+        .unwrap();
+        let eff = effective(&cfg).unwrap();
+        assert!(eff.get("server").is_none());
+        assert!(eff.pointer("/pairing/convex_url").is_none());
+        assert!(eff.pointer("/pairing/beacon_interval").is_none());
+        assert!(eff.pointer("/video/cloud_relay_url").is_none());
+        assert_eq!(
+            eff.pointer("/pairing/state_path").and_then(Value::as_str),
+            Some("/etc/ados/pairing.json")
+        );
+        let s: Separation = load_slice(&cfg, "/swarm/separation").unwrap();
+        assert_eq!(s.hard_m, 2);
+    }
+
     #[test]
     fn a_conforming_slice_passes() {
         assert_slice_conforms::<Conforming>("/swarm/separation");

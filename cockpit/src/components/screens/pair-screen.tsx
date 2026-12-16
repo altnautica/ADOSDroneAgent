@@ -1,10 +1,7 @@
 // Pair — local-first pairing over the LAN/RF. Four facets, all honest reads:
 //   1. Mission Control owner: whether a GCS has claimed this node, its owner,
-//      and the pairing code + mDNS reach a GCS uses to claim it
-//      (`GET /api/pairing/info`). An unpaired node also accepts a code issued by
-//      Mission Control (`POST /api/pairing/accept`; the route answers 200 with
-//      `ok:false` on refusal), and a paired one can be released
-//      (`POST /api/pairing/unpair`, guarded).
+//      and the mDNS reach a GCS adds it by (`GET /api/pairing/info`); a paired
+//      one can be released (`POST /api/pairing/unpair`, guarded).
 //   2. The drone RF link: the WFB pair state (peer device, key fingerprint,
 //      auto-pair) from `GET /api/wfb/pair`, plus a Pair-drone action that opens a
 //      local bind window (`POST /api/wfb/pair/local-bind`) and an Unpair action
@@ -18,7 +15,7 @@
 
 import { bindOutcome, bindView, type BindSession } from "@/lib/bind-phase";
 import { useCallback, useState } from "react";
-import { Check, KeyRound, Link2, Smartphone, Unlink, X } from "lucide-react";
+import { Check, Link2, Smartphone, Unlink, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { SetUpAccess } from "@/components/shell/set-up-access";
@@ -26,10 +23,9 @@ import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { ActionButton, Dot, EmptyNote, ErrorNote, Row, SectionHeader, StaleBadge } from "@/components/ui/data";
 import { readFailed } from "@/lib/read-failed";
 import { GuardedButton } from "@/components/ui/guarded-button";
-import { TextSettingRow } from "@/components/ui/setting-row";
 import { fmtCountdown } from "@/lib/format-status";
 import { useArmedConfirm } from "@/components/settings/sections/section-hooks";
-import { acceptPairingCode, bindCancellable, normalizePairingCode, PAIR_ACTION_GUARD, unpair } from "@/lib/pairing-api";
+import { bindCancellable, PAIR_ACTION_GUARD, unpair } from "@/lib/pairing-api";
 import { getArmedReading } from "@/lib/radio-gate";
 import type { Tone } from "@ados/web-shared/tone.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
@@ -47,7 +43,6 @@ interface PairingInfo {
   owner_id?: string | null;
   /** Unix seconds. */
   paired_at?: number | null;
-  pairing_code?: string | null;
   mdns_host?: string | null;
 }
 interface WfbPair extends PairPeerWire {
@@ -169,7 +164,7 @@ function UnpairAction({
 /** The arm state for wording a declined unpair; null when it cannot be read. */
 const readArmed = () => getArmedReading().catch(() => null);
 
-function CloudOwner({
+function MissionControlOwner({
   info,
   failed,
   onChanged,
@@ -183,9 +178,7 @@ function CloudOwner({
 }) {
   const { t } = useTranslation();
   const profile = useProfile();
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState<null | "accept" | "unpair">(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const subject =
     profile === "ground_station"
@@ -194,32 +187,14 @@ function CloudOwner({
         ? t("pairing.subject.visor")
         : t("pairing.subject.drone");
   const claimed = info?.paired ?? false;
-  const normalized = normalizePairingCode(code);
-
-  const accept = () => {
-    if (busy || !normalized) return;
-    setBusy("accept");
-    setRefusal(null);
-    acceptPairingCode(normalized, t("pairing.accept.failedDefault"))
-      .then(() => {
-        toast.ok(t("pairing.accept.success"));
-        setCode("");
-      })
-      .catch((err: unknown) => setRefusal(err instanceof Error ? err.message : t("pairing.accept.failed")))
-      .finally(() => {
-        setBusy(null);
-        onChanged();
-      });
-  };
-
   const unpairOwner = () => {
     if (busy) return;
-    setBusy("unpair");
-    unpair("cloud", confirmArmed, readArmed)
+    setBusy(true);
+    unpair("owner", confirmArmed, readArmed)
       .then((res) => (res === "done" ? toast.ok(t("cockpit.pair.unpaired")) : toast.err(t(res === "armed" ? "cockpit.pair.unpairArmed" : "cockpit.pair.unpairArmedUnknown"))))
       .catch((err: unknown) => toastFromError(err, t("pairing.page.unpairFailed")))
       .finally(() => {
-        setBusy(null);
+        setBusy(false);
         onChanged();
       });
   };
@@ -256,55 +231,24 @@ function CloudOwner({
       {info && claimed ? (
         <div className="mt-[0.4rem]">
           <UnpairAction
-            gate={PAIR_ACTION_GUARD.cloudUnpair}
+            gate={PAIR_ACTION_GUARD.ownerUnpair}
             label={t("cockpit.pair.unpairOwner")}
             guardLabel={t("cockpit.pair.holdToUnpair")}
             onFired={unpairOwner}
-            disabled={busy !== null}
+            disabled={busy}
           />
           <p className="mt-[0.3rem] px-[0.2rem] text-[0.75rem] text-muted-foreground">{t("pairing.confirm.description")}</p>
         </div>
       ) : null}
 
       {info && !claimed ? (
-        <>
-          {info.pairing_code ? (
-            <div className="mt-[0.3rem] flex flex-col items-center rounded-md bg-input/40 px-[0.6rem] py-[0.6rem]">
-              <span className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">{t("cockpit.pair.codeLabel")}</span>
-              <span className="select-text font-mono text-[1.7rem] font-semibold tracking-[0.2em] text-hud-primary">
-                {info.pairing_code}
-              </span>
-              {info.mdns_host ? (
-                <span className="select-text text-[0.75rem] text-muted-foreground">{info.mdns_host}</span>
-              ) : null}
-            </div>
-          ) : (
-            <EmptyNote>{t("pairing.page.codeHidden")}</EmptyNote>
-          )}
-          <SectionHeader>{t("pairing.accept.cardTitle")}</SectionHeader>
-          <TextSettingRow
-            title={t("pairing.accept.label")}
-            value={code}
-            onChange={setCode}
-            placeholder={t("pairing.accept.placeholder")}
-            // The code is six letters and digits: a digits-only keypad cannot
-            // type it.
-            inputMode="text"
-            autoCapitalize="characters"
-            maxLength={6}
-            enabled={busy === null}
-          />
-          <ActionButton
-            label={t("pairing.accept.pair")}
-            icon={KeyRound}
-            variant="primary"
-            onClick={accept}
-            busy={busy === "accept"}
-            disabled={!normalized || busy !== null}
-            full
-          />
-          {refusal ? <Row label={t("pairing.accept.failed")} value={refusal} tone="err" mono={false} /> : null}
-        </>
+        <div className="mt-[0.3rem] flex flex-col items-center rounded-md bg-input/40 px-[0.6rem] py-[0.6rem]">
+          <span className="text-[0.75rem] text-muted-foreground">{t("pairing.page.addInMissionControl")}</span>
+          <span className="select-text font-mono text-[1.2rem] font-semibold text-hud-primary">
+            {info.mdns_host || window.location.host}
+          </span>
+          <span className="text-center text-[0.75rem] text-muted-foreground">{t("pairing.page.addHint")}</span>
+        </div>
       ) : null}
     </>
   );
@@ -421,7 +365,7 @@ export function PairScreen() {
       ) : null}
 
       <div className="flex flex-col gap-[0.15rem]">
-        <CloudOwner info={info.data} failed={readFailed(info)} onChanged={info.refresh} confirmArmed={armedConfirm.confirm} />
+        <MissionControlOwner info={info.data} failed={readFailed(info)} onChanged={info.refresh} confirmArmed={armedConfirm.confirm} />
 
         <SectionHeader>{t("cockpit.pair.rfLink")}</SectionHeader>
         {!rfKnown ? (

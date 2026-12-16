@@ -151,7 +151,6 @@ impl PluginContext {
             gpio: GpioClient { ipc: ipc.clone() },
             display: DisplayClient { ipc: ipc.clone() },
             radio: RadioClient { ipc: ipc.clone() },
-            cloud: CloudClient { ipc: ipc.clone() },
             node: NodeClient { ipc: ipc.clone() },
             mdns: MdnsClient { ipc: ipc.clone() },
             video: VideoClient { ipc: ipc.clone() },

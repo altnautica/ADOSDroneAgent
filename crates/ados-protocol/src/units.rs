@@ -68,12 +68,6 @@ pub const UNITS: &[UnitSpec] = &[
         category: Some(Core),
         ..BASE
     },
-    UnitSpec {
-        name: "ados-cloud.service",
-        category: Some(Core),
-        drops_link: true,
-        ..BASE
-    },
     // The durable logging store. Opt-in: the installer masks it when
     // `logging.store.enabled` is off, and the supervisor gates on the same key.
     UnitSpec {
@@ -363,6 +357,8 @@ pub const UNITS: &[UnitSpec] = &[
 pub const RETIRED: &[&str] = &[
     "ados-scripting.service",
     "ados-cloud-relay.service",
+    // Local-first: the cloud relay is gone; remote reach is the operator's own network.
+    "ados-cloud.service",
     // The native ados-pic reads the front-panel buttons in-process.
     "ados-buttons.service",
     // The native net daemon owns both uplinks.

@@ -22,7 +22,6 @@ fn cfg_with_role_path(profile_wire: &str, role_path: &Path) -> AgentConfig {
         vision_enabled: false,
         npu_sidecar_wanted: true,
         declared_cameras: Default::default(),
-        cloud_relay_enabled: false,
         configured_gs_role: "direct".to_string(),
         headless_mode: false,
         // The store ships off; the tests that care turn it on explicitly.
@@ -82,7 +81,7 @@ fn workstation_profile_excludes_the_fc_router_and_runs_the_core_infra() {
     // the router binary, so an unconditional start would crash-loop.
     assert!(!gate_allows(&spec("ados-mavlink"), &c));
     // The core infra the workstation node DOES run.
-    assert!(gate_allows(&spec("ados-cloud"), &c));
+    assert!(gate_allows(&spec("ados-api"), &c));
     // The pipe-set gate keeps the router on the FC-bearing profiles.
     assert!(gate_allows(&spec("ados-mavlink"), &cfg("drone")));
     assert!(gate_allows(&spec("ados-mavlink"), &cfg("ground_station")));
@@ -98,10 +97,9 @@ fn headless_gate_keeps_only_the_lean_core() {
     assert!(gate_allows(&spec("ados-wfb"), &c));
     assert!(gate_allows(&spec("ados-control"), &c));
     // Everything else gates off even though the profile/role gates alone
-    // would permit it on a full drone: the HTTP front, cloud, an NPU
+    // would permit it on a full drone: the HTTP front, an NPU
     // sidecar, and a cross-profile Hardware unit that is not in the keep set.
     assert!(!gate_allows(&spec("ados-api"), &c));
-    assert!(!gate_allows(&spec("ados-cloud"), &c));
     assert!(!gate_allows(&spec("ados-vision-hailo"), &c));
     assert!(!gate_allows(&spec("ados-gpio"), &c));
     // The full-agent gate is unchanged: with headless off, ados-api runs.

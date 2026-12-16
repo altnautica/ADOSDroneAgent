@@ -10,13 +10,13 @@ use super::*;
 /// [`Err(HostError)`](HostError) for a soft failure, which the server renders
 /// into the response envelope `error` field.
 ///
-/// Async because the vision, command-socket (GPIO, video, radio aux), cloud
-/// relay and config-write methods await a socket or file work; the
+/// Async because the vision, command-socket (GPIO, video, radio aux) and
+/// config-write methods await a socket or file work; the
 /// in-process methods complete synchronously.
 ///
 /// `granted_caps` is the caller's verified capability set. Only the
 /// payload-gated methods (`mavlink.send`, `mavlink.register_component`,
-/// `cloud.publish` for its detection stream, `vision.publish_detection` for a
+/// `vision.publish_detection` for a
 /// batch's tracker fields, and `vision.request_detection` for its lease kind)
 /// consume it; they apply their capability gate inside the handler, after
 /// argument validation. The other methods are fully gated at the dispatch
@@ -62,11 +62,6 @@ pub async fn route_host_method<H: HostServices + ?Sized>(
         Method::RadioAuxStreamOpen => host.radio_aux_stream_open(plugin_id, session, args).await,
         Method::RadioAuxStreamClose => host.radio_aux_stream_close(plugin_id, session, args).await,
         Method::RadioAuxStreamSend => host.radio_aux_stream_send(plugin_id, session, args).await,
-        // Cloud relay: forward to the relay's local publish socket. A publish
-        // on the shared detection stream is checked inline against
-        // `vision.detection.publish`, so this one consumes `granted_caps`.
-        Method::CloudPublish => host.cloud_publish(plugin_id, args, granted_caps).await,
-        Method::CloudRecordsPut => host.cloud_records_put(plugin_id, args).await,
         Method::OffloadAdvertise => host.offload_advertise(plugin_id, args).await,
         Method::NodeInfo => host.node_info(plugin_id, args).await,
         Method::MdnsAdvertise => host.mdns_advertise(plugin_id, session, args).await,

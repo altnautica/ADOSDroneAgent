@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import json
-import os
 from unittest.mock import patch
 
 import pytest
 from click.testing import CliRunner
 
-import ados.cli.logs as logs_mod
 from ados.cli.logs import logs_group
 from ados.cli.logs_transport import LogsClient
 
@@ -69,7 +67,7 @@ def _stats_envelope() -> dict:
 def test_group_registers_all_subcommands() -> None:
     result = runner.invoke(logs_group, ["--help"])
     assert result.exit_code == 0
-    for sub in ("query", "tail", "aggregate", "export", "sessions", "status", "push"):
+    for sub in ("query", "tail", "aggregate", "export", "sessions", "status"):
         assert sub in result.output
 
 
@@ -159,162 +157,6 @@ def test_status_openapi_fetches_the_schema_doc() -> None:
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)["openapi"] == "3.0.3"
     assert gj.call_args.args[0] == "/v1/openapi.json"
-
-
-# --- push (thin trigger front door) ------------------------------------
-
-
-def test_push_help_lists_options() -> None:
-    result = runner.invoke(logs_group, ["push", "--help"])
-    assert result.exit_code == 0
-    for opt in ("--session", "--since", "--kinds", "--no-wait", "--json"):
-        assert opt in result.output
-
-
-@pytest.mark.posix
-def test_push_writes_request_and_renders_pushed(tmp_path, monkeypatch) -> None:
-    from ados.services.cloud import log_push_trigger as trig
-
-    # Root takes the direct file seam (no loopback delegation).
-    monkeypatch.setattr(os, "geteuid", lambda: 0)
-
-    req = tmp_path / "logd-push-request.json"
-    res = tmp_path / "logd-push-result.json"
-    monkeypatch.setattr(trig, "ADOS_RUN_DIR", tmp_path)
-    monkeypatch.setattr(trig, "LOGD_PUSH_REQUEST_PATH", req)
-    monkeypatch.setattr(trig, "LOGD_PUSH_RESULT_PATH", res)
-
-    # The cloud service "answers" by writing the result under the same id the
-    # trigger picks. Pin the id so the harness can pre-stage the answer.
-    monkeypatch.setattr(trig.uuid, "uuid4", lambda: _FakeUUID("rid-push"))
-
-    real_write = trig.write_request
-
-    def write_then_answer(request):
-        rid = real_write(request)
-        res.write_text(
-            json.dumps({"request_id": rid, "pushed": True, "bytes": 4096, "rows": 12, "synced": True})
-        )
-        return rid
-
-    monkeypatch.setattr(trig, "write_request", write_then_answer)
-
-    result = runner.invoke(logs_group, ["push", "--session", "5", "--kinds", "logs"])
-    assert result.exit_code == 0, result.output
-    assert "pushed" in result.output
-    on_disk = json.loads(req.read_text())
-    assert on_disk["session"] == 5
-    assert on_disk["kinds"] == ["logs"]
-
-
-@pytest.mark.posix
-def test_push_no_wait_reports_requested(tmp_path, monkeypatch) -> None:
-    from ados.services.cloud import log_push_trigger as trig
-
-    monkeypatch.setattr(os, "geteuid", lambda: 0)
-    monkeypatch.setattr(trig, "ADOS_RUN_DIR", tmp_path)
-    monkeypatch.setattr(trig, "LOGD_PUSH_REQUEST_PATH", tmp_path / "req.json")
-    monkeypatch.setattr(trig, "LOGD_PUSH_RESULT_PATH", tmp_path / "res.json")
-    result = runner.invoke(logs_group, ["push", "--no-wait", "--json"])
-    assert result.exit_code == 0, result.output
-    payload = json.loads(result.output)
-    assert payload["pending"] is True
-    assert payload["accepted"] is True
-
-
-# --- push delegation (non-root → root agent over loopback) -------------
-
-
-def _agent_answers(captured: dict, status: int, body: dict):
-    """A stand-in for ``_agent_http.call`` that records the request."""
-    from ados.cli._agent_http import AgentResponse
-
-    def call(method, path, *, json_body=None, timeout=None, **_kw):
-        captured.update(method=method, path=path, json=json_body)
-        return AgentResponse(status, body, "http://127.0.0.1:8080")
-
-    return call
-
-
-def _agent_down(*_a, **_k):
-    import click
-
-    raise click.ClickException("Agent is not running")
-
-
-@pytest.mark.posix
-def test_push_non_root_delegates_to_loopback_api(monkeypatch) -> None:
-    monkeypatch.setattr(os, "geteuid", lambda: 1000)
-    captured: dict = {}
-    body = {"pushed": True, "bytes": 4096, "rows": 12, "synced": True, "pending": False}
-    monkeypatch.setattr(logs_mod._agent_http, "call", _agent_answers(captured, 200, body))
-
-    result = runner.invoke(logs_group, ["push", "--session", "7", "--kinds", "logs"])
-    assert result.exit_code == 0, result.output
-    assert "pushed" in result.output
-    assert (captured["method"], captured["path"]) == ("POST", "/api/logs/push")
-    assert captured["json"]["session"] == 7
-    assert captured["json"]["kinds"] == ["logs"]
-    assert captured["json"]["wait"] is True
-
-
-@pytest.mark.posix
-def test_push_non_root_falls_back_to_seam_when_api_down(tmp_path, monkeypatch) -> None:
-    from ados.services.cloud import log_push_trigger as trig
-
-    monkeypatch.setattr(os, "geteuid", lambda: 1000)
-    monkeypatch.setattr(logs_mod._agent_http, "call", _agent_down)
-
-    req = tmp_path / "req.json"
-    res = tmp_path / "res.json"
-    monkeypatch.setattr(trig, "ADOS_RUN_DIR", tmp_path)
-    monkeypatch.setattr(trig, "LOGD_PUSH_REQUEST_PATH", req)
-    monkeypatch.setattr(trig, "LOGD_PUSH_RESULT_PATH", res)
-    monkeypatch.setattr(trig.uuid, "uuid4", lambda: _FakeUUID("rid-fb"))
-
-    real_write = trig.write_request
-
-    def write_then_answer(request):
-        rid = real_write(request)
-        res.write_text(json.dumps({"request_id": rid, "pushed": True, "bytes": 1, "rows": 1, "synced": True}))
-        return rid
-
-    monkeypatch.setattr(trig, "write_request", write_then_answer)
-
-    result = runner.invoke(logs_group, ["push", "--kinds", "logs"])
-    assert result.exit_code == 0, result.output
-    assert "pushed" in result.output
-    assert json.loads(req.read_text())["kinds"] == ["logs"]
-
-
-@pytest.mark.posix
-def test_push_non_root_api_down_and_seam_denied_hints_sudo(monkeypatch) -> None:
-    from ados.services.cloud import log_push_trigger as trig
-
-    monkeypatch.setattr(os, "geteuid", lambda: 1000)
-    monkeypatch.setattr(logs_mod._agent_http, "call", _agent_down)
-
-    def deny(_request, *, wait):
-        raise trig.LogPushTriggerError(
-            "trigger_unavailable", "could not write the push request: [Errno 13] Permission denied"
-        )
-
-    monkeypatch.setattr(trig, "trigger_push", deny)
-
-    result = runner.invoke(logs_group, ["push", "--no-wait"])
-    assert result.exit_code != 0
-    assert "run with sudo" in result.output
-
-
-def test_push_rejects_bad_since() -> None:
-    result = runner.invoke(logs_group, ["push", "--since", "yesterday"])
-    assert result.exit_code != 0
-    assert "bad_since" in result.output
-
-
-class _FakeUUID:
-    def __init__(self, hexval: str) -> None:
-        self.hex = hexval
 
 
 # --- transport resolution ----------------------------------------------

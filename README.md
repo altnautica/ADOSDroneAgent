@@ -127,7 +127,7 @@ Also runs on macOS for local development (the installer points you to `cargo` th
 
 <p align="center">
   <img src=".github/assets/loops/gcs-fleet.gif" alt="The fleet view in Mission Control" width="100%"><br>
-  <sub>The fleet view: every node, how it is reached (LAN, cloud relay or radio relay) and its live state. <a href="https://docs.altnautica.com/mission-control/nodes-fleet-view">Docs</a></sub>
+  <sub>The fleet view: every node, how it is reached (LAN, Tailscale or radio relay) and its live state. <a href="https://docs.altnautica.com/mission-control/nodes-fleet-view">Docs</a></sub>
 </p>
 
 <table>
@@ -273,10 +273,10 @@ In its ground-station profile the agent drives a small front-panel screen and bu
 ## What it lets you do
 
 - **Turn a companion computer into a connected drone with one command.** A single installer flashes nothing, builds nothing on the device, and leaves a paired, video-streaming, telemetry-flowing aircraft.
-- **Pair over your own network, no cloud account.** The agent auto-pairs with Mission Control over the LAN. Cloud relay is there when you want to reach the drone from anywhere, and off by default.
+- **Pair over your own network, no account.** Mission Control finds the agent on the LAN and pairs it with one click. No account, no pairing code.
 - **Fly the FC from a browser.** Arm, change modes, fly guided, and upload missions. The agent routes MAVLink to WebSocket, TCP, and UDP at the same time, so several ground stations can connect at once.
 - **Watch HD video over radio or the internet.** The video pipeline drives RTSP, WebRTC (WHEP), and a long-range WFB-ng radio link, and plays back in the browser.
-- **Reach the drone from anywhere.** Optional cloud relay carries telemetry and commands over the internet with no port forwarding.
+- **Reach the drone from anywhere.** Put the node on your own Tailscale tailnet from any of its screens, and Mission Control reaches it at an HTTPS address with no port forwarding.
 - **Sign your MAVLink.** Transparent pass-through for MAVLink v2 signing, with one-shot flight-controller enrollment. Key material stays in the ground station, never on the agent.
 - **Run the same agent on the ground.** A ground-station profile (no flight controller, an OLED and buttons, a WFB-ng adapter) turns a small board into the receiving end of the radio link.
 - **Build distributed receive.** Two or three ground nodes form a self-healing mesh so you keep the link in obstructed areas.
@@ -284,14 +284,14 @@ In its ground-station profile the agent drives a small front-panel screen and bu
 
 ## Set up from Mission Control
 
-Pair the agent with [ADOS Mission Control](https://github.com/altnautica/ADOSMissionControlGCS) and the drone opens there as one node: the flight controller and the companion computer side by side. From that one panel you set up the FC and edit every parameter (the agent carries the MAVLink, also through a ground station's radio relay), and you configure the agent itself: services and their health, peripherals, battery, the radio link, Wi-Fi, cellular and MAVLink routing and signing, cameras and perception, swarm, cloud relay, security, and the extensions installed on the drone. Extensions add their own pages to the same panel.
+Pair the agent with [ADOS Mission Control](https://github.com/altnautica/ADOSMissionControlGCS) and the drone opens there as one node: the flight controller and the companion computer side by side. From that one panel you set up the FC and edit every parameter (the agent carries the MAVLink, also through a ground station's radio relay), and you configure the agent itself: services and their health, peripherals, battery, the radio link, Wi-Fi, cellular and MAVLink routing and signing, cameras and perception, swarm, remote access, security, and the extensions installed on the drone. Extensions add their own pages to the same panel.
 
 ## Smart and autonomous features
 
 - **Onboard vision.** The vision engine shares each camera through a frame bus, runs detection through pluggable inference backends (including NPU sidecars on boards that have one) and tracks a subject you designate.
 - **Follow-Me** (extension). Click a subject in the live video and the agent keeps a fixed standoff from it with guided setpoints. A lock-state safety gate stops commanding the moment the track goes uncertain, and it never re-locks onto a different subject on its own.
 - **Navigation** (extension). GPS-denied navigation from downward optical flow, plus a pose from stereo visual-inertial odometry, LiDAR odometry or planar LiDAR SLAM, and a live occupancy map. A Rust estimator pairs frames with IMU samples and sends flow and pose messages that the flight controller fuses into its own estimator.
-- **3D capture** (Capture and Reconstruct extensions). Capture records keyframes tagged with the Navigation or flight-controller pose and streams them to a paired compute node over the LAN or the cloud, with status also carried over the radio link through a ground station. Reconstruct runs on that node and builds a Gaussian splat, point cloud, mesh and occupancy grid that you view in Mission Control.
+- **3D capture** (Capture and Reconstruct extensions). Capture records keyframes tagged with the Navigation or flight-controller pose and streams them to a paired compute node over the LAN or your tailnet, with status also carried over the radio link through a ground station. Reconstruct runs on that node and builds a Gaussian splat, point cloud, mesh and occupancy grid that you view in Mission Control.
 - **Perception offload.** The agent decides whether perception runs onboard, on a compute node or split between them, so a board without an NPU can still use detection. A freshness gate marks stale or link-lost results so a control loop holds instead of acting on them.
 - **Swarm.** Agents share a small beacon at 2 Hz, and an onboard swarm layer turns it into separation, flocking and formation setpoints at 10 Hz. Each drone broadcasts which layer is in control (hard separation, operator, formation, flocking or hold).
 - **AI clients.** [ADOS MCP](https://github.com/altnautica/ADOS-MCP) lets an AI client read, administer and, when you allow it, fly the drone through the agent, under scopes and a safety gate.
@@ -357,7 +357,7 @@ The agent is meant to be extended, not forked. An extension's agent half runs as
 
 ## Where it fits
 
-The Drone Agent is the onboard part of the ADOS ecosystem, and with its ground-station profile it is also the Ground Agent on the far end of the radio link. [Mission Control](https://github.com/altnautica/ADOSMissionControlGCS) and [Android GCS](https://github.com/altnautica/ADOSAndroidGCS) reach it over the LAN or the cloud relay, [Extensions](https://github.com/altnautica/ADOSExtensions) run on it, and [ADOS MCP](https://github.com/altnautica/ADOS-MCP) gives AI clients scoped access to it.
+The Drone Agent is the onboard part of the ADOS ecosystem, and with its ground-station profile it is also the Ground Agent on the far end of the radio link. [Mission Control](https://github.com/altnautica/ADOSMissionControlGCS) and [Android GCS](https://github.com/altnautica/ADOSAndroidGCS) reach it over the LAN or your tailnet, [Extensions](https://github.com/altnautica/ADOSExtensions) run on it, and [ADOS MCP](https://github.com/altnautica/ADOS-MCP) gives AI clients scoped access to it.
 
 ---
 
@@ -378,10 +378,10 @@ flowchart LR
   EXT["ADOS Extensions"]
   FC <-- MAVLink --> DA
   DA <-- "long-range radio link" --> GA
-  MC <-- "LAN or cloud relay" --> DA
+  MC <-- "LAN or Tailscale" --> DA
   MC <-- LAN --> GA
-  AG <-- "LAN or cloud" --> DA
-  MCP <-- "LAN or cloud" --> DA
+  AG <-- "LAN or Tailscale" --> DA
+  MCP <-- "LAN or Tailscale" --> DA
   EXT -. "agent plugins" .-> DA
   EXT -. "GCS panels" .-> MC
 ```
@@ -393,7 +393,7 @@ ADOS Ground Agent is the Drone Agent running its ground-station profile.
 |---|---|---|---|
 | ADOS Mission Control | Browser, desktop (Electron) | Ground control station: FC setup, mission planning, flight, 3D simulation, fleet | [ADOSMissionControlGCS](https://github.com/altnautica/ADOSMissionControlGCS) |
 | ADOS Drone Agent | Companion computer on the drone, or a ground node | Onboard agent: MAVLink routing, HD video, long-range radio link, plugins, remote control | [ADOSDroneAgent](https://github.com/altnautica/ADOSDroneAgent) |
-| ADOS Android GCS | Android phones and tablets | Native ground control app for agents on the LAN, direct flight controllers and the cloud | [ADOSAndroidGCS](https://github.com/altnautica/ADOSAndroidGCS) |
+| ADOS Android GCS | Android phones and tablets | Native ground control app for agents on the LAN or your tailnet, and direct flight controllers | [ADOSAndroidGCS](https://github.com/altnautica/ADOSAndroidGCS) |
 | ADOS Extensions | Drone Agent and Mission Control | First-party signed plugins, each with an agent half and a GCS half | [ADOSExtensions](https://github.com/altnautica/ADOSExtensions) |
 | ADOS MCP | Your machine | Model Context Protocol server that lets AI clients operate ADOS drones under scopes and a safety gate | [ADOS-MCP](https://github.com/altnautica/ADOS-MCP) |
 | Documentation | docs.altnautica.com | Public docs for every ADOS product | [Documentation](https://github.com/altnautica/Documentation) |
@@ -418,7 +418,7 @@ Python stays where it earns its place: AI and vision inference, the Python plugi
 The agent sits between the flight controller and every ground client; the diagram in [How ADOS fits together](#how-ados-fits-together) shows where it lives in the system. On the device itself:
 
 - **`ados-control`**, a native Rust HTTP front, owns port `:8080`. It serves the control, telemetry, pairing, parameter, fleet, plugin, video and ground-station routes natively, and reverse-proxies a small Python feature service on an internal socket for AI and vision inference, the setup webapp and peripherals.
-- **Rust core services** (systemd units): supervisor, MAVLink router, video, cloud relay, WFB-ng radio, vision host, plugin host, and ground-station receive and uplink.
+- **Rust core services** (systemd units): supervisor, MAVLink router, video, WFB-ng radio, vision host, plugin host, and ground-station receive and uplink.
 - **Supervised C programs**: the RTL8812EU driver, `wfb_tx` and `wfb_rx`, `ffmpeg` and `mediamtx`.
 - **Python feature service**: AI and vision inference, the Python plugin runner, HAL bootstrap and the setup webapp.
 
@@ -564,7 +564,9 @@ curl -X POST http://localhost:8080/api/command \
 
 ADOS is local-first. The primary path between Mission Control and the agent is your own network.
 
-**Local pairing (default).** Mission Control reaches the agent over the LAN by hostname or IP. The apiKey is stored in the browser, with no cloud round-trip. An agent with cloud relay disabled is in its normal, correct state.
+**Local pairing (default).** Mission Control reaches the agent over the LAN by hostname or IP. The apiKey is stored in the browser; nothing goes through a hosted service.
+
+**Remote access over Tailscale.** From the dashboard, the HDMI screen, the TUI or `ados remote tailscale`, the agent installs Tailscale, logs the node in to your tailnet and publishes it at `https://<node>.<tailnet>.ts.net`. Mission Control connects to that address from anywhere. A Cloudflare tunnel remains available as an alternative.
 
 **Long-range radio link.** The drone-to-ground data link is WFB-ng on 5.8 GHz, with forward error correction, for video and telemetry without any internet. It auto-binds to the ground station on first boot.
 
@@ -589,18 +591,12 @@ ADOS is local-first. The primary path between Mission Control and the agent is y
   </tr>
 </table>
 
-**Cloud relay (optional).** For remote access across networks, the agent connects to Mission Control over a relay:
-
-- **Convex HTTP (baseline).** Every 5 seconds the agent posts full status to the cloud, and the ground station reads it through reactive queries. Commands go the other way. No extra infrastructure.
-- **MQTT telemetry (real-time).** When `server.mode` is `cloud` or `self_hosted`, the agent publishes to `ados/{deviceId}/status` and `ados/{deviceId}/telemetry` over a Mosquitto WebSocket. The browser subscribes directly. 2 Hz and faster.
-- **RTSP video.** The video pipeline pushes to a cloud relay that converts it to fMP4 over WebSocket for browser playback at 0.5 to 1.5 s latency.
+**Remote access (optional).** The agent is local-first: Mission Control reaches it directly over the LAN, the hotspot or USB. To reach it from another network, put the node on your own Tailscale tailnet from its Remote access settings and publish it over HTTPS on the tailnet, or use a Cloudflare tunnel.
 
 | Config field | Default | Description |
 |---|---|---|
-| `server.mode` | `disabled` | `disabled`, `cloud`, or `self_hosted` |
-| `server.mqtt_transport` | `tcp` | `tcp` or `websockets` |
-| `server.mqtt_username` | - | MQTT broker username |
-| `video.cloud_relay_url` | - | RTSP relay server URL |
+| `remote_access.provider` | `none` | `none`, `tailscale`, or `cloudflare` |
+| `remote_access.cloudflare.enabled` | `false` | Run the Cloudflare tunnel with the stored token |
 
 ---
 
@@ -632,8 +628,7 @@ ADOS is local-first. The primary path between Mission Control and the agent is y
 | Config system (Pydantic + YAML) | Working |
 | Health monitoring (CPU, RAM, disk, temp) | Working |
 | On-device black-box log store (`ados logs`) | Working |
-| Cloud relay (Convex HTTP + MQTT) | Working |
-| GCS pairing (local-first over LAN, cloud relay optional) | Working |
+| GCS pairing (local-first over LAN or a tailnet) | Working |
 | MAVLink v2 signing pass-through | Working |
 | Agent updates (`ados update`) | Working |
 | Video pipeline (RTSP, WebRTC/WHEP, WFB-ng) | Working |

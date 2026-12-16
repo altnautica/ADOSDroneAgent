@@ -33,7 +33,7 @@ impl VideoOrchestrator {
     }
 
     /// Stop every stage but mediamtx: the vision tap, then the radio tap, the
-    /// secondary encoders, the SEI tap, the cloud push and the primary encoder
+    /// secondary encoders, the SEI tap and the primary encoder
     /// all at once, each bounded by [`crate::recovery::STAGE_STOP_GRACE`].
     ///
     /// Stopped one after another with a 5 s grace each, a source outage held
@@ -55,14 +55,8 @@ impl VideoOrchestrator {
         );
         stages.extend(self.sei_tap.take());
         self.sei_tap_started_at = None;
-        let cloud = self.cloud_push.take();
-        let cloud_stopped = cloud.is_some();
-        stages.extend(cloud);
         stages.extend(self.encoder.take());
         crate::recovery::stop_stages(stages).await;
-        if cloud_stopped {
-            tracing::info!("cloud_push_stopped");
-        }
         // The radio tap's straggler sweep, as `stop_wfb_tee` does it: skipped
         // when the encoder carried the radio RTP, whose pattern it shares.
         if !self.encoder_emits_wfb_rtp {
@@ -178,55 +172,6 @@ impl VideoOrchestrator {
                 false
             }
         }
-    }
-
-    /// Is the cloud push alive AND producing? `true` when healthy or — for the
-    /// absent slot — only when cloud relay is NOT configured to be running here.
-    ///
-    /// The None branch is the same shape as the wfb-tee None-branch: a full pipeline
-    /// restart (`stop_stream` → `start_stream`) clears `cloud_push` and `start_stream`
-    /// does NOT re-arm it, so reporting healthy for None would leave a configured cloud
-    /// push dead for the rest of the process lifetime. Report unhealthy for the absent
-    /// slot WHILE cloud is enabled AND the pipeline is Running so the run-loop ladder
-    /// re-arms it; when cloud is disabled, or the pipeline is not running, the absent
-    /// slot is correct and healthy.
-    ///
-    /// The Some branch used to be `is_running()` and nothing else, which accepts
-    /// a push wedged on a half-open relay socket as healthy: alive, holding its
-    /// PID, delivering nothing to the cloud, forever. It now carries the same
-    /// two-signal check the wfb tap has — the progress-token stamp plus the
-    /// output-BYTE counter, because ffmpeg keeps printing `progress=continue`
-    /// with a frozen `total_size` when its input wedges, so the token stamp
-    /// alone reads such a push as alive.
-    pub(super) async fn check_cloud_push_health(&mut self) -> bool {
-        let Some(p) = self.cloud_push.as_mut() else {
-            return !(self.config.cloud_enabled() && self.state == PipelineState::Running);
-        };
-        if !p.is_running() {
-            tracing::warn!("cloud_push_process_exited");
-            self.cloud_push = None;
-            return false;
-        }
-        let last = self.cloud_push_progress.last_progress_at().await;
-        if wfb_tee_progress_is_stale(last, Instant::now()) {
-            tracing::warn!(
-                threshold_s = WFB_TEE_PROGRESS_TIMEOUT.as_secs(),
-                "cloud_push_zombie_detected: alive but progress flat; forcing restart"
-            );
-            return false;
-        }
-        // Gated on `output_seen` so it can never trip during the RTSP handshake
-        // and first-IDR wait, where no output is expected yet.
-        let output_seen = self.cloud_push_progress.last_output_bytes().await >= 0;
-        let last_out = self.cloud_push_progress.last_output_advance_at().await;
-        if wfb_tee_output_is_stalled(last_out, output_seen, Instant::now()) {
-            tracing::warn!(
-                threshold_s = WFB_TEE_PROGRESS_TIMEOUT.as_secs(),
-                "cloud_push_zombie_detected: alive with progress tokens but output bytes flat; forcing restart"
-            );
-            return false;
-        }
-        true
     }
 
     /// Is the wfb tap alive AND producing? `true` when healthy, never started,

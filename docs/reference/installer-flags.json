@@ -50,13 +50,6 @@
       "value_name": null
     },
     {
-      "help": "Pairing code (or pass it positionally). On an already-installed box a bare code does a fast re-pair, not a reinstall.",
-      "name": "--pair",
-      "short": null,
-      "takes_value": true,
-      "value_name": "<code>"
-    },
-    {
       "help": "Upgrade an existing install in place",
       "name": "--upgrade",
       "short": null,
@@ -167,6 +160,13 @@
       "short": null,
       "takes_value": true,
       "value_name": "<url|path>"
+    },
+    {
+      "help": "After the install, install Tailscale, log this node in to your tailnet with this auth key and publish it over HTTPS on the tailnet. The ADOS_TAILSCALE_AUTH_KEY environment variable does the same and keeps the key off the command line. The key is never echoed. Linux only.",
+      "name": "--tailscale-auth-key",
+      "short": null,
+      "takes_value": true,
+      "value_name": "<key>"
     },
     {
       "help": "Remove the agent",

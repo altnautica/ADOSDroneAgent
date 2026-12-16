@@ -21,9 +21,9 @@ fn parses_a_running_service_row() {
 
 #[test]
 fn parses_an_inactive_service_row() {
-    let row = "ados-cloud.service loaded inactive dead ADOS cloud";
+    let row = "ados-logd.service loaded inactive dead ADOS logging store";
     let svc = row_json(row);
-    assert_eq!(svc["name"], json!("ados-cloud"));
+    assert_eq!(svc["name"], json!("ados-logd"));
     assert_eq!(svc["active"], json!(false));
     assert_eq!(svc["state"], json!("inactive"));
     assert_eq!(svc["sub_state"], json!("dead"));
@@ -68,10 +68,6 @@ fn unit_for_service_maps_basenames_and_short_labels() {
         unit_for_service("video-pipeline"),
         Some("ados-video.service".to_string())
     );
-    assert_eq!(
-        unit_for_service("pairing-beacon"),
-        Some("ados-cloud.service".to_string())
-    );
     assert_eq!(unit_for_service("not-a-thing"), None);
     assert_eq!(unit_for_service(""), None);
 }
@@ -106,7 +102,7 @@ fn pss_kib_from_rollup_reads_the_first_pss_line() {
 fn an_unmeasured_unit_reports_null_memory_not_zero() {
     let mut services = vec![
         json!({"name": "ados-video", "active": true, "state": "active"}),
-        json!({"name": "ados-cloud", "active": false, "state": "inactive"}),
+        json!({"name": "ados-logd", "active": false, "state": "inactive"}),
     ];
     let mut scan = BTreeMap::new();
     scan.insert("ados-video.service".to_string(), 42.5);

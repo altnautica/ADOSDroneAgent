@@ -291,6 +291,32 @@ def test_cors_origins_env_override_replaces(monkeypatch):
     assert "http://localhost:4000" not in effective
 
 
+def test_tailnet_origin_regex_matches_https_tailscale_names_only():
+    """HTTPS origins on a Tailscale name are allowed; the same set as the Rust
+    `is_tailnet_origin` predicate."""
+    import re
+
+    from ados.core.config.security import TAILNET_ORIGIN_REGEX
+
+    pattern = re.compile(TAILNET_ORIGIN_REGEX)
+    for ok in (
+        "https://drone-1.example-tailnet.ts.net",
+        "https://gcs.example-tailnet.ts.net:8443",
+    ):
+        assert pattern.fullmatch(ok), ok
+    for bad in (
+        "http://drone-1.example-tailnet.ts.net",
+        "https://ts.net",
+        "https://.ts.net",
+        "https://drone-1.example-tailnet.ts.net.example.com",
+        "https://example.com",
+        "https://drone_1.example-tailnet.ts.net",
+        "https://drone-1.example-tailnet.ts.net/path",
+        "https://drone-1..ts.net",
+    ):
+        assert not pattern.fullmatch(bad), bad
+
+
 
 
 def test_camera_leg_management_field_defaults_match_rust():

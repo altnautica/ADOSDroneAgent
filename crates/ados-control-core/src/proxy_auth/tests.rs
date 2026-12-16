@@ -274,7 +274,7 @@ fn cloud_posture_path_accepts_with_a_valid_key() {
     assert_eq!(
         auth.decide_api_key(
             &Method::POST,
-            "/api/v1/setup/cloud-choice",
+            "/api/v1/setup/remote-access/cloudflare",
             &headers_with_key("the-key"),
             false,
             &p,
@@ -614,19 +614,22 @@ fn hmac_skips_non_mutating_and_exempt() {
         ),
         Decision::Accept
     );
-    // The other pairing mutations are signed: a captured key alone must
-    // not be enough to replay an unpair.
-    for path in ["/api/pairing/unpair", "/api/pairing/accept"] {
-        assert_eq!(
-            auth.decide_hmac(&Method::POST, path, None, &RequestHeaders::default(), b"{}"),
-            reject(
-                StatusCode::UNAUTHORIZED,
-                BodyField::Error,
-                messages::MISSING_SECURITY_HEADERS
-            ),
-            "{path}"
-        );
-    }
+    // The other pairing mutation is signed: a captured key alone must not be
+    // enough to replay an unpair.
+    assert_eq!(
+        auth.decide_hmac(
+            &Method::POST,
+            "/api/pairing/unpair",
+            None,
+            &RequestHeaders::default(),
+            b"{}"
+        ),
+        reject(
+            StatusCode::UNAUTHORIZED,
+            BodyField::Error,
+            messages::MISSING_SECURITY_HEADERS
+        )
+    );
     // needs_body is false for an exempt/non-mutating path, true for a real one.
     assert!(!auth.hmac_needs_body(&Method::GET, "/api/command"));
     assert!(!auth.hmac_needs_body(&Method::POST, "/api/pairing/claim"));

@@ -6,8 +6,7 @@ barrel:
 * ``_status.py`` — :func:`build_setup_status` orchestrator.
 * ``_access_urls.py`` — access-URL composer + video-access probe +
   Mission Control URL chooser.
-* ``_cloud_actions.py`` — Cloudflare token extract / install +
-  cloud-posture read / apply.
+* ``_cloud_actions.py`` — Cloudflare token extract / install.
 * ``_net_helpers.py`` — hostname / local-IP discovery, MAVLink
   port selectors, Host-header validator.
 * ``_service_inspection.py`` — service list + remote-access status.
@@ -34,8 +33,6 @@ from ._access_urls import (
     _video_access,
 )
 from ._cloud_actions import (
-    _cloud_choice_status,
-    apply_cloud_choice,
     extract_cloudflare_token,
     install_cloudflare_token,
 )
@@ -65,7 +62,6 @@ from ._status import build_setup_status
 __all__ = [
     # public API
     "build_setup_status",
-    "apply_cloud_choice",
     "install_cloudflare_token",
     "extract_cloudflare_token",
     "DEFAULT_MAVLINK_TCP_PORT",
@@ -91,8 +87,6 @@ __all__ = [
     "_usb_setup_url",
     "_access_urls",
     "_dedupe_urls",
-    # cloud
-    "_cloud_choice_status",
     # constants
     "_HOTSPOT_IP",
     "_HOTSPOT_URL",

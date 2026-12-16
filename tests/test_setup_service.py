@@ -4,13 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from ados.setup.models import CloudChoiceStatus
 from ados.setup.service import (
     _build_known_hosts,
-    _cloud_choice_status,
     _mission_control_url,
     _safe_host_for,
-    apply_cloud_choice,
     extract_cloudflare_token,
 )
 
@@ -215,137 +212,6 @@ def test_mission_control_url_honours_explicit_config() -> None:
     assert _mission_control_url(config=cfg) == "http://localhost:4000"
 
 
-# --- cloud-choice -------------------------------------------------------------
-
-
-class _Cloud:
-    url = "https://convex-site.altnautica.com"
-    mqtt_broker = "mqtt.altnautica.com"
-    mqtt_port = 443
-
-
-class _SelfHosted:
-    url = ""
-    mqtt_broker = ""
-    mqtt_port = 8883
-    api_key = ""
-
-
-class _Server:
-    mode = "local"
-    cloud = _Cloud()
-    self_hosted = _SelfHosted()
-
-
-class _Pairing:
-    convex_url = ""
-
-
-class _CloudChoiceConfig:
-    server = _Server()
-    pairing = _Pairing()
-
-
-def test_cloud_choice_status_local_returns_minimal_record() -> None:
-    cfg = _CloudChoiceConfig()
-    cfg.server.mode = "local"
-    cs = _cloud_choice_status(cfg)
-    assert cs.mode == "local"
-    assert cs.pair_code_required is False
-    assert cs.backend_url == ""
-
-
-def test_cloud_choice_status_cloud_carries_backend_url() -> None:
-    cfg = _CloudChoiceConfig()
-    cfg.server.mode = "cloud"
-    cs = _cloud_choice_status(cfg)
-    assert cs.mode == "cloud"
-    assert cs.pair_code_required is True
-    assert cs.backend_url == "https://convex-site.altnautica.com"
-
-
-def test_cloud_choice_status_self_hosted_reports_url() -> None:
-    cfg = _CloudChoiceConfig()
-    cfg.server.mode = "self_hosted"
-    cfg.server.self_hosted.url = "https://convex.example.com"
-    cs = _cloud_choice_status(cfg)
-    assert cs.mode == "self_hosted"
-    assert cs.backend_url == "https://convex.example.com"
-
-
-def _Runtime():
-    from tests.api_runtime_utils import build_api_runtime
-
-    return build_api_runtime()
-
-
-def test_apply_cloud_choice_local_writes_only_the_mode() -> None:
-    runtime = _Runtime()
-    result = apply_cloud_choice(runtime, mode="local")
-    assert result.ok is True
-    assert runtime.config.server.mode == "local"
-    assert "backend_url" not in (result.data or {})
-
-
-def test_apply_cloud_choice_self_hosted_persists_url_and_port() -> None:
-    runtime = _Runtime()
-    result = apply_cloud_choice(
-        runtime,
-        mode="self_hosted",
-        self_hosted={
-            "url": "https://convex.example.com",
-            "mqtt_broker": "mqtt.example.com",
-            "mqtt_port": 8884,
-        },
-    )
-    assert result.ok is True
-    assert runtime.config.server.mode == "self_hosted"
-    assert runtime.config.server.self_hosted.url == "https://convex.example.com"
-    assert runtime.config.server.self_hosted.mqtt_broker == "mqtt.example.com"
-    assert runtime.config.server.self_hosted.mqtt_port == 8884
-    # The backend URL is mirrored onto pairing.convex_url so the native cloud
-    # beacon (which reads pairing.convex_url only) can beacon. A generic host
-    # with no :3210 port and not the managed host is carried through unchanged
-    # (the operator is expected to have entered the HTTP-actions/site origin).
-    assert runtime.config.pairing.convex_url == "https://convex.example.com"
-
-
-def test_apply_cloud_choice_self_hosted_requires_url() -> None:
-    runtime = _Runtime()
-    result = apply_cloud_choice(
-        runtime,
-        mode="self_hosted",
-        self_hosted={"url": ""},
-    )
-    assert result.ok is False
-
-
-def test_apply_cloud_choice_rejects_self_hosted_block_in_other_modes() -> None:
-    runtime = _Runtime()
-    result = apply_cloud_choice(
-        runtime,
-        mode="cloud",
-        self_hosted={"url": "https://example.com"},
-    )
-    assert result.ok is False
-
-
-def test_apply_cloud_choice_rejects_unknown_mode() -> None:
-    runtime = _Runtime()
-    result = apply_cloud_choice(runtime, mode="quantum")
-    assert result.ok is False
-
-
-def test_apply_cloud_choice_validates_port_range() -> None:
-    runtime = _Runtime()
-    result = apply_cloud_choice(
-        runtime,
-        mode="self_hosted",
-        self_hosted={"url": "https://example.com", "mqtt_port": 99999},
-    )
-    assert result.ok is False
-
-
 # --- AP defaults --------------------------------------------------------------
 
 
@@ -437,9 +303,9 @@ def test_setup_state_record_ever_complete_grows_persisted_set(monkeypatch, tmp_p
 def test_setup_state_record_ever_complete_unions_with_prior(monkeypatch, tmp_path) -> None:
     _redirect_state_path(monkeypatch, tmp_path)
     setup_state.record_ever_complete({"profile"})
-    setup_state.record_ever_complete({"hardware_check", "pair"})
+    setup_state.record_ever_complete({"hardware_check", "mavlink"})
     s = setup_state.read_state()
-    assert s.ever_completed_steps == {"profile", "hardware_check", "pair"}
+    assert s.ever_completed_steps == {"profile", "hardware_check", "mavlink"}
 
 
 def test_setup_state_record_ever_complete_no_write_when_unchanged(
@@ -775,7 +641,6 @@ def test_setup_steps_emits_profile_step_after_welcome() -> None:
         video=_Vid(),
         network=_Net(local_ips=["10.0.0.5"]),
         remote=_Rem(),
-        cloud_choice=CloudChoiceStatus(),
         profile_suggestion=_Sug(detected="drone", confirmed=True),
         hardware_check=_all_complete_hc("drone"),
         mission_control_url="",
@@ -795,7 +660,6 @@ def test_setup_steps_drone_includes_mavlink_and_skips_ground_receiver() -> None:
         video=_Vid(),
         network=_Net(local_ips=["10.0.0.5"]),
         remote=_Rem(),
-        cloud_choice=CloudChoiceStatus(),
         profile_suggestion=_Sug(detected="drone", confirmed=True),
         hardware_check=_all_complete_hc("drone"),
         mission_control_url="",
@@ -812,7 +676,6 @@ def test_setup_steps_ground_station_includes_ground_receiver_and_skips_mavlink()
         video=_Vid(),
         network=_Net(local_ips=["10.0.0.5"]),
         remote=_Rem(),
-        cloud_choice=CloudChoiceStatus(),
         profile_suggestion=_Sug(
             detected="ground_station",
             ground_role_hint="direct",
@@ -833,7 +696,6 @@ def test_setup_steps_profile_step_needs_action_when_unconfirmed() -> None:
         video=_Vid(),
         network=_Net(local_ips=["10.0.0.5"]),
         remote=_Rem(),
-        cloud_choice=CloudChoiceStatus(),
         profile_suggestion=_Sug(detected="drone", confirmed=False),
         hardware_check=_all_complete_hc("drone"),
         mission_control_url="",
@@ -856,7 +718,6 @@ def test_setup_steps_hardware_check_state_follows_required_items() -> None:
         video=_Vid(),
         network=_Net(local_ips=["10.0.0.5"]),
         remote=_Rem(),
-        cloud_choice=CloudChoiceStatus(),
         profile_suggestion=_Sug(detected="drone", confirmed=True),
         hardware_check=incomplete,
         mission_control_url="",
@@ -963,3 +824,60 @@ async def test_video_access_ignores_a_stale_sidecar(monkeypatch, tmp_path) -> No
     v = await _video(monkeypatch, tmp_path, ready=True)
     assert v.state == "not_initialized", "a stopped writer's last words are not a verdict"
     assert v.whep_url is None
+
+
+# --- Tailscale HTTPS access URL ----------------------------------------------
+
+
+def _tailscale_sidecar(tmp_path, monkeypatch, serve: dict, *, age_ms: int = 0) -> None:
+    import json
+    import time
+
+    import ados.core.paths as _paths
+
+    monkeypatch.setattr(_paths, "ADOS_RUN_DIR", tmp_path)
+    (tmp_path / "tailscale.json").write_text(
+        json.dumps({"schema": 1, "serve": serve, "updated_at_ms": int(time.time() * 1000) - age_ms})
+    )
+
+
+def test_tailnet_url_read_from_published_sidecar(tmp_path, monkeypatch) -> None:
+    from ados.setup.service._access_urls import _tailnet_https_url
+
+    url = "https://drone-1.example-tailnet.ts.net"
+    _tailscale_sidecar(tmp_path, monkeypatch, {"enabled": True, "url": url})
+    assert _tailnet_https_url() == url
+
+
+@pytest.mark.parametrize(
+    ("serve", "age_ms"),
+    [
+        ({"enabled": False, "url": "https://drone-1.example-tailnet.ts.net"}, 0),
+        ({"enabled": True, "url": "https://drone-1.example-tailnet.ts.net"}, 120_000),
+        ({"enabled": True, "url": None}, 0),
+    ],
+)
+def test_tailnet_url_absent_when_off_stale_or_missing(tmp_path, monkeypatch, serve, age_ms) -> None:
+    from ados.setup.service._access_urls import _tailnet_https_url
+
+    _tailscale_sidecar(tmp_path, monkeypatch, serve, age_ms=age_ms)
+    assert _tailnet_https_url() == ""
+
+
+def test_access_urls_lists_tailnet_url_as_remote() -> None:
+    url = "https://drone-1.example-tailnet.ts.net"
+    urls = _access_urls(
+        base_url="http://localhost:8080",
+        host_name="localhost",
+        port=8080,
+        mdns_host="ados.local",
+        local_ips=["192.168.1.50"],
+        video=_VideoAccess(),
+        mavlink=_MavAccess(),
+        remote=_RemoteAccess(),
+        config=_AccessCfg(),
+        mission_control_url="",
+        tailnet_url=url,
+    )
+    entry = next(u for u in urls if u.url == url)
+    assert (entry.kind, entry.label, entry.primary) == ("remote", "Tailscale", False)

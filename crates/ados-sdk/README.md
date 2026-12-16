@@ -56,7 +56,7 @@ The example needs `async-trait`, `rmpv` and `tokio` (with the `macros`, `rt-mult
 ## How it works
 
 - [`PluginIpcClient`](https://docs.rs/ados-sdk/latest/ados_sdk/client/struct.PluginIpcClient.html): the async client. It connects to the plugin socket, runs the `hello` handshake, sends requests keyed by a request id, runs the reader loop and dispatches event and MAVLink pushes to topic-matched callbacks.
-- [`PluginContext`](https://docs.rs/ados-sdk/latest/ados_sdk/context/struct.PluginContext.html): the plugin-facing facade, with sub-clients for events, MAVLink, MSP, telemetry, peripherals, camera, config, process, cloud, vision and lifecycle.
+- [`PluginContext`](https://docs.rs/ados-sdk/latest/ados_sdk/context/struct.PluginContext.html): the plugin-facing facade, with sub-clients for events, MAVLink, MSP, telemetry, peripherals, camera, config, process, vision and lifecycle.
 - [`drivers`](https://docs.rs/ados-sdk/latest/ados_sdk/drivers/): the hardware driver traits (`CameraDriver`, `GimbalDriver`, `LidarDriver`, `GpsDriver`, `EscDriver`, `PayloadActuatorDriver`) and their candidate, capability and sample types.
 - [`Plugin`](https://docs.rs/ados-sdk/latest/ados_sdk/lifecycle/trait.Plugin.html) and [`run_plugin`](https://docs.rs/ados-sdk/latest/ados_sdk/lifecycle/fn.run_plugin.html): the lifecycle trait and the runner. The runner reads `--socket`, `--token` and `--agent-id` from argv or the environment, connects, then calls `on_install`, `on_enable`, `on_configure` and `on_start`, waits for shutdown, and finishes with `on_stop` and `on_disable`. If the host session drops, the runner returns an error so the process exits and the host restarts it with a fresh session.
 - [`http`](https://docs.rs/ados-sdk/latest/ados_sdk/http/): for plugins that serve their own HTTP pages, the host-provided socket path and a listener bind helper.
@@ -110,7 +110,7 @@ Used in production by the [ADOS Drone Agent](https://github.com/altnautica/ADOSD
 |---|---|---|---|
 | ADOS Mission Control | Browser, desktop (Electron) | Ground control station: FC setup, mission planning, flight, 3D simulation, fleet | [ADOSMissionControlGCS](https://github.com/altnautica/ADOSMissionControlGCS) |
 | ADOS Drone Agent | Companion computer on the drone, or a ground node | Onboard agent: MAVLink routing, HD video, long-range radio link, plugins, remote control | [ADOSDroneAgent](https://github.com/altnautica/ADOSDroneAgent) |
-| ADOS Android GCS | Android phones and tablets | Native ground control app for agents on the LAN, direct flight controllers and the cloud | [ADOSAndroidGCS](https://github.com/altnautica/ADOSAndroidGCS) |
+| ADOS Android GCS | Android phones and tablets | Native ground control app for agents on the LAN or your tailnet, and direct flight controllers | [ADOSAndroidGCS](https://github.com/altnautica/ADOSAndroidGCS) |
 | ADOS Extensions | Drone Agent and Mission Control | First-party signed plugins, each with an agent half and a GCS half | [ADOSExtensions](https://github.com/altnautica/ADOSExtensions) |
 | ADOS MCP | Your machine | Model Context Protocol server that lets AI clients operate ADOS drones under scopes and a safety gate | [ADOS-MCP](https://github.com/altnautica/ADOS-MCP) |
 | Documentation | docs.altnautica.com | Public docs for every ADOS product | [Documentation](https://github.com/altnautica/Documentation) |

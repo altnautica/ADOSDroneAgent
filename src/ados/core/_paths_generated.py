@@ -14,7 +14,6 @@ from pathlib import Path
 RUN_DIR_DEFAULT = "/run/ados"
 RUN_DIR_ENV = "ADOS_RUN_DIR"
 
-CLOUD_LINK_JSON = "cloud-link.json"
 OFFLOAD_LINK_JSON = "offload-link.json"
 WFB_STATS_JSON = "wfb-stats.json"
 WFB_STATS_MAX_AGE_MS = 10000
@@ -24,6 +23,8 @@ PEER_PRESENCE_JSON = "peer-presence.json"
 PEER_PRESENCE_MAX_AGE_MS = 10000
 CHANNEL_SURVEY_JSON = "channel-survey.json"
 CHANNEL_SURVEY_MAX_AGE_MS = 30000
+TAILSCALE_STATUS_JSON = "tailscale.json"
+TAILSCALE_STATUS_MAX_AGE_MS = 30000
 AIR_RELAY_JSON = "air-relay.json"
 AIR_RELAY_MAX_AGE_MS = 10000
 MGMT_LINK_JSON = "mgmt-link.json"
@@ -34,8 +35,6 @@ USB_REHOME_JSON = "usb-rehome.json"
 USB_REHOME_MAX_AGE_MS = 600000
 WIFI_POWERSAVE_JSON = "wifi-powersave.json"
 WIFI_POWERSAVE_MAX_AGE_MS = 120000
-WFB_FAILOVER_JSON = "wfb_failover.json"
-WFB_FAILOVER_MAX_AGE_MS = 10000
 WFB_PAIR_PROOF_JSON = "wfb-pair-proof.json"
 BIND_STATE_JSON = "bind-state.json"
 WFB_ADAPTERS_JSON = "wfb-adapters.json"
@@ -77,8 +76,6 @@ LINK_FEEDBACK_JSON = "link-feedback.json"
 PLUGIN_LOOPBACK_GUARD_JSON = "plugin-loopback-guard.json"
 PLUGIN_STATE_MAX_AGE_MS = 10000
 AP_GUARD_JSON = "ap-guard.json"
-LOGD_PUSH_REQUEST_JSON = "logd-push-request.json"
-LOGD_PUSH_RESULT_JSON = "logd-push-result.json"
 LCD_LATENCY_JSON = "lcd-latency.json"
 LCD_LATENCY_MAX_AGE_MS = 10000
 LCD_FB_STATS_JSON = "lcd-fb-stats.json"
@@ -102,7 +99,6 @@ API_INTERNAL_SOCK = "api-internal.sock"
 AUX_CMD_SOCK = "aux-cmd.sock"
 AUX_RPC_RESPONSES_SOCK = "aux-rpc-responses.sock"
 BUTTONS_SOCK = "buttons.sock"
-CLOUD_PUBLISH_SOCK = "cloud-publish.sock"
 CRSF_CMD_SOCK = "crsf-cmd.sock"
 GPIO_CMD_SOCK = "gpio-cmd.sock"
 GROUNDLINK_CMD_SOCK = "groundlink-cmd.sock"
@@ -132,18 +128,17 @@ WIFI_CMD_SOCK = "wifi-cmd.sock"
 PLUGIN_EVENTS_SOCK = "_events.sock"
 
 SIDECAR_PATHS: dict[str, dict[str, object]] = {
-    "cloud-link": {"path": "/run/ados/cloud-link.json", "max_age_ms": None, "writer": "ados-cloud"},
     "offload-link": {"path": "/run/ados/offload-link.json", "max_age_ms": None, "writer": "ados-plugin-host"},
     "wfb-stats": {"path": "/run/ados/wfb-stats.json", "max_age_ms": 10000, "writer": "ados-radio, ados-groundlink"},
     "hop-supervisor": {"path": "/run/ados/hop-supervisor.json", "max_age_ms": 10000, "writer": "ados-radio"},
     "peer-presence": {"path": "/run/ados/peer-presence.json", "max_age_ms": 10000, "writer": "ados-radio"},
     "channel-survey": {"path": "/run/ados/channel-survey.json", "max_age_ms": 30000, "writer": "ados-radio"},
+    "tailscale-status": {"path": "/run/ados/tailscale.json", "max_age_ms": 30000, "writer": "ados-supervisor, ados-control"},
     "air-relay": {"path": "/run/ados/air-relay.json", "max_age_ms": 10000, "writer": "ados-radio"},
     "mgmt-link": {"path": "/run/ados/mgmt-link.json", "max_age_ms": 90000, "writer": "ados-supervisor"},
     "mgmt-failover": {"path": "/run/ados/mgmt-failover.json", "max_age_ms": 90000, "writer": "ados-supervisor"},
     "usb-rehome": {"path": "/run/ados/usb-rehome.json", "max_age_ms": 600000, "writer": "ados-supervisor"},
     "wifi-powersave": {"path": "/run/ados/wifi-powersave.json", "max_age_ms": 120000, "writer": "ados-supervisor"},
-    "wfb_failover": {"path": "/run/ados/wfb_failover.json", "max_age_ms": 10000, "writer": "ados-supervisor"},
     "wfb-pair-proof": {"path": "/var/lib/ados/wfb-pair-proof.json", "max_age_ms": None, "writer": "ados-radio, ados-groundlink"},
     "bind-state": {"path": "/run/ados/bind-state.json", "max_age_ms": None, "writer": "ados-radio"},
     "wfb-adapters": {"path": "/run/ados/wfb-adapters.json", "max_age_ms": None, "writer": "ados-radio"},
@@ -174,8 +169,6 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "plugin-loopback-guard": {"path": "/run/ados/plugin-loopback-guard.json", "max_age_ms": None, "writer": "ados-plugin-host"},
     "plugin-state": {"path": "/run/ados/plugins/<plugin_id>-state.json", "max_age_ms": 10000, "writer": "ados-plugin-host"},
     "ap-guard": {"path": "/run/ados/ap-guard.json", "max_age_ms": None, "writer": "ados-net"},
-    "logd-push-request": {"path": "/run/ados/logd-push-request.json", "max_age_ms": None, "writer": "ados-control"},
-    "logd-push-result": {"path": "/run/ados/logd-push-result.json", "max_age_ms": None, "writer": "ados-cloud"},
     "lcd-latency": {"path": "/run/ados/lcd-latency.json", "max_age_ms": 10000, "writer": "ados-video"},
     "lcd-fb-stats": {"path": "/run/ados/lcd-fb-stats.json", "max_age_ms": 10000, "writer": "ados-display"},
     "lcd-state": {"path": "/run/ados/lcd-state.json", "max_age_ms": None, "writer": "ados-display"},
@@ -194,7 +187,6 @@ SOCKET_PATHS: dict[str, dict[str, str]] = {
     "aux-cmd": {"path": "/run/ados/aux-cmd.sock", "owner": "ados-radio"},
     "aux-rpc-responses": {"path": "/run/ados/aux-rpc-responses.sock", "owner": "ados-control"},
     "buttons": {"path": "/run/ados/buttons.sock", "owner": "ados-hid"},
-    "cloud-publish": {"path": "/run/ados/cloud-publish.sock", "owner": "ados-cloud"},
     "crsf-cmd": {"path": "/run/ados/crsf-cmd.sock", "owner": "ados-crsf"},
     "gpio-cmd": {"path": "/run/ados/gpio-cmd.sock", "owner": "ados-gpio"},
     "groundlink-cmd": {"path": "/run/ados/groundlink-cmd.sock", "owner": "ados-groundlink"},

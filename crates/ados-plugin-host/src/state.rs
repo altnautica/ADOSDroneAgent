@@ -116,6 +116,18 @@ pub struct PluginInstall {
     /// digest also blocks enable. `None` for a built-in or an older record.
     #[serde(default)]
     pub archive_sha256: Option<String>,
+    /// A newer registry version this install has not taken: one the operator
+    /// must decide on, or any newer version of a pinned install or one with
+    /// auto-update off. Cleared when a check finds nothing newer and whenever
+    /// an install replaces the record.
+    #[serde(default)]
+    pub update_available: Option<UpdateAvailable>,
+}
+
+/// A newer version the registry publishes for an install.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateAvailable {
+    pub version: String,
 }
 
 fn default_true() -> bool {
@@ -413,6 +425,7 @@ mod tests {
             last_update_check_at: None,
             last_update_attempt: None,
             reenable_pending: false,
+            update_available: None,
             model_status: None,
             service_status: None,
             revocation_pending: false,

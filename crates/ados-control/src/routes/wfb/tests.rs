@@ -4,14 +4,6 @@ use super::*;
 // body is what they defend.
 use ados_protocol::wfb_status::{finalize_wfb_status, now_unix_micros, wfb_base_block};
 
-/// The typed failover body as the JSON value clients read, checked for sorted
-/// key order (its pre-typing wire bytes).
-fn failover_body(state: Option<&str>) -> Value {
-    let typed = super::failover_body(state);
-    crate::routes::wire::assert_sorted_wire(&typed);
-    serde_json::to_value(typed).unwrap()
-}
-
 /// The exact base block for an all-default
 /// config (no `video.wfb` fields, regulatory domain forced to a known value).
 /// Re-asserting the live `regulatory_domain` is stubbed out by overwriting it
@@ -217,51 +209,6 @@ fn the_measured_tx_power_rides_through_both_read_paths() {
         .as_object()
         .unwrap()
         .contains_key("tx_power_readback_dbm"));
-}
-
-#[test]
-fn an_aged_failover_sidecar_does_not_read_as_a_current_state() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("wfb_failover.json");
-    std::fs::write(&path, r#"{"state":"cloud_relay","version":1}"#).unwrap();
-
-    let fresh =
-        fresh_failover_sidecar(&path, SystemTime::now()).expect("a just-written file is fresh");
-    assert_eq!(fresh.get("state"), Some(&json!("cloud_relay")));
-
-    let aged = SystemTime::now() + std::time::Duration::from_secs_f64(FAILOVER_FRESH_S + 5.0);
-    assert!(
-        fresh_failover_sidecar(&path, aged).is_none(),
-        "a file older than the window must not be readable as current"
-    );
-}
-
-/// An absent sidecar is not a state at all — in particular not `"local"`.
-#[test]
-fn an_absent_failover_sidecar_is_not_a_state() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(fresh_failover_sidecar(&dir.path().join("nope.json"), SystemTime::now()).is_none());
-}
-
-/// The body an unresolvable failover reading produces: `null` + `stale: true`,
-/// never the healthy `"local"`.
-#[test]
-fn an_unknown_failover_state_reports_null_and_stale_not_local() {
-    // A recognised state is reported as current.
-    assert_eq!(
-        failover_body(Some("cloud_relay")),
-        json!({"failover_state": "cloud_relay", "stale": false})
-    );
-    // Nothing current, an absent `state`, and a value this build does not
-    // recognise all report the same honest unknown.
-    let unknown = json!({"failover_state": Value::Null, "stale": true});
-    assert_eq!(failover_body(None), unknown);
-    assert_eq!(failover_body(Some("bogus")), unknown);
-    // The key is present and explicitly null rather than dropped.
-    assert!(failover_body(None)
-        .as_object()
-        .unwrap()
-        .contains_key("failover_state"));
 }
 
 #[test]

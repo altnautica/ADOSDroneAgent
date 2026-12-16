@@ -22,7 +22,6 @@ from __future__ import annotations
 
 from ados.setup.hardware_check import derive_step_state
 from ados.setup.models import (
-    CloudChoiceStatus,
     HardwareCheckStatus,
     MavlinkAccess,
     NetworkStatus,
@@ -84,8 +83,6 @@ def _setup_steps(
     video: VideoAccess,
     network: NetworkStatus,
     remote: RemoteAccessStatus,
-    cloud_choice: CloudChoiceStatus,
-    cloud_paired: bool = False,
     profile_suggestion: ProfileSuggestion,
     hardware_check: HardwareCheckStatus,
     mission_control_url: str,
@@ -108,9 +105,6 @@ def _setup_steps(
     is_ground = profile == "ground_station"
     has_local_display = profile in ("ground_station", "visor")
     network_complete = bool(network.local_ips) or bool(network.hotspot_enabled)
-    # `cloud_paired` comes from the pairing manager (the one owner of the
-    # pairing record), not from the cloud-choice posture.
-    cloud_local = cloud_choice.mode == "local"
     profile_confirmed = profile_suggestion.confirmed and profile in (
         "drone",
         "ground_station",
@@ -192,48 +186,6 @@ def _setup_steps(
             href="/setup?step=hardware_check",
         )
     )
-
-    steps.append(
-        SetupStep(
-            id="cloud_choice",
-            label="Cloud posture",
-            state=(
-                "complete"
-                if cloud_choice.mode in ("cloud", "self_hosted", "local")
-                and (cloud_local or cloud_choice.backend_url)
-                else "needs_action"
-            ),
-            detail=(
-                "Local-only mode. No cloud relay configured."
-                if cloud_local
-                else f"Connected to {cloud_choice.backend_url}"
-                if cloud_choice.backend_url
-                else "Choose a cloud posture for this device"
-            ),
-            action_label="Choose cloud posture",
-            href="/setup?step=cloud_choice",
-        )
-    )
-
-    # Pair step is only meaningful when the device is set up to talk to a
-    # cloud or self-hosted backend. Local-only deployments hide it entirely
-    # so the wizard does not waste an operator's attention on a step they
-    # have nothing to do on.
-    if not cloud_local:
-        steps.append(
-            SetupStep(
-                id="pair",
-                label="Pair with Mission Control",
-                state="complete" if cloud_paired else "needs_action",
-                detail=(
-                    "Device is paired."
-                    if cloud_paired
-                    else "Show this device's code or accept one from Mission Control."
-                ),
-                action_label="Pair this device",
-                href="/setup?step=pair",
-            )
-        )
 
     if is_drone:
         # When the FC is not connected, surface WHY from the hardware-check FC

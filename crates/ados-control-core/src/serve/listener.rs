@@ -175,6 +175,79 @@ pub async fn serve_tcp(listener: TcpListener, app: Router, stop: oneshot::Receiv
     }
 }
 
+/// Bind the loopback listener the tailnet HTTPS publish forwards to
+/// ([`PROXY_PROTOCOL_ADDR`]). Loopback only: nothing off-box reaches it except
+/// through Tailscale.
+pub async fn bind_proxy_protocol() -> std::io::Result<TcpListener> {
+    TcpListener::bind(PROXY_PROTOCOL_ADDR).await
+}
+
+/// Serve the Router on the PROXY-protocol listener. Every connection must open
+/// with a PROXY v2 header within [`PROXY_HEADER_TIMEOUT`]; its source becomes
+/// the peer and its destination the local address, so the edge classifies the
+/// tailnet caller from its real addresses instead of from loopback. A
+/// connection without a valid header is closed before any request is read.
+///
+/// Handshakes in progress are capped at [`MAX_REMOTE_LOOPBACK_CONNS`]; past the
+/// header the connection is counted against its real caller under the same
+/// caps as the LAN front.
+pub async fn serve_proxy_protocol(listener: TcpListener, app: Router, stop: oneshot::Receiver<()>) {
+    tokio::pin!(stop);
+    let total = Arc::new(Semaphore::new(MAX_TCP_CONNECTIONS));
+    let handshakes = Arc::new(Semaphore::new(MAX_REMOTE_LOOPBACK_CONNS));
+    let counts = ConnCounts::default();
+    loop {
+        tokio::select! {
+            _ = &mut stop => break,
+            accepted = listener.accept() => {
+                let (mut stream, via) = match accepted {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "control proxy-protocol accept failed");
+                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                        continue;
+                    }
+                };
+                let Ok(handshake) = Arc::clone(&handshakes).try_acquire_owned() else {
+                    tracing::debug!(via = %via, "control proxy-protocol handshake cap reached");
+                    continue;
+                };
+                let (app, total, counts) = (app.clone(), Arc::clone(&total), counts.clone());
+                tokio::spawn(async move {
+                    let header = tokio::time::timeout(
+                        PROXY_HEADER_TIMEOUT,
+                        proxy_protocol::read_v2(&mut stream),
+                    )
+                    .await;
+                    drop(handshake);
+                    let header = match header {
+                        Ok(Ok(h)) => h,
+                        Ok(Err(reason)) => {
+                            tracing::debug!(?reason, "proxy_protocol_header_refused");
+                            return;
+                        }
+                        Err(_) => {
+                            tracing::debug!("proxy_protocol_header_timed_out");
+                            return;
+                        }
+                    };
+                    let (key, cap) = conn_key(header.source.ip());
+                    let Some(slot) = counts.acquire(key, cap, &total) else {
+                        tracing::debug!(peer = %header.source, "control tcp connection cap reached");
+                        return;
+                    };
+                    let edge = ConnEdge::Tcp {
+                        peer: header.source,
+                        local: Some(header.destination),
+                    };
+                    serve_conn(TokioIo::new(stream), app, edge).await;
+                    drop(slot);
+                });
+            }
+        }
+    }
+}
+
 /// Drive one accepted connection through hyper with the axum service. Generic
 /// over the IO so the same code serves a Unix stream and a TCP stream. The TCP
 /// edge stamps the peer and local addresses for [`tcp_edge`] to classify; the

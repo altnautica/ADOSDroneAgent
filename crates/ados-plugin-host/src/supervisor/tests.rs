@@ -655,6 +655,7 @@ fn discover_filters_tampered_permissions() {
         last_update_check_at: None,
         last_update_attempt: None,
         reenable_pending: false,
+        update_available: None,
         revocation_pending: false,
         archive_sha256: None,
         model_status: None,

@@ -55,11 +55,10 @@ async fn serve() -> Result<()> {
         "resolved agent profile"
     );
 
-    // Capture the bindable role + cloud-relay posture before `config` is moved
+    // Capture the bindable role before `config` is moved
     // into the supervisor, and a shutdown signal for the background tasks
     // (auto-pair).
     let auto_pair_role = bind::BindRole::parse(&config.profile_wire);
-    let cloud_relay_enabled = config.cloud_relay_enabled;
     // A ground station on somebody's own computer is the one combination that
     // takes a conditional sleep lock: the machine may sleep, but not mid-flight.
     let personal_ground_station = config.profile_wire == "ground_station"
@@ -78,7 +77,7 @@ async fn serve() -> Result<()> {
     // Publish the board fingerprint sidecar (/run/ados/board.json) BEFORE any
     // service starts, so the first reader never sees an absent file. This is now
     // its ONLY writer: every Rust reader of the board's identity (the pairing
-    // route's board field, the status route's board object, the cloud offload
+    // route's board field, the status route's board object, the offload
     // reconciler's npu_tops) depends on it, including on the zero-Python
     // headless profile; without it the board reads `unknown` and an NPU board
     // offloads detection it could run onboard. Best-effort: a run dir that is not yet writable is
@@ -138,13 +137,13 @@ async fn serve() -> Result<()> {
     // video-source capability, and only a drone with a video pipeline uses it.
     tokio::spawn(video_cmd::run(shutdown_rx.clone()));
 
-    // Local-radio auto-pair: drive the first-boot bind in-process (moved out of
-    // the cloud relay, which is idle in local-first mode). Bindable role only;
-    // the orchestrator is shared so a manual / REST bind still mutexes.
+    // Local-radio auto-pair: drive the first-boot bind in-process. Bindable
+    // role only; the orchestrator is shared so a manual / REST bind still
+    // mutexes.
     if let Some(role) = auto_pair_role {
         let orch = bind_orch.clone();
         let shutdown = shutdown_rx.clone();
-        tokio::spawn(auto_pair::run(orch, role, shutdown, cloud_relay_enabled));
+        tokio::spawn(auto_pair::run(orch, role, shutdown));
     }
 
     // Stable-MAC reconciler: pin a deterministic MAC on any onboard adapter
@@ -172,6 +171,19 @@ async fn serve() -> Result<()> {
     // route reads the latest sample back from the store with its own live scan
     // as the fallback. Best-effort; never touches service orchestration.
     tokio::spawn(service_memory::run(shutdown_rx.clone()));
+
+    // Tailscale state publisher: rewrites the tailscale-status sidecar every ten
+    // seconds for the control API, the operator surfaces and the tailnet trust
+    // rule. Cheap on a node without Tailscale (one PATH lookup).
+    tokio::spawn(crate::tailscale_status::run(shutdown_rx.clone()));
+
+    // Auxiliary-lane status publisher: push this node's compact status and
+    // identity over the radio's auxiliary lane, so a ground station relaying it
+    // can describe it to an operator paired only to the ground station. The
+    // radio link carries no IP, so the node cannot be asked; it states.
+    // Rate-limited, bounded, and silent once the lane is refused, so it can
+    // never disturb video.
+    tokio::spawn(crate::aux_status::run(shutdown_rx.clone()));
 
     // Hot-plug poller runs on its own task and only forwards device-class
     // transitions; the supervisor state stays owned by this loop.

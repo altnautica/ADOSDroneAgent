@@ -5,7 +5,6 @@ use super::page::{Bespoke, BespokeId};
 pub mod advanced;
 pub mod capture;
 pub mod cellular;
-pub mod cloud;
 pub mod discovery;
 pub mod display;
 pub mod hotspot;
@@ -40,7 +39,6 @@ pub struct Pages {
     pub video_link: video_link::Page,
     pub sensors: sensors::Page,
     pub capture: capture::Page,
-    pub cloud: cloud::Page,
     pub remote_access: remote_access::Page,
     pub pairing: pairing::Page,
     pub security: security::Page,
@@ -64,7 +62,6 @@ impl Pages {
             BespokeId::VideoLink => &mut self.video_link,
             BespokeId::Sensors => &mut self.sensors,
             BespokeId::Capture => &mut self.capture,
-            BespokeId::Cloud => &mut self.cloud,
             BespokeId::RemoteAccess => &mut self.remote_access,
             BespokeId::Pairing => &mut self.pairing,
             BespokeId::Security => &mut self.security,
@@ -88,7 +85,6 @@ impl Pages {
             BespokeId::VideoLink => &self.video_link,
             BespokeId::Sensors => &self.sensors,
             BespokeId::Capture => &self.capture,
-            BespokeId::Cloud => &self.cloud,
             BespokeId::RemoteAccess => &self.remote_access,
             BespokeId::Pairing => &self.pairing,
             BespokeId::Security => &self.security,

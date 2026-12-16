@@ -104,13 +104,6 @@
         "null"
       ]
     },
-    "pairing_code": {
-      "description": "Null when paired, or for a caller off the device's own networks.",
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "profile": {
       "type": "string"
     },
@@ -147,7 +140,6 @@
     "paired",
     "radio_paired",
     "radio_peer_device_id",
-    "pairing_code",
     "owner_id",
     "paired_at",
     "mdns_host",

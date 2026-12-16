@@ -75,8 +75,8 @@
 //! up together never has 24 aircraft radiating at 48% airtime each. The ground
 //! station promotes exactly one hero from its slot registry (and auto-promotes a
 //! one-drone fleet, preserving today's single-drone behaviour). A node that is
-//! *not* on the shared channel — `video.mode` anything but `wfb`, i.e. a LAN /
-//! cloud-only rig — has no channel to protect and boots **hero**, which is
+//! *not* on the shared channel — `video.mode` anything but `wfb`, i.e. a
+//! LAN-only rig — has no channel to protect and boots **hero**, which is
 //! byte-identical to what it does today. See [`boot_profile`].
 
 pub mod ipc;

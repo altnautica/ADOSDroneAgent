@@ -4,8 +4,7 @@ Earlier the gate read ``config.agent.profile`` directly. When the
 operator left the config field on the documented onboarding default
 (``"auto"``) the gate compared the literal string ``"auto"`` against
 each service's required profile and refused to start anything. ados-wfb
-stayed dead on every drone-profile install; ados-cloud-relay stayed
-dead on every ground-station install.
+stayed dead on every drone-profile install.
 
 The fix routes the check through ``ados.core.profile.current_profile_and_role``,
 which already implements the documented resolution order:

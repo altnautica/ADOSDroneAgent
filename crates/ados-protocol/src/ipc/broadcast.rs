@@ -197,7 +197,7 @@ impl IpcBroadcast {
             // Channel closed: the consumer already went away. That is a
             // normal disconnect, NOT a slow client, so it is pruned without
             // touching the eviction counter. Counting it reported every
-            // short-lived reader as a fault: `ados-cloud` opens a fresh
+            // short-lived reader as a fault: a status sampler opens a fresh
             // connection per enrichment tick (~1 Hz), reads the replayed
             // last-state and closes, which alone logged ~86k spurious
             // `ipc_slow_client_evicted` warnings a day and buried the real

@@ -30,6 +30,7 @@ from ados.api.routes import (
     setup,
 )
 from ados.api.runtime import ensure_api_runtime
+from ados.core.config.security import TAILNET_ORIGIN_REGEX
 
 
 def create_app(agent: Any) -> FastAPI:
@@ -53,6 +54,7 @@ def create_app(agent: Any) -> FastAPI:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=cors_config.effective_cors_origins,
+            allow_origin_regex=TAILNET_ORIGIN_REGEX,
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],

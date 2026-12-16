@@ -20,10 +20,8 @@ configureResource({
 });
 
 // The public identity route answers even when everything else is refused, so
-// it is where the operator's way out (the pairing code) comes from.
-void probePairingInfo().then((info) =>
-  useReachStore.getState().setPairingCode(info.pairing_code ?? null),
-);
+// it is where the operator's way out (the node's reach name) comes from.
+void probePairingInfo().then((info) => useReachStore.getState().setReachHost(info.mdns_host || null));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

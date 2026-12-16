@@ -1,7 +1,7 @@
-//! Cloud-reachability probing for the uplink router.
+//! Internet-reachability probing for the uplink router.
 //!
-//! A successful TCP connect to port 443 of the cloud relay is treated as a
-//! strong proxy for reachability of the Cloudflare-fronted endpoint. We do not
+//! A successful TCP connect to port 443 of [`HEALTH_HOST`] is treated as a
+//! strong proxy for internet reachability over that uplink. We do not
 //! run a TLS handshake, keeping the dependency footprint minimal (no crypto).
 //!
 //! The probe can be bound to a specific interface via `SO_BINDTODEVICE` so the
@@ -21,14 +21,15 @@ use tracing::debug;
 pub const HEALTH_INTERVAL: Duration = Duration::from_secs(15);
 /// Per-connect timeout.
 pub const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
-/// Cloud relay host.
-pub const HEALTH_HOST: &str = "convex.altnautica.com";
-/// Cloud relay port (HTTPS).
+/// Internet reachability probe host: a public anycast resolver name, so the
+/// probe measures the uplink and depends on no ADOS service.
+pub const HEALTH_HOST: &str = "one.one.one.one";
+/// Probe port (HTTPS).
 pub const HEALTH_PORT: u16 = 443;
 /// Probe path (informational; no HTTP request is sent, connect only).
 pub const HEALTH_PATH: &str = "/";
 
-/// TCP-connect to the cloud relay, optionally bound to `iface`. Returns `true`
+/// TCP-connect to [`HEALTH_HOST`], optionally bound to `iface`. Returns `true`
 /// on a successful connect, `false` on DNS failure, timeout, or any socket
 /// error. Runs the blocking resolve + connect on a tokio blocking thread.
 pub async fn probe_host(iface: Option<&str>) -> bool {

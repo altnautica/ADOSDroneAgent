@@ -42,20 +42,27 @@ fn blank_panel_is_full_size() {
     assert_eq!(c.height(), PANEL_H);
 }
 
-/// The pairing QR opens Mission Control's `/pair` route with the code in
-/// `code=` (the parameter that route reads) and the node's LAN name.
+/// The pairing QR opens Mission Control's `/pair` route with the node's LAN
+/// host in `host=`, or its tailnet HTTPS address in `url=` while the publish
+/// is on.
 #[test]
 fn the_pair_deep_link_targets_the_pair_route() {
     let mut ctx = PageContext::default();
-    assert_eq!(
-        ctx.pair_deep_link("7yt-fc7"),
-        "https://command.altnautica.com/pair?code=7YTFC7"
-    );
+    assert_eq!(ctx.pair_deep_link(), "https://command.altnautica.com/pair");
     ctx.mission_control_url = Some("https://mc.example.com/".into());
     ctx.lan_host = Some("ados-9f2c1a.local".into());
     assert_eq!(
-        ctx.pair_deep_link("7YTFC7"),
-        "https://mc.example.com/pair?code=7YTFC7&host=ados-9f2c1a.local"
+        ctx.pair_deep_link(),
+        "https://mc.example.com/pair?host=ados-9f2c1a.local"
+    );
+    ctx.remote.tailscale_url = Some("https://drone-1.example-tailnet.ts.net".into());
+    assert_eq!(
+        ctx.pair_deep_link(),
+        "https://mc.example.com/pair?url=https://drone-1.example-tailnet.ts.net"
+    );
+    assert_eq!(
+        ctx.pair_host(),
+        Some("https://drone-1.example-tailnet.ts.net")
     );
 }
 

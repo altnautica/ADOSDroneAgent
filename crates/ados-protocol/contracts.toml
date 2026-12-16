@@ -226,15 +226,6 @@ rust_const = "ados_protocol::ws_ticket::TICKET_KEY_LABEL"
 description = "String-tagged (v2) single-use HMAC-SHA256 WebSocket auth ticket; the version is a string tag, not a wire integer."
 
 [[contract]]
-id = "cloud-publish"
-version = 1
-wire = "msgpack"
-transport = "unix-stream"
-status = "active"
-rust_const = "ados_protocol::cloud_publish::CLOUD_PUBLISH_VERSION"
-description = "Plugin data leaving the node through the cloud relay: the plugin host forwards a gated stream message (QoS 0 broker publish) or keyed JSON record (cloud record upsert) to ados-cloud over a root-only socket, one length-prefixed msgpack request and reply per exchange."
-
-[[contract]]
 id = "sensor.v1"
 version = 1
 wire = "msgpack"
@@ -311,14 +302,6 @@ description = "The designated subject's world state from the vision engine, broa
 # ===========================================================================
 
 [[sidecar]]
-id = "cloud-link"
-version = 1
-path = "/run/ados/cloud-link.json"
-writer = "ados-cloud"
-rust_const = "ados_protocol::paths::cloud_link_json"
-description = "Cloud relay link state: broker session confirmed up, and the outcome of the last agent status POST."
-
-[[sidecar]]
 id = "offload-link"
 version = 1
 path = "/run/ados/offload-link.json"
@@ -363,6 +346,15 @@ rust_const = "ados_protocol::paths::channel_survey_json"
 description = "Channel activity a survey-role adapter measured on the userspace radio driver, one entry per surveyed channel (CCA busy events, false alarms and frames per second, and the busy score the hop target ranks by, lower is quieter). Rewritten after every pass over the channels."
 
 [[sidecar]]
+id = "tailscale-status"
+version = 1
+path = "/run/ados/tailscale.json"
+max_age_ms = 30000
+writer = "ados-supervisor, ados-control"
+rust_const = "ados_protocol::paths::tailscale_status_json"
+description = "Tailscale state on this node: installed and version, backend state, pending login URL, MagicDNS name and tailnet, tailnet IPs, whether the tailnet issues HTTPS certificates, the HTTPS publish (serve) state and mode, and the install job. Rewritten every ten seconds and right after every remote-access action."
+
+[[sidecar]]
 id = "air-relay"
 version = 1
 path = "/run/ados/air-relay.json"
@@ -402,14 +394,6 @@ path = "/run/ados/wifi-powersave.json"
 max_age_ms = 120000
 writer = "ados-supervisor"
 description = "WiFi power-save runtime reconciler state per station interface."
-
-[[sidecar]]
-id = "wfb_failover"
-version = 1
-path = "/run/ados/wfb_failover.json"
-max_age_ms = 10000
-writer = "ados-supervisor"
-description = "Local-bind to cloud-relay failover state."
 
 [[sidecar]]
 id = "wfb-pair-proof"
@@ -656,22 +640,6 @@ writer = "ados-net"
 description = "The setup access-point guard's last decision and the interface it resolved."
 
 [[sidecar]]
-id = "logd-push-request"
-version = 1
-path = "/run/ados/logd-push-request.json"
-writer = "ados-control"
-rust_const = "ados_cloud::log_push::PUSH_REQUEST_PATH"
-description = "An operator's log-push request for the cloud service to consume: the window selector and a request id."
-
-[[sidecar]]
-id = "logd-push-result"
-version = 1
-path = "/run/ados/logd-push-result.json"
-writer = "ados-cloud"
-rust_const = "ados_cloud::log_push::PUSH_RESULT_PATH"
-description = "The cloud service's outcome for the last log-push request, keyed by its request id."
-
-[[sidecar]]
 id = "lcd-latency"
 version = 1
 path = "/run/ados/lcd-latency.json"
@@ -787,11 +755,6 @@ owner = "ados-control"
 id = "buttons"
 path = "/run/ados/buttons.sock"
 owner = "ados-hid"
-
-[[socket]]
-id = "cloud-publish"
-path = "/run/ados/cloud-publish.sock"
-owner = "ados-cloud"
 
 [[socket]]
 id = "crsf-cmd"

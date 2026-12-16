@@ -1,5 +1,6 @@
 //! The page render context: [`PageContext`] and the per-block structs it
-//! nests for link, drone, flight-controller, cloud, pairing and role state.
+//! nests for link, drone, flight-controller, remote reach, pairing and role
+//! state.
 
 use super::status_ctx::{
     DeviceCtx, DiagnosticsCtx, HardwareItem, HoppingCtx, MeshCtx, NetworkCtx, SystemCtx, UplinkCtx,
@@ -161,29 +162,50 @@ pub struct FcCtx {
     pub battery_history: Vec<Option<f64>>,
 }
 
-/// Cloud-relay / Mission Control pairing state (`cloud` state block + the
-/// snapshot `cloud` block the uplink surfaces read).
-#[derive(Debug, Clone, Default)]
-pub struct CloudCtx {
-    /// Whether Mission Control has claimed this node.
-    pub paired: bool,
-    /// Six-character pair code (cloud or local source).
-    pub pair_code: Option<String>,
-    pub latency_ms: Option<f64>,
-    pub rtt_ms: Option<f64>,
-    pub broadcasting: bool,
-    /// MQTT transport state (`connected`, `connecting`, …). `None` = not reported.
-    pub mqtt_state: Option<String>,
-    /// HTTP heartbeat state (`ok`, `connecting`, …). `None` = not reported.
-    pub http_state: Option<String>,
-    /// The paired drone id once the cloud relay has bound one.
-    pub drone_id: Option<String>,
+/// Tailscale's state on this node, from the `tailscale-status` sidecar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TailscaleReach {
+    /// No fresh sidecar: nothing says either way.
+    #[default]
+    Unknown,
+    /// Tailscale is not installed.
+    Absent,
+    /// Installed but not logged in.
+    NeedsLogin,
+    /// Logged in, waiting for the tailnet admin to approve the node.
+    WaitingApproval,
+    /// Connected to the tailnet.
+    Running,
 }
 
-/// The local pairing code + pairing-window state (`pairing` state block).
+/// Remote reach and the Mission Control pairing state: whether Mission Control
+/// has claimed this node, and the node's Tailscale state.
+#[derive(Debug, Clone, Default)]
+pub struct RemoteCtx {
+    /// Whether Mission Control has claimed this node.
+    pub paired: bool,
+    pub tailscale: TailscaleReach,
+    /// The node's MagicDNS name, e.g. `drone-1.example-tailnet.ts.net`.
+    pub tailscale_name: Option<String>,
+    /// The node's first tailnet address.
+    pub tailscale_ip: Option<String>,
+    /// The node's HTTPS address on the tailnet while the publish is on.
+    pub tailscale_url: Option<String>,
+}
+
+impl RemoteCtx {
+    /// The node's short tailnet name: the first label of its MagicDNS name.
+    pub fn tailscale_short_name(&self) -> Option<&str> {
+        self.tailscale_name
+            .as_deref()
+            .and_then(|n| n.split('.').next())
+            .filter(|n| !n.is_empty())
+    }
+}
+
+/// The pairing-window state (`pairing` state block).
 #[derive(Debug, Clone, Default)]
 pub struct PairingCtx {
-    pub code: Option<String>,
     /// Whether a local pairing window is currently open.
     pub window_active: bool,
     /// Seconds remaining on the open pairing window.
@@ -222,7 +244,7 @@ pub struct PageContext {
     pub drone: DroneCtx,
     pub paired_drone: PairedDroneCtx,
     pub fc: FcCtx,
-    pub cloud: CloudCtx,
+    pub remote: RemoteCtx,
     pub pairing: PairingCtx,
     pub role: RoleCtx,
     pub mesh: MeshCtx,
@@ -248,23 +270,22 @@ pub struct PageContext {
 pub const DEFAULT_MISSION_CONTROL_URL: &str = "https://command.altnautica.com";
 
 impl PageContext {
-    /// The pair code every pairing surface shows: the local pairing window's
-    /// code, else the cloud one. `None` when neither is known.
-    pub fn pair_code(&self) -> Option<&str> {
-        self.pairing
-            .code
+    /// The address Mission Control adds this node at: its tailnet HTTPS
+    /// address while the publish is on, else its LAN host.
+    pub fn pair_host(&self) -> Option<&str> {
+        self.remote
+            .tailscale_url
             .as_deref()
-            .filter(|s| !s.is_empty())
-            .or_else(|| self.cloud.pair_code.as_deref().filter(|s| !s.is_empty()))
+            .or(self.lan_host.as_deref())
+            .map(str::trim)
+            .filter(|h| !h.is_empty())
     }
 
-    /// The Mission Control pairing deep link for `code`:
-    /// `<mission control>/pair?code=<CODE>`, plus `&host=<lan host>` when the
-    /// node's LAN name is known. Mission Control's `/pair` route reads exactly
-    /// these two parameters and opens its pairing dialog pre-filled, so a phone
-    /// that scans the panel QR lands on the claim, not on a page that drops the
-    /// code.
-    pub fn pair_deep_link(&self, code: &str) -> String {
+    /// The Mission Control link that opens Add a node prefilled for this node:
+    /// `<mission control>/pair?url=<tailnet https url>` while the HTTPS publish
+    /// is on, else `<mission control>/pair?host=<lan host>`, else the bare
+    /// `/pair` route when no reach name is known.
+    pub fn pair_deep_link(&self) -> String {
         let base = self
             .mission_control_url
             .as_deref()
@@ -272,23 +293,24 @@ impl PageContext {
             .unwrap_or(DEFAULT_MISSION_CONTROL_URL)
             .trim()
             .trim_end_matches('/');
-        let code: String = code
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|c| c.to_ascii_uppercase())
-            .collect();
-        let mut url = format!("{base}/pair?code={code}");
-        if let Some(host) = self.lan_host.as_deref().map(str::trim) {
-            let host: String = host
+        let clean = |s: &str| -> String {
+            s.trim()
                 .chars()
-                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
-                .collect();
-            if !host.is_empty() {
-                url.push_str("&host=");
-                url.push_str(&host);
-            }
+                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '/'))
+                .collect()
+        };
+        let (key, value) = match (
+            self.remote.tailscale_url.as_deref(),
+            self.lan_host.as_deref(),
+        ) {
+            (Some(url), _) if url.starts_with("https://") => ("url", clean(url)),
+            (_, Some(host)) => ("host", clean(host)),
+            _ => return format!("{base}/pair"),
+        };
+        if value.is_empty() {
+            return format!("{base}/pair");
         }
-        url
+        format!("{base}/pair?{key}={value}")
     }
 
     /// The setup wizard URL on this node: its LAN host when the setup service

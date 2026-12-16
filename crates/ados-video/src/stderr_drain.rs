@@ -1,4 +1,4 @@
-//! Plain rate-limited stderr drain for the encoder / cloud-push / SEI-tap
+//! Plain rate-limited stderr drain for the encoder / SEI-tap
 //! subprocesses.
 //!
 //! These are the children that are NOT the wfb tap: they have no `-progress`

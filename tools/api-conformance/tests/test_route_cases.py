@@ -15,7 +15,6 @@ def test_registry_covers_the_migrated_routes():
         "status",
         "telemetry",
         "pairing-info",
-        "pairing-code",
         "commands",
     }
     wave1 = {
@@ -28,7 +27,6 @@ def test_registry_covers_the_migrated_routes():
         "wfb",
         "wfb-history",
         "wfb-pair",
-        "wfb-pair-failover-status",
     }
     assert seeded <= names, f"missing seeded routes: {seeded - names}"
     assert wave1 <= names, f"missing wave-1 routes: {wave1 - names}"
@@ -79,12 +77,6 @@ def test_write_routes_are_sandboxed():
     for name in ("params-write", "signing-enroll-fc", "service-restart"):
         case = case_by_name(name)
         assert case is not None and case.require_sandbox is True
-
-
-def test_pairing_code_masks_the_regenerated_code():
-    case = case_by_name("pairing-code")
-    assert case is not None
-    assert "code" in case.extra_volatile
 
 
 def test_status_masks_the_health_block_numerics():

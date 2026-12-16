@@ -6,7 +6,7 @@
 //! air side. It owns the full lifecycle: cold start, the health tick whose
 //! period is every ladder's one fixed retry interval
 //! ([`crate::recovery::RETRY_INTERVAL`]: pipeline restart, encoder respawn,
-//! cloud push, wfb tap, vision tap, SEI tap, secondary legs), the
+//! wfb tap, vision tap, SEI tap, secondary legs), the
 //! camera-hotplug-woken retry from the error state, and the RAII teardown of
 //! every child process on shutdown.
 //!
@@ -106,7 +106,7 @@ pub struct VideoOrchestrator {
     pub(crate) config: AgentVideoConfig,
     pub(crate) camera_cfg: CameraConfig,
     /// The resolved video legs this node serves. The primary leg (`main`) is
-    /// driven by the inline pipeline below (encoder / wfb / cloud / vision);
+    /// driven by the inline pipeline below (encoder / wfb / vision);
     /// secondary legs are additional mediamtx paths (`sourceOnDemand` pulls)
     /// added to the mediamtx config so mediamtx serves each at `:8889/<id>/whep`
     /// independently — one dead secondary source cannot wedge the primary or a
@@ -136,7 +136,6 @@ pub struct VideoOrchestrator {
     /// swept for, or reported unhealthy. Re-derived from the built argv on every
     /// (re)start, never from config.
     pub(crate) encoder_emits_wfb_rtp: bool,
-    pub(crate) cloud_push: Option<ManagedProcess>,
     pub(crate) sei_tap: Option<ManagedProcess>,
     /// The vision frame tap leg: the bound socket plus the decoder it runs
     /// while a vision engine is attached (see [`crate::tap_lazy`]). Spawned
@@ -147,11 +146,6 @@ pub struct VideoOrchestrator {
     /// (`framebus://<id>` legs), one per camera.
     pub(crate) framebus_feeds: crate::framebus_input::Feeds,
     pub(crate) wfb_tee_progress: ProgressTracker,
-    /// Output-progress clock for the cloud relay push. Process liveness is
-    /// never proof of work: a cloud push wedged on a half-open relay socket
-    /// holds its PID and pushes nothing, and the health check used to accept
-    /// exactly that as healthy.
-    pub(crate) cloud_push_progress: ProgressTracker,
     /// When the current SEI tap session began, or `None` when no tap is
     /// running. A session's `ffmpeg` is expected to EXIT, so `!is_running()` is
     /// its correct respawn trigger — but a session that never returns (an RTSP
@@ -195,7 +189,6 @@ pub struct VideoOrchestrator {
     /// only: every ladder retries on the next health tick however high these
     /// climb, and each is cleared by the attempt that succeeds.
     pub(crate) restart_count: u32,
-    pub(crate) cloud_restart_count: u32,
     pub(crate) wfb_tee_restart_count: u32,
     pub(crate) vision_tap_restart_count: u32,
     /// Encoder-ONLY respawns since this service started: every time an
@@ -342,12 +335,10 @@ impl VideoOrchestrator {
             secondary_encoders: Vec::new(),
             wfb_tee: None,
             encoder_emits_wfb_rtp: false,
-            cloud_push: None,
             sei_tap: None,
             vision_tap: None,
             framebus_feeds: crate::framebus_input::Feeds::default(),
             wfb_tee_progress: ProgressTracker::new(),
-            cloud_push_progress: ProgressTracker::new(),
             sei_tap_started_at: None,
             last_cameras: DiscoveryResult::empty(),
             encoder_type: None,
@@ -362,7 +353,6 @@ impl VideoOrchestrator {
             source_wait: None,
             input_respawn_unproven: false,
             restart_count: 0,
-            cloud_restart_count: 0,
             wfb_tee_restart_count: 0,
             vision_tap_restart_count: 0,
             encoder_respawns: 0,

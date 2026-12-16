@@ -9,7 +9,6 @@ use crate::graphics::thresholds;
 use crate::pages::{ArmState, DroneCtx, MeshCtx, MeshState, RoleCtx};
 use crate::widgets::{draw_big_number, draw_tile};
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_drone_tile(
     canvas: &mut Canvas,
     palette: &Palette,
@@ -18,7 +17,6 @@ pub(super) fn draw_drone_tile(
     w: i32,
     h: i32,
     drone: &DroneCtx,
-    code: &str,
 ) {
     let device_id = drone.device_id.as_deref();
     let fc_mode = drone.fc_mode.as_deref();
@@ -45,19 +43,6 @@ pub(super) fn draw_drone_tile(
             by + (bh - eh as i32) / 2 - 6,
             palette.text_secondary,
         );
-        if !code.is_empty() {
-            let code_str = format!("pair: {code}");
-            let code_font = LoadedFont::new(FontFace::MonoBold, 12);
-            let cw = code_font.text_size(&code_str).0 as i32;
-            text(
-                canvas,
-                &code_font,
-                &code_str,
-                bx + (bw - cw) / 2,
-                by + (bh - eh as i32) / 2 + 14,
-                palette.text_tertiary,
-            );
-        }
         return;
     }
 

@@ -2,7 +2,6 @@ import {
   BatteryMedium,
   Wrench,
   Boxes,
-  Cloud,
   Cpu,
   Eye,
   Fingerprint,
@@ -10,6 +9,7 @@ import {
   HeartPulse,
   Lock,
   Monitor,
+  Network,
   Radar,
   Route,
   ShieldAlert,
@@ -43,14 +43,14 @@ type SettingsGroup =
   | "Identity"
   | "Link & network"
   | "Video & vision"
-  | "Cloud & remote"
+  | "Remote access"
   | "System & safety";
 
 const GROUP_ORDER: readonly SettingsGroup[] = [
   "Identity",
   "Link & network",
   "Video & vision",
-  "Cloud & remote",
+  "Remote access",
   "System & safety",
 ];
 
@@ -58,7 +58,7 @@ const GROUP_LABEL_KEYS: Record<SettingsGroup, ParseKeys> = {
   "Identity": "layout.settings.groupIdentity",
   "Link & network": "layout.settings.groupLink",
   "Video & vision": "layout.settings.groupVideo",
-  "Cloud & remote": "layout.settings.groupCloud",
+  "Remote access": "layout.settings.groupRemote",
   "System & safety": "layout.settings.groupSystem",
 };
 
@@ -192,13 +192,13 @@ const SECTIONS: SectionLink[] = [
     // Swarm coordination is a drone-fleet surface.
     allow: ["drone"],
   },
-  // CLOUD & REMOTE
+  // REMOTE ACCESS
   {
-    to: "/settings/cloud",
-    labelKey: "nav.cloud",
-    icon: Cloud,
-    blurbKey: "layout.settings.cloudBlurb",
-    group: "Cloud & remote",
+    to: "/settings/remote-access",
+    labelKey: "nav.remoteAccess",
+    icon: Network,
+    blurbKey: "layout.settings.remoteAccessBlurb",
+    group: "Remote access",
   },
   // SYSTEM & SAFETY
   {

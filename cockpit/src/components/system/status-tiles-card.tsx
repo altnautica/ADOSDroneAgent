@@ -1,5 +1,5 @@
 // The node's one-glance status row on the System screen: FC/MAV, hardware,
-// video, network, cloud posture and pairing, built by the pure `buildTiles`
+// video, network, remote access and pairing, built by the pure `buildTiles`
 // rules. Polls its own reads, so the System screen mounts it with no props.
 
 import { useCallback } from "react";
@@ -24,7 +24,6 @@ const SEVERITY_TONE: Record<Severity, Tone | undefined> = {
 
 interface PairingLite {
   paired?: boolean;
-  pairing_code?: string | null;
 }
 
 export function StatusTilesCard() {
@@ -51,9 +50,10 @@ export function StatusTilesCard() {
     status: setup.data ?? undefined,
     fcVariant: heartbeat.data?.fcVariant,
     fcReachable: heartbeat.data?.fcReachable,
+    remote: heartbeat.data?.remote_access,
     pairing:
       pairing.data && typeof pairing.data.paired === "boolean"
-        ? { paired: pairing.data.paired, pairing_code: pairing.data.pairing_code ?? null }
+        ? { paired: pairing.data.paired }
         : undefined,
   });
 

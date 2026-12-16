@@ -120,6 +120,17 @@ pub(crate) struct InstallDto {
     failure_reason: Option<String>,
     permissions: BTreeMap<String, GrantDto>,
     revocation_pending: bool,
+    /// A newer registry version this install has not taken (one the operator
+    /// must approve, or any newer version of a pinned install or one with
+    /// auto-update off); `null` when it is current or unchecked.
+    update_available: Option<UpdateAvailableDto>,
+}
+
+/// A newer version the registry publishes for an install.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "PluginUpdateAvailable")]
+pub(crate) struct UpdateAvailableDto {
+    version: String,
 }
 
 impl From<&PluginInstall> for InstallDto {
@@ -149,6 +160,12 @@ impl From<&PluginInstall> for InstallDto {
                 })
                 .collect(),
             revocation_pending: install.revocation_pending,
+            update_available: install
+                .update_available
+                .as_ref()
+                .map(|u| UpdateAvailableDto {
+                    version: u.version.clone(),
+                }),
         }
     }
 }

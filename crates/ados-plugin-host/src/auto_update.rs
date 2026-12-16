@@ -16,10 +16,13 @@
 //! * **notify**: a major bump, a permission change, a change to what the
 //!   plugin can run (risk, declared services, spawn allowlist, binaries,
 //!   payload files), a board the new version drops, or a different signer
-//!   (another key, or an unsigned archive for a signed install). The operator
-//!   gets an `update_available` notice and decides; a signer change needs a
-//!   remove and a fresh install.
-//! * **skipped**: pinned, auto-update off, nothing newer, or no registry row.
+//!   (another key, or an unsigned archive for a signed install). The notice is
+//!   recorded on the install (its last attempt, and the version as
+//!   `update_available`, which the plugin routes serve) and the operator
+//!   decides; a signer change needs a remove and a fresh install.
+//! * **skipped**: pinned or auto-update off (a newer version is still recorded
+//!   as `update_available`), nothing newer, or no registry row (either clears
+//!   it).
 //!   The whole cycle is also deferred while the vehicle counts as armed
 //!   (unknown or stale state counts as armed): an update stops the plugin,
 //!   and a plugin feeding pose or setpoints must not stop in the air. The
@@ -31,9 +34,9 @@
 //!   enable every [`ENABLE_RETRY_INTERVAL`] until it succeeds or the operator
 //!   enables, disables or removes the plugin.
 //!
-//! The engine is transport-free: the registry query, the archive download and
-//! the notice go through [`UpdateSource`], which the service holding the
-//! pairing credentials implements. A cycle is planned under the supervisor
+//! The engine is transport-free: the registry query and the archive download
+//! go through [`UpdateSource`] ([`crate::registry::RegistryUpdateSource`] on a
+//! node). A cycle is planned under the supervisor
 //! lock ([`plan_cycle`]), each archive is fetched without it
 //! ([`fetch_planned`]), and the install re-takes it ([`install_planned`]), so
 //! a large download never blocks another lifecycle call.
@@ -85,8 +88,8 @@ pub struct VersionRow {
 /// blocking pool alongside the supervisor's own filesystem and `systemctl`
 /// work.
 pub trait UpdateSource: Send + Sync {
-    /// Whether the registry can be queried at all (paired, a registry URL
-    /// known). `false` skips the whole cycle.
+    /// Whether the registry can be queried at all (a registry URL is set and
+    /// reachable). `false` skips the whole cycle.
     fn ready(&self) -> bool;
     /// The newest version row for `plugin_id`, `Ok(None)` when the registry
     /// has no row. Implementations fetch the registry payload and hand it to
@@ -94,8 +97,6 @@ pub trait UpdateSource: Send + Sync {
     fn latest(&self, plugin_id: &str) -> Result<Option<VersionRow>, String>;
     /// Download `url` (allowlist + size cap) and verify it against `sha256`.
     fn download(&self, url: &str, sha256: &str) -> Result<Vec<u8>, String>;
-    /// Deliver an `update_available` notice to the operator.
-    fn notify(&self, notice: &Value);
 }
 
 /// What one plugin's check did.
@@ -171,8 +172,20 @@ pub struct FetchedArchive {
 #[derive(Debug)]
 pub enum FetchStop {
     Skipped,
-    Notify { version: String, notice: Value },
-    Failed { version: String, error: String },
+    /// The registry has nothing newer (or no row): clears `update_available`.
+    Current,
+    /// Newer, but pinned or with auto-update off: recorded, never installed.
+    Available {
+        version: String,
+    },
+    Notify {
+        version: String,
+        notice: Value,
+    },
+    Failed {
+        version: String,
+        error: String,
+    },
 }
 
 /// The enabled installs to check this cycle. Runs under the supervisor lock.
@@ -241,8 +254,8 @@ pub fn run_cycle_shared(
         let mut guard = lock();
         let id = planned.install.plugin_id;
         let outcome = match fetched {
-            Ok(fetched) => install_planned(&mut guard, fetched, source, board),
-            Err(stop) => conclude_stop(&mut guard, &id, stop, source),
+            Ok(fetched) => install_planned(&mut guard, fetched, board),
+            Err(stop) => conclude_stop(&mut guard, &id, stop),
         };
         stamp_check(&mut guard, &id);
         results.push((id, outcome));
@@ -252,9 +265,9 @@ pub fn run_cycle_shared(
 
 /// Retry pending enables every [`ENABLE_RETRY_INTERVAL`], and run the check
 /// once after [`FIRST_CHECK_DELAY`] and then every [`DAILY_INTERVAL`], until
-/// `shutdown` turns true. A cycle whose source is not ready (unpaired) is
-/// skipped, not retried early. A cycle deferred because the vehicle counts as
-/// armed keeps its due time, so it runs at the first recheck after disarm.
+/// `shutdown` turns true. A cycle whose source is not ready (registry
+/// unreachable) or that is deferred because the vehicle counts as armed keeps
+/// its due time, so it runs at the first recheck that can.
 pub async fn run_daily_loop(
     supervisor: Arc<Mutex<PluginSupervisor>>,
     source: Arc<dyn UpdateSource>,
@@ -273,23 +286,27 @@ pub async fn run_daily_loop(
             }
         }
         let cycle_due = tokio::time::Instant::now() >= next_cycle;
-        let run_cycle_now = cycle_due && source.ready();
-        if cycle_due && !run_cycle_now {
-            tracing::debug!("auto_update_skip_unpaired");
-        }
         let (sup, src, board, probe) = (
             Arc::clone(&supervisor),
             Arc::clone(&source),
             board.clone(),
             Arc::clone(&probe),
         );
+        // The readiness probe can resolve and dial, so it runs on the blocking
+        // pool with the cycle.
         let joined = tokio::task::spawn_blocking(move || {
             retry_pending_enables(&mut sup.lock().unwrap_or_else(|p| p.into_inner()));
+            let run_cycle_now = cycle_due && src.ready();
+            if cycle_due && !run_cycle_now {
+                tracing::debug!("auto_update_skip_registry_unreachable");
+            }
             run_cycle_now
                 .then(|| run_cycle_shared(&sup, src.as_ref(), board.as_ref(), probe.as_ref()))
         })
         .await;
-        let deferred = matches!(joined, Ok(Some(None)));
+        // Deferred (armed) or not run (registry unreachable): the cycle keeps
+        // its due time and runs at the first recheck that can.
+        let deferred = matches!(joined, Ok(Some(None)) | Ok(None));
         if cycle_due && !deferred {
             next_cycle = tokio::time::Instant::now() + DAILY_INTERVAL;
         }

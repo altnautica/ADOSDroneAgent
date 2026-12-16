@@ -211,9 +211,9 @@
     "roles": null
   },
   {
-    "key": "settings-cloud",
-    "path": "/settings/cloud",
-    "label": "Cloud",
+    "key": "settings-remote-access",
+    "path": "/settings/remote-access",
+    "label": "Remote access",
     "profiles": null,
     "roles": null
   },

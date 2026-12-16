@@ -29,10 +29,8 @@ def test_native_status_composes_from_native_routes():
             "name": "my-mac",
             "profile": "workstation",
             "paired": True,
-            "pairing_code": None,
             "mdns_host": "ados-abcd12.local",
         },
-        "/api/config": {"server": {"mode": "local"}},
     }
 
     def fake_call(method: str, path: str, **_k):
@@ -52,7 +50,6 @@ def test_native_status_composes_from_native_routes():
     assert data["version"] == "1.2.3"
     assert data["paired"] is True
     assert data["lan_host"] == "ados-abcd12.local"
-    assert data["cloud_choice"]["mode"] == "local"
     assert data["network"]["api_port"] == 8082
     assert data["completion_percent"] == "unknown"
 
@@ -66,7 +63,7 @@ def test_uninstall_macos_boots_out_agents_and_purges(tmp_path, monkeypatch):
     (ados_home / "bin").mkdir(parents=True)
     launch_agents = home / "Library" / "LaunchAgents"
     launch_agents.mkdir(parents=True)
-    for tail in ("supervisor", "control", "cloud", "logd"):
+    for tail in ("supervisor", "control", "logd"):
         (launch_agents / f"co.ados.{tail}.plist").write_text("x")
 
     monkeypatch.setattr(cli_uninstall.platform, "system", lambda: "Darwin")
@@ -90,8 +87,8 @@ def test_uninstall_macos_boots_out_agents_and_purges(tmp_path, monkeypatch):
     res = CliRunner().invoke(cli_main.cli, ["uninstall", "--purge", "--yes"])
     assert res.exit_code == 0, res.output
     # All four daemons booted out of the user's GUI domain.
-    assert len(booted) == 4
-    assert booted == [f"gui/501/co.ados.{t}" for t in ("supervisor", "control", "cloud", "logd")]
+    assert len(booted) == 3
+    assert booted == [f"gui/501/co.ados.{t}" for t in ("supervisor", "control", "logd")]
     # Plists removed, and --purge dropped ~/.ados entirely.
     assert not list(launch_agents.glob("co.ados.*.plist"))
     assert not ados_home.exists()

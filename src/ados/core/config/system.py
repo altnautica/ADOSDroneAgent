@@ -200,17 +200,6 @@ class PairingConfig(BaseModel):
     model_config = REBOOT_MODEL
 
     state_path: str = PAIRING_JSON.as_posix()
-    convex_url: str = ""  # Convex HTTP endpoint for cloud pairing
-    beacon_interval: int = Field(default=30, ge=5, le=3600)  # seconds
-    heartbeat_interval: int = Field(default=60, ge=5, le=3600)  # seconds
-    # Cloud pair beacon publishes the unpaired agent's short-lived
-    # pair code to ``convex_url`` so a GCS reached from any network
-    # (e.g. command.altnautica.com) can claim by code. Loop runs only
-    # while unpaired and gates on a non-empty ``convex_url`` — air-gap
-    # operators get a clean opt-out by setting ``server.mode = "local"``
-    # which clears the URL and stops every cloud-touching task at the
-    # same gate.
-    beacon_enabled: bool = True
 
 
 class DiscoveryConfig(BaseModel):

@@ -357,58 +357,6 @@
     },
     {
       "arguments": [],
-      "help": "Export a window of the store to the paired cloud account.\n\nThis is a thin front door: it records the request and lets the cloud service\ndo the export, upload, and mark. The cloud service refuses the push when the\nagent is in local mode, is not cloud-paired, or has cloud log push disabled,\nwhich is the correct state for an agent that has nothing to sync. By default\nthe command waits a few seconds for the result and prints what was pushed;\n``--no-wait`` returns as soon as the request is recorded.\n\nThe request file lives under the root-owned runtime dir: root records it\ndirectly, while a non-root operator hands the write to the running agent on\nloopback and only falls back to the direct seam if the agent is unreachable.",
-      "options": [
-        {
-          "default": null,
-          "flags": [
-            "--session"
-          ],
-          "help": "Restrict the window to one session id.",
-          "required": false,
-          "type": "integer"
-        },
-        {
-          "default": null,
-          "flags": [
-            "--since"
-          ],
-          "help": "Lower bound: a relative -5m/-2h/-1d, an epoch-us integer, or an ISO timestamp.",
-          "required": false,
-          "type": "text"
-        },
-        {
-          "default": null,
-          "flags": [
-            "--kinds"
-          ],
-          "help": "Comma-separated subset of logs,metrics,events,hw. Default: all four.",
-          "required": false,
-          "type": "text"
-        },
-        {
-          "default": false,
-          "flags": [
-            "--no-wait"
-          ],
-          "help": "Return as soon as the push is requested, without waiting for the result.",
-          "required": false,
-          "type": "boolean"
-        },
-        {
-          "default": false,
-          "flags": [
-            "--json"
-          ],
-          "help": "Print the raw result envelope.",
-          "required": false,
-          "type": "boolean"
-        }
-      ],
-      "path": "logs push"
-    },
-    {
-      "arguments": [],
       "help": "Keyset-paginated rows across the logs, events, metrics, or hardware tables.",
       "options": [
         {
@@ -1651,22 +1599,6 @@
     },
     {
       "arguments": [],
-      "help": "Show local-bind to cloud-relay failover state.",
-      "options": [
-        {
-          "default": false,
-          "flags": [
-            "--json"
-          ],
-          "help": "Emit JSON.",
-          "required": false,
-          "type": "boolean"
-        }
-      ],
-      "path": "radio pair failover-status"
-    },
-    {
-      "arguments": [],
       "help": "Open a local-radio bind window. Drives the upstream wfb-ng bind protocol via the agent's REST. Returns the terminal session state when the protocol completes (≤60s).",
       "options": [
         {
@@ -1870,6 +1802,95 @@
         }
       ],
       "path": "record stop"
+    },
+    {
+      "arguments": [],
+      "help": "Reach this node from anywhere over your tailnet.",
+      "options": [],
+      "path": "remote"
+    },
+    {
+      "arguments": [],
+      "help": "Tailscale on this node.",
+      "options": [],
+      "path": "remote tailscale"
+    },
+    {
+      "arguments": [],
+      "help": "Log this node in to your tailnet.",
+      "options": [
+        {
+          "default": null,
+          "flags": [
+            "--auth-key"
+          ],
+          "help": "Log in with this auth key instead of a login link (or set ADOS_TAILSCALE_AUTH_KEY). Never echoed.",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "path": "remote tailscale connect"
+    },
+    {
+      "arguments": [
+        {
+          "name": "state",
+          "required": true
+        }
+      ],
+      "help": "Publish this node over HTTPS on the tailnet (on), or stop (off).",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--yes",
+            "-y"
+          ],
+          "help": "Do not ask before stopping.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "remote tailscale https"
+    },
+    {
+      "arguments": [],
+      "help": "Install Tailscale with its official install script.",
+      "options": [],
+      "path": "remote tailscale install"
+    },
+    {
+      "arguments": [],
+      "help": "Log this node out of the tailnet.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--yes",
+            "-y"
+          ],
+          "help": "Do not ask first.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "remote tailscale logout"
+    },
+    {
+      "arguments": [],
+      "help": "Show Tailscale's state on this node.",
+      "options": [
+        {
+          "default": false,
+          "flags": [
+            "--json"
+          ],
+          "help": "Output JSON for scripts.",
+          "required": false,
+          "type": "boolean"
+        }
+      ],
+      "path": "remote tailscale status"
     },
     {
       "arguments": [],

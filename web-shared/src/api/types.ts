@@ -2,6 +2,7 @@
 // have no generated type yet. The setup-status types are generated from the
 // agent's response schemas into `@/shared/agent-api.generated`.
 
+import type { RemoteAccessSummary } from "../agent-api.generated";
 import type { PairRearm } from "../hud/status-pill";
 
 export type Profile =
@@ -36,7 +37,7 @@ export interface RegulatoryInfo {
 export interface DashboardSnapshot {
   video: VideoSnapshot;
   fc: FcSnapshot;
-  cloud: CloudSnapshot;
+  node: NodeSnapshot;
 }
 
 export interface VideoSnapshot {
@@ -70,12 +71,9 @@ export interface FcSnapshot {
   last_heartbeat: string | null;
 }
 
-/** The cloud posture from config plus the live pairing code. The relay's own
- *  link state is not part of the snapshot. */
-export interface CloudSnapshot {
-  mode: string | null;
+/** The node's identity in the snapshot. */
+export interface NodeSnapshot {
   drone_id: string;
-  pairing_code: string;
 }
 
 // /api/status (lightweight heartbeat used by the placeholder + sanity)
@@ -99,6 +97,8 @@ export interface AgentHeartbeat {
   /** An MSP FC's armed flag, read by the agent off a recent status reply to a
    *  poller on the MSP proxy; null when none was read lately (unknown). */
   fcMspArmed?: boolean | null;
+  /** Tailscale and Cloudflare tunnel state, in one line each. */
+  remote_access?: RemoteAccessSummary;
   /** Short link hint: "none" | "no_heartbeat" | "msp_detected". */
   fcLinkHint?: string;
   /** Honest FC reachability: MAVLink alive, or a serial FC identified over MSP.
@@ -252,15 +252,6 @@ export interface AgentConfig {
       rotation?: number;
       hflip?: boolean;
       vflip?: boolean;
-    };
-  };
-  server?: {
-    mode?: string;
-    self_hosted?: {
-      url?: string;
-      mqtt_broker?: string;
-      mqtt_port?: number;
-      api_key?: string;
     };
   };
   // GET /api/config redacts secrets: api_key comes back as the "***" sentinel

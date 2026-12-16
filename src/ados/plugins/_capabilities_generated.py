@@ -61,8 +61,6 @@ AGENT_CAPABILITIES: frozenset[str] = frozenset(
         "mcp.expose",
         "hardware.gpu",
         "network.listen",
-        "cloud.publish",
-        "cloud.records",
         "node.info.read",
         "follow.beacon.read",
     }
@@ -118,8 +116,6 @@ ENFORCED_AGENT_CAPABILITIES: frozenset[str] = frozenset(
         "mcp.expose",
         "hardware.gpu",
         "network.listen",
-        "cloud.publish",
-        "cloud.records",
         "node.info.read",
         "follow.beacon.read",
     }
@@ -490,20 +486,6 @@ CAPABILITY_CATALOG: dict[str, dict[str, str]] = {
         "risk": "high",
         "risk_reason": "Opens a network entry point into a plugin process on the agent host. Enforced by the generated unit: every plugin unit carries SocketBindDeny=any, and only a granted service unit gets SocketBindAllow for its declared ports. The mdns.advertise host method is gated on it at dispatch and publishes only a declared port.",
     },
-    "cloud.publish": {
-        "label": "Publish data to the cloud relay",
-        "description": "Lets the plugin publish small messages (at most 64 KiB each) on its own cloud stream through the agent's cloud relay, so a signed-in operator can receive them off the local network. Publishing detections onto the shared detection topic additionally needs vision.detection.publish.",
-        "category": "data_network",
-        "risk": "medium",
-        "risk_reason": "Sends plugin data off the aircraft to the cloud under the device's identity.",
-    },
-    "cloud.records": {
-        "label": "Store records in the operator's cloud account",
-        "description": "Lets the plugin write small JSON records (at most 64 KiB each) into its own collection in the operator's cloud account, where the plugin's GCS half can read them back.",
-        "category": "data_network",
-        "risk": "medium",
-        "risk_reason": "Persists plugin data off the aircraft under the device's identity; confined to the plugin's own namespace.",
-    },
     "node.info.read": {
         "label": "Read this node's hardware and role facts",
         "description": "Lets the plugin read what kind of node it runs on: the node profile, the board and whether it has a neural accelerator, the ground-station role, whether the camera pipeline is up, and the main video stream's size and frame rate. Read-only facts; no telemetry, imagery, credentials or configuration values.",
@@ -540,7 +522,6 @@ GCS_CAPABILITIES: frozenset[str] = frozenset(
         "recording.write",
         "mission.read",
         "mission.write",
-        "cloud.read",
         "perception.read",
         "perception.subscribe",
         "mcp.expose",
@@ -548,6 +529,5 @@ GCS_CAPABILITIES: frozenset[str] = frozenset(
         "event.subscribe",
         "ui.slot.node-agent-page",
         "ui.slot.node-surface",
-        "cloud.records",
     }
 )

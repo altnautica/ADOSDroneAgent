@@ -77,6 +77,8 @@ pub enum ResourceId {
     ConfigSchema,
     McpStatus,
     PairingInfo,
+    /// `GET /api/remote-access/tailscale` (the Remote access page).
+    Tailscale,
     PinStatus,
     WifiStatus,
     WifiConfigured,
@@ -91,8 +93,8 @@ pub enum ResourceId {
     /// `GET /api/v1/setup/hardware-check` (the System tab's item list).
     HardwareCheck,
     /// `GET /api/v1/setup/status` read by a settings page that needs fields
-    /// the global dashboard model does not keep (profile source, cloud
-    /// choice, remote access, regulatory posture, LAN host).
+    /// the global dashboard model does not keep (profile source,
+    /// remote access, regulatory posture, LAN host).
     SetupStatus,
     /// `GET /api/v1/sensors` (the Sensors settings page's hub card).
     SensorsStatus,

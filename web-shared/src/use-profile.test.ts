@@ -16,7 +16,7 @@ describe("probeProfile", () => {
       .fn()
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ profile: "drone", pairing_code: null }), {
+        new Response(JSON.stringify({ profile: "drone", paired: false }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),

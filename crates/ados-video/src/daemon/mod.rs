@@ -3,8 +3,7 @@
 //! Resolves the agent video config, gates on the profile + mode (a
 //! ground-station node or a `video.mode: disabled` rig exits cleanly with no
 //! pipeline), wires the shutdown + camera-hotplug signals, cold-starts the
-//! pipeline, opts into cloud push when a relay URL is configured, and hands the
-//! orchestrator its run loop.
+//! pipeline, and hands the orchestrator its run loop.
 
 mod signals;
 
@@ -73,7 +72,6 @@ async fn run_async() {
     tracing::info!(
         mode = %config.mode,
         profile = ?config.profile,
-        cloud = config.cloud_enabled(),
         sei_latency = config.wfb.sei_latency,
         "ados-video resolved config"
     );
@@ -89,7 +87,6 @@ async fn run_async() {
         return;
     }
 
-    let cloud_enabled = config.cloud_enabled();
     // Probe the encoder environment on the blocking pool before constructing
     // the orchestrator: the probe shells `gst-inspect-1.0` up to three times
     // and is slow on a cold SBC page cache, so it must not run on a reactor
@@ -138,10 +135,7 @@ async fn run_async() {
     // Cold start. A failed start lands the orchestrator in Error; the run
     // loop's retry-from-error path then takes over (USB hotplug, late mediamtx,
     // etc.), so a cold-start failure is not fatal to the service.
-    let started = orch.start_stream().await;
-    if started && cloud_enabled {
-        orch.start_cloud_push().await;
-    }
+    orch.start_stream().await;
 
     orch.run(shutdown).await;
 }

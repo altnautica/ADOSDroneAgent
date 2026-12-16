@@ -2,8 +2,7 @@
 //!
 //! This module owns the cold-start sequence (`start_stream`) and every leaf
 //! spawn/teardown the orchestrator drives — the wfb radio tap, the decoupled
-//! vision tap, the headless SEI tap, and the cloud-relay push. Each spawn
-//! carries the
+//! vision tap, and the headless SEI tap. Each spawn carries the
 //! setpgid/killpg process-group ownership (via [`crate::process::ManagedProcess`])
 //! so a dropped future can never orphan a child onto a mediamtx publisher slot.
 //!
@@ -70,39 +69,6 @@ impl PrimaryCommand {
             }
         }
     }
-}
-
-/// The cloud-relay push's `ffmpeg` arguments: re-mux the local `main` stream to
-/// the relay with no transcode.
-///
-/// `-progress pipe:2` forces the status report to stderr as flushed `key=value`
-/// lines once per second. This is the liveness signal, not decoration: ffmpeg
-/// suppresses the status line entirely when stderr is not a tty, and
-/// `total_size=N` (bytes the muxer has written to the relay) is the only
-/// OUTPUT-side proof the push is still moving. Without it the health check had
-/// nothing but `is_running()`, and a cloud push wedged on a half-open relay
-/// socket is alive and mute — the exact state process liveness cannot see.
-///
-/// Pure and separate from the spawn so the sweep-classification test can feed
-/// the REAL command line in.
-pub fn cloud_push_args(local_rtsp: &str, push_url: &str) -> Vec<String> {
-    vec![
-        "-rtsp_transport".into(),
-        "tcp".into(),
-        "-timeout".into(),
-        "5000000".into(),
-        "-i".into(),
-        local_rtsp.to_string(),
-        "-c".into(),
-        "copy".into(),
-        "-f".into(),
-        "rtsp".into(),
-        "-rtsp_transport".into(),
-        "tcp".into(),
-        "-progress".into(),
-        "pipe:2".into(),
-        push_url.to_string(),
-    ]
 }
 
 #[cfg(test)]

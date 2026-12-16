@@ -23,6 +23,11 @@ ados-hal-probe = { workspace = true }
 ados-protocol = { workspace = true, features = ["tracing-layer"] }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
+# The installed plugin contract versions the aux identity frame states. The
+# lifecycle library only: none of the running host's services are linked.
+ados-plugin-host = { path = "../ados-plugin-host", default-features = false }
+# Publishes the tailscale-status sidecar.
+ados-tailscale = { path = "../ados-tailscale" }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

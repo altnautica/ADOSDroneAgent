@@ -14,12 +14,7 @@ mod rate_limit;
 /// exposure for an unpairable unit.
 #[test]
 fn the_pairing_handshake_stays_public_so_lan_claiming_still_works() {
-    for path in [
-        "/api/pairing/info",
-        "/api/pairing/code",
-        "/api/pairing/claim",
-        "/healthz",
-    ] {
+    for path in ["/api/pairing/info", "/api/pairing/claim", "/healthz"] {
         assert!(
             is_public(path),
             "{path} must stay reachable to claim a device"
@@ -36,12 +31,7 @@ fn the_pairing_handshake_stays_public_so_lan_claiming_still_works() {
 /// code a claim needs stay off the relay.
 #[test]
 fn a_relayed_caller_reaches_no_pairing_route_that_mints_or_clears_a_key() {
-    for path in [
-        "/api/pairing/claim",
-        "/api/pairing/code",
-        "/api/pairing/unpair",
-        "/api/pairing/accept",
-    ] {
+    for path in ["/api/pairing/claim", "/api/pairing/unpair"] {
         assert!(relay_forbidden(path), "{path}");
     }
     assert!(
@@ -71,9 +61,7 @@ fn trust_root_paths_are_refused_over_the_relay() {
         "/api/wfb/pair/local-bind",
         "/api/v1/ground-station/wfb/pair",
         "/api/v1/setup/reset",
-        "/api/v1/setup/cloud-choice",
-        // `apply` carries a cloud choice and a profile with restart in one
-        // body, so it reaches everything `cloud-choice` does.
+        // `apply` carries a profile with restart in one body.
         "/api/v1/setup/apply",
         "/api/v1/setup/profile",
         "/api/v1/setup/remote-access/cloudflare",
@@ -241,7 +229,6 @@ fn the_native_exempt_set_is_open_even_when_paired() {
     assert!(state.authorize("/healthz", None));
     assert!(state.authorize("/api/version", None));
     assert!(state.authorize("/api/pairing/info", None));
-    assert!(state.authorize("/api/pairing/code", None));
     assert!(state.authorize("/api/pairing/claim", None));
     // /api/time is NOT exempt, so a paired agent gates it.
     assert!(!state.authorize("/api/time", None));
@@ -257,7 +244,6 @@ fn is_public_is_exactly_the_exempt_paths() {
         "/api/ping",
         "/api/version",
         "/api/pairing/info",
-        "/api/pairing/code",
         "/api/pairing/claim",
         // The dashboard-PIN gate a keyless off-box browser must reach.
         "/api/dashboard/pin/status",
@@ -273,6 +259,7 @@ fn is_public_is_exactly_the_exempt_paths() {
         "/api/v1/pilot/stream",
         "/api/v1/fc-setup/stream",
         "/api/vision/detections/ws",
+        "/api/mavlink/ws",
     ] {
         assert!(is_public(p), "{p} should be public");
     }
@@ -616,10 +603,7 @@ fn relayed_config_writes_refuse_trust_root_keys() {
     for key in [
         "security.api.api_key",
         "security",
-        "server.cloud.mqtt_broker",
-        "server.mode",
-        "server.self_hosted.url",
-        "pairing.convex_url",
+        "pairing",
         "remote_access.cloudflare.token_path",
     ] {
         assert!(relay_config_key_forbidden(key), "{key}");

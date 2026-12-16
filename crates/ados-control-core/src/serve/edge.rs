@@ -152,7 +152,12 @@ pub(super) async fn tcp_edge(
     // came from.
     let peer_ip = request.extensions().get::<PeerAddr>().map(|p| p.0.ip());
     let local_ip = request.extensions().get::<LocalAddr>().map(|l| l.0.ip());
-    let caller = classify_caller(peer_ip, local_ip, |h| request.headers().contains_key(h));
+    let caller = classify_caller(
+        peer_ip,
+        local_ip,
+        |h| request.headers().contains_key(h),
+        &ados_protocol::tailnet::own_tailnet_addrs(),
+    );
     request.extensions_mut().insert(caller);
     let on_box = caller == CallerClass::OnBox;
     // Who the request is charged to (rate limit, PIN lockout): a tunnelled

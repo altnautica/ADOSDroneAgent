@@ -243,7 +243,7 @@ pub fn relay_response(upstream: http::Response<Incoming>) -> Response {
 /// True when the request is a WebSocket upgrade handshake (`Connection` lists
 /// `upgrade` AND `Upgrade: websocket`), so it routes through the transport-level
 /// upgrade passthrough rather than the plain request/response path.
-pub(crate) fn is_websocket_upgrade(headers: &http::HeaderMap) -> bool {
+pub fn is_websocket_upgrade(headers: &http::HeaderMap) -> bool {
     let connection_has_upgrade = headers
         .get(http::header::CONNECTION)
         .and_then(|v| v.to_str().ok())
@@ -276,7 +276,7 @@ async fn proxy_upgrade(socket: &Path, request: Request) -> Response {
 
 async fn proxy_upgrade_within(
     socket: &Path,
-    mut request: Request,
+    request: Request,
     head_timeout: std::time::Duration,
     on_absent: impl FnOnce() -> Response,
 ) -> Response {
@@ -284,6 +284,34 @@ async fn proxy_upgrade_within(
         Ok(s) => s,
         Err(_) => return on_absent(),
     };
+    upgrade_over(stream, request, head_timeout, on_absent).await
+}
+
+/// Forward a WebSocket upgrade to a loopback TCP service (the MAVLink
+/// WebSocket), splicing the two upgraded streams the same way as the Unix
+/// passthrough. `on_absent()` answers when nothing accepts the connection or
+/// the handshake breaks; a non-101 upstream reply is relayed as-is.
+pub async fn forward_websocket_tcp(
+    addr: std::net::SocketAddr,
+    request: Request,
+    on_absent: impl FnOnce() -> Response,
+) -> Response {
+    let stream = match tokio::net::TcpStream::connect(addr).await {
+        Ok(s) => s,
+        Err(_) => return on_absent(),
+    };
+    upgrade_over(stream, request, UPSTREAM_HEAD_TIMEOUT, on_absent).await
+}
+
+async fn upgrade_over<S>(
+    stream: S,
+    mut request: Request,
+    head_timeout: std::time::Duration,
+    on_absent: impl FnOnce() -> Response,
+) -> Response
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
     let (mut sender, conn) = match hyper::client::conn::http1::handshake(TokioIo::new(stream)).await
     {
         Ok(pair) => pair,
@@ -311,7 +339,7 @@ async fn proxy_upgrade_within(
             conn_task.abort();
             return detail(
                 StatusCode::GATEWAY_TIMEOUT,
-                "the residual API did not answer the upgrade in time",
+                "the upstream service did not answer the upgrade in time",
             );
         }
     };

@@ -25,8 +25,8 @@
 //! One [`Arc<RealHost>`] is shared across every per-plugin accept task, so every
 //! facade is behind a [`std::sync::Mutex`]. Every lock is taken and released
 //! with no `.await` in between, so a std mutex is correct: the async methods
-//! (command-socket forwards, config persistence, cloud relay) await only after
-//! their guard is dropped.
+//! (command-socket forwards, config persistence) await only after their guard
+//! is dropped.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -45,7 +45,6 @@ use ados_protocol::frame_link::{FrameLink, SendError};
 
 mod advertise;
 mod camera_control;
-mod cloud;
 mod config_control;
 mod config_store;
 mod convert;
@@ -178,10 +177,6 @@ pub struct RealHost {
     /// per call so a fresh resolution (e.g. an operator sideload flipping
     /// `needs_model`→`resolved`) is picked up without a restart.
     state_path: PathBuf,
-    /// The cloud relay's local publish socket `cloud.publish` and
-    /// `cloud.records.put` forward to (`<run dir>/cloud-publish.sock`; a
-    /// builder overrides it in tests).
-    cloud_publish_path: PathBuf,
     /// The autopilot's MAVLink identity, recorded from its heartbeats on the
     /// router link. Commands a plugin sends without a target are addressed to
     /// it.
@@ -230,7 +225,6 @@ impl RealHost {
             state_reader: std::sync::OnceLock::new(),
             offload_link_path: ados_protocol::paths::offload_link_json(),
             state_path: PathBuf::from(crate::state::PLUGIN_STATE_PATH),
-            cloud_publish_path: ados_protocol::paths::cloud_publish_sock(),
             fc_identity: Arc::new(FcIdentity::default()),
             node_info_sources: NodeInfoSources::from_env(),
             mdns: mdns::MdnsRecords::default(),
@@ -252,12 +246,6 @@ impl RealHost {
     /// tests). Production uses the canonical `/var/ados/state/plugin-state.json`.
     pub fn with_state_path(mut self, path: PathBuf) -> Self {
         self.state_path = path;
-        self
-    }
-
-    /// Override the cloud relay publish socket (builder style, tests).
-    pub fn with_cloud_publish_path(mut self, path: PathBuf) -> Self {
-        self.cloud_publish_path = path;
         self
     }
 

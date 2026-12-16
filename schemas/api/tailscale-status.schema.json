@@ -1,0 +1,178 @@
+{
+  "$defs": {
+    "InstallJob": {
+      "description": "The Tailscale install job.",
+      "properties": {
+        "log_tail": {
+          "description": "The last lines of the install log, oldest first.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/InstallState"
+        }
+      },
+      "required": [
+        "state",
+        "log_tail"
+      ],
+      "type": "object"
+    },
+    "InstallState": {
+      "description": "Where the install job is.",
+      "enum": [
+        "running",
+        "failed",
+        "done"
+      ],
+      "type": "string"
+    },
+    "ServeMode": {
+      "description": "How the control front is published over HTTPS.",
+      "oneOf": [
+        {
+          "const": "proxy-protocol",
+          "description": "TLS terminated by Tailscale, the connection forwarded to the loopback\nPROXY-protocol listener with the real peer address.",
+          "type": "string"
+        },
+        {
+          "const": "http",
+          "description": "TLS terminated by Tailscale, HTTP proxied to the control front.",
+          "type": "string"
+        }
+      ]
+    },
+    "ServeState": {
+      "description": "The HTTPS publish of the control front on the tailnet.",
+      "properties": {
+        "enabled": {
+          "description": "Whether the control front is published on port 443 of the tailnet name.",
+          "type": "boolean"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ServeMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How it is published."
+        },
+        "url": {
+          "description": "The published address, `https://<node>.<tailnet>`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "enabled",
+        "url",
+        "mode"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Tailscale's state on this node, as the remote-access API and the\n`tailscale-status` sidecar carry it.",
+  "properties": {
+    "auth_url": {
+      "description": "The login link while a login is pending.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "backend_state": {
+      "description": "The daemon's backend state (`NoState`, `NeedsLogin`,\n`NeedsMachineAuth`, `Stopped`, `Starting`, `Running`); null when the\ndaemon does not answer.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "dns_name": {
+      "description": "This node's MagicDNS name, without the trailing dot.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "https_available": {
+      "description": "Whether the tailnet issues HTTPS certificates to this node.",
+      "type": "boolean"
+    },
+    "install_job": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InstallJob"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The install job this process ran, if any."
+    },
+    "installed": {
+      "description": "Whether the `tailscale` CLI is on this node.",
+      "type": "boolean"
+    },
+    "ips": {
+      "description": "This node's tailnet addresses.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "description": "The status schema version, currently 1.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "serve": {
+      "$ref": "#/$defs/ServeState",
+      "description": "The HTTPS publish."
+    },
+    "tailnet": {
+      "description": "The tailnet's MagicDNS suffix.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "updated_at_ms": {
+      "description": "When this state was read, unix milliseconds.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "version": {
+      "description": "The Tailscale version, e.g. `1.106.6`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "installed",
+    "version",
+    "backend_state",
+    "auth_url",
+    "dns_name",
+    "tailnet",
+    "ips",
+    "https_available",
+    "serve",
+    "install_job",
+    "updated_at_ms"
+  ],
+  "title": "TailscaleStatus",
+  "type": "object"
+}

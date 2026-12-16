@@ -75,6 +75,7 @@ pub mod plugin_account;
 pub mod realhost;
 #[cfg(unix)]
 pub mod reconcile;
+pub mod registry;
 pub mod sandbox;
 pub mod server;
 pub mod services;

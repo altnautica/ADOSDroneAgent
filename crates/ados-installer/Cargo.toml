@@ -34,6 +34,9 @@ ados-hal-probe = { workspace = true }
 # `~/Library/LaunchAgents`, shared with the supervisor's runtime
 # `LaunchdManager` that then manages those jobs.
 ados-protocol = { workspace = true }
+# Tailscale install, login and HTTPS publish for `--tailscale-auth-key` and
+# the wizard's remote-reach choice.
+ados-tailscale = { path = "../ados-tailscale" }
 # The plugin lifecycle controller. The Reconstruct extension step installs
 # the first-party extension through the same `PluginSupervisor` (signature
 # verify, compatibility gates, unit render) and the same allowlisted,

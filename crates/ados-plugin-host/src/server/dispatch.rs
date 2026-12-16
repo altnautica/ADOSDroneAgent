@@ -293,8 +293,7 @@ impl<H: HostServices> Connection<H> {
 /// Whether a host method runs off the connection's dispatch loop.
 ///
 /// These are the stateless forwards whose reply waits on another process or
-/// the network: the cloud relay (a record write waits out the cloud's own
-/// answer, up to fifteen seconds), the vision engine (camera controls
+/// the network: the vision engine (camera controls
 /// included), the supervisor's video-pipeline restart, an mDNS browse (it
 /// collects answers for its whole window), the media server's WHEP exchange
 /// and the control plane's rig write. Awaited inline, each would stall every
@@ -308,9 +307,7 @@ impl<H: HostServices> Connection<H> {
 pub(super) fn runs_detached(method: Method) -> bool {
     matches!(
         method,
-        Method::CloudPublish
-            | Method::CloudRecordsPut
-            | Method::VideoSourceSet
+        Method::VideoSourceSet
             | Method::VisionRegisterModel
             | Method::VisionInfer
             | Method::VisionPublishDetection

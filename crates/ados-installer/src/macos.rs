@@ -4,7 +4,7 @@
 //! per-user LaunchAgents under `$HOME/.ados` — no root, no systemd, no apt, no
 //! Python venv. The workstation profile is Rust-only: the native HTTP control
 //! surface (`ados-control`, the LAN pairing + REST front on `:8080`), the shared
-//! core daemons the supervisor orchestrates (`ados-supervisor`, `ados-cloud`,
+//! core daemons the supervisor orchestrates (`ados-supervisor`,
 //! `ados-logd`) and the plugin host (`ados-plugin-host`), which runs each
 //! installed extension as its own LaunchAgent.
 //!
@@ -64,8 +64,7 @@ struct Daemon {
 }
 
 /// The workstation daemon set registered as LaunchAgents. `ados-supervisor` is
-/// the orchestrator; `ados-control` is the LAN front (`:8080`); `ados-cloud` is
-/// the (idle-in-local-mode) relay; `ados-logd` is the durable logging store;
+/// the orchestrator; `ados-control` is the LAN front (`:8080`); `ados-logd` is the durable logging store;
 /// `ados-plugin-host` serves the per-plugin sockets and tokens. `ados-tui` is
 /// built + installed but NOT registered — it is an interactive terminal UI, not
 /// a background daemon.
@@ -79,10 +78,6 @@ const DAEMONS: &[Daemon] = &[
         keep_alive: true,
     },
     Daemon {
-        name: "ados-cloud",
-        keep_alive: true,
-    },
-    Daemon {
         name: "ados-logd",
         keep_alive: true,
     },
@@ -92,6 +87,11 @@ const DAEMONS: &[Daemon] = &[
     },
 ];
 
+/// Daemons an earlier workstation release registered and this one no longer
+/// ships. Each install boots its LaunchAgent out and removes its plist and
+/// binary, so an upgrade leaves no orphaned job whose code is gone.
+const RETIRED_DAEMONS: &[&str] = &["ados-cloud"];
+
 /// Every binary the workstation install builds from source and places under the
 /// per-user bin dir. Mirrors `binaries::for_profile("workstation")` (what the
 /// prebuilt catalog would fetch on an aarch64 SBC): the daemons above plus the
@@ -99,7 +99,6 @@ const DAEMONS: &[Daemon] = &[
 const WORKSTATION_BINARIES: &[&str] = &[
     "ados-supervisor",
     "ados-control",
-    "ados-cloud",
     "ados-logd",
     "ados-plugin-host",
     "ados-tui",
@@ -202,7 +201,8 @@ pub fn uninstall(purge: bool) -> Result<ExitCode> {
     let uid = current_uid();
     let labels = plugin_agent_labels(&paths.launch_agents)
         .into_iter()
-        .chain(DAEMONS.iter().map(|d| label_for(d.name)));
+        .chain(DAEMONS.iter().map(|d| label_for(d.name)))
+        .chain(RETIRED_DAEMONS.iter().map(|name| label_for(name)));
     for label in labels {
         let target = format!("gui/{uid}/{label}");
         let _ = exec::run("launchctl", &["bootout", &target]);

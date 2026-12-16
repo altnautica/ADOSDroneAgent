@@ -56,10 +56,8 @@ pub const DEVICE_ID_FILE: &str = ados_protocol::identity::DEVICE_ID_FILE;
 pub const PROFILE_CONF: &str = "/etc/ados/profile.conf";
 /// The operator config the agent reads on boot.
 pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-/// Pairing material written by `--pair CODE`.
+/// The pairing document the agent writes when a GCS claims it.
 pub const PAIRING_JSON: &str = "/etc/ados/pairing.json";
-/// Cloud-relay endpoint baked into the default config's `pairing.convex_url`.
-pub const CONVEX_URL: &str = "https://convex-site.altnautica.com";
 
 /// Resolve the source repo dir, mirroring the bash `SYSTEMD_SRC_DIR` /
 /// driver-script resolution: prefer the path the clone recorded (`recorded`,
@@ -119,15 +117,15 @@ mod lan;
 pub use lan::lan_ips;
 
 /// The on-disk markers that, taken together, mean "the agent is already
-/// installed on this box". Used by the install-presence probe so a bare
-/// `--pair CODE` on an installed agent can run a fast re-pair instead of the
-/// full fresh-install chain.
+/// installed on this box". Used by the install-presence probe so a flagless
+/// run on an installed agent upgrades it instead of running the fresh-install
+/// chain.
 ///
 /// All three must be present: the venv interpreter (the agent package lives
 /// there), the deployed supervisor unit (the install reached the systemd step),
 /// and the persisted device identity (the install reached config/identity). A
 /// partial install with only one or two of these is treated as NOT installed,
-/// so a re-pair never runs against a half-provisioned box.
+/// so a half-provisioned box gets the full fresh-install chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InstallMarkers {
     /// `/opt/ados/venv/bin/python` exists.
@@ -570,7 +568,7 @@ mod tests {
         assert!(install_present(all));
 
         // Any single marker missing → not installed (a partial install must
-        // never be treated as ready for a fast re-pair).
+        // never be treated as an installed one).
         assert!(!install_present(InstallMarkers {
             venv_python: false,
             ..all

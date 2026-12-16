@@ -1,4 +1,4 @@
-"""Cloud posture + Cloudflare tunnel routes (configure, verify, log stream, reboot, shutdown)."""
+"""Cloudflare tunnel routes (configure, verify, log stream) plus reboot and shutdown."""
 
 from __future__ import annotations
 
@@ -13,11 +13,10 @@ from ados.api.deps import get_agent_app
 from ados.api.ws_downlink import send_until_disconnect
 from ados.core.remote_access_sync import UNIT_NAME_RE
 from ados.setup.models import SetupActionResult
-from ados.setup.service import apply_cloud_choice, install_cloudflare_token
+from ados.setup.service import install_cloudflare_token
 
 from ._common import log
 from ._models import (
-    CloudChoiceRequest,
     CloudflareTokenRequest,
     CloudflareVerifyResponse,
 )
@@ -33,22 +32,6 @@ _REBOOT_TASKS: set[asyncio.Task[None]] = set()
 async def configure_cloudflare_tunnel(request: CloudflareTokenRequest) -> SetupActionResult:
     """Install a remotely managed Cloudflare Tunnel token or install command."""
     return install_cloudflare_token(get_agent_app(), request.token_or_script)
-
-
-@router.post("/cloud-choice", response_model=SetupActionResult)
-async def configure_cloud_choice(request: CloudChoiceRequest) -> SetupActionResult:
-    """Set the agent's cloud posture (cloud / self_hosted / local).
-
-    Local mode disables the cloud relay entirely. Self-hosted mode records
-    the operator's Convex + MQTT coordinates and writes any provided API
-    key to a root-owned secret file. The API key is never echoed back.
-    """
-    self_hosted = request.self_hosted.model_dump() if request.self_hosted else None
-    return apply_cloud_choice(
-        get_agent_app(),
-        mode=request.mode,
-        self_hosted=self_hosted,
-    )
 
 
 @router.post("/reboot", response_model=SetupActionResult)

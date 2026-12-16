@@ -80,7 +80,7 @@ impl VideoOrchestrator {
     /// discover + persist camera-state → bail on no-primary → orphan sweeps →
     /// detect encoder → build command → optional SEI split → mediamtx
     /// config+start → spawn encoder + encoder-error stderr drain → latch Running →
-    /// best-effort wfb-tee → optional SEI tap. cloud_push is NOT started here.
+    /// best-effort wfb-tee → optional SEI tap.
     pub async fn start_stream(&mut self) -> bool {
         if self.state == PipelineState::Running {
             tracing::warn!("pipeline_already_running");
@@ -159,7 +159,7 @@ impl VideoOrchestrator {
         // be swept from the tap's start/stop paths.
         //
         // The `/main` sweep is PUBLISHER-scoped: every tap reads that same URI,
-        // so a plain pattern sweep would kill a cloud push or SEI tap that a
+        // so a plain pattern sweep would kill an SEI tap that a
         // partial teardown legitimately left running.
         kill_orphans(&format!(
             "-i {}",

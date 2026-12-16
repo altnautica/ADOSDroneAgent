@@ -15,7 +15,6 @@ def test_initial_set_has_the_expected_routes():
         "wfb-status-drone",
         "wfb-status-gs",
         "wfb-history",
-        "wfb-failover",
         "video-metrics",
         "video-latency",
         "mesh-state",
@@ -52,15 +51,6 @@ def test_wfb_history_route_uses_the_metric_locator():
         "link.loss_percent",
         "link.bitrate_kbps",
     }
-
-
-def test_wfb_failover_route_filters_on_kind():
-    route = route_by_name("wfb-failover")
-    assert route is not None
-    assert route.kind == "events"
-    assert route.row_match == {"kind": "wfb.pair.failover"}
-    assert {f.field for f in route.fields} == {"state"}
-    assert all(f.locator == Locator.DETAIL_KEY for f in route.fields)
 
 
 def test_hw_snapshot_route_uses_the_signal_locator():

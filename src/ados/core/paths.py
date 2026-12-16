@@ -132,16 +132,6 @@ LOGD_INGEST_SOCK = ADOS_RUN_DIR / "logd.sock"
 # down. Absent until the store is installed and started.
 LOGD_QUERY_SOCK = ADOS_RUN_DIR / "logd-query.sock"
 
-# Trigger seam for an explicit, operator-initiated cloud export of a chosen log
-# window. The thin Python front door (the `ados logs push` CLI and the
-# `/api/logs/push` endpoint) writes the request file; the long-running cloud
-# service watches for it, performs the export-and-mark, then deletes the request
-# and writes the result file for the front door to read back. The window export,
-# upload, and mark-synced steps all live in the cloud service, not here: the
-# Python side only signals intent and reports the outcome.
-LOGD_PUSH_REQUEST_PATH = ADOS_RUN_DIR / "logd-push-request.json"
-LOGD_PUSH_RESULT_PATH = ADOS_RUN_DIR / "logd-push-result.json"
-
 # The detected HAL board dict, persisted once at status time so a separate
 # on-box reader (the native control surface) can serve the full board block
 # without an in-process HAL-detect port of its own.
@@ -212,8 +202,6 @@ TOUCH_CALIB_PATH = ADOS_ETC_DIR / "touch.calib"
 # be created with owner-only permissions and must never be returned by APIs.
 SECRETS_DIR = ADOS_ETC_DIR / "secrets"
 CLOUDFLARE_TUNNEL_TOKEN_PATH = SECRETS_DIR / "cloudflare-tunnel-token"
-# Self-hosted backend API key set during cloud-choice. 0600 owner-only.
-SERVER_API_KEY_PATH = SECRETS_DIR / "server-api-key"
 
 # Ground-station side-files (legacy + active migrations)
 GS_UI_JSON = ADOS_ETC_DIR / "ground-station-ui.json"
@@ -317,7 +305,7 @@ INSTALL_CHECKPOINT_DIR = (
 #   dashboard-pin.json  mints dashboard sessions
 #   mcp-token.json      a scoped bearer token the auth edge accepts in place
 #                       of the API key
-#   secrets/            cloudflare tunnel token, setup token, server API key
+#   secrets/            cloudflare tunnel token, setup token
 #   ap-passphrase       the access point's WPA2 key
 #   wfb/                the radio keypair, which is the fleet's join gate
 #   certs/              TLS material

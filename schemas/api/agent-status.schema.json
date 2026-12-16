@@ -1,5 +1,33 @@
 {
   "$defs": {
+    "CloudflareSummary": {
+      "description": "Whether the Cloudflare tunnel is configured on.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "RemoteAccessSummary": {
+      "description": "The `remote_access` block of `GET /api/status`.",
+      "properties": {
+        "cloudflare": {
+          "$ref": "#/$defs/CloudflareSummary"
+        },
+        "tailscale": {
+          "$ref": "#/$defs/TailscaleSummary"
+        }
+      },
+      "required": [
+        "tailscale",
+        "cloudflare"
+      ],
+      "type": "object"
+    },
     "SystemHealth": {
       "description": "The host health block `/api/status` and `/api/status/full` carry. An\nunmeasured field is null, never `0.0`.",
       "properties": {
@@ -43,6 +71,51 @@
         "disk_percent",
         "temperature",
         "timestamp"
+      ],
+      "type": "object"
+    },
+    "TailscaleState": {
+      "description": "The one-word Tailscale state the agent status carries.",
+      "oneOf": [
+        {
+          "const": "absent",
+          "description": "Tailscale is not installed.",
+          "type": "string"
+        },
+        {
+          "const": "needs_login",
+          "description": "Installed but not logged in (or the daemon is stopped).",
+          "type": "string"
+        },
+        {
+          "const": "running",
+          "description": "Logged in and connected to the tailnet.",
+          "type": "string"
+        },
+        {
+          "const": "waiting_approval",
+          "description": "Logged in, waiting for the tailnet admin to approve the node.",
+          "type": "string"
+        }
+      ]
+    },
+    "TailscaleSummary": {
+      "description": "The Tailscale summary on `GET /api/status`.",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/TailscaleState"
+        },
+        "url": {
+          "description": "The HTTPS address while the publish is on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "url"
       ],
       "type": "object"
     }
@@ -131,6 +204,10 @@
     "profile": {
       "type": "string"
     },
+    "remote_access": {
+      "$ref": "#/$defs/RemoteAccessSummary",
+      "description": "Remote reach: the Tailscale state and HTTPS address, and whether the\nCloudflare tunnel is on."
+    },
     "role": {
       "description": "The ground-station mesh role; null on every other profile.",
       "type": [
@@ -183,7 +260,8 @@
     "hasAccelerator",
     "perceptionTier",
     "perceptionOffloadTarget",
-    "dependencies"
+    "dependencies",
+    "remote_access"
   ],
   "title": "AgentStatus",
   "type": "object"

@@ -29,7 +29,6 @@ async fn disable_on_an_unpaired_drone_persists_false_and_echoes_status() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     // A drone with no key file, an existing auto-pair flag + an unrelated key.
     std::fs::write(
@@ -38,7 +37,7 @@ async fn disable_on_an_unpaired_drone_persists_false_and_echoes_status() {
     )
     .unwrap();
 
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", false, false);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "drone", false, false);
     assert_eq!(resp.status(), axum::http::StatusCode::OK);
     let body = body_json(resp).await;
     assert_eq!(
@@ -78,20 +77,15 @@ async fn enable_on_an_unpaired_drone_persists_true() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     // Unpaired (no key) → enable is allowed and persists true.
     std::fs::write(&cfg, "agent:\n  profile: drone\n").unwrap();
 
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", true, false);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "drone", true, false);
     let body = body_json(resp).await;
     assert_eq!(body["auto_pair_enabled"], json!(true));
     assert!(body.get("rearm_blocked").is_none());
-    // Arming an unpaired rig asks the supervisor to retry the local bind:
-    // its failover signal returns to local and its attempt count restarts.
-    assert_eq!(body["retry_requested"], json!(true));
     assert_eq!(body["applied"], json!(true));
-    assert!(retry.exists());
     let parsed: serde_norway::Value =
         serde_norway::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
     assert_eq!(
@@ -112,7 +106,6 @@ async fn rearm_on_a_paired_drone_is_blocked_and_does_not_persist() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     let fp = write_key(&keys, "tx.key");
     // A paired drone (tx.key present) with a peer + a disarmed flag on disk.
@@ -123,7 +116,7 @@ async fn rearm_on_a_paired_drone_is_blocked_and_does_not_persist() {
         .unwrap();
     let before = std::fs::read_to_string(&cfg).unwrap();
 
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", true, false);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "drone", true, false);
     assert_eq!(resp.status(), axum::http::StatusCode::OK);
     let body = body_json(resp).await;
     assert_eq!(
@@ -143,7 +136,6 @@ async fn rearm_on_a_paired_drone_is_blocked_and_does_not_persist() {
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), before);
     // And nothing was recorded against the key.
     assert!(!proof.exists());
-    assert!(!retry.exists(), "a refused re-arm must not request a retry");
 }
 
 #[tokio::test]
@@ -155,37 +147,15 @@ async fn an_unparseable_config_is_a_500_and_is_left_untouched() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     let original = "agent:\n  profile: drone\nvideo:\n  a: 1\nvideo:\n  b: 2\n";
     std::fs::write(&cfg, original).unwrap();
 
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", true, false);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "drone", true, false);
     assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
     let body = body_json(resp).await;
     assert_eq!(body["detail"]["error"], json!("config_write_failed"));
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), original);
-    assert!(!retry.exists());
-}
-
-#[tokio::test]
-async fn a_retry_request_the_supervisor_cannot_see_is_a_500() {
-    // The request path's parent is a file, so the request cannot be written.
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("config.yaml");
-    let keys = dir.path().join("wfb");
-    let proof = dir.path().join("pair-proof.json");
-    std::fs::create_dir_all(&keys).unwrap();
-    std::fs::write(dir.path().join("blocker"), "x").unwrap();
-    let retry = dir.path().join("blocker").join("auto-pair-retry.request");
-    std::fs::write(&cfg, "agent:\n  profile: drone\n").unwrap();
-
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", true, false);
-    assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    assert_eq!(
-        body_json(resp).await["detail"]["error"],
-        json!("retry_request_failed")
-    );
 }
 
 // ── the forced re-arm: granted, one-shot, and the key is never touched ────
@@ -196,7 +166,6 @@ async fn a_forced_rearm_on_a_paired_drone_is_granted_and_leaves_the_key_alone() 
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     let fp = write_key(&keys, "tx.key");
     let key_before = std::fs::read(keys.join("tx.key")).unwrap();
@@ -206,7 +175,7 @@ async fn a_forced_rearm_on_a_paired_drone_is_granted_and_leaves_the_key_alone() 
         )
         .unwrap();
 
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", true, true);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "drone", true, true);
     assert_eq!(resp.status(), axum::http::StatusCode::OK);
     let body = body_json(resp).await;
     assert_eq!(body["rearm_blocked"], json!(false));
@@ -247,7 +216,6 @@ async fn a_forced_rearm_preserves_what_is_already_known_about_the_key() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     let fp = write_key(&keys, "tx.key");
     std::fs::write(&cfg, "agent:\n  profile: drone\n").unwrap();
@@ -257,7 +225,7 @@ async fn a_forced_rearm_preserves_what_is_already_known_about_the_key() {
     existing.record_rearm(1_700_000_100);
     ados_protocol::pair_proof::write_pair_proof_to(&proof, &existing).unwrap();
 
-    let _ = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", true, true);
+    let _ = put_auto_pair_at(&cfg, &keys, &proof, "drone", true, true);
     let stored = ados_protocol::pair_proof::read_pair_proof_from(&proof).unwrap();
     assert!(stored.force_rearm);
     assert_eq!(stored.proven_at, existing.proven_at);
@@ -272,19 +240,14 @@ async fn force_on_an_unpaired_rig_is_an_ordinary_arm() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::write(&cfg, "agent:\n  profile: drone\n").unwrap();
 
-    let body = body_json(put_auto_pair_at(
-        &cfg, &keys, &proof, &retry, "drone", true, true,
-    ))
-    .await;
+    let body = body_json(put_auto_pair_at(&cfg, &keys, &proof, "drone", true, true)).await;
     assert_eq!(body["auto_pair_enabled"], json!(true));
     assert!(body.get("forced").is_none());
     assert!(body.get("rearm_blocked").is_none());
     assert!(!proof.exists());
-    assert!(retry.exists());
 }
 
 #[tokio::test]
@@ -294,19 +257,14 @@ async fn force_is_ignored_when_disabling() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     write_key(&keys, "tx.key");
     std::fs::write(&cfg, "agent:\n  profile: drone\n").unwrap();
 
-    let body = body_json(put_auto_pair_at(
-        &cfg, &keys, &proof, &retry, "drone", false, true,
-    ))
-    .await;
+    let body = body_json(put_auto_pair_at(&cfg, &keys, &proof, "drone", false, true)).await;
     assert_eq!(body["auto_pair_enabled"], json!(false));
     assert!(body.get("forced").is_none());
     assert!(!proof.exists(), "a disarm must not record a one-shot");
-    assert!(!retry.exists(), "a disarm must not request a retry");
 }
 
 #[test]
@@ -328,7 +286,6 @@ async fn disable_on_a_paired_drone_is_allowed_and_persists() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     write_key(&keys, "tx.key");
     std::fs::write(
@@ -337,7 +294,7 @@ async fn disable_on_a_paired_drone_is_allowed_and_persists() {
         )
         .unwrap();
 
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", false, false);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "drone", false, false);
     let body = body_json(resp).await;
     assert_eq!(body["auto_pair_enabled"], json!(false));
     assert!(body.get("rearm_blocked").is_none());
@@ -368,7 +325,6 @@ async fn the_toggle_leaves_the_bind_record_untouched() {
         let cfg = dir.path().join("config.yaml");
         let keys = dir.path().join("wfb");
         let proof = dir.path().join("pair-proof.json");
-        let retry = dir.path().join("auto-pair-retry.request");
         std::fs::create_dir_all(&keys).unwrap();
         std::fs::write(
                 &cfg,
@@ -377,7 +333,7 @@ async fn the_toggle_leaves_the_bind_record_untouched() {
                 ),
             )
             .unwrap();
-        let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, role, false, false);
+        let resp = put_auto_pair_at(&cfg, &keys, &proof, role, false, false);
         assert_eq!(resp.status(), StatusCode::OK);
         let parsed: serde_norway::Value =
             serde_norway::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
@@ -411,13 +367,12 @@ async fn a_forced_rearm_that_cannot_record_its_one_shot_leaves_the_flag_alone() 
     let keys = dir.path().join("wfb");
     std::fs::write(dir.path().join("blocker"), b"x").unwrap();
     let proof = dir.path().join("blocker").join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     write_key(&keys, "tx.key");
     let original = "agent:\n  profile: drone\nvideo:\n  wfb:\n    paired_with_device_id: peer-xyz\n    auto_pair_enabled: false\n";
     std::fs::write(&cfg, original).unwrap();
 
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", true, true);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "drone", true, true);
     assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
         body_json(resp).await["detail"]["error"],
@@ -434,12 +389,11 @@ async fn a_forced_rearm_with_the_latch_off_is_refused() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     write_key(&keys, "tx.key");
     let original = "agent:\n  profile: drone\nvideo:\n  wfb:\n    auto_pair_enabled: false\n    pair_rearm:\n      enabled: false\n";
     std::fs::write(&cfg, original).unwrap();
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", true, true);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "drone", true, true);
     assert_eq!(resp.status(), StatusCode::CONFLICT);
     assert_eq!(
         body_json(resp).await["detail"]["error"],
@@ -455,7 +409,6 @@ async fn gs_toggle_persists_the_flag() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     // A GS with a peer recorded under the canonical spot, unpaired (no rx.key),
     // so the enable persist runs (not blocked).
@@ -465,7 +418,7 @@ async fn gs_toggle_persists_the_flag() {
         )
         .unwrap();
 
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "gs", true, false);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "gs", true, false);
     let body = body_json(resp).await;
     assert_eq!(body["auto_pair_enabled"], json!(true));
     assert_eq!(body["role"], json!("gs"));
@@ -490,10 +443,9 @@ async fn disable_with_no_peer_writes_only_the_flag() {
     let cfg = dir.path().join("config.yaml");
     let keys = dir.path().join("wfb");
     let proof = dir.path().join("pair-proof.json");
-    let retry = dir.path().join("auto-pair-retry.request");
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::write(&cfg, "agent:\n  profile: drone\n").unwrap();
-    let resp = put_auto_pair_at(&cfg, &keys, &proof, &retry, "drone", false, false);
+    let resp = put_auto_pair_at(&cfg, &keys, &proof, "drone", false, false);
     let body = body_json(resp).await;
     assert_eq!(body["paired_with_device_id"], Value::Null);
     let parsed: serde_norway::Value =

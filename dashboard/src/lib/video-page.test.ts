@@ -37,11 +37,6 @@ describe("ground-station wording", () => {
     expect(videoIdleDetailKey(false)).toBe("video.panel.plugInCamera");
     expect(src("components/panels/video-panel.tsx")).toContain("t(videoIdleDetailKey(isGround))");
   });
-
-  it("names this node, not always a drone, in the Cloud Relay card", () => {
-    const panel = src("components/panels/cloud-panel.tsx");
-    expect(panel).toContain('t("panels.cloud.relayDisabledSubject", { subject: nodeSubject(profile) })');
-  });
 });
 
 describe("cameraVideoUrls", () => {

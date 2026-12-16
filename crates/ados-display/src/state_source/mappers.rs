@@ -151,21 +151,24 @@ pub(super) fn fc_ctx(v: Option<&Value>) -> FcCtx {
     }
 }
 
-pub(super) fn cloud_ctx(v: Option<&Value>) -> CloudCtx {
-    let Some(v) = v else {
-        return CloudCtx::default();
+/// The Tailscale part of the remote context from a fresh `tailscale-status`
+/// sidecar (the caller drops a stale or missing one, leaving it unknown).
+pub(super) fn apply_tailscale(
+    remote: &mut RemoteCtx,
+    ts: Option<&ados_tailscale::TailscaleStatus>,
+) {
+    let Some(ts) = ts else {
+        return;
     };
-    CloudCtx {
-        paired: bool_field(v, "paired"),
-        // One pair-code field whichever spelling the producer used.
-        pair_code: string_field(v, "pair_code").or_else(|| string_field(v, "pairing_code")),
-        latency_ms: f64_field(v, "latency_ms"),
-        rtt_ms: f64_field(v, "rtt_ms"),
-        broadcasting: bool_field(v, "broadcasting"),
-        mqtt_state: string_field(v, "mqtt_state"),
-        http_state: string_field(v, "http_state"),
-        drone_id: string_field(v, "drone_id"),
-    }
+    remote.tailscale = match ts.state() {
+        ados_tailscale::TailscaleState::Absent => TailscaleReach::Absent,
+        ados_tailscale::TailscaleState::NeedsLogin => TailscaleReach::NeedsLogin,
+        ados_tailscale::TailscaleState::WaitingApproval => TailscaleReach::WaitingApproval,
+        ados_tailscale::TailscaleState::Running => TailscaleReach::Running,
+    };
+    remote.tailscale_name = ts.dns_name.clone().filter(|n| !n.is_empty());
+    remote.tailscale_ip = ts.ips.first().map(ToString::to_string);
+    remote.tailscale_url = ts.summary().url.filter(|u| u.starts_with("https://"));
 }
 
 pub(super) fn pairing_ctx(v: Option<&Value>) -> PairingCtx {
@@ -173,7 +176,6 @@ pub(super) fn pairing_ctx(v: Option<&Value>) -> PairingCtx {
         return PairingCtx::default();
     };
     PairingCtx {
-        code: string_field(v, "code"),
         window_active: bool_field(v, "window_active"),
         window_remaining_seconds: f64_field(v, "window_remaining_seconds"),
     }
@@ -352,8 +354,8 @@ pub(super) fn mission_control_url(su: &Value) -> Option<String> {
 
 /// Apply the setup-status snapshot onto the context: completion percent, the
 /// next-step copy, the wizard-finalized flag, the LAN host and Mission Control
-/// URL the setup and pairing links use, the hardware checklist, and the local
-/// pair code the dashboard shows before a cloud relay binds one.
+/// URL the setup and pairing links use, the hardware checklist, and whether
+/// Mission Control has paired.
 pub(super) fn apply_setup(ctx: &mut PageContext, su: &Value) {
     ctx.setup_finalized = bool_field(su, "finalized")
         || bool_field(su, "setup_complete")
@@ -364,20 +366,7 @@ pub(super) fn apply_setup(ctx: &mut PageContext, su: &Value) {
     ctx.lan_host = string_field(su, "lan_host");
     ctx.mission_control_url = mission_control_url(su);
     ctx.hardware_check = hardware_items(get(su, "hardware_check"));
-
-    // A local pair code carried on the setup snapshot seeds the pairing +
-    // cloud code surfaces when the status block didn't already populate them.
-    if let Some(code) = string_field(su, "pairing_code").or_else(|| string_field(su, "pair_code")) {
-        if ctx.pairing.code.is_none() {
-            ctx.pairing.code = Some(code.clone());
-        }
-        if ctx.cloud.pair_code.is_none() {
-            ctx.cloud.pair_code = Some(code);
-        }
-    }
-    if !ctx.cloud.paired {
-        ctx.cloud.paired = bool_field(su, "paired");
-    }
+    ctx.remote.paired = bool_field(su, "paired");
 }
 
 /// Build the channel-hopping context from a fresh `hop-supervisor.json` (the

@@ -1,14 +1,13 @@
-//! Settings page: ACCESS & SECURITY › Pairing. The cloud-pair state from
-//! `GET /api/pairing/info`, the pairing code in large accent text, `c` to
-//! accept a code issued by Mission Control (`POST /api/pairing/accept`), `U`
-//! to unpair (typed confirm, `POST /api/pairing/unpair`), and `y` to copy the
-//! code.
+//! Settings page: ACCESS & SECURITY › Pairing. The pairing state from
+//! `GET /api/pairing/info`, the address to add this node at in Mission
+//! Control, `U` to unpair (typed confirm, `POST /api/pairing/unpair`), and `y`
+//! to copy the address.
 
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::Frame;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::kit;
 use crate::app::{Core, FrameOut, Hit};
@@ -22,14 +21,6 @@ use crate::worker::{Purpose, Reply, Request, Route};
 
 fn route() -> Route {
     Route::page(BespokeId::Pairing.id())
-}
-
-fn validate_code(s: &str) -> Result<(), String> {
-    if s.trim().is_empty() {
-        Err("Enter the code shown in Mission Control".into())
-    } else {
-        Ok(())
-    }
 }
 
 #[derive(Default)]
@@ -49,16 +40,9 @@ fn paired(core: &Core) -> bool {
         == Some(true)
 }
 
-fn code(core: &Core) -> Option<String> {
-    kit::text(info(core), "pairing_code").map(str::to_string)
-}
-
-/// The code spaced out so it reads at a glance: `A B C 1 2 3`.
-fn spaced(code: &str) -> String {
-    code.chars()
-        .map(|c| c.to_string())
-        .collect::<Vec<_>>()
-        .join(" ")
+/// The address Mission Control reaches this node at: its mDNS name.
+fn host(core: &Core) -> Option<String> {
+    kit::text(info(core), "mdns_host").map(str::to_string)
 }
 
 impl Page {
@@ -80,18 +64,20 @@ impl Page {
                 Span::styled(format!("{} not paired", core.sym.info), t.text())
             },
         ])));
-        if let Some(c) = code(core) {
+        if let Some(h) = host(core) {
             items.push(Item::Text(Line::from("")));
             items.push(Item::Text(Line::from(vec![
                 Span::raw("  "),
-                Span::styled(format!("{:<20}  ", "Pairing code"), t.dim()),
-                Span::styled(spaced(&c), t.accent_bold().add_modifier(Modifier::BOLD)),
+                Span::styled(format!("{:<20}  ", "Host"), t.dim()),
+                Span::styled(h, t.accent_bold().add_modifier(Modifier::BOLD)),
             ])));
-            items.push(rows_view::note(
-                core,
-                "Type this code into Mission Control to claim this agent.",
-                false,
-            ));
+            if !is_paired {
+                items.push(rows_view::note(
+                    core,
+                    "Add this node in Mission Control: open Add a node and pick it from the list, or type this host.",
+                    false,
+                ));
+            }
             items.push(Item::Text(Line::from("")));
         }
         if let Some(owner) = kit::text(v, "owner_id") {
@@ -103,9 +89,6 @@ impl Page {
         if let Some(id) = kit::text(v, "device_id") {
             items.push(rows_view::info(core, "Device ID", id.to_string()));
         }
-        if let Some(host) = kit::text(v, "mdns_host") {
-            items.push(rows_view::info(core, "mDNS host", host.to_string()));
-        }
         items.push(Item::Header("Actions".into()));
         if self.busy {
             items.push(rows_view::note(
@@ -114,16 +97,8 @@ impl Page {
                 false,
             ));
         }
-        if !is_paired {
-            items.push(kit::action(
-                core,
-                "accept",
-                "Accept a code",
-                "c · a code Mission Control issued",
-            ));
-        }
-        if code(core).is_some() {
-            items.push(kit::action(core, "copy", "Copy the pairing code", "y"));
+        if host(core).is_some() {
+            items.push(kit::action(core, "copy", "Copy the host", "y"));
         }
         if is_paired {
             items.push(kit::action(
@@ -134,17 +109,6 @@ impl Page {
             ));
         }
         items
-    }
-
-    fn accept(core: &mut Core) {
-        let mut s = Overlay::input(
-            Ret::new(route(), "accept"),
-            "Accept a pairing code",
-            "Code from Mission Control",
-            "",
-        );
-        s.validate = Some(validate_code);
-        core.open(Overlay::Input(s));
     }
 
     fn unpair(core: &mut Core) {
@@ -159,7 +123,7 @@ impl Page {
             Ret::new(route(), "unpair"),
             "Unpair this agent?",
             vec![
-                "Clears the pairing key and mints a fresh pairing code.".into(),
+                "Clears the pairing key.".into(),
                 "Mission Control loses access until the agent is paired again.".into(),
                 "Type unpair to confirm.".into(),
             ],
@@ -167,10 +131,10 @@ impl Page {
         ));
     }
 
-    fn copy_code(core: &mut Core) {
-        match code(core) {
-            Some(c) => core.copy(&c),
-            None => core.toast(ToastKind::Info, "No pairing code (the agent is paired)"),
+    fn copy_host(core: &mut Core) {
+        match host(core) {
+            Some(h) => core.copy(&h),
+            None => core.toast(ToastKind::Info, "No host reported yet"),
         }
     }
 }
@@ -194,12 +158,10 @@ impl Bespoke for Page {
             return true;
         }
         match cmd {
-            Command::AcceptCode => Self::accept(core),
             Command::Unpair => Self::unpair(core),
-            Command::Copy => Self::copy_code(core),
+            Command::Copy => Self::copy_host(core),
             Command::Activate => match self.rows.focused_key(&items) {
-                Some("accept") => Self::accept(core),
-                Some("copy") => Self::copy_code(core),
+                Some("copy") => Self::copy_host(core),
                 Some("unpair") => Self::unpair(core),
                 _ => {}
             },
@@ -209,38 +171,20 @@ impl Bespoke for Page {
     }
 
     fn on_overlay(&mut self, core: &mut Core, ret: Ret, result: OverlayResult) {
-        match (ret.tag, result) {
-            ("accept", OverlayResult::Text(code)) => {
-                self.busy = true;
-                core.submit(
-                    Request::new(
-                        "POST",
-                        "/api/pairing/accept",
-                        route(),
-                        Purpose::Page {
-                            tag: "accept",
-                            data: Value::Null,
-                        },
-                    )
-                    .body(json!({ "code": code.trim() })),
-                );
+        if let ("unpair", OverlayResult::Confirmed) = (ret.tag, result) {
+            if !core.guard_disarmed() {
+                return;
             }
-            ("unpair", OverlayResult::Confirmed) => {
-                if !core.guard_disarmed() {
-                    return;
-                }
-                self.busy = true;
-                core.submit(Request::new(
-                    "POST",
-                    "/api/pairing/unpair",
-                    route(),
-                    Purpose::Page {
-                        tag: "unpair",
-                        data: Value::Null,
-                    },
-                ));
-            }
-            _ => {}
+            self.busy = true;
+            core.submit(Request::new(
+                "POST",
+                "/api/pairing/unpair",
+                route(),
+                Purpose::Page {
+                    tag: "unpair",
+                    data: Value::Null,
+                },
+            ));
         }
     }
 
@@ -250,34 +194,7 @@ impl Bespoke for Page {
         };
         self.busy = false;
         match (tag, &reply.result) {
-            ("accept", Ok(body)) => {
-                let message = body
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .filter(|m| !m.is_empty());
-                if body.get("ok").and_then(Value::as_bool) == Some(true) {
-                    core.toast(ToastKind::Success, message.unwrap_or("Paired"));
-                } else {
-                    let error = body
-                        .get("error")
-                        .and_then(Value::as_str)
-                        .unwrap_or("failed");
-                    core.toast(
-                        ToastKind::Error,
-                        message
-                            .map(str::to_string)
-                            .unwrap_or_else(|| format!("Pairing failed: {error}")),
-                    );
-                }
-            }
-            ("accept", Err(e)) => core.toast_error("Pairing failed", e),
-            ("unpair", Ok(body)) => {
-                let text = match body.get("new_code").and_then(Value::as_str) {
-                    Some(c) => format!("Unpaired. New pairing code {c}"),
-                    None => "Unpaired".into(),
-                };
-                core.toast(ToastKind::Success, text);
-            }
+            ("unpair", Ok(_)) => core.toast(ToastKind::Success, "Unpaired"),
             ("unpair", Err(e)) => core.toast_error("Unpair failed", e),
             _ => return,
         }
@@ -297,8 +214,7 @@ impl Bespoke for Page {
     fn context_line(&self, core: &Core) -> Option<String> {
         let items = self.items(core);
         match self.rows.focused_key(&items)? {
-            "accept" => Some("Pair by typing a code Mission Control pre-allocated, instead of the other way round".into()),
-            "copy" => Some("Copy the pairing code to the clipboard".into()),
+            "copy" => Some("Copy the host to type into Mission Control".into()),
             "unpair" => Some("Clear the pairing; refused while the vehicle is armed".into()),
             _ => None,
         }

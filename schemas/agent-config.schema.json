@@ -703,29 +703,6 @@
       "title": "ClockSimConfig",
       "type": "object"
     },
-    "CloudServerConfig": {
-      "properties": {
-        "mqtt_broker": {
-          "default": "mqtt.altnautica.com",
-          "title": "Mqtt Broker",
-          "type": "string"
-        },
-        "mqtt_port": {
-          "default": 443,
-          "maximum": 65535,
-          "minimum": 0,
-          "title": "Mqtt Port",
-          "type": "integer"
-        },
-        "url": {
-          "default": "https://convex-site.altnautica.com",
-          "title": "Url",
-          "type": "string"
-        }
-      },
-      "title": "CloudServerConfig",
-      "type": "object"
-    },
     "CloudflareTunnelConfig": {
       "properties": {
         "api_url": {
@@ -2381,30 +2358,6 @@
     },
     "PairingConfig": {
       "properties": {
-        "beacon_enabled": {
-          "default": true,
-          "title": "Beacon Enabled",
-          "type": "boolean"
-        },
-        "beacon_interval": {
-          "default": 30,
-          "maximum": 3600,
-          "minimum": 5,
-          "title": "Beacon Interval",
-          "type": "integer"
-        },
-        "convex_url": {
-          "default": "",
-          "title": "Convex Url",
-          "type": "string"
-        },
-        "heartbeat_interval": {
-          "default": 60,
-          "maximum": 3600,
-          "minimum": 5,
-          "title": "Heartbeat Interval",
-          "type": "integer"
-        },
         "state_path": {
           "default": "/etc/ados/pairing.json",
           "title": "State Path",
@@ -2619,6 +2572,17 @@
         }
       },
       "title": "PilotConfig",
+      "type": "object"
+    },
+    "PluginsConfig": {
+      "properties": {
+        "registry_url": {
+          "default": "https://registry.altnautica.com",
+          "title": "Registry Url",
+          "type": "string"
+        }
+      },
+      "title": "PluginsConfig",
       "type": "object"
     },
     "RadioAdapterEntry": {
@@ -2904,6 +2868,7 @@
           "default": "none",
           "enum": [
             "none",
+            "tailscale",
             "cloudflare"
           ],
           "title": "Provider",
@@ -2980,35 +2945,6 @@
         }
       },
       "title": "SecurityConfig",
-      "type": "object"
-    },
-    "SelfHostedServerConfig": {
-      "properties": {
-        "api_key": {
-          "default": "",
-          "title": "Api Key",
-          "type": "string",
-          "x-secret": true
-        },
-        "mqtt_broker": {
-          "default": "",
-          "title": "Mqtt Broker",
-          "type": "string"
-        },
-        "mqtt_port": {
-          "default": 8883,
-          "maximum": 65535,
-          "minimum": 0,
-          "title": "Mqtt Port",
-          "type": "integer"
-        },
-        "url": {
-          "default": "",
-          "title": "Url",
-          "type": "string"
-        }
-      },
-      "title": "SelfHostedServerConfig",
       "type": "object"
     },
     "SensorHubConfig": {
@@ -3091,54 +3027,6 @@
       },
       "title": "SensorsConfig",
       "type": "object"
-    },
-    "ServerConfig": {
-      "properties": {
-        "cloud": {
-          "$ref": "#/$defs/CloudServerConfig",
-          "default": {
-            "mqtt_broker": "mqtt.altnautica.com",
-            "mqtt_port": 443,
-            "url": "https://convex-site.altnautica.com"
-          }
-        },
-        "cloud_logs_enabled": {
-          "default": false,
-          "title": "Cloud Logs Enabled",
-          "type": "boolean"
-        },
-        "mode": {
-          "default": "local",
-          "enum": [
-            "cloud",
-            "self_hosted",
-            "local"
-          ],
-          "title": "Mode",
-          "type": "string"
-        },
-        "mqtt_transport": {
-          "default": "websockets",
-          "enum": [
-            "tcp",
-            "websockets"
-          ],
-          "title": "Mqtt Transport",
-          "type": "string"
-        },
-        "self_hosted": {
-          "$ref": "#/$defs/SelfHostedServerConfig",
-          "default": {
-            "api_key": "",
-            "mqtt_broker": "",
-            "mqtt_port": 8883,
-            "url": ""
-          }
-        }
-      },
-      "title": "ServerConfig",
-      "type": "object",
-      "x-reboot": true
     },
     "SimulationConfig": {
       "description": "Whether this node is running against a simulator.\n\nSet by whoever wires the node to a simulated flight controller and camera.\nThe status routes report it as ``sim`` so a ground station can mark the node\nas simulated. Off unless set explicitly.",
@@ -3585,11 +3473,6 @@
             "vflip": false,
             "width": 1280
           }
-        },
-        "cloud_relay_url": {
-          "default": "",
-          "title": "Cloud Relay Url",
-          "type": "string"
         },
         "lcd_fps_cap": {
           "default": 15,
@@ -5016,15 +4899,14 @@
     "pairing": {
       "$ref": "#/$defs/PairingConfig",
       "default": {
-        "beacon_enabled": true,
-        "beacon_interval": 30,
-        "convex_url": "",
-        "heartbeat_interval": 60,
         "state_path": "/etc/ados/pairing.json"
       }
     },
     "pilot": {
       "$ref": "#/$defs/PilotConfig"
+    },
+    "plugins": {
+      "$ref": "#/$defs/PluginsConfig"
     },
     "radio": {
       "$ref": "#/$defs/RadioConfig",
@@ -5088,25 +4970,6 @@
     },
     "sensors": {
       "$ref": "#/$defs/SensorsConfig"
-    },
-    "server": {
-      "$ref": "#/$defs/ServerConfig",
-      "default": {
-        "cloud": {
-          "mqtt_broker": "mqtt.altnautica.com",
-          "mqtt_port": 443,
-          "url": "https://convex-site.altnautica.com"
-        },
-        "cloud_logs_enabled": false,
-        "mode": "local",
-        "mqtt_transport": "websockets",
-        "self_hosted": {
-          "api_key": "",
-          "mqtt_broker": "",
-          "mqtt_port": 8883,
-          "url": ""
-        }
-      }
     },
     "simulation": {
       "$ref": "#/$defs/SimulationConfig",
@@ -5209,7 +5072,6 @@
           "vflip": false,
           "width": 1280
         },
-        "cloud_relay_url": "",
         "lcd_fps_cap": 15,
         "mode": "wfb",
         "prefer_hw_encoder": true,

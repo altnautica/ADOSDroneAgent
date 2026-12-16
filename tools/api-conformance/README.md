@@ -52,7 +52,6 @@ fixed sentinel. The default set covers timestamps (`ts`, `timestamp`, `uptime`,
 | `status` | GET | `/api/status` | paired + unpaired variants |
 | `telemetry` | GET | `/api/telemetry` | live snapshot, timestamp masked |
 | `pairing-info` | GET | `/api/pairing/info` | unpaired LAN advertisement |
-| `pairing-code` | GET | `/api/pairing/code` | masks the regenerated code |
 | `commands` | GET | `/api/commands` | queued command poll |
 
 Write routes (POST/PUT/DELETE) get listed too, flagged `require_sandbox=True` and

@@ -77,7 +77,6 @@ describe("config schema flattening", () => {
       "network.wifi_client.password",
       "security.api.api_key",
       "security.hmac_secret",
-      "server.self_hosted.api_key",
     ]);
     expect(numberBound(s, "ground_station.mesh.channel")).toEqual({ min: 1, max: 13, int: true });
     expect(numberBound(s, "video.wfb.mcs_index")).toEqual({ min: 0, max: 11, int: true });

@@ -6,6 +6,29 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Remote access over Tailscale: `GET /api/remote-access/tailscale` reports the node's Tailscale state, and `POST /api/remote-access/tailscale/{install,connect,https,logout}` install Tailscale with its official script, log the node in (login link or auth key), publish the control front at `https://<node>.<tailnet>.ts.net` and log it out. The state is also in the `tailscale-status` sidecar (`/run/ados/tailscale.json`) and in `remote_access` on `GET /api/status`.
+- The HTTPS publish forwards to a loopback listener on port 8443 that reads a PROXY protocol v2 header (Tailscale 1.90 and newer), so the agent sees the real tailnet caller; older Tailscale releases publish over plain HTTP proxying instead.
+- `GET /api/mavlink/ws`: the MAVLink WebSocket on the control front's own origin, for pages reached over HTTPS. It requires the same WebSocket ticket as a remote connection to port 8765.
+- `ados remote tailscale status|install|connect [--auth-key KEY]|https on|off|logout` drives Tailscale from the command line, and `ados status` shows a "Remote access" line (Tailscale state and HTTPS address, Cloudflare tunnel, or off).
+- The installer wizard offers "Reach it from anywhere (Tailscale)" and its review shows the choice; the closing summary prints the login link that approves the node. `--tailscale-auth-key <key>` (or `ADOS_TAILSCALE_AUTH_KEY`) installs Tailscale, logs the node in and publishes it over HTTPS unattended; the key is never echoed.
+- The TUI Remote access page has a Tailscale block above the Cloudflare tunnel: state, the login link (`y` copies it), Install and Connect (link or auth key), `h` to publish over HTTPS or stop, and `L` to log out.
+- The setup status lists the tailnet HTTPS address as an access URL of kind `remote`, label "Tailscale".
+
+### Changed
+- A caller on the operator's tailnet that reaches one of the node's own Tailscale addresses is treated like a caller on the local network, so it can pair the node.
+- Browser origins `https://*.ts.net` may call the agent.
+- WebRTC offers a candidate on the Tailscale interface; the video service restarts when the node's tailnet addresses change.
+- Mission Control adds a node by its host name, IP address or tailnet URL and claims it with `POST /api/pairing/claim`; pairing codes are gone. `GET /api/pairing/code` and `POST /api/pairing/accept` are removed, `GET /api/pairing/info` no longer carries `pairing_code`, `POST /api/pairing/unpair` answers `{"status":"unpaired"}`, and the `_ados._tcp` advert no longer carries a `code` record.
+- The installer no longer takes `--pair` or a bare positional pairing code, and its wizard has no pairing step.
+- `GET /api/v1/dashboard/snapshot` replaces the `cloud` slice with `node` (`drone_id`).
+- `remote_access.provider` accepts `tailscale`.
+- The TUI settings group "CLOUD & REMOTE" is now "REMOTE ACCESS" and its Cloud page is gone; the Pairing page shows the host to add in Mission Control. The front-panel display shows an Uplink / Remote tile (uplink, Tailscale up or down and the node's tailnet name), and its pairing QR opens Mission Control's Add a node at `/pair?host=<lan host>`, or `/pair?url=<tailnet https url>` while the HTTPS publish is on. `ados pair` prints "Add in Mission Control: <host>".
+
+### Removed
+- The cloud-relay settings: the `server` block, `pairing.convex_url`, `pairing.beacon_interval`, `pairing.beacon_enabled`, `pairing.heartbeat_interval` and `video.cloud_relay_url`. A config that still carries them loads normally and the keys are dropped on the next config maintenance pass. `POST /api/v1/setup/cloud-choice`, the `cloud` section of `POST /api/v1/setup/apply`, `cloud_choice` and `pairing_code` in `GET /api/v1/setup/status`, and the video service's relay push are removed.
+- The uplink router's internet probe connects to `one.one.one.one:443` instead of a hosted relay.
+
 ## [0.125.2] - 2026-12-14
 
 ### Fixed

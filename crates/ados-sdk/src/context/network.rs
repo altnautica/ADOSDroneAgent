@@ -1,46 +1,10 @@
-//! `ctx.cloud`, `ctx.node` and `ctx.mdns`: the facades that reach past the
-//! plugin's sandbox to the cloud relay, the node facts and the local network.
+//! `ctx.node` and `ctx.mdns`: the facades that reach past the plugin's sandbox
+//! to the node facts and the local network.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rmpv::Value;
-
 use crate::client::{ClientError, PluginIpcClient};
-
-/// `ctx.cloud` — this plugin's own cloud stream and cloud records.
-///
-/// Both go through the agent's cloud relay under the plugin's verified id, so a
-/// plugin only ever publishes into its own namespace. The relay being down is
-/// the resting state on an unpaired or offline node: both calls then answer a
-/// `not_available` map rather than an error.
-#[derive(Clone)]
-pub struct CloudClient {
-    pub(super) ipc: Arc<PluginIpcClient>,
-}
-
-impl CloudClient {
-    /// Publish one lossy message on the plugin's cloud stream `stream`. Needs
-    /// `cloud.publish`. See [`PluginIpcClient::cloud_publish`].
-    pub async fn publish(&self, stream: &str, payload: &[u8]) -> Result<Value, ClientError> {
-        self.ipc.cloud_publish(stream, payload).await
-    }
-
-    /// Upsert the record `key` in the plugin's cloud collection `collection`,
-    /// about `device_id` when given (else this node). Needs `cloud.records`.
-    /// See [`PluginIpcClient::cloud_records_put`].
-    pub async fn put_record(
-        &self,
-        collection: &str,
-        key: &str,
-        data: Value,
-        device_id: Option<&str>,
-    ) -> Result<Value, ClientError> {
-        self.ipc
-            .cloud_records_put(collection, key, data, device_id)
-            .await
-    }
-}
 
 /// `ctx.node` — facts about the node the plugin runs on.
 ///

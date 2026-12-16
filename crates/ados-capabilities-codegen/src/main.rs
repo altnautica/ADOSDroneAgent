@@ -311,8 +311,8 @@ fn main() -> ExitCode {
             }
         };
     // The agent API modules: the native route table and its body schemas
-    // (written by the `ados-control` schema test), the cloud heartbeat and
-    // the residual setup status.
+    // (written by the `ados-control` schema test) and the residual setup
+    // status.
     let api = targets::api_modules(&agent_repo);
     let mcp_targets = targets::mcp_targets(&monorepo, &api);
     let android_targets = match targets::android_targets(&agent_repo, &monorepo, &api) {

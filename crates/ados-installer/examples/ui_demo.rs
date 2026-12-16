@@ -76,7 +76,6 @@ fn main() {
         "ados-supervisor",
         "ados-mavlink-router",
         "ados-video",
-        "ados-cloud",
         "ados-vision",
         "mediamtx",
     ];
@@ -142,5 +141,6 @@ fn summary(status: &str, required: &[&str]) -> SummaryData {
         host_kind: "appliance".to_string(),
         host_basis: String::new(),
         deferred_reboot: Vec::new(),
+        remote_access: vec![],
     }
 }

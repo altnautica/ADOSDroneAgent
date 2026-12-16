@@ -382,12 +382,10 @@ profiles:
   tier: pro
   max_features:
     - mavlink_proxy
-    - mqtt_gateway
     - video_pipeline
     - rest_api
     - vision_engine     # NPU is intact, vision behaviors run real-time
     - wfb_ng
-    - cloud_relay
   video_capable: true
   recommended_resolution: "1920x1080"
   memory_budget_mb: 4096    # Plenty of RAM headroom on 16GB

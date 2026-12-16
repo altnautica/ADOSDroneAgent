@@ -220,17 +220,6 @@ impl HostServices for StubHost {
     async fn release_plugin(&self, p: &str) {
         self.real.release_plugin(p).await
     }
-    async fn cloud_publish(
-        &self,
-        p: &str,
-        a: &Value,
-        caps: &BTreeSet<String>,
-    ) -> Result<HostResult, HostError> {
-        self.real.cloud_publish(p, a, caps).await
-    }
-    async fn cloud_records_put(&self, p: &str, a: &Value) -> Result<HostResult, HostError> {
-        self.real.cloud_records_put(p, a).await
-    }
     async fn offload_advertise(&self, p: &str, a: &Value) -> Result<HostResult, HostError> {
         self.real.offload_advertise(p, a).await
     }

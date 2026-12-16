@@ -1,50 +1,5 @@
 {
   "$defs": {
-    "CloudChoiceStatus": {
-      "description": "Cloud posture chosen during the onboarding wizard.\n\nSet by ``POST /api/v1/setup/cloud-choice`` and surfaced read-only on\nevery ``SetupStatus`` response. Values mirror ``ServerConfig.mode``\nplus a small set of operator-facing diagnostics.",
-      "properties": {
-        "backend_url": {
-          "default": "",
-          "title": "Backend Url",
-          "type": "string"
-        },
-        "last_checked": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Last Checked"
-        },
-        "mode": {
-          "default": "local",
-          "enum": [
-            "cloud",
-            "self_hosted",
-            "local"
-          ],
-          "title": "Mode",
-          "type": "string"
-        },
-        "pair_code_required": {
-          "default": false,
-          "title": "Pair Code Required",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "backend_url",
-        "last_checked",
-        "mode",
-        "pair_code_required"
-      ],
-      "title": "CloudChoiceStatus",
-      "type": "object"
-    },
     "HardwareCheckItem": {
       "description": "One row in the hardware-check step's per-component readout.",
       "properties": {
@@ -436,6 +391,7 @@
           "default": "none",
           "enum": [
             "none",
+            "tailscale",
             "cloudflare"
           ],
           "title": "Provider",
@@ -491,7 +447,8 @@
             "mission_control",
             "video",
             "mavlink",
-            "cloud"
+            "cloud",
+            "remote"
           ],
           "title": "Kind",
           "type": "string"
@@ -517,7 +474,8 @@
             "usb",
             "mdns",
             "cloud",
-            "configured"
+            "configured",
+            "tailscale"
           ],
           "title": "Source",
           "type": "string"
@@ -782,9 +740,6 @@
       "title": "Access Urls",
       "type": "array"
     },
-    "cloud_choice": {
-      "$ref": "#/$defs/CloudChoiceStatus"
-    },
     "completion_percent": {
       "title": "Completion Percent",
       "type": "integer"
@@ -832,18 +787,6 @@
       "default": false,
       "title": "Paired",
       "type": "boolean"
-    },
-    "pairing_code": {
-      "anyOf": [
-        {
-          "type": "string"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null,
-      "title": "Pairing Code"
     },
     "profile": {
       "title": "Profile",
@@ -915,7 +858,6 @@
   },
   "required": [
     "access_urls",
-    "cloud_choice",
     "completion_percent",
     "device_id",
     "device_name",
@@ -926,7 +868,6 @@
     "network",
     "next_action",
     "paired",
-    "pairing_code",
     "profile",
     "profile_source",
     "profile_suggestion",

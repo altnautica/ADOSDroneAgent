@@ -31,31 +31,24 @@
 //!   `auto_pair_enabled` set to the requested value. The peer and `paired_at`
 //!   belong to the bind that wrote them; the toggle never rewrites them from its
 //!   own read, which is lossy (a timestamp-shaped `paired_at` reads as null) and
-//!   may predate a bind that completes while the request is in flight. Arming an
-//!   unpaired rig also
-//!   drops the local-retry request (`ados_protocol::pair_proof`) the supervisor's
-//!   auto-pair loop consumes: the request resets the loop's failover signal to
-//!   local and restarts its attempt count, which a config flag that was already
-//!   `true` would never do.
+//!   may predate a bind that completes while the request is in flight.
 //!
 //! The native front holds no in-process pair manager — the supervisor reads the
-//! same on-disk YAML this route writes on its own cadence, plus the proof record
-//! and the retry request.
+//! same on-disk YAML this route writes on its own cadence, plus the proof record.
 //!
 //! ## Persist and the reported outcome
 //!
 //! The persist goes through the shared config store (`crate::config_store`):
 //! locked, owner-only, and never over a document it could not read or parse.
 //! The route reports what actually happened: every `200` body carries
-//! `applied` (whether the change will take effect), and a persist, proof-record
-//! or retry-request write that fails is a `500 {"detail": {"error", "message"}}`
+//! `applied` (whether the change will take effect), and a persist or
+//! proof-record write that fails is a `500 {"detail": {"error", "message"}}`
 //! rather than a success that did nothing.
 //!
 //! ## Response shape
 //!
 //! Persist path: `{paired, paired_with_device_id, paired_at, fingerprint,
-//! auto_pair_enabled: <requested>, role, applied: true}`, plus `retry_requested:
-//! true` when arming an unpaired rig. Re-arm-blocked path: the same keys with
+//! auto_pair_enabled: <requested>, role, applied: true}`. Re-arm-blocked path: the same keys with
 //! `auto_pair_enabled: false`, `rearm_blocked: true` and `applied: false`. Forced
 //! path: the persist field set plus `rearm_blocked: false` and `forced: true`.
 //! `force` is absent by default, so a client that does not send it still gets
@@ -131,12 +124,8 @@ pub struct AutoPairToggleRequest {
 /// refuses a re-arm on a paired rig (returning the status with `rearm_blocked:
 /// true`, no persist) or persists the new flag and returns the status with the
 /// requested value. Every `200` body carries `applied`: whether the change will
-/// actually take effect. A persist the config store refuses, or a retry request
-/// the supervisor will never see, is a `500` naming what failed.
-///
-/// Arming an unpaired rig also drops the local-retry request the supervisor's
-/// auto-pair loop consumes, which resets its failover signal to local and
-/// restarts its attempt count (`retry_requested: true`).
+/// actually take effect. A persist the config store refuses is a `500` naming
+/// what failed.
 ///
 /// With `force`, a re-arm on a paired rig is granted instead of refused: the
 /// one-shot flag is recorded against the key's own fingerprint in the pair-proof
@@ -150,7 +139,6 @@ pub async fn put_auto_pair(
         &paths.config,
         &paths.wfb_key_dir,
         Path::new(ados_protocol::pair_proof::PAIR_PROOF_PATH),
-        &ados_protocol::pair_proof::auto_pair_retry_path(),
         ados_control_core::wfb_pair_state::bind_role(paths),
         req.enabled,
         req.force,
@@ -185,15 +173,14 @@ fn not_applied(error: &str, message: String) -> Response {
         .into_response()
 }
 
-/// The auto-pair toggle logic against explicit config + key-dir + proof-record +
-/// retry-request paths and a resolved role. The public handler resolves all of
+/// The auto-pair toggle logic against explicit config + key-dir + proof-record
+/// paths and a resolved role. The public handler resolves all of
 /// them from the app state / env; this takes them directly so a test can point
 /// them at temp paths.
 fn put_auto_pair_at(
     config_path: &Path,
     key_dir: &Path,
     proof_path: &Path,
-    retry_path: &Path,
     role: &'static str,
     enabled: bool,
     force: bool,
@@ -232,9 +219,8 @@ fn put_auto_pair_at(
     // a failure on either write leaves the rig as it was: a recording failure
     // writes nothing, and a flag failure withdraws the one-shot it just recorded.
     // The re-arm never touches the key. It is only meaningful on a paired rig; a
-    // forced request on an unpaired one is just an ordinary arm, which the retry
-    // request below already covers. A paired status always carries the
-    // fingerprint it was proven with.
+    // forced request on an unpaired one is just an ordinary arm. A paired status
+    // always carries the fingerprint it was proven with.
     let rearm_fp = if forced {
         let Some(fp) = status.fingerprint.as_str() else {
             return not_applied(
@@ -264,11 +250,6 @@ fn put_auto_pair_at(
     if rearm_fp.is_some() {
         body["rearm_blocked"] = json!(false);
         body["forced"] = json!(true);
-    } else if enabled {
-        if let Err(e) = ados_protocol::pair_proof::request_local_retry_at(retry_path) {
-            return not_applied("retry_request_failed", e.to_string());
-        }
-        body["retry_requested"] = json!(true);
     }
     body["applied"] = json!(true);
     Json(body).into_response()

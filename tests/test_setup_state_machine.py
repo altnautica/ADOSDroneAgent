@@ -10,7 +10,6 @@ the assembly logic is moved or refactored.
 from __future__ import annotations
 
 from ados.setup.models import (
-    CloudChoiceStatus,
     HardwareCheckItem,
     HardwareCheckStatus,
     MavlinkAccess,
@@ -36,19 +35,14 @@ def _shape(steps) -> list[tuple[str, str]]:
     return [(s.id, s.state) for s in steps]
 
 
-def test_drone_profile_paired_with_cloud() -> None:
-    """Fully wired drone — cloud paired, FC live, video running."""
+def test_drone_profile_fully_wired() -> None:
+    """Fully wired drone — FC live, video running."""
     steps = _setup_steps(
         profile="drone",
         mavlink=MavlinkAccess(connected=True),
         video=VideoAccess(state="running"),
         network=NetworkStatus(local_ips=["10.0.0.5"]),
         remote=RemoteAccessStatus(status="running"),
-        cloud_choice=CloudChoiceStatus(
-            mode="cloud",
-            backend_url="https://convex.example.com",
-        ),
-        cloud_paired=True,
         profile_suggestion=ProfileSuggestion(detected="drone", confirmed=True),
         hardware_check=_ok_hc("drone"),
         mission_control_url="https://mc.local",
@@ -59,8 +53,6 @@ def test_drone_profile_paired_with_cloud() -> None:
         ("profile", "complete"),
         ("region", "optional"),
         ("hardware_check", "complete"),
-        ("cloud_choice", "complete"),
-        ("pair", "complete"),
         ("mavlink", "complete"),
         ("video", "complete"),
         ("remote_access", "complete"),
@@ -68,23 +60,21 @@ def test_drone_profile_paired_with_cloud() -> None:
     ]
 
 
-def test_drone_profile_local_only_hides_pair_step() -> None:
-    """Local-only mode drops the pair step entirely."""
+def test_drone_profile_has_no_cloud_or_pair_step() -> None:
+    """A node is added in Mission Control; the wizard has no cloud or pair step."""
     steps = _setup_steps(
         profile="drone",
         mavlink=MavlinkAccess(connected=True),
         video=VideoAccess(),
         network=NetworkStatus(local_ips=["10.0.0.5"]),
         remote=RemoteAccessStatus(),
-        cloud_choice=CloudChoiceStatus(mode="local"),
         profile_suggestion=ProfileSuggestion(detected="drone", confirmed=True),
         hardware_check=_ok_hc("drone"),
         mission_control_url="",
     )
     ids = [s.id for s in steps]
     assert "pair" not in ids
-    cloud_step = next(s for s in steps if s.id == "cloud_choice")
-    assert cloud_step.state == "complete"
+    assert "cloud_choice" not in ids
 
 
 def test_ground_station_profile_includes_ground_receiver_and_display() -> None:
@@ -95,11 +85,6 @@ def test_ground_station_profile_includes_ground_receiver_and_display() -> None:
         video=VideoAccess(state="running"),
         network=NetworkStatus(local_ips=["10.0.0.5"]),
         remote=RemoteAccessStatus(),
-        cloud_choice=CloudChoiceStatus(
-            mode="cloud",
-            backend_url="https://convex.example.com",
-        ),
-        cloud_paired=True,
         profile_suggestion=ProfileSuggestion(
             detected="ground_station",
             ground_role_hint="direct",
@@ -120,8 +105,6 @@ def test_ground_station_profile_includes_ground_receiver_and_display() -> None:
         ("profile", "complete"),
         ("region", "optional"),
         ("hardware_check", "complete"),
-        ("cloud_choice", "complete"),
-        ("pair", "complete"),
         ("video", "complete"),
         ("ground_receiver", "complete"),
         ("display", "complete"),
@@ -138,7 +121,6 @@ def test_ground_station_display_missing_marked_needs_action() -> None:
         video=VideoAccess(),
         network=NetworkStatus(local_ips=["10.0.0.5"]),
         remote=RemoteAccessStatus(),
-        cloud_choice=CloudChoiceStatus(mode="local"),
         profile_suggestion=ProfileSuggestion(
             detected="ground_station",
             ground_role_hint="direct",
@@ -164,7 +146,6 @@ def test_drone_profile_camera_detected_video_pending() -> None:
         video=VideoAccess(),  # not running
         network=NetworkStatus(local_ips=["10.0.0.5"]),
         remote=RemoteAccessStatus(),
-        cloud_choice=CloudChoiceStatus(mode="local"),
         profile_suggestion=ProfileSuggestion(detected="drone", confirmed=True),
         hardware_check=HardwareCheckStatus(
             profile="drone",
@@ -188,8 +169,6 @@ def test_fc_disconnected_mid_flow() -> None:
         video=VideoAccess(state="running"),
         network=NetworkStatus(local_ips=["10.0.0.5"]),
         remote=RemoteAccessStatus(),
-        cloud_choice=CloudChoiceStatus(mode="cloud", backend_url="https://x"),
-        cloud_paired=True,
         profile_suggestion=ProfileSuggestion(detected="drone", confirmed=True),
         hardware_check=_ok_hc("drone"),
         mission_control_url="",
@@ -209,7 +188,6 @@ def test_hardware_check_required_missing_blocks_step() -> None:
         video=VideoAccess(),
         network=NetworkStatus(local_ips=["10.0.0.5"]),
         remote=RemoteAccessStatus(),
-        cloud_choice=CloudChoiceStatus(),
         profile_suggestion=ProfileSuggestion(detected="drone", confirmed=True),
         hardware_check=HardwareCheckStatus(
             profile="drone",
@@ -237,7 +215,6 @@ def test_ground_station_bound_and_serving_is_ready_without_a_camera() -> None:
         video=VideoAccess(state="not_initialized"),
         network=NetworkStatus(local_ips=["10.0.0.5"]),
         remote=RemoteAccessStatus(),
-        cloud_choice=CloudChoiceStatus(mode="local"),
         profile_suggestion=ProfileSuggestion(detected="ground_station", confirmed=True),
         hardware_check=_ok_hc("ground_station"),
         mission_control_url="",

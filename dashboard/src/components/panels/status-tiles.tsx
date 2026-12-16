@@ -435,6 +435,7 @@ export function StatusTiles() {
     status: liveData(status, STATUS_POLL_MS, now),
     fcVariant: hb?.fcVariant,
     fcReachable: hb?.fcReachable,
+    remote: hb?.remote_access,
     pairing: liveData(pairing, PAIRING_POLL_MS, now),
   });
 

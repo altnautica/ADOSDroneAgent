@@ -33,9 +33,9 @@ pub struct WizardExtras {
     /// Pinned operating region (ISO 3166-1 alpha-2), or `None` for the default
     /// unrestricted posture.
     pub region_pinned: Option<String>,
-    /// The operator asked to reach the device from anywhere (cloud relay on).
-    /// Default `false` keeps the device local-first.
-    pub cloud_from_anywhere: bool,
+    /// "Reach it from anywhere (Tailscale)": install Tailscale after the
+    /// install and print the login link that approves the node.
+    pub tailscale: bool,
 }
 
 /// The result of a wizard attempt.
@@ -62,7 +62,7 @@ pub fn should_run(args: &Args) -> bool {
 ///
 /// Any decisive flag means an automation caller already answered:
 /// `--non-interactive` / `--yes` force the silent path; `--json` / `--quiet`
-/// are machine modes; a pinned `--profile` / `--pair` or an `--upgrade` is an
+/// are machine modes; a pinned `--profile` or an `--upgrade` is an
 /// answered, non-first-run install.
 pub fn flags_allow_wizard(args: &Args) -> bool {
     !args.non_interactive
@@ -70,7 +70,6 @@ pub fn flags_allow_wizard(args: &Args) -> bool {
         && !args.json
         && !args.quiet
         && args.profile.is_none()
-        && args.pair.is_none()
         && !args.upgrade
 }
 
@@ -81,7 +80,7 @@ fn env_allows_interactive() -> bool {
 }
 
 /// Run the wizard, collecting the operator's choices into `args` and returning
-/// the extra (region / cloud) choices. Opens `/dev/tty`; returns
+/// the extra (region) choices. Opens `/dev/tty`; returns
 /// [`WizardControl::Skipped`] when it cannot (the caller then installs silently).
 ///
 /// On [`WizardControl::Completed`] the still-open `Tty` is handed back so the
@@ -142,10 +141,6 @@ mod tests {
             },
             Args {
                 profile: Some("drone".into()),
-                ..Args::default()
-            },
-            Args {
-                pair: Some("ABCD-1234".into()),
                 ..Args::default()
             },
             Args {

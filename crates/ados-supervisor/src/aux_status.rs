@@ -1,0 +1,422 @@
+//! Publish this node's status and identity on the auxiliary radio lane.
+//!
+//! A node reached only through a ground station cannot be asked anything: the
+//! radio link carries no IP, so its HTTP surface is unreachable from the ground
+//! side and an operator paired to the ground station sees a nameless row with no
+//! board, no services, and no flight-controller state. This loop is the answer,
+//! and it is deliberately a PUSH: the drone periodically states what it is,
+//! because there is no channel on which it could be asked.
+//!
+//! Two frames, two cadences. Status goes out every second by default because it
+//! changes. Identity goes out every ten because it does not; it exists so the
+//! ground station can name its peer and keep naming it after either side
+//! restarts.
+//!
+//! ## Sampling cost is the real constraint
+//!
+//! Every source here is a file read except one: the service fleet is a
+//! `systemctl` fork. At the status cadence that would be a fork per second on a
+//! small board, for a fleet that changes on the order of minutes. So the service
+//! sample runs on its own slower sub-cadence and is cached between; the frame
+//! carries the last real sample rather than a fresh fork per tick. The whole
+//! sample runs on the blocking pool, never on the async reactor.
+//!
+//! ## This lane must never disturb video
+//!
+//! The producer sends one bounded datagram per tick and never queues. A send
+//! that fails is dropped and counted, not retried into a backlog. A refused
+//! lane backs off hard rather than reopening every tick, and an operator who
+//! disabled the lane is honoured permanently after one log line rather than
+//! retried forever. Nothing here can grow without bound or outrun its cadence.
+//!
+//! ## What a send does and does not prove
+//!
+//! A successful send means the datagram entered the local kernel buffer. It does
+//! not mean the radio radiated it or the ground station decoded it. The only
+//! proof of delivery is the receiving side's own counter, which is why the
+//! frames carry a sequence number: the ground station can see loss, and neither
+//! side infers a working link from the fact that a send returned.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use ados_protocol::aux_egress::{AuxEgress, AuxEgressError};
+use ados_protocol::aux_mux::AuxChannel;
+use ados_protocol::camera_state::{read_effective_state, CAMERA_STATE_LIVE_S};
+use ados_protocol::ipc::supervise::RETRY_INTERVAL;
+use ados_protocol::node_status::{NodeIdentity, NodeStatus};
+use ados_protocol::paths;
+use serde_json::Value;
+use tokio::sync::watch;
+
+mod config;
+pub mod enrichment;
+mod sidecars;
+pub use config::{AuxStatusConfig, WfbAux, AUX_MIN_INTERVAL_S};
+use enrichment::CpuSample;
+use sidecars::*;
+
+/// How often the service fleet is re-sampled, regardless of how fast status
+/// ticks. The fleet changes rarely and its sample is the one expensive read.
+const SERVICE_SAMPLE_INTERVAL: Duration = Duration::from_secs(15);
+
+/// How often the counters are logged, and only when they have moved.
+const REPORT_INTERVAL: Duration = Duration::from_secs(300);
+
+/// The video-streams sidecar's staleness window (the registry window, 4x the
+/// ~5 s re-stamp).
+const VIDEO_STREAMS_STALE_S: f64 = ados_protocol::paths::VIDEO_STREAMS_MAX_AGE_MS as f64 / 1000.0;
+
+/// Cumulative counters for the producer, so a lane that is publishing nothing
+/// can be told apart from one that is publishing into a refusal.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct ProducerCounters {
+    status_sent: u64,
+    identity_sent: u64,
+    /// Snapshots that had to shed fields to fit. Expected to stay zero; a
+    /// non-zero value means the schema has outgrown the frame.
+    status_trimmed: u64,
+    /// Frames the lane refused for a transient reason.
+    refused: u64,
+    /// Frames dropped because the send itself failed.
+    send_errors: u64,
+    /// Frames that could not be encoded at all. Expected to stay zero.
+    encode_failures: u64,
+}
+
+/// A cached service-fleet sample: counts by state plus the failed unit names.
+#[derive(Debug, Default, Clone)]
+struct ServiceSummary {
+    running: u16,
+    failed: u16,
+    other: u16,
+    failed_names: Vec<String>,
+}
+
+/// Reduce the enrichment's `services` array to counts by state plus the names of
+/// the failed units.
+///
+/// The full list is what the status routes serve over HTTP; one aux frame
+/// cannot carry it and an operator does not need it. What an operator needs is how many
+/// are healthy, how many are broken, and WHICH are broken.
+///
+/// Each row's `status` is already the rendered vocabulary the enrichment
+/// producer maps systemd into (`running`, `starting`, `stopped`, `error`,
+/// `degraded`): a finished one-shot is `running`, and only `error` (a failed or
+/// crash-looping unit) is a fault.
+fn summarize_services(services: &[Value]) -> ServiceSummary {
+    let mut out = ServiceSummary::default();
+    for svc in services {
+        let status = svc.get("status").and_then(Value::as_str).unwrap_or("");
+        match status {
+            "running" => out.running = out.running.saturating_add(1),
+            "error" => {
+                out.failed = out.failed.saturating_add(1);
+                if let Some(name) = svc.get("name").and_then(Value::as_str) {
+                    out.failed_names.push(name.to_string());
+                }
+            }
+            _ => out.other = out.other.saturating_add(1),
+        }
+    }
+    out
+}
+
+/// Everything one tick reads from the node, gathered on the blocking pool.
+struct Sample {
+    enrichment: Value,
+    camera: Option<String>,
+    video: Option<String>,
+    /// How many video legs the node serves; `None` when unreadable.
+    video_legs: Option<u8>,
+    board: (Option<String>, Option<String>, Option<u8>),
+}
+
+/// Gather one sample. Blocking by nature (reads `/proc`, the state socket, three
+/// sidecars, and optionally forks `systemctl`), so callers run it off the
+/// reactor.
+fn gather(prev_cpu: &mut Option<CpuSample>, with_services: bool, now: f64) -> Sample {
+    let video_streams = paths::video_streams_json();
+    Sample {
+        enrichment: enrichment::build_native_enrichment_with(prev_cpu, with_services),
+        camera: read_camera_state(paths::camera_state_json(), now),
+        video: read_video_state(&video_streams, now),
+        video_legs: read_video_leg_count(&video_streams, now),
+        board: read_board(paths::board_json()),
+    }
+}
+
+/// Project one sample plus the cached service summary into the compact snapshot.
+///
+/// Pure, so the whole projection is testable without a socket, a sidecar, or a
+/// radio. Every field is read as an option: a source that failed leaves its
+/// field absent rather than asserting a fabricated value.
+fn project(
+    device_id: &str,
+    seq: u32,
+    uptime_s: u32,
+    version: &str,
+    sample: &Sample,
+    services: Option<&ServiceSummary>,
+) -> NodeStatus {
+    let e = &sample.enrichment;
+    let f32_of = |k: &str| e.get(k).and_then(Value::as_f64).map(|v| v as f32);
+    let str_of = |k: &str| e.get(k).and_then(Value::as_str);
+    let bool_of = |k: &str| e.get(k).and_then(Value::as_bool);
+
+    let (board_name, board_soc, board_tier) = &sample.board;
+    let mut status = NodeStatus::new(device_id, seq)
+        .with_agent(Some(uptime_s), Some(version))
+        .with_board(board_name.as_deref(), board_soc.as_deref(), *board_tier)
+        .with_fc(
+            // The honest connected-or-reachable verdict, so an MSP flight
+            // controller relayed over the aux lane reads the same way it does
+            // on a direct connection. The router publishes it on every
+            // snapshot; absent means no FC state was read this tick.
+            bool_of("fcReachable"),
+            bool_of("mavlinkAlive"),
+            str_of("fcVariant"),
+            str_of("fcFirmware"),
+        )
+        .with_resources(
+            f32_of("cpuPercent"),
+            f32_of("memoryPercent"),
+            f32_of("diskPercent"),
+            f32_of("temperature"),
+        )
+        .with_payload(
+            sample.camera.as_deref(),
+            sample.video.as_deref(),
+            sample.video_legs,
+        );
+
+    if let Some(s) = services {
+        status = status.with_services(s.running, s.failed, s.other, &s.failed_names);
+    }
+    status
+}
+
+fn now_unix() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+/// Publish status and identity on the auxiliary lane until shutdown.
+///
+/// Returns early, having done nothing, when the node has no device id (nothing
+/// to identify) or the operator turned the producer off.
+pub async fn run(mut shutdown: watch::Receiver<bool>) {
+    let config = match AuxStatusConfig::load() {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!(error = %e, "aux_status_producer_config_unreadable");
+            return;
+        }
+    };
+    let wfb = &config.wfb;
+    if !wfb.aux_status_enabled {
+        tracing::info!("aux_status_producer_disabled");
+        return;
+    }
+    let device_id = config.device_id.clone();
+    if device_id.trim().is_empty() {
+        // Without an id the frames correlate to nothing on the far side, so
+        // publishing them would only add traffic.
+        tracing::warn!("aux_status_producer_no_device_id");
+        return;
+    }
+
+    let status_interval = wfb.status_interval();
+    let identity_interval = wfb.identity_interval();
+    let egress = AuxEgress::new(ados_protocol::paths::run_path("radio-aux"));
+    let version = env!("CARGO_PKG_VERSION").to_string();
+    // The installed plugin inventory rides the identity frame so a paired node
+    // running a different build can detect a contract-version disagreement
+    // instead of silently misreading the plugin wire. Read once: identity is
+    // sent rarely and the set does not change without a restart.
+    let plugins = ados_plugin_host::inventory::installed_contract_versions_default();
+    let identity = NodeIdentity::build(
+        &device_id,
+        Some(&config.name),
+        Some(config.wire_profile.as_str()),
+        Some(&version),
+        &plugins,
+    );
+
+    tracing::info!(
+        device_id = %device_id,
+        status_interval_s = status_interval.as_secs_f64(),
+        identity_interval_s = identity_interval.as_secs_f64(),
+        "aux_status_producer_started"
+    );
+
+    let started = Instant::now();
+    let mut tick = tokio::time::interval(status_interval);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+    let mut prev_cpu: Option<CpuSample> = None;
+    let mut services: Option<ServiceSummary> = None;
+    let mut last_service_sample: Option<Instant> = None;
+    let mut last_identity: Option<Instant> = None;
+    let mut counters = ProducerCounters::default();
+    let mut last_report = ProducerCounters::default();
+    let mut last_report_at = Instant::now();
+    let mut seq: u32 = 0;
+    // Set when the operator's dead-switch refuses the lane. The refusal is a
+    // deliberate choice rather than a fault, so it is honoured quietly — but it
+    // is also reversible, so it expires and is retested instead of latching for
+    // the life of the process.
+    let mut disabled_until: Option<Instant> = None;
+    let mut backoff_until: Option<Instant> = None;
+
+    loop {
+        tokio::select! {
+            _ = shutdown.changed() => {
+                if *shutdown.borrow() { break; }
+            }
+            _ = tick.tick() => {
+                let now = Instant::now();
+                if disabled_until.is_some_and(|until| now < until) {
+                    continue;
+                }
+                if backoff_until.is_some_and(|until| now < until) {
+                    continue;
+                }
+
+                let want_services = last_service_sample
+                    .is_none_or(|at| now.duration_since(at) >= SERVICE_SAMPLE_INTERVAL);
+
+                let wall = now_unix();
+                let sample = match tokio::task::spawn_blocking(move || {
+                    let mut cpu = prev_cpu;
+                    let s = gather(&mut cpu, want_services, wall);
+                    (s, cpu)
+                })
+                .await
+                {
+                    Ok((sample, cpu)) => {
+                        prev_cpu = cpu;
+                        sample
+                    }
+                    Err(e) => {
+                        tracing::debug!(error = %e, "aux_status_sample_failed");
+                        continue;
+                    }
+                };
+
+                // Refresh the cached fleet only when this tick actually sampled
+                // it. A tick that skipped the fork keeps the previous summary
+                // rather than dropping the field.
+                if want_services {
+                    if let Some(list) = sample.enrichment.get("services").and_then(Value::as_array) {
+                        services = Some(summarize_services(list));
+                    }
+                    last_service_sample = Some(now);
+                }
+
+                seq = seq.wrapping_add(1);
+                let snapshot = project(
+                    &device_id,
+                    seq,
+                    started.elapsed().as_secs().min(u32::MAX as u64) as u32,
+                    &version,
+                    &sample,
+                    services.as_ref(),
+                );
+
+                match snapshot.encode() {
+                    Some((bytes, trimmed)) => {
+                        if trimmed > 0 {
+                            counters.status_trimmed += 1;
+                            tracing::debug!(steps = trimmed, "aux_status_snapshot_trimmed");
+                        }
+                        match egress.send(AuxChannel::Status, &bytes).await {
+                            Ok(()) => counters.status_sent += 1,
+                            Err(e) => {
+                                record_send_error(&e, &mut counters, &mut disabled_until, &mut backoff_until, now);
+                            }
+                        }
+                    }
+                    None => {
+                        counters.encode_failures += 1;
+                        tracing::warn!("aux_status_snapshot_unencodable");
+                    }
+                }
+
+                // Identity, on its own slower schedule and only once the lane is
+                // known to work: no point opening it just to say hello.
+                if disabled_until.is_none_or(|until| now >= until)
+                    && last_identity.is_none_or(|at| now.duration_since(at) >= identity_interval)
+                {
+                    if let Some(bytes) = identity.encode() {
+                        match egress.send(AuxChannel::Identity, &bytes).await {
+                            Ok(()) => {
+                                counters.identity_sent += 1;
+                                last_identity = Some(now);
+                            }
+                            Err(e) => {
+                                record_send_error(&e, &mut counters, &mut disabled_until, &mut backoff_until, now);
+                            }
+                        }
+                    }
+                }
+
+                if now.duration_since(last_report_at) >= REPORT_INTERVAL {
+                    last_report_at = now;
+                    if counters != last_report {
+                        tracing::info!(
+                            status_sent = counters.status_sent,
+                            identity_sent = counters.identity_sent,
+                            status_trimmed = counters.status_trimmed,
+                            refused = counters.refused,
+                            send_errors = counters.send_errors,
+                            encode_failures = counters.encode_failures,
+                            "aux_status_producer_counters"
+                        );
+                        last_report = counters;
+                    }
+                }
+            }
+        }
+    }
+    tracing::info!("aux_status_producer_stopped");
+}
+
+/// Classify a failed send: an operator-disabled lane stands the producer down
+/// for a bounded window after one line, anything else waits [`RETRY_INTERVAL`]
+/// and is counted.
+fn record_send_error(
+    error: &AuxEgressError,
+    counters: &mut ProducerCounters,
+    disabled_until: &mut Option<Instant>,
+    backoff_until: &mut Option<Instant>,
+    now: Instant,
+) {
+    match error {
+        AuxEgressError::Disabled => {
+            // Log only on the way in, so a lane left disabled stays quiet, but
+            // stand down for a bounded window rather than for good: the switch
+            // is reversible and the operator may be reaching this box through
+            // the very lane they just re-enabled.
+            if disabled_until.is_none() {
+                tracing::info!("aux_status_producer_lane_disabled_by_operator");
+            }
+            *disabled_until = Some(now + RETRY_INTERVAL);
+        }
+        AuxEgressError::Refused(e) => {
+            counters.refused += 1;
+            *backoff_until = Some(now + RETRY_INTERVAL);
+            tracing::debug!(error = %e, "aux_status_lane_refused");
+        }
+        other => {
+            counters.send_errors += 1;
+            *backoff_until = Some(now + RETRY_INTERVAL);
+            tracing::debug!(error = %other, "aux_status_send_failed");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,4 +1,4 @@
-//! Claiming a pairing code: the owner write and its typed errors.
+//! Claiming the node: the owner write and its typed errors.
 
 use super::*;
 
@@ -6,7 +6,7 @@ use super::*;
 /// (`paired`, `api_key`, `owner_id`, `paired_at`). A struct (not a `serde_json`
 /// map) so the on-disk key order is the Python order regardless of the
 /// `serde_json` `preserve_order` feature.
-#[derive(Serialize)]
+#[derive(serde::Serialize)]
 pub(super) struct ClaimedState<'a> {
     pub(super) paired: bool,
     pub(super) api_key: &'a str,
@@ -47,11 +47,10 @@ impl std::fmt::Display for ClaimError {
 impl std::error::Error for ClaimError {}
 
 /// Claim the agent for `user_id`, mirroring `PairingManager.claim`. Reads the
-/// current document, prefers the cached `pending_api_key` over a fresh key, then
-/// atomically writes the four-key paired object (dropping the code + pending key
-/// the same way the Python writer does). Returns the persisted API key.
+/// current document, mints a fresh key, then atomically writes the four-key
+/// paired object. Returns the persisted API key.
 ///
-/// Fails closed on a `getrandom` error when no pending key is cached: a fresh
+/// Fails closed on a `getrandom` error: a fresh
 /// claim never emits a predictable/all-zero key. Fails closed as well when the
 /// existing document cannot be read or parsed.
 ///
@@ -70,31 +69,9 @@ pub fn claim(path: &Path, user_id: &str, now: f64) -> Result<ClaimOutcome, Claim
             return Ok(ClaimOutcome { api_key: existing });
         }
     }
-    let api_key = match current.pending_api_key.clone().filter(|k| !k.is_empty()) {
-        Some(pending) => pending,
-        None => generate_api_key().map_err(ClaimError::KeyGen)?,
-    };
+    let api_key = generate_api_key().map_err(ClaimError::KeyGen)?;
     write_claimed(path, user_id, &api_key, now)?;
     Ok(ClaimOutcome { api_key })
-}
-
-/// Claim the agent for `user_id` under `api_key`, a key the caller already
-/// handed to the pairing backend (the external-code accept registers the key
-/// with the cloud before the device persists it). Mirrors
-/// `PairingManager.claim(user_id, api_key)`: the same four-key paired object,
-/// with the code and the pending key dropped.
-///
-/// The caller holds [`lock_writers`] and has checked the node is unpaired. The
-/// document is still read first so a file that cannot be read is never
-/// overwritten: it may hold a live pairing.
-pub fn claim_with_key(
-    path: &Path,
-    user_id: &str,
-    api_key: &str,
-    now: f64,
-) -> Result<(), ClaimError> {
-    PairingDoc::read(path).map_err(ClaimError::Unreadable)?;
-    write_claimed(path, user_id, api_key, now)
 }
 
 /// Atomically write the paired object.

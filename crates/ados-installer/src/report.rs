@@ -39,6 +39,11 @@ pub fn build_summary(status: &str, ctx: &Ctx) -> SummaryData {
         host_kind: ctx.host.as_str().to_string(),
         host_basis: ctx.host_basis.clone().unwrap_or_default(),
         deferred_reboot: ctx.deferred_reboot.clone(),
+        remote_access: ctx
+            .tailscale_outcome
+            .as_ref()
+            .map(crate::steps::tailscale::Outcome::summary_lines)
+            .unwrap_or_default(),
     }
 }
 

@@ -113,8 +113,10 @@ struct MediamtxConfig {
     webrtc_local_udp_address: String,
     #[serde(rename = "webrtcLocalTCPAddress")]
     webrtc_local_tcp_address: String,
+    /// Always empty: sessions connect on host candidates (LAN or tailnet), so
+    /// a STUN entry would only add pre-first-frame gather latency.
     #[serde(rename = "webrtcICEServers2")]
-    webrtc_ice_servers2: Vec<IceServer>,
+    webrtc_ice_servers2: Vec<String>,
     hls: bool,
     #[serde(rename = "hlsAddress")]
     hls_address: String,
@@ -337,8 +339,10 @@ pub fn mediamtx_config_yaml(params: &ConfigParams) -> String {
         webrtc_handshake_timeout: WEBRTC_HANDSHAKE_TIMEOUT.into(),
         webrtc_stun_gather_timeout: STUN_GATHER_TIMEOUT.into(),
         webrtc_local_udp_address: local_udp_address,
-        webrtc_local_tcp_address: params.profile.webrtc_local_tcp_address(),
-        webrtc_ice_servers2: params.profile.ice_servers(),
+        // No TCP ICE candidate: on a lossy air link a TCP pair turns
+        // FEC-tolerant loss into head-of-line-blocked latency.
+        webrtc_local_tcp_address: String::new(),
+        webrtc_ice_servers2: Vec::new(),
         hls: true,
         hls_address: format!("{LOOPBACK_BIND}:{}", params.hls_port),
         // Remux HLS only while something is actually watching it.

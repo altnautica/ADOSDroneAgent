@@ -344,7 +344,7 @@ pub(super) fn link_panel(frame: &mut Frame, area: Rect, core: &Core, dash: &Dash
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let cloud = cloud_span(t, &dash.cloud_relay);
+    let tailscale = tailscale_span(t, dash);
     let remote = remote_span(t, &dash.remote_status);
     let hotspot = if dash.hotspot.is_empty() {
         Span::styled("off", t.dim())
@@ -352,8 +352,8 @@ pub(super) fn link_panel(frame: &mut Frame, area: Rect, core: &Core, dash: &Dash
         Span::styled(dash.hotspot.clone(), t.bright())
     };
     let mut lines = vec![
-        kv(t, "cloud", 8, cloud),
-        kv(t, "remote", 8, remote),
+        kv(t, "tailnet", 8, tailscale),
+        kv(t, "tunnel", 8, remote),
         kv(t, "hotspot", 8, hotspot),
     ];
     // The passphrase is generated per unit, so this view and the installer's
@@ -442,16 +442,14 @@ fn hardware_summary(core: &Core) -> Option<Vec<Span<'static>>> {
     Some(spans)
 }
 
-/// Colour the cloud-relay display string by its state.
-pub(super) fn cloud_span(t: &Theme, value: &str) -> Span<'static> {
-    let color = if value.starts_with("paired") {
-        t.success()
-    } else if value.starts_with("configured") {
-        t.warning()
-    } else {
-        t.muted()
+/// Colour the Tailscale line by its state.
+pub(super) fn tailscale_span(t: &Theme, dash: &Dashboard) -> Span<'static> {
+    let color = match dash.tailscale_state.as_str() {
+        "running" => t.success(),
+        "" | "absent" => t.muted(),
+        _ => t.warning(),
     };
-    Span::styled(value.to_string(), Style::default().fg(color))
+    Span::styled(dash.tailscale_line(), Style::default().fg(color))
 }
 
 /// Colour the remote-access status string by its state.

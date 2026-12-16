@@ -21,10 +21,10 @@ class SetupStep(BaseModel):
 
 
 class SetupAccessUrl(BaseModel):
-    kind: Literal["setup", "api", "mission_control", "video", "mavlink", "cloud"]
+    kind: Literal["setup", "api", "mission_control", "video", "mavlink", "cloud", "remote"]
     label: str
     url: str
-    source: Literal["local", "hotspot", "usb", "mdns", "cloud", "configured"]
+    source: Literal["local", "hotspot", "usb", "mdns", "cloud", "configured", "tailscale"]
     primary: bool = False
     # Per-stream identity for a `kind="video"` entry when the node exposes more
     # than one video leg (a smart pod, a dual-camera rig). Empty on a single-leg
@@ -37,7 +37,7 @@ class SetupAccessUrl(BaseModel):
 
 
 class RemoteAccessStatus(BaseModel):
-    provider: Literal["none", "cloudflare"] = "none"
+    provider: Literal["none", "tailscale", "cloudflare"] = "none"
     enabled: bool = False
     configured: bool = False
     status: Literal["disabled", "configured", "running", "stopped", "error"] = "disabled"
@@ -110,20 +110,6 @@ class NetworkStatus(BaseModel):
     wifi_ssid: str | None = None
     rssi_dbm: int | None = None
     ip_addresses: dict[str, str] = Field(default_factory=dict)
-
-
-class CloudChoiceStatus(BaseModel):
-    """Cloud posture chosen during the onboarding wizard.
-
-    Set by ``POST /api/v1/setup/cloud-choice`` and surfaced read-only on
-    every ``SetupStatus`` response. Values mirror ``ServerConfig.mode``
-    plus a small set of operator-facing diagnostics.
-    """
-
-    mode: Literal["cloud", "self_hosted", "local"] = "local"
-    pair_code_required: bool = False
-    backend_url: str = ""  # display-only, never the API key
-    last_checked: str | None = None  # ISO 8601 IST
 
 
 class ProfileSuggestion(BaseModel):
@@ -358,16 +344,12 @@ class SetupStatus(BaseModel):
     mavlink: MavlinkAccess
     video: VideoAccess
     remote_access: RemoteAccessStatus
-    cloud_choice: CloudChoiceStatus = Field(default_factory=CloudChoiceStatus)
     profile_suggestion: ProfileSuggestion = Field(default_factory=ProfileSuggestion)
     hardware_check: HardwareCheckStatus | None = None
     skipped_steps: list[str] = Field(default_factory=list)
-    # Pairing surface. ``pairing_code`` is the current 6-character code
-    # the operator types into Mission Control to claim this device.
-    # ``paired`` flips true once Mission Control completes the handshake.
-    # Both fields live at the top level so the CLI and webapp can show
-    # them without walking the steps array.
-    pairing_code: str | None = None
+    # ``paired`` flips true once Mission Control claims this device. It
+    # lives at the top level so the CLI and webapp can show it without
+    # walking the steps array.
     paired: bool = False
     # LAN-routable host the CLI and external clients should use to
     # reach this agent. Prefers the system hostname (``gs-example.local``)

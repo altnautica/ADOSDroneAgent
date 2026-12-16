@@ -9,8 +9,6 @@ pub mod buttons;
 pub mod camera_control;
 pub mod camera_state;
 pub mod capabilities;
-pub mod cloud_link;
-pub mod cloud_publish;
 #[cfg(feature = "mavlink")]
 pub mod config_tunnel;
 pub mod config_tunnel_ingest;
@@ -69,6 +67,7 @@ pub mod source_probe;
 pub mod state;
 pub mod state_paths;
 pub mod statustext;
+pub mod tailnet;
 pub mod tap;
 pub mod units;
 pub mod video_status;

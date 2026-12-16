@@ -28,42 +28,6 @@
       "side": "agent"
     },
     {
-      "category": "data_network",
-      "description": "Lets the plugin publish small messages (at most 64 KiB each) on its own cloud stream through the agent's cloud relay, so a signed-in operator can receive them off the local network. Publishing detections onto the shared detection topic additionally needs vision.detection.publish.",
-      "enforced": true,
-      "id": "cloud.publish",
-      "label": "Publish data to the cloud relay",
-      "risk": "medium",
-      "side": "agent"
-    },
-    {
-      "category": "data_network",
-      "description": "Lets the plugin read shared fleet data from the cloud backend (drone status rows, paired devices, fleet roster).",
-      "enforced": null,
-      "id": "cloud.read",
-      "label": "Read fleet data from the cloud",
-      "risk": "low",
-      "side": "gcs"
-    },
-    {
-      "category": "data_network",
-      "description": "Lets the plugin write small JSON records (at most 64 KiB each) into its own collection in the operator's cloud account, where the plugin's GCS half can read them back.",
-      "enforced": true,
-      "id": "cloud.records",
-      "label": "Store records in the operator's cloud account",
-      "risk": "medium",
-      "side": "agent"
-    },
-    {
-      "category": "data_network",
-      "description": "Lets the plugin list, read, write and delete records in its own cloud collection for the signed-in operator (for example job history). Records are keyed by plugin, so a plugin can never read another plugin's records. Each record is capped at 64 KiB and each plugin at 5000 records.",
-      "enforced": null,
-      "id": "cloud.records",
-      "label": "Store the plugin's own records in the cloud",
-      "risk": "low",
-      "side": "gcs"
-    },
-    {
       "category": "flight_control",
       "description": "Lets the plugin ask the GCS to send takeoff, land or return-to-launch to the drone it is bound to, or retarget that drone's follow tracker. The operator confirms every one of these in a prompt that names the drone. Arming, mode changes and every other command are refused. The same grant lets the plugin write its own per-drone configuration without a prompt.",
       "enforced": null,

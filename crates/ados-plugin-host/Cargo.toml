@@ -20,7 +20,7 @@ required-features = ["host"]
 default = ["host"]
 # The running host: `realhost` (the host services wired to video, mDNS and
 # the parameter validator) and the daemon. Off, the crate is the lifecycle
-# library alone (install, update, revocation), which the cloud relay links.
+# library alone (install, update, revocation), which the supervisor links.
 host = ["dep:ados-video", "dep:jsonschema", "dep:mdns-sd"]
 
 [dependencies]

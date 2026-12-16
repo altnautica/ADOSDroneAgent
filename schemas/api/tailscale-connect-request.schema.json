@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The connect body: an optional auth key for an unattended login.",
+  "properties": {
+    "auth_key": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "TailscaleConnectRequest",
+  "type": "object"
+}

@@ -8,8 +8,8 @@
 //! hardcoded "no node" default. Absent / stale ⇒ no offload link ⇒ the drone
 //! reports `none` (honest: never a fabricated paired node).
 //!
-//! Producer: the `ados-cloud` offload reconciler. Consumers: `ados-control`
-//! (`/api/status`) and `ados-cloud` (the cloud heartbeat). Single writer, many
+//! Producer: the plugin host (`offload.advertise`). Consumer: `ados-control`
+//! (`/api/status`). Single writer, many
 //! readers — the same sidecar shape as compute-heartbeat / keyframe-forward.
 
 use std::path::Path;

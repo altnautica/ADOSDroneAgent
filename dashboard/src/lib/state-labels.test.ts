@@ -17,7 +17,7 @@ import {
   wfbStateLabel,
 } from "@ados/web-shared/state-labels.ts";
 import { issueMessage } from "@/lib/validation-message";
-import { cloudModeLabel, nodeSubject } from "@ados/web-shared/enum-labels.ts";
+import { nodeSubject } from "@ados/web-shared/enum-labels.ts";
 
 const src = (rel: string) => readFileSync(path.resolve(__dirname, "..", rel), "utf8");
 
@@ -60,20 +60,15 @@ describe("state codes read as words", () => {
   });
 });
 
-describe("form and posture words", () => {
+describe("form and node words", () => {
   it("names the field a schema check failed on, without the wire path", () => {
-    expect(issueMessage({ path: ["self_hosted", "url"] })).toBe("Enter the full server URL, starting with https://.");
     expect(issueMessage({ path: ["board_override"] })).not.toContain("board_override");
-    for (const f of ["routes/settings/cloud-settings.tsx", "routes/settings/advanced-settings.tsx"]) {
-      expect(src(f)).toContain("setValidationError(issueMessage(first))");
-      expect(src(f)).not.toContain("first.path.join");
-    }
+    expect(src("routes/settings/advanced-settings.tsx")).toContain("setValidationError(issueMessage(first))");
+    expect(src("routes/settings/advanced-settings.tsx")).not.toContain("first.path.join");
   });
 
-  it("names the cloud posture and the node in words", () => {
-    expect(cloudModeLabel("self_hosted")).not.toContain("_");
+  it("names the node in words", () => {
     expect(nodeSubject("ground_station")).toBe("ground station");
-    expect(src("routes/settings/cloud-settings.tsx")).toContain("values={{ mode: cloudModeLabel(mode) }}");
   });
 });
 
@@ -93,7 +88,6 @@ describe("sensor, uplink and radio codes read as words", () => {
     expect(src("routes/diagnostics-route.tsx")).toContain("tempSensorLabel(firstTemp[0])");
     const tiles = src("../../web-shared/src/status-tiles.ts");
     expect(tiles).toContain("uplinkKindLabel(");
-    expect(tiles).toContain("cloudModeLabel(cloudMode)");
     expect(src("components/panels/network-panel.tsx")).toContain("uplinkKindLabel(uplink)");
     expect(src("components/panels/lora-panel.tsx")).toContain("loraTransportLabel(status.transport)");
   });

@@ -1,4 +1,4 @@
-//! Leaf spawns and teardowns: encoder respawn, wfb tee, vision/SEI taps, cloud push.
+//! Leaf spawns and teardowns: encoder respawn, wfb tee, vision/SEI taps.
 
 use super::*;
 
@@ -6,8 +6,8 @@ impl VideoOrchestrator {
     /// Respawn ONLY the encoder child against the current capture settings.
     ///
     /// This is what an attention switch (hero ⇄ thumbnail) and an adaptive
-    /// bitrate clamp actuate. mediamtx, the wfb tap, the cloud push, the SEI tap
-    /// and the vision tap all keep running: the encoder reconnects to the same
+    /// bitrate clamp actuate. mediamtx, the wfb tap, the SEI tap and the
+    /// vision tap all keep running: the encoder reconnects to the same
     /// mediamtx `main` publisher slot within its startup grace, so the cost is a
     /// sub-second gap rather than a full pipeline cold start.
     ///
@@ -58,10 +58,10 @@ impl VideoOrchestrator {
         // straggler so the incoming one is not refused the path.
         //
         // PUBLISHER-scoped, and that is the whole point of this call: the radio
-        // tap, the cloud push, the vision tap and the SEI tap all read this
-        // exact URI, so the raw-pattern sweep this replaces SIGKILLed all four
-        // on every attention switch and every adaptive-bitrate step — dropping
-        // the operator's radio picture, the cloud feed and the detection stream
+        // tap, the vision tap and the SEI tap all read this exact URI, so the
+        // raw-pattern sweep this replaces SIGKILLed all three on every
+        // attention switch and every adaptive-bitrate step — dropping the
+        // operator's radio picture and the detection stream
         // to change one encoder parameter, against the contract stated above.
         kill_publisher_orphans(&self.pipe_uri()).await;
         // With the fan-out in force the encoder IS the RTP sender, so this is
@@ -296,59 +296,6 @@ impl VideoOrchestrator {
         // exit-triggered respawn can never fire.
         self.sei_tap_started_at = Some(Instant::now());
         tracing::info!("headless_sei_tap_started");
-    }
-
-    /// Start the cloud-relay push (an ffmpeg that copies local RTSP to the cloud
-    /// relay). Returns `true` on spawn.
-    pub async fn start_cloud_push(&mut self) -> bool {
-        let Some(cloud_url) = self
-            .config
-            .cloud_relay_url
-            .clone()
-            .filter(|s| !s.is_empty())
-        else {
-            tracing::info!("cloud_push_disabled: no cloud_relay_url configured");
-            return false;
-        };
-        if self.state != PipelineState::Running {
-            tracing::warn!("cloud_push_skipped: pipeline not running");
-            return false;
-        }
-        if let Some(p) = self.cloud_push.as_mut() {
-            if p.is_running() {
-                return true;
-            }
-        }
-        let push_url = format!("{cloud_url}/main");
-        let args = cloud_push_args(&self.pipe_uri(), &push_url);
-        let mut push = match ManagedProcess::spawn("cloud_push", "ffmpeg", &args) {
-            Ok(p) => p,
-            Err(e) => {
-                tracing::error!(error = %e, "cloud_push_ffmpeg_spawn_failed");
-                return false;
-            }
-        };
-        // A fresh tracker per spawn, so the new push gets the full window
-        // before the output-stall check can trip and `total_size` restarting
-        // from zero does not read as flat.
-        self.cloud_push_progress = ProgressTracker::new();
-        if let Some(stderr) = push.take_stderr() {
-            tokio::spawn(crate::wfb_tee::drain_wfb_tee_stderr(
-                stderr,
-                self.cloud_push_progress.clone(),
-            ));
-        }
-        self.cloud_push = Some(push);
-        tracing::info!(destination = %push_url, "cloud_push_started");
-        true
-    }
-
-    /// Stop the cloud push.
-    pub async fn stop_cloud_push(&mut self) {
-        if let Some(mut p) = self.cloud_push.take() {
-            p.terminate(Duration::from_secs(5)).await;
-            tracing::info!("cloud_push_stopped");
-        }
     }
 
     /// Roll back a partial start: tear down anything spawned after mediamtx.start(),

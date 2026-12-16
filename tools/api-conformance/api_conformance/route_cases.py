@@ -167,14 +167,6 @@ REGISTRY: list[RouteCase] = [
         method="GET",
         path="/api/pairing/info",
     ),
-    # The short-lived pairing code an unpaired agent shows. The code itself is
-    # regenerated, so it is masked as a route-extra volatile field.
-    RouteCase(
-        name="pairing-code",
-        method="GET",
-        path="/api/pairing/code",
-        extra_volatile=("code", "expires_at", "expires_in"),
-    ),
     # The queued command list the agent polls. Empty on an idle agent; the entry
     # ids and enqueue timestamps are volatile when present.
     RouteCase(
@@ -285,13 +277,6 @@ REGISTRY: list[RouteCase] = [
         name="wfb-pair",
         method="GET",
         path="/api/wfb/pair",
-    ),
-    # WFB local-bind to cloud-relay failover state. A single {failover_state}
-    # field, stable between two reads of the same agent.
-    RouteCase(
-        name="wfb-pair-failover-status",
-        method="GET",
-        path="/api/wfb/pair/failover-status",
     ),
     # The consolidated status: agent info, services, resources, video, telemetry,
     # radio, and mesh in one body. The numeric resource/health readings, the
@@ -826,22 +811,6 @@ REGISTRY: list[RouteCase] = [
             "paired_at",
             "fingerprint",
         ),
-    ),
-    # Trigger an operator cloud-export of a log window. A write (it writes the
-    # push-request file the cloud service consumes), so sandboxed and skipped by
-    # default. The body is {"wait": false} so both transports return the immediate 202
-    # pending placeholder without blocking on the poll. The `request_id` is a fresh
-    # uuid per call, so it is masked; the {accepted, pushed, deduped, bytes, rows,
-    # synced, error, pending} placeholder shape is the contract.
-    RouteCase(
-        name="logs-push",
-        method="POST",
-        path="/api/logs/push",
-        body=b'{"wait": false}',
-        content_type="application/json",
-        paired_headers={"authorization": PAIRED_AUTH_PLACEHOLDER},
-        require_sandbox=True,
-        extra_volatile=("request_id",),
     ),
     # (The /api/system + /api/v1/diagnostics reads finished migration: native is
     # the sole server, the residual no longer serves them, so their conformance

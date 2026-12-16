@@ -1224,6 +1224,7 @@ async fn vision_read_model_returns_the_plugins_resolved_status() {
         last_update_check_at: None,
         last_update_attempt: None,
         reenable_pending: false,
+        update_available: None,
         model_status: Some(serde_json::json!([
             {"state": "resolved", "model_id": "uav", "runtime": "onnx",
              "path": "/var/ados/models/uav.onnx", "reason": null}
@@ -1297,6 +1298,7 @@ async fn a_plugin_registers_only_a_model_file_delivered_to_it() {
         last_update_check_at: None,
         last_update_attempt: None,
         reenable_pending: false,
+        update_available: None,
         model_status: Some(serde_json::json!([
             {"state": "resolved", "model_id": "uav", "runtime": "onnx",
              "path": "/var/ados/models/uav.onnx", "reason": null},
@@ -2732,163 +2734,6 @@ async fn a_tap_already_on_disk_is_not_replayed_to_the_first_subscriber() {
         .unwrap();
     assert_eq!(got, b"back");
     task.abort();
-}
-
-/// A stand-in cloud relay: accepts `count` connections on `path`, decodes each
-/// request frame, and answers with `reply`. Returns the decoded requests.
-#[cfg(unix)]
-fn cloud_relay_stub(
-    path: std::path::PathBuf,
-    count: usize,
-    reply: ados_protocol::cloud_publish::CloudPublishReply,
-) -> tokio::task::JoinHandle<Vec<ados_protocol::cloud_publish::CloudPublishRequest>> {
-    let listener = tokio::net::UnixListener::bind(&path).expect("bind relay stub");
-    tokio::spawn(async move {
-        let mut seen = Vec::new();
-        for _ in 0..count {
-            let (mut stream, _) = listener.accept().await.expect("accept");
-            let mut len = [0u8; 4];
-            stream.read_exact(&mut len).await.expect("read len");
-            let mut body = vec![0u8; u32::from_be_bytes(len) as usize];
-            stream.read_exact(&mut body).await.expect("read body");
-            seen.push(
-                ados_protocol::cloud_publish::CloudPublishRequest::decode(&body).expect("decode"),
-            );
-            stream
-                .write_all(&reply.encode().expect("encode reply"))
-                .await
-                .expect("write reply");
-        }
-        seen
-    })
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn cloud_publish_forwards_under_the_callers_identity() {
-    let dir = tempfile::tempdir().unwrap();
-    let sock = dir.path().join("cloud-publish.sock");
-    let relay = cloud_relay_stub(
-        sock.clone(),
-        2,
-        ados_protocol::cloud_publish::CloudPublishReply::accepted(),
-    );
-    let host = RealHost::new().with_cloud_publish_path(sock);
-
-    let args = map(&[
-        ("stream", Value::from("track.pose")),
-        ("payload", Value::Binary(vec![1, 2, 3])),
-        // A plugin cannot name itself someone else.
-        ("plugin_id", Value::from("com.example.other")),
-    ]);
-    let m = ok_map(
-        host.cloud_publish("com.example.mapper", &args, &caps(&["cloud.publish"]))
-            .await,
-    );
-    assert_eq!(field(&m, "ok").and_then(Value::as_bool), Some(true));
-
-    let record = map(&[
-        ("collection", Value::from("jobs")),
-        ("key", Value::from("job-1")),
-        (
-            "data",
-            Value::Map(vec![(Value::from("state"), Value::from("done"))]),
-        ),
-        ("device_id", Value::from("drone01")),
-    ]);
-    let m = ok_map(host.cloud_records_put("com.example.mapper", &record).await);
-    assert_eq!(field(&m, "ok").and_then(Value::as_bool), Some(true));
-
-    let seen = relay.await.unwrap();
-    assert_eq!(seen[0].plugin_id, "com.example.mapper");
-    assert_eq!(seen[0].stream.as_deref(), Some("track.pose"));
-    assert_eq!(seen[0].payload, vec![1, 2, 3]);
-    assert_eq!(seen[1].plugin_id, "com.example.mapper");
-    assert_eq!(seen[1].collection.as_deref(), Some("jobs"));
-    assert_eq!(seen[1].key.as_deref(), Some("job-1"));
-    assert_eq!(seen[1].device_id.as_deref(), Some("drone01"));
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&seen[1].payload).unwrap(),
-        serde_json::json!({"state": "done"})
-    );
-}
-
-#[tokio::test]
-async fn the_shared_detection_stream_needs_the_detection_capability() {
-    let dir = tempfile::tempdir().unwrap();
-    let host = RealHost::new().with_cloud_publish_path(dir.path().join("absent.sock"));
-    let args = map(&[
-        ("stream", Value::from("vision.detections")),
-        ("payload", Value::Binary(b"{}".to_vec())),
-    ]);
-    assert_eq!(
-        err_body(
-            host.cloud_publish("com.example.detector", &args, &caps(&["cloud.publish"]))
-                .await
-        ),
-        "capability_denied: vision.detection.publish"
-    );
-    // With it, the request goes out; the relay being down is the
-    // not_available shape, not a refusal.
-    let m = ok_map(
-        host.cloud_publish(
-            "com.example.detector",
-            &args,
-            &caps(&["cloud.publish", "vision.detection.publish"]),
-        )
-        .await,
-    );
-    assert_eq!(
-        field(&m, "error").and_then(Value::as_str),
-        Some("not_available")
-    );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn a_relay_refusal_and_a_bad_name_are_errors_to_the_plugin() {
-    let dir = tempfile::tempdir().unwrap();
-    let sock = dir.path().join("cloud-publish.sock");
-    let relay = cloud_relay_stub(
-        sock.clone(),
-        1,
-        ados_protocol::cloud_publish::CloudPublishReply::refused("record too large"),
-    );
-    let host = RealHost::new().with_cloud_publish_path(sock);
-    let bad = map(&[
-        ("stream", Value::from("Not A Stream")),
-        ("payload", Value::Binary(vec![])),
-    ]);
-    assert!(host.cloud_publish("p", &bad, &caps(&[])).await.is_err());
-    let record = map(&[
-        ("collection", Value::from("jobs")),
-        ("key", Value::from("k")),
-        ("data", Value::from(1)),
-    ]);
-    assert_eq!(
-        err_body(host.cloud_records_put("com.example.mapper", &record).await),
-        "cloud relay refused: record too large"
-    );
-    relay.await.unwrap();
-}
-
-#[test]
-fn cloud_methods_are_gated_on_their_capabilities() {
-    use crate::dispatch::{gate, Gate, Method};
-    for (method, variant, cap) in [
-        ("cloud.publish", Method::CloudPublish, "cloud.publish"),
-        (
-            "cloud.records.put",
-            Method::CloudRecordsPut,
-            "cloud.records",
-        ),
-    ] {
-        assert_eq!(
-            gate(method, false, &caps(&[])),
-            Gate::CapabilityDenied(format!("capability_denied: {cap}"))
-        );
-        assert_eq!(gate(method, false, &caps(&[cap])), Gate::Allow(variant));
-    }
 }
 
 #[tokio::test]

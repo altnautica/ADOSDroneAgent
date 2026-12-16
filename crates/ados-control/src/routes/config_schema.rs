@@ -35,7 +35,7 @@ mod tests {
             .get("properties")
             .and_then(|p| p.as_object())
             .expect("schema has a properties object");
-        for block in ["agent", "mavlink", "video", "network", "server", "security"] {
+        for block in ["agent", "mavlink", "video", "network", "security"] {
             assert!(props.contains_key(block), "missing top-level block {block}");
         }
         assert!(
@@ -62,7 +62,7 @@ mod tests {
         }
         let schema: serde_json::Value =
             serde_json::from_str(SCHEMA).expect("committed schema parses");
-        assert_eq!(count(&schema), 5, "secret-marker set drifted");
+        assert_eq!(count(&schema), 4, "secret-marker set drifted");
         assert_eq!(
             schema["$defs"]["ApiSecurityConfig"]["properties"]["api_key"]["x-secret"],
             serde_json::json!(true)

@@ -9,6 +9,7 @@ from typing import Any
 import click
 
 from ados.cli import _agent_http, _ansi
+from ados.cli.remote import remote_access_summary
 
 # macOS runs a rootless, Rust-only workstation node: the control surface serves
 # the native routes (/api/status, /api/pairing/*) but NOT the proxied setup
@@ -37,9 +38,8 @@ def _native_status() -> dict[str, Any]:
     """Compose the status dict from the native control-surface routes.
 
     Used when the proxied setup facade is absent (a Rust-only node) or its
-    upstream is down. Built from ``/api/status/full``, ``/api/pairing/info``
-    and ``server.mode`` in ``/api/config``; the API port is the one of the base
-    that answered. Anything that could not be read prints as ``unknown``.
+    upstream is down. Built from ``/api/status/full`` and
+    ``/api/pairing/info``; the API port is the one of the base that answered. Anything that could not be read prints as ``unknown``.
     """
     full, full_base = _read_native("/api/status/full")
     info, info_base = _read_native("/api/pairing/info")
@@ -47,7 +47,6 @@ def _native_status() -> dict[str, Any]:
         raise click.ClickException(
             "Agent is not running. Start it with: sudo systemctl start ados-supervisor"
         )
-    config, _ = _read_native("/api/config")
     status = full or {}
     pairing = info or {}
     base = full_base or info_base
@@ -57,8 +56,6 @@ def _native_status() -> dict[str, Any]:
 
     mdns_host = str(pairing.get("mdns_host") or "")
     paired = pairing.get("paired") if isinstance(pairing.get("paired"), bool) else None
-    server = (config or {}).get("server")
-    mode = server.get("mode") if isinstance(server, dict) else None
     video = status.get("video")
     fc_connected = status.get("fc_connected")
     return {
@@ -66,7 +63,6 @@ def _native_status() -> dict[str, Any]:
         "profile": status.get("profile") or pairing.get("profile") or "unknown",
         "version": status.get("version") or pairing.get("version") or "unknown",
         "paired": paired,
-        "pairing_code": pairing.get("pairing_code"),
         "completion_percent": "unknown",
         "network": {"api_port": port, "mdns_host": mdns_host, "hostname": mdns_host},
         "lan_host": mdns_host,
@@ -76,7 +72,6 @@ def _native_status() -> dict[str, Any]:
             "port": status.get("fc_port"),
         },
         "video": video if isinstance(video, dict) else {"state": "unknown"},
-        "cloud_choice": {"mode": mode if isinstance(mode, str) and mode else "unknown"},
         "remote_access": {"status": "unknown"},
         "next_action": (
             "This node is connected to Mission Control."
@@ -156,7 +151,11 @@ def _console_reach_urls(data: dict[str, Any]) -> list[str]:
     return urls
 
 
-def _plain_status(data: dict[str, Any]) -> None:
+def _plain_status(data: dict[str, Any], native: dict[str, Any] | None = None) -> None:
+    """Print the status summary. ``native`` is the ``/api/status`` body (read here
+    when not given), the source of the remote-access line."""
+    if native is None:
+        native, _base = _read_native("/api/status")
     theme = _ansi.detect_theme()
     device = data.get("device_name", "?")
     profile = data.get("profile", "?")
@@ -164,14 +163,8 @@ def _plain_status(data: dict[str, Any]) -> None:
     click.echo(f"{_ansi.marker(theme, f'ADOS  {device} · {profile}')}   {theme.dim(f'v{version}')}")
 
     paired_raw = data.get("paired", False)
-    code = data.get("pairing_code")
     if paired_raw is True:
         pair_txt = f"{_ansi.dot(theme, 'ok')} {theme.ok('paired')}"
-    elif code:
-        pair_txt = (
-            f"{_ansi.dot(theme, 'warn')} code {theme.bold(str(code))} "
-            f"{theme.dim('(enter in Mission Control)')}"
-        )
     elif paired_raw is None:
         pair_txt = f"{_ansi.dot(theme, 'warn')} {theme.dim('pairing unknown')}"
     else:
@@ -209,21 +202,15 @@ def _plain_status(data: dict[str, Any]) -> None:
         detail += f"  {viewer_url}"
     click.echo(_ansi.kv(theme, "Video", state + detail))
 
-    cloud_choice = data.get("cloud_choice", {}) or {}
-    backend_url = str(cloud_choice.get("backend_url", "") or "")
-    cloud_mode = str(cloud_choice.get("mode", "") or "")
-    if cloud_mode == "unknown":
-        cloud_txt = "unknown"
-    elif backend_url and cloud_mode != "local":
-        cloud_txt = f"configured ({backend_url})"
-    elif cloud_mode == "local":
-        cloud_txt = "disabled (local mode)"
-    else:
-        cloud_txt = "not configured"
-    click.echo(_ansi.kv(theme, "Cloud relay", cloud_txt))
-
     remote = data.get("remote_access", {}) or {}
-    click.echo(_ansi.kv(theme, "Cloudflare", str(remote.get("status", "disabled"))))
+    native_remote = (native or {}).get("remote_access")
+    click.echo(
+        _ansi.kv(
+            theme,
+            "Remote access",
+            remote_access_summary(native_remote, str(remote.get("status", "disabled"))),
+        )
+    )
 
     click.echo("")
     click.echo(theme.dim(f"Next: {data.get('next_action', 'Open setup in a browser')}"))

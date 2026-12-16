@@ -17,7 +17,7 @@ from . import baseline, gs, link, mesh, network, video  # one line per domain
 # RouteSpecs. Order here is report order.
 _REGISTRY: list[Callable[[], list[RouteSpec]]] = [
     baseline.routes,  # logs + hw-summary + hw-snapshot + service-events
-    link.routes,  # link-metrics + wfb status/history/failover
+    link.routes,  # link-metrics + wfb status/history
     video.routes,  # video-metrics + latency
     mesh.routes,  # mesh state/neighbors/routes/gateways
     gs.routes,  # ground-station status + relay/receiver

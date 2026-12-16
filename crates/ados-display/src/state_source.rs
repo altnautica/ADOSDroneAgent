@@ -34,9 +34,9 @@ use serde_json::Value;
 use crate::host_identity::{HostIdentity, HostPaths};
 use crate::pages::reading::Reading;
 use crate::pages::{
-    CloudCtx, DeviceCtx, DroneCtx, FcCtx, HardwareItem, HopEntry, HoppingCtx, LinkCtx, MeshCtx,
-    MeshPeer, NetworkCtx, PageContext, PairedDroneCtx, PairingCtx, RoleCtx, SystemCtx, UplinkCtx,
-    VideoCtx, WifiClientCtx, LINK_STATE_STALE,
+    DeviceCtx, DroneCtx, FcCtx, HardwareItem, HopEntry, HoppingCtx, LinkCtx, MeshCtx, MeshPeer,
+    NetworkCtx, PageContext, PairedDroneCtx, PairingCtx, RemoteCtx, RoleCtx, SystemCtx,
+    TailscaleReach, UplinkCtx, VideoCtx, WifiClientCtx, LINK_STATE_STALE,
 };
 
 /// The agent's local HTTP API base. Matches the Python LCD service's
@@ -276,7 +276,6 @@ impl StateSource {
             ctx.drone = drone_ctx(get(s, "drone").or_else(|| get(s, "paired_drone")));
             ctx.paired_drone = paired_drone_ctx(get(s, "paired_drone"));
             ctx.fc = fc_ctx(get(s, "fc"));
-            ctx.cloud = cloud_ctx(get(s, "cloud"));
             ctx.pairing = pairing_ctx(get(s, "pairing"));
             ctx.role = role_ctx(get(s, "role"));
             ctx.mesh = mesh_ctx(get(s, "mesh"));
@@ -293,6 +292,13 @@ impl StateSource {
         }
 
         ctx.hopping = hopping_ctx(hop, ctx.link.channel);
+        // Tailscale state from its sidecar; a missing or stale one stays unknown.
+        let tailscale = ados_tailscale::sidecar::read(&ados_tailscale::sidecar::default_path())
+            .filter(|(_, age)| {
+                *age <= Duration::from_millis(ados_protocol::paths::TAILSCALE_STATUS_MAX_AGE_MS)
+            })
+            .map(|(status, _)| status);
+        apply_tailscale(&mut ctx.remote, tailscale.as_ref());
         ctx.device = self.device_ctx(setup, &ctx.system);
         ctx
     }

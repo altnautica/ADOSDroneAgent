@@ -17,6 +17,11 @@ DEFAULT_CORS_ORIGINS: list[str] = [
     "https://command.altnautica.com",
 ]
 
+# Any HTTPS origin on a Tailscale name, so an operator may serve Mission Control
+# from their own tailnet. The Rust half allows the same origins
+# (`is_tailnet_origin` in ados-control-core).
+TAILNET_ORIGIN_REGEX = r"https://([a-z0-9-]+\.)+ts\.net(:[0-9]+)?"
+
 
 class ApiSecurityConfig(BaseModel):
     api_key: str = ""

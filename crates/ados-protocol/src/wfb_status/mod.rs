@@ -14,7 +14,7 @@
 //! is implemented once, here, and consumed by every transport.
 //!
 //! `ados-protocol` is the right home: it already owns the frozen wire seams both
-//! `ados-control` and `ados-cloud` depend on, and neither can depend on the other.
+//! the status surfaces depend on, and none of them can depend on another.
 //!
 //! ## Shape
 //!

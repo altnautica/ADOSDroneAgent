@@ -1,0 +1,23 @@
+[package]
+name = "ados-tailscale"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Tailscale on an ADOS node: status, install, login, HTTPS publish over the tailnet and logout, plus the tailscale-status sidecar."
+
+[dependencies]
+ados-protocol = { workspace = true }
+ados-proc = { path = "../ados-proc" }
+tokio = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+schemars = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }

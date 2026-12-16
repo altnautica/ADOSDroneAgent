@@ -20,18 +20,6 @@ class CloudflareTokenRequest(BaseModel):
     token_or_script: str
 
 
-class SelfHostedBackendRequest(BaseModel):
-    url: str
-    mqtt_broker: str = ""
-    mqtt_port: int = 8883
-    api_key: str = ""
-
-
-class CloudChoiceRequest(BaseModel):
-    mode: Literal["cloud", "self_hosted", "local"]
-    self_hosted: SelfHostedBackendRequest | None = Field(default=None)
-
-
 class ProfileChoiceRequest(BaseModel):
     profile: Literal["drone", "ground_station", "visor"]
     ground_role: Literal["direct", "relay", "receiver"] | None = Field(default=None)
@@ -54,7 +42,6 @@ class ApplyRequest(BaseModel):
     """
 
     profile: ProfileChoiceRequest | None = None
-    cloud: CloudChoiceRequest | None = None
     network: NetworkApplyRequest | None = None
     ui: UiApplyRequest | None = None
     wfb: WfbApplyRequest | None = None

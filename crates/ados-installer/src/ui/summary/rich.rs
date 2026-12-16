@@ -92,6 +92,15 @@ fn success_card(s: &SummaryData, theme: &Theme, width: usize) -> Vec<String> {
         body.push(format!("{}  {}", theme.accent(arrow(theme)), url));
     }
 
+    // Tailscale: the login link to approve the node, or its tailnet address.
+    if !s.remote_access.is_empty() {
+        body.push(String::new());
+        body.push(section(theme, "Remote access (Tailscale)"));
+        for line in &s.remote_access {
+            body.push(format!("  {}", theme.accent(line)));
+        }
+    }
+
     // The access point's own credentials, on a profile that runs one.
     let ap = ap_lines(s);
     if !ap.is_empty() {

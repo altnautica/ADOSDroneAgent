@@ -1,6 +1,4 @@
-//! Pure renderers for the config, profile, pairing, hosts and cutover-note bodies.
-
-use crate::env::CONVEX_URL;
+//! Pure renderers for the config, profile, hosts and cutover-note bodies.
 
 /// Slugify a `--name` into a DNS-safe label: lowercase, `[a-z0-9-]` only,
 /// runs of other chars collapse to a single `-`, leading/trailing `-`
@@ -41,16 +39,14 @@ pub fn slugify_hostname(name: &str) -> String {
 /// `/etc/ados/device-id`, written whole so the config never carries a second,
 /// shorter identity. `agent_name` is `--name` or [`default_agent_name`],
 /// `fc_port` is the
-/// auto-detected FC serial port (empty when none found), `server_mode` is `local`
-/// (local-first) or `cloud` (reach from anywhere), and `region` pins an operating
-/// region (`None` = unrestricted). `ack_at` is the ISO-8601 stamp recorded when a
+/// auto-detected FC serial port (empty when none found), and `region` pins an
+/// operating region (`None` = unrestricted). `ack_at` is the ISO-8601 stamp recorded when a
 /// region is pinned (unused for the unrestricted default).
 pub fn default_config_yaml(
     device_id: &str,
     agent_name: &str,
     profile: &str,
     fc_port: &str,
-    server_mode: &str,
     region: Option<&str>,
     ack_at: &str,
 ) -> String {
@@ -86,27 +82,16 @@ max_size_mb: 50\n  \
 keep_count: 5\n  \
 flight_log_dir: \"/var/ados/logs/flights\"\n\
 \n\
-server:\n  \
-mode: \"{server_mode}\"\n  \
-mqtt_transport: \"websockets\"\n\
-\n\
 security:\n  \
 api:\n    \
 cors_enabled: true\n\
 \n\
-pairing:\n  \
-convex_url: \"{CONVEX_URL}\"\n  \
-beacon_interval: 30\n  \
-heartbeat_interval: 60\n\
-\n\
 discovery:\n  \
 mdns_enabled: true\n\
 \n\
-# Video pipeline defaults. Empty cloud_relay_url means local mediamtx\n\
-# only; configure post-install when a cloud relay is ready.\n\
+# Video pipeline defaults.\n\
 video:\n  \
 mode: \"auto\"\n  \
-cloud_relay_url: \"\"\n  \
 camera:\n    \
 width: 1280\n    \
 height: 720\n    \
@@ -165,38 +150,6 @@ pub fn profile_conf_body(profile: &str, channel: &str, version: Option<&str>) ->
         body.push_str(&format!("version: {v}\n"));
     }
     body
-}
-
-/// Build the `pairing.json` body (pure). The pending API key travels with the
-/// code, so the cloud beacon can advertise the code straight away and the
-/// later claim persists the same key; `None` leaves the key for the local API
-/// to mint.
-pub fn pairing_json(code: &str, created_at: u64, pending_api_key: Option<&str>) -> String {
-    let body = serde_json::json!({
-        "pairing_code": code.to_ascii_uppercase(),
-        "code_created_at": created_at,
-    });
-    let mut body = body.as_object().cloned().unwrap_or_default();
-    if let Some(key) = pending_api_key {
-        body.insert("pending_api_key".to_string(), serde_json::json!(key));
-    }
-    let mut out =
-        serde_json::to_string_pretty(&serde_json::Value::Object(body)).unwrap_or_default();
-    out.push('\n');
-    out
-}
-
-/// Mint a pending API key in the agent's key format: `"ados_"` plus url-safe
-/// base64 (no padding) of 32 random bytes. `None` when the OS RNG fails: a
-/// guessable key is worse than none, and the local API mints one later.
-pub fn mint_pending_api_key() -> Option<String> {
-    use base64::Engine as _;
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).ok()?;
-    Some(format!(
-        "ados_{}",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
-    ))
 }
 
 /// Rewrite (or append) the `127.0.1.1 <slug>` line in a `/etc/hosts` body

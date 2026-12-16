@@ -34,7 +34,7 @@ pub use types::{not_implemented, AuxDatagramRx, HostError, HostResult};
 /// supertrait.
 ///
 /// The payload-gated methods (`mavlink_send`, `mavlink_register_component`,
-/// `cloud_publish`, `vision_publish_detection`) additionally take the caller's
+/// `vision_publish_detection`) additionally take the caller's
 /// `granted_caps`: their capability gate is decided from the request payload
 /// (the pose-inject / VIO-component classification, the component kind, the
 /// detection stream, the tracker fields), so it runs inside the handler after
@@ -216,26 +216,6 @@ pub trait HostServices: FlightServices + Send + Sync + 'static {
     /// connection) once it stops being served: its display page, its
     /// registered vision models.
     fn release_plugin(&self, plugin_id: &str) -> impl Future<Output = ()> + Send;
-
-    /// Publish one message `{stream, payload: bytes}` on the plugin's own cloud
-    /// stream through the cloud relay. Gated at the dispatch level on
-    /// `cloud.publish`; publishing on the shared detection stream additionally
-    /// needs `vision.detection.publish`, checked against `granted_caps`.
-    fn cloud_publish(
-        &self,
-        plugin_id: &str,
-        args: &Value,
-        granted_caps: &std::collections::BTreeSet<String>,
-    ) -> impl Future<Output = Result<HostResult, HostError>> + Send;
-
-    /// Write one record `{collection, key, data}` into the plugin's own cloud
-    /// collection through the cloud relay. Gated at the dispatch level on
-    /// `cloud.records`.
-    fn cloud_records_put(
-        &self,
-        plugin_id: &str,
-        args: &Value,
-    ) -> impl Future<Output = Result<HostResult, HostError>> + Send;
 
     /// Report the perception-offload link the plugin holds
     /// `{paired, bearer_acceptable, target?, device_id?, model_id?}`. The host

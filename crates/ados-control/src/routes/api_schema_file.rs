@@ -16,9 +16,9 @@ use serde_json::{json, Value};
 
 use super::describe;
 
-/// Schema files in `schemas/api/` that other producers own (the cloud
-/// heartbeat test and the residual app's emitter), never written here.
-const FOREIGN: &[&str] = &["heartbeat.schema.json", "setup-status.schema.json"];
+/// Schema files in `schemas/api/` that other producers own (the residual app's
+/// emitter), never written here.
+const FOREIGN: &[&str] = &["setup-status.schema.json"];
 
 /// `StatusFull` -> `status-full.schema.json`.
 fn file_name(type_name: &str) -> String {

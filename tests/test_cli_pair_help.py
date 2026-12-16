@@ -32,14 +32,13 @@ def _pair_status() -> dict:
         "device_name": "ados-a7z",
         "profile": "drone",
         "paired": False,
-        "pairing_code": "7F3K9Q2M",
         "lan_host": "ados-a7z.local",
         "network": {"mdns_host": "ados-a7z.local", "api_port": 8080},
         "access_urls": [{"url": "http://192.168.1.50:8080/setup", "primary": True}],
     }
 
 
-def test_pair_info_shows_host_code_and_radio() -> None:
+def test_pair_info_shows_hosts_and_radio() -> None:
     def fake_req(method: str, path: str, **_k):
         if path == "/api/v1/setup/status":
             return 200, _pair_status()
@@ -58,7 +57,6 @@ def test_pair_info_shows_host_code_and_radio() -> None:
     assert "Connect to Mission Control" in result.output
     assert "ados-a7z.local" in result.output
     assert "192.168.1.50" in result.output
-    assert "7F3K9Q2M" in result.output
     assert "Radio link" in result.output
     assert "127.0.0.1" not in result.output  # localhost is never shown as a reach host
 

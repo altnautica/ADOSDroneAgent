@@ -30,14 +30,14 @@ export type ReachRefusal =
 
 interface ReachState {
   refusal: ReachRefusal;
-  /** The node's pairing code, read from the public identity route so the
-   *  operator can act on the refusal instead of just reading about it. */
-  pairingCode: string | null;
+  /** The node's reach name, read from the public identity route so the
+   *  operator can add it in Mission Control instead of just reading about it. */
+  reachHost: string | null;
   /** Report the outcome of any agent call. Success clears the refusal, so a
    *  node that gets paired while the panel is open recovers on the next poll
    *  with no reload. */
   report: (status: number | null, ok: boolean) => void;
-  setPairingCode: (code: string | null) => void;
+  setReachHost: (host: string | null) => void;
 }
 
 /** Whether a status code means "the agent refused this", as opposed to a route
@@ -70,7 +70,7 @@ export function pollIntervalFor(normalMs: number, refusal: ReachRefusal): number
 
 export const useReachStore = create<ReachState>((set) => ({
   refusal: "none",
-  pairingCode: null,
+  reachHost: null,
 
   report: (status, ok) =>
     set((s) => {
@@ -90,6 +90,6 @@ export const useReachStore = create<ReachState>((set) => ({
       return s.refusal === refusal ? s : { ...s, refusal };
     }),
 
-  setPairingCode: (code) =>
-    set((s) => (s.pairingCode === code ? s : { ...s, pairingCode: code })),
+  setReachHost: (host) =>
+    set((s) => (s.reachHost === host ? s : { ...s, reachHost: host })),
 }));

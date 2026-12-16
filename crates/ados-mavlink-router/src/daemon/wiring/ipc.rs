@@ -18,7 +18,7 @@ use crate::connection::{ClientOrigin, ConnFramers, FcConnection};
 // little-endian host receive time followed by the raw frame
 // ([`ados_protocol::mavlink_socket`]). The proxies consume the raw frame
 // stream directly and are unaffected. The socket is one endpoint for routing,
-// shared by the on-box clients and the cloud relay that writes through it.
+// shared by every on-box client.
 pub(in crate::daemon) fn spawn_fc_to_mavlink(
     fc: &Arc<FcConnection>,
     mavlink_ipc: &Arc<IpcBroadcast>,
@@ -27,7 +27,7 @@ pub(in crate::daemon) fn spawn_fc_to_mavlink(
 ) {
     let mavlink_ipc = mavlink_ipc.clone();
     let cancel = cancel.clone();
-    let mut rx = fc.frame_feed(&["ipc", "cloud"]);
+    let mut rx = fc.frame_feed(&["ipc"]);
     tasks.push(tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -59,10 +59,7 @@ pub(in crate::daemon) fn spawn_command_pumps(
     {
         let fc = fc.clone();
         let cancel = cancel.clone();
-        let route_eps = fc
-            .routes()
-            .enabled()
-            .then(|| (fc.routes().register("ipc"), fc.routes().register("cloud")));
+        let route_eps = fc.routes().enabled().then(|| fc.routes().register("ipc"));
         tasks.push(tokio::spawn(async move {
             let mut framers = ConnFramers::default();
             loop {
@@ -82,8 +79,7 @@ pub(in crate::daemon) fn spawn_command_pumps(
                             };
                             for batch in visor_frames(&fc, &mut framers, peer.conn, payload) {
                                 crate::follow_beacon::observe(beacon, &batch, fc.clock().now_ns());
-                                if let Some((ipc, cloud)) = &route_eps {
-                                    let ep = if origin == ClientOrigin::Relayed { cloud } else { ipc };
+                                if let Some(ep) = &route_eps {
                                     fc.routes().ingress(ep, &batch);
                                 }
                                 let _ = fc.send_client_bytes(&batch, origin, peer.injector.as_ref()).await;

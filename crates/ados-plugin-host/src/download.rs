@@ -25,13 +25,11 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 
 /// Allowlisted hostname suffixes. A host must end with one of these (a suffix
-/// match on the parsed host, not a substring search). The convex hosts serve
-/// cloud-relay archives; the GitHub hosts serve release archives and payloads.
-/// No general object-storage domain is listed: anyone can host a bucket there,
-/// so it would admit any origin.
+/// match on the parsed host, not a substring search). The GitHub hosts
+/// serve release archives and payloads. No general
+/// object-storage domain is listed: anyone can host a bucket there, so it would
+/// admit any origin.
 pub const HOST_SUFFIXES: &[&str] = &[
-    ".convex.cloud",
-    ".convex.altnautica.com",
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
@@ -255,6 +253,20 @@ fn read_capped(body: impl Read, cap: u64) -> Result<Vec<u8>, DownloadError> {
     Ok(out)
 }
 
+/// The agent's one HTTPS client posture: rustls with the ring provider and the
+/// bundled webpki roots. Every plugin-host HTTPS client (archive and payload
+/// downloads, the registry queries) is built on it.
+pub fn tls_config() -> rustls::ClientConfig {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("rustls accepts the default protocol versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth()
+}
+
 /// The live download source: a blocking HTTPS GET. Every redirect hop re-runs
 /// the allowlist, and the caller's capped read stops one byte past its cap, so
 /// a hostile URL can steer neither the destination nor the agent's memory. TLS
@@ -274,16 +286,8 @@ impl HttpDownloadSource {
                 Err(e) => attempt.error(e),
             }
         });
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let mut roots = rustls::RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let tls = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("rustls accepts the default protocol versions")
-            .with_root_certificates(roots)
-            .with_no_client_auth();
         let client = reqwest::blocking::Client::builder()
-            .use_preconfigured_tls(tls)
+            .use_preconfigured_tls(tls_config())
             .redirect(policy)
             .timeout(DOWNLOAD_TIMEOUT)
             .build()
@@ -358,12 +362,10 @@ mod tests {
     #[test]
     fn allowlisted_https_hosts_are_accepted() {
         for url in [
-            "https://abc.convex.cloud/path?sig=1",
-            "https://self.convex.altnautica.com/x",
             "https://github.com/o/r/releases/download/v1/a.adosplug",
             "https://objects.githubusercontent.com/x",
             "https://release-assets.githubusercontent.com/x",
-            "https://user@abc.convex.cloud:443/x",
+            "https://user:@github.com:443/x",
         ] {
             assert!(validate_download_url(url).is_ok(), "{url}");
         }
@@ -372,7 +374,7 @@ mod tests {
     #[test]
     fn non_https_empty_and_unparseable_are_rejected() {
         assert_eq!(
-            validate_download_url("http://abc.convex.cloud/x"),
+            validate_download_url("http://github.com/x"),
             Err(DownloadError::NotHttps)
         );
         assert_eq!(validate_download_url(""), Err(DownloadError::Empty));
@@ -398,7 +400,7 @@ mod tests {
             // The WHATWG parser treats `\` as `/` for https, so the request goes
             // to evil.example.com; the allowlist must see the same host.
             (
-                "https://evil.example.com\\@x.convex.cloud/a",
+                "https://evil.example.com\\@x.github.com/a",
                 "evil.example.com",
             ),
         ] {

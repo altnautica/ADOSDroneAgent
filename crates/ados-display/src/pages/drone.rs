@@ -6,12 +6,12 @@
 //!   key-fingerprint short form, paired-at relative time, and a 2-column grid
 //!   covering vehicle / mode / armed / battery / GPS on the left and a battery
 //!   graphic plus a 60-second battery sparkline on the right.
-//! * **Unpaired** — show a NOT PAIRED banner, the pairing code and a QR of the
-//!   pair URL.
+//! * **Unpaired** — show a NOT PAIRED banner, the address to add this node at
+//!   in Mission Control, and a QR that opens Add a node prefilled with it.
 //!
 //! Live FC telemetry comes from [`PageContext::fc`]; the paired-drone identity
-//! comes from [`PageContext::paired_drone`]; the unpaired code/URL come from
-//! [`PageContext::cloud`] and [`PageContext::pairing`].
+//! comes from [`PageContext::paired_drone`]; the unpaired address and link come
+//! from [`PageContext::pair_host`] and [`PageContext::pair_deep_link`].
 
 use crate::graphics::fonts::{FontFace, LoadedFont};
 use crate::graphics::palette::Palette;
@@ -265,10 +265,8 @@ fn render_paired(canvas: &mut Canvas, palette: &Palette, ctx: &PageContext) {
     }
 }
 
-/// Paint the unpaired body: NOT PAIRED banner + pair code + QR.
+/// Paint the unpaired body: NOT PAIRED banner + the node's address + QR.
 fn render_unpaired(canvas: &mut Canvas, palette: &Palette, ctx: &PageContext) {
-    let code = ctx.pair_code().unwrap_or("");
-
     let msg_font = LoadedFont::new(FontFace::SansBold, 14);
     let msg = "NOT PAIRED";
     let mw = msg_font.text_size(msg).0 as i32;
@@ -281,28 +279,40 @@ fn render_unpaired(canvas: &mut Canvas, palette: &Palette, ctx: &PageContext) {
         palette.text_secondary,
     );
 
-    if !code.is_empty() {
-        let code_font = LoadedFont::new(FontFace::MonoBold, 22);
-        let cw = code_font.text_size(code).0 as i32;
-        text(
-            canvas,
-            &code_font,
-            code,
-            (PAGE_W - cw) / 2,
-            HEADER_H + 32,
-            palette.text_primary,
-        );
-        let qr_payload = ctx.pair_deep_link(code);
-        if let Some(qr) = render_qr(&qr_payload, 100, 2) {
-            let qr_x = (PAGE_W - qr.size as i32) / 2;
-            let qr_y = HEADER_H + 60;
-            // Dark-on-light QR convention: paint dark modules in primary text so
-            // the code reads bright against the dark ground.
-            for py in 0..qr.size {
-                for px in 0..qr.size {
-                    if qr.is_dark(px, py) {
-                        canvas.put_pixel(qr_x + px as i32, qr_y + py as i32, palette.text_primary);
-                    }
+    let Some(host) = ctx.pair_host() else {
+        return;
+    };
+    let host = host.trim_start_matches("https://");
+    let host_font = LoadedFont::new(FontFace::MonoBold, 16);
+    let hw = host_font.text_size(host).0 as i32;
+    text(
+        canvas,
+        &host_font,
+        host,
+        ((PAGE_W - hw) / 2).max(4),
+        HEADER_H + 30,
+        palette.text_primary,
+    );
+    let hint_font = LoadedFont::new(FontFace::SansRegular, 12);
+    let hint = "Open Mission Control → Add a node";
+    let tw = hint_font.text_size(hint).0 as i32;
+    text(
+        canvas,
+        &hint_font,
+        hint,
+        (PAGE_W - tw) / 2,
+        HEADER_H + 50,
+        palette.text_secondary,
+    );
+    if let Some(qr) = render_qr(&ctx.pair_deep_link(), 100, 2) {
+        let qr_x = (PAGE_W - qr.size as i32) / 2;
+        let qr_y = HEADER_H + 68;
+        // Dark-on-light QR convention: paint dark modules in primary text so
+        // the code reads bright against the dark ground.
+        for py in 0..qr.size {
+            for px in 0..qr.size {
+                if qr.is_dark(px, py) {
+                    canvas.put_pixel(qr_x + px as i32, qr_y + py as i32, palette.text_primary);
                 }
             }
         }
@@ -331,8 +341,10 @@ mod tests {
     #[test]
     fn unpaired_offers_no_control_without_an_endpoint() {
         let page = DroneDetailPage;
-        let mut ctx = PageContext::default();
-        ctx.cloud.pair_code = Some("ABC123".to_string());
+        let ctx = PageContext {
+            lan_host: Some("ados-9f2c1a.local".to_string()),
+            ..PageContext::default()
+        };
         let zones = page.hit_zones(&ctx);
         assert_eq!(zones.len(), 1);
         assert_eq!(zones[0].action, HitAction::Back);

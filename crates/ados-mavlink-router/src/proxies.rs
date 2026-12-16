@@ -28,6 +28,7 @@ use ados_protocol::pairing_posture::{
     classify_caller, data_plane_access, load_pairing, Access, CallerClass, Pairing,
 };
 use ados_protocol::shutdown::Shutdown;
+use ados_protocol::tailnet::own_tailnet_addrs;
 use ados_protocol::ws_ticket::{now_unix, WsTicketIssuer, SCOPE_MAVLINK_WS};
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

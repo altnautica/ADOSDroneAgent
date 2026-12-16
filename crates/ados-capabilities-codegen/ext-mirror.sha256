@@ -4,4 +4,4 @@
 0b2cf5abc48dc41763cabd22308bcba45070035c422e3f5427d76f5c04b14297  ADOS-MCP/src/auth/capability-floor.generated.ts
 333ce183df75c50c6d81466b14c707eee6d80467d1f2115a1bd7393ad68ee1de  ADOSExtensions/packages/plugin-sdk/schema/plugin-manifest.schema.json
 3ec98f1750f4a2bcbd4f3defc9f38cc37279b3035cb5de549d3fc40e722625c1  ADOSExtensions/packages/plugin-sdk/src/slots.generated.ts
-6cdff090891851d9b164ec341ee2aa5e8b4f9c0a3dc59cc7c483647ad6a8f2b8  ADOSExtensions/packages/plugin-sdk/src/capabilities.generated.ts
+f421018cda0ba7e868aec18b079793d1c4cd52de83c04154854a446b1f303ead  ADOSExtensions/packages/plugin-sdk/src/capabilities.generated.ts

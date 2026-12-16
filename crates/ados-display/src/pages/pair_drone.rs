@@ -13,9 +13,9 @@
 //!   (a powered, unpaired drone in radio range pairs on its own), disarmed, or
 //!   unknown when the pair read did not answer.
 //!
-//! Radio pairing uses no code. The six-character code the operator types into
-//! Mission Control claims the node in the cloud, a different flow, so it lives
-//! on the dashboard and drone surfaces, never here.
+//! Radio pairing uses no code. Adding the node to Mission Control is a
+//! different flow, so its address and link live on the dashboard and drone
+//! surfaces, never here.
 //!
 //! The paired identity and the auto-pair flag both come from
 //! [`PageContext::paired_drone`].
@@ -291,15 +291,15 @@ mod tests {
     }
 
     #[test]
-    fn unpaired_page_never_shows_the_cloud_claim_code() {
-        // The claim code belongs to the Mission Control claim flow; radio
-        // pairing uses none, so its presence must not change a single pixel.
+    fn unpaired_page_never_shows_the_mission_control_address() {
+        // Adding the node to Mission Control is a different flow from radio
+        // pairing, so the node's address must not change a single pixel here.
         let page = PairDroneDetailPage::default();
         let mut without = PageContext::default();
         without.paired_drone.auto_pair_enabled = Some(true);
         let mut with = without.clone();
-        with.pairing.code = Some("ABC123".to_string());
-        with.cloud.pair_code = Some("ABC123".to_string());
+        with.lan_host = Some("ados-9f2c1a.local".to_string());
+        with.remote.tailscale_url = Some("https://drone-1.example-tailnet.ts.net".to_string());
         assert_eq!(
             page.render(&with, &DARK).as_rgb888(),
             page.render(&without, &DARK).as_rgb888()

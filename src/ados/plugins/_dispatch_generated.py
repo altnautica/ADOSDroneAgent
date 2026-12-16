@@ -57,8 +57,6 @@ REQUIRED_CAP: dict[str, str | None] = {
     "radio.aux_stream.close": "radio.aux_stream",
     "radio.aux_stream.send": "radio.aux_stream",
     "radio.aux_stream.subscribe": "radio.aux_stream",
-    "cloud.publish": "cloud.publish",
-    "cloud.records.put": "cloud.records",
     "offload.advertise": "vision.offload.advertise",
     "node.info": "node.info.read",
     "mdns.advertise": "network.listen",

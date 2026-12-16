@@ -179,9 +179,9 @@ fn fallback_line_parses_a_running_unit_into_the_consolidated_shape() {
 fn fallback_line_keeps_active_state_and_substate_apart() {
     // The ActiveState and the sub-state travel separately, so a consumer
     // can tell a stopped unit from a crash-looping one.
-    let row = "ados-cloud.service loaded inactive dead ADOS cloud";
+    let row = "ados-logd.service loaded inactive dead ADOS logging store";
     let svc = parse_fallback_line(row).unwrap();
-    assert_eq!(svc["name"], json!("ados-cloud"));
+    assert_eq!(svc["name"], json!("ados-logd"));
     assert_eq!(svc["state"], json!("inactive"));
     assert_eq!(svc["sub_state"], json!("dead"));
     assert_eq!(svc["task_done"], json!(true));
@@ -238,7 +238,7 @@ fn condition_skipped_unit_reads_idle_condition_unmet() {
     let show = "Id=ados-vision-hailo.service\nConditionResult=no\n\
                     ConditionTimestampMonotonic=65848616590\n\n\
                     Id=ados-oled.service\nConditionResult=no\nConditionTimestampMonotonic=0\n\n\
-                    Id=ados-cloud.service\nConditionResult=yes\n\
+                    Id=ados-logd.service\nConditionResult=yes\n\
                     ConditionTimestampMonotonic=5032496\n";
     let unmet = condition_unmet_units(show);
     // Never evaluated (timestamp 0) and a met condition are not unmet.
@@ -248,7 +248,7 @@ fn condition_skipped_unit_reads_idle_condition_unmet() {
     let mut rows: Vec<Value> = [
         "ados-vision-hailo.service loaded inactive dead Hailo",
         "ados-oled.service loaded inactive dead OLED",
-        "ados-cloud.service loaded inactive dead Cloud",
+        "ados-logd.service loaded inactive dead Logs",
     ]
     .iter()
     .map(|r| parse_fallback_line(r).unwrap())
@@ -1533,7 +1533,7 @@ async fn status_full_two_requests_one_list_units() {
     let calls = &list_units_calls;
     let probe = move || async move {
         calls.fetch_add(1, Ordering::SeqCst);
-        json!({"services": [{"name": "ados-cloud"}], "folds": {}})
+        json!({"services": [{"name": "ados-logd"}], "folds": {}})
     };
     let (a, b) = tokio::join!(
         cache.get_or_compute(SLOW_BLOCKS_TTL, probe),

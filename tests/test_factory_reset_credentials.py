@@ -37,7 +37,7 @@ class TestCanonicalSet:
         assert "gs.key" in names, "the ground side of the radio keypair"
 
         dirs = {p.name for p in paths.FACTORY_RESET_DIRS}
-        assert "secrets" in dirs, "tunnel token, setup token, server API key"
+        assert "secrets" in dirs, "tunnel token, setup token"
         assert "wfb" in dirs, "the radio keypair is the fleet's join gate"
 
     def test_profile_conf_is_deliberately_kept(self):

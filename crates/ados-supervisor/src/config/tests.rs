@@ -29,26 +29,6 @@ fn explicit_config_profile_wins() {
 }
 
 #[test]
-fn cloud_relay_enabled_follows_server_mode() {
-    let dir = tempfile::tempdir().unwrap();
-    let pc = dir.path().join("profile.conf");
-    let role = dir.path().join("mesh/role");
-    let load = |body: &str| {
-        let cfg = dir.path().join("config.yaml");
-        write(&cfg, body);
-        AgentConfig::load_from(&cfg, &pc, &role).cloud_relay_enabled
-    };
-    // Local-first default (absent or explicit `local`) keeps the relay off.
-    assert!(!load("agent:\n  profile: drone\n"));
-    assert!(!load("server:\n  mode: local\n"));
-    // Cloud / self-hosted postures enable it.
-    assert!(load("server:\n  mode: cloud\n"));
-    assert!(load("server:\n  mode: self_hosted\n"));
-    // An unknown mode stays off (local-first).
-    assert!(!load("server:\n  mode: weird\n"));
-}
-
-#[test]
 fn video_network_source_parsed_only_for_url() {
     let dir = tempfile::tempdir().unwrap();
     let pc = dir.path().join("profile.conf");

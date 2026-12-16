@@ -26,7 +26,6 @@ limiter, pairing gate, MCP-scope admission.
 | --- | --- | --- |
 | POST | `/api/_ws/ticket` |  |
 | POST | `/api/can/passthrough` |  |
-| GET | `/api/cloud/link` |  |
 | POST | `/api/command` |  |
 | GET | `/api/commands` |  |
 | GET | `/api/config` |  |
@@ -41,19 +40,17 @@ limiter, pairing gate, MCP-scope admission.
 | GET | `/api/fleet/enrollment` |  |
 | GET | `/api/fleet/peers` |  |
 | GET | `/api/logs` |  |
-| POST | `/api/logs/push` |  |
 | GET | `/api/logs/stream` |  |
 | GET | `/api/mavlink/ports` |  |
 | GET | `/api/mavlink/signing/capability` |  |
 | GET | `/api/mavlink/signing/counters` |  |
 | POST | `/api/mavlink/signing/disable-on-fc` | relay-forbidden |
 | POST | `/api/mavlink/signing/enroll-fc` |  |
+| WS | `/api/mavlink/ws` |  |
 | POST | `/api/mcp/revoke` | relay-forbidden |
 | GET | `/api/mcp/status` |  |
 | POST | `/api/mcp/tokens` | relay-forbidden |
-| POST | `/api/pairing/accept` | relay-forbidden |
 | POST | `/api/pairing/claim` | unauthenticated by design; relay-forbidden |
-| GET | `/api/pairing/code` | unauthenticated by design; relay-forbidden |
 | GET | `/api/pairing/info` | unauthenticated by design |
 | POST | `/api/pairing/unpair` | relay-forbidden |
 | GET | `/api/params` |  |
@@ -93,6 +90,11 @@ limiter, pairing gate, MCP-scope admission.
 | POST | `/api/plugins/{plugin_id}/x/{*rest}` |  |
 | PUT | `/api/plugins/{plugin_id}/x/{*rest}` |  |
 | POST | `/api/relay/peer-secret` |  |
+| GET | `/api/remote-access/tailscale` |  |
+| POST | `/api/remote-access/tailscale/connect` |  |
+| POST | `/api/remote-access/tailscale/https` |  |
+| POST | `/api/remote-access/tailscale/install` |  |
+| POST | `/api/remote-access/tailscale/logout` |  |
 | GET | `/api/services` |  |
 | POST | `/api/services/{name}/restart` |  |
 | GET | `/api/status` |  |
@@ -273,7 +275,6 @@ limiter, pairing gate, MCP-scope admission.
 | GET | `/api/wfb/history` |  |
 | GET | `/api/wfb/pair` |  |
 | PUT | `/api/wfb/pair/auto-pair` |  |
-| GET | `/api/wfb/pair/failover-status` |  |
 | GET | `/api/wfb/pair/local-bind` | relay-forbidden |
 | POST | `/api/wfb/pair/local-bind` | relay-forbidden |
 | POST | `/api/wfb/pair/local-bind/cancel` | relay-forbidden |
@@ -284,7 +285,7 @@ limiter, pairing gate, MCP-scope admission.
 | DELETE | `/whep/{session_id}` |  |
 | PATCH | `/whep/{session_id}` |  |
 
-259 native routes.
+260 native routes.
 
 ## Residual — FastAPI behind the front's proxy, same :8080
 
@@ -307,7 +308,6 @@ known feature, not on this profile) rather than `404`.
 | POST | `/api/v1/peripherals/{peripheral_id}/action` |  |
 | POST | `/api/v1/peripherals/{peripheral_id}/config` |  |
 | POST | `/api/v1/setup/apply` | relay-forbidden |
-| POST | `/api/v1/setup/cloud-choice` | relay-forbidden |
 | WS | `/api/v1/setup/cloudflare/logs` |  |
 | GET | `/api/v1/setup/cloudflare/verify` |  |
 | POST | `/api/v1/setup/display/calibrate/start` |  |
@@ -329,7 +329,7 @@ known feature, not on this profile) rather than `404`.
 | GET | `/api/v1/setup/status` |  |
 | POST | `/api/v1/setup/step/{step_id}/skip` |  |
 
-33 residual routes.
+32 residual routes.
 
 ## Front fallback — `ados-control` on :8080, outside the route table
 

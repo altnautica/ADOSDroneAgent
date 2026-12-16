@@ -1048,13 +1048,7 @@ async fn poll_info_until_fc_connected(socket: &Path) -> Value {
 async fn pairing_info_unpaired_matches_the_golden_shape() {
     let dir = tempfile::tempdir().unwrap();
     seed_config(dir.path(), "abcdef1234567890", "test-drone", "drone");
-    // Seed an unpaired pairing.json with a fixed code so pairing_code is stable.
-    let h = start_with_state(
-        dir.path(),
-        Some(r#"{"pairing_code": "ABC234", "code_created_at": 9999999999.0}"#),
-        dir.path().join("absent-state.sock"),
-    )
-    .await;
+    let h = start_with_state(dir.path(), None, dir.path().join("absent-state.sock")).await;
 
     let (status, body) = unix_get(&h.socket, "/api/pairing/info", None).await;
     assert!(
@@ -1064,12 +1058,12 @@ async fn pairing_info_unpaired_matches_the_golden_shape() {
     let got: Value = serde_json::from_str(&body).unwrap_or_else(|_| panic!("body: {body}"));
     let want = fixture("pairing_info_unpaired.json");
 
-    // The exact 19-field key set, no field omitted.
+    // The exact 18-field key set, no field omitted.
     assert_same_keys(&got, &want, "/api/pairing/info (unpaired)");
     assert_eq!(
         got.as_object().unwrap().len(),
-        19,
-        "must emit all 19 fields"
+        18,
+        "must emit all 18 fields"
     );
     // Same shape: every value's kind matches the golden fixture, so a field that
     // is null in the fixture is null here (not omitted, not a different type).
@@ -1098,7 +1092,6 @@ async fn pairing_info_unpaired_matches_the_golden_shape() {
     assert_eq!(got["runtime_mode"], serde_json::json!("packaged"));
     assert_eq!(got["paired"], Value::Bool(false));
     assert_eq!(got["radio_paired"], Value::Bool(false));
-    assert_eq!(got["pairing_code"], serde_json::json!("ABC234"));
     assert_eq!(got["fc_connected"], Value::Bool(false));
     // version is a non-empty string (differs from the fixture's capture-time pin).
     assert!(got["version"].is_string() && !got["version"].as_str().unwrap().is_empty());
@@ -1131,11 +1124,10 @@ async fn pairing_info_paired_matches_the_golden_shape() {
 
     assert_same_keys(&got, &want, "/api/pairing/info (paired)");
     assert_same_shape(&got, &want, "/api/pairing/info (paired)");
-    // Paired → owner/paired_at populated, code null.
+    // Paired → owner/paired_at populated.
     assert_eq!(got["paired"], Value::Bool(true));
     assert_eq!(got["owner_id"], serde_json::json!("user-42"));
     assert_eq!(got["paired_at"], serde_json::json!(1700000000.0));
-    assert_eq!(got["pairing_code"], Value::Null, "paired → no code in info");
 
     h.stop().await;
 }
@@ -1177,7 +1169,7 @@ async fn pairing_info_reads_the_fc_triple_radio_peer_and_bind_state() {
     let bs = got["bind_state"].as_object().expect("bind_state object");
     assert_eq!(bs["state"], serde_json::json!("binding"));
     assert_eq!(bs["active"], Value::Bool(true));
-    // The full key set still matches the golden fixture (19 fields).
+    // The full key set still matches the golden fixture (18 fields).
     assert_same_keys(
         &got,
         &fixture("pairing_info_unpaired.json"),
@@ -1237,12 +1229,7 @@ async fn pairing_info_ground_station_reports_the_profile_and_role() {
     // environment.
     std::fs::write(dir.path().join("mesh-role"), "relay\n").unwrap();
 
-    let h = start_with_state(
-        dir.path(),
-        Some(r#"{"pairing_code": "ABC234", "code_created_at": 9999999999.0}"#),
-        dir.path().join("absent-state.sock"),
-    )
-    .await;
+    let h = start_with_state(dir.path(), None, dir.path().join("absent-state.sock")).await;
 
     let (status, body) = unix_get(&h.socket, "/api/pairing/info", None).await;
     assert!(status.contains("200"), "{status}");
@@ -1295,41 +1282,10 @@ async fn status_reports_the_same_profile_and_role_as_pairing_info() {
 }
 
 #[tokio::test]
-async fn pairing_code_returns_the_code_unpaired_and_409s_paired() {
-    let dir = tempfile::tempdir().unwrap();
-    // Unpaired with a seeded code.
-    let h = start(
-        dir.path(),
-        Some(r#"{"pairing_code": "ABC234", "code_created_at": 9999999999.0}"#),
-    )
-    .await;
-    let (status, body) = unix_get(&h.socket, "/api/pairing/code", None).await;
-    assert!(status.contains("200"), "{status}");
-    let got: Value = serde_json::from_str(&body).unwrap();
-    let want = fixture("pairing_code.json");
-    assert_same_keys(&got, &want, "/api/pairing/code");
-    assert_eq!(got["code"], serde_json::json!("ABC234"));
-    h.stop().await;
-
-    // Paired → 409 with the {"detail"} body.
-    let dir2 = tempfile::tempdir().unwrap();
-    let h2 = start(dir2.path(), Some(r#"{"paired": true, "api_key": "k"}"#)).await;
-    let (status2, body2) = unix_get(&h2.socket, "/api/pairing/code", None).await;
-    assert!(
-        status2.contains("409"),
-        "paired code must be 409: {status2}"
-    );
-    let j: Value = serde_json::from_str(&body2).unwrap();
-    assert_eq!(j["detail"], serde_json::json!("Already paired"));
-    assert!(j.get("error").is_none(), "must be the {{detail}} shape");
-    h2.stop().await;
-}
-
-#[tokio::test]
 async fn pairing_claim_writes_pairing_json_like_the_pairing_manager() {
     let dir = tempfile::tempdir().unwrap();
     seed_config(dir.path(), "abcdef1234567890", "test-drone", "drone");
-    // Unpaired, with a pending key the claim must prefer (PairingManager.claim).
+    // Unpaired, with the code fields an older agent left behind.
     let h = start(
         dir.path(),
         Some(r#"{"pairing_code": "ABC234", "code_created_at": 1.0, "pending_api_key": "ados_PENDING"}"#),
@@ -1352,11 +1308,12 @@ async fn pairing_claim_writes_pairing_json_like_the_pairing_manager() {
     assert_eq!(got["device_id"], want["device_id"]);
     assert_eq!(got["name"], want["name"]);
     assert_reach_name(&got["mdns_host"]);
-    // The pending key is preferred verbatim (the PairingManager contract).
-    assert_eq!(got["api_key"], serde_json::json!("ados_PENDING"));
+    // A fresh key is minted; the retired pending key is ignored.
+    let key = got["api_key"].as_str().expect("api_key string");
+    assert!(key.starts_with("ados_") && key != "ados_PENDING", "{key}");
 
     // The pairing.json AFTER the write matches PairingManager.claim: exactly the
-    // four keys, code + pending dropped.
+    // four keys, the retired code fields dropped.
     let pairing_path = dir.path().join("pairing.json");
     let on_disk: Value =
         serde_json::from_str(&std::fs::read_to_string(&pairing_path).unwrap()).unwrap();
@@ -1371,7 +1328,7 @@ async fn pairing_claim_writes_pairing_json_like_the_pairing_manager() {
         "claimed pairing.json keys must equal PairingManager.claim"
     );
     assert_eq!(on_disk["paired"], Value::Bool(true));
-    assert_eq!(on_disk["api_key"], serde_json::json!("ados_PENDING"));
+    assert_eq!(on_disk["api_key"], serde_json::json!(key));
     assert_eq!(on_disk["owner_id"], serde_json::json!("user-7"));
     assert!(on_disk["paired_at"].is_number());
     assert!(on_disk.get("pairing_code").is_none());
@@ -1391,7 +1348,7 @@ async fn pairing_claim_writes_pairing_json_like_the_pairing_manager() {
 }
 
 #[tokio::test]
-async fn pairing_unpair_clears_pairing_json_and_mints_a_code() {
+async fn pairing_unpair_clears_pairing_json() {
     let dir = tempfile::tempdir().unwrap();
     seed_config(dir.path(), "abcdef1234567890", "test-drone", "drone");
     // Paired with a key; unpair is gated, so present the key (over the unix
@@ -1421,12 +1378,8 @@ async fn pairing_unpair_clears_pairing_json_and_mints_a_code() {
     let want = fixture("pairing_unpair_response.json");
     assert_same_keys(&got, &want, "/api/pairing/unpair");
     assert_eq!(got["status"], serde_json::json!("unpaired"));
-    // new_code is a fresh 6-char code (random per call).
-    let new_code = got["new_code"].as_str().expect("new_code string");
-    assert_eq!(new_code.len(), 6, "new_code must be 6 chars: {new_code}");
 
-    // The pairing.json now carries only the fresh code state (paired cleared) —
-    // the PairingManager.unpair → get_or_create_code sequence.
+    // The pairing.json is the empty object PairingManager.unpair writes.
     let pairing_path = dir.path().join("pairing.json");
     let on_disk: Value =
         serde_json::from_str(&std::fs::read_to_string(&pairing_path).unwrap()).unwrap();
@@ -1438,7 +1391,7 @@ async fn pairing_unpair_clears_pairing_json_and_mints_a_code() {
         on_disk.get("api_key").is_none(),
         "unpaired must drop the api_key"
     );
-    assert_eq!(on_disk["pairing_code"], serde_json::json!(new_code));
+    assert_eq!(on_disk, serde_json::json!({}));
     assert!(
         !relay_secret.exists(),
         "unpair must remove the relay secret at the configured path"

@@ -48,10 +48,6 @@ class ApiRuntimeTestDouble:
         self.state_client = _StateClientStub(state)
         self.pairing_manager = MagicMock()
         self.pairing_manager.is_paired = False
-        # The setup-status builder reads the live pairing code when the
-        # agent is unpaired; the real PairingManager returns a 6-char
-        # string here, so the double must too or model validation fails.
-        self.pairing_manager.get_or_create_code.return_value = "ABC234"
 
     def write_config(self, values: Mapping[str, Any]) -> ConfigWriteResult:
         """Apply the write to the in-memory config, as a re-read of disk would."""

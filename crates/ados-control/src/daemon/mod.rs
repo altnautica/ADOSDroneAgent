@@ -29,7 +29,10 @@ use ados_control_core::ipc::logd_client::{default_logd_socket, LogdQueryClient};
 use ados_control_core::ipc::mavlink_client::{default_mavlink_socket, MavlinkIpcClient};
 use ados_control_core::ipc::state_client::{default_state_socket, StateIpcClient};
 use ados_control_core::ipc::swarm_client::{default_swarm_socket, SwarmIpcClient};
-use ados_control_core::serve::{bind_tcp, bind_unix, serve_tcp, serve_unix, tcp_app, unix_app};
+use ados_control_core::serve::{
+    bind_proxy_protocol, bind_tcp, bind_unix, serve_proxy_protocol, serve_tcp, serve_unix, tcp_app,
+    unix_app,
+};
 use ados_control_core::state::{AppState, PairingPaths};
 
 mod signals;

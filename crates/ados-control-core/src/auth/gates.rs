@@ -92,9 +92,7 @@ pub(super) fn path_covers(denied: &str, path: &str) -> bool {
 /// reads as covered while the real path is wide open.
 pub const RELAY_FORBIDDEN_PATHS: &[&str] = &[
     "/api/pairing/claim",
-    "/api/pairing/code",
     "/api/pairing/unpair",
-    "/api/pairing/accept",
     "/api/mcp/tokens",
     "/api/mcp/revoke",
     "/api/dashboard/pin/set",
@@ -111,10 +109,15 @@ pub const RELAY_FORBIDDEN_PATHS: &[&str] = &[
     "/api/v1/ground-station/uplink",
     "/api/mavlink/signing/disable-on-fc",
     "/api/v1/setup/reset",
-    "/api/v1/setup/cloud-choice",
     "/api/v1/setup/apply",
     "/api/v1/setup/profile",
     "/api/v1/setup/remote-access/cloudflare",
+    // Tailscale: installing, logging the node in to a tailnet, publishing it
+    // over HTTPS and logging it out all change who can reach the node.
+    "/api/remote-access/tailscale/install",
+    "/api/remote-access/tailscale/connect",
+    "/api/remote-access/tailscale/https",
+    "/api/remote-access/tailscale/logout",
     "/api/v1/ground-station/factory-reset",
     // Power-off leaves the node unreachable until someone is on site, so it
     // stays a panel-local or on-LAN action.
@@ -172,7 +175,6 @@ pub fn is_public(path: &str) -> bool {
         "/healthz"
             | "/api/ping"
             | "/api/pairing/info"
-            | "/api/pairing/code"
             // Public, but an unpaired node refuses it to a remote caller (see
             // `unpaired_decision`); a paired node answers it with a 409.
             | "/api/pairing/claim"
@@ -199,6 +201,9 @@ pub fn is_public(path: &str) -> bool {
             | "/api/v1/fc-setup/stream"
             // The live detection stream: `vision.detections` ticket.
             | "/api/vision/detections/ws"
+            // The MAVLink WebSocket on the front's origin: the router behind it
+            // demands its ticket from every caller.
+            | "/api/mavlink/ws"
     )
 }
 

@@ -186,7 +186,12 @@ async fn tcp_edge(State(edge): State<EdgeAuth>, request: Request, next: Next) ->
     // request with no recorded peer cannot be placed and is treated as remote.
     let peer = request.extensions().get::<TcpPeer>().copied();
     let caller = match peer {
-        Some(p) => classify_caller(Some(p.peer), p.local, |h| request.headers().contains_key(h)),
+        Some(p) => classify_caller(
+            Some(p.peer),
+            p.local,
+            |h| request.headers().contains_key(h),
+            &ados_protocol::tailnet::own_tailnet_addrs(),
+        ),
         None => CallerClass::Remote,
     };
     if !edge.pairing.authorize(&path, caller, presented.as_deref()) {

@@ -70,15 +70,6 @@ pub fn insert_hostname_char(raw: &mut String, ch: char) {
     }
 }
 
-/// Insert-rule for a pairing code: uppercase `[A-Z0-9-]` only; everything else
-/// is dropped so the code stays in its canonical shape as it is typed.
-pub fn insert_pair_char(raw: &mut String, ch: char) {
-    let c = ch.to_ascii_uppercase();
-    if c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-' {
-        raw.push(c);
-    }
-}
-
 /// Insert-rule for a Wi-Fi network name: any visible character passes through
 /// (an SSID may contain almost anything); control characters are dropped.
 pub fn insert_ssid_char(raw: &mut String, ch: char) {
@@ -332,16 +323,6 @@ mod tests {
             crate::steps::config_identity::slugify_hostname(&trail),
             "node"
         );
-    }
-
-    #[test]
-    fn pair_sanitizer_uppercases_and_drops_junk() {
-        let mut raw = String::new();
-        for c in "ab9-x z!".chars() {
-            insert_pair_char(&mut raw, c);
-        }
-        // Uppercased, keeps digits + dash, drops the space and the bang.
-        assert_eq!(raw, "AB9-XZ");
     }
 
     #[test]

@@ -46,7 +46,7 @@ pub(super) fn review_stage(
             0,
         ) {
             Flow::Value(0) => return ReviewNav::Finish,
-            Flow::Value(1) => match change_answer(tty, theme, args) {
+            Flow::Value(1) => match change_answer(tty, theme) {
                 Some(step) => return ReviewNav::JumpTo(step),
                 None => continue,
             },
@@ -109,15 +109,6 @@ pub(super) fn review_summary(
     }
     rows.push(kv(
         theme,
-        "Reach",
-        if extras.cloud_from_anywhere {
-            "From anywhere"
-        } else {
-            "On my network"
-        },
-    ));
-    rows.push(kv(
-        theme,
         "Extension",
         if args
             .reconstruct
@@ -128,6 +119,15 @@ pub(super) fn review_summary(
             "none"
         },
     ));
+    rows.push(kv(
+        theme,
+        "Reach",
+        if extras.tailscale || args.tailscale_auth_key.is_some() {
+            "Tailscale"
+        } else {
+            "On my network"
+        },
+    ));
     // Region + pairing are radio-profile concerns; a workstation shows neither.
     if has_radio {
         rows.push(kv(
@@ -135,15 +135,7 @@ pub(super) fn review_summary(
             "Region",
             extras.region_pinned.as_deref().unwrap_or("Unrestricted"),
         ));
-        rows.push(kv(
-            theme,
-            "Pairing",
-            if args.pair.is_some() {
-                "code entered"
-            } else {
-                "add later in Mission Control"
-            },
-        ));
+        rows.push(kv(theme, "Pairing", "add in Mission Control after setup"));
     }
     rows
 }

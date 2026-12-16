@@ -89,7 +89,7 @@ below). The flight-critical path:
 - HTTP control surface, the native front on `:8080`: `crates/ados-control/`
 - Logging and telemetry store: `crates/ados-logd/`
 - Networking: `crates/ados-net/`, `crates/ados-macpin/`
-- Cloud relay: `crates/ados-cloud/`
+- Remote access over Tailscale: `crates/ados-tailscale/`
 - Ground-station link and mesh: `crates/ados-groundlink/`
 - Installer: `crates/ados-installer/`
 - Plugin host: `crates/ados-plugin-host/`

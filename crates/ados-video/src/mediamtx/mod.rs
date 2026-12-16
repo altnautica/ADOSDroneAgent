@@ -5,7 +5,7 @@
 //! the browser pulls WHEP from, through the agent's credentialed LAN front (its
 //! HTTP listeners bind loopback). This module owns:
 //! - a pure [`mediamtx_config_yaml`] that renders the exact `mediamtx.yml` the
-//!   predecessor generated (ports, WebRTC ICE binding, STUN list, the `main`
+//!   predecessor generated (ports, WebRTC ICE binding, the `main`
 //!   publisher path);
 //! - a [`MediamtxManager`] that spawns `mediamtx <config>` through
 //!   [`crate::process::ManagedProcess`] (the setpgid/killpg owner — no second
@@ -23,8 +23,6 @@
 //! is enough; no chunked-transfer or keep-alive handling is needed.
 
 use std::time::Duration;
-
-use serde::Serialize;
 
 mod config;
 mod manager;
@@ -68,21 +66,6 @@ pub const DEFAULT_PLAYBACK_PORT: u16 = 9996;
 /// `<root>/<path>/<timestamp>.mp4` via [`record_path_template`].
 pub const RECORDINGS_ROOT: &str = "/var/ados/recordings";
 
-/// STUN servers for WebRTC ICE NAT traversal, used ONLY on the cloud-relay
-/// profile. All five are free + unlimited; more candidates means a higher
-/// chance of a working ICE pair on cellular carriers and restricted NATs.
-///
-/// They are deliberately ABSENT on the LAN/direct profiles. A LAN WHEP session
-/// connects on host candidates, so every STUN entry there is pure handshake
-/// latency gated by [`STUN_GATHER_TIMEOUT`] before the first frame can flow.
-const STUN_SERVERS: &[&str] = &[
-    "stun:stun.l.google.com:19302",
-    "stun:stun1.l.google.com:19302",
-    "stun:stun2.l.google.com:19302",
-    "stun:stun.cloudflare.com:3478",
-    "stun:global.stun.twilio.com:3478",
-];
-
 /// Per-reader write queue depth, in RTP packets (NOT bytes).
 ///
 /// When a reader's queue overflows mediamtx logs "reader is too slow,
@@ -120,9 +103,8 @@ const UDP_MAX_PAYLOAD_SIZE: u32 = 1452;
 /// watchdogs (which assert bytes actually move), not by shortening this.
 const RTSP_IO_TIMEOUT: &str = "10s";
 
-/// ICE gather ceiling, where STUN is used at all. Upstream defaults to 5 s,
-/// which is 5 s of pre-first-frame latency on any session that would have
-/// connected on host candidates anyway.
+/// ICE gather ceiling. Upstream defaults to 5 s, which is 5 s of
+/// pre-first-frame latency on a session that connects on host candidates.
 const STUN_GATHER_TIMEOUT: &str = "2s";
 
 /// WebRTC handshake ceiling. Upstream's default is 10 s; the 15 s both profiles
@@ -178,42 +160,9 @@ pub enum MediamtxProfile {
     /// The ground station. The media server's native `udp+rtp` source takes the
     /// radio-decoded stream; readers are browser WHEP clients on the LAN.
     Ground,
-    /// Reached through a cloud relay rather than the LAN, so ICE actually needs
-    /// STUN and a TCP candidate is a legitimate last resort.
-    CloudRelay,
 }
 
 impl MediamtxProfile {
-    /// The ICE TCP listener address.
-    ///
-    /// Empty (upstream's own default) on the LAN/direct profiles: upstream
-    /// disables it by default because "TCP is less efficient than UDP and
-    /// introduces a progressive delay when network is congested". On a lossy
-    /// air link that is the difference between FEC-tolerant packet loss and
-    /// head-of-line-blocked latency that never recovers once a TCP candidate
-    /// wins the pair. Only the cloud-relay profile, which may face a UDP-hostile
-    /// network, keeps it.
-    fn webrtc_local_tcp_address(self) -> String {
-        match self {
-            Self::Air | Self::Ground => String::new(),
-            Self::CloudRelay => format!(":{WEBRTC_LOCAL_ICE_PORT}"),
-        }
-    }
-
-    /// STUN servers: none on a LAN session that connects on host candidates,
-    /// the full list when traversing a relay.
-    fn ice_servers(self) -> Vec<IceServer> {
-        match self {
-            Self::Air | Self::Ground => Vec::new(),
-            Self::CloudRelay => STUN_SERVERS
-                .iter()
-                .map(|u| IceServer {
-                    url: (*u).to_string(),
-                })
-                .collect(),
-        }
-    }
-
     /// The HLS variant.
     ///
     /// `lowLatency` everywhere EXCEPT the ground station, which is pinned to
@@ -226,16 +175,10 @@ impl MediamtxProfile {
     /// WHEP. This is a genuine per-profile difference, not drift.
     fn hls_variant(self) -> &'static str {
         match self {
-            Self::Air | Self::CloudRelay => "lowLatency",
+            Self::Air => "lowLatency",
             Self::Ground => "mpegts",
         }
     }
-}
-
-/// One `{"url": "stun:..."}` entry of the `webrtcICEServers2` list.
-#[derive(Debug, Serialize)]
-struct IceServer {
-    url: String,
 }
 
 /// Recording knobs resolved from `video.recording` in the agent config.

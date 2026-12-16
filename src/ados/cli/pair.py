@@ -3,7 +3,7 @@
 One screen covers both connection planes:
 
 * the **Mission Control node** connection — reach this agent over the LAN by
-  hostname/IP (or a cloud pairing code), added in Mission Control → Add a Node;
+  hostname/IP, added in Mission Control → Add a Node;
 * the **WFB radio bind** — the drone↔ground-station RF link (``--role``).
 
 ``ados unpair`` releases the Mission Control pairing (and, with ``--radio`` /
@@ -116,7 +116,6 @@ def _pair_status() -> tuple[int, dict[str, Any]]:
         mdns_host = str(info.get("mdns_host") or "")
         return code, {
             "paired": bool(info.get("paired")),
-            "pairing_code": info.get("pairing_code"),
             "lan_host": mdns_host,
             "network": {"api_port": 8080, "mdns_host": mdns_host, "hostname": mdns_host},
             "access_urls": [],
@@ -130,7 +129,6 @@ def _show_pair_info(theme: _ansi.Theme) -> None:
         raise click.ClickException("Agent is not running on this host.")
 
     paired = bool(status.get("paired"))
-    code = status.get("pairing_code")
     hosts = _node_hosts(status)
     port = int((status.get("network") or {}).get("api_port", 8080) or 8080)
     arrow = theme.accent(theme.glyph_arrow())
@@ -142,18 +140,20 @@ def _show_pair_info(theme: _ansi.Theme) -> None:
             f"{theme.dim('this agent is connected to Mission Control')}"
         )
     else:
-        out.append(
-            f"  {theme.dim('In Mission Control, open')} {theme.bold('Add a Node')} "
-            f"{theme.dim('and enter this host:')}"
-        )
         if hosts:
             for host in hosts:
-                out.append(f"  {arrow}  {host}   {theme.dim(f'(port {port})')}")
+                out.append(
+                    f"  {arrow}  {theme.dim('Add in Mission Control:')} {theme.bold(host)}"
+                    f"   {theme.dim(f'(port {port})')}"
+                )
         else:
             out.append(f"  {theme.dim('(no LAN address found — check the network)')}")
-        if code:
-            out.append("")
-            out.append(f"  {theme.dim('Remote / cloud pairing code:')} {theme.bold(str(code))}")
+        for entry in status.get("access_urls") or []:
+            if entry.get("kind") == "remote" and entry.get("url"):
+                out.append(
+                    f"  {arrow}  {theme.dim('Add in Mission Control (Tailscale tab):')} "
+                    f"{theme.bold(str(entry['url']))}"
+                )
 
     out.append("")
     out.extend(_wfb_section(theme))

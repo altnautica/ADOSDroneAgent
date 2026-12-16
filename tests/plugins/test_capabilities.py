@@ -134,7 +134,7 @@ def test_gcs_capability_count_matches_ts_catalog() -> None:
     entries = re.findall(r'"([^"]+)"', block.group(1))
     # The TS catalog enumerates one cap per ui slot (more than the
     # spec's 10 because the TS file inlines a fuller slot taxonomy)
-    # plus the telemetry / command / mission / cloud surface.
+    # plus the telemetry / command / mission surface.
     assert len(entries) >= 17
     # Spot-check spec-defined slots survive.
     for required in (
@@ -143,7 +143,6 @@ def test_gcs_capability_count_matches_ts_catalog() -> None:
         "command.send",
         "mission.read",
         "mission.write",
-        "cloud.read",
     ):
         assert required in entries, f"GCS catalog missing {required!r}"
 

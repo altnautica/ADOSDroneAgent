@@ -1,5 +1,5 @@
-use super::cloud_tiles::uplink_status;
 use super::link_tile::brownout_risk;
+use super::remote_tiles::{tailscale_status, uplink_status};
 use super::text::{first_n_upper, group_thousands, last_n_upper, truncate_to_width};
 use super::*;
 use crate::graphics::fonts::FontFace;
@@ -39,11 +39,10 @@ fn live_ctx() -> PageContext {
     ctx.mesh.mesh_id = Some("12ABCD".into());
     ctx.network.uplink_type = Some("eth".into());
     ctx.network.uplink_reachable = Some(true);
-    ctx.cloud.paired = false;
-    ctx.cloud.pair_code = Some("7YTFC7".into());
-    ctx.cloud.latency_ms = Some(12.0);
-    ctx.cloud.broadcasting = true;
-    ctx.pairing.code = Some("7YTFC7".into());
+    ctx.remote.paired = false;
+    ctx.remote.tailscale = crate::pages::TailscaleReach::Running;
+    ctx.remote.tailscale_name = Some("drone-1.example-tailnet.ts.net".into());
+    ctx.lan_host = Some("ados-9f2c1a.local".into());
     ctx.system.cpu_pct = Some(22.0);
     ctx.system.ram_used_mb = Some(1234.0);
     ctx.system.ram_total_mb = Some(16384.0);
@@ -119,8 +118,8 @@ fn live_dashboard_renders_a_non_blank_frame() {
     let ctx = live_ctx();
     let c = page.render(&ctx, &DARK);
     // The four populated tiles ink a substantial chunk of the content
-    // region: borders, titles, headline numbers, status dots, and a QR or
-    // pair code. A blank frame would have zero inked content pixels.
+    // region: borders, titles, headline numbers and status dots. A blank
+    // frame would have zero inked content pixels.
     let inked = inked_content_pixels(&c, &DARK);
     assert!(
         inked > 2000,
@@ -201,6 +200,24 @@ fn an_unreported_uplink_is_unknown_not_offline() {
     network.uplink_reachable = Some(true);
     let (color, label) = uplink_status(&DARK, &network);
     assert_eq!((label.as_str(), color), ("eth", DARK.status_success));
+}
+
+/// The Tailscale row reads `up · <short name>` while connected and `—` when
+/// no fresh state says either way.
+#[test]
+fn the_tailscale_row_names_the_node_when_up() {
+    let mut remote = crate::pages::RemoteCtx::default();
+    let (color, label) = tailscale_status(&DARK, &remote);
+    assert_eq!((label.as_str(), color), ("—", DARK.text_tertiary));
+    remote.tailscale = crate::pages::TailscaleReach::Absent;
+    assert_eq!(tailscale_status(&DARK, &remote).1, "off");
+    remote.tailscale = crate::pages::TailscaleReach::Running;
+    remote.tailscale_name = Some("drone-1.example-tailnet.ts.net".into());
+    let (color, label) = tailscale_status(&DARK, &remote);
+    assert_eq!(
+        (label.as_str(), color),
+        ("up · drone-1", DARK.status_success)
+    );
 }
 
 #[test]

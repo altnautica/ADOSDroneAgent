@@ -1,7 +1,7 @@
 //! Process-wide rustls crypto provider install.
 //!
 //! The workspace's reqwest is unified onto the no-provider rustls path
-//! (ados-cloud hands every client it builds a preconfigured config). A reqwest
+//! (the plugin host hands every client it builds a preconfigured config). A reqwest
 //! `Client::builder().build()` that does not supply a preconfigured TLS config
 //! constructs a DEFAULT config, which needs a process-default crypto provider —
 //! without one it panics "No provider set", non-deterministically under

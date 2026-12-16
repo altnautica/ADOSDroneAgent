@@ -169,7 +169,7 @@ impl WsProxyAuth {
         let pairing = self.current();
         let access = direct_access(
             &pairing,
-            classify_caller(Some(peer), local, |_| false),
+            classify_caller(Some(peer), local, |_| false, &own_tailnet_addrs()),
             None,
         );
         let admit = match (access, &pairing) {
@@ -216,7 +216,12 @@ impl WsProxyAuth {
         local: Option<std::net::IpAddr>,
         headers: &tokio_tungstenite::tungstenite::http::HeaderMap,
     ) -> (bool, Access) {
-        let caller = classify_caller(Some(peer), local, |h| headers.contains_key(h));
+        let caller = classify_caller(
+            Some(peer),
+            local,
+            |h| headers.contains_key(h),
+            &own_tailnet_addrs(),
+        );
         let presented = headers.get(WS_KEY_HEADER).and_then(|v| v.to_str().ok());
         self.should_admit(caller, presented, &offered_subprotocols(headers))
     }
@@ -233,7 +238,12 @@ impl WsProxyAuth {
         headers: &tokio_tungstenite::tungstenite::http::HeaderMap,
         access: Access,
     ) -> WsSession {
-        let caller = classify_caller(Some(peer), local, |h| headers.contains_key(h));
+        let caller = classify_caller(
+            Some(peer),
+            local,
+            |h| headers.contains_key(h),
+            &own_tailnet_addrs(),
+        );
         let key = headers
             .get(WS_KEY_HEADER)
             .and_then(|v| v.to_str().ok())

@@ -51,13 +51,13 @@ def test_committed_schema_shape_and_secret_markers() -> None:
     schema = json.loads(_SCHEMA.read_text(encoding="utf-8"))
 
     # Every top-level config block is described.
-    for block in ("agent", "mavlink", "video", "network", "server", "security", "radio"):
+    for block in ("agent", "mavlink", "video", "network", "security", "radio"):
         assert block in schema["properties"], f"missing top-level block {block!r}"
 
-    # Enums survive (the server-mode Literal is the canary).
-    mode = schema["$defs"]["ServerConfig"]["properties"]["mode"]
-    assert mode["enum"] == ["cloud", "self_hosted", "local"]
-    assert mode["default"] == "local"
+    # Enums survive (the remote-access provider Literal is the canary).
+    provider = schema["$defs"]["RemoteAccessConfig"]["properties"]["provider"]
+    assert provider["enum"] == ["none", "tailscale", "cloudflare"]
+    assert provider["default"] == "none"
 
     # The CRSF RC-lane block carries its full field set with the pinned
     # defaults, so a schema-driven UI renders the lane without hand-typed
@@ -94,11 +94,10 @@ def test_committed_schema_shape_and_secret_markers() -> None:
             return sum(_count_markers(v) for v in node)
         return 0
 
-    assert _count_markers(schema) == 5
+    assert _count_markers(schema) == 4
     defs = schema["$defs"]
     for def_name, prop in (
         ("ApiSecurityConfig", "api_key"),
-        ("SelfHostedServerConfig", "api_key"),
         ("SecurityConfig", "hmac_secret"),
         ("WifiClientConfig", "password"),
         ("HotspotConfig", "password"),
@@ -146,4 +145,7 @@ def test_committed_schema_carries_the_closed_sets_and_native_keys() -> None:
     ):
         assert defs[def_name]["properties"][prop]["default"] is default, f"{def_name}.{prop}"
 
-    assert "mqtt_password" not in defs["ServerConfig"]["properties"]
+    # The retired cloud-relay blocks are gone from the schema.
+    assert "server" not in schema["properties"]
+    assert "ServerConfig" not in defs
+    assert "convex_url" not in defs["PairingConfig"]["properties"]

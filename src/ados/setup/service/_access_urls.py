@@ -132,6 +132,36 @@ def _pipeline_sidecar() -> dict[str, Any] | None:
     return doc
 
 
+def _tailnet_https_url() -> str:
+    """The node's HTTPS address on its tailnet, or ``""`` when not published.
+
+    Read from the Tailscale status sidecar; a missing, stale or unreadable
+    sidecar, or a publish that is off, yields no URL.
+    """
+    import json
+    import time
+
+    from ados.core._paths_generated import TAILSCALE_STATUS_JSON, TAILSCALE_STATUS_MAX_AGE_MS
+    from ados.core.paths import ADOS_RUN_DIR
+
+    try:
+        doc = json.loads((ADOS_RUN_DIR / TAILSCALE_STATUS_JSON).read_bytes())
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(doc, dict):
+        return ""
+    stamped = doc.get("updated_at_ms")
+    if not isinstance(stamped, (int, float)):
+        return ""
+    if time.time() * 1000 - float(stamped) > TAILSCALE_STATUS_MAX_AGE_MS:
+        return ""
+    serve = doc.get("serve")
+    if not isinstance(serve, dict) or serve.get("enabled") is not True:
+        return ""
+    url = serve.get("url")
+    return url if isinstance(url, str) and url.startswith("https://") else ""
+
+
 async def _video_access(
     runtime: Any, config: Any = None
 ) -> VideoAccess:
@@ -289,6 +319,7 @@ def _access_urls(
     remote: RemoteAccessStatus,
     config: Any,
     mission_control_url: str,
+    tailnet_url: str = "",
 ) -> list[SetupAccessUrl]:
     # The "Setup webapp" entry echoes whatever host the caller dialed (often
     # ``localhost`` when the request came from the box itself), so it is built
@@ -408,6 +439,10 @@ def _access_urls(
         )
     for url in remote.public_urls:
         urls.append(SetupAccessUrl(kind="cloud", label="Remote access", url=url, source="cloud"))
+    if tailnet_url:
+        urls.append(
+            SetupAccessUrl(kind="remote", label="Tailscale", url=tailnet_url, source="tailscale")
+        )
     return _prioritize_access_urls(_dedupe_urls(urls))
 
 

@@ -34,7 +34,6 @@
     "vision": "Vision",
     "camera": "Camera",
     "swarm": "Swarm",
-    "cloud": "Cloud",
     "region": "Region",
     "battery": "Battery",
     "selfHeal": "Self-heal",
@@ -53,7 +52,8 @@
     "uplink": "Uplink",
     "system": "System",
     "params": "Parameters",
-    "msp": "MSP"
+    "msp": "MSP",
+    "remoteAccess": "Remote access"
   },
   "layout": {
     "drawerFailed": "Could not open the menu.",
@@ -76,7 +76,6 @@
       "visionBlurb": "Detection engine, backend, and thresholds.",
       "cameraBlurb": "Image orientation: rotation, hflip, vflip.",
       "swarmBlurb": "Swarm participation and formation defaults.",
-      "cloudBlurb": "Altnautica relay, self-hosted, or local-only.",
       "regionBlurb": "Operating-region RF posture: unrestricted or pinned.",
       "batteryBlurb": "Cell health, sag and time-to-reserve.",
       "selfHealBlurb": "Onboard Wi-Fi and camera auto-recovery.",
@@ -86,7 +85,6 @@
       "groupIdentity": "Identity",
       "groupLink": "Link & network",
       "groupVideo": "Video & vision",
-      "groupCloud": "Cloud & remote",
       "groupSystem": "System & safety",
       "title": "Settings",
       "intro": "Live agent configuration. Risky changes (passwords, profile switches, board override) require explicit Save and a confirm prompt.",
@@ -94,7 +92,9 @@
       "sensorsBlurb": "Sensor hub, rig file and clock sources.",
       "aircraftSetupBlurb": "Calibrate, configure and tune the flight controller.",
       "skipToContent": "Skip to settings",
-      "sectionLabel": "Settings section"
+      "sectionLabel": "Settings section",
+      "remoteAccessBlurb": "Tailscale and Cloudflare tunnel.",
+      "groupRemote": "Remote access"
     },
     "header": {
       "copyHost": "copy {{host}}",
@@ -168,12 +168,6 @@
     }
   },
   "app": {
-    "cloudNudge": {
-      "title": "Cloud relay is on by default for upgraded agents.",
-      "description": "New installs default to local-only. Switch if your drone never needs to be reached from outside the LAN.",
-      "switch": "Switch",
-      "gotIt": "Got it"
-    },
     "notFound": {
       "title": "Page not found",
       "body": "There is no dashboard page at <path>{{pathname}}</path>. It may belong to a different node profile."
@@ -282,7 +276,6 @@
       "hw": "HW",
       "vid": "VID",
       "net": "NET",
-      "cld": "CLD",
       "pair": "PAIR",
       "linked": "linked",
       "noStream": "No stream",
@@ -296,14 +289,16 @@
       "allRequiredOk": "all required ok",
       "failingRequired": "Failing required: {{failing}}",
       "paired": "paired",
-      "notApplicable": "n/a",
-      "localMode": "local mode",
-      "codeRotates": "code rotates",
       "unpaired": "unpaired",
       "live": "live",
       "online": "online",
-      "noRelay": "no relay",
-      "relayConfigured": "relay configured"
+      "rem": "REM",
+      "lanOnly": "LAN only",
+      "tunnel": "tunnel",
+      "https": "HTTPS",
+      "tailnetOnly": "tailnet only",
+      "awaitingApproval": "awaiting approval",
+      "notConnected": "not connected"
     },
     "snapshot": {
       "captured": "Captured {{time}}"
@@ -327,25 +322,6 @@
       "loading": "loading…",
       "unavailable": "services unavailable",
       "inventoryUnavailable": "service inventory unavailable — check <mono>journalctl -u ados-supervisor</mono>"
-    },
-    "cloud": {
-      "relayNotReporting": "Relay not reporting: the cloud service is stopped or starting.",
-      "noSession": "no session",
-      "connected": "connected",
-      "down": "down",
-      "heartbeatOk": "ok {{age}}s ago",
-      "heartbeatHttp": "HTTP {{status}}",
-      "noAnswer": "no answer",
-      "notSent": "not sent",
-      "broker": "broker",
-      "statusPost": "status post",
-      "title": "Cloud Relay",
-      "mode": "mode",
-      "relayDisabled": "Relay disabled. Mission Control reaches this drone over the LAN.",
-      "relayDisabledSubject": "Relay disabled. Mission Control reaches this {{subject}} over the LAN.",
-      "pairing": "Pairing",
-      "paired": "paired",
-      "awaitingCode": "awaiting code…"
     },
     "sparklines": {
       "last60s": "last 60s",
@@ -1133,29 +1109,6 @@
       "empty": "No adapters need pinning on this node.",
       "pinnedFooter": "A pinned MAC keeps this node's DHCP lease and IP stable across reboots."
     },
-    "cloud": {
-      "modeLocal": "Local only",
-      "modeLocalDesc": "Default for new installs. No cloud uplink. LAN access via /api and direct dashboard only.",
-      "modeCloud": "Altnautica relay",
-      "modeCloudDesc": "Use the public Altnautica cloud relay for telemetry and video.",
-      "modeSelfHosted": "Self-hosted",
-      "modeSelfHostedDesc": "Point at your own Convex backend and MQTT broker.",
-      "saved": "Cloud posture saved.",
-      "applyFailed": "Apply failed.",
-      "posture": "Cloud posture",
-      "selfHostedEndpoints": "Self-hosted endpoints",
-      "convexUrl": "Convex URL",
-      "mqttBroker": "MQTT broker",
-      "port": "Port",
-      "apiKey": "API key",
-      "apiKeyPlaceholder": "leave blank to keep existing",
-      "apiKeyHint": "Write-only. Stored as a root-owned secret on the agent.",
-      "unsaved": "unsaved changes",
-      "save": "Save cloud",
-      "confirmTitle": "Switch cloud posture?",
-      "confirmBody": "The cloud relay client will reconnect using the new posture (<mode>{{mode}}</mode>). Existing MQTT and HTTP sessions drop. Pairing is preserved.",
-      "apply": "Apply"
-    },
     "discovery": {
       "readError": "Could not read the discovery config from this node.",
       "mdnsLabel": "Advertise over mDNS",
@@ -1174,9 +1127,6 @@
       "advertisedHint": "These are the reach URLs the agent advertises. Prefer an IP URL from a hosted ground station; a <code>.local</code> name resolves only from a device on this LAN."
     },
     "validation": {
-      "url": "Enter the full server URL, starting with https://.",
-      "broker": "Enter the MQTT broker host name.",
-      "port": "Enter a port from 1 to 65535.",
       "boardOverride": "Use letters, digits, dash and underscore only, up to 64 characters.",
       "invalid": "Check the highlighted value."
     },
@@ -1336,7 +1286,8 @@
       "applyOverride": "Apply override",
       "logStoreLabel": "Keep logs on this node",
       "logStoreHint": "Stores agent logs for the Logs page. Takes effect after the agent restarts.",
-      "readFailed": "Could not read the advanced config from this node."
+      "readFailed": "Could not read the advanced config from this node.",
+      "applyFailed": "Apply failed."
     },
     "vision": {
       "readError": "Could not read the vision config from this node.",
@@ -1350,11 +1301,26 @@
           "label": "Auto",
           "description": "Rockchip NPU on Rockchip boards, ONNX on the CUDA GPU on Jetson boards, else ONNX on the CPU. Never picks Hailo."
         },
-        "rknn": { "label": "RKNN", "description": "Rockchip NPU." },
-        "hailo": { "label": "Hailo", "description": "Hailo-8 accelerator (Pi 5 AI HAT). Choose it explicitly." },
-        "onnx": { "label": "ONNX", "description": "CPU inference via ONNX Runtime." },
-        "onnx-cuda": { "label": "ONNX on CUDA", "description": "ONNX Runtime on an NVIDIA CUDA GPU (Jetson). Runs on the CPU when the runtime library has no CUDA support." },
-        "mock": { "label": "Mock", "description": "Synthetic detections for bench tests." }
+        "rknn": {
+          "label": "RKNN",
+          "description": "Rockchip NPU."
+        },
+        "hailo": {
+          "label": "Hailo",
+          "description": "Hailo-8 accelerator (Pi 5 AI HAT). Choose it explicitly."
+        },
+        "onnx": {
+          "label": "ONNX",
+          "description": "CPU inference via ONNX Runtime."
+        },
+        "onnx-cuda": {
+          "label": "ONNX on CUDA",
+          "description": "ONNX Runtime on an NVIDIA CUDA GPU (Jetson). Runs on the CPU when the runtime library has no CUDA support."
+        },
+        "mock": {
+          "label": "Mock",
+          "description": "Synthetic detections for bench tests."
+        }
       },
       "confidenceLabel": "Confidence threshold",
       "confidenceHint": "Least confidence a detection keeps on the crop around a followed subject, from 0.05 to 1. Higher drops weak detections.",
@@ -1508,29 +1474,23 @@
     },
     "page": {
       "title": "Pairing",
-      "blurb": "Link this {{subject}} to its Mission Control owner. An unpaired node publishes a code here; pairing binds it to one owner until it is unpaired.",
+      "blurb": "Link this {{subject}} to its Mission Control owner. Pairing binds it to one owner until it is unpaired.",
       "unpair": "Unpair",
       "loading": "loading…",
       "readError": "Could not read the pairing state.",
       "paired": "paired",
       "owner": "owner",
       "awaiting": "awaiting pair",
-      "codeHidden": "The code is shown only on this node's own networks. Open the dashboard from the node's LAN, hotspot or USB link to read it.",
-      "unpairFailed": "Unpair failed."
+      "unpairFailed": "Unpair failed.",
+      "addInMissionControl": "Add this node in Mission Control:",
+      "addHint": "Open Mission Control, choose Add a node, and enter this address or pick the node from the list.",
+      "copy": "Copy",
+      "copied": "Copied"
     },
     "confirm": {
       "title": "Unpair this {{subject}}?",
       "description": "Mission Control loses access until the node is paired again, and this dashboard asks for its PIN again.",
       "flightWarning": "If the vehicle is flying, Mission Control loses it until it is paired again."
-    },
-    "accept": {
-      "cardTitle": "Accept from Mission Control",
-      "label": "Accept code from Mission Control",
-      "placeholder": "6-character code",
-      "pair": "Pair",
-      "failed": "Could not accept the pairing code. Check it and try again.",
-      "failedDefault": "Pairing failed. Check the code and try again.",
-      "success": "paired successfully."
     },
     "phones": {
       "title": "Phone receivers",
@@ -2360,7 +2320,6 @@
       "unpaired": "Unpaired from Mission Control.",
       "unpairArmed": "The vehicle is armed. Unpairing waits until it disarms.",
       "unpairArmedUnknown": "The vehicle's arm state is not known yet. Unpairing waits until it reports disarmed.",
-      "codeLabel": "Pairing code — enter in Mission Control",
       "bound": "bound",
       "peerUnknown": "drone not identified",
       "keyShort": "key {{fp}}",
@@ -2525,26 +2484,181 @@
       "armedBody": "The vehicle is armed. Applying this now can drop the link.",
       "armedSlide": "Slide to apply while armed",
       "cancel": "Cancel",
-      "profile": { "title": "Profile", "summary": "Node profile and ground-station role", "applySlide": "Slide to apply profile", "kioskScreenOff": "This screen is that kiosk. It turns off with the switch and does not come back." },
-      "region": { "title": "Region", "summary": "Radio regulatory domain", "applySlide": "Slide to apply region" },
-      "battery": { "title": "Battery", "summary": "Pack health and warning thresholds" },
-      "wifi": { "title": "Wi-Fi", "summary": "Join, leave and forget networks", "scanFailed": "Could not scan for networks.", "slideJoin": "Slide to join", "slideReconnect": "Slide to reconnect", "forceTitle": "This node's access point holds the radio", "forceBody": "Joining stops the access point. Anyone connected to this node through it drops.", "forceSlide": "Slide to stop the access point and join", "leaveTitle": "Disconnect from {{ssid}}?", "leaveBody": "If you reach this node over this Wi-Fi network, disconnecting cuts your connection.", "leaveSlide": "Slide to disconnect", "forgetHold": "Hold to forget", "hintSelect": "Select" },
-      "hotspot": { "title": "Hotspot", "summary": "The node's own access point", "applySlide": "Slide to switch to the access point" },
-      "uplink": { "title": "Uplink", "summary": "Uplink priority and sharing", "priorityTitle": "Apply the new failover order?", "priorityBody": "The agent may switch the active uplink to follow the new order, which can drop a connection riding the current one.", "prioritySlide": "Slide to apply the order", "shareOnBody": "Devices on this node's access point will reach the internet through the active uplink.", "shareOffBody": "Devices on this node's access point lose internet access through this node.", "shareOnSlide": "Slide to share the uplink", "shareOffSlide": "Slide to stop sharing" },
-      "cellular": { "title": "Cellular", "summary": "Modem, APN and data cap", "disableTitle": "Turn off the cellular uplink?", "disableBody": "If this node reaches the internet over the modem, turning it off cuts that path.", "disableSlide": "Slide to turn off", "apnTitle": "Change the APN?", "apnBody": "The modem reconnects with this access point name. A wrong APN leaves it without data.", "apnSlide": "Slide to apply the APN" },
-      "macPin": { "title": "MAC pin", "summary": "Keep adapter MAC addresses stable", "liveOnState": "allowed", "liveOffState": "off", "liveOn": "Allow", "liveOff": "Turn off", "holdLive": "Hold to change", "holdPin": "Hold to pin", "holdUnpin": "Hold to unpin" },
-      "cloud": { "title": "Cloud", "summary": "Cloud posture, self-hosted and tunnel", "applySlide": "Slide to apply cloud posture", "tokenSlide": "Slide to set the tunnel token" },
-      "selfHeal": { "title": "Self-heal", "summary": "Wi-Fi and USB recovery", "pppsPrompt": "Let the agent cut and restore power to the camera's USB port to recover it?", "pppsFire": "Allow power-cycle", "pppsHold": "Hold to allow" },
-      "mavlink": { "title": "MAVLink", "summary": "Flight-controller link", "armedNotice": "The vehicle is armed. A change to the flight-controller link needs your confirmation and can drop the link in flight.", "unknownNotice": "The vehicle's arm state is unknown. If it is armed, the node asks for confirmation before changing the flight-controller link.", "pendingPrompt": "Change {{field}} to {{value}}? This can drop the flight-controller link.", "fire": "Apply change", "hold": "Hold to apply" },
-      "security": { "title": "Security", "summary": "PIN, API key and auth", "groupKey": "API key", "groupPin": "Dashboard PIN", "groupAuth": "Authentication", "rotate": "Rotate key", "rotateGuard": "Hold to rotate", "rotateFailed": "Could not rotate the API key.", "rotateNoKey": "The node answered the rotation without a new key.", "clearKey": "Clear key", "clearKeyGuard": "Hold to clear", "keyCleared": "Operator API key cleared. The pairing key still works.", "clearKeyGuardOwn": "Hold to clear; PIN next", "clearKeyOwn": "This panel signs in with the operator key. Clearing it signs the panel out, and it falls back to the dashboard PIN.", "clearKeyMaybeOwn": "This panel may be signing in with the operator key. If so, clearing it signs the panel out, and it falls back to the dashboard PIN.", "keyClearedOwn": "Operator API key cleared. This panel signed in with it, so enter the dashboard PIN to continue.", "clearKeyFailed": "Could not clear the API key.", "keyHint": "Rotating replaces the operator key in security.api.api_key, and this panel switches to the new one. Clearing removes it. The pairing key never changes here. Both work only on a direct reach of the node, not through a relay.", "newKeyTitle": "New API key", "newKeyBody": "Copy it now: the node does not show it again. This panel already uses it.", "rotatedAt": "Rotated {{at}}", "copy": "Copy", "copied": "Key copied.", "copyFailed": "Could not copy. Select the key and copy it by hand.", "done": "Done", "pinSetHere": "A PIN gates off-box access to this panel. Change or clear it below.", "pinNotSetHere": "No PIN is set, so off-box visitors need the agent key. Set one below.", "currentPin": "Current PIN", "problemCurrent": "Enter the current PIN.", "problemSame": "The new PIN is the same as the current one.", "changePin": "Change PIN", "changePinGuard": "Hold to change", "setPinGuard": "Hold to set", "pinChanged": "PIN changed.", "pinSaved": "PIN set.", "pinPeerLocked": "Too many attempts from this panel. Try again later.", "clearPin": "Clear PIN", "clearPinGuard": "Hold to clear", "pinCleared": "PIN cleared. Open sessions end when a new PIN is set.", "clearPinFailed": "Could not clear the PIN.", "wsEnforceSlide": "Slide to enforce" },
-      "vision": { "title": "Vision", "summary": "Detection backend and threshold" },
-      "camera": { "title": "Camera", "summary": "Orientation and flip", "sourceOther": "Other…", "sourcePick": "Detected cameras", "sourceNone": "No cameras detected. Enter a device path.", "sourceReadFailed": "Could not read the camera list. Enter a device path.", "hintCsi": "First CSI camera", "hintUsb": "First USB camera" },
-      "capture": { "title": "Capture", "summary": "Exposure and storage", "exposureFailed": "Could not update the exposure.", "storageFailed": "Could not read the capture storage." },
-      "sensors": { "title": "Sensors", "summary": "Sensor rig and clock", "chooseFile": "Choose file", "noFile": "No file chosen", "rigReady": "{{name}} parsed as a JSON object, ready to replace the current rig.", "rigGuard": "Hold to replace" },
-      "swarm": { "title": "Swarm", "summary": "Swarm role and formation", "enableSlide": "Slide to turn the swarm runtime on" },
-      "discovery": { "title": "Discovery", "summary": "mDNS and access addresses", "mdnsPrompt": "Stop advertising over mDNS? Anyone reaching this node by its .local name loses it.", "mdnsFire": "Turn off mDNS", "mdnsHold": "Hold to turn off" },
-      "display": { "title": "Display", "summary": "Attached display outputs" },
-      "advanced": { "title": "Advanced", "summary": "Log level and board override", "overrideGuard": "Hold to apply override" },
+      "profile": {
+        "title": "Profile",
+        "summary": "Node profile and ground-station role",
+        "applySlide": "Slide to apply profile",
+        "kioskScreenOff": "This screen is that kiosk. It turns off with the switch and does not come back."
+      },
+      "region": {
+        "title": "Region",
+        "summary": "Radio regulatory domain",
+        "applySlide": "Slide to apply region"
+      },
+      "battery": {
+        "title": "Battery",
+        "summary": "Pack health and warning thresholds"
+      },
+      "wifi": {
+        "title": "Wi-Fi",
+        "summary": "Join, leave and forget networks",
+        "scanFailed": "Could not scan for networks.",
+        "slideJoin": "Slide to join",
+        "slideReconnect": "Slide to reconnect",
+        "forceTitle": "This node's access point holds the radio",
+        "forceBody": "Joining stops the access point. Anyone connected to this node through it drops.",
+        "forceSlide": "Slide to stop the access point and join",
+        "leaveTitle": "Disconnect from {{ssid}}?",
+        "leaveBody": "If you reach this node over this Wi-Fi network, disconnecting cuts your connection.",
+        "leaveSlide": "Slide to disconnect",
+        "forgetHold": "Hold to forget",
+        "hintSelect": "Select"
+      },
+      "hotspot": {
+        "title": "Hotspot",
+        "summary": "The node's own access point",
+        "applySlide": "Slide to switch to the access point"
+      },
+      "uplink": {
+        "title": "Uplink",
+        "summary": "Uplink priority and sharing",
+        "priorityTitle": "Apply the new failover order?",
+        "priorityBody": "The agent may switch the active uplink to follow the new order, which can drop a connection riding the current one.",
+        "prioritySlide": "Slide to apply the order",
+        "shareOnBody": "Devices on this node's access point will reach the internet through the active uplink.",
+        "shareOffBody": "Devices on this node's access point lose internet access through this node.",
+        "shareOnSlide": "Slide to share the uplink",
+        "shareOffSlide": "Slide to stop sharing"
+      },
+      "cellular": {
+        "title": "Cellular",
+        "summary": "Modem, APN and data cap",
+        "disableTitle": "Turn off the cellular uplink?",
+        "disableBody": "If this node reaches the internet over the modem, turning it off cuts that path.",
+        "disableSlide": "Slide to turn off",
+        "apnTitle": "Change the APN?",
+        "apnBody": "The modem reconnects with this access point name. A wrong APN leaves it without data.",
+        "apnSlide": "Slide to apply the APN"
+      },
+      "macPin": {
+        "title": "MAC pin",
+        "summary": "Keep adapter MAC addresses stable",
+        "liveOnState": "allowed",
+        "liveOffState": "off",
+        "liveOn": "Allow",
+        "liveOff": "Turn off",
+        "holdLive": "Hold to change",
+        "holdPin": "Hold to pin",
+        "holdUnpin": "Hold to unpin"
+      },
+      "selfHeal": {
+        "title": "Self-heal",
+        "summary": "Wi-Fi and USB recovery",
+        "pppsPrompt": "Let the agent cut and restore power to the camera's USB port to recover it?",
+        "pppsFire": "Allow power-cycle",
+        "pppsHold": "Hold to allow"
+      },
+      "mavlink": {
+        "title": "MAVLink",
+        "summary": "Flight-controller link",
+        "armedNotice": "The vehicle is armed. A change to the flight-controller link needs your confirmation and can drop the link in flight.",
+        "unknownNotice": "The vehicle's arm state is unknown. If it is armed, the node asks for confirmation before changing the flight-controller link.",
+        "pendingPrompt": "Change {{field}} to {{value}}? This can drop the flight-controller link.",
+        "fire": "Apply change",
+        "hold": "Hold to apply"
+      },
+      "security": {
+        "title": "Security",
+        "summary": "PIN, API key and auth",
+        "groupKey": "API key",
+        "groupPin": "Dashboard PIN",
+        "groupAuth": "Authentication",
+        "rotate": "Rotate key",
+        "rotateGuard": "Hold to rotate",
+        "rotateFailed": "Could not rotate the API key.",
+        "rotateNoKey": "The node answered the rotation without a new key.",
+        "clearKey": "Clear key",
+        "clearKeyGuard": "Hold to clear",
+        "keyCleared": "Operator API key cleared. The pairing key still works.",
+        "clearKeyGuardOwn": "Hold to clear; PIN next",
+        "clearKeyOwn": "This panel signs in with the operator key. Clearing it signs the panel out, and it falls back to the dashboard PIN.",
+        "clearKeyMaybeOwn": "This panel may be signing in with the operator key. If so, clearing it signs the panel out, and it falls back to the dashboard PIN.",
+        "keyClearedOwn": "Operator API key cleared. This panel signed in with it, so enter the dashboard PIN to continue.",
+        "clearKeyFailed": "Could not clear the API key.",
+        "keyHint": "Rotating replaces the operator key in security.api.api_key, and this panel switches to the new one. Clearing removes it. The pairing key never changes here. Both work only on a direct reach of the node, not through a relay.",
+        "newKeyTitle": "New API key",
+        "newKeyBody": "Copy it now: the node does not show it again. This panel already uses it.",
+        "rotatedAt": "Rotated {{at}}",
+        "copy": "Copy",
+        "copied": "Key copied.",
+        "copyFailed": "Could not copy. Select the key and copy it by hand.",
+        "done": "Done",
+        "pinSetHere": "A PIN gates off-box access to this panel. Change or clear it below.",
+        "pinNotSetHere": "No PIN is set, so off-box visitors need the agent key. Set one below.",
+        "currentPin": "Current PIN",
+        "problemCurrent": "Enter the current PIN.",
+        "problemSame": "The new PIN is the same as the current one.",
+        "changePin": "Change PIN",
+        "changePinGuard": "Hold to change",
+        "setPinGuard": "Hold to set",
+        "pinChanged": "PIN changed.",
+        "pinSaved": "PIN set.",
+        "pinPeerLocked": "Too many attempts from this panel. Try again later.",
+        "clearPin": "Clear PIN",
+        "clearPinGuard": "Hold to clear",
+        "pinCleared": "PIN cleared. Open sessions end when a new PIN is set.",
+        "clearPinFailed": "Could not clear the PIN.",
+        "wsEnforceSlide": "Slide to enforce"
+      },
+      "vision": {
+        "title": "Vision",
+        "summary": "Detection backend and threshold"
+      },
+      "camera": {
+        "title": "Camera",
+        "summary": "Orientation and flip",
+        "sourceOther": "Other…",
+        "sourcePick": "Detected cameras",
+        "sourceNone": "No cameras detected. Enter a device path.",
+        "sourceReadFailed": "Could not read the camera list. Enter a device path.",
+        "hintCsi": "First CSI camera",
+        "hintUsb": "First USB camera"
+      },
+      "capture": {
+        "title": "Capture",
+        "summary": "Exposure and storage",
+        "exposureFailed": "Could not update the exposure.",
+        "storageFailed": "Could not read the capture storage."
+      },
+      "sensors": {
+        "title": "Sensors",
+        "summary": "Sensor rig and clock",
+        "chooseFile": "Choose file",
+        "noFile": "No file chosen",
+        "rigReady": "{{name}} parsed as a JSON object, ready to replace the current rig.",
+        "rigGuard": "Hold to replace"
+      },
+      "swarm": {
+        "title": "Swarm",
+        "summary": "Swarm role and formation",
+        "enableSlide": "Slide to turn the swarm runtime on"
+      },
+      "discovery": {
+        "title": "Discovery",
+        "summary": "mDNS and access addresses",
+        "mdnsPrompt": "Stop advertising over mDNS? Anyone reaching this node by its .local name loses it.",
+        "mdnsFire": "Turn off mDNS",
+        "mdnsHold": "Hold to turn off"
+      },
+      "display": {
+        "title": "Display",
+        "summary": "Attached display outputs"
+      },
+      "advanced": {
+        "title": "Advanced",
+        "summary": "Log level and board override",
+        "overrideGuard": "Hold to apply override"
+      },
       "root": {
         "allSettings": "All settings",
         "allSettingsSummary": "Every agent setting as stored",
@@ -2607,6 +2721,14 @@
         "calClear": "Clear calibration",
         "combos": "Combos: {{list}}",
         "lockedSuffix": "{{binding}} (locked)"
+      },
+      "remoteAccess": {
+        "title": "Remote access",
+        "summary": "Tailscale and Cloudflare tunnel",
+        "tokenSlide": "Slide to set the tunnel token",
+        "publishSlide": "Slide to publish over HTTPS",
+        "stopSlide": "Slide to stop publishing",
+        "disconnectSlide": "Slide to disconnect"
       }
     },
     "readFailed": {
@@ -2755,18 +2877,67 @@
         "stale": "stale",
         "rec": "REC"
       },
-      "cloudNudge": {
-        "body": "New installs default to local-only. Switch if this node never needs to be reached from outside the LAN.",
-        "openSettings": "Open settings"
-      },
       "reach": {
         "unpairedTitle": "This node is not paired",
         "signedOutTitle": "Not signed in to this node",
         "unpairedBody": "It answers its own identity and nothing else, so every reading below is unavailable rather than empty.",
         "signedOutBody": "It is paired, and this browser holds no credential for it, so its readings are unavailable rather than empty.",
-        "pairWithCode": "Pair it from Mission Control with code <code>{{code}}</code>, or reach it over its hotspot or a USB cable.",
-        "enterPin": "Enter this node's access PIN below to unlock it from this browser."
+        "enterPin": "Enter this node's access PIN below to unlock it from this browser.",
+        "addInMissionControl": "Add this node in Mission Control: <code>{{hosts}}</code>, or reach it over its hotspot or a USB cable."
       }
+    }
+  },
+  "remoteAccess": {
+    "title": "Remote access",
+    "blurb": "Reach this node from anywhere over your own network. Tailscale is the simplest path; a Cloudflare tunnel is the alternative.",
+    "cloudflare": "Cloudflare",
+    "panel": {
+      "notSetUp": "Not set up. This node is reachable on its own network only.",
+      "openSettings": "Set up remote access",
+      "running": "Connected",
+      "needsLogin": "Not connected",
+      "waitingApproval": "Waiting for approval",
+      "cloudflareOn": "Cloudflare tunnel is on.",
+      "tailnetOnly": "On your tailnet, not published over HTTPS."
+    },
+    "tailscale": {
+      "title": "Tailscale",
+      "absent": "Tailscale is not installed on this node.",
+      "install": "Install Tailscale",
+      "installing": "Installing Tailscale…",
+      "installFailed": "The install failed. Run this on the node instead:",
+      "disconnected": "Tailscale is installed but not connected.",
+      "connect": "Connect",
+      "loginTitle": "Approve this node in your Tailscale account",
+      "openLink": "Open link",
+      "copyLink": "Copy link",
+      "copied": "Copied",
+      "useAuthKey": "Use an auth key",
+      "authKeyLabel": "Auth key",
+      "authKeyPlaceholder": "tskey-auth-…",
+      "authKeySubmit": "Connect with key",
+      "waitingApproval": "Waiting for your tailnet admin to approve this node.",
+      "openMachines": "Open the machines page",
+      "httpsOff": "HTTPS is off in your tailnet.",
+      "enableHttps": "Enable HTTPS certificates",
+      "checkAgain": "Check again",
+      "publish": "Publish over HTTPS",
+      "stopPublishing": "Stop publishing",
+      "disconnect": "Disconnect",
+      "node": "Node",
+      "tailnet": "Tailnet",
+      "ip": "Address",
+      "url": "HTTPS address",
+      "open": "Open",
+      "copy": "Copy",
+      "stopTitle": "Stop publishing over HTTPS?",
+      "stopBody": "Mission Control loses this node's HTTPS address until you publish again.",
+      "disconnectTitle": "Disconnect from Tailscale?",
+      "disconnectBody": "Mission Control loses remote access to this node.",
+      "viaTailnet": "You are connected through Tailscale; you will lose this connection.",
+      "readError": "Could not read the Tailscale state.",
+      "failed": "Tailscale did not accept that.",
+      "connected": "Connected to your tailnet."
     }
   }
 }

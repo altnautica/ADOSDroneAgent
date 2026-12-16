@@ -14,7 +14,7 @@ pub struct AccessUrl {
     pub label: String,
     pub url: String,
     /// The kind of endpoint: `setup`, `api`, `mission_control`, `video`,
-    /// `mavlink`, or `cloud`.
+    /// `mavlink`, or `remote`.
     pub kind: String,
     pub primary: bool,
 }
@@ -99,7 +99,6 @@ pub struct Dashboard {
     /// nothing rather than a guess.
     pub host_kind: String,
     pub paired: bool,
-    pub pairing_code: Option<String>,
     pub access_urls: Vec<AccessUrl>,
     /// The Links panel groups, derived once from the advertised URLs when the
     /// model is built rather than on every rendered frame.
@@ -131,11 +130,15 @@ pub struct Dashboard {
     pub video_state: String,
     pub video_viewer: Option<String>,
 
-    pub cloud_relay: String,
-    pub cloud_mode: String,
-    pub cloud_paired: bool,
-    pub cloud_configured: bool,
+    /// The Cloudflare tunnel state from the setup status (`running`,
+    /// `stopped`, `error`, `disabled`).
     pub remote_status: String,
+    /// The Tailscale state from `/api/status.remote_access.tailscale`
+    /// (`absent`, `needs_login`, `waiting_approval`, `running`); empty until
+    /// the native status route answers.
+    pub tailscale_state: String,
+    /// The node's HTTPS address on the tailnet while the publish is on.
+    pub tailscale_url: Option<String>,
     pub hotspot: String,
     /// The access point's passphrase, read off the box.
     ///
@@ -262,6 +265,13 @@ impl Dashboard {
         // The canonical family; drop the honest `unknown` sentinel so the label
         // helper falls back to a generic "FC" rather than naming "Unknown".
         self.fc_firmware = opt_str(status, "fcFirmware").filter(|f| f != "unknown");
+        let tailscale = status
+            .get("remote_access")
+            .and_then(|r| r.get("tailscale"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        self.tailscale_state = s(&tailscale, "state", "");
+        self.tailscale_url = opt_str(&tailscale, "url");
         // Fall back to /api/status port/baud only when setup-status lacked them.
         if self.fc_port.is_none() {
             self.fc_port = opt_str(status, "fc_port");
@@ -378,24 +388,30 @@ impl Dashboard {
     /// The pairing / link mode used for the verdict sub-line.
     fn link_mode(&self) -> &'static str {
         let remote = self.remote_status.as_str();
-        if !matches!(remote, "" | "disabled" | "off" | "stopped" | "unknown") {
+        if self.tailscale_state == "running" {
+            "tailscale"
+        } else if !matches!(remote, "" | "disabled" | "off" | "stopped" | "unknown") {
             "cloudflare"
-        } else if self.cloud_paired || self.cloud_configured {
-            "cloud relay"
         } else {
             "local mode"
         }
     }
 
+    /// The Tailscale line for the Link panel: `running · <url>`, the bare
+    /// state, or `off` when Tailscale is absent or unreported.
+    pub fn tailscale_line(&self) -> String {
+        match (self.tailscale_state.as_str(), &self.tailscale_url) {
+            ("running", Some(url)) => format!("running · {url}"),
+            ("" | "absent", _) => "off".to_string(),
+            ("needs_login", _) => "not connected".to_string(),
+            ("waiting_approval", _) => "waiting approval".to_string(),
+            (state, _) => state.to_string(),
+        }
+    }
+
     /// The dim sub-line under the verdict, e.g. `paired · local mode`.
     pub fn status_summary(&self) -> String {
-        let pairing = if self.paired {
-            "paired".to_string()
-        } else if let Some(code) = &self.pairing_code {
-            format!("code {code}")
-        } else {
-            "not paired".to_string()
-        };
+        let pairing = if self.paired { "paired" } else { "not paired" };
         format!("{pairing} · {}", self.link_mode())
     }
 }

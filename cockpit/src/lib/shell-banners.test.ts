@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { shouldShowCloudNudge } from "@/hooks/use-cloud-posture-nudge";
 import { chromeScale } from "@/lib/ui-scale";
 import { BANNER_MAX_LINES, BANNER_TEXT_PX, bannerTextStyle, shellBanners, type ShellBannerInputs } from "@/lib/shell-banners";
 
@@ -34,15 +33,6 @@ describe("shell banners", () => {
     expect(shellBanners({ ...base, fcConnected: undefined })).toEqual([]);
     expect(shellBanners({ ...base, fcConnected: false, hasStatus: false })).toEqual([]);
     expect(shellBanners({ ...base, fcConnected: false, statusStale: true }).map((b) => b.id)).toEqual(["agent-offline"]);
-  });
-});
-
-describe("cloud posture nudge", () => {
-  it("shows only on the cloud posture and until acknowledged", () => {
-    expect(shouldShowCloudNudge("cloud", [])).toBe(true);
-    expect(shouldShowCloudNudge("cloud", undefined)).toBe(true);
-    expect(shouldShowCloudNudge("cloud", ["cloud_posture_default_changed"])).toBe(false);
-    expect(shouldShowCloudNudge("local", [])).toBe(false);
   });
 });
 

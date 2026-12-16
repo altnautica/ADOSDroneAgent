@@ -1,6 +1,5 @@
 use super::provision::default_agent_name;
 use super::*;
-use crate::env::CONVEX_URL;
 
 #[test]
 fn slugify_lowercases_and_collapses() {
@@ -38,7 +37,7 @@ fn the_generated_config_names_the_node_by_the_identity_file() {
     let file = dir.path().join("device-id");
     std::fs::write(&file, format!("{id}\n")).unwrap();
 
-    let cfg = default_config_yaml(id, &default_agent_name(id), "drone", "", "local", None, "");
+    let cfg = default_config_yaml(id, &default_agent_name(id), "drone", "", None, "");
     let parsed: serde_norway::Value = serde_norway::from_str(&cfg).unwrap();
     let configured = parsed["agent"]["device_id"].as_str().unwrap();
     assert_eq!(configured, std::fs::read_to_string(&file).unwrap().trim());
@@ -52,15 +51,7 @@ fn the_generated_config_names_the_node_by_the_identity_file() {
 
 #[test]
 fn default_config_carries_identity_and_blocks() {
-    let cfg = default_config_yaml(
-        "abcd1234",
-        "skynode",
-        "drone",
-        "/dev/ttyACM0",
-        "local",
-        None,
-        "",
-    );
+    let cfg = default_config_yaml("abcd1234", "skynode", "drone", "/dev/ttyACM0", None, "");
     assert!(cfg.contains("device_id: \"abcd1234\""));
     assert!(cfg.contains("name: \"skynode\""));
     assert!(cfg.contains("profile: \"drone\""));
@@ -70,15 +61,16 @@ fn default_config_carries_identity_and_blocks() {
     assert!(!cfg.contains("scripting:"));
     assert!(!cfg.contains("rest_api:"));
     assert!(!cfg.contains("record:"));
-    // The pairing convex_url must be the constant, not blank.
-    assert!(cfg.contains(&format!("convex_url: \"{CONVEX_URL}\"")));
+    // No retired cloud blocks: the node is local-first.
+    assert!(!cfg.contains("server:"));
+    assert!(!cfg.contains("pairing:"));
+    assert!(!cfg.contains("cloud_relay_url"));
     // Video defaults present.
     assert!(cfg.contains("bitrate_kbps: 4000"));
     // Install-honesty default: the aux lane enabled, so a fresh install is
     // not inert by default. A drone carries no injector arbitration.
     assert!(cfg.contains("aux_enable: true"));
-    // Local-first server mode + the unrestricted region default.
-    assert!(cfg.contains("mode: \"local\""));
+    // The unrestricted region default.
     assert!(cfg.contains("mode: \"unrestricted\""));
     assert!(cfg.contains("region: null"));
 }
@@ -90,14 +82,12 @@ fn default_config_empty_fc_port_is_blank_string() {
         "ados-abcd1234",
         "ground_station",
         "",
-        "cloud",
         Some("US"),
         "2026-07-04T00:00:00Z",
     );
     assert!(cfg.contains("serial_port: \"\""));
     assert!(cfg.contains("profile: \"ground_station\""));
-    // Cloud (reach-from-anywhere) server mode + a pinned region.
-    assert!(cfg.contains("mode: \"cloud\""));
+    // A pinned region.
     assert!(cfg.contains("mode: \"region\""));
     assert!(cfg.contains("region: \"US\""));
     assert!(cfg.contains("ack_at: \"2026-07-04T00:00:00Z\""));
@@ -105,34 +95,32 @@ fn default_config_empty_fc_port_is_blank_string() {
 
 #[test]
 fn default_config_links_the_configuration_page() {
-    let cfg = default_config_yaml("abcd1234", "n", "drone", "", "local", None, "");
+    let cfg = default_config_yaml("abcd1234", "n", "drone", "", None, "");
     assert!(cfg.contains("# Docs: https://docs.altnautica.com/drone-agent/configuration\n"));
 }
 
 #[test]
-fn no_dead_mqtt_keys_in_template() {
+fn no_cloud_keys_in_template() {
     for profile in ["drone", "ground_station", "visor"] {
-        let cfg = default_config_yaml("abcd1234", "n", profile, "", "local", None, "");
-        assert!(!cfg.contains("mqtt_username"), "{profile}");
-        assert!(!cfg.contains("mqtt_password"), "{profile}");
-        assert!(!cfg.contains("mqtt_plaintext_dev"), "{profile}");
-        // The one MQTT key the relay reads stays.
-        assert!(cfg.contains("mqtt_transport: \"websockets\""), "{profile}");
+        let cfg = default_config_yaml("abcd1234", "n", profile, "", None, "");
+        assert!(!cfg.contains("mqtt"), "{profile}");
+        assert!(!cfg.contains("convex"), "{profile}");
+        assert!(!cfg.contains("beacon"), "{profile}");
     }
 }
 
 #[test]
 fn drone_template_has_no_injector_arbitration() {
-    let drone = default_config_yaml("abcd1234", "n", "drone", "", "local", None, "");
+    let drone = default_config_yaml("abcd1234", "n", "drone", "", None, "");
     assert!(!drone.contains("injector_arbitration"));
-    let visor = default_config_yaml("abcd1234", "n", "visor", "", "local", None, "");
+    let visor = default_config_yaml("abcd1234", "n", "visor", "", None, "");
     assert!(!visor.contains("injector_arbitration"));
     assert!(visor.contains("profile: \"visor\""));
     // A panel profile auto-detects its display; everything else gets none.
     assert_eq!(default_display_arg("visor"), "auto");
     assert_eq!(default_display_arg("ground_station"), "auto");
     assert_eq!(default_display_arg("drone"), "none");
-    let gs = default_config_yaml("abcd1234", "n", "ground_station", "", "local", None, "");
+    let gs = default_config_yaml("abcd1234", "n", "ground_station", "", None, "");
     let parsed: serde_norway::Value = serde_norway::from_str(&gs).unwrap();
     assert_eq!(
         parsed["mavlink"]["injector_arbitration"].as_bool(),
@@ -157,19 +145,6 @@ fn regulatory_block_defaults_to_unrestricted_and_pins_on_demand() {
     assert!(pinned.contains("region: \"IN\""));
     assert!(pinned.contains("ack_operator: \"installer\""));
     assert!(pinned.contains("ack_at: \"2026-07-04T10:00:00Z\""));
-}
-
-#[test]
-fn pairing_json_uppercases_and_stamps() {
-    let body = pairing_json("abcd-1234", 1700000000, None);
-    assert!(body.contains("\"pairing_code\": \"ABCD-1234\""));
-    assert!(body.contains("\"code_created_at\": 1700000000"));
-    assert!(!body.contains("pending_api_key"));
-    let keyed = pairing_json("abcd-1234", 1700000000, Some("ados_k"));
-    let doc: serde_json::Value = serde_json::from_str(&keyed).unwrap();
-    assert_eq!(doc["pending_api_key"], "ados_k");
-    let key = mint_pending_api_key().unwrap();
-    assert!(key.starts_with("ados_") && key.len() == 48, "key {key}");
 }
 
 #[test]

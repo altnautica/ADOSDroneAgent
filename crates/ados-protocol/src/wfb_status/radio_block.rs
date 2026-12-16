@@ -48,11 +48,6 @@ pub(super) fn bool_or_null(map: &Map<String, Value>, key: &str) -> Value {
 /// keys off the presence of the block, not the values; an absent view yields the
 /// [`radio_absent_block`] skeleton.
 ///
-/// The emitted key set is exactly `ados_cloud::heartbeat::RadioBlock`'s 40 fields,
-/// order for order, and `ados-cloud`'s `radio_block_from_sidecar` round-trip test
-/// pins that: it deserializes this output into the struct and asserts the
-/// re-serialization is byte-identical, so a field added here without a matching
-/// struct field fails there rather than silently vanishing off the cloud wire.
 pub fn build_radio_block(wfb_status: Option<&Map<String, Value>>) -> Value {
     let Some(status) = wfb_status else {
         return radio_absent_block();
@@ -142,7 +137,7 @@ pub fn build_radio_block(wfb_status: Option<&Map<String, Value>>) -> Value {
         "tx_bytes_per_s": get_or_null(status, "tx_bytes_per_s"),
         "restart_count": get_or_null(status, "restart_count"),
     });
-    // Present only once the radio reports them, like the cloud block's other
+    // Present only once the radio reports them, like the block's other
     // optional fields: the radio path (`kernel` | `userspace`) and the widths
     // the peer radio advertised (bit 0..4 = 5/10/20/40/80 MHz).
     if let Some(obj) = block.as_object_mut() {
@@ -163,8 +158,8 @@ pub fn build_radio_block(wfb_status: Option<&Map<String, Value>>) -> Value {
 ///
 /// Three keys of the populated block are deliberately ABSENT rather than null
 /// (`tx_zombie_kills`, `tx_bytes_per_s`, `restart_count`): they are the
-/// `skip_serializing_if` fields on the cloud `RadioBlock`, and the frozen
-/// heartbeat fixture pins the 37-key absent form exactly.
+/// fields the radio reports only once measured, and the status-full tests pin
+/// the 37-key absent form exactly.
 pub fn radio_absent_block() -> Value {
     json!({
         "state": "absent",

@@ -2052,46 +2052,6 @@
       "type": "integer"
     },
     {
-      "default": true,
-      "description": "Beacon Enabled",
-      "enum": null,
-      "key": "pairing.beacon_enabled",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "boolean"
-    },
-    {
-      "default": 30,
-      "description": "Beacon Interval",
-      "enum": null,
-      "key": "pairing.beacon_interval",
-      "maximum": 3600,
-      "minimum": 5,
-      "secret": false,
-      "type": "integer"
-    },
-    {
-      "default": "",
-      "description": "Convex Url",
-      "enum": null,
-      "key": "pairing.convex_url",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": 60,
-      "description": "Heartbeat Interval",
-      "enum": null,
-      "key": "pairing.heartbeat_interval",
-      "maximum": 3600,
-      "minimum": 5,
-      "secret": false,
-      "type": "integer"
-    },
-    {
       "default": "/etc/ados/pairing.json",
       "description": "State Path",
       "enum": null,
@@ -2404,6 +2364,16 @@
       "minimum": null,
       "secret": false,
       "type": "boolean"
+    },
+    {
+      "default": "https://registry.altnautica.com",
+      "description": "Registry Url",
+      "enum": null,
+      "key": "plugins.registry_url",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "string"
     },
     {
       "default": [],
@@ -2739,6 +2709,7 @@
       "description": "Provider",
       "enum": [
         "none",
+        "tailscale",
         "cloudflare"
       ],
       "key": "remote_access.provider",
@@ -2899,113 +2870,6 @@
       "minimum": 0,
       "secret": false,
       "type": "integer"
-    },
-    {
-      "default": "mqtt.altnautica.com",
-      "description": "Mqtt Broker",
-      "enum": null,
-      "key": "server.cloud.mqtt_broker",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": 443,
-      "description": "Mqtt Port",
-      "enum": null,
-      "key": "server.cloud.mqtt_port",
-      "maximum": 65535,
-      "minimum": 0,
-      "secret": false,
-      "type": "integer"
-    },
-    {
-      "default": "https://convex-site.altnautica.com",
-      "description": "Url",
-      "enum": null,
-      "key": "server.cloud.url",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": false,
-      "description": "Cloud Logs Enabled",
-      "enum": null,
-      "key": "server.cloud_logs_enabled",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "boolean"
-    },
-    {
-      "default": "local",
-      "description": "Mode",
-      "enum": [
-        "cloud",
-        "self_hosted",
-        "local"
-      ],
-      "key": "server.mode",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": "websockets",
-      "description": "Mqtt Transport",
-      "enum": [
-        "tcp",
-        "websockets"
-      ],
-      "key": "server.mqtt_transport",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": "",
-      "description": "Api Key",
-      "enum": null,
-      "key": "server.self_hosted.api_key",
-      "maximum": null,
-      "minimum": null,
-      "secret": true,
-      "type": "string"
-    },
-    {
-      "default": "",
-      "description": "Mqtt Broker",
-      "enum": null,
-      "key": "server.self_hosted.mqtt_broker",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": 8883,
-      "description": "Mqtt Port",
-      "enum": null,
-      "key": "server.self_hosted.mqtt_port",
-      "maximum": 65535,
-      "minimum": 0,
-      "secret": false,
-      "type": "integer"
-    },
-    {
-      "default": "",
-      "description": "Url",
-      "enum": null,
-      "key": "server.self_hosted.url",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
     },
     {
       "default": "wall",
@@ -3689,16 +3553,6 @@
       "minimum": 160,
       "secret": false,
       "type": "integer"
-    },
-    {
-      "default": "",
-      "description": "Cloud Relay Url",
-      "enum": null,
-      "key": "video.cloud_relay_url",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
     },
     {
       "default": 15,

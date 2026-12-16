@@ -113,7 +113,7 @@ COMMENT_MARKER = re.compile(r"^\s*(?:///|//!|//)\s?")
 #: 46 -> 36: the Python vision model manager, camera discovery CLI, SEI tap,
 #: board matcher and driver-ref helper were ported to Rust or deleted; the Rust
 #: code no longer cites them.
-MIN_CITATIONS = 36
+MIN_CITATIONS = 33
 
 
 def _rust_sources() -> list[Path]:

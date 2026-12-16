@@ -69,18 +69,18 @@ async fn no_echo_to_source() {
     let (tx, _) = broadcast::channel::<RxFrame>(8);
     let (mut a, ep_a) = hub.client_feed("tcp", tx.subscribe());
     let (mut b, _) = hub.client_feed("udp", tx.subscribe());
-    // The IPC socket also carries the cloud relay: neither hears its own.
-    let mut ipc = hub.feed(&["ipc", "cloud"], tx.subscribe());
-    let cloud = hub.register("cloud");
+    // A feed spanning two endpoints: neither hears its own.
+    let mut ipc = hub.feed(&["ipc", "relay"], tx.subscribe());
+    let relay = hub.register("relay");
     let from_a = heartbeat(255, 190);
     hub.ingress(ep_a.as_ref().unwrap(), &from_a);
     assert_eq!(next(&mut a).await, None);
     assert_eq!(next(&mut b).await.as_deref(), Some(from_a.as_slice()));
     assert_eq!(next(&mut ipc).await.as_deref(), Some(from_a.as_slice()));
-    let from_cloud = heartbeat(250, 190);
-    hub.ingress(&cloud, &from_cloud);
+    let from_relay = heartbeat(250, 190);
+    hub.ingress(&relay, &from_relay);
     assert_eq!(next(&mut ipc).await, None);
-    assert_eq!(next(&mut a).await.as_deref(), Some(from_cloud.as_slice()));
+    assert_eq!(next(&mut a).await.as_deref(), Some(from_relay.as_slice()));
 }
 
 #[test]

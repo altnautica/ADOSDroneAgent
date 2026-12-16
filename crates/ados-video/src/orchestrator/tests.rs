@@ -4,7 +4,6 @@ use std::sync::atomic::Ordering;
 use ados_protocol::shutdown::Shutdown;
 
 use super::*;
-use crate::wfb_tee::WFB_TEE_PROGRESS_TIMEOUT;
 
 mod input_stage;
 mod telemetry;
@@ -55,7 +54,7 @@ fn a_wfb_node_cold_starts_the_encoder_at_thumbnail_not_hero() {
 #[test]
 fn a_node_off_the_shared_channel_cold_starts_at_hero() {
     let cfg = AgentVideoConfig {
-        mode: "cloud".into(),
+        mode: "local".into(),
         ..Default::default()
     };
     let o = VideoOrchestrator::new(
@@ -572,87 +571,6 @@ async fn start_vision_tap_noop_when_disabled() {
     assert!(o.vision_tap.is_none());
 }
 
-fn cloud_orch() -> VideoOrchestrator {
-    let cfg = AgentVideoConfig {
-        cloud_relay_url: Some("rtsp://relay.example.com:8554".into()),
-        ..AgentVideoConfig::default()
-    };
-    assert!(cfg.cloud_enabled());
-    VideoOrchestrator::new(
-        cfg,
-        CameraConfig::default(),
-        std::path::Path::new("/tmp"),
-        EncoderEnv::detect(),
-    )
-}
-
-/// A live-but-mute cloud push must read UNHEALTHY.
-///
-/// This is the defect: the Some branch was `is_running()` and nothing else,
-/// so a push wedged on a half-open relay socket was accepted as healthy —
-/// alive, holding its PID, delivering nothing to the cloud, forever.
-#[tokio::test]
-async fn cloud_push_alive_with_flat_output_bytes_is_unhealthy() {
-    let mut o = cloud_orch();
-    o.state = PipelineState::Running;
-    // A genuinely long-running child, so `is_running()` is true and the
-    // ONLY thing that can make this unhealthy is the byte counter.
-    let mut p = ManagedProcess::spawn("test-cloud-push", "sleep", &["30".into()]).unwrap();
-    assert!(p.is_running(), "the premise: the process is alive");
-    o.cloud_push = Some(p);
-
-    // It produced output once, then stopped, past the window.
-    let stale = Instant::now() - (WFB_TEE_PROGRESS_TIMEOUT + Duration::from_secs(1));
-    o.cloud_push_progress.stamp(Instant::now()).await;
-    o.cloud_push_progress
-        .observe_output_bytes(4096, stale)
-        .await;
-
-    assert!(
-        !o.check_cloud_push_health().await,
-        "a cloud push whose output-byte counter has gone flat is wedged, \
-         not healthy — process liveness is never proof of work"
-    );
-    if let Some(mut p) = o.cloud_push.take() {
-        p.terminate(Duration::from_secs(1)).await;
-    }
-}
-
-/// The output-stall check must not fire before the first byte: the RTSP
-/// handshake and first-IDR wait legitimately produce nothing.
-#[tokio::test]
-async fn cloud_push_before_its_first_output_byte_is_healthy() {
-    let mut o = cloud_orch();
-    o.state = PipelineState::Running;
-    let p = ManagedProcess::spawn("test-cloud-push", "sleep", &["30".into()]).unwrap();
-    o.cloud_push = Some(p);
-    // Progress tokens are flowing but no `total_size` has been seen yet.
-    o.cloud_push_progress.stamp(Instant::now()).await;
-    assert!(o.cloud_push_progress.last_output_bytes().await < 0);
-
-    assert!(o.check_cloud_push_health().await);
-    if let Some(mut p) = o.cloud_push.take() {
-        p.terminate(Duration::from_secs(1)).await;
-    }
-}
-
-/// An advancing counter is healthy.
-#[tokio::test]
-async fn cloud_push_with_advancing_output_bytes_is_healthy() {
-    let mut o = cloud_orch();
-    o.state = PipelineState::Running;
-    let p = ManagedProcess::spawn("test-cloud-push", "sleep", &["30".into()]).unwrap();
-    o.cloud_push = Some(p);
-    let now = Instant::now();
-    o.cloud_push_progress.stamp(now).await;
-    o.cloud_push_progress.observe_output_bytes(4096, now).await;
-
-    assert!(o.check_cloud_push_health().await);
-    if let Some(mut p) = o.cloud_push.take() {
-        p.terminate(Duration::from_secs(1)).await;
-    }
-}
-
 /// A secondary encoder that is alive and MUTE must be respawned.
 ///
 /// The defect: `sample_leg_liveness` derived the per-leg `live` flag from
@@ -816,39 +734,6 @@ async fn camera_less_discovery_is_skipped_until_something_changes() {
     assert!(o.last_discovery_at.unwrap() > earlier, "hotplug: probed");
     assert!(!o.rediscover_requested);
 }
-// --- cloud push must re-arm after a full pipeline restart ---------------
-
-#[tokio::test]
-async fn cloud_push_health_none_unhealthy_when_enabled_and_running() {
-    // After a full restart cloud_push is None; with cloud configured and the
-    // pipeline Running the absent slot must read UNHEALTHY so the run-loop
-    // ladder re-arms it (the bug: it read healthy and stayed dead).
-    let mut o = cloud_orch();
-    o.state = PipelineState::Running;
-    assert!(o.cloud_push.is_none());
-    assert!(!o.check_cloud_push_health().await);
-}
-
-#[tokio::test]
-async fn cloud_push_health_none_healthy_when_not_running() {
-    // Absent slot + pipeline not running → correct + healthy (nothing to
-    // supervise; e.g. between stop_stream and start_stream).
-    let mut o = cloud_orch();
-    o.state = PipelineState::Stopped;
-    assert!(o.check_cloud_push_health().await);
-}
-
-#[tokio::test]
-async fn cloud_push_health_none_healthy_when_cloud_disabled() {
-    // No cloud_relay_url configured → the absent slot is always healthy,
-    // even while Running (the local-only default must not loop re-arming).
-    let mut o = test_orch();
-    assert!(!o.config.cloud_enabled());
-    o.state = PipelineState::Running;
-    assert!(o.cloud_push.is_none());
-    assert!(o.check_cloud_push_health().await);
-}
-
 // --- every ladder retries at the tick cadence, forever ------------------
 
 /// A pipeline that has failed far past any attempt count still retries on
@@ -873,16 +758,6 @@ async fn a_pipeline_that_keeps_failing_retries_every_tick_without_parking() {
 
     assert_eq!(o.restart_count, 41, "the attempt ran");
     assert_eq!(o.last_start_error, StartError::NoPrimaryCamera);
-}
-
-#[tokio::test]
-async fn tick_cloud_push_clears_the_failure_count_when_healthy() {
-    // Cloud disabled: the absent slot is healthy and the count clears.
-    let mut o = test_orch();
-    o.state = PipelineState::Running;
-    o.cloud_restart_count = 3;
-    o.tick_cloud_push().await;
-    assert_eq!(o.cloud_restart_count, 0);
 }
 
 // --- camera-state sidecar stays fresh while wedged ----------------------
@@ -1173,7 +1048,7 @@ fn the_primary_legs_settings_drive_the_primary_encoder() {
     .unwrap();
     let config = AgentVideoConfig {
         // Not a shared-channel node, so it boots straight at hero.
-        mode: "cloud".to_string(),
+        mode: "local".to_string(),
         cameras,
         ..AgentVideoConfig::default()
     };

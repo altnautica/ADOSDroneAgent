@@ -55,6 +55,7 @@ pub mod reboot;
 pub mod rtl_regulatory;
 pub mod start;
 pub mod systemd;
+pub mod tailscale;
 pub mod tile_pack;
 pub mod ui_bundles;
 pub mod venv_agent;
@@ -118,6 +119,8 @@ pub fn full_install_chain() -> Vec<Box<dyn Step>> {
         // Late in the run (it needs only deps), so a large download does not
         // hold up the node coming up; nothing depends on it.
         Box::new(tile_pack::TilePack),
+        // After health and off the critical path: Tailscale only when asked for.
+        Box::new(tailscale::Tailscale),
         // LAST, after health. Arming a hard-reset-on-stall BEFORE the step that
         // starts every service meant a slow startup reset the board mid-install,
         // and again on every boot after. It is default-off now, but someone will
@@ -141,7 +144,7 @@ mod tests {
     fn full_chain_orders_cleanly() {
         let steps = full_install_chain();
         let order = topo_order(&steps).expect("the install chain must be a valid DAG");
-        assert_eq!(order.len(), 32);
+        assert_eq!(order.len(), 33);
 
         let pos = |id: &str| order.iter().position(|x| x == id).unwrap();
         // Spot-check the load-bearing edges.
@@ -220,6 +223,8 @@ mod tests {
         // is up so a large pack never delays it.
         assert!(pos("deps") < pos("tile_pack"));
         assert!(pos("health") < pos("tile_pack"));
+        // Tailscale joins a node that is already up and health-checked.
+        assert!(pos("health") < pos("tailscale"));
         // The operator UI bundles change only once every required step passed.
         assert!(pos("health") < pos("ui_bundles"));
         // Config migration runs after the config is written and before

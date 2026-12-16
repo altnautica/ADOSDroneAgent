@@ -79,7 +79,6 @@ UNAUTHENTICATED = {
     ("GET", "/healthz"),
     ("GET", "/api/ping"),
     ("GET", "/api/pairing/info"),
-    ("GET", "/api/pairing/code"),
     ("POST", "/api/pairing/claim"),
     ("GET", "/api/version"),
     ("GET", "/api/dashboard/pin/status"),
@@ -338,9 +337,7 @@ def main(argv: list[str] | None = None) -> int:
 # that matches no served path fails the build instead of reading as protection.
 RELAY_FORBIDDEN = {
     "/api/pairing/claim",
-    "/api/pairing/code",
     "/api/pairing/unpair",
-    "/api/pairing/accept",
     "/api/mcp/tokens",
     "/api/mcp/revoke",
     "/api/dashboard/pin/set",
@@ -352,7 +349,6 @@ RELAY_FORBIDDEN = {
     "/api/v1/ground-station/wfb/pair",
     "/api/mavlink/signing/disable-on-fc",
     "/api/v1/setup/reset",
-    "/api/v1/setup/cloud-choice",
     "/api/v1/setup/apply",
     "/api/v1/setup/profile",
     "/api/v1/setup/remote-access/cloudflare",

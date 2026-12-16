@@ -18,8 +18,8 @@ use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
 use tokio::process::{ChildStderr, ChildStdout};
 use tokio::task::JoinHandle;
 
-/// A media subprocess (encoder bash pipeline, wfb_tee ffmpeg, cloud-push
-/// ffmpeg, mediamtx) running as its own process-group leader.
+/// A media subprocess (encoder bash pipeline, wfb_tee ffmpeg, SEI tap ffmpeg,
+/// mediamtx) running as its own process-group leader.
 pub struct ManagedProcess {
     leader: GroupChild,
     /// The publish stage of an SEI-split encoder, in the leader's group.
@@ -205,11 +205,11 @@ async fn pgrep(pattern: &str) -> Option<String> {
 /// merely reads that stream alone.
 ///
 /// Why this exists rather than `kill_orphans(uri)`: the encoder publishes the
-/// local `main` RTSP stream and the radio tap, the cloud push, the vision tap
-/// and the SEI tap all *consume* it, so all five carry the identical URI on
-/// their command line. A `pgrep -f <uri>` sweep before an encoder respawn
-/// therefore SIGKILLed the four consumers as well — which turned a routine
-/// adaptive-bitrate step or attention switch into a radio, cloud, vision and
+/// local `main` RTSP stream and the radio tap, the vision tap and the SEI tap
+/// all *consume* it, so all four carry the identical URI on their command
+/// line. A `pgrep -f <uri>` sweep before an encoder respawn therefore
+/// SIGKILLed the three consumers as well — which turned a routine
+/// adaptive-bitrate step or attention switch into a radio, vision and
 /// latency-probe outage, against the documented contract that a respawn costs
 /// a sub-second encoder gap and nothing else.
 ///
@@ -262,8 +262,8 @@ pub async fn kill_publisher_orphans(uri: &str) {
 /// It fails CLOSED: anything that matches none of these is treated as a reader
 /// and survives. That is the safe direction — a surviving stale publisher is
 /// refused the mediamtx slot and recovered by the health ladder, whereas a
-/// wrongly-killed reader is the operator's radio picture, cloud feed or
-/// detection stream going dark.
+/// wrongly-killed reader is the operator's radio picture or detection
+/// stream going dark.
 ///
 /// Tokenising on whitespace also covers the `bash -c "<encoder> | <publish>"`
 /// pipeline arms: procfs joins argv with spaces, and the pipeline string's own

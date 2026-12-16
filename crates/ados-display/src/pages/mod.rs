@@ -8,7 +8,7 @@
 //! This module is the shared home for the page system. It defines:
 //!
 //! * [`PageContext`] — every data field any screen reads, gathered into nested
-//!   sub-structs ([`LinkCtx`], [`DroneCtx`], [`CloudCtx`], and the rest). The
+//!   sub-structs ([`LinkCtx`], [`DroneCtx`], [`RemoteCtx`], and the rest). The
 //!   per-page modules only READ this context; they never extend it.
 //! * [`Page`] — the contract a page implements (id, refresh cadence, render,
 //!   hit zones).

@@ -6,7 +6,7 @@
 // genuinely does not have, and the wrong one for a node that declined to
 // answer, because only the second has something the operator can act on. An
 // unpaired node in particular answers exactly one route — its own identity —
-// and that response already carries the code that would pair it, so the panel
+// and that response already carries the name Mission Control adds it by, so the panel
 // has the way out in hand while showing a screen full of dashes.
 //
 // Rendered as a band above the screen rather than in place of it: the shell,
@@ -27,7 +27,7 @@ const SetUpAccess = lazy(() => import("@/components/shell/set-up-access").then((
 export function ReachNotice() {
   const { t } = useTranslation();
   const refusal = useReachStore((s) => s.refusal);
-  const pairingCode = useReachStore((s) => s.pairingCode);
+  const reachHost = useReachStore((s) => s.reachHost);
 
   if (refusal === "none") return null;
 
@@ -45,11 +45,11 @@ export function ReachNotice() {
         <span className="text-muted-foreground">
           {unpaired ? t("cockpit.shell.reach.unpairedBody") : t("cockpit.shell.reach.signedOutBody")}
         </span>
-        {unpaired && pairingCode ? (
+        {unpaired && reachHost ? (
           <span className="text-muted-foreground">
             <Trans
-              i18nKey="cockpit.shell.reach.pairWithCode"
-              values={{ code: pairingCode }}
+              i18nKey="cockpit.shell.reach.addInMissionControl"
+              values={{ hosts: reachHost }}
               components={{ code: <span className="select-text font-mono font-semibold text-foreground" /> }}
             />
           </span>

@@ -14,7 +14,7 @@ use crate::steps::extensions::{
     DOWNLOAD_RETRY_DELAY, MANUAL_INSTALL,
 };
 
-use super::{HealthReport, Paths, DAEMONS};
+use super::{HealthReport, Paths, DAEMONS, RETIRED_DAEMONS};
 
 /// Render, write, bootstrap, and kick every daemon's LaunchAgent. Idempotent: a
 /// re-run boots the old job out first so `bootstrap` cannot fail on
@@ -24,6 +24,7 @@ pub(super) fn register_launch_agents(
     env: &[(String, String)],
     uid: u32,
 ) -> Result<()> {
+    retire_daemons(paths, uid);
     for d in DAEMONS {
         let label = label_for(d.name);
         let program = paths.bin.join(d.name);
@@ -72,6 +73,22 @@ pub(super) fn register_launch_agents(
         println!("  launchd: {label} → {}", program.display());
     }
     Ok(())
+}
+
+/// Boot out and remove every retired daemon: its LaunchAgent, plist and binary.
+/// Best-effort; an absent job or file is the normal case after the first upgrade.
+fn retire_daemons(paths: &Paths, uid: u32) {
+    for name in RETIRED_DAEMONS {
+        let label = label_for(name);
+        let target = format!("gui/{uid}/{label}");
+        if exec::run("launchctl", &["print", &target]).success() {
+            let _ = exec::run("launchctl", &["bootout", &target]);
+            wait_label_gone(&target);
+            println!("  launchd: retired {label}");
+        }
+        let _ = std::fs::remove_file(paths.launch_agents.join(format!("{label}.plist")));
+        let _ = std::fs::remove_file(paths.bin.join(name));
+    }
 }
 
 /// Poll until a launchd label is no longer loaded (bounded ~5s), so a

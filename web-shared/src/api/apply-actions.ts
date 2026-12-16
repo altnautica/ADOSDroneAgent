@@ -2,7 +2,7 @@
 // section sends its own slice; the agent rolls back on first failure.
 //
 // /api/v1/setup/apply accepts ApplyRequest with optional sections:
-// profile, network, cloud, display, advanced. Response is per-section
+// profile, network, display, advanced. Response is per-section
 // ok/message + an `overall` flag and the list of sections that were
 // rolled back when a later section failed.
 
@@ -25,18 +25,6 @@ export const networkSectionSchema = z.object({
   hotspot_enabled: z.boolean().optional(),
 });
 
-export const cloudSelfHostedSchema = z.object({
-  url: z.string().url(),
-  mqtt_broker: z.string().min(1),
-  mqtt_port: z.number().int().min(1).max(65535),
-  api_key: z.string().optional(),
-});
-
-export const cloudSectionSchema = z.object({
-  mode: z.enum(["cloud", "self_hosted", "local"]),
-  self_hosted: cloudSelfHostedSchema.optional(),
-});
-
 export const advancedSectionSchema = z.object({
   board_override: z
     .string()
@@ -48,13 +36,11 @@ export const advancedSectionSchema = z.object({
 
 export type ProfileSection = z.infer<typeof profileSectionSchema>;
 export type NetworkSection = z.infer<typeof networkSectionSchema>;
-export type CloudSection = z.infer<typeof cloudSectionSchema>;
 export type AdvancedSection = z.infer<typeof advancedSectionSchema>;
 
 export interface ApplyPayload {
   profile?: ProfileSection;
   network?: NetworkSection;
-  cloud?: CloudSection;
   advanced?: AdvancedSection;
   /** Override the armed interlock after the operator confirmed. */
   force?: boolean;

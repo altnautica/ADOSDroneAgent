@@ -109,8 +109,8 @@ impl Dashboard {
         });
         out.push(LinkGroup {
             title: "Remote",
-            desc: "Reach this device from anywhere via the cloud tunnel.",
-            rows: self.rows_for(&["cloud"]),
+            desc: "Reach this device from anywhere over your tailnet.",
+            rows: self.rows_for(&["remote", "cloud"]),
         });
 
         out.retain(|g| !g.rows.is_empty());

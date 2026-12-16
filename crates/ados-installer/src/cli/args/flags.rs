@@ -76,12 +76,6 @@ pub const FLAGS: &[FlagSpec] = &[
          one (a camera/display overlay, an I2C dtparam). The install then\n\
          reports degraded and names what is still staged.",
     ),
-    valued(
-        "--pair",
-        "<code>",
-        "Pairing code (or pass it positionally). On an already-installed\n\
-         box a bare code does a fast re-pair, not a reinstall.",
-    ),
     flag("--upgrade", "Upgrade an existing install in place"),
     flag("--force", "Clear checkpoints and reinstall"),
     flag(
@@ -155,6 +149,14 @@ pub const FLAGS: &[FlagSpec] = &[
          local path, so the GCS can render maps from it with no internet.\n\
          Linux only.",
     ),
+    valued(
+        "--tailscale-auth-key",
+        "<key>",
+        "After the install, install Tailscale, log this node in to your\n\
+         tailnet with this auth key and publish it over HTTPS on the tailnet.\n\
+         The ADOS_TAILSCALE_AUTH_KEY environment variable does the same and keeps\n\
+         the key off the command line. The key is never echoed. Linux only.",
+    ),
     flag("--uninstall", "Remove the agent"),
     flag("--status", "Print install status and exit"),
     flag("--plain", "Plain line output (no animation/color)"),
@@ -188,7 +190,7 @@ pub fn usage() -> String {
     const COL: usize = 39;
     let mut out = String::from(
         "ados-installer — install / upgrade the ADOS Drone Agent\n\n\
-         USAGE:\n    ados-installer [OPTIONS] [PAIR_CODE]\n\nOPTIONS:\n",
+         USAGE:\n    ados-installer [OPTIONS]\n\nOPTIONS:\n",
     );
     for f in FLAGS {
         let mut head = String::from("    ");
@@ -248,7 +250,6 @@ impl Args {
             "--profile" => self.profile = value,
             "--host" => self.host = value,
             "--name" => self.name = value,
-            "--pair" => self.pair = value,
             "--branch" => self.branch = value,
             "--channel" => self.channel = value,
             "--version" => self.version = value,
@@ -262,6 +263,7 @@ impl Args {
             "--wifi-backup-pass-file" => self.wifi_backup_pass_file = value,
             "--plugin-key" => self.plugin_key.extend(value),
             "--tile-pack" => self.tile_pack = value,
+            "--tailscale-auth-key" => self.tailscale_auth_key = value.map(super::Secret::new),
             other => unreachable!("flag {other} is in FLAGS but has no apply arm"),
         }
     }

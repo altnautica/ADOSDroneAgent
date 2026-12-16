@@ -15,26 +15,22 @@
 //!   read through the state client, which drops a snapshot once the hub stops
 //!   publishing. A hub that went quiet therefore reads as a disconnected FC with
 //!   every heartbeat-derived field null, never as its last values.
-//! - **`cloud`** — the server posture from config, the device id, and the live
-//!   pairing code (only to a caller on the device's own networks, as
-//!   `/api/pairing/info` serves it).
+//! - **`node`** — the device id, as `/api/pairing/info` reports it.
 //!
 //! A field with no source is null, never a default that reads as a measurement.
 
 use std::time::Instant;
 
-use axum::extract::{Extension, State};
+use axum::extract::State;
 use axum::Json;
 use parking_lot::Mutex;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use ados_protocol::pairing_posture::CallerClass;
 use ados_protocol::video_status;
 use ados_video::config::{CameraConfig, RosterVideoConfig};
 
-use crate::routes::pairing;
 use ados_control_core::config::PairingConfig;
 use ados_control_core::state::AppState;
 
@@ -53,7 +49,7 @@ const HDOP_UNKNOWN: f64 = 655.35;
 pub struct DashboardSnapshot {
     pub video: DashboardVideo,
     pub fc: DashboardFc,
-    pub cloud: DashboardCloud,
+    pub node: DashboardNode,
 }
 
 /// The stream served at `main`: configured encoder settings, readiness and a
@@ -116,21 +112,14 @@ pub struct DashboardBattery {
     pub remaining: Value,
 }
 
-/// The cloud slice: server posture, device id and the caller's pairing code.
+/// The node slice: the device id.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct DashboardCloud {
-    /// `server.mode` from config; null when unreadable.
-    pub mode: Option<String>,
+pub struct DashboardNode {
     pub drone_id: String,
-    /// The live pairing code, empty when this caller may not see one.
-    pub pairing_code: String,
 }
 
-/// `GET /api/v1/dashboard/snapshot` → `{video, fc, cloud}`.
-pub async fn get_dashboard_snapshot(
-    State(state): State<AppState>,
-    caller: Option<Extension<CallerClass>>,
-) -> Json<DashboardSnapshot> {
+/// `GET /api/v1/dashboard/snapshot` → `{video, fc, node}`.
+pub async fn get_dashboard_snapshot(State(state): State<AppState>) -> Json<DashboardSnapshot> {
     let paths = &state.pairing_paths;
 
     let list = video_status::read_paths_list().await;
@@ -154,23 +143,11 @@ pub async fn get_dashboard_snapshot(
 
     let fc = fc_slice(state.state.snapshot().as_ref());
 
-    let mode = ados_config::schema::effective(&paths.config)
-        .ok()
-        .and_then(|c| {
-            c.pointer("/server/mode")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-        });
-    let pairing_code = pairing::code_for_caller(paths, caller)
-        .await
-        .unwrap_or_default();
-    let cloud = DashboardCloud {
-        mode,
+    let node = DashboardNode {
         drone_id: PairingConfig::load_from(&paths.config).agent.device_id,
-        pairing_code,
     };
 
-    Json(DashboardSnapshot { video, fc, cloud })
+    Json(DashboardSnapshot { video, fc, node })
 }
 
 /// Any V4L2 node enumerated: the cheap kernel-side check that tells a node with
@@ -301,7 +278,7 @@ fn fc_slice(snapshot: Option<&Value>) -> DashboardFc {
         .filter(|f| *f > 0);
     let has_gps = fix_type.is_some();
 
-    let (connected, fc_port, fc_baud) = pairing::fc_from_snapshot(snapshot);
+    let (connected, fc_port, fc_baud) = crate::routes::pairing::fc_from_snapshot(snapshot);
 
     DashboardFc {
         vehicle: enum_label(mav_type, mav_type_name, "vehicle"),

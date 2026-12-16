@@ -6,9 +6,8 @@ profile, which services were up, what the radio counters said, what the black
 box recorded. Collecting that by hand over SSH takes an operator through a dozen
 commands, and the one they forget is invariably the one that mattered.
 
-This writes a single archive. Nothing is sent anywhere: ``ados logs push`` only
-works for a cloud-paired agent, which the local-first default is not, so the
-operator gets a file and decides who sees it.
+This writes a single archive. Nothing is sent anywhere: the operator gets a
+file and decides who sees it.
 
 **Redaction is not optional and not best-effort.** The bundle carries config,
 pairing state and logs, all of which hold secrets, so every collected file goes
@@ -57,7 +56,7 @@ LOG_RECORDS = 5000
 
 #: Keys whose VALUE is a secret wherever it appears, matched case-insensitively
 #: against JSON/YAML keys and `key=value` lines. A compound key whose last
-#: segment is one of these (`mqtt_password`, `relay_secret`, `server_api_key`)
+#: segment is one of these (`wifi_password`, `relay_secret`, `server_api_key`)
 #: matches too.
 _SECRET_KEYS = (
     "api_key",
@@ -76,11 +75,12 @@ _SECRET_KEYS = (
     "wpa_passphrase",
     "wifi_password",
     "auth",
+    # A pending Tailscale login link: whoever opens it can claim the node.
+    "auth_url",
     "credential",
     "session",
     "cookie",
     "pin",
-    "pairing_code",
     "code",
 )
 
@@ -167,7 +167,6 @@ def _collectors() -> list[tuple[str, Callable[[], str | None]]]:
         "ados-mavlink",
         "ados-logd",
         "ados-net",
-        "ados-cloud",
     ]
     return [
         ("host.json", lambda: _redacted_json(_host_facts())),
@@ -176,6 +175,10 @@ def _collectors() -> list[tuple[str, Callable[[], str | None]]]:
         ("api/status-full.json", lambda: _redacted_json(_get("/api/status/full"))),
         ("api/wfb.json", lambda: _redacted_json(_get("/api/wfb"))),
         ("api/pairing-info.json", lambda: _redacted_json(_get("/api/pairing/info"))),
+        (
+            "api/remote-access-tailscale.json",
+            lambda: _redacted_json(_get("/api/remote-access/tailscale")),
+        ),
         ("api/services.json", lambda: _redacted_json(_get("/api/services"))),
         ("api/config.json", lambda: _redacted_json(_get("/api/config"))),
         # The fleet's slot table. It is returned by no read route today, so the

@@ -28,15 +28,6 @@
       "websocket": false
     },
     {
-      "method": "GET",
-      "notes": null,
-      "path": "/api/cloud/link",
-      "public": false,
-      "relay_forbidden": false,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
       "method": "POST",
       "notes": null,
       "path": "/api/command",
@@ -163,15 +154,6 @@
       "websocket": false
     },
     {
-      "method": "POST",
-      "notes": null,
-      "path": "/api/logs/push",
-      "public": false,
-      "relay_forbidden": false,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
       "method": "GET",
       "notes": null,
       "path": "/api/logs/stream",
@@ -226,6 +208,15 @@
       "websocket": false
     },
     {
+      "method": "WS",
+      "notes": null,
+      "path": "/api/mavlink/ws",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": true
+    },
+    {
       "method": "POST",
       "notes": "relay-forbidden",
       "path": "/api/mcp/revoke",
@@ -254,26 +245,8 @@
     },
     {
       "method": "POST",
-      "notes": "relay-forbidden",
-      "path": "/api/pairing/accept",
-      "public": false,
-      "relay_forbidden": true,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
-      "method": "POST",
       "notes": "unauthenticated by design; relay-forbidden",
       "path": "/api/pairing/claim",
-      "public": true,
-      "relay_forbidden": true,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
-      "method": "GET",
-      "notes": "unauthenticated by design; relay-forbidden",
-      "path": "/api/pairing/code",
       "public": true,
       "relay_forbidden": true,
       "served_by": "native",
@@ -643,6 +616,51 @@
       "method": "POST",
       "notes": null,
       "path": "/api/relay/peer-secret",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "GET",
+      "notes": null,
+      "path": "/api/remote-access/tailscale",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/remote-access/tailscale/connect",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/remote-access/tailscale/https",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/remote-access/tailscale/install",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/remote-access/tailscale/logout",
       "public": false,
       "relay_forbidden": false,
       "served_by": "native",
@@ -2044,15 +2062,6 @@
       "websocket": false
     },
     {
-      "method": "POST",
-      "notes": "relay-forbidden",
-      "path": "/api/v1/setup/cloud-choice",
-      "public": false,
-      "relay_forbidden": true,
-      "served_by": "residual",
-      "websocket": false
-    },
-    {
       "method": "WS",
       "notes": null,
       "path": "/api/v1/setup/cloudflare/logs",
@@ -2542,15 +2551,6 @@
       "method": "PUT",
       "notes": null,
       "path": "/api/wfb/pair/auto-pair",
-      "public": false,
-      "relay_forbidden": false,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
-      "method": "GET",
-      "notes": null,
-      "path": "/api/wfb/pair/failover-status",
       "public": false,
       "relay_forbidden": false,
       "served_by": "native",

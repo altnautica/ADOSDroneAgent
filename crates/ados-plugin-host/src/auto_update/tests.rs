@@ -50,7 +50,6 @@ fn archive(manifest_yaml: &str) -> Vec<u8> {
 struct FakeSource {
     row: VersionRow,
     archive: Vec<u8>,
-    notices: Mutex<Vec<Value>>,
     queried: Mutex<u32>,
     downloads: Mutex<u32>,
     /// How long each download takes (a slow mirror).
@@ -88,9 +87,15 @@ impl UpdateSource for FakeSource {
         std::thread::sleep(self.delay);
         Ok(self.archive.clone())
     }
-    fn notify(&self, notice: &Value) {
-        self.notices.lock().unwrap().push(notice.clone());
-    }
+}
+
+/// The install's last recorded update attempt: for a notify outcome, the notice.
+fn last_attempt(sup: &PluginSupervisor) -> Value {
+    sup.find_install("com.example.thermal")
+        .unwrap()
+        .last_update_attempt
+        .clone()
+        .unwrap()
 }
 
 fn source(version: &str, perms: &[&str]) -> FakeSource {
@@ -102,7 +107,6 @@ fn source(version: &str, perms: &[&str]) -> FakeSource {
             signer_key_id: String::new(),
         },
         archive: archive(&manifest(version, perms)),
-        notices: Mutex::new(Vec::new()),
         queried: Mutex::new(0),
         downloads: Mutex::new(0),
         delay: Duration::ZERO,
@@ -208,7 +212,7 @@ fn a_registry_row_from_another_signer_notifies_without_downloading() {
         run_cycle(&mut sup, &src, None, &Disarmed)[0].1,
         Outcome::Notify
     );
-    let n = &src.notices.lock().unwrap()[0];
+    let n = &last_attempt(&sup);
     assert_eq!(n["reason"], "signer_change");
     assert_eq!(n["offered_signer"], "someone-else");
     assert_eq!(*src.downloads.lock().unwrap(), 0);
@@ -254,7 +258,7 @@ fn an_archive_whose_verified_signer_differs_is_refused_before_the_install_is_tou
             run_cycle(&mut sup, &src, None, &Disarmed)[0].1,
             Outcome::Notify
         );
-        let n = &src.notices.lock().unwrap()[0];
+        let n = &last_attempt(&sup);
         assert_eq!(n["reason"], "signer_change");
         assert_eq!(n["current_signer"], "alice");
         assert_eq!(n["offered_signer"], offered);
@@ -306,14 +310,22 @@ fn a_major_bump_or_a_permission_change_only_notifies() {
         run_cycle(&mut sup, &major, None, &Disarmed)[0].1,
         Outcome::Notify
     );
-    assert_eq!(major.notices.lock().unwrap()[0]["reason"], "major_bump");
+    assert_eq!(last_attempt(&sup)["reason"], "major_bump");
+    assert_eq!(
+        sup.find_install("com.example.thermal")
+            .unwrap()
+            .update_available
+            .as_ref()
+            .map(|u| u.version.as_str()),
+        Some("2.0.0")
+    );
 
     let widened = source("1.2.0", &["hardware.spi", "mavlink.write"]);
     assert_eq!(
         run_cycle(&mut sup, &widened, None, &Disarmed)[0].1,
         Outcome::Notify
     );
-    let n = &widened.notices.lock().unwrap()[0];
+    let n = &last_attempt(&sup);
     assert_eq!(n["reason"], "permission_delta");
     assert_eq!(n["new_permissions"], json!(["mavlink.write"]));
     assert_eq!(
@@ -351,10 +363,7 @@ fn every_check_reads_the_archive_that_would_be_installed() {
         run_cycle(&mut sup, &widened, None, &Disarmed)[0].1,
         Outcome::Notify
     );
-    assert_eq!(
-        widened.notices.lock().unwrap()[0]["reason"],
-        "code_surface_change"
-    );
+    assert_eq!(last_attempt(&sup)["reason"], "code_surface_change");
 
     // A new risk label alone is a code-surface change too.
     let mut riskier = source("1.1.0", &["hardware.spi"]);
@@ -364,10 +373,7 @@ fn every_check_reads_the_archive_that_would_be_installed() {
         run_cycle(&mut sup, &riskier, None, &Disarmed)[0].1,
         Outcome::Notify
     );
-    assert_eq!(
-        riskier.notices.lock().unwrap()[0]["reason"],
-        "code_surface_change"
-    );
+    assert_eq!(last_attempt(&sup)["reason"], "code_surface_change");
 
     // A row with no archive pin is refused before any download.
     let mut unpinned = source("1.1.0", &["hardware.spi"]);
@@ -440,14 +446,32 @@ fn an_operator_disable_cancels_the_pending_restart() {
 }
 
 #[test]
-fn a_pinned_plugin_is_never_queried() {
+fn a_pinned_plugin_is_never_downloaded_but_its_newer_version_is_recorded() {
     let dir = tempfile::tempdir().unwrap();
     let mut sup = running_v1(dir.path());
     let mut install = sup.find_install("com.example.thermal").unwrap().clone();
     install.pinned_version = Some("1.0.0".to_string());
     let src = source("1.1.0", &["hardware.spi"]);
     assert_eq!(check_one(&mut sup, &install, &src, None), Outcome::Skipped);
-    assert_eq!(*src.queried.lock().unwrap(), 0);
+    assert_eq!(*src.downloads.lock().unwrap(), 0);
+    let rec = sup.find_install("com.example.thermal").unwrap();
+    assert_eq!(rec.version, "1.0.0");
+    assert_eq!(
+        rec.update_available.as_ref().map(|u| u.version.as_str()),
+        Some("1.1.0")
+    );
+
+    // Once the registry has nothing newer, the record is cleared.
+    let current = source("1.0.0", &["hardware.spi"]);
+    assert_eq!(
+        check_one(&mut sup, &install, &current, None),
+        Outcome::Skipped
+    );
+    assert!(sup
+        .find_install("com.example.thermal")
+        .unwrap()
+        .update_available
+        .is_none());
 }
 
 #[test]

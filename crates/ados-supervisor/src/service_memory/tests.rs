@@ -20,10 +20,10 @@ fn unit_from_cgroup_extracts_the_ados_unit() {
     // A v1-style multi-line cgroup file still matches the unit token.
     assert_eq!(
         unit_from_cgroup(
-            "12:pids:/system.slice/ados-cloud.service\n0::/system.slice/ados-cloud.service"
+            "12:pids:/system.slice/ados-logd.service\n0::/system.slice/ados-logd.service"
         )
         .as_deref(),
-        Some("ados-cloud.service")
+        Some("ados-logd.service")
     );
 }
 
@@ -114,7 +114,7 @@ fn scan_skips_pids_with_no_rollup_or_zero_pss() {
     write_pid(
         root,
         "10",
-        "0::/system.slice/ados-cloud.service",
+        "0::/system.slice/ados-logd.service",
         "Pss: 0 kB\n",
     );
     // A cgroup with no smaps_rollup file at all is skipped.

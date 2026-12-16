@@ -171,7 +171,6 @@ fn nothing_outside_the_permanent_prefixes_reaches_python() {
         (Method::GET, "/api/video/snapshot"),
         (Method::GET, "/api/video/snapshot.jpg"),
         (Method::POST, "/api/video/camera/switch"),
-        (Method::POST, "/api/pairing/accept"),
         (Method::GET, "/api/v1/dashboard/snapshot"),
         (Method::GET, "/api/v1/network/client/scan"),
         (Method::POST, "/api/v1/ground-station/factory-reset"),

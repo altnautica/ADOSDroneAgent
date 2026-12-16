@@ -13,7 +13,7 @@
 //!   - the hostapd AP manager (LAN side) and the USB-gadget tether manager,
 //!     each brought up at start and torn down on shutdown.
 //!
-//! Modeled on the `ados-cloud` binary shape: journald logging on Linux with an
+//! Modeled on the `ados-supervisor` binary shape: journald logging on Linux with an
 //! fmt fallback. The modem manager (zbus/AT, HW-gated) lands in the last chunk.
 
 use std::collections::HashMap;

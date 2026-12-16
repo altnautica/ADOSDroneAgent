@@ -46,7 +46,7 @@ pub struct CameraMatch {
 /// locator (a device path or a network URL); `match` re-pins `source` back to
 /// `id` when a hot-plug renames the device node. `role` is the rig role or a
 /// stream label; `primary` (else the first leg) is the TRANSPORT primary (the
-/// fixed `main` mediamtx path / WFB / cloud); `purpose` is the CONSUMER plane a
+/// fixed `main` mediamtx path / WFB); `purpose` is the CONSUMER plane a
 /// plugin binds to (feed / detect / navigation / …). The management fields (`name` / `orientation` /
 /// `purpose` / `enabled` / `owner` / `fov_deg` / `mount_pitch_deg` /
 /// `calibration` / `match`) are metadata surfaced through the camera roster and
@@ -65,7 +65,7 @@ pub struct CameraLeg {
     /// `http://` URL (a secondary network leg mediamtx pulls on demand).
     #[serde(default = "default_source")]
     pub source: String,
-    /// Logical role: `"primary"` ([`ROLE_PRIMARY`]) designates the WFB/cloud
+    /// Logical role: `"primary"` ([`ROLE_PRIMARY`]) designates the WFB
     /// stream; any other value (or absent) is a LAN-WHEP-only secondary.
     /// Absent on every leg ⇒ the first leg is the primary. A downward-facing
     /// (belly) camera declares [`ROLE_DOWN`]; operator surfaces label it
@@ -208,7 +208,7 @@ pub fn legs_from(text: &str) -> Vec<CameraLeg> {
 }
 
 /// A resolved video leg — what the orchestrator actually drives. Exactly one leg
-/// is the primary (the WFB/cloud stream); the rest are LAN-WHEP-only
+/// is the primary (the WFB stream); the rest are LAN-WHEP-only
 /// secondaries. A secondary with a network source is a mediamtx `sourceOnDemand`
 /// pull (no agent-owned encoder); every other leg (the primary always, or a
 /// local secondary) is an agent-owned encoder that publishes into its path.
@@ -218,7 +218,7 @@ pub struct ResolvedLeg {
     pub source: String,
     pub role: String,
     pub codec: String,
-    /// True for the single designated primary leg (carries WFB + cloud + SEI).
+    /// True for the single designated primary leg (carries WFB + SEI).
     pub is_primary: bool,
     /// True ⇒ mediamtx pulls the source on demand (no owned encoder process).
     pub is_network_pull: bool,

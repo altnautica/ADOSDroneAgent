@@ -26,7 +26,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "ados-capabilities-codegen"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "hex",
  "quick-xml",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "ados-clock-service"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-clock",
  "ados-config",
@@ -67,43 +67,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "ados-cloud"
-version = "0.125.2"
-dependencies = [
- "ados-config",
- "ados-hal-probe",
- "ados-macpin",
- "ados-offload",
- "ados-plugin-host",
- "ados-proc",
- "ados-protocol",
- "anyhow",
- "async-trait",
- "hex",
- "parking_lot",
- "reqwest",
- "rumqttc-next",
- "rustls",
- "schemars",
- "sd-notify",
- "serde",
- "serde_json",
- "serde_norway",
- "sha2 0.11.1",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "tracing-journald",
- "tracing-subscriber",
- "webpki-roots 0.26.11",
- "zip",
- "zstd",
-]
-
-[[package]]
 name = "ados-config"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-macpin",
  "ados-protocol",
@@ -118,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "ados-config-tunnel"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-mavlink-tunnel",
@@ -137,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-control-core",
@@ -158,6 +123,7 @@ dependencies = [
  "ados-supervisor",
  "ados-swarm",
  "ados-swarmbus",
+ "ados-tailscale",
  "ados-video",
  "anyhow",
  "axum",
@@ -194,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-core"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -233,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-flight"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-control-core",
  "ados-protocol",
@@ -257,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-gs"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-control-core",
@@ -297,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-plugins"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-control-core",
@@ -325,7 +291,7 @@ dependencies = [
 
 [[package]]
 name = "ados-crsf"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-crsf-codec",
@@ -352,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "ados-display"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ab_glyph",
  "ados-config",
@@ -361,6 +327,7 @@ dependencies = [
  "ados-hmi",
  "ados-proc",
  "ados-protocol",
+ "ados-tailscale",
  "anyhow",
  "embedded-graphics",
  "evdev",
@@ -393,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "ados-gnss"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-positioning",
@@ -414,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "ados-gpio"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-protocol",
  "anyhow",
@@ -431,7 +398,7 @@ dependencies = [
 
 [[package]]
 name = "ados-groundlink"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-plugin-host",
@@ -467,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "ados-hal-probe"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-protocol",
  "base64 0.23.1",
@@ -483,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "ados-hid"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-hmi",
@@ -521,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "ados-installer"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
@@ -529,6 +496,7 @@ dependencies = [
  "ados-plugin-host",
  "ados-proc",
  "ados-protocol",
+ "ados-tailscale",
  "ados-term",
  "anyhow",
  "base64 0.23.1",
@@ -553,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "ados-linkd"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-groundlink",
  "ados-mavlink-router",
@@ -569,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "ados-logd"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -615,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "ados-lora-service"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-gpio",
@@ -650,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "ados-mavlink-router"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-clock",
  "ados-config",
@@ -689,7 +657,7 @@ dependencies = [
 
 [[package]]
 name = "ados-net"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -721,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "ados-pilot"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-pilot",
@@ -744,14 +712,14 @@ dependencies = [
 
 [[package]]
 name = "ados-planning"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "ados-plugin-host"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
@@ -801,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "ados-proc"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "nix 0.29.0",
  "tempfile",
@@ -812,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "ados-protocol"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-swarm",
  "base64 0.23.1",
@@ -842,7 +810,7 @@ dependencies = [
 
 [[package]]
 name = "ados-radio"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -891,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sdk"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-plugin-host",
  "ados-protocol",
@@ -914,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sensorbus"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-protocol",
  "bytes",
@@ -946,7 +914,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sensorhub-service"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-clock",
  "ados-config",
@@ -966,14 +934,16 @@ dependencies = [
 
 [[package]]
 name = "ados-supervisor"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
  "ados-macpin",
+ "ados-plugin-host",
  "ados-proc",
  "ados-protocol",
  "ados-radio",
+ "ados-tailscale",
  "anyhow",
  "async-trait",
  "getrandom 0.4.3",
@@ -1001,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "ados-swarmbus"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-protocol",
@@ -1026,6 +996,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ados-tailscale"
+version = "0.126.0"
+dependencies = [
+ "ados-proc",
+ "ados-protocol",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ados-term"
 version = "0.1.2"
 dependencies = [
@@ -1038,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "ados-time"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-protocol",
@@ -1048,7 +1033,7 @@ dependencies = [
 
 [[package]]
 name = "ados-tui"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-proc",
  "ados-protocol",
@@ -1068,7 +1053,7 @@ dependencies = [
 
 [[package]]
 name = "ados-video"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
@@ -1093,14 +1078,14 @@ dependencies = [
 
 [[package]]
 name = "ados-vision"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-protocol",
 ]
 
 [[package]]
 name = "ados-vision-engine"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -1129,7 +1114,7 @@ dependencies = [
 
 [[package]]
 name = "ados-wfb-engine"
-version = "0.125.2"
+version = "0.126.0"
 dependencies = [
  "argon2",
  "chacha20",
@@ -1353,26 +1338,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
-]
-
-[[package]]
-name = "async-tungstenite"
-version = "0.34.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8447f02eaa65412035e2d3eeaa3fc82bbb8d7137c84c5976b4af685136012ee9"
-dependencies = [
- "atomic-waker",
- "futures-core",
- "futures-io",
- "futures-task",
- "futures-util",
- "log",
- "pin-project-lite",
- "rustls-native-certs",
- "rustls-pki-types",
- "tokio",
- "tokio-rustls",
- "tungstenite 0.29.0",
 ]
 
 [[package]]
@@ -2546,17 +2511,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "flume"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e139bc46ca777eb5efaf62df0ab8cc5fd400866427e56c68b22e414e53bd3be"
-dependencies = [
- "futures-core",
- "futures-sink",
- "spin",
-]
-
-[[package]]
 name = "fnv"
 version = "1.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3511,7 +3465,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "328f4e1041f7cfeb3affccb814ddbe2f004856a2ce769c8bf22080d74c5204c6"
 dependencies = [
  "fastrand",
- "flume 0.11.1",
+ "flume",
  "if-addrs",
  "log",
  "mio",
@@ -3659,16 +3613,6 @@ checksum = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b"
 dependencies = [
  "num-traits",
  "pxfm",
-]
-
-[[package]]
-name = "mqttbytes-core-next"
-version = "0.33.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d9e8f1593f6a8affb39a2df042cc28df033ba18907858cde71993e5780d29a3"
-dependencies = [
- "bytes",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4957,58 +4901,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rumqttc-core-next"
-version = "0.33.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eaa975ffc1af5aac70a0e139491a1fc553ab48f378f909dad5d43fd4b2ad28db"
-dependencies = [
- "async-tungstenite",
- "futures-io",
- "futures-util",
- "http",
- "rustls-native-certs",
- "rustls-pki-types",
- "rustls-webpki",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "rumqttc-next"
-version = "0.33.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df63fbd71ba5830b5bd0952ae37761e3af64aeae8f6213eb6d31d6e72a16d71e"
-dependencies = [
- "rumqttc-v5-next",
-]
-
-[[package]]
-name = "rumqttc-v5-next"
-version = "0.33.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6417b354aa28ad72b271e6a5cea7fdb1594d18cb040ebed35fa87bb683cf364f"
-dependencies = [
- "async-tungstenite",
- "bytes",
- "fixedbitset 0.5.7",
- "flume 0.12.0",
- "futures-io",
- "futures-util",
- "http",
- "log",
- "mqttbytes-core-next",
- "rumqttc-core-next",
- "rustls-native-certs",
- "rustls-pki-types",
- "rustls-webpki",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-util",
-]
-
-[[package]]
 name = "rusqlite"
 version = "0.41.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5058,18 +4950,6 @@ dependencies = [
  "rustls-webpki",
  "subtle",
  "zeroize",
-]
-
-[[package]]
-name = "rustls-native-certs"
-version = "0.8.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "612460d5f7bea540c490b2b6395d8e34a953e52b491accd6c86c8164c5932a63"
-dependencies = [
- "openssl-probe",
- "rustls-pki-types",
- "schannel",
- "security-framework",
 ]
 
 [[package]]
@@ -6180,8 +6060,6 @@ dependencies = [
  "httparse",
  "log",
  "rand 0.9.4",
- "rustls",
- "rustls-pki-types",
  "sha1 0.10.6",
  "thiserror 2.0.21",
 ]

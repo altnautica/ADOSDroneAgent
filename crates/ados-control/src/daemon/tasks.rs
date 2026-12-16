@@ -312,16 +312,45 @@ where
         "control API listening"
     );
 
+    // The tailnet HTTPS publish's loopback listener. Best-effort: a node where
+    // the port is taken still serves its LAN front, and only the tailnet HTTPS
+    // address is unavailable.
+    let proxy_listener = match bind_proxy_protocol().await {
+        Ok(l) => Some(l),
+        Err(e) => {
+            tracing::warn!(
+                error = %e,
+                addr = %ados_control_core::serve::PROXY_PROTOCOL_ADDR,
+                "control proxy-protocol listener unavailable"
+            );
+            None
+        }
+    };
+
     // Each listener gets its own stop signal, all fanned from the single shutdown
-    // future: the Unix edge plus one per LAN-front address family.
+    // future: the Unix edge plus one per LAN-front address family, plus the
+    // tailnet HTTPS listener.
     let (unix_stop_tx, unix_stop_rx) = oneshot::channel::<()>();
-    let mut tcp_stop_txs = Vec::with_capacity(tcp_listeners.len());
-    let mut tcp_tasks = Vec::with_capacity(tcp_listeners.len());
+    let mut tcp_stop_txs = Vec::with_capacity(tcp_listeners.len() + 1);
+    let mut tcp_tasks = Vec::with_capacity(tcp_listeners.len() + 1);
     for listener in tcp_listeners {
         let (tx, rx) = oneshot::channel::<()>();
         tcp_stop_txs.push(tx);
         tcp_tasks.push(tokio::spawn(serve_tcp(listener, tcp_router.clone(), rx)));
     }
+    if let Some(listener) = proxy_listener {
+        let (tx, rx) = oneshot::channel::<()>();
+        tcp_stop_txs.push(tx);
+        tcp_tasks.push(tokio::spawn(serve_proxy_protocol(
+            listener,
+            tcp_router.clone(),
+            rx,
+        )));
+    }
+
+    // Restart the video service when the node's tailnet addresses change, so
+    // WebRTC offers a candidate on the tailnet interface.
+    tokio::spawn(crate::routes::remote_access::watch_tailnet_for_video());
     tokio::spawn(async move {
         shutdown.await;
         let _ = unix_stop_tx.send(());

@@ -487,19 +487,19 @@ mod tests {
         let video = d.join("ados-video");
         std::fs::write(&video, b"new video").unwrap();
         std::fs::write(prev_sibling(&video), b"old video").unwrap();
-        let cloud = d.join("ados-cloud");
-        std::fs::write(&cloud, b"first cloud").unwrap();
+        let logd = d.join("ados-logd");
+        std::fs::write(&logd, b"first logd").unwrap();
         // A binary this run did not replace keeps its stale `.prev` untouched.
         let radio = d.join("ados-radio");
         std::fs::write(&radio, b"current radio").unwrap();
         std::fs::write(prev_sibling(&radio), b"older radio").unwrap();
 
-        let report = restore_replaced(&[video.clone(), cloud.clone(), video.clone()]);
+        let report = restore_replaced(&[video.clone(), logd.clone(), video.clone()]);
         assert_eq!(report.restored, vec![video.clone()]);
-        assert_eq!(report.no_previous, vec![cloud.clone()]);
+        assert_eq!(report.no_previous, vec![logd.clone()]);
         assert!(report.failed.is_empty());
         assert_eq!(std::fs::read(&video).unwrap(), b"old video");
-        assert_eq!(std::fs::read(&cloud).unwrap(), b"first cloud");
+        assert_eq!(std::fs::read(&logd).unwrap(), b"first logd");
         assert_eq!(std::fs::read(&radio).unwrap(), b"current radio");
     }
 

@@ -48,7 +48,7 @@ fn section_title(id: &str) -> &str {
         "uplink" => "Uplink",
         "cellular" => "Cellular",
         "macPin" => "MAC pin",
-        "cloud" => "Cloud",
+        "remoteAccess" => "Remote access",
         "selfHeal" => "Self-heal",
         "mavlink" => "MAVLink",
         "security" => "Security",

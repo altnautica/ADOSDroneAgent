@@ -44,6 +44,10 @@
   },
   "uptime_seconds": 42.0,
   "profile": "drone",
+  "remote_access": {
+    "tailscale": { "state": "absent", "url": null },
+    "cloudflare": { "enabled": false }
+  },
   "role": null,
   "host_kind": "appliance",
   "share_on_lan": false,

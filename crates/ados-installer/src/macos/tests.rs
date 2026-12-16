@@ -83,7 +83,7 @@ fn workstation_config_carries_identity() {
     assert!(cfg.contains("device_id: \"abcd1234\""));
     assert!(cfg.contains("name: \"my-mac\""));
     assert!(cfg.contains("profile: \"workstation\""));
-    assert!(cfg.contains("mode: \"local\""));
+    assert!(!cfg.contains("server:"));
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn label_maps_service_to_reverse_dns() {
     assert_eq!(label_for("ados-control"), "co.ados.control");
     assert_eq!(label_for("ados-supervisor"), "co.ados.supervisor");
     // The reverse-DNS prefix is what the plist filename + service target use.
-    assert!(label_for("ados-cloud").starts_with("co.ados."));
+    assert!(label_for("ados-logd").starts_with("co.ados."));
 }
 
 #[test]

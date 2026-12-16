@@ -1,42 +1,14 @@
-// Cloud pairing writes for the Pair screen, plus the guard each Pair action
-// carries. The accept route is HTTP-200-on-failure: the outcome is in `ok`,
-// so a `{ok:false}` body is a refusal, never "paired".
+// Pairing writes for the Pair screen, plus the guard each Pair action
+// carries.
 
 import type { BindSession } from "@/lib/bind-phase";
 import { isArmedRefusal, radioWriteBlock, type ArmedReading } from "@/lib/radio-gate";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 
-/** `POST /api/pairing/accept` body. */
-export interface AcceptCodeResponse {
-  ok?: boolean;
-  error?: string | null;
-  message?: string | null;
-}
+const UNPAIR_PATHS = { owner: "/api/pairing/unpair", rf: "/api/wfb/pair/unpair" } as const;
 
-/** The refusal text in an accept response, or null when the agent paired. */
-export function acceptRefusal(res: AcceptCodeResponse | null | undefined, fallback: string): string | null {
-  if (res && res.ok === true) return null;
-  return res?.message || res?.error || fallback;
-}
-
-/** A pairing code as typed: trimmed, inner whitespace removed. Null when empty. */
-export function normalizePairingCode(raw: string): string | null {
-  const code = raw.replace(/\s+/g, "");
-  return code ? code : null;
-}
-
-/** Accept a Mission Control pairing code. Throws with the agent's reason when
- *  the agent refuses it. */
-export async function acceptPairingCode(code: string, fallback: string): Promise<void> {
-  const res = await apiFetch<AcceptCodeResponse>("/api/pairing/accept", { method: "POST", body: { code } });
-  const refusal = acceptRefusal(res, fallback);
-  if (refusal) throw new Error(refusal);
-}
-
-const UNPAIR_PATHS = { cloud: "/api/pairing/unpair", rf: "/api/wfb/pair/unpair" } as const;
-
-/** Release this node from its Mission Control owner (`cloud`) or its radio
+/** Release this node from its Mission Control owner (`owner`) or its radio
  *  peer (`rf`). The agent refuses either while the vehicle may be armed; that
  *  refusal asks `confirm`, and a yes repeats it with `?force=1`. Resolves
  *  `done`, or, when the operator declines, why it was held back: the arm state
@@ -71,8 +43,7 @@ export function bindCancellable(b: BindSession | null | undefined): boolean {
  *  owner's access or the radio key, so both are guarded; the rest are not
  *  destructive. */
 export const PAIR_ACTION_GUARD = {
-  cloudAccept: "none",
-  cloudUnpair: "guarded",
+  ownerUnpair: "guarded",
   rfBind: "none",
   rfUnpair: "guarded",
   phoneApprove: "none",

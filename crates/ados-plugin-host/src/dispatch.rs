@@ -106,10 +106,6 @@ methods! {
     RadioAuxStreamClose => "radio.aux_stream.close",
     RadioAuxStreamSend => "radio.aux_stream.send",
     RadioAuxStreamSubscribe => "radio.aux_stream.subscribe",
-    /// Publish on the plugin's own cloud stream.
-    CloudPublish => "cloud.publish",
-    /// Write a record into the plugin's own cloud collection.
-    CloudRecordsPut => "cloud.records.put",
     /// Report the perception-offload link the plugin holds.
     OffloadAdvertise => "offload.advertise",
     /// Node facts: profile, board, ground-station role, camera readiness and

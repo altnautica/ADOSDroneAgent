@@ -132,33 +132,10 @@ fn pack_labels_wraps_within_width_and_covers_all() {
 }
 
 #[test]
-fn visible_steps_omit_pairing_for_a_workstation() {
-    let drone = Args {
-        profile: Some("drone".into()),
-        ..Args::default()
-    };
-    assert!(
-        visible_steps(&drone).contains(&Step::Pair),
-        "a drone should walk the pairing step"
-    );
-    let gs = Args {
-        profile: Some("ground_station".into()),
-        ..Args::default()
-    };
-    assert!(visible_steps(&gs).contains(&Step::Pair));
-    for p in ["workstation", "compute"] {
-        let ws = Args {
-            profile: Some(p.into()),
-            ..Args::default()
-        };
-        let steps = visible_steps(&ws);
-        assert!(
-            !steps.contains(&Step::Pair),
-            "{p} must not walk the pairing step"
-        );
-        // Review is always the terminal step.
-        assert_eq!(steps.last(), Some(&Step::Review));
-    }
+fn the_step_spine_ends_at_review_with_no_pairing_step() {
+    let steps = visible_steps();
+    assert_eq!(steps.first(), Some(&Step::Profile));
+    assert_eq!(steps.last(), Some(&Step::Review));
 }
 
 #[test]
@@ -232,4 +209,19 @@ fn friendly_profile_names() {
     assert_eq!(friendly_profile("ground_station"), "Ground station");
     assert_eq!(friendly_profile("workstation"), "Workstation");
     assert_eq!(friendly_profile("anything-else"), "Drone");
+}
+
+#[test]
+fn the_review_names_the_reach_choice() {
+    let theme = Theme::detect(true, true);
+    let args = Args::default();
+    let rows = |extras: &WizardExtras| {
+        review_summary(&theme, &args, extras, &Collected::default()).join("\n")
+    };
+    assert!(rows(&WizardExtras::default()).contains("On my network"));
+    let ts = WizardExtras {
+        tailscale: true,
+        ..WizardExtras::default()
+    };
+    assert!(rows(&ts).contains("Tailscale"));
 }

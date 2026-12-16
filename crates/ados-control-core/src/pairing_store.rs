@@ -1,18 +1,17 @@
 //! The pairing-state document on disk (`/etc/ados/pairing.json`).
 //!
-//! The pairing-info route reads the cloud-pair fields out of this file, and the
+//! The pairing-info route reads the pair fields out of this file, and the
 //! claim/unpair handlers WRITE it. The auth gate already reads it for the
 //! `paired` + `api_key` posture (see [`crate::auth`]); this module carries the
-//! richer read (`owner_id`, `paired_at`, `pairing_code`) plus the claim/unpair
-//! writers, mirroring `ados.core.pairing.PairingManager` exactly.
+//! richer read (`owner_id`, `paired_at`) plus the claim/unpair writers,
+//! mirroring `ados.core.pairing.PairingManager` exactly.
 //!
 //! The writers are byte-faithful to the Python `PairingManager`:
 //!
-//! - **claim**: on an UNPAIRED agent, prefer the cached `pending_api_key` over
-//!   minting a fresh key, set `paired:true` + `api_key` + `owner_id` +
-//!   `paired_at`, and DROP `pairing_code` / `code_created_at` /
-//!   `pending_api_key`. The written object carries exactly four keys in the
-//!   Python insertion order. On an ALREADY-PAIRED agent the claim is
+//! - **claim**: on an UNPAIRED agent, mint a fresh key and write `paired:true`,
+//!   `api_key`, `owner_id` and `paired_at`. The written object carries exactly
+//!   four keys in the Python insertion order; any other key a previous writer
+//!   left in the file is dropped. On an ALREADY-PAIRED agent the claim is
 //!   idempotent — it returns the live `api_key` unchanged and does not rewrite
 //!   or rotate. This is a deliberate divergence from the Python `claim` (which
 //!   raises "already paired"); it is safe because this is the LAN-local claim
@@ -26,22 +25,18 @@
 //!
 //! ## One writer at a time
 //!
-//! Every writer — the claim, unpair and code routes here and the Python
+//! Every writer — the claim and unpair routes here and the Python
 //! `PairingManager` — holds [`lock_writers`] across its read-check-write: a
 //! process-wide async mutex plus an exclusive `flock` on the sibling
 //! `pairing.json.lock` the Python writer takes too. Without it two concurrent
-//! claims each minted and returned a different key, and a Python code
-//! regeneration racing a claim could overwrite the paired document.
+//! claims each minted and returned a different key.
 
 use std::io::Write as _;
 use std::path::Path;
 
-use serde::Serialize;
-
 mod claim;
 
 pub use claim::claim;
-pub use claim::claim_with_key;
 pub use claim::ClaimError;
 pub use claim::ClaimOutcome;
 
@@ -50,20 +45,9 @@ pub use claim::ClaimOutcome;
 /// resolved path to both so they agree.
 pub const PAIRING_JSON: &str = "/etc/ados/pairing.json";
 
-/// The human-friendly pairing-code charset, matching the Python `SAFE_CHARSET`:
-/// no ambiguous characters (`0/O/1/I/L` excluded).
-const SAFE_CHARSET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-
-/// The pairing-code length, matching the Python `CODE_LENGTH`.
-pub const CODE_LENGTH: usize = 6;
-
 /// The number of random bytes behind a generated API key, matching the Python
 /// `secrets.token_urlsafe(32)`.
 const API_KEY_RANDOM_BYTES: usize = 32;
-
-/// How long an unpaired node's pairing code lives before it is regenerated.
-/// Matches the Python `CODE_TTL`, so every surface shows the same code.
-pub const CODE_TTL_SECONDS: f64 = 24.0 * 60.0 * 60.0;
 
 /// How long a writer waits for another writer's lock. A holder keeps it for one
 /// read plus one atomic write; the same bound the Python writer uses.
@@ -136,7 +120,7 @@ fn acquire_file_lock(lock_path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// The read view of the pairing document the pairing-info route projects. Only
-/// the cloud-pair fields the route surfaces are typed; every other key is
+/// the pair fields the route surfaces are typed; every other key is
 /// tolerated. An absent file reads as the all-`None` unpaired default; an
 /// unreadable or malformed one is an error ([`PairingDoc::read`]), never the
 /// unpaired default, because "unpaired" is what lets anyone on the LAN claim a
@@ -151,12 +135,6 @@ pub struct PairingDoc {
     pub owner_id: Option<String>,
     #[serde(default)]
     pub paired_at: Option<f64>,
-    #[serde(default)]
-    pub pairing_code: Option<String>,
-    #[serde(default)]
-    pub code_created_at: Option<f64>,
-    #[serde(default)]
-    pub pending_api_key: Option<String>,
 }
 
 impl PairingDoc {
@@ -182,7 +160,7 @@ impl PairingDoc {
         Ok(doc)
     }
 
-    /// Whether the agent is cloud-paired.
+    /// Whether the agent is paired.
     pub fn is_paired(&self) -> bool {
         self.paired
     }
@@ -205,41 +183,6 @@ impl PairingDoc {
             None
         }
     }
-
-    /// The code an unpaired node holds, when it is still inside
-    /// [`CODE_TTL_SECONDS`] at `now`. `None` when paired, absent or expired; a
-    /// caller that needs one regenerates it under [`lock_writers`].
-    pub fn live_code(&self, now: f64) -> Option<String> {
-        if self.paired {
-            return None;
-        }
-        let code = self.pairing_code.clone().filter(|c| !c.is_empty())?;
-        let created = self.code_created_at.unwrap_or(0.0);
-        (now - created < CODE_TTL_SECONDS).then_some(code)
-    }
-}
-
-/// Generate a human-friendly pairing code, matching `PairingManager.generate_code`
-/// (`secrets.choice(SAFE_CHARSET)` × `CODE_LENGTH`). Uniform over the charset via
-/// rejection sampling so no character is biased by the modulo.
-///
-/// Fails closed: a `getrandom` error propagates rather than degrading to a
-/// predictable code. The code is credential-adjacent (it gates the cloud claim),
-/// so a guessable value is worse than no value — the caller surfaces the error.
-pub fn generate_code() -> Result<String, getrandom::Error> {
-    let mut out = String::with_capacity(CODE_LENGTH);
-    let n = SAFE_CHARSET.len() as u8;
-    // The largest multiple of `n` that fits in a byte; bytes at/above it are
-    // rejected so the kept range maps uniformly onto the charset.
-    let limit = (256u16 - (256u16 % n as u16)) as u8;
-    while out.len() < CODE_LENGTH {
-        let mut b = [0u8; 1];
-        getrandom::fill(&mut b)?;
-        if b[0] < limit {
-            out.push(SAFE_CHARSET[(b[0] % n) as usize] as char);
-        }
-    }
-    Ok(out)
 }
 
 /// Generate a secure API key, matching `PairingManager.generate_api_key`:
@@ -279,91 +222,6 @@ pub fn remove_relay_secret(path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
-}
-
-/// Make sure an unpaired node holds a live pairing code AND a pending API key,
-/// mirroring `PairingManager.get_or_create_code`: the code and the key always
-/// travel together, so the key a cloud pair beacon advertises is the key a
-/// claim later persists. Returns the code on file afterwards. `now` is the
-/// `code_created_at` stamp of a newly minted code. The caller holds
-/// [`lock_writers`].
-///
-/// A code still inside [`CODE_TTL_SECONDS`] is kept; an absent or expired one
-/// is replaced. A pending key on file is kept; an absent one is minted. When
-/// both are already present nothing is written.
-///
-/// Refuses a paired or unreadable document: a code belongs to an unpaired
-/// node, and overwriting a file that could not be read may destroy a live
-/// pairing. Fails closed on a `getrandom` error: a code and a key are
-/// credential-adjacent, so the caller surfaces the error rather than
-/// persisting a predictable value.
-pub fn ensure_code(path: &Path, now: f64) -> std::io::Result<String> {
-    let current = PairingDoc::read(path).map_err(std::io::Error::other)?;
-    if current.paired {
-        return Err(std::io::Error::other("already paired"));
-    }
-    let pending = current.pending_api_key.clone().filter(|k| !k.is_empty());
-    match (current.live_code(now), pending) {
-        (Some(code), Some(_)) => Ok(code),
-        (Some(code), None) => {
-            let created = current.code_created_at.unwrap_or(now);
-            write_code_state(path, &code, created, &mint_key()?)?;
-            Ok(code)
-        }
-        (None, pending) => {
-            let code = generate_code().map_err(|e| std::io::Error::other(e.to_string()))?;
-            let key = match pending {
-                Some(key) => key,
-                None => mint_key()?,
-            };
-            write_code_state(path, &code, now, &key)?;
-            Ok(code)
-        }
-    }
-}
-
-/// Replace the pairing code after an unpair, with a pending key beside it.
-/// The caller holds [`lock_writers`] and has just cleared the document.
-pub fn write_new_code(path: &Path, now: f64) -> std::io::Result<String> {
-    let current = PairingDoc::read(path).map_err(std::io::Error::other)?;
-    if current.paired {
-        return Err(std::io::Error::other("already paired"));
-    }
-    let code = generate_code().map_err(|e| std::io::Error::other(e.to_string()))?;
-    let key = match current.pending_api_key.filter(|k| !k.is_empty()) {
-        Some(key) => key,
-        None => mint_key()?,
-    };
-    write_code_state(path, &code, now, &key)?;
-    Ok(code)
-}
-
-fn mint_key() -> std::io::Result<String> {
-    generate_api_key().map_err(|e| std::io::Error::other(e.to_string()))
-}
-
-/// Write the unpaired document: the code, its creation stamp and the pending
-/// key, in the order the Python writer leaves them.
-fn write_code_state(
-    path: &Path,
-    code: &str,
-    created_at: f64,
-    pending_key: &str,
-) -> std::io::Result<()> {
-    #[derive(Serialize)]
-    struct CodeState<'a> {
-        pairing_code: &'a str,
-        code_created_at: f64,
-        pending_api_key: &'a str,
-    }
-    let state = CodeState {
-        pairing_code: code,
-        code_created_at: created_at,
-        pending_api_key: pending_key,
-    };
-    let body =
-        serde_json::to_vec_pretty(&state).map_err(|e| std::io::Error::other(e.to_string()))?;
-    atomic_write_0600(path, &body)
 }
 
 /// Atomic 0600 write: temp sibling + write + flush + fsync + rename, mirroring

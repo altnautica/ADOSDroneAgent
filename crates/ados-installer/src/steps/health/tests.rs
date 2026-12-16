@@ -187,13 +187,12 @@ fn missing_hard_binaries_reports_only_absent_hard_gates() {
     );
 
     // All Hard gates absent → all of them reported (drone Hard set:
-    // supervisor, MAVLink router, video, cloud, vision).
+    // supervisor, MAVLink router, video, vision).
     let all = missing_hard_binaries("drone", |_| false);
     for svc in [
         "ados-supervisor",
         "ados-mavlink-router",
         "ados-video",
-        "ados-cloud",
         "ados-vision",
     ] {
         assert!(
@@ -280,12 +279,11 @@ fn wifibroadcast_template_checked_in_both_unit_dirs() {
 
 #[test]
 fn missing_hard_binaries_respects_profile() {
-    // ados-groundlink is best-effort + ground-only; ados-cloud is Hard +
-    // both. On the GS profile with everything absent, ados-cloud (Hard)
-    // shows, ados-groundlink (best-effort) does not, ados-video (drone-only)
-    // does not.
+    // ados-groundlink is best-effort + ground-only; ados-supervisor is Hard +
+    // every profile. On the GS profile with everything absent, the supervisor
+    // (Hard) shows, ados-groundlink (best-effort) does not, ados-video
+    // (drone-only) does not.
     let gs = missing_hard_binaries("ground_station", |_| false);
-    assert!(gs.contains(&"ados-cloud"));
     assert!(gs.contains(&"ados-supervisor"));
     assert!(!gs.contains(&"ados-groundlink"));
     assert!(!gs.contains(&"ados-video"));

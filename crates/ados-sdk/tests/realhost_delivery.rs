@@ -1,11 +1,10 @@
 #![cfg(unix)]
-//! The SDK's relay-backed and state-backed host methods against the real host.
+//! The SDK's sidecar-backed and state-backed host methods against the real host.
 //!
 //! Drives the SDK facades through a live `ados-plugin-host` server backed by
-//! [`RealHost`], whose cloud-publish socket and vehicle-state socket are local
-//! stubs and whose offload-link sidecar lives in a temp dir. What the stubs
-//! decode or serve and what the sidecar holds is what the real relay, state hub
-//! and perception-tier reader see, so this proves the SDK's argument names and
+//! [`RealHost`], whose vehicle-state socket is a local stub and whose
+//! offload-link sidecar lives in a temp dir. What the stub serves and what the
+//! sidecar holds is what the real state hub and perception-tier reader see, so this proves the SDK's argument names and
 //! encodings are the ones the host handlers read, and that the plugin id on the
 //! wire is the caller's verified identity.
 
@@ -14,44 +13,16 @@ use std::sync::Arc;
 
 use ados_plugin_host::realhost::{NodeInfoSources, RealHost};
 use ados_plugin_host::{EventBus, PluginIpcServer};
-use ados_protocol::cloud_publish::{CloudPublishKind, CloudPublishReply, CloudPublishRequest};
 use ados_protocol::plugin::TokenIssuer;
 use ados_sdk::{ClientError, OffloadAdvertisement, PluginContext, PluginIpcClient};
 use rmpv::Value;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 
 const PLUGIN_ID: &str = "com.example.mapper";
-
-/// Accept `count` relay exchanges on `path`, answer each with `reply`, and
-/// return the decoded requests.
-fn relay_stub(
-    path: std::path::PathBuf,
-    count: usize,
-    reply: CloudPublishReply,
-) -> tokio::task::JoinHandle<Vec<CloudPublishRequest>> {
-    let listener = tokio::net::UnixListener::bind(&path).expect("bind relay stub");
-    tokio::spawn(async move {
-        let mut seen = Vec::new();
-        for _ in 0..count {
-            let (mut stream, _) = listener.accept().await.expect("accept");
-            let mut len = [0u8; 4];
-            stream.read_exact(&mut len).await.expect("read len");
-            let mut body = vec![0u8; u32::from_be_bytes(len) as usize];
-            stream.read_exact(&mut body).await.expect("read body");
-            seen.push(CloudPublishRequest::decode(&body).expect("decode"));
-            stream
-                .write_all(&reply.encode().expect("encode reply"))
-                .await
-                .expect("write reply");
-        }
-        seen
-    })
-}
 
 struct Harness {
     ctx: PluginContext,
     ipc: Arc<PluginIpcClient>,
-    relay: std::path::PathBuf,
     vehicle_state: std::path::PathBuf,
     offload_link: std::path::PathBuf,
     _accept: tokio::task::JoinHandle<()>,
@@ -61,13 +32,11 @@ struct Harness {
 
 async fn harness(granted: &[&str]) -> Harness {
     let dir = tempfile::tempdir().expect("tempdir");
-    let relay = dir.path().join("cloud-publish.sock");
     let offload_link = dir.path().join("offload-link.json");
     let vehicle_state = dir.path().join("state.sock");
     let issuer = Arc::new(TokenIssuer::new(b"realhost-delivery-secret".to_vec()));
     let host = Arc::new(
         RealHost::new()
-            .with_cloud_publish_path(relay.clone())
             .with_offload_link_path(offload_link.clone())
             .with_vehicle_state_socket(vehicle_state.clone())
             .with_node_info_sources(NodeInfoSources {
@@ -88,7 +57,6 @@ async fn harness(granted: &[&str]) -> Harness {
     Harness {
         ctx,
         ipc,
-        relay,
         vehicle_state,
         offload_link,
         _accept: accept,
@@ -103,64 +71,6 @@ fn ok_flag(reply: &Value) -> Option<bool> {
         .iter()
         .find(|(k, _)| k.as_str() == Some("ok"))
         .and_then(|(_, v)| v.as_bool())
-}
-
-#[tokio::test]
-async fn publish_and_record_reach_the_relay_under_the_plugin_id() {
-    let h = harness(&["cloud.publish", "cloud.records"]).await;
-    let relay = relay_stub(h.relay.clone(), 2, CloudPublishReply::accepted());
-
-    let published = h
-        .ctx
-        .cloud
-        .publish("track.pose", &[1, 2, 3])
-        .await
-        .expect("publish");
-    assert_eq!(ok_flag(&published), Some(true));
-
-    let data = Value::Map(vec![
-        (Value::from("state"), Value::from("done")),
-        (Value::from("frames"), Value::from(42)),
-    ]);
-    let stored = h
-        .ctx
-        .cloud
-        .put_record("jobs", "job-1", data, Some("drone01"))
-        .await
-        .expect("put record");
-    assert_eq!(ok_flag(&stored), Some(true));
-
-    let seen = relay.await.unwrap();
-    assert_eq!(seen[0].kind, CloudPublishKind::Stream);
-    assert_eq!(seen[0].plugin_id, PLUGIN_ID);
-    assert_eq!(seen[0].stream.as_deref(), Some("track.pose"));
-    assert_eq!(seen[0].payload, vec![1, 2, 3]);
-
-    assert_eq!(seen[1].kind, CloudPublishKind::Record);
-    assert_eq!(seen[1].plugin_id, PLUGIN_ID);
-    assert_eq!(seen[1].collection.as_deref(), Some("jobs"));
-    assert_eq!(seen[1].key.as_deref(), Some("job-1"));
-    assert_eq!(seen[1].device_id.as_deref(), Some("drone01"));
-    let json: serde_json::Value = serde_json::from_slice(&seen[1].payload).unwrap();
-    assert_eq!(json, serde_json::json!({"state": "done", "frames": 42}));
-
-    h.ipc.close().await;
-}
-
-#[tokio::test]
-async fn each_call_needs_its_own_capability() {
-    let h = harness(&["cloud.publish"]).await;
-    let err = h
-        .ctx
-        .cloud
-        .put_record("jobs", "job-1", Value::Map(vec![]), None)
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(&err, ClientError::CapabilityDenied(cap) if cap.contains("cloud.records")),
-        "{err:?}"
-    );
-    h.ipc.close().await;
 }
 
 fn now_ms() -> i64 {

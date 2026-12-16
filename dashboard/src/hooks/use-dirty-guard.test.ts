@@ -30,7 +30,6 @@ describe("unsaved-change guard", () => {
       "routes/settings/advanced-settings.tsx",
       "routes/settings/cellular-settings.tsx",
       "routes/settings/profile-settings.tsx",
-      "routes/settings/cloud-settings.tsx",
       "routes/settings/region-settings.tsx",
       "components/telemetry/mavlink-params.tsx",
     ]) {

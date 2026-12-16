@@ -16,7 +16,6 @@
 // field stays reachable and editable.
 
 import {
-  Cloud,
   Camera,
   Cpu,
   MonitorSmartphone,
@@ -25,6 +24,7 @@ import {
   Share2,
   SlidersHorizontal,
   UserCog,
+  Waypoints,
   type LucideIcon,
 } from "lucide-react";
 
@@ -75,7 +75,7 @@ const ACRONYMS: Record<string, string> = {
   fec: "FEC", api: "API", url: "URL", id: "ID", cpu: "CPU", ram: "RAM",
   ui: "UI", tls: "TLS", cors: "CORS", apn: "APN", mdns: "mDNS", dbm: "dBm",
   ghz: "GHz", mhz: "MHz", iso: "ISO", gcs: "GCS", npu: "NPU", fps: "FPS",
-  kbps: "kbps", hmac: "HMAC", mqtt: "MQTT", usb: "USB", os: "OS", lcd: "LCD",
+  kbps: "kbps", hmac: "HMAC", usb: "USB", os: "OS", lcd: "LCD",
   hdmi: "HDMI", oled: "OLED", dns: "DNS", dhcp: "DHCP", nat: "NAT", sei: "SEI",
   vbus: "VBUS", gs: "GS", fc: "FC", rtp: "RTP", rest: "REST", ados: "ADOS",
   wifi: "WiFi", mavlink: "MAVLink", ttl: "TTL", ipc: "IPC", ttyl: "TTL",
@@ -222,16 +222,11 @@ export const CURATED_GROUPS: CuratedGroup[] = [
     ],
   },
   {
-    id: "cloud",
-    label: "Cloud",
-    icon: Cloud,
-    description: "Cloud posture, self-hosted, pairing beacon",
+    id: "remoteAccess",
+    label: "Remote access",
+    icon: Waypoints,
+    description: "Tailscale and Cloudflare tunnel",
     paths: [
-      "server.mode",
-      "server.cloud",
-      "server.self_hosted",
-      "pairing.beacon_enabled",
-      "pairing.convex_url",
       "remote_access.provider",
       "remote_access.cloudflare",
     ],

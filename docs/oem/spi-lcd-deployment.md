@@ -28,7 +28,7 @@ DC pins, and the touch IRQ all land on Pi-pinout-compatible positions.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/altnautica/ADOSDroneAgent/main/scripts/install.sh \
-    | sudo bash -s -- --pair YOUR_PAIRING_CODE --profile ground-station
+    | sudo bash -s -- --profile ground-station
 ```
 
 The script:

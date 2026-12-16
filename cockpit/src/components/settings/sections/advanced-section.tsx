@@ -86,7 +86,7 @@ export function AdvancedSection() {
       const res = await postApply({ advanced: req.body });
       const verdict = sectionVerdict(res, "advanced");
       if (verdict.ok) toast.ok(verdict.message ?? t("settingsMore.advanced.overrideSaved"));
-      else toast.err(verdict.message ?? t("settingsMore.cloud.applyFailed"));
+      else toast.err(verdict.message ?? t("settingsMore.advanced.applyFailed"));
     } catch (err) {
       toastActionError(err, residual);
     } finally {

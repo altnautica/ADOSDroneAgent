@@ -39,13 +39,6 @@ use tokio::task::JoinHandle;
 /// Default per-request timeout. Mirrors `DEFAULT_REQUEST_TIMEOUT_S = 5.0`.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Slack added on top of the relay's own record-write bound before the client
-/// gives up on a `cloud.records.put`. The host forwards the write and waits up
-/// to [`ados_protocol::cloud_publish::RECORD_REPLY_TIMEOUT`] for the cloud's
-/// answer; the client must outlast that wait or it reports a timeout for a
-/// write the cloud then accepts.
-const RECORD_REPLY_SLACK: Duration = Duration::from_secs(2);
-
 /// The offload link a plugin running perception offload reports through
 /// [`PluginIpcClient::offload_advertise`]. The host stamps the schema version
 /// and write time and publishes it as the offload-link sidecar
@@ -305,11 +298,11 @@ impl PluginIpcClient {
     }
 }
 
-mod cloud;
 mod config;
 mod dispatch;
 mod mavlink;
 mod media;
+mod offload;
 mod peripheral;
 mod transport;
 mod vision;

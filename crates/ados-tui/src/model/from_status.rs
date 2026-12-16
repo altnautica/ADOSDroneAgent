@@ -10,10 +10,6 @@ impl Dashboard {
             device_name: s(data, "device_name", "?"),
             profile: s(data, "profile", "?"),
             paired: data.get("paired").and_then(Value::as_bool).unwrap_or(false),
-            pairing_code: data
-                .get("pairing_code")
-                .and_then(Value::as_str)
-                .map(str::to_string),
             ..Dashboard::default()
         };
 
@@ -66,10 +62,9 @@ impl Dashboard {
         dash.video_state = s(&video, "state", "unknown");
         dash.video_viewer = viewer_url_from_whep(video.get("whep_url").and_then(Value::as_str));
 
-        // Network + cloud relay + remote access.
+        // Network + remote access.
         let network = data.get("network").cloned().unwrap_or(Value::Null);
         let remote = data.get("remote_access").cloned().unwrap_or(Value::Null);
-        let cloud = data.get("cloud_choice").cloned().unwrap_or(Value::Null);
 
         // Only show the hotspot SSID when the hotspot is actually enabled: the
         // config SSID is always populated, so reading it alone shows the row as
@@ -89,23 +84,6 @@ impl Dashboard {
             String::new()
         };
         dash.remote_status = s(&remote, "status", "disabled");
-
-        dash.cloud_paired = cloud
-            .get("paired")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let backend_url = s(&cloud, "backend_url", "");
-        dash.cloud_mode = s(&cloud, "mode", "");
-        dash.cloud_configured = !backend_url.is_empty() && dash.cloud_mode != "local";
-        dash.cloud_relay = if dash.cloud_paired && !backend_url.is_empty() {
-            format!("paired ({backend_url})")
-        } else if dash.cloud_configured {
-            format!("configured ({backend_url})")
-        } else if dash.cloud_mode == "local" {
-            "disabled (local mode)".to_string()
-        } else {
-            "not configured".to_string()
-        };
 
         // Flight telemetry, when the setup status carries a snapshot (the
         // consolidated status's copy is merged by `merge_telemetry`).

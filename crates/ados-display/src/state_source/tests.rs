@@ -303,13 +303,13 @@ fn the_system_block_carries_every_host_metric() {
 }
 
 #[test]
-fn setup_snapshot_drives_completion_and_pair_code() {
+fn setup_snapshot_drives_completion_and_pairing() {
     let mut src = source();
     let setup = json!({
         "finalized": false,
         "completion_percent": 70.0,
         "next_action": "pair with Mission Control",
-        "pairing_code": "7YTFC7",
+        "paired": true,
         "device_name": "gs-example",
         "version": "0.49.41"
     });
@@ -320,10 +320,37 @@ fn setup_snapshot_drives_completion_and_pair_code() {
         ctx.next_action.as_deref(),
         Some("pair with Mission Control")
     );
-    assert_eq!(ctx.pairing.code.as_deref(), Some("7YTFC7"));
-    assert_eq!(ctx.cloud.pair_code.as_deref(), Some("7YTFC7"));
+    assert!(ctx.remote.paired);
     assert_eq!(ctx.device.device_name.as_deref(), Some("gs-example"));
     assert_eq!(ctx.device.version.as_deref(), Some("0.49.41"));
+}
+
+/// A running Tailscale with the HTTPS publish on fills the remote context; a
+/// publish that is off leaves no URL for the pairing QR.
+#[test]
+fn the_tailscale_sidecar_fills_the_remote_context() {
+    let mut status: ados_tailscale::TailscaleStatus = serde_json::from_value(json!({
+        "schema": 1, "installed": true, "version": "1.90.0", "backend_state": "Running",
+        "auth_url": null, "dns_name": "drone-1.example-tailnet.ts.net",
+        "tailnet": "example-tailnet.ts.net", "ips": ["100.64.0.1"], "https_available": true,
+        "serve": {"enabled": true, "url": "https://drone-1.example-tailnet.ts.net", "mode": "proxy-protocol"},
+        "install_job": null, "updated_at_ms": 0
+    }))
+    .unwrap();
+    let mut remote = crate::pages::RemoteCtx::default();
+    super::mappers::apply_tailscale(&mut remote, Some(&status));
+    assert_eq!(remote.tailscale, crate::pages::TailscaleReach::Running);
+    assert_eq!(remote.tailscale_short_name(), Some("drone-1"));
+    assert_eq!(remote.tailscale_ip.as_deref(), Some("100.64.0.1"));
+    assert_eq!(
+        remote.tailscale_url.as_deref(),
+        Some("https://drone-1.example-tailnet.ts.net")
+    );
+
+    status.serve.enabled = false;
+    let mut remote = crate::pages::RemoteCtx::default();
+    super::mappers::apply_tailscale(&mut remote, Some(&status));
+    assert_eq!(remote.tailscale_url, None);
 }
 
 /// The setup status carries the LAN host, the advertised Mission Control

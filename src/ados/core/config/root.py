@@ -11,7 +11,7 @@ from .agent import AgentConfig
 from .api import ApiConfig
 from .battery import BatteryConfig
 from .clock import ClockConfig
-from .cloud import RemoteAccessConfig, ServerConfig
+from .cloud import RemoteAccessConfig
 from .gnss import GnssConfig
 from .ground_station import GroundStationConfig
 from .host import HostConfig
@@ -19,6 +19,7 @@ from .lora import LoraConfig
 from .mavlink import MavlinkConfig
 from .network import NetworkConfig
 from .pilot import ControlConfig, PilotConfig
+from .plugins import PluginsConfig
 from .radio import RadioConfig
 from .security import McpConfig, SecurityConfig
 from .sensors import SensorsConfig
@@ -46,7 +47,6 @@ from .video import CameraLeg, VideoConfig
 # keep in step.
 SECRET_PATHS: tuple[str, ...] = (
     "security.api.api_key",
-    "server.self_hosted.api_key",
     "security.hmac_secret",
     "network.wifi_client.password",
     "network.hotspot.password",
@@ -63,7 +63,6 @@ class ADOSConfig(BaseModel):
     cameras: list[CameraLeg] = Field(default_factory=list)
     network: NetworkConfig = NetworkConfig()
     radio: RadioConfig = RadioConfig()
-    server: ServerConfig = ServerConfig()
     remote_access: RemoteAccessConfig = RemoteAccessConfig()
     security: SecurityConfig = SecurityConfig()
     api: ApiConfig = ApiConfig()
@@ -86,6 +85,7 @@ class ADOSConfig(BaseModel):
     clock: ClockConfig = Field(default_factory=ClockConfig)
     control: ControlConfig = Field(default_factory=ControlConfig)
     pilot: PilotConfig = Field(default_factory=PilotConfig)
+    plugins: PluginsConfig = Field(default_factory=PluginsConfig)
 
     model_config = {"extra": "ignore"}
 

@@ -149,12 +149,11 @@ fn exactly_six_hard_and_they_are_the_right_ones() {
         .filter(|b| b.gate == Gate::Hard)
         .map(|b| b.service)
         .collect();
-    assert_eq!(hard.len(), 6, "hard gates: {hard:?}");
+    assert_eq!(hard.len(), 5, "hard gates: {hard:?}");
     for svc in [
         "ados-supervisor",
         "ados-mavlink-router",
         "ados-video",
-        "ados-cloud",
         "ados-vision",
         "ados-control",
     ] {

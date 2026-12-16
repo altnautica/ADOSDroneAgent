@@ -9,7 +9,8 @@ import yaml
 from ados.api.runtime import ApiRuntimeFacade, StandaloneApiRuntime
 from ados.core.config import load_config
 from ados.core.config.writer import set_config_values
-from ados.setup.service import apply_cloud_choice
+from ados.setup.models import UiApplyRequest
+from ados.setup.sections import apply_ui
 
 
 class _Log:
@@ -43,12 +44,12 @@ def test_a_setup_write_keeps_a_change_another_writer_made_after_start(tmp_path, 
     # A native route (or the CLI) moves the radio after this process loaded.
     assert set_config_values({"video.wfb.channel": 161}, path=cfg_path)
 
-    result = apply_cloud_choice(app, mode="local")
+    result = apply_ui(app, UiApplyRequest(theme="light"))
 
     assert result.ok is True
     on_disk = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     assert on_disk["video"]["wfb"]["channel"] == 161
-    assert on_disk["server"]["mode"] == "local"
+    assert on_disk["ui"]["theme"] == "light"
 
 
 def test_config_reads_follow_the_file(tmp_path, monkeypatch):

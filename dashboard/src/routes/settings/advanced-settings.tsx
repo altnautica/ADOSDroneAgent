@@ -71,10 +71,10 @@ export function AdvancedSettings() {
         toast.ok(section.message || t("settingsMore.advanced.overrideSaved"));
         config.refetch();
       } else {
-        toast.err(section?.message ?? t("settingsMore.cloud.applyFailed"));
+        toast.err(section?.message ?? t("settingsMore.advanced.applyFailed"));
       }
     } catch (err) {
-      toastFromError(err, t("settingsMore.cloud.applyFailed"));
+      toastFromError(err, t("settingsMore.advanced.applyFailed"));
     } finally {
       setBusy(false);
     }

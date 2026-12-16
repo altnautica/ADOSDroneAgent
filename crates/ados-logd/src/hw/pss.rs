@@ -50,7 +50,6 @@ pub const ADOS_UNITS: &[&str] = &[
     "ados-control",
     "ados-video",
     "ados-radio",
-    "ados-cloud",
     "ados-logd",
     "ados-net",
     "ados-plugin-host",

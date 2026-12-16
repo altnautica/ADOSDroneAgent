@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cloudHeartbeat, fcView, pushSample, sparkPoints, videoIdleReason, type CloudLink } from "@/lib/home-panels";
+import { fcView, pushSample, sparkPoints, videoIdleReason } from "@/lib/home-panels";
 import type { FcSnapshot } from "@ados/web-shared/api/types.ts";
 
 describe("sparkline ring", () => {
@@ -40,28 +40,6 @@ describe("FC card state", () => {
   it("flags a MAVLink FC with no heartbeat yet", () => {
     expect(fcView(fc(true, null), true, null)).toEqual({ kind: "mavlink", waiting: true });
     expect(fcView(fc(true), true, null)).toEqual({ kind: "mavlink", waiting: false });
-  });
-});
-
-describe("cloud status post", () => {
-  const link = (p: Partial<CloudLink>): CloudLink => ({
-    paired: true,
-    cloud_url_set: true,
-    broker_connected: true,
-    last_heartbeat_ok_ms: null,
-    last_heartbeat_status: null,
-    last_heartbeat_error: null,
-    ...p,
-  });
-
-  it("prefers the age of the last good post", () => {
-    expect(cloudHeartbeat(link({ last_heartbeat_ok_ms: 1000, last_heartbeat_status: 500 }), 6400)).toEqual({ key: "heartbeatOk", age: 5 });
-  });
-
-  it("falls back to the HTTP status, then the transport error, then not sent", () => {
-    expect(cloudHeartbeat(link({ last_heartbeat_status: 503 }), 0)).toEqual({ key: "heartbeatHttp", status: 503 });
-    expect(cloudHeartbeat(link({ last_heartbeat_error: "timeout" }), 0)).toEqual({ key: "noAnswer" });
-    expect(cloudHeartbeat(link({}), 0)).toEqual({ key: "notSent" });
   });
 });
 

@@ -24,11 +24,6 @@
 //!   64-byte size + a readable fingerprint are required, and the
 //!   peer/paired-at/auto-pair come off the config. The slot table is the fleet
 //!   registry, rendered through the same function the pair write uses.
-//! - **`GET /api/wfb/pair/failover-status`** — the local-bind to cloud-relay
-//!   failover state, from the store's most-recent `wfb.pair.failover` event, else
-//!   the `/run/ados/wfb_failover.json` sidecar. Both are age-gated; with neither
-//!   current the state is `null` under `stale: true`, never the healthy
-//!   `"local"`.
 //!
 //! Every read is fault-tolerant: an absent store / sidecar / key file degrades to
 //! an empty/default shape, never a 500. The routes carry no path params and never mutate, so
@@ -36,10 +31,8 @@
 //! the residual surface.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use ados_protocol::paths;
-use ados_protocol::sidecar::read_fresh_at;
 use ados_protocol::wfb_status::{
     build_status_from_stats_file_at, derive_wfb_status, now_unix_micros, WfbStatusConfig,
     WFB_STALE_AGE_US,
@@ -59,12 +52,6 @@ use ados_control_core::state::AppState;
 /// second by whichever manager owns the radio.
 fn wfb_stats_path(run_dir: &Path) -> PathBuf {
     run_dir.join(paths::WFB_STATS_JSON)
-}
-
-/// The local-bind to cloud-relay failover sidecar (`<run dir>/wfb_failover.json`),
-/// written by the always-on auto-pair supervisor.
-fn wfb_failover_path(run_dir: &Path) -> PathBuf {
-    run_dir.join(paths::WFB_FAILOVER_JSON)
 }
 
 // ---------------------------------------------------------------------------
@@ -286,124 +273,6 @@ pub async fn get_wfb_pair_status(State(state): State<AppState>) -> Json<Value> {
 fn pair_snapshot(mut status: Map<String, Value>, slots: Vec<Value>) -> Value {
     status.insert("slots".to_string(), Value::Array(slots));
     Value::Object(status)
-}
-
-// ---------------------------------------------------------------------------
-// GET /api/wfb/pair/failover-status — local-bind to cloud-relay failover state.
-// ---------------------------------------------------------------------------
-
-/// The failover states the route validates against. `failed` is tolerated but never
-/// produced.
-const FAILOVER_STATES: [&str; 3] = ["local", "cloud_relay", "failed"];
-
-/// How fresh a failover reading must be to be reported as the current state: the
-/// registry window for `wfb_failover`, the same window the ground-station
-/// snapshot routes apply.
-const FAILOVER_FRESH_S: f64 = paths::WFB_FAILOVER_MAX_AGE_MS as f64 / 1000.0;
-
-/// `GET /api/wfb/pair/failover-status` →
-/// `{"failover_state": <state>|null, "stale": <bool>}`.
-///
-/// Reads the store's most-recent `wfb.pair.failover` event, falling back to the
-/// `wfb_failover.json` sidecar. Both are age-gated; with neither current the
-/// state is `null` under `stale: true`.
-///
-/// ## Why `"local"` is not the fallback any more
-///
-/// `local` is the good state — the pair lane is bound locally, no cloud relay in
-/// the path. Reporting it for "we have no idea" meant that a node which had
-/// failed over to the cloud relay and then lost the producer of this event read
-/// as locally bound, and that a node with no failover tracking at all read as
-/// affirmatively healthy. Both directions of that mistake change what an
-/// operator does about the link. The `stale` flag is always present so the
-/// verdict is read off a key rather than inferred from one's absence.
-pub async fn get_failover_status(State(state): State<AppState>) -> Json<WfbFailover> {
-    if let Some(s) = latest_wfb_failover(&state).await {
-        return Json(failover_body(Some(&s)));
-    }
-
-    let path = wfb_failover_path(&state.paths.run_dir);
-    let Some(map) = fresh_failover_sidecar(&path, SystemTime::now()) else {
-        return Json(failover_body(None));
-    };
-    // Best-effort schema-drift signal (never reject): warn on a producer/reader
-    // version mismatch, then read anyway.
-    let got = map.get("version").and_then(Value::as_u64).unwrap_or(0) as u16;
-    if let Some(ours) = ados_protocol::contracts::sidecar_version("wfb_failover") {
-        ados_protocol::sidecar::check_sidecar_version("wfb_failover", got, ours);
-    }
-    Json(failover_body(map.get("state").and_then(Value::as_str)))
-}
-
-/// The response body for a resolved (or unresolvable) failover state.
-///
-/// A state inside [`FAILOVER_STATES`] is reported with `stale: false`. Anything
-/// else — no current source, an absent `state`, or a value this build does not
-/// recognise — is `failover_state: null` with `stale: true`. It is NOT coerced to
-/// `"local"`: that is the healthy state, and claiming it for an unknown one
-/// tells the operator the pair lane is locally bound when nothing established
-/// that.
-fn failover_body(state: Option<&str>) -> WfbFailover {
-    match state {
-        Some(s) if FAILOVER_STATES.contains(&s) => WfbFailover {
-            failover_state: Some(s.to_string()),
-            stale: false,
-        },
-        _ => WfbFailover {
-            failover_state: None,
-            stale: true,
-        },
-    }
-}
-
-/// `GET /api/wfb/pair/failover-status`. Fields in sorted wire order.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
-pub struct WfbFailover {
-    /// `local`, `cloud_relay` or `failed`; `null` when unknown.
-    pub failover_state: Option<String>,
-    /// True when no current reading resolved the state.
-    pub stale: bool,
-}
-
-/// The failover sidecar as an object, only when its mtime is within
-/// [`FAILOVER_FRESH_S`] of `now`. `None` for an absent / unreadable / unparseable
-/// / non-object / aged file.
-///
-/// The producer rewrites this file whole on each transition check, so its mtime
-/// is the age of the reading. A file left behind by a dead producer used to be
-/// served verbatim forever.
-fn fresh_failover_sidecar(path: &Path, now: SystemTime) -> Option<Map<String, Value>> {
-    // A future mtime makes the age unprovable (a backward clock step on an
-    // RTC-less SBC), which reads as stale, never as fresh.
-    let window = std::time::Duration::from_millis(paths::WFB_FAILOVER_MAX_AGE_MS);
-    read_fresh_at::<Map<String, Value>>(path, Some(window), now).fresh()
-}
-
-/// The store's most-recent failover state, validated to the accepted set, or
-/// `None` when the store is unreachable / has no such event / carries an
-/// unrecognized value / the row is older than [`FAILOVER_FRESH_S`], so the route
-/// falls back to the sidecar and then to the stale reply.
-async fn latest_wfb_failover(state: &AppState) -> Option<String> {
-    let rows = state
-        .logd
-        .rows("events", 1, Some("wfb.pair.failover"))
-        .await?;
-    let row = rows.first()?.as_object()?;
-    let ts_us = row.get("ts_us").and_then(Value::as_i64)?;
-    let now_us = SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_micros() as i64;
-    if (now_us - ts_us) as f64 / 1_000_000.0 > FAILOVER_FRESH_S {
-        return None;
-    }
-    let detail = row.get("detail")?.as_object()?;
-    let s = detail.get("state")?.as_str()?;
-    if FAILOVER_STATES.contains(&s) {
-        Some(s.to_string())
-    } else {
-        None
-    }
 }
 
 // ---------------------------------------------------------------------------

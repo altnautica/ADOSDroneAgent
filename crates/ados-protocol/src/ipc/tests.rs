@@ -263,7 +263,7 @@ async fn a_clean_disconnect_is_not_counted_as_a_slow_client() {
         .broadcast(encode_frame(b"snapshot", MAVLINK_MAX_FRAME).unwrap().into())
         .await;
 
-    // This is exactly the `ados-cloud` enrichment pattern: connect, take the
+    // This is exactly the aux-status sampler pattern: connect, take the
     // replayed snapshot, disconnect. Repeated at ~1 Hz it used to log an
     // `ipc_slow_client_evicted` every second on a perfectly healthy agent.
     for _ in 0..3u32 {

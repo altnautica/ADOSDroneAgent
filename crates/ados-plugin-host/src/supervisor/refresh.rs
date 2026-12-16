@@ -163,6 +163,40 @@ impl PluginSupervisor {
         })
     }
 
+    /// Record an update the operator must decide on: the notice (version, reason
+    /// and the reason's detail) becomes the last attempt with outcome `notify`,
+    /// and its version the install's `update_available`.
+    pub fn note_update_notice(
+        &mut self,
+        plugin_id: &str,
+        version: &str,
+        notice: &serde_json::Value,
+    ) -> Result<(), LifecycleError> {
+        let mut attempt = notice.clone();
+        attempt["version"] = serde_json::json!(version);
+        attempt["outcome"] = serde_json::json!("notify");
+        attempt["error"] = serde_json::Value::Null;
+        self.update_record(plugin_id, |install| {
+            install.last_update_attempt = Some(attempt);
+            install.update_available = Some(crate::state::UpdateAvailable {
+                version: version.to_string(),
+            });
+        })
+    }
+
+    /// Set or clear the newer registry version an install has not taken.
+    pub fn note_update_available(
+        &mut self,
+        plugin_id: &str,
+        version: Option<&str>,
+    ) -> Result<(), LifecycleError> {
+        self.update_record(plugin_id, |install| {
+            install.update_available = version.map(|v| crate::state::UpdateAvailable {
+                version: v.to_string(),
+            });
+        })
+    }
+
     /// Stamp the auto-update check time on an install, whatever the outcome,
     /// so the GCS sees the check ran.
     pub fn note_update_check(&mut self, plugin_id: &str, at_ms: i64) -> Result<(), LifecycleError> {

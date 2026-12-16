@@ -1,6 +1,5 @@
 // Pure rules behind the System screen's node cards (ported from the dashboard
-// home): the sparkline ring, the FC card's state, the cloud relay's heartbeat
-// wording and the video pipeline's idle reason. Kept out of React so each rule
+// home): the sparkline ring, the FC card's state and the video pipeline's idle reason. Kept out of React so each rule
 // is testable on its own.
 
 import { mspVariant, type MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
@@ -56,29 +55,6 @@ export function fcView(fc: FcSnapshot | null | undefined, hasSnapshot: boolean, 
   if (!fc?.connected && variant) return { kind: "msp", variant };
   if (!fc?.connected) return { kind: "absent" };
   return { kind: "mavlink", waiting: fc.last_heartbeat == null };
-}
-
-/** `GET /api/cloud/link`; 404 while the relay is not reporting. */
-export interface CloudLink {
-  paired: boolean;
-  cloud_url_set: boolean;
-  broker_connected: boolean | null;
-  last_heartbeat_ok_ms: number | null;
-  last_heartbeat_status: number | null;
-  last_heartbeat_error: string | null;
-}
-
-/** The status-POST line: the age of the last good POST, else the HTTP status
- *  it got, else "no answer" on a transport error, else "not sent". */
-export function cloudHeartbeat(
-  link: CloudLink,
-  nowMs: number,
-): { key: "heartbeatOk"; age: number } | { key: "heartbeatHttp"; status: number } | { key: "noAnswer" } | { key: "notSent" } {
-  if (link.last_heartbeat_ok_ms !== null) {
-    return { key: "heartbeatOk", age: Math.max(0, Math.round((nowMs - link.last_heartbeat_ok_ms) / 1000)) };
-  }
-  if (link.last_heartbeat_status !== null) return { key: "heartbeatHttp", status: link.last_heartbeat_status };
-  return link.last_heartbeat_error ? { key: "noAnswer" } : { key: "notSent" };
 }
 
 /** Why the video pipeline shows no picture, as a `video.panel.*` key, or null

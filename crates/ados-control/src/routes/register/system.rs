@@ -3,9 +3,8 @@
 
 use crate::front::FrontState;
 use crate::routes::{
-    battery, can, cloud_link, dashboard, diag_storage, diagnostics, fleet, mavlink_ports,
-    relay_secret, services, signing, signing_write, status, status_full, swarm, system,
-    system_resources,
+    battery, can, dashboard, diag_storage, diagnostics, fleet, mavlink_ports, relay_secret,
+    services, signing, signing_write, status, status_full, swarm, system, system_resources,
 };
 use ados_control_core::routes::table::Routes;
 use ados_control_core::routes::ws_ticket;
@@ -64,8 +63,6 @@ pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
         .get_typed("/api/swarm/neighbors", swarm::get_neighbors)
         // Per-pack battery health.
         .get_typed("/api/v1/battery", battery::get_battery)
-        // Whether the cloud relay is talking to the cloud.
-        .get_typed("/api/cloud/link", cloud_link::get_cloud_link)
         // System resources, the composite triage snapshot, the per-hop video
         // verifier and the storage-wear verdict.
         .get_typed("/api/system", system_resources::get_system_resources)

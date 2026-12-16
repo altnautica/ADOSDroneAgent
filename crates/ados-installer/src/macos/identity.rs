@@ -6,13 +6,12 @@ use ados_term::exec;
 use anyhow::{Context, Result};
 
 use crate::cli::Args;
-use crate::steps::config_identity::{mint_pending_api_key, pairing_json};
 
 use super::{Paths, CONTROL_PORT};
 
 /// Mint/persist the device id, write the workstation `config.yaml` (skip-if-exists,
-/// so an upgrade preserves operator edits), the `profile.conf`, and — when
-/// `--pair` was given — the pairing material. Returns the resolved device id.
+/// so an upgrade preserves operator edits) and the `profile.conf`. Returns the
+/// resolved device id.
 pub(super) fn write_identity_and_config(
     args: &Args,
     paths: &Paths,
@@ -50,21 +49,11 @@ pub(super) fn write_identity_and_config(
         println!("  config: wrote {}", paths.config.display());
     }
 
-    // Pairing material (only when --pair given).
-    if let Some(code) = args.pair.as_deref() {
-        let pending_api_key = mint_pending_api_key();
-        let body = pairing_json(code, now_epoch(), pending_api_key.as_deref());
-        std::fs::write(&paths.pairing, body)
-            .with_context(|| format!("writing {} failed", paths.pairing.display()))?;
-        set_mode(&paths.pairing, 0o600);
-        println!("  pairing: wrote code {}", code.to_ascii_uppercase());
-    }
-
     Ok(device_id)
 }
 
 /// Build the workstation `config.yaml` body (pure). A Rust-only workstation node:
-/// identity + local server posture.
+/// its identity.
 pub(super) fn workstation_config_yaml(short_id: &str, name: &str, profile: &str) -> String {
     format!(
         "# ADOS Workstation Configuration\n\
@@ -74,10 +63,7 @@ agent:\n  \
 device_id: \"{short_id}\"\n  \
 name: \"{name}\"\n  \
 profile: \"{profile}\"\n  \
-tier: \"auto\"\n\
-\n\
-server:\n  \
-mode: \"local\"\n"
+tier: \"auto\"\n"
     )
 }
 
@@ -85,9 +71,8 @@ mode: \"local\"\n"
 /// reaches `ados-control` on `:8080` and every daemon reads its sidecars under
 /// the per-user run dir — every path pinned under `$HOME/.ados`.
 ///
-/// The plugin lifecycle runs in three of these daemons (`ados-plugin-host`
-/// serves the plugins, `ados-control` installs them over REST, `ados-cloud`
-/// over the cloud relay), so the whole `ADOS_PLUGIN_*` layout rides the shared
+/// The plugin lifecycle runs in two of these daemons (`ados-plugin-host`
+/// serves the plugins, `ados-control` installs them over REST), so the whole `ADOS_PLUGIN_*` layout rides the shared
 /// environment and every one of them resolves the same per-user tree.
 pub(super) fn build_env(
     paths: &Paths,
@@ -204,14 +189,6 @@ fn hostname_full() -> String {
     } else {
         "ados-workstation".to_string()
     }
-}
-
-/// Seconds since the Unix epoch (for the pairing stamp).
-fn now_epoch() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 /// chmod a path (Unix).

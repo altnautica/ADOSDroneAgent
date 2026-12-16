@@ -55,7 +55,6 @@ def _full_status_payload() -> dict:
         "profile": "drone",
         "completion_percent": 67,
         "paired": False,
-        "pairing_code": "123456",
         "next_action": "Connect or configure the flight controller",
         "access_urls": [
             {
@@ -80,11 +79,6 @@ def _full_status_payload() -> dict:
             "state": "running",
             "whep_url": "http://127.0.0.1:8889/main/whep",
         },
-        "cloud_choice": {
-            "paired": False,
-            "backend_url": "",
-            "mode": "",
-        },
         "remote_access": {"status": "disabled"},
         "services": [
             {"name": "ados-agent", "state": "running"},
@@ -104,11 +98,9 @@ REQUIRED_STATUS_KEYS = (
     "device_name",
     "profile",
     "paired",
-    "pairing_code",
     "access_urls",
     "mavlink",
     "video",
-    "cloud_choice",
     "remote_access",
 )
 
@@ -154,13 +146,12 @@ def test_status_plain_falls_back_to_primary_access_url() -> None:
     assert "127.0.0.1:8080" in result.output
 
 
-def test_status_plain_shows_pair_code_when_unpaired() -> None:
+def test_status_plain_shows_not_paired_when_unpaired() -> None:
     payload = _full_status_payload()
     payload["paired"] = False
-    payload["pairing_code"] = "987654"
     with patch("ados.cli._main_status._setup_status", return_value=payload):
         result = runner.invoke(cli, ["status"])
-    assert "code 987654" in result.output
+    assert "not paired" in result.output
 
 
 # ---------------------------------------------------------------------------
@@ -415,7 +406,6 @@ def test_status_falls_back_to_native_routes_when_the_facade_is_down() -> None:
     assert data["mavlink"]["connected"] is True
     # Never read: printed as unknown, never invented.
     assert data["completion_percent"] == "unknown"
-    assert data["cloud_choice"]["mode"] == "unknown"
     assert data["remote_access"]["status"] == "unknown"
 
 
@@ -428,17 +418,6 @@ def test_status_plain_output_survives_unknown_fields() -> None:
         result = runner.invoke(cli, ["status"])
     assert result.exit_code == 0, result.output
     assert "unknown" in result.output
-
-
-def test_status_reads_server_mode_from_config() -> None:
-    answers = {
-        "/api/v1/setup/status": (503, {}),
-        "/api/status/full": (200, {"profile": "drone"}),
-        "/api/config": (200, {"server": {"mode": "cloud"}}),
-    }
-    with patch("ados.cli._main_status._agent_http.call", _routes(answers)):
-        data = cli_status._setup_status()
-    assert data["cloud_choice"]["mode"] == "cloud"
 
 
 # ---------------------------------------------------------------------------

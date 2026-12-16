@@ -50,7 +50,7 @@ export type RouteKey =
   | "settings-network"
   | "settings-cellular"
   | "settings-mac-pin"
-  | "settings-cloud"
+  | "settings-remote-access"
   | "settings-self-heal"
   | "settings-mavlink"
   | "settings-security"
@@ -150,9 +150,9 @@ const SensorsSettings = lazy(() =>
     default: m.SensorsSettings,
   })),
 );
-const CloudSettings = lazy(() =>
-  import("@/routes/settings/cloud-settings").then((m) => ({
-    default: m.CloudSettings,
+const RemoteAccessSettings = lazy(() =>
+  import("@/routes/settings/remote-access-settings").then((m) => ({
+    default: m.RemoteAccessSettings,
   })),
 );
 const DiscoverySettings = lazy(() =>
@@ -237,7 +237,7 @@ export const ROUTE_COMPONENTS: Record<RouteKey, ComponentType> = {
   "settings-network": NetworkSettings,
   "settings-cellular": CellularSettings,
   "settings-mac-pin": MacPinSettings,
-  "settings-cloud": CloudSettings,
+  "settings-remote-access": RemoteAccessSettings,
   "settings-self-heal": SelfHealSettings,
   "settings-mavlink": MavlinkSettings,
   "settings-security": SecuritySettings,

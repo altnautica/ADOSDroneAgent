@@ -23,7 +23,7 @@ pub struct ClaimAnswer {
 /// paired.
 ///
 /// Writes `pairing.json` (the document the Python `PairingManager.claim` writes:
-/// atomic, 0600, the four keys, code + pending key dropped) and returns the key.
+/// atomic, 0600, the four keys) and returns the key.
 /// No credential required and only works while unpaired. Being on the device's
 /// own networks is the gate: the edge refuses a remote caller (a public-WAN
 /// host, or anything relayed through a proxy or tunnel) before this handler
@@ -125,19 +125,18 @@ pub async fn claim_pairing(
     }))
 }
 
-/// `POST /api/pairing/unpair`: the node is unpaired and holds a fresh code.
+/// `POST /api/pairing/unpair`: the node is unpaired.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct UnpairAnswer {
     /// Always `unpaired`.
     pub status: &'static str,
-    pub new_code: String,
 }
 
-/// `POST /api/pairing/unpair` → `{"status":"unpaired","new_code":<code>}`; 409
+/// `POST /api/pairing/unpair` → `{"status":"unpaired"}`; 409
 /// `{"detail":"Not paired"}` when not paired.
 ///
-/// Clears `pairing.json` (to the empty object `PairingManager.unpair` writes) and
-/// mints a fresh pairing code. Requires a valid API key, enforced by the auth
+/// Clears `pairing.json` (to the empty object `PairingManager.unpair` writes).
+/// Requires a valid API key, enforced by the auth
 /// middleware (this path is NOT in the public set).
 /// The `_ados._tcp` advert picks the change up on its own refresh cadence, as
 /// it does for a claim.
@@ -171,24 +170,5 @@ pub async fn unpair(State(state): State<AppState>) -> Result<Json<UnpairAnswer>,
     }
     state.pairing.invalidate();
 
-    // Mint + persist the fresh code after the unpair, the same rule the Python
-    // `get_or_create_code()` applies. A code that could not be
-    // persisted is refused, as `/code` refuses it: an in-memory one is not what
-    // the device holds. The node is already unpaired, so `/code` mints one once
-    // the fault clears.
-    let new_code = match pairing_store::write_new_code(&paths.pairing_json, now_unix_seconds()) {
-        Ok(code) => code,
-        Err(e) => {
-            tracing::warn!(error = %e, "new pairing code persist failed after unpair");
-            return Err(detail(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "Pairing was cleared, but a new pairing code could not be persisted. Read /api/pairing/code to retry.",
-            ));
-        }
-    };
-
-    Ok(Json(UnpairAnswer {
-        status: "unpaired",
-        new_code,
-    }))
+    Ok(Json(UnpairAnswer { status: "unpaired" }))
 }

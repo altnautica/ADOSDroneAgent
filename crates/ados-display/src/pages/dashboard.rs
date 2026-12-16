@@ -11,13 +11,13 @@
 //! ```text
 //!   RADIO LINK   |   DRONE
 //!   -------------+-----------
-//!   MESH         |   UPLINK / CLOUD
+//!   MESH         |   UPLINK / REMOTE
 //! ```
 //!
 //! A slot routes to its early-life variant when the primary data is absent:
 //! RADIO LINK becomes HARDWARE (no radio adapter), DRONE becomes PAIR DRONE
 //! (no drone phoned home), MESH becomes SETUP WIZARD (wizard not finalized or
-//! role unset). UPLINK / CLOUD is always relevant and never swaps out.
+//! role unset). UPLINK / REMOTE is always relevant and never swaps out.
 //!
 //! Tile geometry mirrors the inset content region: an 8 px outer margin and an
 //! 8 px inter-tile gap, so each tile is `(480 - 16 - 8) / 2 = 228` wide by
@@ -32,15 +32,15 @@ use crate::pages::{
 };
 use crate::widgets::draw_top_bar;
 
-mod cloud_tiles;
 mod fleet_tiles;
 mod link_tile;
+mod remote_tiles;
 mod setup_tiles;
 mod text;
 
-use cloud_tiles::{draw_pair_drone_tile, draw_uplink_tile};
 use fleet_tiles::{draw_drone_tile, draw_mesh_tile};
 use link_tile::draw_radio_link_tile;
+use remote_tiles::{draw_pair_drone_tile, draw_uplink_tile};
 use setup_tiles::{draw_hardware_tile, draw_setup_wizard_tile};
 
 /// Cap used for the bitrate meter fill. WFB-ng on the reference RTL8812EU rigs
@@ -141,12 +141,12 @@ impl Slot {
 /// no bitrate, and the hardware check flags the radio adapter missing or
 /// warning. DRONE swaps to PAIR DRONE when nothing about a drone is known.
 /// MESH swaps to SETUP WIZARD while the wizard is unfinalized or the role is
-/// unset. UPLINK / CLOUD is always shown.
+/// unset. UPLINK / REMOTE is always shown.
 fn route_tiles(ctx: &PageContext) -> [Slot; 4] {
     let link = &ctx.link;
     let drone = &ctx.drone;
     let role = &ctx.role;
-    let cloud = &ctx.cloud;
+    let remote = &ctx.remote;
 
     let no_link_signal = link.rssi_dbm.is_none() && link.bitrate_kbps.is_none();
     let radio_missing_in_hw_check = ctx
@@ -169,7 +169,7 @@ fn route_tiles(ctx: &PageContext) -> [Slot; 4] {
     let drone_unpaired = drone.device_id.is_none()
         && drone.battery_pct.is_none()
         && drone.gps_sats.is_none()
-        && !cloud.paired;
+        && !remote.paired;
     let top_right = if drone_unpaired {
         Slot::PairDrone
     } else {
@@ -216,31 +216,13 @@ fn render_inset(canvas: &mut Canvas, palette: &Palette, ctx: &PageContext) {
         match slot {
             Slot::RadioLink => draw_radio_link_tile(canvas, palette, x, y, w, h, ctx),
             Slot::Hardware => draw_hardware_tile(canvas, palette, x, y, w, h, &ctx.hardware_check),
-            Slot::Drone => draw_drone_tile(
-                canvas,
-                palette,
-                x,
-                y,
-                w,
-                h,
-                &ctx.drone,
-                ctx.pair_code().unwrap_or(""),
-            ),
+            Slot::Drone => draw_drone_tile(canvas, palette, x, y, w, h, &ctx.drone),
             Slot::PairDrone => draw_pair_drone_tile(canvas, palette, x, y, w, h, ctx),
             Slot::Mesh => draw_mesh_tile(canvas, palette, x, y, w, h, &ctx.role, &ctx.mesh),
             Slot::SetupWizard => draw_setup_wizard_tile(canvas, palette, x, y, w, h, ctx),
-            Slot::Uplink => draw_uplink_tile(
-                canvas,
-                palette,
-                x,
-                y,
-                w,
-                h,
-                &ctx.network,
-                ctx.cloud.paired,
-                ctx.cloud.latency_ms,
-                ctx.pair_code().unwrap_or(""),
-            ),
+            Slot::Uplink => {
+                draw_uplink_tile(canvas, palette, x, y, w, h, &ctx.network, &ctx.remote)
+            }
         }
     }
 }

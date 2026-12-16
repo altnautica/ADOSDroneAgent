@@ -7,7 +7,7 @@ use ados_term::widgets::{checklist, select_list, CheckItem, Choice, Flow};
 use crate::cli::Args;
 use crate::steps::extensions::reconstruct_default;
 use crate::wizard::widgets::{ack_card, Ack, BoardItem, ItemState, Spin};
-use crate::wizard::{catalog, hw, widgets, WizardExtras};
+use crate::wizard::{catalog, hw, widgets};
 
 use super::{Nav, SETUP};
 
@@ -170,7 +170,7 @@ pub(super) fn components_stage(
     theme: &Theme,
     args: &mut Args,
     hw: &hw::HardwareProbe,
-    extras: &mut WizardExtras,
+    extras: &mut crate::wizard::WizardExtras,
 ) -> Nav {
     let profile = args.profile.clone().unwrap_or_else(|| "drone".to_string());
     let is_drone = profile == "drone";
@@ -221,18 +221,8 @@ pub(super) fn components_stage(
             locked: false,
         });
     }
-    items.push(CheckItem {
-        id: "cloud".into(),
-        label: "Reach it from anywhere".into(),
-        benefit: if is_workstation {
-            "Sign in to your account over the cloud relay.".into()
-        } else {
-            "Internet reach via the cloud relay (MQTT + WebRTC).".into()
-        },
-        checked: false,
-        locked: false,
-    });
     items.push(reconstruct_item(args, &profile));
+    items.push(tailscale_item(extras));
 
     match checklist(
         tty,
@@ -251,8 +241,8 @@ pub(super) fn components_stage(
                     "display" => {
                         args.display = Some(if it.checked { "auto" } else { "none" }.to_string())
                     }
-                    "cloud" => extras.cloud_from_anywhere = it.checked,
                     RECONSTRUCT_ITEM => args.reconstruct = Some(it.checked),
+                    TAILSCALE_ITEM => extras.tailscale = it.checked,
                     _ => {}
                 }
             }
@@ -260,6 +250,20 @@ pub(super) fn components_stage(
         }
         Flow::Back => Nav::Back,
         Flow::Abort => Nav::Abort,
+    }
+}
+
+/// The checklist id of the remote-reach row.
+const TAILSCALE_ITEM: &str = "tailscale";
+
+/// The remote-reach row: off unless the operator turned it on before.
+pub(super) fn tailscale_item(extras: &crate::wizard::WizardExtras) -> CheckItem {
+    CheckItem {
+        id: TAILSCALE_ITEM.into(),
+        label: "Reach it from anywhere (Tailscale)".into(),
+        benefit: "Installs Tailscale; approve the node with the link shown at the end.".into(),
+        checked: extras.tailscale,
+        locked: false,
     }
 }
 

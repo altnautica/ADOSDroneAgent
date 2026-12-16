@@ -14,17 +14,18 @@ pub(super) fn record(
     }
 }
 
-pub(super) fn notify(
-    sup: &mut PluginSupervisor,
-    source: &dyn UpdateSource,
-    id: &str,
-    version: &str,
-    n: Value,
-) -> Outcome {
-    source.notify(&n);
-    record(sup, id, version, "notify", None);
+pub(super) fn notify(sup: &mut PluginSupervisor, id: &str, version: &str, n: Value) -> Outcome {
+    if let Err(e) = sup.note_update_notice(id, version, &n) {
+        tracing::warn!(plugin_id = id, error = %e, "auto_update_record_failed");
+    }
     tracing::info!(plugin_id = id, notice = %n, "auto_update_notify");
     Outcome::Notify
+}
+
+fn note_available(sup: &mut PluginSupervisor, id: &str, version: Option<&str>) {
+    if let Err(e) = sup.note_update_available(id, version) {
+        tracing::warn!(plugin_id = id, error = %e, "auto_update_record_failed");
+    }
 }
 
 pub(super) fn fail(sup: &mut PluginSupervisor, id: &str, version: &str, e: String) -> Outcome {
@@ -41,12 +42,9 @@ pub fn fetch_planned(
 ) -> Result<FetchedArchive, FetchStop> {
     let install = &planned.install;
     let id = install.plugin_id.as_str();
-    if install.pinned_version.is_some() || !install.auto_update {
-        return Err(FetchStop::Skipped);
-    }
     let row = match source.latest(id) {
         Ok(Some(row)) => row,
-        Ok(None) => return Err(FetchStop::Skipped),
+        Ok(None) => return Err(FetchStop::Current),
         Err(e) => {
             tracing::warn!(plugin_id = id, error = %e, "auto_update_registry_query_failed");
             return Err(FetchStop::Failed {
@@ -59,7 +57,12 @@ pub fn fetch_planned(
         return Err(FetchStop::Skipped);
     };
     if latest <= current {
-        return Err(FetchStop::Skipped);
+        return Err(FetchStop::Current);
+    }
+    if install.pinned_version.is_some() || !install.auto_update {
+        return Err(FetchStop::Available {
+            version: row.version,
+        });
     }
     // A plugin id is bound to the key that installed it. The registry row
     // names the publishing key, so another key (or none, for a signed
@@ -96,11 +99,18 @@ pub(super) fn conclude_stop(
     supervisor: &mut PluginSupervisor,
     id: &str,
     stop: FetchStop,
-    source: &dyn UpdateSource,
 ) -> Outcome {
     match stop {
         FetchStop::Skipped => Outcome::Skipped,
-        FetchStop::Notify { version, notice } => notify(supervisor, source, id, &version, notice),
+        FetchStop::Current => {
+            note_available(supervisor, id, None);
+            Outcome::Skipped
+        }
+        FetchStop::Available { version } => {
+            note_available(supervisor, id, Some(&version));
+            Outcome::Skipped
+        }
+        FetchStop::Notify { version, notice } => notify(supervisor, id, &version, notice),
         FetchStop::Failed { version, error } => fail(supervisor, id, &version, error),
     }
 }
@@ -112,7 +122,6 @@ pub(super) fn conclude_stop(
 pub fn install_planned(
     supervisor: &mut PluginSupervisor,
     fetched: FetchedArchive,
-    source: &dyn UpdateSource,
     board: Option<&BoardId>,
 ) -> Outcome {
     let FetchedArchive {
@@ -172,16 +181,16 @@ pub fn install_planned(
     };
     if signer.as_deref() != install.signer_id.as_deref() {
         let n = signer_change_notice(&install, &row.version, signer.as_deref());
-        return notify(supervisor, source, id, &row.version, n);
+        return notify(supervisor, id, &row.version, n);
     }
     if latest.0 > current.0 {
         let n = notice(&install, &row.version, "major_bump");
-        return notify(supervisor, source, id, &row.version, n);
+        return notify(supervisor, id, &row.version, n);
     }
     if let Some(board) = board {
         if !remote.compatibility.supports_board(board) {
             let n = notice(&install, &row.version, "board_mismatch");
-            return notify(supervisor, source, id, &row.version, n);
+            return notify(supervisor, id, &row.version, n);
         }
     }
     let current_manifest = supervisor.installed_manifest(id).ok();
@@ -200,11 +209,11 @@ pub fn install_planned(
         n["removed_permissions"] = json!(current_declared
             .difference(&remote_declared)
             .collect::<Vec<_>>());
-        return notify(supervisor, source, id, &row.version, n);
+        return notify(supervisor, id, &row.version, n);
     }
     if current_manifest.as_ref().map(CodeSurface::of) != Some(CodeSurface::of(remote)) {
         let n = notice(&install, &row.version, "code_surface_change");
-        return notify(supervisor, source, id, &row.version, n);
+        return notify(supervisor, id, &row.version, n);
     }
 
     match silent_install(supervisor, &install, contents, &row) {
@@ -230,8 +239,8 @@ pub fn check_one(
         install: install.clone(),
     };
     match fetch_planned(&planned, source) {
-        Ok(fetched) => install_planned(supervisor, fetched, source, board),
-        Err(stop) => conclude_stop(supervisor, &install.plugin_id, stop, source),
+        Ok(fetched) => install_planned(supervisor, fetched, board),
+        Err(stop) => conclude_stop(supervisor, &install.plugin_id, stop),
     }
 }
 

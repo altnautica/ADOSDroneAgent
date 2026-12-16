@@ -194,8 +194,8 @@ impl VideoOrchestrator {
         self.tick_consumers().await;
     }
 
-    /// The consumer ladders, run on every tick the primary is healthy: cloud
-    /// push → wfb tap → vision tap → SEI tap.
+    /// The consumer ladders, run on every tick the primary is healthy: wfb tap
+    /// → vision tap → SEI tap.
     ///
     /// The ladders are independent and none returns early, so on the tick
     /// that first sees `main` published again every tap is respawned inside
@@ -204,11 +204,6 @@ impl VideoOrchestrator {
     /// and torn down to be looked at again next tick when it has none
     /// ([`tap_recovery`]), so there is no hot-loop against a dead source.
     pub(crate) async fn tick_consumers(&mut self) {
-        // The cloud relay is the SECONDARY path and its re-arm is a bare
-        // spawn, so an unreachable relay costs one short-lived ffmpeg per tick
-        // and never delays the tap recovery below.
-        self.tick_cloud_push().await;
-
         // The wfb tee ladder (video retries forever).
         if !self.check_wfb_tee_health().await {
             match tap_recovery(self.mediamtx.path_ready(MAIN_PATH).await) {
@@ -288,27 +283,6 @@ impl VideoOrchestrator {
                 self.sei_tap_started_at = None;
                 self.start_sei_tap().await;
             }
-        }
-    }
-
-    /// The cloud-push re-arm step, run on every Running tick.
-    ///
-    /// On an unhealthy push it tears down the stale process and spawns a fresh
-    /// one; a relay that stays unreachable is retried on the next tick. On a
-    /// healthy push it clears the failure counter.
-    pub(super) async fn tick_cloud_push(&mut self) {
-        if self.check_cloud_push_health().await {
-            // Healthy (or not configured / not running).
-            self.cloud_restart_count = 0;
-            return;
-        }
-        // Unhealthy: the slot is absent (full-restart re-arm needed) or the
-        // process exited or wedged. Reap any stale process first.
-        self.stop_cloud_push().await;
-        self.cloud_restart_count += 1;
-        tracing::warn!(attempt = self.cloud_restart_count, "cloud_push_restarting");
-        if self.start_cloud_push().await {
-            self.cloud_restart_count = 0;
         }
     }
 

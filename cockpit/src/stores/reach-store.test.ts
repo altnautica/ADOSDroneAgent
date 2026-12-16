@@ -8,7 +8,7 @@ import {
 } from "@/stores/reach-store";
 
 function reset() {
-  useReachStore.setState({ refusal: "none", pairingCode: null });
+  useReachStore.setState({ refusal: "none", reachHost: null });
 }
 
 describe("isRefusal", () => {
@@ -59,11 +59,11 @@ describe("reach store", () => {
     expect(useReachStore.getState().refusal).toBe("none");
   });
 
-  it("keeps the pairing code so the notice can offer a way out", () => {
+  it("keeps the reach name so the notice can offer a way out", () => {
     // The identity route is the one call an unpaired node still answers, so it
     // is the only place this can come from.
-    useReachStore.getState().setPairingCode("RXW6XR");
-    expect(useReachStore.getState().pairingCode).toBe("RXW6XR");
+    useReachStore.getState().setReachHost("drone-1.local");
+    expect(useReachStore.getState().reachHost).toBe("drone-1.local");
   });
 
   it("does not churn state when the same verdict repeats", () => {

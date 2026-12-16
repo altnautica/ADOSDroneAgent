@@ -1,18 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "`POST /api/pairing/unpair`: the node is unpaired and holds a fresh code.",
+  "description": "`POST /api/pairing/unpair`: the node is unpaired.",
   "properties": {
-    "new_code": {
-      "type": "string"
-    },
     "status": {
       "description": "Always `unpaired`.",
       "type": "string"
     }
   },
   "required": [
-    "status",
-    "new_code"
+    "status"
   ],
   "title": "UnpairAnswer",
   "type": "object"

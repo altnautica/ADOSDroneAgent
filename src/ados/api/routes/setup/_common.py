@@ -16,8 +16,6 @@ VALID_STEP_IDS: frozenset[str] = frozenset(
         "profile",
         "region",
         "hardware_check",
-        "cloud_choice",
-        "pair",
         "mavlink",
         "video",
         "ground_receiver",

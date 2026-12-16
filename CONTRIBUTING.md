@@ -87,7 +87,7 @@ When opening an issue, please include:
 
 The agent is a hybrid Rust/Python systemd-managed process supervisor with
 modular services. Long-running and safety-critical services (process
-supervision, MAVLink routing, video pipeline, cloud relay, networking,
+supervision, MAVLink routing, video pipeline, networking, remote access,
 radio/WFB, display/HID) run as native Rust services. Python handles the REST
 API, AI/ML inference, HAL detection, drivers, scripting, and the plugin system.
 
@@ -96,7 +96,6 @@ crates/           # Native Rust services (one crate per service)
   ados-supervisor/        # Process supervisor / systemd orchestration
   ados-mavlink-router/    # MAVLink proxy and routing
   ados-video/             # Video pipeline management
-  ados-cloud/             # Cloud relay (Convex HTTP + MQTT)
   ados-radio/             # WFB-ng radio control
   ados-groundlink/        # Ground-station receive and mesh
   ados-net/               # Ground-station uplink matrix

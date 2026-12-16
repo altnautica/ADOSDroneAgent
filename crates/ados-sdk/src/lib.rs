@@ -19,9 +19,9 @@ pub use client::{
 };
 pub use clock::clock;
 pub use context::{
-    CameraClient, CloudClient, ConfigClient, EventsClient, LifecycleClient, MavlinkClient,
-    MdnsClient, NodeClient, PluginContext, ProcessClient, SensorsClient, TelemetryClient,
-    ToolsClient, VideoClient,
+    CameraClient, ConfigClient, EventsClient, LifecycleClient, MavlinkClient, MdnsClient,
+    NodeClient, PluginContext, ProcessClient, SensorsClient, TelemetryClient, ToolsClient,
+    VideoClient,
 };
 pub use lifecycle::{run_plugin, run_plugin_with, Plugin, RunnerArgs, RunnerError};
 pub use vision::{Frame, FrameCallback, Odometry, Pose, VisionClient, VIO_COMPONENT_ID};

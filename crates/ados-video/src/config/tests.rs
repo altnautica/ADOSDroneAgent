@@ -70,11 +70,9 @@ fn agent_video_defaults_on_missing_file() {
     let c = AgentVideoConfig::load_from(std::path::Path::new("/nonexistent/config.yaml"));
     assert_eq!(c.mode, "wfb");
     assert!(c.profile.is_none());
-    assert!(c.cloud_relay_url.is_none());
     assert!(!c.wfb.sei_latency);
     assert!(!c.is_ground_station());
     assert!(!c.is_disabled());
-    assert!(!c.cloud_enabled());
     // The vision tap is off by default with the documented defaults.
     assert!(!c.vision.enabled);
     assert_eq!(c.vision.fps, 10);
@@ -138,21 +136,15 @@ fn agent_video_loads_extra_fields() {
 agent:
   profile: drone
 video:
-  mode: cloud
-  cloud_relay_url: rtsp://relay.example.com:8554
+  mode: local
   wfb:
     sei_latency: true
 ";
     let (_dir, path) = write_tmp(yaml);
     let c = AgentVideoConfig::load_from(&path);
-    assert_eq!(c.mode, "cloud");
+    assert_eq!(c.mode, "local");
     assert_eq!(c.profile.as_deref(), Some("drone"));
-    assert_eq!(
-        c.cloud_relay_url.as_deref(),
-        Some("rtsp://relay.example.com:8554")
-    );
     assert!(c.wfb.sei_latency);
-    assert!(c.cloud_enabled());
     assert!(!c.is_disabled());
 }
 
@@ -192,14 +184,6 @@ video:
     let (_dir, path) = write_tmp(yaml);
     let c = AgentVideoConfig::load_from(&path);
     assert!(c.is_ground_station());
-}
-
-#[test]
-fn agent_video_empty_cloud_url_is_not_enabled() {
-    let yaml = "video:\n  cloud_relay_url: \"\"\n";
-    let (_dir, path) = write_tmp(yaml);
-    let c = AgentVideoConfig::load_from(&path);
-    assert!(!c.cloud_enabled());
 }
 
 #[test]

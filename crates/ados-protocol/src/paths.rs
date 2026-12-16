@@ -90,7 +90,6 @@ pub struct SocketPath {
 }
 
 // Sidecar file names and freshness windows.
-pub const CLOUD_LINK_JSON: &str = "cloud-link.json";
 pub const OFFLOAD_LINK_JSON: &str = "offload-link.json";
 pub const WFB_STATS_JSON: &str = "wfb-stats.json";
 pub const WFB_STATS_MAX_AGE_MS: u64 = 10000;
@@ -100,6 +99,8 @@ pub const PEER_PRESENCE_JSON: &str = "peer-presence.json";
 pub const PEER_PRESENCE_MAX_AGE_MS: u64 = 10000;
 pub const CHANNEL_SURVEY_JSON: &str = "channel-survey.json";
 pub const CHANNEL_SURVEY_MAX_AGE_MS: u64 = 30000;
+pub const TAILSCALE_STATUS_JSON: &str = "tailscale.json";
+pub const TAILSCALE_STATUS_MAX_AGE_MS: u64 = 30000;
 pub const AIR_RELAY_JSON: &str = "air-relay.json";
 pub const AIR_RELAY_MAX_AGE_MS: u64 = 10000;
 pub const MGMT_LINK_JSON: &str = "mgmt-link.json";
@@ -110,8 +111,6 @@ pub const USB_REHOME_JSON: &str = "usb-rehome.json";
 pub const USB_REHOME_MAX_AGE_MS: u64 = 600000;
 pub const WIFI_POWERSAVE_JSON: &str = "wifi-powersave.json";
 pub const WIFI_POWERSAVE_MAX_AGE_MS: u64 = 120000;
-pub const WFB_FAILOVER_JSON: &str = "wfb_failover.json";
-pub const WFB_FAILOVER_MAX_AGE_MS: u64 = 10000;
 pub const WFB_PAIR_PROOF_JSON: &str = "wfb-pair-proof.json";
 pub const BIND_STATE_JSON: &str = "bind-state.json";
 pub const WFB_ADAPTERS_JSON: &str = "wfb-adapters.json";
@@ -153,8 +152,6 @@ pub const LINK_FEEDBACK_JSON: &str = "link-feedback.json";
 pub const PLUGIN_LOOPBACK_GUARD_JSON: &str = "plugin-loopback-guard.json";
 pub const PLUGIN_STATE_MAX_AGE_MS: u64 = 10000;
 pub const AP_GUARD_JSON: &str = "ap-guard.json";
-pub const LOGD_PUSH_REQUEST_JSON: &str = "logd-push-request.json";
-pub const LOGD_PUSH_RESULT_JSON: &str = "logd-push-result.json";
 pub const LCD_LATENCY_JSON: &str = "lcd-latency.json";
 pub const LCD_LATENCY_MAX_AGE_MS: u64 = 10000;
 pub const LCD_FB_STATS_JSON: &str = "lcd-fb-stats.json";
@@ -179,7 +176,6 @@ pub const API_INTERNAL_SOCK: &str = "api-internal.sock";
 pub const AUX_CMD_SOCK: &str = "aux-cmd.sock";
 pub const AUX_RPC_RESPONSES_SOCK: &str = "aux-rpc-responses.sock";
 pub const BUTTONS_SOCK: &str = "buttons.sock";
-pub const CLOUD_PUBLISH_SOCK: &str = "cloud-publish.sock";
 pub const CRSF_CMD_SOCK: &str = "crsf-cmd.sock";
 pub const GPIO_CMD_SOCK: &str = "gpio-cmd.sock";
 pub const GROUNDLINK_CMD_SOCK: &str = "groundlink-cmd.sock";
@@ -211,18 +207,17 @@ pub const PLUGIN_EVENTS_SOCK: &str = "_events.sock";
 /// Every registered sidecar.
 #[rustfmt::skip]
 pub const SIDECARS: &[SidecarPath] = &[
-    SidecarPath { id: "cloud-link", path: "/run/ados/cloud-link.json", max_age_ms: None, writer: "ados-cloud" },
     SidecarPath { id: "offload-link", path: "/run/ados/offload-link.json", max_age_ms: None, writer: "ados-plugin-host" },
     SidecarPath { id: "wfb-stats", path: "/run/ados/wfb-stats.json", max_age_ms: Some(10000), writer: "ados-radio, ados-groundlink" },
     SidecarPath { id: "hop-supervisor", path: "/run/ados/hop-supervisor.json", max_age_ms: Some(10000), writer: "ados-radio" },
     SidecarPath { id: "peer-presence", path: "/run/ados/peer-presence.json", max_age_ms: Some(10000), writer: "ados-radio" },
     SidecarPath { id: "channel-survey", path: "/run/ados/channel-survey.json", max_age_ms: Some(30000), writer: "ados-radio" },
+    SidecarPath { id: "tailscale-status", path: "/run/ados/tailscale.json", max_age_ms: Some(30000), writer: "ados-supervisor, ados-control" },
     SidecarPath { id: "air-relay", path: "/run/ados/air-relay.json", max_age_ms: Some(10000), writer: "ados-radio" },
     SidecarPath { id: "mgmt-link", path: "/run/ados/mgmt-link.json", max_age_ms: Some(90000), writer: "ados-supervisor" },
     SidecarPath { id: "mgmt-failover", path: "/run/ados/mgmt-failover.json", max_age_ms: Some(90000), writer: "ados-supervisor" },
     SidecarPath { id: "usb-rehome", path: "/run/ados/usb-rehome.json", max_age_ms: Some(600000), writer: "ados-supervisor" },
     SidecarPath { id: "wifi-powersave", path: "/run/ados/wifi-powersave.json", max_age_ms: Some(120000), writer: "ados-supervisor" },
-    SidecarPath { id: "wfb_failover", path: "/run/ados/wfb_failover.json", max_age_ms: Some(10000), writer: "ados-supervisor" },
     SidecarPath { id: "wfb-pair-proof", path: "/var/lib/ados/wfb-pair-proof.json", max_age_ms: None, writer: "ados-radio, ados-groundlink" },
     SidecarPath { id: "bind-state", path: "/run/ados/bind-state.json", max_age_ms: None, writer: "ados-radio" },
     SidecarPath { id: "wfb-adapters", path: "/run/ados/wfb-adapters.json", max_age_ms: None, writer: "ados-radio" },
@@ -253,8 +248,6 @@ pub const SIDECARS: &[SidecarPath] = &[
     SidecarPath { id: "plugin-loopback-guard", path: "/run/ados/plugin-loopback-guard.json", max_age_ms: None, writer: "ados-plugin-host" },
     SidecarPath { id: "plugin-state", path: "/run/ados/plugins/<plugin_id>-state.json", max_age_ms: Some(10000), writer: "ados-plugin-host" },
     SidecarPath { id: "ap-guard", path: "/run/ados/ap-guard.json", max_age_ms: None, writer: "ados-net" },
-    SidecarPath { id: "logd-push-request", path: "/run/ados/logd-push-request.json", max_age_ms: None, writer: "ados-control" },
-    SidecarPath { id: "logd-push-result", path: "/run/ados/logd-push-result.json", max_age_ms: None, writer: "ados-cloud" },
     SidecarPath { id: "lcd-latency", path: "/run/ados/lcd-latency.json", max_age_ms: Some(10000), writer: "ados-video" },
     SidecarPath { id: "lcd-fb-stats", path: "/run/ados/lcd-fb-stats.json", max_age_ms: Some(10000), writer: "ados-display" },
     SidecarPath { id: "lcd-state", path: "/run/ados/lcd-state.json", max_age_ms: None, writer: "ados-display" },
@@ -275,7 +268,6 @@ pub const SOCKETS: &[SocketPath] = &[
     SocketPath { id: "aux-cmd", path: "/run/ados/aux-cmd.sock", owner: "ados-radio", slow_client: None },
     SocketPath { id: "aux-rpc-responses", path: "/run/ados/aux-rpc-responses.sock", owner: "ados-control", slow_client: None },
     SocketPath { id: "buttons", path: "/run/ados/buttons.sock", owner: "ados-hid", slow_client: None },
-    SocketPath { id: "cloud-publish", path: "/run/ados/cloud-publish.sock", owner: "ados-cloud", slow_client: None },
     SocketPath { id: "crsf-cmd", path: "/run/ados/crsf-cmd.sock", owner: "ados-crsf", slow_client: None },
     SocketPath { id: "gpio-cmd", path: "/run/ados/gpio-cmd.sock", owner: "ados-gpio", slow_client: None },
     SocketPath { id: "groundlink-cmd", path: "/run/ados/groundlink-cmd.sock", owner: "ados-groundlink", slow_client: None },
@@ -465,11 +457,6 @@ pub fn max_age(id: &str) -> Option<Duration> {
 
 // Resolved path of each registered sidecar and socket.
 
-/// `/run/ados/cloud-link.json`, resolved under [`run_dir`].
-pub fn cloud_link_json() -> PathBuf {
-    resolve("/run/ados/cloud-link.json")
-}
-
 /// `/run/ados/offload-link.json`, resolved under [`run_dir`].
 pub fn offload_link_json() -> PathBuf {
     resolve("/run/ados/offload-link.json")
@@ -495,6 +482,11 @@ pub fn channel_survey_json() -> PathBuf {
     resolve("/run/ados/channel-survey.json")
 }
 
+/// `/run/ados/tailscale.json`, resolved under [`run_dir`].
+pub fn tailscale_status_json() -> PathBuf {
+    resolve("/run/ados/tailscale.json")
+}
+
 /// `/run/ados/air-relay.json`, resolved under [`run_dir`].
 pub fn air_relay_json() -> PathBuf {
     resolve("/run/ados/air-relay.json")
@@ -518,11 +510,6 @@ pub fn usb_rehome_json() -> PathBuf {
 /// `/run/ados/wifi-powersave.json`, resolved under [`run_dir`].
 pub fn wifi_powersave_json() -> PathBuf {
     resolve("/run/ados/wifi-powersave.json")
-}
-
-/// `/run/ados/wfb_failover.json`, resolved under [`run_dir`].
-pub fn wfb_failover_json() -> PathBuf {
-    resolve("/run/ados/wfb_failover.json")
 }
 
 /// `/var/lib/ados/wfb-pair-proof.json`, resolved under [`run_dir`].
@@ -665,16 +652,6 @@ pub fn ap_guard_json() -> PathBuf {
     resolve("/run/ados/ap-guard.json")
 }
 
-/// `/run/ados/logd-push-request.json`, resolved under [`run_dir`].
-pub fn logd_push_request_json() -> PathBuf {
-    resolve("/run/ados/logd-push-request.json")
-}
-
-/// `/run/ados/logd-push-result.json`, resolved under [`run_dir`].
-pub fn logd_push_result_json() -> PathBuf {
-    resolve("/run/ados/logd-push-result.json")
-}
-
 /// `/run/ados/lcd-latency.json`, resolved under [`run_dir`].
 pub fn lcd_latency_json() -> PathBuf {
     resolve("/run/ados/lcd-latency.json")
@@ -748,11 +725,6 @@ pub fn aux_rpc_responses_sock() -> PathBuf {
 /// `/run/ados/buttons.sock`, resolved under [`run_dir`].
 pub fn buttons_sock() -> PathBuf {
     resolve("/run/ados/buttons.sock")
-}
-
-/// `/run/ados/cloud-publish.sock`, resolved under [`run_dir`].
-pub fn cloud_publish_sock() -> PathBuf {
-    resolve("/run/ados/cloud-publish.sock")
 }
 
 /// `/run/ados/crsf-cmd.sock`, resolved under [`run_dir`].

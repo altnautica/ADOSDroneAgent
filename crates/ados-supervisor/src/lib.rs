@@ -7,6 +7,7 @@
 //! [`process_manager`] backend and never spawns a service itself.
 
 pub mod auto_pair;
+pub mod aux_status;
 pub mod bind;
 pub mod config;
 #[cfg(unix)]
@@ -33,6 +34,7 @@ pub mod rtl_modprobe;
 pub mod sdnotify;
 pub mod service_memory;
 pub mod sleep_guard;
+pub mod tailscale_status;
 pub mod usb_rehome;
 #[cfg(unix)]
 pub mod video_cmd;

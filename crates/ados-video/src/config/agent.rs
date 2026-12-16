@@ -11,14 +11,13 @@ fn default_video_mode() -> String {
 }
 
 /// The agent-level video config the orchestrator gates on: the `video:` block
-/// (mode / cloud relay / wfb sub-block / vision / recording), the top-level
+/// (mode / wfb sub-block / vision / recording), the top-level
 /// `cameras:` list, plus the resolved agent `profile`. Every field is
 /// `#[serde(default)]` so a partial / malformed config never blocks the
-/// pipeline — a missing `video:` block yields the defaults (mode "wfb", no
-/// cloud relay).
+/// pipeline — a missing `video:` block yields the defaults (mode "wfb").
 #[derive(Debug, Clone, Deserialize)]
 pub struct AgentVideoConfig {
-    /// `video.mode`: "wfb" (default) | "cloud" | "disabled" | ...
+    /// `video.mode`: "wfb" (default) | "disabled" | ...
     #[serde(default = "default_video_mode")]
     pub mode: String,
     /// Agent profile, resolved from `agent.profile` ("drone" |
@@ -26,10 +25,6 @@ pub struct AgentVideoConfig {
     /// profile. Defaults to "drone" when unset (the air-side default).
     #[serde(default)]
     pub profile: Option<String>,
-    /// Cloud relay RTSP base URL (`video.cloud_relay_url`); empty / absent ⇒
-    /// local-only, no cloud push.
-    #[serde(default)]
-    pub cloud_relay_url: Option<String>,
     /// The `video.wfb:` sub-block (only `sei_latency` is read here).
     #[serde(default)]
     pub wfb: WfbVideoConfig,
@@ -57,7 +52,6 @@ impl Default for AgentVideoConfig {
         Self {
             mode: default_video_mode(),
             profile: None,
-            cloud_relay_url: None,
             wfb: WfbVideoConfig::default(),
             vision: VisionTapConfig::default(),
             cameras: Vec::new(),
@@ -93,8 +87,6 @@ impl AgentVideoConfig {
             #[serde(default)]
             profile: Option<String>,
             #[serde(default)]
-            cloud_relay_url: Option<String>,
-            #[serde(default)]
             wfb: WfbVideoConfig,
             #[serde(default)]
             vision: VisionTapConfig,
@@ -106,7 +98,6 @@ impl AgentVideoConfig {
                 Self {
                     mode: default_video_mode(),
                     profile: None,
-                    cloud_relay_url: None,
                     wfb: WfbVideoConfig::default(),
                     vision: VisionTapConfig::default(),
                     recording: RecordingConfig::default(),
@@ -129,7 +120,6 @@ impl AgentVideoConfig {
         AgentVideoConfig {
             mode: raw.video.mode,
             profile,
-            cloud_relay_url: raw.video.cloud_relay_url,
             wfb: raw.video.wfb,
             vision: raw.video.vision,
             cameras: super::legs::legs_from(&text),
@@ -158,7 +148,7 @@ impl AgentVideoConfig {
     /// (`framebus://<id>`), never from its device.
     ///
     /// The primary leg is always served at the fixed path/id `"main"` — the WFB
-    /// radio, cloud relay, and vision tap all key on `main`. Secondary legs keep
+    /// radio and the vision tap both key on `main`. Secondary legs keep
     /// their declared ids (their own mediamtx path + `:8889/<id>/whep`). Roles
     /// (`eo` / `eo_wide` / `ir`) carry the labels, so a primary named `main`
     /// still reads as "EO Zoom" on the GCS.
@@ -240,14 +230,6 @@ impl AgentVideoConfig {
     /// True when `video.mode` is `"disabled"` (the orchestrator exits early).
     pub fn is_disabled(&self) -> bool {
         self.mode == "disabled"
-    }
-
-    /// True when cloud relay is configured (a non-empty `cloud_relay_url`).
-    pub fn cloud_enabled(&self) -> bool {
-        self.cloud_relay_url
-            .as_deref()
-            .map(|s| !s.is_empty())
-            .unwrap_or(false)
     }
 }
 

@@ -30,7 +30,7 @@ pub const DEFAULT_ETC_DIR: &str = "/etc/ados";
 pub const RUNTIME_MODE_TTL: Duration = Duration::from_secs(10);
 
 /// Core services on every profile: native whenever the binary is present.
-const CORE_BINARIES_UNIVERSAL: &[&str] = &["ados-supervisor", "ados-cloud", "ados-mavlink-router"];
+const CORE_BINARIES_UNIVERSAL: &[&str] = &["ados-supervisor", "ados-mavlink-router"];
 
 /// Camera-node core (drone, visor): the encode pipeline.
 const CORE_BINARIES_CAMERA: &[&str] = &["ados-video"];
@@ -227,7 +227,6 @@ mod tests {
 
     const DRONE_SET: &[&str] = &[
         "ados-supervisor",
-        "ados-cloud",
         "ados-mavlink-router",
         "ados-video",
         "ados-plugin-host",
@@ -243,7 +242,7 @@ mod tests {
         // No binaries at all, and no sidecar anywhere: packaged.
         assert_eq!(compute("drone", bin.path(), etc.path()), "packaged");
         // Some of the drone set: hybrid.
-        install(bin.path(), &["ados-supervisor", "ados-cloud"]);
+        install(bin.path(), &["ados-supervisor", "ados-mavlink-router"]);
         assert_eq!(compute("drone", bin.path(), etc.path()), "hybrid");
         // The whole drone set: native.
         install(bin.path(), DRONE_SET);
@@ -259,7 +258,6 @@ mod tests {
             bin.path(),
             &[
                 "ados-supervisor",
-                "ados-cloud",
                 "ados-mavlink-router",
                 "ados-net",
                 "ados-captive",
@@ -281,7 +279,6 @@ mod tests {
     fn a_ground_station_without_its_kiosk_or_portal_is_hybrid() {
         let ground = [
             "ados-supervisor",
-            "ados-cloud",
             "ados-mavlink-router",
             "ados-net",
             "ados-captive",
@@ -316,7 +313,7 @@ mod tests {
     fn a_non_executable_file_is_not_an_installed_binary() {
         let bin = tempfile::tempdir().unwrap();
         let etc = tempfile::tempdir().unwrap();
-        std::fs::write(bin.path().join("ados-cloud"), b"").unwrap();
+        std::fs::write(bin.path().join("ados-supervisor"), b"").unwrap();
         assert_eq!(compute("drone", bin.path(), etc.path()), "packaged");
     }
 

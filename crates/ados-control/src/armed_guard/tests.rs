@@ -549,7 +549,6 @@ fn guard_verdict_per_unit() {
         dropping,
         [
             "ados-batman",
-            "ados-cloud",
             "ados-crsf",
             "ados-dnsmasq-gs",
             "ados-hostapd",

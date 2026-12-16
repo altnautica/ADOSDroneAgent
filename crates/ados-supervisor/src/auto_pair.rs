@@ -1,12 +1,8 @@
 //! Local-radio auto-pair: drive the first-boot WFB bind IN-PROCESS.
 //!
-//! This lives in the supervisor, not the cloud relay where it used to run. The
-//! bind FSM stops + starts the `ados-wfb` unit to flip wfb-ng profiles, so the
-//! trigger cannot live in the radio service (it would kill itself). The earlier
-//! home was `ados-cloud` only because "the cloud relay does not touch the
-//! radio" — but that is a LAN-only function parked in a service that is idle in
-//! local-first mode (cloud relay off by default). The supervisor is the unit
-//! that does the stopping (never stopped itself), already owns the
+//! The bind FSM stops + starts the `ados-wfb` unit to flip wfb-ng profiles, so
+//! the trigger cannot live in the radio service (it would kill itself). The
+//! supervisor is the unit that does the stopping (never stopped itself), already owns the
 //! [`BindOrchestrator`], and always runs, so it is the correct host. The bind
 //! runs in-process via the orchestrator directly, with no control-socket
 //! round-trip.
@@ -24,7 +20,6 @@
 //! work, opens a bind window despite the paired-and-disarmed state. A key that
 //! has ever worked is latched for life and is never re-armed.
 
-use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,12 +29,6 @@ use tokio::sync::watch;
 
 use crate::bind::orchestrator::{BindOrchestrator, BindStartError};
 use crate::bind::BindRole;
-
-mod failover;
-use failover::emit_failover;
-#[cfg(test)]
-use failover::WFB_FAILOVER_SIDECAR_VERSION;
-pub use failover::{FailoverState, FailoverWriter};
 
 /// Settle delay before the first attempt (lets the radio + units come up).
 pub const START_DELAY: Duration = Duration::from_secs(15);
@@ -79,32 +68,6 @@ fn retry_backoff() -> Duration {
     RETRY_BACKOFF + Duration::from_secs(jitter)
 }
 
-/// How often the failover sidecar is rewritten while the loop waits, inside its
-/// 10 s registry freshness window.
-const FAILOVER_REFRESH: Duration = Duration::from_secs(3);
-
-/// Await `fut`, rewriting the failover sidecar every [`FAILOVER_REFRESH`]
-/// meanwhile. A bind session or a retry sleep outlasts the freshness window,
-/// and a reader takes an aged file as a stopped loop.
-async fn refreshing<F: Future>(failover: &mut FailoverWriter, fut: F) -> F::Output {
-    tokio::pin!(fut);
-    let mut tick = tokio::time::interval(FAILOVER_REFRESH);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        tokio::select! {
-            out = &mut fut => return out,
-            _ = tick.tick() => failover.refresh(),
-        }
-    }
-}
-
-/// Consecutive failed bind attempts after which a rig with a cloud relay
-/// configured tells the operator to fall back to it (the `cloud_relay` sidecar
-/// state). It is a signal, not a stop: the local bind keeps running on its fixed
-/// retry interval, because the peer it is waiting for may be powered on at any
-/// time and a rig that stopped looking needs a human to start it again.
-pub const MAX_LOCAL_BIND_ATTEMPTS: u32 = 10;
-
 /// Whether auto-pair should attempt a bind this tick. Pure for testing.
 pub fn should_attempt(armed: bool, already_paired: bool) -> bool {
     armed && !already_paired
@@ -122,30 +85,13 @@ pub fn should_attempt_or_rearm(armed: bool, already_paired: bool, rearm: bool) -
 
 /// Whether the loop should run a bind given the adapter presence. A dongle-less
 /// boot (no injection-capable WFB adapter) must NOT run a bind: it would fail,
-/// count toward the cloud-relay signal, and tell the operator to fall back even
-/// though they simply have not plugged the radio in yet. Skipping without
-/// counting lets the rig keep waiting for the adapter indefinitely and bind the
+/// and the operator has simply not plugged the radio in yet. Skipping lets the rig keep waiting for the adapter indefinitely and bind the
 /// moment it appears. Pure for testing.
 pub fn adapter_ready_to_bind(wfb_adapter_present: bool) -> bool {
     wfb_adapter_present
 }
 
-/// Decide whether the attempt count has reached the cap at which a rig with a
-/// cloud relay configured signals the fallback. Pure for testing.
-pub fn failover_reached(attempt: u32) -> bool {
-    attempt >= MAX_LOCAL_BIND_ATTEMPTS
-}
-
-/// What the failover sidecar should say after a failed local bind: the cloud
-/// relay once the cap is reached on a node that has one configured, nothing new
-/// otherwise. A local-first node has no relay to fall back to, so it never
-/// signals one. Pure for testing.
-pub fn failover_after_failure(attempt: u32, cloud_relay_enabled: bool) -> Option<FailoverState> {
-    (cloud_relay_enabled && failover_reached(attempt)).then_some(FailoverState::CloudRelay)
-}
-
-/// Whether a bind runs this tick. The cloud-relay signal deliberately does not
-/// appear here: signalling the fallback never stops the local loop.
+/// Whether a bind runs this tick.
 ///
 /// A re-arm window stops the normal radio unit, so it opens only while the FC
 /// is provably disarmed (`fc_armed == Some(false)`); an armed or unknown FC
@@ -160,16 +106,6 @@ pub fn bind_this_tick(
 ) -> bool {
     let rearm = rearm && matches!(fc_armed, Some(false));
     should_attempt_or_rearm(armed, already_paired, rearm) && adapter_ready_to_bind(adapter_present)
-}
-
-/// Apply an operator local-retry request: restart the attempt count so the
-/// cloud-relay signal is re-earned from zero. Returns whether a request was
-/// applied. Pure for testing.
-pub fn apply_retry_request(requested: bool, attempt: &mut u32) -> bool {
-    if requested {
-        *attempt = 0;
-    }
-    requested
 }
 
 /// Parse `video.wfb.auto_pair_enabled` out of a config body. Default TRUE: a
@@ -285,54 +221,19 @@ async fn run_latch(
     outcome.rearm
 }
 
-/// Run the auto-pair loop until `shutdown` flips. Drives the bind in-process via
-/// the shared orchestrator. `cloud_relay_enabled` reflects `server.mode`: in
-/// local-first mode the loop never gives up on the local bind.
-pub async fn run(
-    orch: Arc<BindOrchestrator>,
-    role: BindRole,
-    mut shutdown: watch::Receiver<bool>,
-    cloud_relay_enabled: bool,
-) {
-    run_with_failover(
-        orch,
-        role,
-        &mut shutdown,
-        FailoverWriter::new(),
-        cloud_relay_enabled,
-        EventEmitter::new("ados-supervisor"),
-    )
-    .await
-}
-
-/// The loop body with an injectable failover writer (so a test can target a temp
-/// path). Resets the failover sidecar to `local` on start, drives one bind per
-/// armed+unpaired tick forever, flips the sidecar to `cloud_relay` after the
-/// attempt cap *only when a cloud relay is configured*, and persists `local`
-/// again on a successful pair.
-async fn run_with_failover(
-    orch: Arc<BindOrchestrator>,
-    role: BindRole,
-    shutdown: &mut watch::Receiver<bool>,
-    mut failover: FailoverWriter,
-    cloud_relay_enabled: bool,
-    events: EventEmitter,
-) {
+/// Run the auto-pair loop until `shutdown` flips. Drives one bind per
+/// armed+unpaired tick (or latch re-arm) forever through the shared
+/// orchestrator: the peer it is waiting for may come up at any moment, so the
+/// loop never gives up on the local bind.
+pub async fn run(orch: Arc<BindOrchestrator>, role: BindRole, mut shutdown: watch::Receiver<bool>) {
+    let events = EventEmitter::new("ados-supervisor");
     tracing::info!(role = role.as_str(), "auto_pair_supervisor_started");
     // Settle before the first attempt.
     tokio::select! {
         _ = shutdown.changed() => return,
         _ = tokio::time::sleep(START_DELAY) => {}
     }
-    // A fresh run resets the failover sidecar to `local`: an operator who re-armed
-    // auto-pair from the cloud-relay fallback should see the rig retry local bind.
-    // Emit the transition only when the sidecar actually changed (a deduped no-op
-    // write does not spam the store).
-    if failover.sync(FailoverState::Local) {
-        emit_failover(&events, FailoverState::Local);
-    }
-    // Consecutive failed bind attempts; reaching the cap signals the cloud
-    // relay (it never stops the loop).
+    // Consecutive failed bind attempts, for the log.
     let mut attempt: u32 = 0;
     // The per-key proof latch: the only thing that can re-open a bind window on
     // a rig this loop otherwise considers finished.
@@ -341,24 +242,12 @@ async fn run_with_failover(
         if *shutdown.borrow() {
             break;
         }
-        // The operator's "retry local" request: the cloud-relay signal goes
-        // back to local and the attempt count restarts from zero.
-        let retry_requested = ados_protocol::pair_proof::take_local_retry_request_at(
-            &ados_protocol::pair_proof::auto_pair_retry_path(),
-        );
-        if apply_retry_request(retry_requested, &mut attempt) {
-            tracing::info!(role = role.as_str(), "auto_pair_local_retry_requested");
-            if failover.sync(FailoverState::Local) {
-                emit_failover(&events, FailoverState::Local);
-            }
-        }
         let armed = read_armed();
         let fingerprint = key_fingerprint(role);
         let paired = fingerprint.is_some();
-        // A dongle-less boot must not run (and fail) a bind: that would count
-        // toward the cloud-relay signal when the operator has simply not plugged
-        // the radio in yet. Skip without counting so the rig keeps waiting and
-        // binds the moment the adapter appears.
+        // A dongle-less boot must not run (and fail) a bind when the operator
+        // has simply not plugged the radio in yet. Skip so the rig keeps waiting
+        // and binds the moment the adapter appears.
         let adapter_present = adapter_ready_to_bind(crate::hardware::has_wfb_adapter());
         if should_attempt(armed, paired) && !adapter_present {
             tracing::info!(role = role.as_str(), "auto_pair_waiting_for_wfb_adapter");
@@ -366,11 +255,7 @@ async fn run_with_failover(
         // Ask the latch only when a bind could actually run. Stepping it without
         // an adapter would spend an episode on a window that cannot open.
         let rearm = if adapter_present {
-            refreshing(
-                &mut failover,
-                run_latch(&mut latch, role, fingerprint.clone(), &orch, &events),
-            )
-            .await
+            run_latch(&mut latch, role, fingerprint.clone(), &orch, &events).await
         } else {
             false
         };
@@ -398,21 +283,14 @@ async fn run_with_failover(
             // operator round-trip to the ground station's registry to source one
             // from. `None` leaves whatever slot the config already carries, which
             // is the right outcome for a rig re-binding to the same fleet.
-            match refreshing(
-                &mut failover,
-                orch.start_local_bind(role, None, "auto", None, cancel),
-            )
-            .await
+            match orch
+                .start_local_bind(role, None, "auto", None, cancel)
+                .await
             {
                 Ok(session) => {
                     let state = session.get("state").and_then(|s| s.as_str()).unwrap_or("");
                     if state == "paired" {
                         tracing::info!(role = role.as_str(), "auto_pair_bind_completed");
-                        // Stay on the local path; the key-apply step also disarms
-                        // auto-pair so the next tick sees the rig as paired.
-                        if failover.sync(FailoverState::Local) {
-                            emit_failover(&events, FailoverState::Local);
-                        }
                         // Keep the loop alive rather than exiting. A paired rig
                         // costs one cheap evaluation per tick (the key-apply step
                         // disarms auto-pair, so `should_attempt` says no), and the
@@ -423,8 +301,7 @@ async fn run_with_failover(
                         continue;
                     }
                     // A non-paired terminal. An external shutdown aborts the bind
-                    // and breaks below without counting toward failover; otherwise
-                    // this is a real failure worth counting.
+                    // and breaks below; otherwise this is a real failure.
                     if *shutdown.borrow() {
                         tracing::info!(role = role.as_str(), state, "auto_pair_aborted");
                         break;
@@ -436,35 +313,18 @@ async fn run_with_failover(
                         attempt,
                         "auto_pair_attempt_unpaired"
                     );
-                    // Signal the cloud relay only when one is actually
-                    // configured (`server.mode` = cloud / self_hosted); a
-                    // local-first node has nothing to fall back to. Either way
-                    // the loop keeps binding on its fixed interval: the peer it
-                    // is waiting for may come up at any moment.
-                    if let Some(state) = failover_after_failure(attempt, cloud_relay_enabled) {
-                        if failover.sync(state) {
-                            emit_failover(&events, state);
-                            tracing::warn!(attempts = attempt, "wfb_failover_to_cloud_relay");
-                        }
-                    }
                 }
                 Err(BindStartError::Busy) => {
-                    // Another bind path raced us (REST handler, manual CLI). Defer
-                    // without counting toward the failover cap; the busy session
-                    // succeeds or fails and the next tick picks up from there.
+                    // Another bind path raced us (REST handler, manual CLI).
+                    // The busy session succeeds or fails and the next tick picks
+                    // up from there.
                     tracing::info!("auto_pair_busy_retry");
                 }
             }
         }
-        let stop = refreshing(&mut failover, async {
-            tokio::select! {
-                _ = shutdown.changed() => true,
-                _ = tokio::time::sleep(retry_backoff()) => false,
-            }
-        })
-        .await;
-        if stop {
-            break;
+        tokio::select! {
+            _ = shutdown.changed() => break,
+            _ = tokio::time::sleep(retry_backoff()) => {}
         }
     }
 }

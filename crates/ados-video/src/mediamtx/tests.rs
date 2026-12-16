@@ -84,10 +84,10 @@ fn config_has_exact_ports_and_main_path() {
     assert!(v["paths"]["main"].get("sourceOnDemand").is_none());
 }
 
-/// STUN is cloud-relay-only. On a LAN session that connects on host
-/// candidates every entry is pure pre-first-frame handshake latency.
+/// No profile gathers STUN or offers a TCP candidate: every session connects
+/// on host candidates, where each STUN entry is pure pre-first-frame latency.
 #[test]
-fn lan_profiles_carry_no_stun_and_cloud_relay_carries_all_five() {
+fn no_profile_carries_stun_or_a_tcp_candidate() {
     let lan: Vec<String> = vec![];
     let streams = vec![("main".to_string(), "publisher".to_string())];
 
@@ -97,39 +97,13 @@ fn lan_profiles_carry_no_stun_and_cloud_relay_carries_all_five() {
         assert_eq!(
             v["webrtcICEServers2"].as_array().unwrap().len(),
             0,
-            "{profile:?} is a LAN/direct profile and must gather no STUN"
+            "{profile:?} must gather no STUN"
         );
         assert_eq!(
             v["webrtcLocalTCPAddress"], "",
             "{profile:?} must not offer a TCP ICE candidate"
         );
     }
-
-    let yaml = mediamtx_config_yaml(&ConfigParams::new(
-        MediamtxProfile::CloudRelay,
-        &lan,
-        &streams,
-    ));
-    let v: Value = serde_norway::from_str(&yaml).unwrap();
-    let urls: Vec<&str> = v["webrtcICEServers2"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["url"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        urls,
-        vec![
-            "stun:stun.l.google.com:19302",
-            "stun:stun1.l.google.com:19302",
-            "stun:stun2.l.google.com:19302",
-            "stun:stun.cloudflare.com:3478",
-            "stun:global.stun.twilio.com:3478",
-        ]
-    );
-    // A relay may face a UDP-hostile network, so TCP is a legitimate last
-    // resort there and only there.
-    assert_eq!(v["webrtcLocalTCPAddress"], ":8189");
 }
 
 /// THE PARITY GATE.
@@ -244,11 +218,7 @@ fn air_and_ground_agree_on_every_shared_key() {
 fn http_listeners_bind_loopback_and_publish_is_loopback_only() {
     let lan = vec!["192.168.1.50".to_string()];
     let streams = vec![("main".to_string(), "publisher".to_string())];
-    for profile in [
-        MediamtxProfile::Air,
-        MediamtxProfile::Ground,
-        MediamtxProfile::CloudRelay,
-    ] {
+    for profile in [MediamtxProfile::Air, MediamtxProfile::Ground] {
         let v: Value = serde_norway::from_str(&mediamtx_config_yaml(&ConfigParams::new(
             profile, &lan, &streams,
         )))

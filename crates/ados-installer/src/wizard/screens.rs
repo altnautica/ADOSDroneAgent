@@ -19,7 +19,7 @@ mod review;
 mod role;
 mod wifi_flow;
 
-use identity::{name_stage, pair_stage};
+use identity::name_stage;
 use review::review_stage;
 use role::{components_stage, hardware_stage, profile_stage};
 use wifi_flow::wifi_stage;
@@ -64,8 +64,7 @@ pub fn greet(tty: &mut Tty, theme: &Theme) -> bool {
     !matches!(widgets::welcome(tty, theme, &intro), Flow::Abort)
 }
 
-/// One step in the wizard spine. The visible set is profile-dependent
-/// ([`visible_steps`]) so a workstation never walks a pairing screen.
+/// One step in the wizard spine, in [`visible_steps`] order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
     Profile,
@@ -73,7 +72,6 @@ enum Step {
     Components,
     Wifi,
     Name,
-    Pair,
     Review,
 }
 
@@ -86,32 +84,22 @@ impl Step {
             Step::Components => "Features",
             Step::Wifi => "Wi-Fi",
             Step::Name => "Name",
-            Step::Pair => "Pairing",
             Step::Review => "Review",
         }
     }
 }
 
-/// The steps shown for the chosen profile, in order. Pairing is drone /
-/// ground-station only — a workstation runs Mission Control, it does not pair to
-/// it — so it is absent from the walk and from the rail count for that profile.
-fn visible_steps(args: &Args) -> Vec<Step> {
-    let local_only = matches!(
-        args.profile.as_deref(),
-        Some("workstation") | Some("compute")
-    );
-    let mut steps = vec![
+/// The steps shown, in order. Every profile walks the same spine; a node is
+/// added in Mission Control after setup, so there is no pairing step.
+fn visible_steps() -> Vec<Step> {
+    vec![
         Step::Profile,
         Step::Hardware,
         Step::Components,
         Step::Wifi,
         Step::Name,
-    ];
-    if !local_only {
-        steps.push(Step::Pair);
-    }
-    steps.push(Step::Review);
-    steps
+        Step::Review,
+    ]
 }
 
 /// Walk the visible steps with Back navigation. The visible set is recomputed
@@ -127,12 +115,8 @@ pub fn run_stages(
     collected: &mut Collected,
 ) -> Outcome {
     let mut i = 0usize;
+    let steps = visible_steps();
     loop {
-        let steps = visible_steps(args);
-        // Re-clamp in case a profile change shrank the list under the cursor.
-        if i >= steps.len() {
-            i = steps.len() - 1;
-        }
         let step = steps[i];
         tty.set_chrome(i + 1, steps.len(), step.label());
         // Review is terminal-ish: it finishes, cancels, steps back, or jumps to
@@ -156,7 +140,6 @@ pub fn run_stages(
             Step::Components => components_stage(tty, theme, args, hw, extras),
             Step::Wifi => wifi_stage(tty, theme, collected),
             Step::Name => name_stage(tty, theme, args),
-            Step::Pair => pair_stage(tty, theme, args),
             Step::Review => unreachable!("review is handled above"),
         };
         match nav {
@@ -199,8 +182,8 @@ enum ReviewNav {
 /// Let the operator pick any earlier answer to change, instead of stepping back
 /// one screen at a time. Returns the chosen step, or `None` if they backed out
 /// of the picker.
-fn change_answer(tty: &mut Tty, theme: &Theme, args: &Args) -> Option<Step> {
-    let steps: Vec<Step> = visible_steps(args)
+fn change_answer(tty: &mut Tty, theme: &Theme) -> Option<Step> {
+    let steps: Vec<Step> = visible_steps()
         .into_iter()
         .filter(|s| *s != Step::Review)
         .collect();

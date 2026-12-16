@@ -98,7 +98,7 @@ def uninstall(purge: bool, yes: bool) -> None:
 # The macOS workstation daemons registered as per-user LaunchAgents by the
 # installer (macos.rs). `ados-tui` is installed but is not a daemon, so it has no
 # LaunchAgent to boot out. The reverse-DNS labels are `co.ados.<tail>`.
-_MACOS_DAEMONS = ("supervisor", "control", "cloud", "logd")
+_MACOS_DAEMONS = ("supervisor", "control", "logd")
 
 
 def _macos_ados_home() -> Path:

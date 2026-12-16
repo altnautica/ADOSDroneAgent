@@ -15,7 +15,6 @@ export type AgentProfile = "drone" | "ground_station" | "workstation" | "compute
 
 export interface PairingInfoLite {
   profile?: string | null;
-  pairing_code?: string | null;
   paired?: boolean | null;
   device_id?: string | null;
   name?: string | null;

@@ -48,6 +48,8 @@ ados-protocol = { workspace = true, features = ["mavlink"] }
 ados-offload = { workspace = true }
 ados-config = { path = "../ados-config" }
 ados-proc = { path = "../ados-proc" }
+# Tailscale remote access: status, install, login, HTTPS publish, logout.
+ados-tailscale = { path = "../ados-tailscale" }
 # The sensor bus: rig validation against the capture contract, RTCM
 # fragment counting and the one-shot publish the RTCM route injects with.
 ados-sensorbus = { path = "../ados-sensorbus" }

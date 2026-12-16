@@ -36,7 +36,7 @@ SEARCH_SUFFIXES = {".py", ".sh", ".service", ".rules", ".conf", ".yaml", ".yml",
 #: pairing and bring-up services moved to Rust, and eight path constants only
 #: they read were deleted. 55 -> 54: Python stopped matching the board itself
 #: (it reads the native board sidecar), so BOARD_OVERRIDE_PATH lost its reader.
-MIN_CONSTANTS = 54
+MIN_CONSTANTS = 51
 
 
 def _constant_lines() -> dict[str, int]:

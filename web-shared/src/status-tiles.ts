@@ -2,15 +2,15 @@
 // the data it reads, so the tile rules (FC link, pairing) are unit-testable
 // without React.
 
-import { Cloud, Cpu, KeyRound, Radio, Video, Wifi, type LucideIcon } from "lucide-react";
+import { Cpu, Globe, KeyRound, Radio, Video, Wifi, type LucideIcon } from "lucide-react";
 
 import i18n from "./i18n";
 
 import { mspVariant } from "./api/fc-firmware";
 import { summarizeHardware } from "./hardware-summary";
-import { cloudModeLabel } from "./enum-labels";
 import { uplinkKindLabel, videoStateLabel } from "./state-labels";
-import type { SetupStatus } from "./agent-api.generated";
+import type { RemoteAccessSummary, SetupStatus } from "./agent-api.generated";
+import { remoteSummaryView } from "./settings/remote-access";
 import type { DashboardSnapshot } from "./api/types";
 import { fmtBitrate, severityFromState, type Severity } from "./format";
 
@@ -29,8 +29,10 @@ export interface TileInputs {
   /** Heartbeat (`/api/status`) FC identity. */
   fcVariant: string | null | undefined;
   fcReachable: boolean | null | undefined;
-  /** `/api/pairing/info`: the node's real cloud-pair state. Undefined until read. */
-  pairing: { paired: boolean; pairing_code: string | null } | undefined;
+  /** Heartbeat (`/api/status`) remote-access summary. Undefined until read. */
+  remote: RemoteAccessSummary | undefined;
+  /** `/api/pairing/info`: whether a Mission Control owns the node. Undefined until read. */
+  pairing: { paired: boolean } | undefined;
 }
 
 /** A tile whose source is not live: it claims nothing. */
@@ -91,28 +93,45 @@ function hwTile(status: SetupStatus | undefined): Tile {
   };
 }
 
-function pairTile(cloudMode: string | null, code: string, pairing: TileInputs["pairing"]): Tile {
+function pairTile(pairing: TileInputs["pairing"]): Tile {
   const label = i18n.t("panels.tiles.pair");
-  // Pairing state not live: claim nothing (a still-live cloud mode does not
-  // stand in for it).
+  // Pairing state not live: claim nothing.
   if (pairing === undefined) return unknownTile(label, KeyRound);
-  // LAN pairing works in every cloud mode, so a paired node reads paired first.
-  if (pairing?.paired === true) {
-    return { label, icon: KeyRound, value: i18n.t("panels.tiles.paired"), sub: i18n.t("panels.tiles.linked"), severity: "ok" };
-  }
-  // In local mode with no pairing code there is nothing to show.
-  if (cloudMode === "local" && !code) {
-    return { label, icon: KeyRound, value: i18n.t("panels.tiles.notApplicable"), sub: i18n.t("panels.tiles.localMode"), severity: "idle" };
-  }
-  if (!pairing.paired) {
-    return code
-      ? { label, icon: KeyRound, value: code, sub: i18n.t("panels.tiles.codeRotates"), severity: "info" }
-      : { label, icon: KeyRound, value: "—", sub: i18n.t("panels.tiles.unpaired"), severity: "idle" };
-  }
-  return unknownTile(label, KeyRound);
+  return pairing.paired
+    ? { label, icon: KeyRound, value: i18n.t("panels.tiles.paired"), sub: i18n.t("panels.tiles.linked"), severity: "ok" }
+    : { label, icon: KeyRound, value: "—", sub: i18n.t("panels.tiles.unpaired"), severity: "idle" };
 }
 
-export function buildTiles({ snapshot: s, status: cfg, fcVariant, fcReachable, pairing }: TileInputs): Tile[] {
+/** REM: how the node is reached from off its own network. */
+function remoteTile(remote: TileInputs["remote"]): Tile {
+  const label = i18n.t("panels.tiles.rem");
+  const view = remoteSummaryView(remote);
+  if (!view) return unknownTile(label, Globe);
+  if (view.kind === "off") {
+    return { label, icon: Globe, value: i18n.t("panels.tiles.off"), sub: i18n.t("panels.tiles.lanOnly"), severity: "idle" };
+  }
+  if (view.kind === "cloudflare") {
+    return { label, icon: Globe, value: i18n.t("remoteAccess.cloudflare"), sub: i18n.t("panels.tiles.tunnel"), severity: "ok" };
+  }
+  const value = i18n.t("remoteAccess.tailscale.title");
+  switch (view.state) {
+    case "running":
+      return {
+        label,
+        icon: Globe,
+        value,
+        sub: view.url ? i18n.t("panels.tiles.https") : i18n.t("panels.tiles.tailnetOnly"),
+        severity: "ok",
+        title: view.url ?? undefined,
+      };
+    case "waiting_approval":
+      return { label, icon: Globe, value, sub: i18n.t("panels.tiles.awaitingApproval"), severity: "warn" };
+    default:
+      return { label, icon: Globe, value, sub: i18n.t("panels.tiles.notConnected"), severity: "idle" };
+  }
+}
+
+export function buildTiles({ snapshot: s, status: cfg, fcVariant, fcReachable, remote, pairing }: TileInputs): Tile[] {
   const vState = s?.video?.state ?? "unknown";
   const vBitrate = s?.video?.bitrate_kbps ?? 0;
   const vid: Tile = !s
@@ -137,24 +156,5 @@ export function buildTiles({ snapshot: s, status: cfg, fcVariant, fcReachable, p
     severity: uplink && uplink !== "—" ? "ok" : "idle",
   };
 
-  // CLD — the operator's chosen cloud posture. The relay's live link state is
-  // not reported to this dashboard, so the tile states the posture only.
-  const cloudMode = s?.cloud?.mode ?? cfg?.cloud_choice?.mode ?? null;
-  const cld: Tile = {
-    label: i18n.t("panels.tiles.cld"),
-    icon: Cloud,
-    value: cloudMode ? cloudModeLabel(cloudMode) : "—",
-    sub: cloudMode === "local" ? i18n.t("panels.tiles.noRelay") : cloudMode ? i18n.t("panels.tiles.relayConfigured") : "—",
-    severity: "idle",
-  };
-
-  const code = pairing?.pairing_code || s?.cloud?.pairing_code || "";
-  return [
-    fcTile(s, fcVariant, fcReachable),
-    hwTile(cfg),
-    vid,
-    net,
-    cld,
-    pairTile(cloudMode, code, pairing),
-  ];
+  return [fcTile(s, fcVariant, fcReachable), hwTile(cfg), vid, net, remoteTile(remote), pairTile(pairing)];
 }

@@ -116,7 +116,6 @@ profiles:
   tier: pro
   max_features:
     - mavlink_proxy
-    - mqtt_gateway
     - video_pipeline
     - rest_api
     - wifi_ap

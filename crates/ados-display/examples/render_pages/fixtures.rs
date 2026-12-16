@@ -4,9 +4,9 @@
 //! administered.
 
 use ados_display::pages::{
-    CloudCtx, DeviceCtx, DiagnosticsCtx, DroneCtx, FcCtx, HardwareItem, HopEntry, HoppingCtx,
-    LinkCtx, MeshCtx, MeshPeer, NetworkCtx, PageContext, PairedDroneCtx, PairingCtx, RoleCtx,
-    SystemCtx, UplinkCtx, VideoCtx, WifiClientCtx,
+    DeviceCtx, DiagnosticsCtx, DroneCtx, FcCtx, HardwareItem, HopEntry, HoppingCtx, LinkCtx,
+    MeshCtx, MeshPeer, NetworkCtx, PageContext, PairedDroneCtx, PairingCtx, RemoteCtx, RoleCtx,
+    SystemCtx, TailscaleReach, UplinkCtx, VideoCtx, WifiClientCtx,
 };
 /// Build a 60-sample series that wanders around `base` with amplitude `amp`, so
 /// the sparkline / battery-trend surfaces have a believable wave to draw rather
@@ -21,7 +21,7 @@ fn wave(base: f64, amp: f64) -> Vec<Option<f64>> {
 }
 
 /// A paired, link-up ground station with a live drone, an up mesh, a reachable
-/// cellular uplink, and a cloud relay bound to Mission Control. This is the
+/// cellular uplink, Mission Control paired, and the node published on its tailnet. This is the
 /// "everything connected" frame every status page should render richly.
 pub fn connected_context() -> PageContext {
     PageContext {
@@ -81,18 +81,14 @@ pub fn connected_context() -> PageContext {
             gps_satellites_visible: Some(17),
             battery_history: wave(78.0, 5.0),
         },
-        cloud: CloudCtx {
+        remote: RemoteCtx {
             paired: true,
-            pair_code: Some("7QX4M2".to_string()),
-            latency_ms: Some(48.0),
-            rtt_ms: Some(96.0),
-            broadcasting: true,
-            mqtt_state: Some("connected".to_string()),
-            http_state: Some("ok".to_string()),
-            drone_id: Some("ados-58c27faf".to_string()),
+            tailscale: TailscaleReach::Running,
+            tailscale_name: Some("drone-1.example-tailnet.ts.net".to_string()),
+            tailscale_ip: Some("100.64.0.1".to_string()),
+            tailscale_url: Some("https://drone-1.example-tailnet.ts.net".to_string()),
         },
         pairing: PairingCtx {
-            code: Some("7QX4M2".to_string()),
             window_active: false,
             window_remaining_seconds: None,
         },
@@ -238,7 +234,7 @@ pub fn connected_context() -> PageContext {
                 "WARN  net: cellular signal weak (rsrp=-84)".to_string(),
                 "INFO  mesh: 2 peers, gateway ados-aa11bb22".to_string(),
                 "INFO  video: mediamtx path ready, 4.1 Mbps in".to_string(),
-                "INFO  cloud: mqtt connected, rtt 96 ms".to_string(),
+                "INFO  tailscale: published at https://drone-1.example-tailnet.ts.net".to_string(),
             ],
         },
         ..PageContext::default()
@@ -246,8 +242,7 @@ pub fn connected_context() -> PageContext {
 }
 
 /// A fresh-boot, unpaired ground station: no link, no drone, the setup wizard
-/// still open, an active local pairing window, and the cloud relay broadcasting
-/// a pair code. Exercises every page's empty / waiting / unpaired branch.
+/// still open, an active local pairing window, and Tailscale not installed. Exercises every page's empty / waiting / unpaired branch.
 pub fn unpaired_context() -> PageContext {
     PageContext {
         lan_host: Some("ados-9f2c1a.local".to_string()),
@@ -268,16 +263,12 @@ pub fn unpaired_context() -> PageContext {
             battery_history: Vec::new(),
             ..FcCtx::default()
         },
-        cloud: CloudCtx {
+        remote: RemoteCtx {
             paired: false,
-            pair_code: Some("4KD9TZ".to_string()),
-            broadcasting: true,
-            mqtt_state: Some("connecting".to_string()),
-            http_state: Some("connecting".to_string()),
-            ..CloudCtx::default()
+            tailscale: TailscaleReach::Absent,
+            ..RemoteCtx::default()
         },
         pairing: PairingCtx {
-            code: Some("4KD9TZ".to_string()),
             window_active: true,
             window_remaining_seconds: Some(118.0),
         },
@@ -382,7 +373,7 @@ pub fn unpaired_context() -> PageContext {
                 "INFO  bootstrap: first boot, profile=ground_station".to_string(),
                 "WARN  radio: no WFB adapter present".to_string(),
                 "INFO  setup: captive portal up on 192.168.4.1".to_string(),
-                "INFO  cloud: broadcasting pair code 4KD9TZ".to_string(),
+                "INFO  setup: add this node in Mission Control at ados-9f2c1a.local".to_string(),
             ],
         },
         ..PageContext::default()

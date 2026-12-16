@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link2, Unlink, Plus, Smartphone } from "lucide-react";
+import { Copy, Link2, Unlink, Smartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { RfLinkCard } from "@/components/pairing/rf-link-card";
@@ -8,10 +8,7 @@ import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
-  useAcceptCode,
   useDecidePhoneInvite,
   usePairingInfo,
   usePhoneInvites,
@@ -20,9 +17,34 @@ import {
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { nodeSubject } from "@ados/web-shared/enum-labels.ts";
 
-function MaskedCode({ code }: { code: string }) {
+/** The address Mission Control adds this node by, with a copy button. */
+function AddInMissionControl({ host }: { host: string }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
   return (
-    <div className="font-mono text-3xl tracking-[0.4em] py-2 select-all">{code}</div>
+    <div className="space-y-1.5">
+      <p className="text-sm">{t("pairing.page.addInMissionControl")}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="rounded bg-muted/40 px-2 py-1 font-mono text-sm select-all">{host}</code>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(host);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1200);
+            } catch {
+              /* clipboard refused; the address stays selectable */
+            }
+          }}
+        >
+          <Copy className="h-3.5 w-3.5" />
+          {copied ? t("pairing.page.copied") : t("pairing.page.copy")}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{t("pairing.page.addHint")}</p>
+    </div>
   );
 }
 
@@ -96,55 +118,6 @@ function PhoneReceiversCard() {
   );
 }
 
-function AcceptCodeForm() {
-  const { t } = useTranslation();
-  const [value, setValue] = useState("");
-  const accept = useAcceptCode();
-
-  const onSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!value.trim()) return;
-    try {
-      await accept.mutateAsync(value.trim());
-      setValue("");
-    } catch {
-      // Error surfaced via accept.isError
-    }
-  };
-
-  return (
-    <form onSubmit={onSubmit} className="space-y-2">
-      <Label htmlFor="paste-code">{t("pairing.accept.label")}</Label>
-      <div className="flex items-center gap-2">
-        <Input
-          id="paste-code"
-          placeholder={t("pairing.accept.placeholder")}
-          maxLength={12}
-          value={value}
-          onChange={(e) => setValue(e.target.value.toUpperCase())}
-        />
-        <Button
-          type="submit"
-          variant="default"
-          size="default"
-          disabled={!value.trim() || accept.isPending}
-        >
-          <Plus className="h-3.5 w-3.5" />
-          {t("pairing.accept.pair")}
-        </Button>
-      </div>
-      {accept.isError && (
-        <p className="text-xs text-destructive">
-          {t("pairing.accept.failed")}
-        </p>
-      )}
-      {accept.isSuccess && (
-        <p className="text-xs text-ok">{t("pairing.accept.success")}</p>
-      )}
-    </form>
-  );
-}
-
 export function PairingRoute() {
   const { t } = useTranslation();
   const info = usePairingInfo();
@@ -209,13 +182,7 @@ export function PairingRoute() {
             ) : (
               <div className="space-y-2">
                 <Badge variant="info">{t("pairing.page.awaiting")}</Badge>
-                {info.data.pairing_code ? (
-                  <MaskedCode code={info.data.pairing_code} />
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    {t("pairing.page.codeHidden")}
-                  </p>
-                )}
+                <AddInMissionControl host={info.data.mdns_host || window.location.host} />
               </div>
             ))}
           {unpair.isError && (
@@ -225,17 +192,6 @@ export function PairingRoute() {
       </Card>
 
       {(profile === "drone" || profile === "ground_station") && <RfLinkCard />}
-
-      {!paired && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("pairing.accept.cardTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <AcceptCodeForm />
-          </CardContent>
-        </Card>
-      )}
 
       {profile === "ground_station" && <PhoneReceiversCard />}
 

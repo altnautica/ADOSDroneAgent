@@ -66,12 +66,13 @@ use ados_protocol::ws_ticket::{now_unix, WsTicketIssuer};
 mod edge;
 mod edge_util;
 mod listener;
+pub mod proxy_protocol;
 mod ws_ticket;
 
 #[cfg(test)]
 use edge::McpDecision;
 use edge::{tcp_edge, EdgeAuth};
-pub use listener::{bind_tcp, serve_tcp, BindScope};
+pub use listener::{bind_proxy_protocol, bind_tcp, serve_proxy_protocol, serve_tcp, BindScope};
 #[cfg(unix)]
 pub use listener::{bind_unix, serve_unix};
 pub use ws_ticket::MEDIA_SESSION_QUERY_KEY;
@@ -143,6 +144,15 @@ const MAX_REMOTE_LOOPBACK_CONNS: usize = 64;
 /// How long a connection may take to deliver a request head, including the
 /// idle wait for the next request on a kept-alive connection.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The loopback address the tailnet HTTPS publish forwards to, with a PROXY v2
+/// header in front of every connection (see [`proxy_protocol`]).
+pub const PROXY_PROTOCOL_ADDR: SocketAddr =
+    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 8443));
+
+/// How long a connection to [`PROXY_PROTOCOL_ADDR`] has to deliver its PROXY
+/// header.
+const PROXY_HEADER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The largest request body the HMAC gate buffers to verify. The signed
 /// mutations are JSON commands and config writes, far below this.

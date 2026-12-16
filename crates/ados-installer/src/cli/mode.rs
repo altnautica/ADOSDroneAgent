@@ -1,10 +1,9 @@
 //! Resolve the install run-mode from parsed arguments.
 //!
 //! The mode picks which step chain the installer assembles. The resolution
-//! combines the parsed flags with the caller's install-presence probe result: a
-//! bare pair code on an already-installed box resolves to `PairOnly` (a fast
-//! re-pair), while the same invocation on a fresh box resolves to
-//! `FreshInstall` (which pairs at the end of the chain).
+//! combines the parsed flags with the caller's install-presence probe result:
+//! a flagless run on an already-installed box resolves to `Upgrade`, the same
+//! invocation on a fresh box to `FreshInstall`.
 
 use ados_term::progress::ModeFlags;
 
@@ -28,8 +27,6 @@ pub enum RunMode {
     Upgrade,
     /// `--force`: clear checkpoints and reinstall from scratch.
     ForceReinstall,
-    /// Re-pair only against an already-installed agent (no install work).
-    PairOnly,
     /// Remove the agent.
     Uninstall,
     /// Print install status and exit.
@@ -41,10 +38,7 @@ impl RunMode {
     /// (status, uninstall) first, then force, then upgrade, else a fresh
     /// install or — on a box that already carries an install — an upgrade.
     ///
-    /// `already_installed` is the result of the install-presence probe. A bare
-    /// pair code against an existing install with neither `--force` nor
-    /// `--upgrade` is a `PairOnly`; on a fresh box the same pair code falls
-    /// through to `FreshInstall` (which pairs at the end of the chain).
+    /// `already_installed` is the result of the install-presence probe.
     ///
     /// A FLAGLESS re-run on an installed box is an `Upgrade`, not a
     /// `FreshInstall`. It used to resolve to `FreshInstall`, which does not
@@ -63,10 +57,6 @@ impl RunMode {
         }
         if args.force {
             return RunMode::ForceReinstall;
-        }
-        // A pair-only run: an existing install, a pair code, and no reinstall.
-        if already_installed && args.pair.is_some() && !args.upgrade {
-            return RunMode::PairOnly;
         }
         if args.upgrade || already_installed {
             return RunMode::Upgrade;
@@ -172,19 +162,5 @@ mod tests {
             RunMode::resolve(&Args::default(), false),
             RunMode::FreshInstall
         );
-    }
-
-    #[test]
-    fn pair_code_on_existing_install_is_pair_only() {
-        let a = Args {
-            pair: Some("CODE".to_string()),
-            ..Args::default()
-        };
-        assert_eq!(RunMode::resolve(&a, true), RunMode::PairOnly);
-        // Same flags but not yet installed → a fresh install (pairs at the end).
-        assert_eq!(RunMode::resolve(&a, false), RunMode::FreshInstall);
-        // With --force the pair code does not short-circuit to PairOnly.
-        let forced = Args { force: true, ..a };
-        assert_eq!(RunMode::resolve(&forced, true), RunMode::ForceReinstall);
     }
 }

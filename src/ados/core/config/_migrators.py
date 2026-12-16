@@ -237,21 +237,38 @@ def apply_drop_retired_security_blocks(raw: dict[str, Any]) -> bool:
     return bool(removed)
 
 
-def apply_mqtt_username_device_id(raw: dict[str, Any]) -> bool:
-    """Drop the ``server.mqtt_username: "ados"`` older installers recorded.
+# The cloud-relay keys older builds wrote: the whole ``server`` block (relay
+# posture, backend URLs, MQTT transport, log-export gate), the pairing-backend
+# and beacon keys under ``pairing``, and the video relay URL. Nothing reads them
+# any more; a node is local-first and reached over the operator's own network.
+_RETIRED_PAIRING_KEYS = (
+    "convex_url",
+    "beacon_interval",
+    "beacon_enabled",
+    "heartbeat_interval",
+)
 
-    The gateway authenticates as the bare device id unless a username is
-    configured, because the broker ACL ``ados/%u/#`` keys on it. Every node
-    installed while ``"ados"`` was the written default carries it in its own
-    config, so it would keep publishing under a username the ACL rejects.
-    One-shot for the same reason as :func:`apply_ws_proxy_enforce_default`:
-    an operator who sets ``"ados"`` afterwards means it.
+
+def apply_drop_retired_cloud_blocks(raw: dict[str, Any]) -> bool:
+    """Remove the retired cloud-relay keys.
+
+    Drops ``server``, the cloud keys under ``pairing`` and
+    ``video.cloud_relay_url``. Idempotent: a node without them is left
+    untouched, and the keys no longer exist in the schema, so there is no
+    operator value to preserve.
     """
-    server = raw.get("server")
-    if not isinstance(server, dict) or server.get("mqtt_username") != "ados":
-        return False
-    server.pop("mqtt_username", None)
-    return True
+    removed = raw.pop("server", None) is not None
+    pairing = raw.get("pairing")
+    if isinstance(pairing, dict):
+        for key in _RETIRED_PAIRING_KEYS:
+            if key in pairing:
+                del pairing[key]
+                removed = True
+    video = raw.get("video")
+    if isinstance(video, dict) and "cloud_relay_url" in video:
+        del video["cloud_relay_url"]
+        removed = True
+    return removed
 
 
 def apply_kiosk_enabled_default(raw: dict[str, Any]) -> bool:
@@ -339,6 +356,7 @@ NORMALISERS: tuple[tuple[str, Migration], ...] = (
     ("gs_ui_from_legacy_json", apply_gs_ui_from_legacy_json),
     ("api_from_scripting", apply_api_from_scripting),
     ("drop_retired_security_blocks", apply_drop_retired_security_blocks),
+    ("drop_retired_cloud_blocks", apply_drop_retired_cloud_blocks),
 )
 
 # One-shot cleanups. These *remove* a recorded value, which is only correct
@@ -348,7 +366,6 @@ NORMALISERS: tuple[tuple[str, Migration], ...] = (
 ONE_SHOTS: tuple[tuple[str, Migration], ...] = (
     ("ws_proxy_enforce_default", apply_ws_proxy_enforce_default),
     ("raw_proxy_enforce_default", apply_raw_proxy_enforce_default),
-    ("mqtt_username_device_id", apply_mqtt_username_device_id),
     ("kiosk_enabled_default", apply_kiosk_enabled_default),
     ("mac_pin_overrides_adapter_keys", apply_mac_pin_overrides_to_adapter_keys),
 )

@@ -25,7 +25,7 @@ INFO|ados.api|paired session opened from Mission Control
 WARNING|ados.health|cpu_thermal 61.2 °C above the 60 °C notice level
 INFO|ados.health|cpu_thermal back to 55.8 °C
 INFO|ados.mavlink|mode STABILIZE
-INFO|ados.cloud|telemetry relay connected
+INFO|ados.control|tailnet HTTPS address published
 WARNING|ados.wfb|loss 2.1 % over the last 5 s
 INFO|ados.wfb|loss back under 1 %
 INFO|ados.video|viewer joined over WHEP
@@ -35,7 +35,7 @@ INFO|ados.mavlink|GPS 3D fix, 14 satellites
 INFO|ados.api|config write discovery.mdns_enabled = true
 INFO|ados.mavlink|EKF origin set
 INFO|ados.mavlink|home position set
-INFO|ados.cloud|heartbeat acknowledged
+INFO|ados.control|status read over the tailnet
 INFO|ados.video|bitrate 6000 kbit/s held, link healthy
 INFO|ados.wfb|RSSI -52 dBm, SNR 28 dB
 INFO|ados.health|all checks passing";
@@ -150,7 +150,7 @@ pub(super) fn system() -> Vec<(ResourceId, Value)> {
             ResourceId::Services,
             json!({"systemd_available": true, "services": [
                 svc("ados-supervisor", 18.2), svc("ados-api", 46.9), svc("ados-mavlink", 21.4),
-                svc("ados-video", 38.5), svc("ados-wfb", 9.8), svc("ados-cloud", 24.1),
+                svc("ados-video", 38.5), svc("ados-wfb", 9.8),
                 svc("ados-health", 12.6), svc("ados-plugins", 15.3), svc("ados-discovery", 6.2),
                 svc("ados-vision", 61.7), svc("ados-logd", 8.4)
             ]}),

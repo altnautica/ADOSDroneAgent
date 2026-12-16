@@ -159,23 +159,6 @@ impl HostServices for RealHost {
         self.relay_rig_write(args).await
     }
 
-    async fn cloud_publish(
-        &self,
-        plugin_id: &str,
-        args: &Value,
-        granted_caps: &BTreeSet<String>,
-    ) -> Result<HostResult, HostError> {
-        self.publish_to_cloud(plugin_id, args, granted_caps).await
-    }
-
-    async fn cloud_records_put(
-        &self,
-        plugin_id: &str,
-        args: &Value,
-    ) -> Result<HostResult, HostError> {
-        self.put_cloud_record(plugin_id, args).await
-    }
-
     async fn radio_aux_stream_send(
         &self,
         plugin_id: &str,

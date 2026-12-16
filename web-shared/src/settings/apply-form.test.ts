@@ -20,26 +20,26 @@ describe("confirm gate", () => {
 describe("sectionVerdict", () => {
   const reply = (overall: boolean, ok: boolean, extra: Partial<ApplyResponse["sections"][string]> = {}): ApplyResponse => ({
     overall,
-    sections: { cloud: { ok, message: "", ...extra } },
+    sections: { network: { ok, message: "", ...extra } },
     rolled_back: [],
   });
 
   it("needs both overall and the section ok", () => {
-    expect(sectionVerdict(reply(true, true), "cloud").ok).toBe(true);
-    expect(sectionVerdict(reply(false, true), "cloud").ok).toBe(false);
-    expect(sectionVerdict(reply(true, false), "cloud").ok).toBe(false);
+    expect(sectionVerdict(reply(true, true), "network").ok).toBe(true);
+    expect(sectionVerdict(reply(false, true), "network").ok).toBe(false);
+    expect(sectionVerdict(reply(true, false), "network").ok).toBe(false);
     expect(sectionVerdict(reply(true, true), "profile").ok).toBe(false);
-    expect(sectionVerdict(null, "cloud").ok).toBe(false);
+    expect(sectionVerdict(null, "network").ok).toBe(false);
   });
 
   it("passes the agent's message through and treats an empty one as absent", () => {
-    expect(sectionVerdict(reply(true, false, { message: "busy" }), "cloud").message).toBe("busy");
-    expect(sectionVerdict(reply(true, true), "cloud").message).toBeNull();
+    expect(sectionVerdict(reply(true, false, { message: "busy" }), "network").message).toBe("busy");
+    expect(sectionVerdict(reply(true, true), "network").message).toBeNull();
   });
 
   it("reports restart_required only on success", () => {
     const data = { restart_required: true };
-    expect(sectionVerdict(reply(true, true, { data }), "cloud").restartRequired).toBe(true);
-    expect(sectionVerdict(reply(false, true, { data }), "cloud").restartRequired).toBe(false);
+    expect(sectionVerdict(reply(true, true, { data }), "network").restartRequired).toBe(true);
+    expect(sectionVerdict(reply(false, true, { data }), "network").restartRequired).toBe(false);
   });
 });

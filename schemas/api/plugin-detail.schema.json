@@ -74,6 +74,17 @@
         "status": {
           "$ref": "#/$defs/PluginStatus"
         },
+        "update_available": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PluginUpdateAvailable"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A newer registry version this install has not taken (one the operator\nmust approve, or any newer version of a pinned install or one with\nauto-update off); `null` when it is current or unchecked."
+        },
         "version": {
           "type": "string"
         }
@@ -90,7 +101,8 @@
         "enabled_at",
         "failure_reason",
         "permissions",
-        "revocation_pending"
+        "revocation_pending",
+        "update_available"
       ],
       "type": "object"
     },
@@ -233,6 +245,18 @@
         "incompatible"
       ],
       "type": "string"
+    },
+    "PluginUpdateAvailable": {
+      "description": "A newer version the registry publishes for an install.",
+      "properties": {
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

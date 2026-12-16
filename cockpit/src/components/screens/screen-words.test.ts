@@ -207,13 +207,13 @@ describe("System", () => {
   });
 });
 
-describe("cloud unpair refusal words", () => {
+describe("owner unpair refusal words", () => {
   it("names the unpair, not a radio change", () => {
     expect(i18n.t("cockpit.pair.unpairArmed")).toContain("Unpairing waits");
     expect(i18n.t("cockpit.pair.unpairArmedUnknown")).toContain("Unpairing waits");
     const src = readFileSync(path.resolve(__dirname, "pair-screen.tsx"), "utf8");
-    const cloud = src.slice(src.indexOf("const unpairOwner"), src.indexOf("return (", src.indexOf("const unpairOwner")));
-    expect(cloud).toContain("cockpit.pair.unpairArmed");
-    expect(cloud).not.toContain("cockpit.radio.");
+    const owner = src.slice(src.indexOf("const unpairOwner"), src.indexOf("return (", src.indexOf("const unpairOwner")));
+    expect(owner).toContain("cockpit.pair.unpairArmed");
+    expect(owner).not.toContain("cockpit.radio.");
   });
 });

@@ -1,1 +1,0 @@
-import{C as e,T as t}from"./vendor-CSJwdFkr.js";function n(...n){return e(t(n))}export{n as t};

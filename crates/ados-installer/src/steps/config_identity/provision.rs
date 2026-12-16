@@ -1,17 +1,17 @@
-//! The side-effecting provisioning steps: device id, config files, hostname, pairing and overlays.
+//! The side-effecting provisioning steps: device id, config files, hostname and overlays.
 
 use std::path::Path;
 
 use ados_term::exec;
 
 use crate::ctx::Ctx;
-use crate::env::{CONFIG_YAML, DEVICE_ID_FILE, PAIRING_JSON, PROFILE_CONF};
+use crate::env::{CONFIG_YAML, DEVICE_ID_FILE, PROFILE_CONF};
 
 use super::render::{
-    cutover_note_body, default_config_yaml, default_display_arg, mint_pending_api_key,
-    pairing_json, profile_conf_body, rewrite_hosts_body, slugify_hostname, CUTOVER_NOTE_PATH,
+    cutover_note_body, default_config_yaml, default_display_arg, profile_conf_body,
+    rewrite_hosts_body, slugify_hostname, CUTOVER_NOTE_PATH,
 };
-use super::{now_epoch, set_mode};
+use super::set_mode;
 
 /// Mint or read the stable 12-hex device id. Never overwrites an existing id
 /// (the running agent's identity is derived from it). Prefers the kernel UUID
@@ -92,14 +92,12 @@ pub(super) fn default_agent_name(device_id: &str) -> String {
 /// `agent.device_id` an older install left there is harmless: every reader
 /// resolves the identity file first.
 ///
-/// `server_mode` (`local` local-first / `cloud` reach-from-anywhere) and
-/// `region` (an ISO country code, or `None` for the unrestricted default) come
-/// from the operator's onboarding choices.
+/// `region` (an ISO country code, or `None` for the unrestricted default) comes
+/// from the operator's onboarding choice.
 pub(super) fn write_default_config(
     device_id: &str,
     name: Option<&str>,
     profile: &str,
-    server_mode: &str,
     region: Option<&str>,
 ) {
     let path = Path::new(CONFIG_YAML);
@@ -123,15 +121,7 @@ pub(super) fn write_default_config(
     } else {
         String::new()
     };
-    let body = default_config_yaml(
-        device_id,
-        &agent_name,
-        profile,
-        &fc_port,
-        server_mode,
-        region,
-        &ack_at,
-    );
+    let body = default_config_yaml(device_id, &agent_name, profile, &fc_port, region, &ack_at);
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -224,21 +214,6 @@ fn rewrite_hosts_127_0_1_1(slug: &str) {
     if new != current {
         let _ = std::fs::write(path, new);
     }
-}
-
-/// Persist the pairing material from `--pair CODE`.
-pub(super) fn write_pairing(code: &str) {
-    let path = Path::new(PAIRING_JSON);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let pending_api_key = mint_pending_api_key();
-    let body = pairing_json(code, now_epoch(), pending_api_key.as_deref());
-    if let Err(e) = crate::env::write_atomic_durable(path, body.as_bytes(), Some(0o600)) {
-        tracing::warn!(error = %e, "writing pairing.json failed");
-        return;
-    }
-    tracing::info!(code = %code.to_ascii_uppercase(), "pairing code written");
 }
 
 /// Delegate the display + camera overlay provisioning to the brick-safe driver

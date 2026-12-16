@@ -269,35 +269,6 @@ class PeripheralRegistry:
         data["last_seen"] = last_seen
         return data
 
-    def states(self) -> list[dict]:
-        """Compact connection-status array for the cloud heartbeat.
-
-        Mirrors ``list()`` but trims the manifest body to just the
-        ``id`` + ``connected`` + ``last_seen`` fields the GCS drone
-        card cares about. Saves bytes per heartbeat at 5 s cadence
-        compared to serializing the full manifest list.
-
-        Note: the heartbeat runs in the ``ados-cloud`` process while
-        ``/api/v1/peripherals`` runs in ``ados-api``. Each process
-        owns its own registry singleton (and therefore its own 5 s
-        probe cache), so the dashboard's local state may diverge
-        from the cloud heartbeat's view by up to 5 s. Acceptable
-        skew given the cache is the cost-bounding mechanism.
-        """
-        with self._lock:
-            ordered = [self._by_id[pid] for pid in self._order if pid in self._by_id]
-        out: list[dict] = []
-        for manifest in ordered:
-            connected, last_seen = self._cached_state(manifest)
-            out.append(
-                {
-                    "id": manifest.id,
-                    "connected": connected,
-                    "last_seen": last_seen,
-                }
-            )
-        return out
-
     def list(self) -> list[dict]:
         """Return every registered manifest with live connection status."""
         with self._lock:

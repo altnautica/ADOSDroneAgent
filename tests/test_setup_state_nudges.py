@@ -59,12 +59,12 @@ def test_ack_nudge_survives_other_state_mutations(
 
     setup_state.ack_nudge("cloud_posture_default_changed")
     setup_state.mark_setup_skipped()
-    setup_state.mark_skipped("pair")
+    setup_state.mark_skipped("mavlink")
 
     final = setup_state.read_state()
     assert final.acked_nudges == {"cloud_posture_default_changed"}
     assert final.setup_skipped is True
-    assert "pair" in final.skipped_steps
+    assert "mavlink" in final.skipped_steps
 
 
 def test_read_state_drops_corrupted_acked_nudges_field(

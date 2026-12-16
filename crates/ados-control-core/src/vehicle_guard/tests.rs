@@ -34,7 +34,6 @@ const NON_FLIGHT: &[(&str, &str)] = &[
     ("GET", "/api/status"),
     ("GET", "/api/commands"),
     ("POST", "/api/mavlink/signing/enroll-fc"),
-    ("POST", "/api/logs/push"),
 ];
 
 fn state_for_profile(profile: &str) -> (tempfile::TempDir, AppState) {

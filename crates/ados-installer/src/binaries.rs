@@ -85,7 +85,7 @@ const LINK: &[&str] = &["drone", "ground_station"];
 /// The profiles with a local access point, status panel and buttons.
 const GS_VISOR: &[&str] = &["ground_station", "visor"];
 /// Every profile, including the workstation-class nodes. Used for the
-/// profile-agnostic core services every node needs (orchestrator, cloud relay,
+/// profile-agnostic core services every node needs (orchestrator,
 /// control front, plugin host, logging, TUI) so a `--profile workstation` or
 /// `--profile compute` install fetches them too.
 const ANY: &[&str] = ados_protocol::contracts::PROFILES;
@@ -94,8 +94,7 @@ const ANY: &[&str] = ados_protocol::contracts::PROFILES;
 ///
 /// Gate rationale: the agent cannot do its job without the orchestrator
 /// (`ados-supervisor`), the MAVLink router (`ados-mavlink-router`), the video
-/// pipeline (`ados-video`), the cloud-relay transport (`ados-cloud`), the
-/// vision host (`ados-vision`), or the LAN front (`ados-control`), so those are
+/// pipeline (`ados-video`), the vision host (`ados-vision`), or the LAN front (`ados-control`), so those are
 /// `Hard`. The router is the sole command-and-control path to the flight
 /// controller — the packaged Python MAVLink service it replaced is gone, so a
 /// missing router leaves the Core MAVLink unit crash-looping with no FC
@@ -172,13 +171,6 @@ pub const PREBUILT: &[PrebuiltBinary] = &[
         service: "ados-plugin-host",
         dest: "/opt/ados/bin/ados-plugin-host",
         gate: Gate::BestEffort,
-        asset_stem: None,
-        profiles: ANY,
-    },
-    PrebuiltBinary {
-        service: "ados-cloud",
-        dest: "/opt/ados/bin/ados-cloud",
-        gate: Gate::Hard,
         asset_stem: None,
         profiles: ANY,
     },

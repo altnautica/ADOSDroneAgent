@@ -70,11 +70,10 @@ fn both_profiles_fetch_the_config_tunnel_binary() {
 fn workstation_class_profiles_fetch_the_cores() {
     for profile in ["workstation", "compute"] {
         let svcs: Vec<&str> = for_profile(profile).iter().map(|b| b.service).collect();
-        // The orchestrator, cloud relay, control front (LAN pairing), plugin
+        // The orchestrator, control front (LAN pairing), plugin
         // host, logging, and TUI.
         for svc in [
             "ados-supervisor",
-            "ados-cloud",
             "ados-control",
             "ados-plugin-host",
             "ados-logd",

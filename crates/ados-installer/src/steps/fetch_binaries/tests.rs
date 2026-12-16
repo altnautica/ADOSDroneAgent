@@ -5,12 +5,11 @@ use crate::checkpoint::Checkpoint;
 #[test]
 fn each_hard_gate_failing_means_fail_required() {
     // The MAVLink router is the sole C2 path with no Python fallback, so it
-    // is a Hard gate alongside the orchestrator/video/cloud/vision set.
+    // is a Hard gate alongside the orchestrator/video/vision set.
     for svc in [
         "ados-supervisor",
         "ados-mavlink-router",
         "ados-video",
-        "ados-cloud",
         "ados-vision",
     ] {
         let b = PREBUILT.iter().find(|b| b.service == svc).unwrap();

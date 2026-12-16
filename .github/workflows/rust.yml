@@ -78,7 +78,6 @@ env:
     ados-video-aarch64
     ados-camera-probe-aarch64
     ados-plugin-host-aarch64
-    ados-cloud-aarch64
     ados-groundlink-aarch64
     ados-wfb-plane-aarch64
     ados-net-aarch64
@@ -110,7 +109,6 @@ env:
     ados-video-x86_64
     ados-camera-probe-x86_64
     ados-plugin-host-x86_64
-    ados-cloud-x86_64
     ados-groundlink-x86_64
     ados-wfb-plane-x86_64
     ados-net-x86_64
@@ -175,7 +173,7 @@ jobs:
         run: cargo clippy --all-targets --all-features -- -D warnings
 
       # Some crates carry bundled C (SQLite, zstd) and — via rustls in the
-      # cloud relay and the plugin host's archive download — ring, whose
+      # plugin host's registry and archive downloads — ring, whose
       # build script needs an aarch64-linux-musl C compiler. zig cc is that
       # compiler (the same tech cargo-zigbuild uses for the publish jobs);
       # exposing it under the target-triple name cc-rs looks for lets the musl
@@ -208,7 +206,7 @@ jobs:
       # which has no aarch64-musl prebuilt, so --all-features cannot target
       # musl; the host clippy above already covers the onnx path.
       - name: Clippy (aarch64-musl target, default features)
-        # No per-crate excludes. ados-logd, ados-cloud and ados-plugin-host
+        # No per-crate excludes. ados-logd and ados-plugin-host
         # were excluded because their bundled C (SQLite, zstd, and ring via
         # rustls) needs an
         # aarch64-linux-musl C compiler that clippy invokes through their

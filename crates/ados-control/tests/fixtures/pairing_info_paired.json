@@ -10,7 +10,6 @@
   "owner_id": "user-42",
   "paired": true,
   "paired_at": 1700000000.0,
-  "pairing_code": null,
   "profile": "drone",
   "radio": null,
   "radio_paired": false,

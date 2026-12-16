@@ -19,7 +19,7 @@ import { SparklinesCard } from "@/components/system/sparklines-card";
 import { FcCard } from "@/components/system/fc-card";
 import { VideoCard } from "@/components/system/video-card";
 import { NetworkCard } from "@/components/system/network-card";
-import { CloudCard } from "@/components/system/cloud-card";
+import { RemoteAccessCard } from "@/components/system/remote-access-card";
 import { StatusTilesCard } from "@/components/system/status-tiles-card";
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { ActionButton, Dot, EmptyNote, ErrorNote, MeterTile, Row, SectionHeader, StaleBadge, Tile, TileGrid } from "@/components/ui/data";
@@ -282,7 +282,7 @@ export function SystemScreen({ dispatch }: { dispatch: (action: ScreenAction) =>
         <FcCard />
         <VideoCard />
         <NetworkCard />
-        <CloudCard />
+        <RemoteAccessCard />
         <TileGrid>
           <MeterTile label={t("diagnostics.metrics.cpu")} value={r?.cpu_percent} display={fmtPct(r?.cpu_percent)} />
           <MeterTile

@@ -329,25 +329,34 @@ fn health_healthy_for_a_paired_msp_drone() {
 fn status_summary_combines_pairing_and_link() {
     let paired_local = Dashboard {
         paired: true,
-        cloud_mode: "local".into(),
         ..Dashboard::default()
     };
     assert_eq!(paired_local.status_summary(), "paired · local mode");
 
-    let code_relay = Dashboard {
-        paired: false,
-        pairing_code: Some("AB12".into()),
-        cloud_configured: true,
-        ..Dashboard::default()
-    };
-    assert_eq!(code_relay.status_summary(), "code AB12 · cloud relay");
+    let mut tailnet = Dashboard::default();
+    tailnet.merge_fc_status(&json!({"remote_access": {
+        "tailscale": {"state": "running", "url": "https://drone-1.example-tailnet.ts.net"},
+        "cloudflare": {"enabled": false}
+    }}));
+    assert_eq!(tailnet.status_summary(), "not paired · tailscale");
+    assert_eq!(
+        tailnet.tailscale_line(),
+        "running · https://drone-1.example-tailnet.ts.net"
+    );
 }
 
 #[test]
-fn cloud_relay_local_mode() {
-    let data = json!({"cloud_choice": {"mode": "local"}});
-    let dash = Dashboard::from_status(&data);
-    assert_eq!(dash.cloud_relay, "disabled (local mode)");
+fn tailscale_line_names_each_state() {
+    let line = |state: &str| {
+        let mut d = Dashboard::default();
+        d.merge_fc_status(&json!({"remote_access": {"tailscale": {"state": state, "url": null}}}));
+        d.tailscale_line()
+    };
+    assert_eq!(line("absent"), "off");
+    assert_eq!(line("needs_login"), "not connected");
+    assert_eq!(line("waiting_approval"), "waiting approval");
+    assert_eq!(line("running"), "running");
+    assert_eq!(Dashboard::default().tailscale_line(), "off");
 }
 
 #[test]
@@ -357,7 +366,6 @@ fn full_status_extracts_typed_fields() {
         "device_name": "ados-e996786c",
         "profile": "drone",
         "paired": false,
-        "pairing_code": "WM325P",
         "access_urls": [
             {"label": "Setup", "url": "http://ados-x.local:8080/setup", "primary": true}
         ],
@@ -366,7 +374,6 @@ fn full_status_extracts_typed_fields() {
         "video": {"state": "running", "whep_url": "http://x:8889/main/whep"},
         "network": {"hotspot_enabled": true, "hotspot_ssid": "ADOS-AP"},
         "remote_access": {"status": "disabled"},
-        "cloud_choice": {"mode": "local"},
         "telemetry": {
             "mode": "STABILIZE", "armed": false,
             "battery": {"remaining": 82},
@@ -379,7 +386,7 @@ fn full_status_extracts_typed_fields() {
 
     assert_eq!(dash.version, "0.46.12");
     assert_eq!(dash.device_name, "ados-e996786c");
-    assert_eq!(dash.pairing_code.as_deref(), Some("WM325P"));
+    assert!(!dash.paired);
     assert!(dash.access_urls[0].primary);
     assert!(dash.steps_all_complete);
     assert!(dash.mavlink_connected);

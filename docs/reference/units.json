@@ -83,26 +83,6 @@
       "start_on_install": false
     },
     {
-      "api_restartable": true,
-      "appliance_only": false,
-      "category": "core",
-      "condition_paths": [],
-      "description": "ADOS Cloud Relay (MQTT + Convex Heartbeat)",
-      "drops_link": true,
-      "install": "none",
-      "memory_max": "256M",
-      "name": "ados-cloud",
-      "profiles": [
-        "drone",
-        "ground_station",
-        "workstation",
-        "compute",
-        "visor"
-      ],
-      "roles": [],
-      "start_on_install": false
-    },
-    {
       "api_restartable": false,
       "appliance_only": false,
       "category": "on_demand",

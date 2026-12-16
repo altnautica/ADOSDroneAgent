@@ -93,7 +93,7 @@ fn sidebar_groups_render_in_order() {
         "IDENTITY",
         "LINK & NETWORK",
         "VIDEO & VISION",
-        "CLOUD & REMOTE",
+        "REMOTE ACCESS",
         "ACCESS & SECURITY",
         "SYSTEM & SAFETY",
         "ALL SETTINGS",

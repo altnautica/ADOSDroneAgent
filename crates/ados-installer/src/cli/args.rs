@@ -1,10 +1,10 @@
 //! Hand-rolled argv parser (the workspace has no `clap`).
 //!
-//! Supports the same surface the bash installer accepts: the profile/name/pair
+//! Supports the same surface the bash installer accepts: the profile/name
 //! identity flags, the `--upgrade` / `--force` install-mode flags, the
 //! branch/channel/version/ref source selectors, the display/camera hardware
-//! hints, and the `--uninstall` / `--status` / `--help` actions. A bare positional
-//! argument is treated as a pair code (the `--pair KEY` shorthand).
+//! hints, and the `--uninstall` / `--status` / `--help` actions. Positional
+//! arguments are refused.
 //!
 //! [`FLAGS`] is the single table of the flag surface: it drives the parser,
 //! the `--help` text ([`usage`]) and the `flags` example that exports the
@@ -13,6 +13,33 @@
 mod flags;
 
 pub use flags::{find_flag, usage, FlagSpec, FLAGS};
+
+/// The environment variable that carries a Tailscale auth key, the way to pass
+/// one without putting it on the command line.
+pub const TAILSCALE_AUTH_KEY_ENV: &str = "ADOS_TAILSCALE_AUTH_KEY";
+
+/// A secret flag value. Its `Debug` form never shows the value, so an `Args`
+/// dump in a log line, a panic or a test failure cannot leak it.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    /// Wrap a secret value.
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    /// The secret itself, for the one call that needs it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(<redacted>)")
+    }
+}
 
 /// Parsed command-line arguments.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -28,8 +55,6 @@ pub struct Args {
     pub host: Option<String>,
     /// `--name <v>` — mDNS hostname to set.
     pub name: Option<String>,
-    /// `--pair <v>` or a bare positional — pairing code / key.
-    pub pair: Option<String>,
     /// `--upgrade` — upgrade an existing install in place.
     pub upgrade: bool,
     /// `--force` — clear checkpoints and reinstall from scratch.
@@ -102,6 +127,11 @@ pub struct Args {
     /// URL or copied from a local path. The ground station serves it to the
     /// GCS over the LAN. Absent means no pack is touched.
     pub tile_pack: Option<String>,
+    /// `--tailscale-auth-key <key>` (or the `ADOS_TAILSCALE_AUTH_KEY`
+    /// environment variable) — after the install, install Tailscale, log the
+    /// node in to the tailnet with this key and publish it over HTTPS on the
+    /// tailnet. Never echoed.
+    pub tailscale_auth_key: Option<Secret>,
     /// `--uninstall` — remove the agent.
     pub uninstall: bool,
     /// `--status` — print install status and exit.
@@ -150,9 +180,25 @@ pub fn normalize_profile(raw: &str) -> String {
 }
 
 impl Args {
-    /// Parse from the process arguments (skipping argv[0]).
+    /// Parse from the process arguments (skipping argv[0]), then take a
+    /// Tailscale auth key from `ADOS_TAILSCALE_AUTH_KEY` when no flag gave one.
     pub fn from_env() -> Result<Self, ParseError> {
-        Self::parse(std::env::args().skip(1))
+        let mut args = Self::parse(std::env::args().skip(1))?;
+        args.apply_auth_key_env(std::env::var(TAILSCALE_AUTH_KEY_ENV).ok());
+        Ok(args)
+    }
+
+    /// Use `env_value` (the `ADOS_TAILSCALE_AUTH_KEY` value) as the Tailscale
+    /// auth key when the command line gave none. The flag wins; a blank value
+    /// is no key.
+    pub fn apply_auth_key_env(&mut self, env_value: Option<String>) {
+        if self.tailscale_auth_key.is_some() {
+            return;
+        }
+        self.tailscale_auth_key = env_value
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .map(Secret::new);
     }
 
     /// Parse an arbitrary argument iterator. A flag that expects a value but
@@ -178,11 +224,7 @@ impl Args {
             } else if tok.starts_with('-') {
                 return Err(ParseError::UnknownFlag(tok.to_string()));
             } else {
-                // A bare token is the pair code (the `--pair KEY` shorthand).
-                if args.pair.is_some() {
-                    return Err(ParseError::UnexpectedPositional(tok.to_string()));
-                }
-                args.pair = Some(tok.to_string());
+                return Err(ParseError::UnexpectedPositional(tok.to_string()));
             }
             i += 1;
         }
@@ -240,7 +282,7 @@ pub enum ParseError {
     /// An unrecognized `--flag`.
     #[error("unknown flag {0}")]
     UnknownFlag(String),
-    /// A second bare positional after the pair code was already set.
+    /// A bare positional argument; the installer takes none.
     #[error("unexpected positional argument {0}")]
     UnexpectedPositional(String),
     /// Flags that cannot be used together as given.
@@ -298,6 +340,39 @@ mod tests {
     fn empty_args_is_default() {
         let a = Args::parse(Vec::<String>::new()).unwrap();
         assert_eq!(a, Args::default());
+    }
+
+    #[test]
+    fn tailscale_auth_key_comes_from_the_flag_or_the_environment() {
+        let flagged = Args::parse(["--tailscale-auth-key", "tskey-auth-flag"]).unwrap();
+        assert_eq!(
+            flagged.tailscale_auth_key.as_ref().map(Secret::expose),
+            Some("tskey-auth-flag")
+        );
+
+        // The flag wins over the environment.
+        let mut both = flagged.clone();
+        both.apply_auth_key_env(Some("tskey-auth-env".into()));
+        assert_eq!(both, flagged);
+
+        // With no flag the environment supplies it; a blank value is no key.
+        let mut from_env = Args::default();
+        from_env.apply_auth_key_env(Some("  tskey-auth-env \n".into()));
+        assert_eq!(
+            from_env.tailscale_auth_key.as_ref().map(Secret::expose),
+            Some("tskey-auth-env")
+        );
+        let mut blank = Args::default();
+        blank.apply_auth_key_env(Some("   ".into()));
+        assert_eq!(blank.tailscale_auth_key, None);
+    }
+
+    #[test]
+    fn a_tailscale_auth_key_never_shows_in_debug_output() {
+        let a = Args::parse(["--tailscale-auth-key", "tskey-auth-k3y"]).unwrap();
+        let dump = format!("{a:?}");
+        assert!(!dump.contains("tskey-auth-k3y"), "{dump}");
+        assert!(dump.contains("<redacted>"), "{dump}");
     }
 
     #[test]
@@ -445,11 +520,15 @@ mod tests {
     }
 
     #[test]
-    fn pair_via_flag_and_positional() {
-        let flagged = Args::parse(["--pair", "ABCD-1234"]).unwrap();
-        assert_eq!(flagged.pair.as_deref(), Some("ABCD-1234"));
-        let positional = Args::parse(["ABCD-1234"]).unwrap();
-        assert_eq!(positional.pair.as_deref(), Some("ABCD-1234"));
+    fn a_positional_argument_and_the_retired_pair_flag_are_refused() {
+        assert_eq!(
+            Args::parse(["ABCD-1234"]),
+            Err(ParseError::UnexpectedPositional("ABCD-1234".to_string()))
+        );
+        assert_eq!(
+            Args::parse(["--pair", "ABCD-1234"]),
+            Err(ParseError::UnknownFlag("--pair".to_string()))
+        );
     }
 
     #[test]
@@ -480,12 +559,6 @@ mod tests {
     fn unknown_flag_errors() {
         let err = Args::parse(["--bogus"]).unwrap_err();
         assert_eq!(err, ParseError::UnknownFlag("--bogus".to_string()));
-    }
-
-    #[test]
-    fn second_positional_errors() {
-        let err = Args::parse(["CODE1", "CODE2"]).unwrap_err();
-        assert_eq!(err, ParseError::UnexpectedPositional("CODE2".to_string()));
     }
 
     #[test]

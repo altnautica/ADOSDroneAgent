@@ -6,7 +6,7 @@
 //! (`usb0` when a laptop shares its connection over the USB gadget). This
 //! orchestrator picks exactly one as the default route based on a configured
 //! priority list, and fails over automatically when the active uplink stops
-//! reaching the cloud relay.
+//! reaching the internet.
 //!
 //! The hardware managers (wifi-client / ethernet / hostapd / modem), the
 //! firewall, the USB-gadget surface, and the data-cap tracker land in later
@@ -78,7 +78,7 @@ pub trait Prober: Send + Sync {
     async fn probe(&self, iface: Option<&str>) -> bool;
 }
 
-/// Production prober: bare TCP connect to the cloud relay, bound to the iface.
+/// Production prober: bare TCP connect to the health host, bound to the iface.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CloudProber;
 

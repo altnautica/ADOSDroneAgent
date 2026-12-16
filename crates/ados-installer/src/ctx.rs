@@ -56,10 +56,11 @@ pub struct Ctx {
     /// unrestricted radio posture. Set by the onboarding wizard; the config step
     /// writes the matching `network.regulatory` block.
     pub region_pinned: Option<String>,
-    /// The operator asked to reach this device from anywhere (cloud relay on).
-    /// Default `false` keeps it local-first; the config step writes `server.mode`
-    /// accordingly.
-    pub cloud_from_anywhere: bool,
+    /// Whether the operator asked for Tailscale (the wizard's "Reach it from
+    /// anywhere" choice). A `--tailscale-auth-key` asks for it too.
+    pub tailscale: bool,
+    /// What the Tailscale step did, for the closing summary.
+    pub tailscale_outcome: Option<crate::steps::tailscale::Outcome>,
     /// The cloned source repo the install ran from. `venv_agent` records the
     /// path it cloned (edge channel) so the downstream steps (`systemd`,
     /// `config_identity`, `dkms`) can find `data/systemd`, `data/udev`, and
@@ -189,7 +190,8 @@ impl Ctx {
             install_reconstruct,
             channel,
             region_pinned: None,
-            cloud_from_anywhere: false,
+            tailscale: false,
+            tailscale_outcome: None,
             source_dir: None,
             rev,
             artifacts,

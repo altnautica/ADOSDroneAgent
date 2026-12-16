@@ -7,7 +7,7 @@ fn registry_has_expected_shape() {
     // ados-lora added; the sensor plane (clock, sensor hub, GNSS) added; the
     // pilot (the on-board command authority) added; the userspace radio
     // driver added.
-    assert_eq!(specs.len(), 34, "service count drifted from the catalog");
+    assert_eq!(specs.len(), 33, "service count drifted from the catalog");
     // The sensor plane is Hardware tier, gated to the profiles that carry it.
     for (name, gate) in [
         ("ados-clock", "drone|ground_station|visor"),
@@ -19,10 +19,7 @@ fn registry_has_expected_shape() {
         assert_eq!(spec.category, Category::Hardware, "{name}");
         assert!(!spec.headless_keep, "{name}");
     }
-    // Core tier members. ados-mavlink/api/cloud/health/logd are the
-    // cross-profile always-on core (the single cloud unit serves the gateway
-    // + heartbeat on both profiles, spawning the ground-station bridge when
-    // the role resolves to a ground station).
+    // Core tier members: the cross-profile always-on core.
     let core: Vec<_> = specs
         .iter()
         .filter(|s| s.category == Category::Core)
@@ -35,7 +32,6 @@ fn registry_has_expected_shape() {
             "ados-pilot",
             "ados-swarmbus",
             "ados-api",
-            "ados-cloud",
             "ados-logd"
         ]
     );
@@ -104,7 +100,7 @@ fn headless_keep_set_is_exactly_the_lean_core() {
     // The lean headless profile boots only the Rust core: the MAVLink
     // router, the swarm state bus, the durable store, the camera encode, the
     // radio TX, the native HTTP front, and the userspace radio driver that
-    // carries the radio TX when the backend runs it. Everything else (FastAPI, cloud,
+    // carries the radio TX when the backend runs it. Everything else (FastAPI,
     // health, GS units, on-demand) is NOT in the KEEP set, so the headless
     // gate blocks it. The store is in the set because it is Rust (zero-Python
     // holds) and a lean flight node is the node an operator cannot reach —

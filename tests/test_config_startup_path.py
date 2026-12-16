@@ -29,9 +29,9 @@ from ados.core.config import load_config
 from ados.core.config.maintenance import migrate_config_file
 
 # A config that trips every migrator at once: a legacy `scripting` block to
-# relocate, recorded ws_proxy_enforce_auth=false and raw_proxy_enforce_auth=false
-# and the old installer's mqtt_username to drop, and the retired security.tls /
-# wireguard blocks.
+# relocate, recorded ws_proxy_enforce_auth=false and raw_proxy_enforce_auth=false,
+# the retired cloud-relay `server` block and `pairing.convex_url`, and the
+# retired security.tls / wireguard blocks.
 _LEGACY_CONFIG = {
     "agent": {"name": "test-node", "profile": "drone"},
     "mavlink": {
@@ -44,6 +44,7 @@ _LEGACY_CONFIG = {
         "mission_control_url": "https://gcs.example.com",
     },
     "server": {"mode": "cloud", "mqtt_username": "ados"},
+    "pairing": {"convex_url": "https://backend.example.com", "beacon_interval": 30},
     "security": {
         "tls": {"enabled": False},
         "wireguard": {"enabled": False, "config_path": "/etc/wireguard/ados.conf"},
@@ -178,6 +179,9 @@ def test_load_config_still_applies_every_migration_in_memory(
     assert conf.mavlink.ws_proxy_enforce_auth is False
     # and the operator's own value is untouched
     assert conf.mavlink.system_id == 42
+    # The retired cloud-relay keys are gone and the node still loads.
+    assert not hasattr(conf, "server")
+    assert not hasattr(conf.pairing, "convex_url")
 
 
 def test_load_config_reads_the_already_migrated_shape_without_the_side_file(
@@ -242,9 +246,9 @@ def test_migrate_config_file_persists_every_migration(monkeypatch, tmp_path):
         "gs_ui_from_legacy_json",
         "api_from_scripting",
         "drop_retired_security_blocks",
+        "drop_retired_cloud_blocks",
         "ws_proxy_enforce_default",
         "raw_proxy_enforce_default",
-        "mqtt_username_device_id",
     }
 
     on_disk = yaml.safe_load(cfg.read_text())
@@ -252,7 +256,8 @@ def test_migrate_config_file_persists_every_migration(monkeypatch, tmp_path):
     assert on_disk["ground_station"]["share_uplink"] is True
     assert "ws_proxy_enforce_auth" not in on_disk["mavlink"]
     assert "raw_proxy_enforce_auth" not in on_disk["mavlink"]
-    assert on_disk["server"] == {"mode": "cloud"}
+    assert "server" not in on_disk
+    assert on_disk["pairing"] == {}
     assert on_disk["security"] == {"api": {"cors_enabled": True}}
     # Everything an operator tuned beside the migrated keys comes back.
     assert on_disk["mavlink"]["system_id"] == 42
@@ -519,3 +524,31 @@ def test_migrate_config_file_on_an_absent_config_is_a_clean_noop(
     assert result.changed is False
     assert result.error is None
     assert not (tmp_path / "nope.yaml").exists()
+
+
+def test_drop_retired_cloud_blocks_pops_only_the_relay_keys():
+    """An upgraded node's config still names the cloud backend. The normaliser
+    removes exactly the retired keys, keeps the pairing state path and every
+    other value, and is a no-op on a second pass."""
+    from ados.core.config._migrators import apply_drop_retired_cloud_blocks
+
+    raw = {
+        "server": {"mode": "cloud", "cloud": {"url": "https://backend.example.com"}},
+        "pairing": {
+            "state_path": "/etc/ados/pairing.json",
+            "convex_url": "https://backend.example.com",
+            "beacon_interval": 30,
+            "beacon_enabled": True,
+            "heartbeat_interval": 60,
+        },
+        "video": {"mode": "wfb", "cloud_relay_url": "rtsp://relay.example.com:8554"},
+        "ground_station": {"cloud_uplink": "auto"},
+    }
+
+    assert apply_drop_retired_cloud_blocks(raw) is True
+    assert raw == {
+        "pairing": {"state_path": "/etc/ados/pairing.json"},
+        "video": {"mode": "wfb"},
+        "ground_station": {"cloud_uplink": "auto"},
+    }
+    assert apply_drop_retired_cloud_blocks(raw) is False

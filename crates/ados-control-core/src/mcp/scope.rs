@@ -59,7 +59,7 @@ pub fn route_scope(method: &Method, path: &str) -> Option<ScopeClass> {
             // servos — a vehicle-command write on par with /api/command -> flight.
             "/api/can/passthrough" => Some(Flight),
             // Operator-facing safe writes.
-            "/api/vision/designate" | "/api/vision/demand" | "/api/logs/push" => Some(SafeWrite),
+            "/api/vision/designate" | "/api/vision/demand" => Some(SafeWrite),
             // Unpairing tears down the trust relationship.
             "/api/pairing/unpair" => Some(Destructive),
             // RC channel injection and taking pilot-in-command command the
@@ -178,8 +178,7 @@ pub(super) fn is_plugin_lifecycle(path: &str) -> bool {
 
 /// Native `GET` routes whose response body carries a secret and therefore need the
 /// `secret_read` scope rather than plain `read`, by exact path. Empty today: no
-/// fixed-path native GET returns the pairing key, the WFB bind key, or a WS ticket (`/api/pairing/code` is public
-/// and 409s when paired, `wfb/pair` returns only a fingerprint, `signing/counters`
+/// fixed-path native GET returns the pairing key, the WFB bind key, or a WS ticket (`wfb/pair` returns only a fingerprint, `signing/counters`
 /// reports unmeasured nulls). Add any future secret-bearing GET here, or a plain `read` token
 /// would reach it; this is a deliberate security surface, not a convenience list.
 pub(super) const SECRET_GET_ROUTES: &[&str] = &[];

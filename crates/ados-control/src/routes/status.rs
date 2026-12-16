@@ -255,6 +255,9 @@ pub struct AgentStatus {
     pub(crate) perception_offload_target: Option<String>,
     /// `{binary: found on PATH}` for the video pipeline's external tools.
     pub(crate) dependencies: BTreeMap<String, bool>,
+    /// Remote reach: the Tailscale state and HTTPS address, and whether the
+    /// Cloudflare tunnel is on.
+    pub(crate) remote_access: crate::routes::remote_access::RemoteAccessSummary,
     /// The camera and reconciler sidecar folds.
     #[serde(flatten)]
     pub(crate) extras: Map<String, Value>,
@@ -388,6 +391,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<AgentStatus> {
         perception_tier,
         perception_offload_target: offload_target,
         dependencies,
+        remote_access: crate::routes::remote_access::remote_access_status(&state),
         extras,
     })
 }

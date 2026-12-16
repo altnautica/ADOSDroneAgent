@@ -211,15 +211,6 @@ _WFB_STATUS_GS_EVENT = {
     },
 }
 
-_WFB_FAILOVER_EVENT = {
-    "id": 5,
-    "ts_us": 7,
-    "kind": "wfb.pair.failover",
-    "source": "ados-supervisor",
-    "severity": "info",
-    "detail": {"state": "local"},
-}
-
 # The full mesh snapshot body the relay/receiver poll loop ships: every key the
 # mesh-state route checks (the four mesh slice routes read this back).
 _MESH_STATE_EVENT = {
@@ -337,7 +328,6 @@ _FULL_EVENTS = [
     _SERVICE_EVENT,
     _WFB_STATUS_DRONE_EVENT,
     _WFB_STATUS_GS_EVENT,
-    _WFB_FAILOVER_EVENT,
     _MESH_STATE_EVENT,
     _GS_RELAY_STATE_EVENT,
     _GS_RECEIVER_STATE_EVENT,

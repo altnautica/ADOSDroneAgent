@@ -271,16 +271,13 @@ fn retired_units_are_not_in_the_live_source_set() {
         }
     }
     // The retired set names the deliberately-removed units, and never the
-    // runtime-written plugin slice or a core unit. The cloud-relay unit was
-    // the ground-station Python duplicate of the cross-profile cloud unit;
-    // the cross-profile cloud unit serves the gateway + heartbeat on both
-    // profiles, so the duplicate is retired and pruned on every upgrade.
+    // runtime-written plugin slice or a core unit. Both cloud relay units are
+    // retired and pruned on every upgrade.
     assert!(RETIRED_UNITS.contains(&"ados-scripting.service"));
     assert!(RETIRED_UNITS.contains(&"ados-cloud-relay.service"));
     assert!(!RETIRED_UNITS.contains(&"ados-plugins.slice"));
     assert!(!RETIRED_UNITS.contains(&"ados-supervisor.service"));
-    // The retained cross-profile cloud unit must never be retired.
-    assert!(!RETIRED_UNITS.contains(&"ados-cloud.service"));
+    assert!(RETIRED_UNITS.contains(&"ados-cloud.service"));
 }
 
 #[cfg(unix)]

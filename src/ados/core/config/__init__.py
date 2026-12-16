@@ -12,8 +12,8 @@ per-domain files alongside this barrel:
   :class:`RecordingConfig`
 * ``network.py`` — :class:`NetworkConfig` and friends
 * ``radio.py`` — :class:`RadioConfig`, :class:`CrsfConfig`
-* ``cloud.py`` — :class:`ServerConfig`, :class:`RemoteAccessConfig` and
-  friends
+* ``cloud.py`` — :class:`RemoteAccessConfig` and
+  :class:`CloudflareTunnelConfig`
 * ``security.py`` — :class:`SecurityConfig` and friends, :class:`McpConfig`,
   plus :data:`DEFAULT_CORS_ORIGINS`
 * ``sensors.py`` — :class:`SensorsConfig`, :class:`SensorHubConfig`
@@ -54,13 +54,7 @@ from .agent import AgentConfig
 from .api import ApiConfig, RestApiConfig
 from .battery import BatteryConfig
 from .clock import ClockConfig, ClockSimConfig
-from .cloud import (
-    CloudflareTunnelConfig,
-    CloudServerConfig,
-    RemoteAccessConfig,
-    SelfHostedServerConfig,
-    ServerConfig,
-)
+from .cloud import CloudflareTunnelConfig, RemoteAccessConfig
 from .gnss import (
     GnssBaseConfig,
     GnssConfig,
@@ -85,6 +79,7 @@ from .network import (
     WifiClientConfig,
 )
 from .pilot import ControlConfig, PilotConfig
+from .plugins import PluginsConfig
 from .radio import CrsfConfig, RadioConfig
 from .root import SECRET_PATHS, ADOSConfig
 from .security import (
@@ -137,6 +132,8 @@ __all__ = [
     # mavlink
     "EndpointConfig",
     "MavlinkConfig",
+    # plugins
+    "PluginsConfig",
     # wfb
     "WfbConfig",
     # video
@@ -152,12 +149,9 @@ __all__ = [
     # radio
     "CrsfConfig",
     "RadioConfig",
-    # cloud
-    "CloudServerConfig",
+    # remote access
     "CloudflareTunnelConfig",
     "RemoteAccessConfig",
-    "SelfHostedServerConfig",
-    "ServerConfig",
     # security
     "ApiSecurityConfig",
     "DEFAULT_CORS_ORIGINS",

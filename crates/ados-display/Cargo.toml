@@ -43,6 +43,8 @@ ados-proc = { path = "../ados-proc" }
 # The producer-side log-shipping layer (feature-gated in ados-protocol) feeds
 # the logging daemon's ingest socket alongside journald; never on the hot path.
 ados-protocol = { workspace = true, features = ["tracing-layer"] }
+# The `tailscale-status` sidecar the remote tile and pairing QR read.
+ados-tailscale = { path = "../ados-tailscale" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # The agent config (`ground_station.ui.*`) the OLED contrast and the button

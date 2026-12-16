@@ -2,7 +2,7 @@
 //!
 //! Every recovery path in this crate retries on the run loop's tick: the
 //! primary encoder respawn after its source drops, the cold start from the
-//! error state, and the consumer ladders (cloud push, wfb tap, vision tap,
+//! error state, and the consumer ladders (wfb tap, vision tap,
 //! SEI tap, secondary-leg encoders). The tick period is [`RETRY_INTERVAL`] and
 //! it is fixed: no backoff, no multiplier, no attempt ceiling, and no recovery
 //! path adds a sleep of its own on top of it. A source that comes back is

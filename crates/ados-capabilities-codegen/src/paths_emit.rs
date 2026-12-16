@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn const_stem_maps_separators() {
-        assert_eq!(const_stem("wfb_failover"), "WFB_FAILOVER");
+        assert_eq!(const_stem("pair_proof"), "PAIR_PROOF");
         assert_eq!(const_stem("lcd-fb-stats"), "LCD_FB_STATS");
     }
 }

@@ -23,8 +23,7 @@ from ados.setup.profile import build_profile_suggestion
 from ados.setup.state import read_state, record_ever_complete
 from ados.setup.state_machine import _setup_steps
 
-from ._access_urls import _access_urls, _mission_control_url, _video_access
-from ._cloud_actions import _cloud_choice_status
+from ._access_urls import _access_urls, _mission_control_url, _tailnet_https_url, _video_access
 from ._net_helpers import (
     _best_lan_host,
     _build_known_hosts,
@@ -130,7 +129,6 @@ def _assemble_status(  # noqa: C901
     if video.public_whep_url is None and config.remote_access.cloudflare.video_whep_url:
         video.public_whep_url = config.remote_access.cloudflare.video_whep_url
 
-    cloud_choice = _cloud_choice_status(config)
     profile_suggestion = build_profile_suggestion(config)
     profile_for_check = str(config.agent.profile)
     if profile_for_check == "auto":
@@ -154,11 +152,10 @@ def _assemble_status(  # noqa: C901
         remote=remote,
         config=config,
         mission_control_url=mission_control_url,
+        tailnet_url=_tailnet_https_url(),
     )
-    # Pairing surface — read once, expose at the top level so the CLI
-    # and webapp can render the code without walking the steps array, and
-    # feed the pair step from the same reading.
-    pairing_code: str | None = None
+    # Pairing surface — read once, exposed at the top level so the CLI
+    # and webapp can render it without walking the steps array.
     paired_now = False
     pm = getattr(runtime.raw_runtime, "pairing_manager", None) or getattr(
         runtime, "pairing_manager", None
@@ -166,10 +163,8 @@ def _assemble_status(  # noqa: C901
     if pm is not None:
         try:
             paired_now = bool(getattr(pm, "is_paired", False))
-            if not paired_now:
-                pairing_code = pm.get_or_create_code()
         except Exception:
-            pairing_code = None
+            paired_now = False
 
     reg_cfg = getattr(getattr(config, "network", None), "regulatory", None)
     reg_mode = str(getattr(reg_cfg, "mode", "unrestricted") or "unrestricted")
@@ -181,8 +176,6 @@ def _assemble_status(  # noqa: C901
         video=video,
         network=network,
         remote=remote,
-        cloud_choice=cloud_choice,
-        cloud_paired=paired_now,
         profile_suggestion=profile_suggestion,
         hardware_check=hardware_check,
         mission_control_url=mission_control_url,
@@ -258,11 +251,9 @@ def _assemble_status(  # noqa: C901
         mavlink=mavlink,
         video=video,
         remote_access=remote,
-        cloud_choice=cloud_choice,
         profile_suggestion=profile_suggestion,
         hardware_check=hardware_check,
         skipped_steps=sorted(persisted.skipped_steps),
-        pairing_code=pairing_code,
         paired=paired_now,
         lan_host=lan_host,
     )

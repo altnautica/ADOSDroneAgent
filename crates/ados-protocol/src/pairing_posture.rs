@@ -124,16 +124,13 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 ///
 /// - `security` holds the configured API key and the HMAC secret, standing
 ///   LAN credentials.
-/// - `server` names the cloud or self-hosted backend the node's key and
-///   beacon are sent to.
-/// - `pairing` names the cloud pairing endpoint.
+/// - `pairing` names the file the node's pairing key is read from.
 /// - `remote_access` configures the public tunnel, including the path its
 ///   token is written to.
 ///
 /// One list for both radio lanes (the relayed HTTP config write and the
 /// config tunnel), so they cannot disagree about which keys are trust roots.
-pub const RELAY_FORBIDDEN_CONFIG_KEYS: &[&str] =
-    &["security", "server", "pairing", "remote_access"];
+pub const RELAY_FORBIDDEN_CONFIG_KEYS: &[&str] = &["security", "pairing", "remote_access"];
 
 /// Whether a config write arriving over a radio lane may not touch `key` (a
 /// dotted path): the key is one of [`RELAY_FORBIDDEN_CONFIG_KEYS`] or lies
@@ -228,16 +225,27 @@ pub const LIFELINE_LOCAL_ADDRS: [std::net::Ipv4Addr; 2] = [
 /// [`CallerClass::Remote`]: an unidentifiable caller is exactly the one these
 /// gates exist for. An IPv4 address mapped onto IPv6 is classified as the IPv4
 /// address it carries.
+///
+/// `tailnet_locals` are this host's own Tailscale addresses (see
+/// [`crate::tailnet::own_tailnet_addrs`]). A peer in the Tailscale ranges that
+/// reached one of them is the operator on their own tailnet, which is
+/// [`CallerClass::OperatorLan`]. The local-address condition is what keeps a
+/// carrier-grade NAT peer (the same `100.64.0.0/10` range on a cellular uplink)
+/// from reading as a tailnet caller.
 pub fn classify_caller(
     peer: Option<IpAddr>,
     local: Option<IpAddr>,
     has_header: impl Fn(&str) -> bool,
+    tailnet_locals: &[IpAddr],
 ) -> CallerClass {
     let Some(peer) = peer else {
         return CallerClass::Remote;
     };
     if FORWARDED_HEADERS.iter().any(|h| has_header(h)) {
         return CallerClass::Remote;
+    }
+    if crate::tailnet::is_tailnet_caller(peer, local, tailnet_locals) {
+        return CallerClass::OperatorLan;
     }
     let on_lifeline_addr = matches!(
         local.map(|l| l.to_canonical()),
@@ -330,6 +338,7 @@ mod tests {
             Some(ip.parse().unwrap()),
             local.map(|l| l.parse().unwrap()),
             |_| false,
+            &[],
         )
     }
 
@@ -350,7 +359,7 @@ mod tests {
         let lo: IpAddr = "127.0.0.1".parse().unwrap();
         for header in FORWARDED_HEADERS {
             assert_eq!(
-                classify_caller(Some(lo), Some(lo), |h| h == header),
+                classify_caller(Some(lo), Some(lo), |h| h == header, &[]),
                 CallerClass::Remote,
                 "loopback + {header} is a relayed caller"
             );
@@ -365,9 +374,12 @@ mod tests {
         for ip in ["192.168.4.20", "192.168.1.50", "169.254.3.4", "fe80::1"] {
             let peer: IpAddr = ip.parse().unwrap();
             assert_eq!(
-                classify_caller(Some(peer), Some("192.168.4.1".parse().unwrap()), |h| {
-                    h == "x-forwarded-for"
-                }),
+                classify_caller(
+                    Some(peer),
+                    Some("192.168.4.1".parse().unwrap()),
+                    |h| { h == "x-forwarded-for" },
+                    &[]
+                ),
                 CallerClass::Remote,
                 "{ip} + x-forwarded-for"
             );
@@ -376,7 +388,10 @@ mod tests {
 
     #[test]
     fn an_unknown_peer_is_remote() {
-        assert_eq!(classify_caller(None, None, |_| false), CallerClass::Remote);
+        assert_eq!(
+            classify_caller(None, None, |_| false, &[]),
+            CallerClass::Remote
+        );
     }
 
     /// The lifelines a headless unpaired unit is actually reached from. These

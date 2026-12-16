@@ -256,7 +256,6 @@ class VideoConfig(BaseModel):
     vision: VisionTapConfig = VisionTapConfig()
     # Overrides `agent.profile` for the video service's role; unset follows it.
     profile: str | None = None
-    cloud_relay_url: str = ""  # e.g. rtsp://video.altnautica.com:8554
     # Decoded-frame cap fed into the LCD GStreamer pipeline (videorate
     # decimation target). Higher = smoother LCD video at the cost of
     # CPU on the SPI render loop. Default 15 matches Pi 4B + Waveshare

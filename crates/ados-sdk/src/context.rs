@@ -25,7 +25,7 @@ mod runtime;
 #[cfg(test)]
 use flight::sticks_to_channels;
 pub use media::{SensorsClient, VideoClient};
-pub use network::{CloudClient, MdnsClient, NodeClient};
+pub use network::{MdnsClient, NodeClient};
 
 /// `ctx.events` — the event bus facade.
 #[derive(Clone)]
@@ -185,8 +185,6 @@ pub struct PluginContext {
     pub display: DisplayClient,
     /// The additive auxiliary radio stream.
     pub radio: RadioClient,
-    /// The plugin's cloud stream and cloud records.
-    pub cloud: CloudClient,
     /// Facts about this node: profile, board, ground-station role, camera.
     pub node: NodeClient,
     /// Local-network service discovery through the host's mDNS responder.

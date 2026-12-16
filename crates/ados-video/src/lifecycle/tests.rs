@@ -63,10 +63,9 @@ fn cmdline(program: &str, args: &[String]) -> String {
 /// An attention switch (and every adaptive-bitrate step) respawns ONLY the
 /// encoder. The pre-respawn sweep that clears a stale publisher off
 /// mediamtx's `main` slot used to match the bare URI — which the radio tap,
-/// the cloud push, the vision tap and the SEI tap all carry too, because
-/// they read that exact stream. So a routine bitrate step SIGKILLed all
-/// four and dropped the operator's radio picture, the cloud feed, the
-/// detection stream and the latency probe.
+/// the vision tap and the SEI tap all carry too, because they read that
+/// exact stream. So a routine bitrate step SIGKILLed all three and dropped
+/// the operator's radio picture, the detection stream and the latency probe.
 ///
 /// Every command line here comes from the real argv builders, so the test
 /// cannot drift away from what actually runs.
@@ -142,7 +141,7 @@ fn encoder_respawn_sweep_kills_publishers_and_spares_every_reader() {
     }
 
     // --- must survive: every consumer of the same stream.
-    let readers: [(&str, String); 4] = [
+    let readers: [(&str, String); 3] = [
         (
             "wfb radio tap",
             cmdline(
@@ -153,13 +152,6 @@ fn encoder_respawn_sweep_kills_publishers_and_spares_every_reader() {
         (
             "vision tap",
             cmdline("ffmpeg", &tap::vision_tap_args(&uri, 10, 640, 480, "rgb24")),
-        ),
-        (
-            "cloud push",
-            cmdline(
-                "ffmpeg",
-                &cloud_push_args(&uri, "rtsp://relay.example.com/main"),
-            ),
         ),
         ("sei tap", cmdline("ffmpeg", &sei_tap_args(&uri))),
     ];

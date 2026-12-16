@@ -4,10 +4,10 @@ import { buildTiles, type TileInputs } from "./status-tiles";
 import type { HardwareCheckItem, SetupStatus } from "./agent-api.generated";
 import type { DashboardSnapshot } from "./api/types";
 
-function snapshot(fcConnected: boolean, pairingCode = "", mode = "cloud"): DashboardSnapshot {
+function snapshot(fcConnected: boolean): DashboardSnapshot {
   return {
     fc: { connected: fcConnected },
-    cloud: { mode, drone_id: "d1", pairing_code: pairingCode },
+    node: { drone_id: "d1" },
   } as unknown as DashboardSnapshot;
 }
 
@@ -17,6 +17,7 @@ function tile(inputs: Partial<TileInputs>, label: string) {
     status: undefined,
     fcVariant: null,
     fcReachable: null,
+    remote: undefined,
     pairing: undefined,
     ...inputs,
   });
@@ -37,20 +38,11 @@ describe("PAIR tile", () => {
     [false, false, "—", "unpaired"],
   ])("paired=%s finalized=%s reads %s / %s", (paired, fin, value, sub) => {
     const t = tile(
-      { snapshot: snapshot(false), status: finalized(fin), pairing: { paired, pairing_code: null } },
+      { snapshot: snapshot(false), status: finalized(fin), pairing: { paired } },
       "PAIR",
     );
     expect(t.value).toBe(value);
     expect(t.sub).toBe(sub);
-  });
-
-  it("shows the code while unpaired", () => {
-    const t = tile(
-      { snapshot: snapshot(false), pairing: { paired: false, pairing_code: "ABC123" } },
-      "PAIR",
-    );
-    expect(t.value).toBe("ABC123");
-    expect(t.sub).toBe("code rotates");
   });
 
   it("claims nothing before the pairing state is read", () => {
@@ -58,23 +50,27 @@ describe("PAIR tile", () => {
     expect(t.value).toBe("—");
     expect(t.severity).toBe("idle");
   });
+});
 
-  it("reads paired for a LAN-paired node in local mode", () => {
+describe("REM tile", () => {
+  const off = { enabled: false };
+
+  it("reads the published HTTPS address when Tailscale serves the node", () => {
     const t = tile(
-      { snapshot: snapshot(false, "", "local"), pairing: { paired: true, pairing_code: null } },
-      "PAIR",
+      { remote: { tailscale: { state: "running", url: "https://drone-1.example-tailnet.ts.net" }, cloudflare: off } },
+      "REM",
     );
-    expect(t.value).toBe("paired");
-    expect(t.severity).toBe("ok");
+    expect([t.value, t.sub, t.severity, t.title]).toEqual(["Tailscale", "HTTPS", "ok", "https://drone-1.example-tailnet.ts.net"]);
   });
 
-  it("reads n/a for an unpaired node in local mode with no code", () => {
-    const t = tile(
-      { snapshot: snapshot(false, "", "local"), pairing: { paired: false, pairing_code: null } },
-      "PAIR",
-    );
-    expect(t.value).toBe("n/a");
-    expect(t.sub).toBe("local mode");
+  it("warns while the tailnet admin has not approved the node", () => {
+    const t = tile({ remote: { tailscale: { state: "waiting_approval", url: null }, cloudflare: off } }, "REM");
+    expect(t.severity).toBe("warn");
+  });
+
+  it("reads off with neither Tailscale nor a tunnel, and claims nothing before the read", () => {
+    expect(tile({ remote: { tailscale: { state: "absent", url: null }, cloudflare: off } }, "REM").value).toBe("off");
+    expect(tile({}, "REM").value).toBe("—");
   });
 });
 
@@ -95,16 +91,18 @@ describe("FC tile (MSP)", () => {
 
 describe("agent down", () => {
   it("dashes every tile whose source is not live", () => {
-    const all = buildTiles({ snapshot: undefined, status: undefined, fcVariant: undefined, fcReachable: undefined, pairing: undefined });
+    const all = buildTiles({
+      snapshot: undefined,
+      status: undefined,
+      fcVariant: undefined,
+      fcReachable: undefined,
+      remote: undefined,
+      pairing: undefined,
+    });
     for (const label of ["MAV", "PAIR", "VID"]) {
       const t = all.find((x) => x.label === label);
       expect([label, t?.value, t?.sub, t?.severity]).toEqual([label, "—", "—", "idle"]);
     }
-  });
-
-  it("does not let a live local cloud mode stand in for an unread pairing state", () => {
-    const t = tile({ snapshot: snapshot(false, "", "local"), pairing: undefined }, "PAIR");
-    expect([t.value, t.sub]).toEqual(["—", "—"]);
   });
 });
 

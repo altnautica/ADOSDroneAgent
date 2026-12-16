@@ -30,7 +30,7 @@
 //!
 //! # The record is refreshed, not poked
 //!
-//! `paired` and `code` change when an operator claims or releases the node;
+//! `paired` changes when an operator claims or releases the node;
 //! the profile and role change on a role transition; the host name changes on
 //! a rename or an avahi collision. The refresh task re-reads all three on a
 //! fixed cadence and re-registers only when something actually changed, rather
@@ -96,9 +96,6 @@ pub struct AdvertIdentity {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AdvertPairing {
     pub paired: bool,
-    /// The pairing code, carried only while unpaired. A paired node publishing
-    /// its code would hand a LAN browser a credential it no longer needs.
-    pub code: Option<String>,
 }
 
 /// The mDNS instance name for this node.
@@ -124,8 +121,7 @@ pub fn instance_name(device_id: &str) -> String {
 /// The TXT record set, as the GCS reads it. Pure, so the wire shape is tested
 /// without standing up a daemon.
 ///
-/// `code` rides only while unpaired, matching
-/// `DiscoveryService._build_txt_records`. `role` is omitted on a profile that
+/// `role` is omitted on a profile that
 /// has none rather than sent empty, so a consumer reading the key can treat
 /// presence as meaning.
 pub fn advert_txt(id: &AdvertIdentity, pairing: &AdvertPairing) -> Vec<(String, String)> {
@@ -139,11 +135,6 @@ pub fn advert_txt(id: &AdvertIdentity, pairing: &AdvertPairing) -> Vec<(String, 
     ];
     if let Some(role) = id.role.as_ref().filter(|r| !r.is_empty()) {
         txt.push(("role".to_string(), role.clone()));
-    }
-    if !pairing.paired {
-        if let Some(code) = pairing.code.as_ref().filter(|c| !c.is_empty()) {
-            txt.push(("code".to_string(), code.clone()));
-        }
     }
     txt
 }
@@ -173,20 +164,12 @@ fn read_identity(paths: &PairingPaths, board_path: &std::path::Path) -> AdvertId
     }
 }
 
-/// Read the mutable half: whether the node is claimed, and the code it is
-/// waiting on while it is not. An unreadable pairing file is advertised as
-/// claimed with no code: the node refuses a claim in that state, so inviting
-/// one would be false.
+/// Read the mutable half: whether the node is claimed. An unreadable pairing
+/// file is advertised as claimed: the node refuses a claim in that state, so
+/// inviting one would be false.
 fn read_pairing(pairing_json: &std::path::Path) -> AdvertPairing {
-    match PairingDoc::read(pairing_json) {
-        Ok(doc) if !doc.is_paired() => AdvertPairing {
-            code: doc.pairing_code.clone().filter(|c| !c.is_empty()),
-            paired: false,
-        },
-        _ => AdvertPairing {
-            code: None,
-            paired: true,
-        },
+    AdvertPairing {
+        paired: !matches!(PairingDoc::read(pairing_json), Ok(doc) if !doc.is_paired()),
     }
 }
 
@@ -319,7 +302,7 @@ pub fn advertise(paths: &PairingPaths, board_path: PathBuf, port: u16) -> Option
                 }
                 // The published state only advances once the record is actually
                 // re-registered, so a failed refresh is retried next tick rather
-                // than leaving a stale name, role, paired flag or code on the LAN.
+                // than leaving a stale name, role or paired flag on the LAN.
                 let Some(info) = build_info(&next.server, &next.identity, &next.pairing, port)
                 else {
                     continue;
@@ -375,36 +358,16 @@ mod tests {
     }
 
     #[test]
-    fn an_unpaired_node_advertises_its_code_so_the_six_character_path_can_match() {
-        let txt = advert_txt(
-            &identity(),
-            &AdvertPairing {
-                paired: false,
-                code: Some("K7M2QX".to_string()),
-            },
-        );
+    fn the_txt_carries_identity_and_the_paired_flag_and_no_code() {
+        let txt = advert_txt(&identity(), &AdvertPairing { paired: false });
         let map = txt_map(&txt);
         assert_eq!(map.get("paired"), Some(&"false"));
-        assert_eq!(map.get("code"), Some(&"K7M2QX"));
+        assert!(!map.contains_key("code"));
         assert_eq!(map.get("device_id"), Some(&"abcdef0123456789"));
         assert_eq!(map.get("profile"), Some(&"drone"));
         assert_eq!(map.get("board"), Some(&"rock-5c-lite"));
-    }
-
-    #[test]
-    fn a_paired_node_stops_advertising_its_code() {
-        // The code is a claim credential. Once the node is claimed, publishing
-        // it to every browser on the LAN buys nothing and hands out a secret.
-        let txt = advert_txt(
-            &identity(),
-            &AdvertPairing {
-                paired: true,
-                code: Some("K7M2QX".to_string()),
-            },
-        );
-        let map = txt_map(&txt);
-        assert_eq!(map.get("paired"), Some(&"true"));
-        assert!(!map.contains_key("code"));
+        let paired = advert_txt(&identity(), &AdvertPairing { paired: true });
+        assert_eq!(txt_map(&paired).get("paired"), Some(&"true"));
     }
 
     #[test]

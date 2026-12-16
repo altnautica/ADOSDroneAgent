@@ -34,16 +34,17 @@ beacons. Both are designed to fit comfortably alongside the video stream on
 the same radio pair: HopAnnounce is 51 bytes at most a few times per minute,
 PresenceBeacon is 68 bytes every 10 seconds.
 
-### Layer 1 — Cloud relay (fallback)
+### Layer 1 — Operator network (fallback)
 
-A Convex-backed MQTT-over-TLS + HTTPS heartbeat path through a hosted
-relay. Used when the WFB radio link is broken, when the rig is in a hangar
-or on a charging bench, and when Mission Control needs to keep a fleet
-view of drones that are not on the same physical LAN as the operator.
+The operator's own tailnet (Tailscale), or a Cloudflare tunnel. Used when
+the WFB radio link is broken, when the rig is in a hangar or on a charging
+bench, and when Mission Control is not on the same physical LAN as the
+rig. The node publishes its control surface over HTTPS on the tailnet; there
+is no hosted relay.
 
-The relay carries MAVLink and the heartbeat payload; it does not carry
-video and it is not used for time-sensitive radio coordination. Cloud
-latency and jitter make it unsuitable for replacing Layer 0.
+It carries MAVLink, status and video over the internet path, so its latency
+and jitter make it unsuitable for time-sensitive radio coordination or for
+replacing Layer 0.
 
 ### Layer 2 — Local LAN (convenience)
 
@@ -103,7 +104,6 @@ LAN workaround is theatre.
 | HopSupervisor (drone) + HopListener (GS) | `src/ados/services/wfb/hop_supervisor.py` |
 | PresenceBeacon dataclass | same file |
 | Bind tunnel orchestration on `-p 127` | `src/ados/services/wfb/bind_orchestrator.py` |
-| Cloud heartbeat + MQTT | `src/ados/services/cloud/` |
 | Pair state on disk | `/etc/ados/config.yaml` (`video.wfb` section) |
 | Peer presence on disk | `/run/ados/peer-presence.json` |
 | FHSS hop snapshot on disk | `/run/ados/hop-supervisor.json` |

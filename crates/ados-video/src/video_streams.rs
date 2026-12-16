@@ -2,8 +2,8 @@
 //!
 //! When a node serves more than one video leg (a smart pod, a dual-camera rig),
 //! the orchestrator writes the resolved leg list here so the out-of-process
-//! status surfaces (ados-control `/api/status/full`, the ados-cloud heartbeat,
-//! and the Python heartbeat) can advertise each leg's `id`/`role`/`codec` — and
+//! status surfaces (ados-control `/api/status/full` and the auxiliary-lane
+//! status) can advertise each leg's `id`/`role`/`codec` — and
 //! the GCS can populate its stream switcher + connect to `:8889/<id>/whep` per
 //! leg — without reaching into the ados-video process. Mirrors
 //! [`crate::camera_state`]: the ready-gate is the caller's, the atomic

@@ -168,10 +168,11 @@ async fn serve() -> Result<()> {
     // The armed verdict from the autopilot heartbeats the host reads. Until
     // one arrives a vehicle node counts as armed.
     let vehicle_armed = Arc::new(VehicleArmedProbe::new(is_vehicle_profile(&profile)));
-    let mut supervisor = PluginSupervisor::production(paths.clone(), board_id, version)
-        .with_profile(profile)
-        .with_board_tier(board_tier)
-        .with_accounts(crate::plugin_account::local_accounts());
+    let mut supervisor =
+        PluginSupervisor::production(paths.clone(), board_id.clone(), version.clone())
+            .with_profile(profile.clone())
+            .with_board_tier(board_tier)
+            .with_accounts(crate::plugin_account::local_accounts());
     if let Err(e) = supervisor.discover() {
         tracing::error!(error = %e, "plugin discovery failed");
     }
@@ -208,6 +209,36 @@ async fn serve() -> Result<()> {
     let revocation_watch =
         spawn_revocation_watch(paths.clone(), Arc::clone(&vehicle_armed), revocations);
 
+    // The public registry: the daily update check over the installed plugins
+    // (its own supervisor handle, since a cycle holds it across downloads) and
+    // the daily revocation list merge, which the watch above applies. Both
+    // send nothing identifying and run whenever the registry answers.
+    let (registry_stop, registry_stop_rx) = tokio::sync::watch::channel(false);
+    let registry = crate::registry::configured_base();
+    let mut update_supervisor =
+        PluginSupervisor::production(paths.clone(), board_id.clone(), version)
+            .with_profile(profile)
+            .with_board_tier(board_tier)
+            .with_accounts(crate::plugin_account::local_accounts());
+    if let Err(e) = update_supervisor.discover() {
+        tracing::warn!(error = %e, "auto-update supervisor discovery failed");
+    }
+    let revocations_path = update_supervisor.revocations_path();
+    let registry_tasks = [
+        tokio::spawn(crate::auto_update::run_daily_loop(
+            Arc::new(std::sync::Mutex::new(update_supervisor)),
+            Arc::new(crate::registry::RegistryUpdateSource::new(registry.clone())),
+            board_id,
+            Arc::clone(&vehicle_armed) as Arc<dyn ArmedProbe>,
+            registry_stop_rx.clone(),
+        )),
+        tokio::spawn(crate::registry::revocations::run_daily_loop(
+            registry,
+            revocations_path,
+            registry_stop_rx,
+        )),
+    ];
+
     let daemon = wire(&paths, vehicle_armed).await;
     // The shared-secret issuer is owned by the daemon for the session lifetime;
     // it both verifies the runner's `hello` token and backs the mint that
@@ -234,6 +265,11 @@ async fn serve() -> Result<()> {
 
     tracing::info!("plugin host daemon stopping");
     revocation_watch.abort();
+    // A cycle can sit in a long download; stopping never waits on it.
+    let _ = registry_stop.send(true);
+    for task in registry_tasks {
+        task.abort();
+    }
     daemon.shutdown();
     Ok(())
 }

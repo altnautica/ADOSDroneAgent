@@ -1,4 +1,4 @@
-"""Conformance specs for the link-quality, wfb-status, and failover routes."""
+"""Conformance specs for the link-quality and wfb-status routes."""
 
 from __future__ import annotations
 
@@ -79,13 +79,12 @@ _WFB_STATUS_GS_ONLY = [
 
 
 def routes() -> list[RouteSpec]:
-    """The link-quality + wfb-status + failover route set."""
+    """The link-quality + wfb-status route set."""
     return [
         _link_metrics_route(),
         _wfb_status_drone_route(),
         _wfb_status_gs_route(),
         _wfb_history_route(),
-        _wfb_failover_route(),
     ]
 
 
@@ -195,24 +194,5 @@ def _wfb_history_route() -> RouteSpec:
                 "link.loss_percent",
                 "link.bitrate_kbps",
             ]
-        ],
-    )
-
-
-def _wfb_failover_route() -> RouteSpec:
-    """Local-bind to cloud-relay failover transitions (live events, store-only)."""
-    return RouteSpec(
-        name="wfb-failover",
-        kind="events",
-        logd_params={"kind": "events", "event_kind": "wfb.pair.failover", "limit": 200},
-        observability_path="/api/v2/observability/events",
-        row_match={"kind": "wfb.pair.failover"},
-        fields=[
-            FieldSpec(
-                field="state",
-                locator=Locator.DETAIL_KEY,
-                classification="live",
-                producer="ados-supervisor",
-            ),
         ],
     )

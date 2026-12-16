@@ -43,21 +43,21 @@ def test_apply_profile_only_applies_and_returns_ok(client, agent_app) -> None:
     assert agent_app.config.ground_station.role == "relay"
 
 
-def test_apply_profile_and_cloud_both_apply(client, agent_app) -> None:
+def test_apply_profile_and_ui_both_apply(client, agent_app) -> None:
     resp = client.post(
         "/api/v1/setup/apply",
         json={
             "profile": {"profile": "drone"},
-            "cloud": {"mode": "local"},
+            "ui": {"theme": "light"},
         },
     )
     assert resp.status_code == 200
     data = resp.json()
     assert data["overall"] is True
     assert data["sections"]["profile"]["ok"] is True
-    assert data["sections"]["cloud"]["ok"] is True
+    assert data["sections"]["ui"]["ok"] is True
     assert agent_app.config.agent.profile == "drone"
-    assert agent_app.config.server.mode == "local"
+    assert agent_app.config.ui.theme == "light"
 
 
 def test_apply_regulatory_pins_region(client, agent_app) -> None:
@@ -151,21 +151,6 @@ def test_apply_unknown_top_level_field_is_ignored(client) -> None:
     data = resp.json()
     assert data["overall"] is True
     assert data["sections"] == {}
-
-
-def test_apply_cloud_self_hosted_missing_url_is_structured_failure(
-    client,
-) -> None:
-    # Bad self-hosted payload (missing url) returns a structured
-    # per-section failure, not a 5xx.
-    resp = client.post(
-        "/api/v1/setup/apply",
-        json={"cloud": {"mode": "self_hosted"}},
-    )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["overall"] is False
-    assert data["sections"]["cloud"]["ok"] is False
 
 
 def test_apply_network_writes_to_live_config(client, agent_app) -> None:
@@ -374,31 +359,15 @@ def test_setters_report_a_failed_write_instead_of_success() -> None:
     from ados.setup.models import UiApplyRequest, WfbApplyRequest
     from ados.setup.profile import apply_profile
     from ados.setup.sections import apply_ui, apply_wfb
-    from ados.setup.service import apply_cloud_choice
 
     failing = _facade(save_result=False)
     for result in (
         apply_profile(failing, profile="ground_station", ground_role="relay"),
-        apply_cloud_choice(failing, mode="local"),
         apply_ui(failing, UiApplyRequest(theme="light")),
         apply_wfb(failing, WfbApplyRequest(mcs_index=3)),
     ):
         assert result.ok is False
         assert "not saved" in result.message
-
-
-def test_a_refused_cloud_choice_changes_nothing() -> None:
-    from ados.setup.service import apply_cloud_choice
-
-    runtime = _facade()
-    before = runtime.config.server.mode
-    result = apply_cloud_choice(
-        runtime,
-        mode="self_hosted",
-        self_hosted={"url": "https://example.com", "mqtt_port": 70000},
-    )
-    assert result.ok is False
-    assert runtime.config.server.mode == before
 
 
 def _record_dispatch(monkeypatch) -> list[str]:

@@ -303,6 +303,11 @@ pub fn host_section(path: &Path) -> Arc<ados_config::HostConfig> {
     config_snapshot(path, CONFIG_CACHE_TTL).host
 }
 
+/// Whether the Cloudflare tunnel is configured on, from the shared snapshot.
+pub fn cloudflare_tunnel_enabled(path: &Path) -> bool {
+    config_snapshot(path, CONFIG_CACHE_TTL).cloudflare_tunnel
+}
+
 /// The config document as the control plane types it: the pairing slice and the
 /// security slice, parsed together in one pass.
 #[derive(Debug, Default, Deserialize)]
@@ -317,6 +322,24 @@ struct ConfigDoc {
     mcp: McpSection,
     #[serde(default)]
     host: ados_config::HostConfig,
+    #[serde(default)]
+    remote_access: RemoteAccessSection,
+}
+
+/// The `remote_access:` keys the status reads: whether the Cloudflare tunnel is
+/// on (provider `cloudflare` and `cloudflare.enabled`).
+#[derive(Debug, Default, Deserialize)]
+struct RemoteAccessSection {
+    #[serde(default)]
+    provider: String,
+    #[serde(default)]
+    cloudflare: CloudflareSection,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct CloudflareSection {
+    #[serde(default)]
+    enabled: bool,
 }
 
 /// One parse of the config, shared by every reader until the file changes.
@@ -329,6 +352,8 @@ pub struct ConfigSnapshot {
     pub security: Result<Arc<ControlSecurityConfig>, Arc<str>>,
     /// The host slice; all-defaults (loopback, not shared) on absence.
     pub host: Arc<ados_config::HostConfig>,
+    /// Whether the Cloudflare tunnel is configured on.
+    pub cloudflare_tunnel: bool,
 }
 
 /// Size and modification time of a file, `None` when it cannot be stat-ed.
@@ -406,6 +431,7 @@ fn parse_snapshot(path: &Path) -> ConfigSnapshot {
         security,
         mcp,
         host,
+        remote_access,
     } = doc;
     let mut pairing = PairingConfig { agent, video };
     pairing.agent.device_id = ados_protocol::identity::device_id_at(
@@ -420,6 +446,8 @@ fn parse_snapshot(path: &Path) -> ConfigSnapshot {
         pairing: Arc::new(pairing),
         security,
         host: Arc::new(host),
+        cloudflare_tunnel: remote_access.provider == "cloudflare"
+            && remote_access.cloudflare.enabled,
     }
 }
 
