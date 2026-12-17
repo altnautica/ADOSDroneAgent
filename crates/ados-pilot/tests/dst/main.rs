@@ -25,7 +25,8 @@
 //! The shaper pins ([`shaper_pins`]) hold the trajectories of goals, holds
 //! and landings to their recordings.
 //!
-//! Every test name starts `dst_`: `cargo test -p ados-pilot dst` runs them.
+//! Every test name starts `dst_`. The target is `test = false`, so a plain
+//! `cargo test` skips it; `cargo test -p ados-pilot --test dst` runs it.
 
 mod bench;
 mod fc;

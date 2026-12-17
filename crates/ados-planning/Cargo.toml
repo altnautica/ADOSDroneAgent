@@ -8,6 +8,15 @@ license.workspace = true
 repository.workspace = true
 description = "Obstacle-aware motion planning over an occupancy query: jump point search and kinodynamic A* front ends, homotopy alternatives, safe flight corridors, MINCO trajectory optimisation with L-BFGS, backup trajectories, and a coarse global route."
 
+# The closed-loop forest crossings take about twenty minutes in a debug
+# build, so `cargo test` skips them. Run them with
+# `cargo test -p ados-planning --test forest`; CI runs them weekly and on
+# demand (deep-tests.yml).
+[[test]]
+name = "forest"
+path = "tests/forest.rs"
+test = false
+
 [dependencies]
 
 [target.'cfg(unix)'.dev-dependencies]

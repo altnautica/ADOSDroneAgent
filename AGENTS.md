@@ -67,6 +67,11 @@ ados --help
 # Rust, scoped to one crate, still from crates/
 cargo test -p ados-video
 cargo clippy -p ados-video --all-targets -- -D warnings
+
+# The two long simulation suites are `test = false`; plain `cargo test` skips
+# them. Run them when you touch the pilot or the planner (CI runs them weekly):
+CARGO_PROFILE_DEV_OPT_LEVEL=3 cargo test -p ados-pilot --test dst
+CARGO_PROFILE_DEV_OPT_LEVEL=3 cargo test -p ados-planning --test forest
 ```
 
 Use `python3` for one-off local scripts when a Python command is needed.

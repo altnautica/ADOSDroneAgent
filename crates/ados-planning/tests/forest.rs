@@ -2,6 +2,9 @@
 //! 3, 5 and 7 m/s: replan at 10 Hz from the flown state through a moving
 //! sensing window, fly the plan (and its backup when a replan fails), and
 //! check the true clearance of every flown sample.
+//!
+//! The target is `test = false`, so a plain `cargo test` skips it;
+//! `cargo test -p ados-planning --test forest` runs it.
 
 mod common;
 

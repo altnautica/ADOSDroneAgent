@@ -16,6 +16,14 @@ path = "src/lib.rs"
 name = "ados-pilot"
 path = "src/main.rs"
 
+# The deterministic flight simulation takes most of an hour in a debug build,
+# so `cargo test` skips it. Run it with `cargo test -p ados-pilot --test dst`;
+# CI runs it weekly and on demand (deep-tests.yml).
+[[test]]
+name = "dst"
+path = "tests/dst/main.rs"
+test = false
+
 [features]
 # Test support for the in-process deterministic simulation (`tests/dst`):
 # the lift-off airframe model. Enabled for this crate's own tests through the

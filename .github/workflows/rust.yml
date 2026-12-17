@@ -172,6 +172,13 @@ jobs:
       - name: Clippy (host target, all features)
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      # `--all-targets` skips test targets marked `test = false`, so the two
+      # long simulation suites (run weekly by deep-tests.yml) are linted here.
+      - name: Clippy (the simulation suites cargo test skips)
+        run: |
+          cargo clippy -p ados-pilot --test dst --all-features -- -D warnings
+          cargo clippy -p ados-planning --test forest --all-features -- -D warnings
+
       # Some crates carry bundled C (SQLite, zstd) and — via rustls in the
       # plugin host's registry and archive downloads — ring, whose
       # build script needs an aarch64-linux-musl C compiler. zig cc is that

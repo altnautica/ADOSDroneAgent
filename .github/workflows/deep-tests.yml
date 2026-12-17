@@ -9,6 +9,12 @@ name: deep-tests
 #
 # Kept out of the push path deliberately: downloading a model on every push
 # buys nothing, and a slow gate on the hot path is a gate people route around.
+#
+# The two long simulation suites live here too: `ados-pilot --test dst` (the
+# deterministic flight simulation) and `ados-planning --test forest` (closed-
+# loop forest crossings) are `test = false`, so `cargo test` on every push
+# skips them. Built at opt-level 3 with debug assertions and overflow checks
+# still on, they take minutes instead of the hour they took in a debug build.
 
 on:
   workflow_dispatch:
@@ -215,3 +221,33 @@ jobs:
           name: fuzz-artifacts
           path: fuzz/artifacts/
           if-no-files-found: ignore
+
+  simulation:
+    name: Simulation suites (dst, forest)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      # Optimise the test build; the dev profile keeps debug assertions and
+      # overflow checks, so this changes speed, not what is checked.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "3"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/target
+          key: arm64-sim-${{ hashFiles('crates/Cargo.lock') }}
+          restore-keys: arm64-sim-
+
+      - name: Deterministic flight simulation
+        run: cargo test -p ados-pilot --test dst
+
+      - name: Forest crossings
+        run: cargo test -p ados-planning --test forest

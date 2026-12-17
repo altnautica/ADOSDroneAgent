@@ -525,14 +525,15 @@ jobs:
       #   - ados-pilot/tests/dst/bench.rs `bench_matrix`: the full obstacle
       #     benchmark (every density, speed, sensor tier and seed) takes minutes
       #     and writes a scored table; it measures, it does not gate. Its stand
-      #     generator and one scored run per family run by default.
+      #     generator and one scored run per family run in the weekly
+      #     simulation job (deep-tests.yml), with the rest of `--test dst`.
       #   - ados-pilot/tests/dst/bench.rs `shadow_cost`: times the background
       #     trajectory planner against the reactive replan on a dense stand; a
       #     release-build timing, meaningless in a debug test run.
       #   - ados-pilot/tests/dst/main.rs `follow_table`: the follow benchmark
       #     table (every follow case, ring against intent, four seeds) takes
       #     minutes; it measures, it does not gate. Each follow case's bars are
-      #     asserted by its own test, which runs by default.
+      #     asserted by its own test, which runs in the weekly simulation job.
       #   - ados-vision/tests/tracker_adversarial.rs
       #     `sparse_two_in_three_sighting_does_not_confirm_a_lock`: the recorded
       #     robustness limit of the tracker's confirm rule (identity-safe; its
