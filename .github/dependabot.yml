@@ -36,6 +36,8 @@ updates:
       # JS compiler API, so the lint gate cannot load its parser on 7.x.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # The shared UI package is a workspace sibling, not a registry package.
+      - dependency-name: "@ados/web-shared"
 
   - package-ecosystem: npm
     directory: /cockpit
@@ -45,6 +47,9 @@ updates:
     groups:
       all:
         patterns: ["*"]
+    ignore:
+      # The shared UI package is a workspace sibling, not a registry package.
+      - dependency-name: "@ados/web-shared"
 
   - package-ecosystem: github-actions
     directory: /

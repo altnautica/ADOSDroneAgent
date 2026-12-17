@@ -6,6 +6,8 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.126.2] - 2026-12-17
+
 ### Added
 - Remote access over Tailscale: `GET /api/remote-access/tailscale` reports the node's Tailscale state, and `POST /api/remote-access/tailscale/{install,connect,https,logout}` install Tailscale with its official script, log the node in (login link or auth key), publish the control front at `https://<node>.<tailnet>.ts.net` and log it out. The state is also in the `tailscale-status` sidecar (`/run/ados/tailscale.json`) and in `remote_access` on `GET /api/status`.
 - The HTTPS publish forwards to a loopback listener on port 8443 that reads a PROXY protocol v2 header (Tailscale 1.90 and newer), so the agent sees the real tailnet caller; older Tailscale releases publish over plain HTTP proxying instead.
@@ -16,6 +18,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 - The setup status lists the tailnet HTTPS address as an access URL of kind `remote`, label "Tailscale".
 
 ### Changed
+- `cargo test` no longer runs the deterministic flight simulation (`cargo test -p ados-pilot --test dst`) or the forest crossings (`cargo test -p ados-planning --test forest`); run them by name. CI runs both weekly.
 - A caller on the operator's tailnet that reaches one of the node's own Tailscale addresses is treated like a caller on the local network, so it can pair the node.
 - Browser origins `https://*.ts.net` may call the agent.
 - WebRTC offers a candidate on the Tailscale interface; the video service restarts when the node's tailnet addresses change.
