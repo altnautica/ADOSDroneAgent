@@ -38,7 +38,7 @@ dependencies = [
 
 [[package]]
 name = "ados-clock"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "tempfile",
  "tracing",
@@ -311,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "ados-crsf-codec"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "proptest",
 ]
@@ -350,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "ados-display-driver"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "libc",
  "memmap2",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "ados-lora"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -650,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "ados-mavlink-tunnel"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "proptest",
 ]
@@ -682,7 +682,7 @@ dependencies = [
 
 [[package]]
 name = "ados-offload"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "serde",
 ]
@@ -758,7 +758,7 @@ dependencies = [
 
 [[package]]
 name = "ados-positioning"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ados-rtcm",
  "proptest",
@@ -852,7 +852,7 @@ dependencies = [
 
 [[package]]
 name = "ados-rtcm"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "proptest",
 ]
@@ -906,7 +906,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sensorhub"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "proptest",
  "serde",
@@ -964,7 +964,7 @@ dependencies = [
 
 [[package]]
 name = "ados-swarm"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "serde",
 ]
@@ -1012,7 +1012,7 @@ dependencies = [
 
 [[package]]
 name = "ados-term"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "anyhow",
  "nix 0.29.0",
