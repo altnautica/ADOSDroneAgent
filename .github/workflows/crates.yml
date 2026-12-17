@@ -59,14 +59,14 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache cargo
-        uses: actions/cache@v6
+        # Dependencies only (workspace crates and incremental state are pruned),
+        # keyed by job, toolchain and lockfile with a prefix fallback; saved from
+        # main only so branch and pull-request runs never evict main's cache.
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            crates/target
-          key: x64-crates-${{ hashFiles('crates/Cargo.lock') }}
-          restore-keys: x64-crates-
+          workspaces: crates -> target
+          key: x64-crates
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check the published crates
         run: bash scripts/check-crates.sh

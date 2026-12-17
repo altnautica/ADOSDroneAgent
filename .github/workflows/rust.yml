@@ -165,14 +165,14 @@ jobs:
           targets: aarch64-unknown-linux-musl
 
       - name: Cache cargo
-        uses: actions/cache@v6
+        # Dependencies only (workspace crates and incremental state are pruned),
+        # keyed by job, toolchain and lockfile with a prefix fallback; saved from
+        # main only so branch and pull-request runs never evict main's cache.
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            crates/target
-          key: arm64-cargo-${{ hashFiles('crates/Cargo.lock') }}
-          restore-keys: arm64-cargo-
+          workspaces: crates -> target
+          key: arm64-cargo
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Format check
         run: cargo fmt --check
@@ -311,14 +311,13 @@ jobs:
           toolchain: ${{ steps.msrv.outputs.version }}
 
       - name: Cache cargo
-        uses: actions/cache@v6
+        # rust-cache keys on the toolchain version itself, so each MSRV gets
+        # its own dependency cache.
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            crates/target
-          key: arm64-msrv-${{ steps.msrv.outputs.version }}-${{ hashFiles('crates/Cargo.lock') }}
-          restore-keys: arm64-msrv-${{ steps.msrv.outputs.version }}-
+          workspaces: crates -> target
+          key: arm64-msrv
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: The whole workspace compiles on the declared minimum
         run: cargo check --workspace --all-targets
@@ -340,14 +339,14 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache cargo
-        uses: actions/cache@v6
+        # Dependencies only (workspace crates and incremental state are pruned),
+        # keyed by job, toolchain and lockfile with a prefix fallback; saved from
+        # main only so branch and pull-request runs never evict main's cache.
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            crates/target
-          key: macos-cargo-${{ hashFiles('crates/Cargo.lock') }}
-          restore-keys: macos-cargo-
+          workspaces: crates -> target
+          key: macos-cargo
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Check the workspace (all targets)
         run: cargo check --workspace --all-targets
@@ -374,14 +373,14 @@ jobs:
           components: clippy
 
       - name: Cache cargo
-        uses: actions/cache@v6
+        # Dependencies only (workspace crates and incremental state are pruned),
+        # keyed by job, toolchain and lockfile with a prefix fallback; saved from
+        # main only so branch and pull-request runs never evict main's cache.
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            crates/target
-          key: windows-cargo-${{ hashFiles('crates/Cargo.lock') }}
-          restore-keys: windows-cargo-
+          workspaces: crates -> target
+          key: windows-cargo
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Clippy (all targets)
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -425,6 +424,7 @@ jobs:
         with:
           workspaces: crates -> target
           key: musl-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Bundled C (SQLite, zstd, and ring via rustls) needs an aarch64-musl C
       # compiler; cargo-zigbuild drives zig as that compiler for every crate.
@@ -533,6 +533,7 @@ jobs:
         with:
           workspaces: crates -> target
           key: gnu-onnx-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # `cuda` only compiles in the CUDA execution provider registration for the
       # `onnx-cuda` backend (a Jetson GPU): no extra dependency or link, and it
@@ -598,6 +599,7 @@ jobs:
         with:
           workspaces: crates -> target
           key: musl-release-x86_64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Bundled C (SQLite, zstd, ring via rustls) needs an x86_64-musl C
       # compiler; cargo-zigbuild drives zig as that compiler for every crate.
