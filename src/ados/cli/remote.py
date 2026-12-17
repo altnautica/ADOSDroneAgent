@@ -216,7 +216,7 @@ def ts_logout(yes: bool) -> None:
 def remote_access_summary(native: dict[str, Any] | None, cloudflare_status: str) -> str:
     """The ``ados status`` remote-access line.
 
-    ``native`` is ``/api/status.remote_access``; ``cloudflare_status`` the
+    ``native`` is the ``remote_access`` field of ``GET /api/status``; ``cloudflare_status`` the
     tunnel status from the setup summary. Reads e.g. ``tailscale running
     https://drone-1.example-tailnet.ts.net``, ``cloudflare running``, both
     joined by `` / ``, or ``off``.
