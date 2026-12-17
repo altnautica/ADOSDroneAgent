@@ -40,6 +40,25 @@ fn ignore_sighup() {
 #[cfg(not(target_os = "linux"))]
 fn ignore_sighup() {}
 
+/// The macOS installer path for every run mode; `None` elsewhere. The
+/// `macos` module only exists on Unix, so the dispatch must be compiled
+/// out, not merely skipped, on other targets.
+#[cfg(target_os = "macos")]
+fn macos_dispatch(mode: RunMode, args: &Args) -> Option<Result<ExitCode>> {
+    Some(match mode {
+        RunMode::Uninstall => ados_installer::macos::uninstall(args.force),
+        RunMode::Status => ados_installer::macos::status(args),
+        RunMode::FreshInstall | RunMode::Upgrade | RunMode::ForceReinstall => {
+            ados_installer::macos::run(args)
+        }
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn macos_dispatch(_mode: RunMode, _args: &Args) -> Option<Result<ExitCode>> {
+    None
+}
+
 #[tokio::main]
 async fn main() -> Result<ExitCode> {
     init_logging();
@@ -111,14 +130,8 @@ async fn main() -> Result<ExitCode> {
     // systemd / apt / venv / FHS paths the shared handlers below assume. Dispatch
     // those modes (plus Status, which must read `$HOME/.ados` not the Linux FHS)
     // to the dedicated path.
-    if cfg!(target_os = "macos") {
-        return match mode {
-            RunMode::Uninstall => ados_installer::macos::uninstall(args.force),
-            RunMode::Status => ados_installer::macos::status(&args),
-            RunMode::FreshInstall | RunMode::Upgrade | RunMode::ForceReinstall => {
-                ados_installer::macos::run(&args)
-            }
-        };
+    if let Some(result) = macos_dispatch(mode, &args) {
+        return result;
     }
 
     match mode {
