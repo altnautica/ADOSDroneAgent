@@ -2,30 +2,35 @@ version: 2
 # Advisory-driven and routine dependency updates for every ecosystem this repo
 # ships: the Rust workspace, the Python agent, the two on-device SPAs and the
 # workflows themselves. Security updates open regardless of the schedule.
+# Routine updates arrive monthly as one grouped pull request per ecosystem, so
+# each ecosystem costs one CI run a month rather than one per dependency.
 updates:
   - package-ecosystem: cargo
     directory: /crates
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 10
+      interval: monthly
+    open-pull-requests-limit: 2
     groups:
-      cargo-minor:
-        update-types: [minor, patch]
+      all:
+        patterns: ["*"]
 
   - package-ecosystem: pip
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 10
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      all:
+        patterns: ["*"]
 
   - package-ecosystem: npm
     directory: /dashboard
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: monthly
+    open-pull-requests-limit: 2
     groups:
-      dashboard-minor:
-        update-types: [minor, patch]
+      all:
+        patterns: ["*"]
     ignore:
       # typescript-eslint supports typescript <6.1 and TypeScript 7 ships no
       # JS compiler API, so the lint gate cannot load its parser on 7.x.
@@ -35,13 +40,17 @@ updates:
   - package-ecosystem: npm
     directory: /cockpit
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: monthly
+    open-pull-requests-limit: 2
     groups:
-      cockpit-minor:
-        update-types: [minor, patch]
+      all:
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    open-pull-requests-limit: 2
+    groups:
+      all:
+        patterns: ["*"]

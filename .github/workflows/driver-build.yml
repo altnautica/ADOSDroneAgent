@@ -74,6 +74,13 @@ on:
 permissions:
   contents: write
 
+# Only pull-request builds are cancelled by a newer push. Tag, scheduled and
+# manual runs publish release assets, so each gets its own group and always
+# runs to completion.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   matrix:
     name: load matrix

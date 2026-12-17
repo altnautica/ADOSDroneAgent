@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same ref supersedes this run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   leak-guard:
     name: Tree and commit hygiene

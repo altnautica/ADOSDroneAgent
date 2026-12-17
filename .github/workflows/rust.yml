@@ -51,6 +51,10 @@ on:
       - "schemas/agent-config.schema.json"
       - "docs/api-surface.md"
       - ".github/workflows/rust.yml"
+  # Weekly, Monday 04:41 UTC: runs the release build the push path skips.
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
 
 # Default to read-only so the build-test job (which runs on pull requests, i.e.
 # fork-controlled code) never holds a release-write token. Only the publish job
@@ -58,12 +62,16 @@ on:
 permissions:
   contents: read
 
-# One run per ref at a time, queued rather than cancelled. Every push to main
-# moves the rolling `prebuilt-main` pointer; the publish job also refuses to move
-# it backwards, so a queued run for an older commit can never repoint it.
+# A newer run of the same event on the same ref supersedes the older one.
+# The group carries the event name so a scheduled or manual run can never
+# cancel a push run that publishes binaries. A cancelled push run publishes
+# nothing for its commit: the rev release stays a draft until it is complete,
+# the run for the newer push publishes its own rev-<sha> and moves
+# `prebuilt-main` forward, and release.yml copies a tagged release's binaries
+# out of the nearest published rev. Tag refs are never cancelled.
 concurrency:
-  group: rust-${{ github.ref }}
-  cancel-in-progress: false
+  group: rust-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 # Every asset a `rev-<sha>` release carries, declared once. The publish job
 # refuses a run whose staged files differ from this list in either direction,
@@ -229,9 +237,6 @@ jobs:
       - name: Install ffmpeg (the RTSP decoder tests drive the real CLI)
         run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg
 
-      - name: Test (default features)
-        run: cargo test
-
       - name: Test (all features)
         run: cargo test --all-features
 
@@ -246,7 +251,11 @@ jobs:
       - name: Capability catalog + contract registry drift check
         run: cargo run -q -p ados-capabilities-codegen -- --check
 
+      # No later job consumes this build (the prebuilt jobs build their own
+      # musl/gnu binaries), so it runs only where a full optimised build is
+      # worth its time: release tags, the weekly schedule and manual runs.
       - name: Release build (arm64)
+        if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: cargo build --release --all-features
 
   # The workspace declares `rust-version = "1.88"`, and nothing ever built

@@ -28,6 +28,11 @@ on:
       - "scripts/build-dashboard.sh"
       - ".github/workflows/dashboard-build.yml"
 
+# A newer push to the same ref supersedes this run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest

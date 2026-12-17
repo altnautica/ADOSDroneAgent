@@ -21,6 +21,11 @@ on:
       - 'data/systemd/**'
       - '.github/workflows/install-tests.yml'
 
+# A newer push to the same ref supersedes this run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   shell-tests:
     name: shell + DTS lint harness

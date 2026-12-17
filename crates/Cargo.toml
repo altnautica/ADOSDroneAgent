@@ -181,6 +181,11 @@ sysinfo = { version = "0.38", default-features = false, features = ["system", "d
 # async mmap backend: no HTTP backend, so no second reqwest enters the tree.
 pmtiles = { version = "0.25", default-features = false, features = ["mmap-async-tokio"] }
 
+# Dependencies build optimised in dev and test builds: tests that crunch
+# numbers run several times faster; workspace crates stay unoptimised.
+[profile.dev.package."*"]
+opt-level = 1
+
 [profile.release]
 strip = true
 lto = "thin"

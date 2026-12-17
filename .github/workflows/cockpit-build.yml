@@ -33,6 +33,11 @@ on:
       - "package-lock.json"
       - ".github/workflows/cockpit-build.yml"
 
+# A newer push to the same ref supersedes this run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest

@@ -1,10 +1,30 @@
 name: CI
 
+# Skips pushes that change only Markdown, licence or issue-template files.
+# Written as `paths` with negations rather than `paths-ignore` because the
+# tests read docs/api-surface.md, which must still trigger a run.
 on:
   push:
     branches: [main]
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!LICENSE*"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "docs/api-surface.md"
   pull_request:
     branches: [main]
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!LICENSE*"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - "docs/api-surface.md"
+
+# A newer push to the same ref supersedes this run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:

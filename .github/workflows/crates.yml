@@ -36,9 +36,13 @@ on:
 permissions:
   contents: read
 
+# Check runs on pull requests and branch pushes are cancelled by a newer push
+# to the same ref. Publishing runs (a v* tag or a manual run) sit in their own
+# group per event and are never cancelled, so a push cannot interrupt a
+# half-finished crates.io publish.
 concurrency:
-  group: crates-${{ github.ref }}
-  cancel-in-progress: false
+  group: crates-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   check:
