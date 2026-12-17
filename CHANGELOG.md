@@ -6,7 +6,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.126.2] - 2026-12-17
+## [0.126.3] - 2026-12-17
 
 ### Added
 - Remote access over Tailscale: `GET /api/remote-access/tailscale` reports the node's Tailscale state, and `POST /api/remote-access/tailscale/{install,connect,https,logout}` install Tailscale with its official script, log the node in (login link or auth key), publish the control front at `https://<node>.<tailnet>.ts.net` and log it out. The state is also in the `tailscale-status` sidecar (`/run/ados/tailscale.json`) and in `remote_access` on `GET /api/status`.

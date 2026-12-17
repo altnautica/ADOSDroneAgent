@@ -96,7 +96,7 @@ from ados.setup.models import (
     VideoAccess as _VideoAccess,
 )
 from ados.setup.service import _access_urls  # noqa: E402
-from ados.setup.service._access_urls import _is_localhost_url  # noqa: E402
+from ados.setup.service._access_url_order import _is_localhost_url  # noqa: E402
 
 
 class _AccessCloudflare:

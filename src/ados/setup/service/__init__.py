@@ -24,9 +24,9 @@ from ados.setup.state_machine import (  # re-export for callers/tests
     build_setup_steps,
 )
 
+from ._access_url_order import _dedupe_urls
 from ._access_urls import (
     _access_urls,
-    _dedupe_urls,
     _mission_control_url,
     _setup_path,
     _usb_setup_url,
