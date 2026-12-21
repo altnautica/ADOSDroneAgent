@@ -87,35 +87,84 @@ When opening an issue, please include:
 
 The agent is a hybrid Rust/Python systemd-managed process supervisor with
 modular services. Long-running and safety-critical services (process
-supervision, MAVLink routing, video pipeline, networking, remote access,
-radio/WFB, display/HID) run as native Rust services. Python handles the REST
-API, AI/ML inference, HAL detection, drivers, scripting, and the plugin system.
+supervision, MAVLink routing, video pipeline, the HTTP front on `:8080`,
+networking, remote access, radio/WFB, display/HID) run as native Rust services.
+Python handles AI/ML inference, the HAL bootstrap glue, the plugin runtime, the
+SDK and the residual HTTP surface behind the native front.
 
-```
-crates/           # Native Rust services (one crate per service)
-  ados-supervisor/        # Process supervisor / systemd orchestration
-  ados-mavlink-router/    # MAVLink proxy and routing
-  ados-video/             # Video pipeline management
-  ados-radio/             # WFB-ng radio control
-  ados-groundlink/        # Ground-station receive and mesh
-  ados-net/               # Ground-station uplink matrix
-  ados-display/           # Physical UI (OLED / SPI LCD)
-  ados-hid/               # Buttons and joystick input
-  ados-plugin-host/       # Plugin host runtime
-  ados-protocol/ ados-sdk/ ados-tui/ ados-capabilities-codegen/
+Rust, under `crates/` (members listed in `crates/Cargo.toml`; the publishable
+library crates are listed in `crates/README.md`). The flight-critical path:
 
-src/                # Python runtime
-  core/           # Config, logging, IPC
-  services/
-    scripting/    # Script executor (text commands, Python SDK)
-    ota/          # Over-the-air update manager
-    sensor/       # Sensor discovery and management
-    vision/       # Vision model registry
-  hal/            # Hardware detection and board profiles
-  plugins/        # Plugin system (Python entry points)
-  sdk/            # Python SDK (ados package)
-  api/            # REST routes (Python feature service)
-```
+- Service supervision: `crates/ados-supervisor/`
+- MAVLink routing: `crates/ados-mavlink-router/`
+- Video pipeline: `crates/ados-video/`
+- Radio and link control: `crates/ados-radio/`
+- HTTP control surface, the native front on `:8080`: `crates/ados-control/`
+- Logging and telemetry store: `crates/ados-logd/`
+- Networking: `crates/ados-net/`, `crates/ados-macpin/`
+- Remote access over Tailscale: `crates/ados-tailscale/`
+- Ground-station link and mesh: `crates/ados-groundlink/`
+- Installer: `crates/ados-installer/`
+- Plugin host: `crates/ados-plugin-host/`
+- Vision engine: `crates/ados-vision-engine/`; the tracker, YOLO decoding
+  and re-identification are `crates/ados-vision/`
+- Perception offload tier decision: `crates/ados-offload/`. Capture
+  (`com.altnautica.capture`), Reconstruct (`com.altnautica.reconstruct`: the
+  compute node and offload sessions) and Navigation
+  (`com.altnautica.navigation`: pose, LiDAR, live map) are extensions, not core.
+- Swarm: `crates/ados-swarm/` (published control laws), `crates/ados-swarmbus/`;
+  the onboard control loop lives in
+  `crates/ados-mavlink-router/src/connection/swarm_setpoint/`
+- On-board command authority: `crates/ados-pilot/` (operator sticks, skills,
+  gotos, swarm goals and guided setpoints to the flight controller);
+  obstacle-aware motion planning and trajectory optimisation in
+  `crates/ados-planning/`
+- Service time: `crates/ados-time/` (a service's clock from the node config and
+  the simulation clock feed)
+- Process and terminal primitives: `crates/ados-proc/` (process-group child
+  ownership and the bounded command runner every subprocess wrapper uses),
+  `crates/ados-term/` (terminal UI toolkit for the installer)
+- Peripherals: `crates/ados-crsf/` (codec in `crates/ados-crsf-codec/`),
+  `crates/ados-display/` (OLED and framebuffer output in
+  `crates/ados-display-driver/`), `crates/ados-hid/` (touch, buttons and
+  encoder state machines in `crates/ados-hmi/`), `crates/ados-gpio/`,
+  `crates/ados-hal-probe/`
+- Shared: `crates/ados-protocol/` (wire contracts and their version
+  registry, `contracts.toml`), `crates/ados-config/`, `crates/ados-sdk/`,
+  `crates/ados-capabilities-codegen/`, `crates/ados-config-tunnel/`
+  (chunking in `crates/ados-mavlink-tunnel/`), `crates/ados-tui/`
+- LoRa: `crates/ados-lora-service/` (the lane service), `crates/ados-lora/`
+  (band plans and the transmit governor)
+- Sensor hub wire protocol: `crates/ados-sensorhub/` (`no_std`, MIT only,
+  because the hub firmware and the simulator link it; keep it
+  dependency-free)
+- Sensor bus and time: `crates/ados-sensorbus/` (the `sensors.sock` frame
+  codec, broker, clients, with the vendored MIT capture contract
+  `.proto`/schema files), `crates/ados-clock-service/` (brokers the bus,
+  owns the host timebase), `crates/ados-clock/` (clock-fit math and the
+  chrony sink), `crates/ados-sensorhub-service/` (sensor hub host side),
+  `crates/ados-gnss/` (GNSS receivers, PPS, RTK base), `crates/ados-positioning/`
+  (UBX/NMEA/RTCM3 stream split, VALSET, survey-in), `crates/ados-rtcm/`
+  (RTCM3 framing and `GPS_RTCM_DATA` fragmentation)
+
+Python, under `src/ados/`:
+
+- CLI: `src/ados/cli/`
+- Residual HTTP surface behind the native front: `src/ados/api/`
+- Core runtime: `src/ados/core/` (config writer, IPC, paths)
+- Services: `src/ados/services/`; ground-station services:
+  `src/ados/services/ground_station/`
+- HAL and board profiles: `src/ados/hal/`
+- Built-in plugins and runner: `src/ados/plugins/`
+- SDK and test helpers: `src/ados/sdk/`
+- Dashboard and cockpit SPAs: source in `dashboard/`, `cockpit/` and
+  `web-shared/` (the `@ados/web-shared` package both import; one npm
+  workspace, `npm install` at the repo root); committed bundles in
+  `src/ados/{dashboard,cockpit}/static/`
+- Bootstrap and profile detection: `src/ados/bootstrap/`
+- Data files (plugin catalog, param metadata): `src/ados/data/`
+- Setup facade and terminal status data: `src/ados/setup/`
+- Tests: `tests/`
 
 Each service runs as a systemd unit. Plugins extend functionality via Python or
 Rust entry points through the plugin host.

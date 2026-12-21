@@ -43,6 +43,14 @@ Add one with `cargo add <crate>`. Each crate's README is also its docs.rs front 
 - A change to any file a published crate packages needs a version bump in the same change. `scripts/check-crates.sh` fails when a crate's packaged files differ from its last published `crates/<name>-v<version>` tag without one.
 - Publishing runs from `.github/workflows/crates.yml`: every `name@version` that crates.io does not have yet is published and tagged.
 
+## Rules for changing a published crate
+
+- The platform crates (`ados-protocol`, `ados-sdk`, `ados-vision`, `ados-gpio`, `ados-hal-probe`) are pinned `=X.Y.Z` in `[workspace.dependencies]`; `scripts/check-version-sync.sh` keeps the pins equal to the workspace version.
+- A published crate never depends on an unpublished `ados-*` crate, and consumers reach published crates through their `[workspace.dependencies]` entry (`{ workspace = true }`).
+- No `include_str!`/`include_bytes!` outside the crate directory; `cargo package` only ships what is inside it. `ados-hal-probe` bundles a copy of `src/ados/hal/boards/*.yaml` in `boards/`, and a test fails when the copy drifts.
+- A crate's `README.md` is pulled in with `#![doc = include_str!("../README.md")]`. The crate and repository tables between `ados-family` markers are generated; do not edit them by hand.
+- `bash scripts/check-crates.sh` (Linux) checks metadata, the dependency rule, packaging, rustdoc, doctests and the version bump; `.github/workflows/crates.yml` runs it on pull requests.
+
 ## Workspace-internal crates
 
 These are the agent's services and the glue between them. None of them is published.
