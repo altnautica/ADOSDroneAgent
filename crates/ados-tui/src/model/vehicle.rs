@@ -15,6 +15,9 @@ pub const VEHICLE_HISTORY: usize = 120;
 /// A local position older than this does not feed the chip (ms).
 pub const LOCAL_POSITION_FRESH_MS: u64 = 2000;
 
+/// A global position older than this is not shown as the vehicle's (ms).
+pub const POSITION_FRESH_MS: u64 = 5000;
+
 fn f(v: &Value, path: &[&str]) -> Option<f64> {
     walk(v, path)
         .and_then(Value::as_f64)
@@ -92,8 +95,12 @@ impl Telemetry {
                 ..Self::default()
             };
         }
-        // Position is real only once a GLOBAL_POSITION_INT arrived.
-        let has_position = v.get("position_age_ms").is_some_and(|a| !a.is_null());
+        // The route keeps the last fix it decoded and says how old it is: with
+        // no age there never was one, and an old one is no longer a reading.
+        let has_position = v
+            .get("position_age_ms")
+            .and_then(Value::as_u64)
+            .is_some_and(|a| a <= POSITION_FRESH_MS);
         let pos = |k: &str| {
             if has_position {
                 f(v, &["position", k])
@@ -366,6 +373,11 @@ mod tests {
         assert_eq!(sample(json!(120), 0.0).heading, Some(0.0));
         assert_eq!(sample(json!(120), 271.5).heading, Some(271.5));
         assert_eq!(sample(json!(120), 655.35).heading, None, "unknown sentinel");
+        assert_eq!(
+            sample(json!(60_000), 271.5).heading,
+            None,
+            "a fix that stopped updating is not a reading"
+        );
     }
 
     #[test]

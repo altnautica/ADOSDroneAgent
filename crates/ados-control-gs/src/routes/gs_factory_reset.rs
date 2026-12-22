@@ -118,6 +118,7 @@ impl ResetTargets {
                 etc.join("dashboard-pin.json"),
                 etc.join("mcp-token.json"),
                 etc.join("ap-passphrase"),
+                etc.join("mavlink-signing.key"),
                 // The bind's shared radio keys, which also seed the swarm-bus
                 // fleet key and the presence-beacon key.
                 system_etc.join("drone.key"),
@@ -420,6 +421,14 @@ mod tests {
             assert!(!p.exists(), "{} survived the reset", p.display());
         }
         assert!(etc.join("profile.conf").is_file());
+        // The keys a previous holder could still use, by name.
+        for key in ["mavlink-signing.key", "mesh/psk.key", "mcp-token.json"] {
+            assert!(t
+                .files
+                .iter()
+                .chain(&t.mesh_files)
+                .any(|f| *f == etc.join(key)));
+        }
         // A second run over the wiped tree is clean, not an error.
         assert!(wipe_credentials(&t).is_empty());
     }

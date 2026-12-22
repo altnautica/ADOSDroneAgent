@@ -17,28 +17,51 @@ pub(super) fn install_onnx_vision(
     // the install: this path is only reached for a release-sourced
     // `ados-vision` (see `install_service`).
     let source = *source;
+    let vision = Path::new(binaries::PREBUILT_VISION_ONNX.dest);
     let mut replaced: Vec<PathBuf> =
         install_one_with_retry(&binaries::PREBUILT_VISION_ONNX, tmp_dir, sink, &source)?
             .into_iter()
             .collect();
-    replaced.extend(
-        install_one_with_retry(
-            &binaries::PREBUILT_VISION_ONNX_RUNTIME,
-            tmp_dir,
-            sink,
-            &source,
-        )
-        .map_err(|e| anyhow::anyhow!("ONNX Runtime library fetch failed: {e}"))?,
-    );
-
-    if !binary_execs_on_this_host(Path::new(binaries::PREBUILT_VISION_ONNX.dest)) {
-        anyhow::bail!(
+    let had_previous = !replaced.is_empty();
+    let rest = install_one_with_retry(
+        &binaries::PREBUILT_VISION_ONNX_RUNTIME,
+        tmp_dir,
+        sink,
+        &source,
+    )
+    .map_err(|e| anyhow::anyhow!("ONNX Runtime library fetch failed: {e}"))
+    .and_then(|runtime| {
+        anyhow::ensure!(
+            binary_execs_on_this_host(vision),
             "onnx vision binary rejected by the dynamic loader on this host \
              (glibc floor mismatch — the board's base image is older than the \
              onnx build's glibc floor)"
         );
+        Ok(runtime)
+    });
+    match rest {
+        Ok(runtime) => replaced.extend(runtime),
+        Err(e) => {
+            undo_placement(vision, had_previous);
+            return Err(e);
+        }
     }
     Ok(replaced)
+}
+
+/// Take back a [`place_binary`] whose binary turned out unusable: the binary it
+/// replaced returns to `dest`, or `dest` is removed when there was none. The
+/// next placement then retains the working binary for a rollback, not the
+/// unusable one.
+pub(super) fn undo_placement(dest: &Path, had_previous: bool) {
+    let undone = if had_previous {
+        std::fs::rename(prev_sibling(dest), dest)
+    } else {
+        std::fs::remove_file(dest)
+    };
+    if let Err(e) = undone {
+        tracing::warn!(error = %e, dest = %dest.display(), "could not take back the unusable binary");
+    }
 }
 
 /// `<dest>.dl` sibling used as the verify-then-rename staging path. It lives in

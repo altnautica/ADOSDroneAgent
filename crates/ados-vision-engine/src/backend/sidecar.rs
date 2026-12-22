@@ -47,6 +47,8 @@ struct SidecarHealth {
     /// The most recent observation: when it was taken, and whether the sidecar
     /// answered. `None` until the first attempt.
     last: Mutex<Option<(Instant, bool)>>,
+    /// The sidecar answered the latest inference with an error.
+    refused: AtomicBool,
 }
 
 impl SidecarHealth {
@@ -152,13 +154,17 @@ impl VisionBackend for SidecarBackend {
     /// used when there is one; otherwise a connect probe answers, and the
     /// result is cached for [`SIDECAR_LIVENESS_TTL`] so a status poll never
     /// turns into a connect per request.
+    ///
+    /// A sidecar that answers inference with an error is not capable either:
+    /// its process is up, but the runtime or the device behind it is not. That
+    /// verdict holds until an inference succeeds.
     fn is_inference_capable(&self) -> bool {
-        if let Some(reachable) = self.health.fresh() {
-            return reachable;
-        }
-        let reachable = probe_sidecar(&self.socket_path);
-        self.health.record(reachable);
-        reachable
+        let reachable = self.health.fresh().unwrap_or_else(|| {
+            let reachable = probe_sidecar(&self.socket_path);
+            self.health.record(reachable);
+            reachable
+        });
+        reachable && !self.health.refused.load(Ordering::Relaxed)
     }
 }
 
@@ -200,17 +206,14 @@ impl SidecarModel {
     fn mark_unloaded(&self) {
         *self.loaded.lock().expect("rknn load lock") = false;
     }
-}
 
-impl LoadedModel for SidecarModel {
-    fn infer(
+    fn run_infer(
         &self,
         frame: &[u8],
         width: u32,
         height: u32,
-        format: FrameFormat,
+        fmt: &str,
     ) -> Result<Vec<Detection>> {
-        let fmt = fmt_str(format);
         self.ensure_loaded()?;
         let req = frame_request("infer", &self.model_id, frame, width, height, fmt);
         let resp = self.exchange(&req)?;
@@ -225,6 +228,24 @@ impl LoadedModel for SidecarModel {
             }
             Err(e) => Err(e),
         }
+    }
+}
+
+impl LoadedModel for SidecarModel {
+    fn infer(
+        &self,
+        frame: &[u8],
+        width: u32,
+        height: u32,
+        format: FrameFormat,
+    ) -> Result<Vec<Detection>> {
+        let ran = self.run_infer(frame, width, height, fmt_str(format));
+        // An error while the sidecar is up is its own answer: it cannot run
+        // this model (no vendor runtime, no device, a model it refused).
+        if self.health.fresh() == Some(true) {
+            self.health.refused.store(ran.is_err(), Ordering::Relaxed);
+        }
+        ran
     }
 
     fn embed(

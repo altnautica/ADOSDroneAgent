@@ -277,9 +277,11 @@ async fn pps_pulse_publishes_a_sync_pair() {
     };
     let shutdown = Shutdown::new();
     let src: Box<dyn PpsSource> = Box::new(OnePulse(Some(edge), shutdown.clone()));
+    let mut src = Some(src);
     let (s2, p2) = (shared.clone(), publisher.clone());
     tokio::task::spawn_blocking(move || {
-        ados_gnss::daemon::pps_loop(src, &s2, &p2, "gnss0", &shutdown)
+        let open = || src.take().ok_or_else(|| io::ErrorKind::NotFound.into());
+        ados_gnss::daemon::pps_loop(open, &s2, &p2, "gnss0", &shutdown)
     })
     .await
     .unwrap();

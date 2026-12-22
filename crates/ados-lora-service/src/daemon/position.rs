@@ -100,7 +100,7 @@ pub async fn current() -> Beacon {
         Reading::Fresh(v) => Some(v),
         _ => None,
     };
-    let ground_station = ados_config::profile::node_profile() == "ground_station";
+    let ground_station = ados_config::node_profile() == "ground_station";
     beacon(state.as_ref(), gnss.as_ref(), ground_station)
 }
 

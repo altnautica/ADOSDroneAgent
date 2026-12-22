@@ -231,6 +231,48 @@ fn a_sidecar_that_dies_stops_reporting_capable_on_the_failed_exchange() {
     assert!(!backend.is_inference_capable());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_sidecar_that_refuses_every_inference_is_not_capable() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("hailo.sock");
+    let listener = UnixListener::bind(&sock).unwrap();
+    // A sidecar with no vendor runtime behind it: up, and refusing the load.
+    // Its second answer is the runtime coming back.
+    let answers = |error: Option<&str>| {
+        let status = if error.is_some() { "error" } else { "ok" };
+        let mut map = vec![(mv("status"), mv(status))];
+        map.extend(error.map(|e| (mv("error"), mv(e))));
+        let mut body = Vec::new();
+        rmpv::encode::write_value(&mut body, &rmpv::Value::Map(map)).unwrap();
+        body
+    };
+    let replies = [answers(Some("runtime not installed")), answers(None), answers(None)];
+    let server = std::thread::spawn(move || {
+        for body in replies {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut len = [0u8; 4];
+            conn.read_exact(&mut len).unwrap();
+            let mut req = vec![0u8; u32::from_be_bytes(len) as usize];
+            conn.read_exact(&mut req).unwrap();
+            conn.write_all(&(body.len() as u32).to_be_bytes()).unwrap();
+            conn.write_all(&body).unwrap();
+        }
+        listener
+    });
+
+    let backend = SidecarBackend::new(sock.to_str().unwrap(), "hailo");
+    let model = backend.load(&meta()).unwrap();
+    assert!(model.infer(&[0u8; 4], 1, 1, FrameFormat::Rgb24).is_err());
+    assert!(!backend.is_inference_capable(), "up, but it cannot infer");
+    assert!(model.infer(&[0u8; 4], 1, 1, FrameFormat::Rgb24).is_ok());
+    assert!(backend.is_inference_capable());
+    drop(server.join().unwrap());
+}
+
 #[test]
 fn picker_honours_explicit_preference() {
     let prefs = BackendPrefs {

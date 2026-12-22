@@ -186,14 +186,7 @@ fn start_pps(dev: &Path, shared: &Shared, publisher: &Publisher, id: &str, shutd
     );
     let spawned = std::thread::Builder::new()
         .name("gnss-pps".into())
-        .spawn(move || {
-            read_pulses(
-                || open_pps(&dev),
-                PPS_RETRY,
-                &shutdown,
-                |edge| publish_pulse(edge, &shared, &publisher, &id),
-            )
-        });
+        .spawn(move || pps_loop(|| open_pps(&dev), &shared, &publisher, &id, &shutdown));
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "gnss_pps_thread_failed");
     }
@@ -234,6 +227,19 @@ fn read_pulses(
             }
         }
     }
+}
+
+/// Publish every pulse of the PPS device `open` yields until shutdown.
+pub fn pps_loop(
+    open: impl FnMut() -> std::io::Result<Box<dyn PpsSource>>,
+    shared: &Shared,
+    publisher: &Publisher,
+    id: &str,
+    shutdown: &Shutdown,
+) {
+    read_pulses(open, PPS_RETRY, shutdown, |edge| {
+        publish_pulse(edge, shared, publisher, id)
+    });
 }
 
 /// Pair one pulse with receiver time and publish it as a `sync` pair.
