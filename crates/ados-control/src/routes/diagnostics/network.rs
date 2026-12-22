@@ -85,7 +85,7 @@ mod tests {
 
     const ADDRS: &str = "\
 1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever
-3: tailscale0    inet 100.100.1.2/32 scope global tailscale0\\       valid_lft forever
+3: tailscale0    inet 100.64.0.1/32 scope global tailscale0\\       valid_lft forever
 4: wlan1    inet 192.168.4.1/24 brd 192.168.4.255 scope global wlan1\\       valid_lft forever
 2: end0    inet 192.168.1.42/24 brd 192.168.1.255 scope global dynamic end0\\       valid_lft 86s
 ";
@@ -104,7 +104,7 @@ end0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0
         // Only the tailnet is left.
         assert_eq!(
             primary_ipv4(&addrs[..1], ROUTE).as_deref(),
-            Some("100.100.1.2")
+            Some("100.64.0.1")
         );
         assert_eq!(primary_ipv4(&[], ROUTE), None);
     }
