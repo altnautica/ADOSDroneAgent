@@ -200,6 +200,7 @@ fn gs_stats_carries_top_level_state_noise_and_tx_power_ceiling() {
     };
     let adapter = GsAdapterInfo {
         backend: Some(ados_radio::backend::BackendKind::UserspaceUsb),
+        driver_version: Some("0.3.1".into()),
         ..GsAdapterInfo::new(Some("rtl88x2eu".to_string()), true, Some(480))
     };
     let v = build_gs_stats(
@@ -223,6 +224,7 @@ fn gs_stats_carries_top_level_state_noise_and_tx_power_ceiling() {
     assert_eq!(v["tx_power_max_dbm"], 30);
     assert_eq!(v["rx_silent_seconds"], 7.5);
     assert_eq!(v["backend"], "userspace");
+    assert_eq!(v["radiod_version"], "0.3.1");
     // The new keys must never be null on the ground sidecar.
     assert!(!v["state"].is_null());
     assert!(!v["noise_dbm"].is_null());

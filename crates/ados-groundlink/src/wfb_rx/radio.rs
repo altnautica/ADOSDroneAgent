@@ -54,6 +54,12 @@ pub trait GroundRadio: Send + Sync {
     /// Hand `iface` back at shutdown.
     fn release<'a>(&'a self, iface: &'a str) -> BoxFuture<'a, ()>;
 
+    /// The version of the driver daemon the radio is reached through; `None`
+    /// on the kernel path and while not connected.
+    fn driver_version(&self) -> Option<String> {
+        None
+    }
+
     /// The radio's capabilities for the RadioCaps this station advertises;
     /// `None` on a radio that does not advertise (the kernel path).
     fn local_caps(&self) -> Option<ados_radio::hop::caps::LocalCaps> {

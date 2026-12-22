@@ -99,6 +99,8 @@ pub struct GsAdapterInfo {
     pub usb_degraded: bool,
     /// The backend that resolved (and drives) this adapter.
     pub backend: Option<ados_radio::backend::BackendKind>,
+    /// The radio driver daemon's version; `None` on the kernel path.
+    pub driver_version: Option<String>,
 }
 
 impl GsAdapterInfo {
@@ -112,6 +114,7 @@ impl GsAdapterInfo {
             usb_speed_mbps,
             usb_degraded: ados_radio::adapter::usb_speed_degraded(usb_speed_mbps),
             backend: None,
+            driver_version: None,
         }
     }
 }
@@ -245,9 +248,9 @@ pub fn build_gs_stats(
         // Mission Control badges the live radio path from either rig. `null`
         // before any adapter resolved.
         "backend": adapter.backend.map(ados_radio::backend::BackendKind::as_wire),
-        // The receive sidecar does not report the daemon version or retune
-        // time.
-        "radiod_version": serde_json::Value::Null,
+        // The radio driver daemon's version, `null` on the kernel path. The
+        // receive sidecar does not report a retune time.
+        "radiod_version": adapter.driver_version,
         "hop_us_last": serde_json::Value::Null,
         // Link-quality block (parity with the air side). Signal-strength fields are
         // null until a packet is actually decoded (see `measured` above) so the

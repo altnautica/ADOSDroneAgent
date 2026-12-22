@@ -144,6 +144,9 @@ impl WfbRxManager {
             };
             self.radio.bring_up_iface(&iface, step).await;
         }
+        // Known once connected; read again each generation, since the planes
+        // end with the daemon and a restarted one may be another version.
+        self.adapter.driver_version = self.radio.driver_version();
         Ok(())
     }
 }
