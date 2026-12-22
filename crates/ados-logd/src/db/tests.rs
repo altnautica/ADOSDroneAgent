@@ -94,6 +94,18 @@ fn migrate_is_idempotent_on_a_second_open() {
 }
 
 #[test]
+fn an_interrupted_migration_leaves_nothing_behind() {
+    let conn = Connection::open_in_memory().unwrap();
+    // The migration stops half way through its statements.
+    let half = ["CREATE TABLE t (id INTEGER); CREATE TABLE t (id INTEGER);"];
+    apply_migrations(&conn, &half).unwrap_err();
+    assert_eq!(user_version(&conn).unwrap(), 0);
+    // The next open can run it from the start.
+    apply_migrations(&conn, &["CREATE TABLE t (id INTEGER);"]).unwrap();
+    assert_eq!(user_version(&conn).unwrap(), 1);
+}
+
+#[test]
 fn readonly_open_can_read_but_not_write() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("logs.db");

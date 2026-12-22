@@ -754,6 +754,54 @@
     },
     {
       "default": null,
+      "description": "Node Home Tabs",
+      "enum": null,
+      "path": "gcs.contributes.node_home_tabs",
+      "required": false,
+      "type": "array"
+    },
+    {
+      "default": null,
+      "description": "Icon",
+      "enum": null,
+      "path": "gcs.contributes.node_home_tabs[].icon",
+      "required": false,
+      "type": "string|null"
+    },
+    {
+      "default": null,
+      "description": "Id",
+      "enum": null,
+      "path": "gcs.contributes.node_home_tabs[].id",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "default": null,
+      "description": "Order",
+      "enum": null,
+      "path": "gcs.contributes.node_home_tabs[].order",
+      "required": false,
+      "type": "integer|null"
+    },
+    {
+      "default": null,
+      "description": "Profile",
+      "enum": null,
+      "path": "gcs.contributes.node_home_tabs[].profile",
+      "required": false,
+      "type": "array|null"
+    },
+    {
+      "default": null,
+      "description": "Title",
+      "enum": null,
+      "path": "gcs.contributes.node_home_tabs[].title",
+      "required": true,
+      "type": "string"
+    },
+    {
+      "default": null,
       "description": "Node Surfaces",
       "enum": null,
       "path": "gcs.contributes.node_surfaces",

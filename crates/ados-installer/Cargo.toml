@@ -67,20 +67,17 @@ time = { version = "0.3", features = ["std", "formatting", "macros"] }
 # 12-hex device-id minting when /proc/sys/kernel/random/uuid is unavailable,
 # and the pending API key `--pair` writes alongside the code.
 getrandom = { workspace = true }
-# The pending API key's url-safe base64 body (the agent's key format).
-base64 = { workspace = true }
 # Private (0700, exclusively created, random-named) staging directories for
 # downloaded artifacts, so nothing pre-created in the temp root can stand in
 # for a verified file.
 tempfile = "3"
 
-# Linux-only edges (systemd notify + journald + setsid/killpg for sandboxed
+# Linux-only edges (journald + setsid/killpg for sandboxed
 # OS probes + mode bits via nix). Confined to a target section so the
 # pure-logic core (step graph, result contract, arg parser, checkpoints) still
 # builds and `cargo test`s on a non-Linux dev host; the edge call sites are
 # cfg-gated with inert fallbacks.
 [target.'cfg(target_os = "linux")'.dependencies]
-sd-notify = { workspace = true }
 tracing-journald = { workspace = true }
 nix = { workspace = true }
 

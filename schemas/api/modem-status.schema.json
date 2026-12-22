@@ -9,7 +9,7 @@
       ]
     },
     "reason": {
-      "description": "`not_probed` or `modemmanager_not_installed`.",
+      "description": "`detected`, `no_modem`, `not_probed` or `modemmanager_not_installed`.",
       "type": "string"
     }
   },

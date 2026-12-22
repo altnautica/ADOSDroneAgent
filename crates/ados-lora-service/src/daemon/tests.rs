@@ -160,6 +160,37 @@ async fn region_unset_blocks_transmit_but_still_lists_received_beacons() {
     assert_eq!(lane.rx_frames, 1);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_failed_bridge_is_closed_and_opened_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = LoraConfig::default();
+    cfg.meshtastic.port = Some(dir.path().join("no-node").display().to_string());
+    let mut link = BridgeLink::new(Some(Bridge {
+        cfg,
+        resolved: None,
+        ant: Antenna {
+            gain_dbi: 2.15,
+            cable_loss_db: 0.0,
+        },
+        ledger_path: dir.path().join("airtime-meshtastic.jsonl"),
+        origin: Instant::now(),
+        origin_mono_ns: 0,
+    }));
+    // No node on the port: the bridge keeps trying instead of ending.
+    let waited = tokio::time::timeout(BRIDGE_RETRY_INTERVAL * 3, link.recv()).await;
+    assert!(waited.is_err());
+    assert!(link.lane.is_none() && link.opening.is_some());
+
+    // An open bridge whose link breaks goes back to opening and keeps its count.
+    let (mut lane, _peer) = loopback_lane(dir.path(), None).await;
+    lane.rx_frames = 7;
+    link.lane = Some(lane);
+    link.opening = None;
+    link.check(Err(std::io::ErrorKind::BrokenPipe.into()));
+    assert!(link.lane.is_none() && link.opening.is_some());
+    assert_eq!(link.rx_frames(), 7);
+}
+
 #[test]
 fn the_beacon_interval_stretches_with_the_charge() {
     assert_eq!(beacon_interval_s(30, 565_760, Some(36.0)), 71);

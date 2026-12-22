@@ -64,6 +64,41 @@ pub enum DbError {
     Integrity(String),
 }
 
+impl DbError {
+    /// Whether the file itself is unusable, as opposed to a fault around it (a
+    /// lock, a full or read-only disk, a permission) that leaves the recorded
+    /// history intact and passes without touching the file.
+    pub fn is_damage(&self) -> bool {
+        use rusqlite::ffi::{
+            SQLITE_IOERR_CORRUPTFS, SQLITE_IOERR_DATA, SQLITE_IOERR_READ, SQLITE_IOERR_SHORT_READ,
+        };
+        use rusqlite::ErrorCode as C;
+        let Self::Sqlite(rusqlite::Error::SqliteFailure(e, _)) = self else {
+            return true;
+        };
+        match e.code {
+            // Unreadable content is damage; a failed write, sync or lock is not.
+            C::SystemIoFailure => matches!(
+                e.extended_code,
+                SQLITE_IOERR_READ
+                    | SQLITE_IOERR_SHORT_READ
+                    | SQLITE_IOERR_DATA
+                    | SQLITE_IOERR_CORRUPTFS
+            ),
+            C::DatabaseBusy
+            | C::DatabaseLocked
+            | C::DiskFull
+            | C::ReadOnly
+            | C::CannotOpen
+            | C::PermissionDenied
+            | C::OutOfMemory
+            | C::OperationInterrupted
+            | C::FileLockingProtocolFailed => false,
+            _ => true,
+        }
+    }
+}
+
 /// Ordered migration strings. Index `i` migrates the schema from version `i` to
 /// version `i + 1`. The first entry creates the full v1 schema.
 const MIGRATIONS: &[&str] = &[
@@ -267,14 +302,22 @@ pub fn request_incremental_auto_vacuum(conn: &Connection) -> Result<(), DbError>
     Ok(())
 }
 
-/// Apply pending migrations in order, advancing `PRAGMA user_version` after each.
+/// Apply pending migrations in order.
 fn migrate(conn: &Connection) -> Result<(), DbError> {
+    apply_migrations(conn, MIGRATIONS)
+}
+
+/// Apply each pending migration together with its `PRAGMA user_version` step in
+/// one transaction, so a power cut leaves the schema and its version agreeing:
+/// a half-applied migration would fail on every later open.
+fn apply_migrations(conn: &Connection, migrations: &[&str]) -> Result<(), DbError> {
     let mut version = user_version(conn)?;
-    while (version as usize) < MIGRATIONS.len() {
-        let sql = MIGRATIONS[version as usize];
-        conn.execute_batch(sql)?;
+    while let Some(sql) = migrations.get(version as usize) {
         version += 1;
-        conn.pragma_update(None, "user_version", version)?;
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", version)?;
+        tx.commit()?;
     }
     Ok(())
 }

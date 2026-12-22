@@ -251,6 +251,33 @@ fn open_and_verify_creates_a_fresh_store_when_absent() {
     );
 }
 
+#[test]
+fn a_locked_store_is_reported_and_keeps_its_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("logs.db");
+    open_and_verify(&path).unwrap();
+    // Another process holding the store: healthy, only not available now.
+    let holder = rusqlite::Connection::open(&path).unwrap();
+    holder
+        .execute_batch(
+            "PRAGMA locking_mode = EXCLUSIVE;
+             INSERT INTO sessions (started_us, kind) VALUES (7, 'manual');",
+        )
+        .unwrap();
+    open_and_verify(&path).expect_err("a locked store is not a healthy one");
+    drop(holder);
+
+    let conn = db::open(&path).unwrap();
+    let kept: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sessions WHERE started_us = 7",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 1, "the recorded history is still in place");
+}
+
 #[tokio::test]
 async fn the_watchdog_stops_being_fed_once_the_writer_ends() {
     use std::sync::atomic::AtomicUsize;

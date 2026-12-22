@@ -436,10 +436,6 @@ impl VehicleState {
                 self.rc_rssi = (m.rssi != u8::MAX).then_some(m.rssi as i64);
                 None
             }
-            MavMessage::SERVO_OUTPUT_RAW(m) => {
-                self.servo_outputs.on_message(m, self.clock.now());
-                None
-            }
             MavMessage::PARAM_VALUE(m) => {
                 let name = param_id_to_string(&m.param_id[..]);
                 self.param_count = m.param_count as i64;

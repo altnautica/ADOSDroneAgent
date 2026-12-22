@@ -272,11 +272,11 @@ impl Lane {
                 match frame.kind {
                     Kind::Beacon => {
                         let b = Beacon::from_payload(&frame.payload).ok()?;
-                        self.last_heard = Some((
-                            frame.node_id,
-                            rssi_dbm.unwrap_or(i16::MIN),
-                            snr_db.unwrap_or(f32::NAN),
-                        ));
+                        // A report needs both readings: a radio that measured
+                        // neither has nothing to tell its peer.
+                        self.last_heard = rssi_dbm
+                            .zip(snr_db)
+                            .map(|(rssi, snr)| (frame.node_id, rssi, snr));
                         Some(beacon_entry(
                             u32::from(frame.node_id),
                             "beacon",

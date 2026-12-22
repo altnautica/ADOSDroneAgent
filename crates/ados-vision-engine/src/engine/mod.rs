@@ -19,7 +19,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
 use ados_protocol::framebus::{
-    Detection, DetectionBatch, FrameDescriptor, ModelExecution, ModelMetadata,
+    Detection, DetectionBatch, FrameDescriptor, FrameFormat, ModelExecution, ModelMetadata,
 };
 use ados_protocol::vision_rpc::owned_model_id;
 use anyhow::{anyhow, Result};
@@ -331,7 +331,6 @@ impl VisionEngine {
     pub fn subscribe_detections(&self) -> broadcast::Receiver<DetectionBatch> {
         self.detection_tx.subscribe()
     }
-
 }
 
 #[cfg(test)]

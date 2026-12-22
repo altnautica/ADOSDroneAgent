@@ -28,7 +28,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # The pilot.v1 state map (`control_mode`) is read without a typed decode.
 rmpv = { workspace = true }
-serde_norway = { workspace = true }
 # Refcounted frame buffer for the FC fan-out. Every inbound MAVLink frame is
 # handed to the IPC socket, the aux tee, the relayed-vehicle projection and one
 # proxy task per connected GCS client; as `Vec<u8>` each of those was a full
@@ -39,7 +38,6 @@ tokio = { workspace = true }
 tokio-serial = "5.4"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-anyhow = { workspace = true }
 time = { version = "0.3", features = ["std", "formatting"] }
 # SHA-256 for the MAVLink 2 signature on agent-originated frames.
 sha2 = { workspace = true }

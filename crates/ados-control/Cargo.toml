@@ -137,7 +137,6 @@ hyper = { workspace = true, features = ["client"] }
 # streaming multipart
 # extractor the custom-model upload route reads the file + metadata parts with.
 axum = { workspace = true, features = ["ws", "multipart"] }
-tower = { workspace = true }
 hyper-util = { workspace = true }
 http = { workspace = true }
 # Streaming request + response bodies for the reverse-proxy passthrough: the
@@ -155,15 +154,6 @@ sysinfo = { workspace = true }
 # no record. Same version the groundlink advert uses, so one mDNS
 # implementation ships on the box.
 mdns-sd = "0.13"
-# The external-code pairing accept registers the device with the pairing
-# backend over HTTPS: an async client on rustls with the ring provider and the
-# bundled webpki roots, the same TLS posture and versions the cloud relay and the
-# plugin host already link, so no new TLS stack ships.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-webpki-roots = "0.26"
-reqwest = { version = "0.12", default-features = false, features = [
-    "rustls-tls-manual-roots-no-provider",
-] }
 
 [dev-dependencies]
 # The IPC snapshot seams the route tests prime without a socket.

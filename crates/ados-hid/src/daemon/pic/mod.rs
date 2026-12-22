@@ -23,6 +23,7 @@ use crate::paths::{buttons_sock, pic_sock, pic_state_json};
 use crate::pic_ipc;
 use ados_hmi::eventbus::ButtonEventBus;
 use ados_hmi::pic::PicArbiter;
+use ados_protocol::shutdown::Shutdown;
 
 fn init_logging() {
     use ados_protocol::logd::layer::LogdLayer;

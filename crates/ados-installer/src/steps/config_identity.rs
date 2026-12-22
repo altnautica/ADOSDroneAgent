@@ -58,17 +58,30 @@ impl Step for ConfigIdentity {
             Err(e) => return StepOutcome::Failed(format!("could not mint device id: {e}")),
         };
 
-        // 2. Persist the resolved profile + the default config. The operating
-        //    region comes from the operator's onboarding choice (unrestricted
-        //    by default).
-        write_profile_conf(&ctx.profile, &ctx.channel, ctx.args.version.as_deref());
-        write_host_conf(ctx.host);
-        write_default_config(
-            &device_id,
-            ctx.args.name.as_deref(),
+        // 2. Persist the resolved profile, the host kind and the default config.
+        //    The operating region comes from the operator's onboarding choice
+        //    (unrestricted by default). A node that boots without one of these
+        //    runs as something it was not installed as, so a failed write fails
+        //    the install.
+        let written = write_profile_conf(
+            Path::new(env::PROFILE_CONF),
             &ctx.profile,
-            ctx.region_pinned.as_deref(),
-        );
+            &ctx.channel,
+            ctx.args.version.as_deref(),
+        )
+        .and_then(|()| write_host_conf(Path::new(ados_protocol::host_kind::HOST_CONF), ctx.host))
+        .and_then(|()| {
+            write_default_config(
+                Path::new(env::CONFIG_YAML),
+                &device_id,
+                ctx.args.name.as_deref(),
+                &ctx.profile,
+                ctx.region_pinned.as_deref(),
+            )
+        });
+        if let Err(e) = written {
+            return StepOutcome::Failed(format!("could not write the node configuration: {e}"));
+        }
 
         // 3. Hostname (only when --name given).
         if let Some(name) = ctx.args.name.clone() {

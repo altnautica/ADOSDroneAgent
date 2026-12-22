@@ -2,8 +2,9 @@
 
 use std::time::Instant;
 
-use ados_protocol::mavlink::ardupilotmega::SERVO_OUTPUT_RAW_DATA;
 use serde_json::{json, Value};
+
+use super::VehicleState;
 
 /// The most output ports the snapshot tracks. ArduPilot sends outputs 17 to 32
 /// as port 1 and PX4 its AUX outputs; the cap bounds what a misbehaving stream
@@ -24,33 +25,24 @@ pub struct ServoPort {
 pub struct ServoOutputs(Vec<ServoPort>);
 
 impl ServoOutputs {
-    pub(super) fn on_message(&mut self, m: &SERVO_OUTPUT_RAW_DATA, now: Instant) {
-        if m.port >= MAX_PORTS {
+    /// Read a whole SERVO_OUTPUT_RAW payload. The dialect decodes only outputs
+    /// 1 to 8; 9 to 16 are extension fields after the port. MAVLink 2 truncates
+    /// trailing zero bytes, so the payload is read zero-padded.
+    fn on_payload(&mut self, payload: &[u8], now: Instant) {
+        let byte = |at: usize| payload.get(at).copied().unwrap_or(0);
+        let port = byte(20);
+        if port >= MAX_PORTS {
             return;
         }
         let reading = ServoPort {
-            port: m.port,
-            pwm_us: [
-                m.servo1_raw,
-                m.servo2_raw,
-                m.servo3_raw,
-                m.servo4_raw,
-                m.servo5_raw,
-                m.servo6_raw,
-                m.servo7_raw,
-                m.servo8_raw,
-                m.servo9_raw,
-                m.servo10_raw,
-                m.servo11_raw,
-                m.servo12_raw,
-                m.servo13_raw,
-                m.servo14_raw,
-                m.servo15_raw,
-                m.servo16_raw,
-            ],
+            port,
+            pwm_us: std::array::from_fn(|i| {
+                let at = if i < 8 { 4 + 2 * i } else { 21 + 2 * (i - 8) };
+                u16::from_le_bytes([byte(at), byte(at + 1)])
+            }),
             at: now,
         };
-        match self.0.binary_search_by_key(&m.port, |p| p.port) {
+        match self.0.binary_search_by_key(&port, |p| p.port) {
             Ok(i) => self.0[i] = reading,
             Err(i) => self.0.insert(i, reading),
         }
@@ -78,5 +70,12 @@ impl ServoOutputs {
                 })
             })
             .collect()
+    }
+}
+
+impl VehicleState {
+    /// Apply the payload of a SERVO_OUTPUT_RAW frame.
+    pub fn on_servo_payload(&mut self, payload: &[u8]) {
+        self.servo_outputs.on_payload(payload, self.clock.now());
     }
 }

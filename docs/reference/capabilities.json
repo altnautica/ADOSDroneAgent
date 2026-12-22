@@ -569,6 +569,15 @@
     },
     {
       "category": "ui_slot",
+      "description": "Lets the plugin add a tab to the home page of a node, next to the built-in readings, on the node profiles it declares. The tab is scoped to the selected node and renders inside a sandboxed iframe with no host DOM access.",
+      "enforced": null,
+      "id": "ui.slot.node-home",
+      "label": "Add a tab to a node's home page",
+      "risk": "low",
+      "side": "gcs"
+    },
+    {
+      "category": "ui_slot",
       "description": "Lets the plugin add a top-level surface to the node detail tab strip for the node profiles it declares (for example a workstation overview). The surface is scoped to the selected node.",
       "enforced": null,
       "id": "ui.slot.node-surface",

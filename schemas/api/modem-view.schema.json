@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The modem view: the configured legs from the modem config file and the\nusage legs from the data-cap tracker. The connectivity legs are not probed\non this front and are always `null`.",
+  "description": "The modem view: the configured legs from the modem config file, the live\nlegs from the net daemon. A live leg is `null` when it was not reported.",
   "properties": {
     "apn": {
       "type": [
@@ -9,7 +9,7 @@
       ]
     },
     "cap_mb": {
-      "description": "The data cap in MB; `null` when none is configured.",
+      "description": "The data cap in MB: the configured one, else the default the daemon\nenforces; `null` when neither is known.",
       "format": "int64",
       "type": [
         "integer",
@@ -17,7 +17,11 @@
       ]
     },
     "connected": {
-      "type": "null"
+      "description": "Whether a data session is up.",
+      "type": [
+        "boolean",
+        "null"
+      ]
     },
     "data_used_mb": {
       "format": "int64",
@@ -30,16 +34,25 @@
       "type": "boolean"
     },
     "iface": {
-      "type": "null"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "ip": {
-      "type": "null"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "operator": {
-      "type": "null"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "percent": {
-      "description": "Cap used, in percent (two decimals).",
+      "description": "Cap used, in percent (two decimals); `null` with no cap.",
       "format": "double",
       "type": [
         "number",
@@ -47,13 +60,28 @@
       ]
     },
     "signal_quality": {
-      "type": "null"
+      "description": "Signal quality in percent.",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "state": {
-      "type": "null"
+      "description": "The modem's state name (`registered`, `connected`, ...).",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "technology": {
-      "type": "null"
+      "description": "The access technology (`lte`, `5g`, `hspa`, ...).",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   },
   "required": [

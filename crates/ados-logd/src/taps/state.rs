@@ -111,6 +111,10 @@ const METRICS: &[MetricMap] = &[
     },
 ];
 
+/// The oldest position fix recorded as a reading. The router keeps the last one
+/// it decoded, so its value alone does not say it is current.
+const MAX_POSITION_AGE_MS: u64 = 5_000;
+
 /// What the previous snapshot carried, so successive snapshots can be compared
 /// for arm/disarm and mode transitions. `None` before the first snapshot.
 #[derive(Debug, Default)]
@@ -193,6 +197,8 @@ pub async fn run_state_tap(
 ) {
     let socket_path = socket_path.as_ref();
     tracing::info!(path = %socket_path.display(), sample_hz, "state tap started");
+    // Kept across reconnects: a router restart in flight is not a second arm.
+    let mut prev = PrevState::new(sample_hz);
     loop {
         tokio::select! {
             biased;
@@ -204,7 +210,6 @@ pub async fn run_state_tap(
                 match connected {
                     Some(stream) => {
                         let reader = BufReader::new(stream);
-                        let mut prev = PrevState::new(sample_hz);
                         process_stream(reader, &tx, &mut prev, &mut shutdown).await;
                         // The stream ended (EOF or a read error). Loop to
                         // reconnect; the writer side staying open is checked in
@@ -305,8 +310,16 @@ async fn emit_snapshot(
 ) -> Result<(), ()> {
     let ts = now_us();
 
-    // Arm/disarm: a transition drives the flight session through the writer.
-    let armed = snapshot.get("armed").and_then(Value::as_bool);
+    // The router publishes its defaults (disarmed, all zeros) before the first
+    // heartbeat and its last values after the link is lost: neither is a
+    // reading, so nothing is taken from a snapshot without a live heartbeat.
+    let alive = snapshot.get("mavlink_alive") == Some(&Value::Bool(true));
+
+    // Arm/disarm: a transition drives the flight session through the writer. A
+    // board that speaks MSP sends no heartbeat; its own flag stands in, and is
+    // null while unknown.
+    let armed_key = if alive { "armed" } else { "fc_msp_armed" };
+    let armed = snapshot.get(armed_key).and_then(Value::as_bool);
     if let Some(now_armed) = armed {
         let was = prev.armed;
         if was != Some(now_armed) {
@@ -322,6 +335,7 @@ async fn emit_snapshot(
     // Mode change: record the from/to pair.
     let mode = snapshot
         .get("mode")
+        .filter(|_| alive)
         .and_then(Value::as_str)
         .map(str::to_string);
     if let Some(now_mode) = mode {
@@ -341,10 +355,17 @@ async fn emit_snapshot(
     // Scalar telemetry: one metric per present numeric field, on the sample
     // cadence. Checked after the transitions above so a snapshot that carries
     // both still records the transition.
-    if !prev.metrics_due(Instant::now()) {
+    if !alive || !prev.metrics_due(Instant::now()) {
         return Ok(());
     }
+    let position_current = snapshot
+        .get("position_age_ms")
+        .and_then(Value::as_u64)
+        .is_some_and(|age| age <= MAX_POSITION_AGE_MS);
     for m in METRICS {
+        if m.path.starts_with("position.") && !position_current {
+            continue;
+        }
         if let Some(value) = lookup_number(snapshot, m.path) {
             let mut frame = TelemetryFrame::new(ts, m.key, value);
             frame

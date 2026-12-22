@@ -11,10 +11,13 @@ mod position;
 mod setup;
 
 use std::collections::VecDeque;
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
+use ados_protocol::sidecar::Reading;
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
@@ -24,7 +27,7 @@ use crate::status::{lane_body, LaneState};
 use ados_lora::governor::max_window_s;
 use ados_lora::ledger::Now;
 use lane::{remember, TxOutcome};
-use setup::Built;
+use setup::{Bridge, Built};
 
 pub use lane::{AnyTransport, Lane};
 
@@ -32,6 +35,9 @@ const SIDECAR_INTERVAL: Duration = Duration::from_secs(1);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 const COMPACT_INTERVAL: Duration = Duration::from_secs(3600);
 const RETRY_INTERVAL: Duration = Duration::from_secs(5);
+/// How long a Meshtastic node that did not answer is left before it is opened
+/// again.
+const BRIDGE_RETRY_INTERVAL: Duration = Duration::from_secs(15);
 /// A status report about the last node heard rides every fourth beacon.
 const STATUS_EVERY: u64 = 4;
 /// Where a trusted wall clock is announced: systemd-timesyncd's marker, or
@@ -47,10 +53,8 @@ fn utc_trusted() -> bool {
     if Path::new(TIMESYNC_MARKER).is_file() {
         return true;
     }
-    ados_protocol::paths::sidecar("clock")
-        .and_then(|row| std::fs::read_to_string(ados_protocol::paths::resolve(row.path)).ok())
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .is_some_and(|v| v["locked"] == true && v["timebase"] == "gnss")
+    let clock = ados_protocol::sidecar::read_fresh::<Value>("clock", SystemTime::now());
+    matches!(clock, Reading::Fresh(v) if v["locked"] == true && v["timebase"] == "gnss")
 }
 
 /// The clocks now. `mono` is the process-wide monotonic origin mapped onto
@@ -145,12 +149,13 @@ pub fn beacon_interval_s(configured_s: u32, charge_us: u64, budget_s: Option<f64
 async fn run_lane(built: Built) -> std::io::Result<()> {
     let Built {
         mut primary,
-        mut bridge,
+        bridge,
         lane_state,
         interval_s,
         origin,
         origin_mono_ns,
     } = built;
+    let mut bridge = BridgeLink::new(bridge);
     let now = || now_at(origin, origin_mono_ns, utc_trusted());
     let beacon_len = primary.max_beacon_on_air()?;
     let mut beacons: VecDeque<Value> = VecDeque::new();
@@ -168,11 +173,9 @@ async fn run_lane(built: Built) -> std::io::Result<()> {
                     remember(&mut beacons, entry);
                 }
             }
-            ev = recv_bridge(&mut bridge) => {
-                if let (Some(b), Some(entry)) = (bridge.as_mut(), ev.transpose()?) {
-                    if let Some(entry) = b.on_rx(entry, now()) {
-                        remember(&mut beacons, entry);
-                    }
+            ev = bridge.recv() => {
+                if let Some(entry) = bridge.lane.as_mut().and_then(|b| b.on_rx(ev, now())) {
+                    remember(&mut beacons, entry);
                 }
             }
             _ = beacon_tick.tick() => {
@@ -182,12 +185,13 @@ async fn run_lane(built: Built) -> std::io::Result<()> {
                 if let TxOutcome::Refused(r) = primary.transmit(&frame, now).await? {
                     tracing::debug!(reason = r.reason(), "lora_beacon_held");
                 }
-                if let Some(b) = bridge.as_mut() {
-                    b.transmit(&frame, now).await?;
+                if let Some(b) = bridge.lane.as_mut() {
+                    let sent = b.transmit(&frame, now).await.map(|_| ());
+                    bridge.check(sent);
                 }
                 beacons_sent += 1;
                 if beacons_sent.is_multiple_of(STATUS_EVERY) {
-                    if let Some((node, rssi, snr)) = primary.last_heard.take().filter(|(_, _, s)| s.is_finite()) {
+                    if let Some((node, rssi, snr)) = primary.last_heard.take() {
                         let s = Status { about_node: node, rssi_dbm: rssi.clamp(-128, 127) as i8, snr_db: snr };
                         let f = Frame { node_id: primary.node_id, kind: Kind::Status, payload: s.to_payload() };
                         primary.transmit(&f, now).await?;
@@ -198,35 +202,114 @@ async fn run_lane(built: Built) -> std::io::Result<()> {
                 let n = now();
                 let gov = primary.governor.status(beacon_len, n);
                 let mut state = lane_state.clone();
-                state.rx_frames = primary.rx_frames + bridge.as_ref().map_or(0, |b| b.rx_frames);
+                state.rx_frames = primary.rx_frames + bridge.rx_frames();
+                state.meshtastic.connected |= bridge.lane.is_some();
                 state.rx_crc_errors = primary.rx_crc_errors;
                 write_sidecars(&state, &gov, &beacons);
             }
             _ = heartbeat_tick.tick() => {
                 let n = now();
                 primary.governor.ledger_mut().heartbeat(n)?;
-                if let Some(b) = bridge.as_mut() {
-                    b.governor.ledger_mut().heartbeat(n)?;
-                }
+                let beat = bridge.lane.as_mut().map_or(Ok(()), |b| b.governor.ledger_mut().heartbeat(n));
+                bridge.check(beat);
             }
             _ = compact_tick.tick() => {
                 let n = now();
                 primary.governor.compact(n)?;
-                if let Some(b) = bridge.as_mut() {
-                    b.governor.compact(n)?;
-                }
+                let compacted = bridge.lane.as_mut().map_or(Ok(()), |b| b.governor.compact(n));
+                bridge.check(compacted);
                 tracing::debug!(window_s = max_window_s(primary.governor.plan()), "lora_ledger_compacted");
             }
         }
     }
 }
 
-async fn recv_bridge(
-    bridge: &mut Option<Lane>,
-) -> Option<std::io::Result<crate::transport::RxEvent>> {
-    match bridge.as_mut() {
-        Some(b) => Some(b.transport_recv().await),
-        None => std::future::pending().await,
+/// The Meshtastic bridge beside the primary radio. A node that is unplugged,
+/// or not there yet, never touches the primary lane: the bridge drops its link
+/// and opens it again at [`BRIDGE_RETRY_INTERVAL`] until the node answers.
+struct BridgeLink {
+    spec: Option<Arc<Bridge>>,
+    lane: Option<Lane>,
+    opening: Option<Opening>,
+    /// Set while the node is away, so its absence is logged once.
+    reported: bool,
+    rx_frames: u64,
+}
+
+type Opening = Pin<Box<dyn Future<Output = std::io::Result<Lane>>>>;
+
+impl BridgeLink {
+    fn new(spec: Option<Bridge>) -> Self {
+        let mut link = Self {
+            spec: spec.map(Arc::new),
+            lane: None,
+            opening: None,
+            reported: false,
+            rx_frames: 0,
+        };
+        link.reopen(Duration::ZERO);
+        link
+    }
+
+    fn reopen(&mut self, delay: Duration) {
+        self.opening = self.spec.clone().map(|spec| -> Opening {
+            Box::pin(async move {
+                tokio::time::sleep(delay).await;
+                spec.open().await
+            })
+        });
+    }
+
+    /// The next event from the node, opening it first when it is not open.
+    /// Pending forever without a configured bridge. Cancel-safe.
+    async fn recv(&mut self) -> crate::transport::RxEvent {
+        loop {
+            if let Some(lane) = self.lane.as_mut() {
+                match lane.transport_recv().await {
+                    Ok(ev) => return ev,
+                    Err(e) => self.fail(e),
+                }
+            } else if let Some(opening) = self.opening.as_mut() {
+                let opened = opening.await;
+                self.opening = None;
+                match opened {
+                    Ok(lane) => {
+                        tracing::info!("lora_meshtastic_bridge_up");
+                        self.lane = Some(lane);
+                        self.reported = false;
+                    }
+                    Err(e) => self.fail(e),
+                }
+            } else {
+                return std::future::pending().await;
+            }
+        }
+    }
+
+    /// Take the outcome of an operation on the open lane; a failure closes the
+    /// bridge for a reopen.
+    fn check(&mut self, r: std::io::Result<()>) {
+        if let Err(e) = r {
+            self.fail(e);
+        }
+    }
+
+    fn fail(&mut self, e: std::io::Error) {
+        if self.reported {
+            tracing::debug!(error = %e, "lora_meshtastic_bridge_unavailable");
+        } else {
+            tracing::warn!(error = %e, "lora_meshtastic_bridge_unavailable");
+            self.reported = true;
+        }
+        if let Some(lane) = self.lane.take() {
+            self.rx_frames += lane.rx_frames;
+        }
+        self.reopen(BRIDGE_RETRY_INTERVAL);
+    }
+
+    /// Frames heard through the bridge, across reopens.
+    fn rx_frames(&self) -> u64 {
+        self.rx_frames + self.lane.as_ref().map_or(0, |l| l.rx_frames)
     }
 }
 

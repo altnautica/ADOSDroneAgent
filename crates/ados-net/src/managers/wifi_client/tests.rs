@@ -118,7 +118,7 @@ async fn switching_networks_then_leaving_restores_the_ap() {
     );
     // Leaving restores the AP.
     let before = hostapd_starts(&runner);
-    m.leave().await;
+    m.leave().await.unwrap();
     assert_eq!(hostapd_starts(&runner), before + 1);
     assert!(!m.holds_lock());
 }
@@ -135,11 +135,37 @@ async fn leaving_after_the_network_dropped_still_restores_the_ap() {
     // The joined network went away: status reports no active SSID (the
     // scripted runner answers every status query with empty output).
     let before = hostapd_starts(&runner);
-    let res = m.leave().await;
+    let res = m.leave().await.unwrap();
     assert_eq!(res["left"], false);
     assert_eq!(hostapd_starts(&runner), before + 1);
     assert!(!m.read_ap_flag());
     assert!(!m.holds_lock());
+}
+
+#[tokio::test]
+async fn a_link_that_will_not_come_down_is_not_reported_as_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let runner = Arc::new(ScriptedRunner::new());
+    runner.push(active()); // is-active
+    runner.push(CmdOut::failed(0, "")); // systemctl stop hostapd
+    runner.push(CmdOut::failed(0, "")); // nmcli connect ok
+    let mut m = mgr(dir.path(), Arc::clone(&runner));
+    assert_eq!(m.join("NetA", None, true).await["joined"], true);
+    // status(): still on the network; then both ways of dropping it fail.
+    runner.push(CmdOut {
+        rc: 0,
+        stdout: "yes:NetA:AA\\:BB\\:CC:70:WPA2\n".to_string(),
+        stderr: String::new(),
+    });
+    runner.push(CmdOut::failed(0, "")); // ip addr
+    runner.push(CmdOut::failed(0, "")); // ip route
+    runner.push(CmdOut::failed(10, "not found")); // connection down
+    runner.push(CmdOut::failed(1, "not authorized")); // device disconnect
+    let before = hostapd_starts(&runner);
+    assert_eq!(m.leave().await, Err("not authorized".to_string()));
+    // The radio is still a station: the AP must not be started on top of it.
+    assert_eq!(hostapd_starts(&runner), before);
+    assert!(m.holds_lock() && m.read_ap_flag());
 }
 
 #[cfg(unix)]

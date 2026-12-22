@@ -18,6 +18,7 @@ PLUGIN_SLOTS: tuple[str, ...] = (
     "flight.skill",
     "node.agent.page",
     "node.surface",
+    "node.home",
 )
 
 PER_DRONE_SLOTS: tuple[str, ...] = (
@@ -27,4 +28,5 @@ PER_DRONE_SLOTS: tuple[str, ...] = (
     "flight.skill",
     "node.agent.page",
     "node.surface",
+    "node.home",
 )

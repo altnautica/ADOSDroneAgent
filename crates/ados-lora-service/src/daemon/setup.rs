@@ -23,7 +23,8 @@ use ados_lora::regions::{self, Plan, Resolved};
 /// A built lane, ready to run.
 pub struct Built {
     pub primary: Lane,
-    pub bridge: Option<Lane>,
+    /// The Meshtastic bridge to keep open, when one is configured.
+    pub bridge: Option<Bridge>,
     pub lane_state: LaneState,
     pub interval_s: u32,
     pub origin: Instant,
@@ -174,6 +175,32 @@ async fn apply_meshtastic(
     }
 }
 
+/// What the Meshtastic bridge beside the primary radio is built from.
+pub struct Bridge {
+    pub cfg: LoraConfig,
+    pub resolved: Option<Resolved>,
+    pub ant: Antenna,
+    pub ledger_path: PathBuf,
+    pub origin: Instant,
+    pub origin_mono_ns: i64,
+}
+
+impl Bridge {
+    /// Open the node, set it to the plan and build its lane.
+    pub async fn open(&self) -> io::Result<Lane> {
+        let mut m = Meshtastic::open(&self.cfg).await?;
+        let freq = apply_meshtastic(&mut m, self.resolved, &self.ant).await?;
+        lane(
+            &self.cfg,
+            AnyTransport::Meshtastic(Box::new(m)),
+            self.resolved,
+            freq,
+            &self.ledger_path,
+            now_at(self.origin, self.origin_mono_ns, utc_trusted()),
+        )
+    }
+}
+
 /// Read the config and build the lane; `Ok(None)` when it is not enabled.
 pub async fn build(config_path: &Path) -> io::Result<Option<Built>> {
     let cfg: LoraConfig = ados_config::schema::load_slice(config_path, "/lora").map_err(invalid)?;
@@ -224,36 +251,20 @@ pub async fn build(config_path: &Path) -> io::Result<Option<Built>> {
         e.set_rx_channel(f).await?;
     }
 
-    let mut mesh_state = MeshtasticState {
+    let mesh_state = MeshtasticState {
         enabled: cfg.meshtastic.enabled || kind == TransportKind::Meshtastic,
         connected: kind == TransportKind::Meshtastic,
         port: cfg.meshtastic.port.clone(),
         region_preset: preset,
     };
-    let bridge = if cfg.meshtastic.enabled && kind != TransportKind::Meshtastic {
-        match Meshtastic::open(&cfg).await {
-            Ok(mut m) => {
-                let f = apply_meshtastic(&mut m, resolved, &ant).await?;
-                mesh_state.connected = true;
-                let path =
-                    PathBuf::from(&cfg.ledger_path).with_file_name("airtime-meshtastic.jsonl");
-                Some(lane(
-                    &cfg,
-                    AnyTransport::Meshtastic(Box::new(m)),
-                    resolved,
-                    f,
-                    &path,
-                    now,
-                )?)
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "lora_meshtastic_bridge_unavailable");
-                None
-            }
-        }
-    } else {
-        None
-    };
+    let bridge = (cfg.meshtastic.enabled && kind != TransportKind::Meshtastic).then(|| Bridge {
+        ledger_path: PathBuf::from(&cfg.ledger_path).with_file_name("airtime-meshtastic.jsonl"),
+        cfg: cfg.clone(),
+        resolved,
+        ant,
+        origin,
+        origin_mono_ns,
+    });
 
     let gov = &primary.governor;
     let budget_s = gov.current_channel().and_then(|f| {

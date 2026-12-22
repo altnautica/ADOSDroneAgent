@@ -11,13 +11,15 @@ use ados_sensorbus::time::mono_ns;
 use ados_sensorbus::{Kind, Origin, Publisher, SyncObs, SyncSource};
 
 use crate::config::{GnssConfig, Source};
-use crate::pps::PpsSource;
+use crate::pps::{Edge, PpsSource};
 use crate::service::{Service, Shared};
 use crate::sources::{self, Ingest};
 use crate::{cmdsock, status};
 
 const TICK: Duration = Duration::from_secs(1);
 const PPS_FETCH_TIMEOUT: Duration = Duration::from_secs(1);
+/// How long a PPS device that failed is left before it is opened again.
+const PPS_RETRY: Duration = Duration::from_secs(1);
 
 fn init_logging() {
     use ados_protocol::logd::layer::LogdLayer;
@@ -175,14 +177,8 @@ fn open_pps(_dev: &Path) -> std::io::Result<Box<dyn PpsSource>> {
 }
 
 fn start_pps(dev: &Path, shared: &Shared, publisher: &Publisher, id: &str, shutdown: &Shutdown) {
-    let src = match open_pps(dev) {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::warn!(device = %dev.display(), error = %e, "gnss_pps_unavailable");
-            return;
-        }
-    };
-    let (shared, publisher, id, shutdown) = (
+    let (dev, shared, publisher, id, shutdown) = (
+        dev.to_path_buf(),
         shared.clone(),
         publisher.clone(),
         id.to_string(),
@@ -190,41 +186,114 @@ fn start_pps(dev: &Path, shared: &Shared, publisher: &Publisher, id: &str, shutd
     );
     let spawned = std::thread::Builder::new()
         .name("gnss-pps".into())
-        .spawn(move || pps_loop(src, &shared, &publisher, &id, &shutdown));
+        .spawn(move || {
+            read_pulses(
+                || open_pps(&dev),
+                PPS_RETRY,
+                &shutdown,
+                |edge| publish_pulse(edge, &shared, &publisher, &id),
+            )
+        });
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "gnss_pps_thread_failed");
     }
 }
 
-/// Fetch edges until shutdown; publish each paired pulse as a `sync` pair.
-pub fn pps_loop(
-    mut src: Box<dyn PpsSource>,
-    shared: &Shared,
-    publisher: &Publisher,
-    id: &str,
+/// Hand every edge to `on_edge` until shutdown. A device that is not there yet,
+/// or that stops answering, is opened again every `retry`: the pulse line can
+/// come up after this service, and go away and return with a USB receiver.
+fn read_pulses(
+    mut open: impl FnMut() -> std::io::Result<Box<dyn PpsSource>>,
+    retry: Duration,
     shutdown: &Shutdown,
+    mut on_edge: impl FnMut(Edge),
 ) {
+    let mut src: Option<Box<dyn PpsSource>> = None;
+    let mut reported = false;
     while !shutdown.is_fired() {
-        let edge = match src.fetch(PPS_FETCH_TIMEOUT) {
-            Ok(Some(e)) => e,
-            Ok(None) => continue,
-            Err(e) => {
-                tracing::warn!(error = %e, "gnss_pps_fetch_failed");
-                std::thread::sleep(PPS_FETCH_TIMEOUT);
-                continue;
+        let result = match src.as_mut() {
+            Some(s) => s.fetch(PPS_FETCH_TIMEOUT),
+            None => open().map(|s| {
+                src = Some(s);
+                None
+            }),
+        };
+        match result {
+            Ok(Some(edge)) => {
+                reported = false;
+                on_edge(edge);
             }
-        };
-        let host_ns = edge.host_ns();
-        let Some(utc_ns) = shared.lock().pairer.on_pulse(host_ns) else {
-            continue;
-        };
-        let obs = SyncObs {
-            source: SyncSource::GnssPps,
-            host_ns,
-            source_ns: utc_ns,
-            rtt_ns: 0,
-            sim_time: false,
-        };
-        publisher.msgpack(Kind::Sync, id, &obs);
+            Ok(None) => {}
+            Err(e) => {
+                if !reported {
+                    tracing::warn!(error = %e, "gnss_pps_unavailable");
+                    reported = true;
+                }
+                src = None;
+                std::thread::sleep(retry);
+            }
+        }
+    }
+}
+
+/// Pair one pulse with receiver time and publish it as a `sync` pair.
+fn publish_pulse(edge: Edge, shared: &Shared, publisher: &Publisher, id: &str) {
+    let host_ns = edge.host_ns();
+    let Some(utc_ns) = shared.lock().pairer.on_pulse(host_ns) else {
+        return;
+    };
+    let obs = SyncObs {
+        source: SyncSource::GnssPps,
+        host_ns,
+        source_ns: utc_ns,
+        rtt_ns: 0,
+        sim_time: false,
+    };
+    publisher.msgpack(Kind::Sync, id, &obs);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Yields one edge, then fails like an unplugged device.
+    struct OnePulse(Option<Edge>);
+
+    impl PpsSource for OnePulse {
+        fn fetch(&mut self, _: Duration) -> std::io::Result<Option<Edge>> {
+            self.0
+                .take()
+                .map(Some)
+                .ok_or_else(|| std::io::Error::other("device gone"))
+        }
+    }
+
+    #[test]
+    fn a_missing_or_lost_pps_device_is_opened_again() {
+        let shutdown = Shutdown::new();
+        let mut opens = 0;
+        let mut pulses = 0;
+        read_pulses(
+            || {
+                opens += 1;
+                if opens == 1 {
+                    return Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+                }
+                Ok(Box::new(OnePulse(Some(Edge {
+                    realtime_ns: opens,
+                    rt_minus_mono_ns: 0,
+                }))))
+            },
+            Duration::ZERO,
+            &shutdown,
+            |_| {
+                pulses += 1;
+                if pulses == 2 {
+                    shutdown.trigger();
+                }
+            },
+        );
+        assert_eq!(pulses, 2, "one pulse from each device that came up");
+        assert_eq!(opens, 3);
     }
 }

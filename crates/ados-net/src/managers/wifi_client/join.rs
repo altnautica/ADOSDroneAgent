@@ -236,7 +236,10 @@ impl WifiClientManager {
     /// ours, and release the station lock. The AP is restored even when no
     /// client link is active any more (the joined network went away), so the
     /// node is never left with neither uplink nor its AP.
-    pub async fn leave(&mut self) -> Value {
+    ///
+    /// `Err` when the link would not come down: the station is still joined, so
+    /// it keeps the lock and the AP record for the next attempt.
+    pub async fn leave(&mut self) -> Result<Value, String> {
         let st = self.status().await;
         let prev_ssid = st.get("ssid").and_then(|v| v.as_str()).map(str::to_string);
 
@@ -247,18 +250,23 @@ impl WifiClientManager {
                 .await;
             if !down.ok() {
                 // Fallback: disconnect the device.
-                self.runner
+                let off = self
+                    .runner
                     .run(
                         &["nmcli", "device", "disconnect", &self.interface],
                         SYSTEMCTL_TIMEOUT,
                     )
                     .await;
+                if !off.ok() {
+                    warn!(ssid = prev, "wifi_leave_failed");
+                    return Err(err_or(&off.stderr, "nmcli_failed"));
+                }
             }
         }
 
         self.restore_ap_if_taken().await;
         self.release_lock();
 
-        json!({"left": prev_ssid.is_some(), "previous_ssid": prev_ssid})
+        Ok(json!({"left": prev_ssid.is_some(), "previous_ssid": prev_ssid}))
     }
 }

@@ -29,6 +29,7 @@ use serde_json::{json, Map, Number, Value};
 
 use crate::routes::camera_config::discovered_camera_entries;
 use crate::routes::status::{binary_path, VIDEO_DEPENDENCIES};
+use ados_control_gs::routes::gs_recording;
 
 /// The primary stream's WHEP endpoint on this front (addresses mediamtx `main`).
 const PRIMARY_WHEP_URL: &str = "/whep";

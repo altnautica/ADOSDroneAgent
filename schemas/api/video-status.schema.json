@@ -122,6 +122,20 @@
     "mediamtx": {
       "$ref": "#/$defs/MediamtxStatus"
     },
+    "recording": {
+      "description": "Whether this node is recording its `main` stream; null when the\nrecorder did not answer.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "recording_filename": {
+      "description": "The file being recorded, only while recording.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "state": {
       "$ref": "#/$defs/VideoPipelineState"
     },
@@ -138,6 +152,8 @@
     "dependencies",
     "hls_url",
     "mediamtx",
+    "recording",
+    "recording_filename",
     "state",
     "whep_url"
   ],

@@ -26,9 +26,6 @@ serde_json = { workspace = true }
 # refcount bump, and `Vec<u8> -> Bytes` is a move, so the producer pays nothing
 # extra to opt in.
 bytes = { workspace = true }
-# Reads the aux port pair out of /etc/ados/config.yaml so every consumer of
-# the lane resolves the same operator-configured value.
-serde_norway = { workspace = true }
 # The shared rustls crypto-provider install (crypto.rs, behind the `tls`
 # feature), so every bare reqwest client builder in the agent installs the one
 # provider before its first build. Only the crates that speak TLS enable it;

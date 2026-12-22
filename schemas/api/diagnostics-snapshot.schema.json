@@ -92,7 +92,7 @@
       "type": "object"
     },
     "DiagnosticsNetwork": {
-      "description": "The primary IPv4 and the `eth0` / `wlan0` MACs.",
+      "description": "The primary IPv4 and the MACs of the wired port and the Wi-Fi adapter.",
       "properties": {
         "ip": {
           "type": [
@@ -100,13 +100,13 @@
             "null"
           ]
         },
-        "mac_eth0": {
+        "mac_wifi": {
           "type": [
             "string",
             "null"
           ]
         },
-        "mac_wlan0": {
+        "mac_wired": {
           "type": [
             "string",
             "null"
@@ -115,8 +115,8 @@
       },
       "required": [
         "ip",
-        "mac_eth0",
-        "mac_wlan0"
+        "mac_wired",
+        "mac_wifi"
       ],
       "type": "object"
     },

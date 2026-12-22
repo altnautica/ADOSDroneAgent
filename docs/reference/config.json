@@ -48,16 +48,6 @@
       "type": "string"
     },
     {
-      "default": "auto",
-      "description": "Tier",
-      "enum": null,
-      "key": "agent.tier",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
       "default": "",
       "description": "Mission Control Url",
       "enum": null,
@@ -66,36 +56,6 @@
       "minimum": null,
       "secret": false,
       "type": "string"
-    },
-    {
-      "default": true,
-      "description": "Enabled",
-      "enum": null,
-      "key": "api.rest.enabled",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "boolean"
-    },
-    {
-      "default": "0.0.0.0",
-      "description": "Host",
-      "enum": null,
-      "key": "api.rest.host",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": 8080,
-      "description": "Port",
-      "enum": null,
-      "key": "api.rest.port",
-      "maximum": 65535,
-      "minimum": 1,
-      "secret": false,
-      "type": "integer"
     },
     {
       "default": 50,
@@ -1950,36 +1910,6 @@
       "minimum": null,
       "secret": false,
       "type": "boolean"
-    },
-    {
-      "default": false,
-      "description": "Enabled",
-      "enum": null,
-      "key": "network.wifi_client.enabled",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "boolean"
-    },
-    {
-      "default": "",
-      "description": "Password",
-      "enum": null,
-      "key": "network.wifi_client.password",
-      "maximum": null,
-      "minimum": null,
-      "secret": true,
-      "type": "string"
-    },
-    {
-      "default": "",
-      "description": "Ssid",
-      "enum": null,
-      "key": "network.wifi_client.ssid",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
     },
     {
       "default": true,

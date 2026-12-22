@@ -5,7 +5,7 @@ use std::path::Path;
 use ados_term::exec;
 
 use crate::ctx::Ctx;
-use crate::env::{CONFIG_YAML, DEVICE_ID_FILE, PROFILE_CONF};
+use crate::env::DEVICE_ID_FILE;
 
 use super::render::{
     cutover_note_body, default_config_yaml, default_display_arg, profile_conf_body,
@@ -95,18 +95,18 @@ pub(super) fn default_agent_name(device_id: &str) -> String {
 /// `region` (an ISO country code, or `None` for the unrestricted default) comes
 /// from the operator's onboarding choice.
 pub(super) fn write_default_config(
+    path: &Path,
     device_id: &str,
     name: Option<&str>,
     profile: &str,
     region: Option<&str>,
-) {
-    let path = Path::new(CONFIG_YAML);
+) -> std::io::Result<()> {
     if path.exists() {
         tracing::info!(
-            path = CONFIG_YAML,
+            path = %path.display(),
             "config already exists; leaving it intact"
         );
-        return;
+        return Ok(());
     }
     let agent_name = name
         .map(|n| n.to_string())
@@ -122,49 +122,36 @@ pub(super) fn write_default_config(
         String::new()
     };
     let body = default_config_yaml(device_id, &agent_name, profile, &fc_port, region, &ack_at);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Err(e) = crate::env::write_atomic_durable(path, body.as_bytes(), Some(0o600)) {
-        tracing::warn!(error = %e, "writing default config failed");
-        return;
-    }
+    crate::env::write_atomic_durable(path, body.as_bytes(), Some(0o600))?;
     tracing::info!("default config written");
+    Ok(())
 }
 
 /// Persist the resolved profile to `/etc/ados/profile.conf` so it survives
 /// reboots and a later `--upgrade`. Idempotent overwrite of the one-line file.
-pub(super) fn write_profile_conf(profile: &str, channel: &str, version: Option<&str>) {
-    let path = Path::new(PROFILE_CONF);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Err(e) = crate::env::write_atomic_durable(
-        path,
-        profile_conf_body(profile, channel, version).as_bytes(),
-        Some(0o644),
-    ) {
-        tracing::warn!(error = %e, "writing profile.conf failed");
-    }
+pub(super) fn write_profile_conf(
+    path: &Path,
+    profile: &str,
+    channel: &str,
+    version: Option<&str>,
+) -> std::io::Result<()> {
+    let body = profile_conf_body(profile, channel, version);
+    crate::env::write_atomic_durable(path, body.as_bytes(), Some(0o644))
 }
 
 /// Persist the resolved host kind to `/etc/ados/host.conf`, beside
 /// `profile.conf` and with the same fsync'd write. Every later read of the host
 /// — the supervisor's catalog, the control surface's bind scope, an `--upgrade`
 /// with no flags — comes from this file, so it is written before any unit is
-/// deployed. Best-effort: a write failure leaves the box on the appliance
-/// default, which is the behaviour it had before this existed.
-pub(super) fn write_host_conf(host: ados_protocol::host_kind::HostKind) {
-    let path = Path::new(ados_protocol::host_kind::HOST_CONF);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
+/// deployed. Without it a workstation would come up as an appliance.
+pub(super) fn write_host_conf(
+    path: &Path,
+    host: ados_protocol::host_kind::HostKind,
+) -> std::io::Result<()> {
     let body = ados_protocol::host_kind::conf_body(host);
-    if let Err(e) = crate::env::write_atomic_durable(path, body.as_bytes(), Some(0o644)) {
-        tracing::warn!(error = %e, "writing host.conf failed; this host stays an appliance");
-    } else {
-        tracing::info!(host = %host, "host kind recorded");
-    }
+    crate::env::write_atomic_durable(path, body.as_bytes(), Some(0o644))?;
+    tracing::info!(host = %host, "host kind recorded");
+    Ok(())
 }
 
 /// Set the system hostname from `--name` (slugified), rewrite the `/etc/hosts`

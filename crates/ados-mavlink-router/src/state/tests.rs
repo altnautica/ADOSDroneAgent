@@ -2,8 +2,8 @@ use super::*;
 use ados_protocol::mavlink::ardupilotmega::{
     GpsFixType, MavAutopilot, MavBatteryFunction, MavBatteryType, MavModeFlag, MavSeverity,
     MavState, MavSysStatusSensor, MavType, BATTERY_STATUS_DATA, GLOBAL_POSITION_INT_DATA,
-    GPS_RAW_INT_DATA, HEARTBEAT_DATA, PARAM_VALUE_DATA, RC_CHANNELS_DATA, SERVO_OUTPUT_RAW_DATA,
-    STATUSTEXT_DATA, SYS_STATUS_DATA, VFR_HUD_DATA,
+    GPS_RAW_INT_DATA, HEARTBEAT_DATA, PARAM_VALUE_DATA, RC_CHANNELS_DATA, STATUSTEXT_DATA,
+    SYS_STATUS_DATA, VFR_HUD_DATA,
 };
 use ados_protocol::mavlink::MavMessage;
 use serde_json::Map;
@@ -844,34 +844,40 @@ fn the_position_age_counts_sim_time_on_a_node_following_the_simulator() {
     assert_eq!(s.to_wire()["position_age_ms"], json!(2_500));
 }
 
+/// A SERVO_OUTPUT_RAW payload: `time_usec`, outputs 1 to 8, the port, then
+/// outputs 9 to 16.
+fn servo_payload(port: u8, us: &[u16]) -> Vec<u8> {
+    let out = |i: usize| us.get(i).copied().unwrap_or(0).to_le_bytes();
+    let mut p = vec![0; 4];
+    p.extend((0..8).flat_map(out));
+    p.push(port);
+    p.extend((8..16).flat_map(out));
+    p
+}
+
 #[test]
 fn the_driven_outputs_are_published_per_port() {
     let mut s = VehicleState::default();
     assert_eq!(s.to_wire()["servo_outputs"], json!([]), "none reported");
-    let main = SERVO_OUTPUT_RAW_DATA {
-        servo1_raw: 1100,
-        servo2_raw: 0,
-        servo3_raw: 1900,
-        ..Default::default()
-    };
-    let aux = SERVO_OUTPUT_RAW_DATA {
-        port: 1,
-        servo1_raw: 1500,
-        ..Default::default()
-    };
-    let past_the_cap = SERVO_OUTPUT_RAW_DATA {
-        port: 200,
-        ..main.clone()
-    };
-    for m in [aux, main, past_the_cap] {
-        s.update_from_message(&MavMessage::SERVO_OUTPUT_RAW(m), TS);
-    }
+    s.on_servo_payload(&servo_payload(1, &[1500]));
+    let mut main = vec![1100, 0, 1900];
+    main.resize(9, 0);
+    main.push(1234);
+    s.on_servo_payload(&servo_payload(0, &main));
+    s.on_servo_payload(&servo_payload(200, &main));
     let out = s.to_wire()["servo_outputs"].clone();
     let ports = out.as_array().unwrap();
-    assert_eq!(ports.len(), 2);
+    assert_eq!(ports.len(), 2, "a port past the cap is ignored");
     assert_eq!(ports[0]["port"], json!(0));
-    // Output 2 is not driven: no reading, not a zero pulse.
-    assert_eq!(ports[0]["pwm_us"], json!([1100, null, 1900]));
+    // An output that is not driven has no reading, not a zero pulse.
+    let n = Value::Null;
+    assert_eq!(
+        ports[0]["pwm_us"],
+        json!([1100, n, 1900, n, n, n, n, n, n, 1234])
+    );
     assert!(ports[0]["age_ms"].as_u64().unwrap() < 1_000);
     assert_eq!(ports[1]["pwm_us"], json!([1500]));
+    // A MAVLink 1 frame carries outputs 1 to 8 only.
+    s.on_servo_payload(&servo_payload(0, &[1200])[..21]);
+    assert_eq!(s.to_wire()["servo_outputs"][0]["pwm_us"], json!([1200]));
 }

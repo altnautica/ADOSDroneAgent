@@ -34,6 +34,7 @@ pub const PLUGIN_SLOTS: &[SlotMeta] = &[
     SlotMeta { id: "flight.skill", scope: SlotScope::Drone, description: "A Skill in the cockpit Skill Bar (no iframe of its own)." },
     SlotMeta { id: "node.agent.page", scope: SlotScope::Drone, description: "A page in a node's Agent sidebar, narrowed by profile." },
     SlotMeta { id: "node.surface", scope: SlotScope::Drone, description: "A top-level node-detail surface for the profiles it declares." },
+    SlotMeta { id: "node.home", scope: SlotScope::Drone, description: "A tab on a node's home page, narrowed by profile." },
 ];
 
 /// Whether `id` names a slot the host can mount.

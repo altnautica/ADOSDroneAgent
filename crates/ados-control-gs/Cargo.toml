@@ -67,6 +67,5 @@ pmtiles = { workspace = true }
 ados-control-core = { path = "../ados-control-core", features = ["test-util"] }
 ados-mavlink-router = { path = "../ados-mavlink-router" }
 tempfile = "3"
-tower = { workspace = true, features = ["util"] }
 tokio = { workspace = true, features = ["test-util"] }
 pmtiles = { workspace = true, features = ["write"] }

@@ -19,7 +19,10 @@ pub(super) async fn apply_wifi(
                 .await,
         ),
         Command::Forget { name } => with_ok(wifi.lock().await.forget(&name).await),
-        Command::Leave => with_ok(wifi.lock().await.leave().await),
+        Command::Leave => match wifi.lock().await.leave().await {
+            Ok(left) => with_ok(left),
+            Err(error) => json!({"ok": false, "error": error}),
+        },
         Command::Status => {
             let mut st: Map<String, Value> = wifi.lock().await.status().await;
             st.insert("ok".to_string(), json!(true));

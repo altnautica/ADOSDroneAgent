@@ -201,7 +201,9 @@
       "key": "settings-cellular",
       "label": "Cellular",
       "path": "/settings/cellular",
-      "profiles": null,
+      "profiles": [
+        "ground_station"
+      ],
       "roles": null
     },
     {

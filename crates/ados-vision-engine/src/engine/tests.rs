@@ -1,5 +1,6 @@
 use super::*;
 use crate::backend::MockBackend;
+use crate::ring::FrameTiming;
 use ados_protocol::framebus::{
     BoundingBox, Detection, LockState, ModelKind, VISION_DETECTION_VERSION,
 };

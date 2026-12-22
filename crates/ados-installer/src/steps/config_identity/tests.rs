@@ -2,6 +2,24 @@ use super::provision::default_agent_name;
 use super::*;
 
 #[test]
+fn a_config_or_profile_that_cannot_be_written_is_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    // The parent is a file, so nothing can be created under it, as root too.
+    let blocked = dir.path().join("etc");
+    std::fs::write(&blocked, "").unwrap();
+    let conf = blocked.join("profile.conf");
+    let config = blocked.join("config.yaml");
+    assert!(write_profile_conf(&conf, "drone", "stable", None).is_err());
+    assert!(write_default_config(&config, "abcdef012345", None, "drone", None).is_err());
+
+    // An operator's existing config is success and stays as it was.
+    let own = dir.path().join("config.yaml");
+    std::fs::write(&own, "agent: {}\n").unwrap();
+    write_default_config(&own, "abcdef012345", None, "drone", None).unwrap();
+    assert_eq!(std::fs::read_to_string(&own).unwrap(), "agent: {}\n");
+}
+
+#[test]
 fn slugify_lowercases_and_collapses() {
     assert_eq!(slugify_hostname("My Drone 01"), "my-drone-01");
     assert_eq!(slugify_hostname("ALPHA__beta"), "alpha-beta");

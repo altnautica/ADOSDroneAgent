@@ -521,7 +521,7 @@ risk_reason = "Exposes the operator's live location to the plugin while sharing 
 enforced = true
 
 # ===========================================================================
-# GCS capabilities (25): 13 UI slots + 12 data/command/mission/bus
+# GCS capabilities (26): 14 UI slots + 12 data/command/mission/bus
 # ===========================================================================
 
 [[gcs]]

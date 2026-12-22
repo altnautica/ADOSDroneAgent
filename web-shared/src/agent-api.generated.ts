@@ -588,16 +588,16 @@ export interface ModemStatus {
 export interface ModemView {
   apn: string | null;
   cap_mb: number | null;
-  connected: null;
+  connected: boolean | null;
   data_used_mb: number | null;
   enabled: boolean;
-  iface: null;
-  ip: null;
-  operator: null;
+  iface: string | null;
+  ip: string | null;
+  operator: string | null;
   percent: number | null;
-  signal_quality: null;
-  state: null;
-  technology: null;
+  signal_quality: number | null;
+  state: string | null;
+  technology: string | null;
 }
 
 export interface OfferedSecret {
@@ -1313,6 +1313,8 @@ export interface VideoStatus {
   framebus?: unknown;
   hls_url: string | null;
   mediamtx: MediamtxStatus;
+  recording: boolean | null;
+  recording_filename: string | null;
   state: VideoPipelineState;
   whep_url: string | null;
 }
@@ -1555,8 +1557,8 @@ export interface DiagnosticsLogs {
 
 export interface DiagnosticsNetwork {
   ip: string | null;
-  mac_eth0: string | null;
-  mac_wlan0: string | null;
+  mac_wifi: string | null;
+  mac_wired: string | null;
 }
 
 export interface DiagnosticsSystem {
@@ -2387,7 +2389,7 @@ export const ModemConfigUpdateSchema: z.ZodType<ModemConfigUpdate> = z.object({ 
 
 export const ModemStatusSchema: z.ZodType<ModemStatus> = z.object({ present: z.union([z.boolean(), z.null()]), reason: z.string() }).passthrough() as unknown as z.ZodType<ModemStatus>;
 
-export const ModemViewSchema: z.ZodType<ModemView> = z.object({ apn: z.union([z.string(), z.null()]), cap_mb: z.union([z.number(), z.null()]), connected: z.null(), data_used_mb: z.union([z.number(), z.null()]), enabled: z.boolean(), iface: z.null(), ip: z.null(), operator: z.null(), percent: z.union([z.number(), z.null()]), signal_quality: z.null(), state: z.null(), technology: z.null() }).passthrough() as unknown as z.ZodType<ModemView>;
+export const ModemViewSchema: z.ZodType<ModemView> = z.object({ apn: z.union([z.string(), z.null()]), cap_mb: z.union([z.number(), z.null()]), connected: z.union([z.boolean(), z.null()]), data_used_mb: z.union([z.number(), z.null()]), enabled: z.boolean(), iface: z.union([z.string(), z.null()]), ip: z.union([z.string(), z.null()]), operator: z.union([z.string(), z.null()]), percent: z.union([z.number(), z.null()]), signal_quality: z.union([z.number(), z.null()]), state: z.union([z.string(), z.null()]), technology: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<ModemView>;
 
 export const OfferedSecretSchema: z.ZodType<OfferedSecret> = z.object({ secret: z.string().optional() }).passthrough() as unknown as z.ZodType<OfferedSecret>;
 
@@ -2593,7 +2595,7 @@ export const VideoProfileStateSchema: z.ZodType<VideoProfileState> = z.object({ 
 
 export const VideoRosterSchema: z.ZodType<VideoRoster> = z.object({ cameras: z.array(z.unknown()) }).passthrough() as unknown as z.ZodType<VideoRoster>;
 
-export const VideoStatusSchema: z.ZodType<VideoStatus> = z.object({ cameras: z.lazy(() => DiscoveredCamerasSchema), dependencies: z.record(z.string(), z.lazy(() => VideoDependencySchema)), framebus: z.unknown().optional(), hls_url: z.union([z.string(), z.null()]), mediamtx: z.lazy(() => MediamtxStatusSchema), state: z.lazy(() => VideoPipelineStateSchema), whep_url: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<VideoStatus>;
+export const VideoStatusSchema: z.ZodType<VideoStatus> = z.object({ cameras: z.lazy(() => DiscoveredCamerasSchema), dependencies: z.record(z.string(), z.lazy(() => VideoDependencySchema)), framebus: z.unknown().optional(), hls_url: z.union([z.string(), z.null()]), mediamtx: z.lazy(() => MediamtxStatusSchema), recording: z.union([z.boolean(), z.null()]), recording_filename: z.union([z.string(), z.null()]), state: z.lazy(() => VideoPipelineStateSchema), whep_url: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<VideoStatus>;
 
 export const VisionCapabilitiesSchema: z.ZodType<VisionCapabilities> = z.union([z.lazy(() => VisionCapabilityResolvedSchema), z.lazy(() => VisionCapabilityListSchema)]) as unknown as z.ZodType<VisionCapabilities>;
 
@@ -2657,7 +2659,7 @@ export const DiagnosticsDeviceSchema: z.ZodType<DiagnosticsDevice> = z.object({ 
 
 export const DiagnosticsLogsSchema: z.ZodType<DiagnosticsLogs> = z.object({ agent: z.union([z.array(z.string()), z.null()]) }).passthrough() as unknown as z.ZodType<DiagnosticsLogs>;
 
-export const DiagnosticsNetworkSchema: z.ZodType<DiagnosticsNetwork> = z.object({ ip: z.union([z.string(), z.null()]), mac_eth0: z.union([z.string(), z.null()]), mac_wlan0: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<DiagnosticsNetwork>;
+export const DiagnosticsNetworkSchema: z.ZodType<DiagnosticsNetwork> = z.object({ ip: z.union([z.string(), z.null()]), mac_wifi: z.union([z.string(), z.null()]), mac_wired: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<DiagnosticsNetwork>;
 
 export const DiagnosticsSystemSchema: z.ZodType<DiagnosticsSystem> = z.object({ cpu_percent: z.union([z.number(), z.null()]), disk_total_gb: z.union([z.number(), z.null()]), disk_used_gb: z.union([z.number(), z.null()]), load_avg: z.union([z.array(z.number()), z.null()]), memory_total_mb: z.union([z.number(), z.null()]), memory_used_mb: z.union([z.number(), z.null()]), temp_c: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<DiagnosticsSystem>;
 

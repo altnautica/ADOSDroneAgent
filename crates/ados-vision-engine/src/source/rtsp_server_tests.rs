@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use super::pairing::{MAX_PENDING, NAL_PPS};
+use super::pairing::NAL_PPS;
 use super::*;
 use crate::sei::{nal_type, starts_picture, NAL_IDR, NAL_SPS};
 
@@ -19,7 +19,7 @@ const PICTURES: usize = 200;
 const MAX_PAYLOAD: usize = 1400;
 /// The gap between access units sent: five times the stream's rate, as a
 /// camera paces them (all at once would outrun the pairing's
-/// [`MAX_PENDING`] before the decoder's first frame).
+/// [`super::pairing::MAX_PENDING`] before the decoder's first frame).
 const SEND_INTERVAL: Duration = Duration::from_millis(10);
 
 /// The encoded stream's parameter sets and its access units with every SPS

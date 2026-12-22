@@ -30,7 +30,8 @@ pub(super) fn write_identity_and_config(
     let short_id: String = device_id.chars().take(8).collect();
 
     // profile.conf so a re-run resolves the same profile.
-    let _ = std::fs::write(&paths.profile_conf, format!("profile: {profile}\n"));
+    std::fs::write(&paths.profile_conf, format!("profile: {profile}\n"))
+        .with_context(|| format!("writing {} failed", paths.profile_conf.display()))?;
 
     // config.yaml: skip-if-exists (preserve operator edits / upgrade).
     if paths.config.exists() {

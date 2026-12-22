@@ -435,11 +435,14 @@ mod tests {
     }
 
     fn tmp_sock() -> PathBuf {
+        // Two tests can start in the same microsecond, so a counter, not the
+        // clock, keeps their paths apart.
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let mut p = std::env::temp_dir();
         let uniq = format!(
             "ados-logd-layer-test-{}-{}.sock",
             std::process::id(),
-            now_us()
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
         p.push(uniq);
         let _ = std::fs::remove_file(&p);

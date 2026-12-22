@@ -235,6 +235,11 @@ impl FcConnection {
                 }
                 let persist = {
                     let mut st = self.state.lock().await;
+                    if matches!(msg, MavMessage::SERVO_OUTPUT_RAW(_)) {
+                        if let Some(payload) = mavlink::payload(&frame) {
+                            st.on_servo_payload(payload);
+                        }
+                    }
                     st.update_from_message(&msg, &now)
                 };
                 if let Some((name, value, ptype)) = persist {

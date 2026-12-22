@@ -529,5 +529,6 @@ GCS_CAPABILITIES: frozenset[str] = frozenset(
         "event.subscribe",
         "ui.slot.node-agent-page",
         "ui.slot.node-surface",
+        "ui.slot.node-home",
     }
 )

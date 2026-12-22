@@ -14,6 +14,7 @@
 //! Configuration: `ar.enabled` (default true) and `ar.rate_hz` (default 10) in
 //! the agent config file.
 
+mod config;
 pub mod geo;
 mod inputs;
 pub mod project;
@@ -25,7 +26,6 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -35,6 +35,7 @@ use geo::Home;
 use project::{Aim, Pose};
 use scene::{CameraIn, MissionIn, MissionItem, MotionIn, Orbit, RecoveryIn, SceneIn, SearchArea};
 
+pub use config::ArConfig;
 use inputs::*;
 pub use inputs::{cameras_from, scene_from};
 use route::RouteLoader;
@@ -62,42 +63,6 @@ const DUE_SLACK: Duration = Duration::from_millis(25);
 const MODEL_ANGLE_TOL_DEG: f64 = 0.1;
 /// Data older than this does not drive the scene.
 const FRESH_MS: u64 = 1500;
-
-/// The `ar:` block of the agent config.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
-pub struct ArConfig {
-    pub enabled: bool,
-    pub rate_hz: f64,
-}
-
-impl Default for ArConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            rate_hz: 10.0,
-        }
-    }
-}
-
-impl ArConfig {
-    /// Read `ar:` from the config file; defaults on absence or a parse error.
-    pub fn load_from(path: &Path) -> Self {
-        #[derive(Deserialize, Default)]
-        struct Root {
-            #[serde(default)]
-            ar: ArConfig,
-        }
-        let text = std::fs::read_to_string(path).unwrap_or_default();
-        let mut cfg = serde_norway::from_str::<Root>(&text)
-            .map(|r| r.ar)
-            .unwrap_or_default();
-        if !(1.0..=FAST_HZ).contains(&cfg.rate_hz) {
-            cfg.rate_hz = ArConfig::default().rate_hz;
-        }
-        cfg
-    }
-}
 
 /// One served camera's image model, as the AR builder last computed it. The
 /// pilot's per-camera obstacle projection uses the same models.

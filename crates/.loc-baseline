@@ -3,5 +3,3 @@
 # must stay at or under 500 lines. Maintained by scripts/check-rust-size.py.
 502 ados-radio-wire/src/lib.rs
 502 ados-radio/src/config/mod.rs
-511 ados-vision-engine/src/engine/mod.rs
-504 ados-vision-engine/src/source/rtsp.rs

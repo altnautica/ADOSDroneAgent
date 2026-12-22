@@ -2,10 +2,11 @@
 
 use super::*;
 
-/// Open the store and verify it. On a failed check the file is quarantined
-/// (renamed with a timestamp suffix) and a fresh store is created from the
-/// embedded schema, so a corrupt history cache never wedges the daemon. Returns
-/// once a healthy store exists at `path`.
+/// Open the store and verify it. A file that is damaged is quarantined (renamed
+/// with a timestamp suffix) and a fresh store is created from the embedded
+/// schema, so a corrupt history cache never wedges the daemon; any other
+/// failure is returned with the file untouched. Returns `Ok` once a healthy
+/// store exists at `path`.
 ///
 /// The boot-path guard is `quick_check`, NOT the full `integrity_check`: the
 /// full check's per-index cross-validation scales with the store size, so on a
@@ -23,11 +24,12 @@ pub(super) fn open_and_verify(path: &Path) -> Result<()> {
     let conn = match db::open(path) {
         Ok(conn) => conn,
         Err(e) => {
-            // Nothing to quarantine if the file does not exist: the open error
-            // is then a real environmental fault (a bad parent dir, no space, a
-            // permission problem) that a recreate would only hit again. Surface
-            // it so the operator sees the true cause.
-            if !path.exists() {
+            // Nothing to quarantine if the file does not exist, and nothing
+            // wrong with the file when the fault is around it (a lock, no
+            // space, a read-only mount, a permission problem): a recreate would
+            // hit the same fault or throw away a healthy history. Surface it,
+            // so the operator sees the cause and the unit's restart retries.
+            if !path.exists() || !e.is_damage() {
                 return Err(anyhow::Error::new(e))
                     .with_context(|| format!("open store at {}", path.display()));
             }
@@ -54,6 +56,10 @@ pub(super) fn open_and_verify(path: &Path) -> Result<()> {
         }
         Err(e) => {
             drop(conn);
+            if !e.is_damage() {
+                return Err(anyhow::Error::new(e))
+                    .with_context(|| format!("check store at {}", path.display()));
+            }
             tracing::error!(
                 error = %e,
                 path = %path.display(),

@@ -45,21 +45,28 @@ fn events<'a>(frames: &'a [IngestFrame], kind: &str) -> Vec<&'a EventFrame> {
         .collect()
 }
 
+/// `snapshot` as the router publishes it while the flight controller is heard.
+fn live(mut snapshot: Value) -> Value {
+    snapshot["mavlink_alive"] = json!(true);
+    snapshot
+}
+
 /// The snapshot shape the MAVLink router publishes. This test used to feed a
 /// hand-written shape (`gps.fix`, `gps.sats`, top-level `groundspeed`, a
 /// `link` block) that the producer never emits, so the tap looked right
 /// while recording no GPS, altitude or speed at all on a real node.
 #[tokio::test]
 async fn snapshot_emits_the_documented_scalar_metrics() {
-    let line = serde_json::to_string(&json!({
+    let line = serde_json::to_string(&live(json!({
             "armed": false,
             "mode": "STABILIZE",
             "position": {"lat": 12.9716, "lon": 77.5946, "alt_msl": 920.5, "alt_rel": 30.2, "heading": 90.0},
+            "position_age_ms": 120,
             "velocity": {"vx": 1.0, "vy": 0.0, "vz": 0.0, "groundspeed": 5.5, "airspeed": 6.0, "climb": 0.1},
             "battery": {"voltage": 16.4, "current": 12.1, "remaining": 87, "temperature": null, "cell_voltages": []},
             "gps": {"fix_type": 3, "satellites": 14, "eph": 0.9, "epv": null},
             "attitude": {"roll": 0.01, "pitch": -0.02, "yaw": 1.57}
-        }))
+        })))
         .unwrap();
     let frames = run_against(&format!("{line}\n")).await;
 
@@ -108,9 +115,10 @@ async fn snapshot_emits_the_documented_scalar_metrics() {
 
 #[tokio::test]
 async fn arm_then_disarm_emits_exactly_two_transition_events_with_writer_reasons() {
-    let armed = serde_json::to_string(&json!({"armed": true, "mode": "GUIDED"})).unwrap();
-    let still_armed = serde_json::to_string(&json!({"armed": true, "mode": "GUIDED"})).unwrap();
-    let disarmed = serde_json::to_string(&json!({"armed": false, "mode": "GUIDED"})).unwrap();
+    let armed = serde_json::to_string(&live(json!({"armed": true, "mode": "GUIDED"}))).unwrap();
+    let still_armed =
+        serde_json::to_string(&live(json!({"armed": true, "mode": "GUIDED"}))).unwrap();
+    let disarmed = serde_json::to_string(&live(json!({"armed": false, "mode": "GUIDED"}))).unwrap();
     let stream = format!("{armed}\n{still_armed}\n{disarmed}\n");
     let frames = run_against(&stream).await;
 
@@ -131,9 +139,54 @@ async fn arm_then_disarm_emits_exactly_two_transition_events_with_writer_reasons
 }
 
 #[tokio::test]
+async fn a_lost_or_not_yet_heard_flight_controller_records_nothing() {
+    let snap = |alive: bool, armed: bool, age: Value| {
+        json!({
+            "mavlink_alive": alive, "armed": armed, "mode": "AUTO", "position_age_ms": age,
+            "position": {"lat": 0.0, "lon": 0.0, "alt_rel": 0.0},
+            "battery": {"voltage": 0.0}, "fc_msp_armed": null,
+        })
+    };
+    let lines = [
+        // Router defaults before the first heartbeat.
+        snap(false, false, Value::Null),
+        // Heard and armed, with no position decoded yet.
+        snap(true, true, Value::Null),
+        // A router restart in flight publishes the defaults again.
+        snap(false, false, Value::Null),
+        // Heard again, holding a fix that stopped updating.
+        snap(true, true, json!(60_000)),
+    ]
+    .map(|s| s.to_string())
+    .join("\n");
+    let frames = run_against(&format!("{lines}\n")).await;
+    let reasons: Vec<_> = events(&frames, "state.arm")
+        .iter()
+        .filter_map(|e| e.detail.get("reason").and_then(|v| v.as_str()))
+        .collect();
+    assert_eq!(reasons, ["arm"], "the link loss is not a disarm");
+    assert!(metric(&frames, "gps.lat").is_none());
+    assert!(metric(&frames, "altitude.rel_m").is_none());
+    let volts = frames
+        .iter()
+        .filter(|f| matches!(f, IngestFrame::Telemetry(t) if t.metric == "battery.voltage.v"));
+    assert_eq!(volts.count(), 2, "only the two live snapshots");
+}
+
+#[tokio::test]
+async fn an_msp_board_arms_a_session_through_its_own_flag() {
+    let line = |armed: Value| {
+        json!({"mavlink_alive": false, "armed": false, "fc_msp_armed": armed}).to_string()
+    };
+    let stream = [line(Value::Null), line(json!(true)), line(Value::Null)].join("\n");
+    let frames = run_against(&format!("{stream}\n")).await;
+    assert_eq!(events(&frames, "state.arm").len(), 1);
+}
+
+#[tokio::test]
 async fn mode_change_records_the_from_and_to_pair() {
-    let a = serde_json::to_string(&json!({"armed": false, "mode": "STABILIZE"})).unwrap();
-    let b = serde_json::to_string(&json!({"armed": false, "mode": "ALT_HOLD"})).unwrap();
+    let a = serde_json::to_string(&live(json!({"armed": false, "mode": "STABILIZE"}))).unwrap();
+    let b = serde_json::to_string(&live(json!({"armed": false, "mode": "ALT_HOLD"}))).unwrap();
     let frames = run_against(&format!("{a}\n{b}\n")).await;
     let mode = events(&frames, "mode.change");
     assert_eq!(mode.len(), 2);
@@ -151,7 +204,7 @@ async fn mode_change_records_the_from_and_to_pair() {
 #[tokio::test]
 async fn absent_fields_emit_no_metric_and_malformed_lines_are_skipped() {
     // A snapshot with only battery voltage present plus a malformed line.
-    let ok = serde_json::to_string(&json!({"battery": {"voltage": 15.0}})).unwrap();
+    let ok = serde_json::to_string(&live(json!({"battery": {"voltage": 15.0}}))).unwrap();
     let stream = format!("{ok}\n{{ not json }}\n\n");
     let frames = run_against(&stream).await;
     assert_eq!(
@@ -172,7 +225,7 @@ async fn v2_msgpack_frames_drive_the_same_transitions_as_v1() {
     // event, mode.change, and voltage metric through the process/emit path.
     // Since the installer already ships v2 msgpack, a v1-only reader would
     // silently emit nothing here; this asserts v2 is now read too.
-    let snapshot = json!({"armed": true, "mode": "GUIDED", "battery": {"voltage": 16.0}});
+    let snapshot = live(json!({"armed": true, "mode": "GUIDED", "battery": {"voltage": 16.0}}));
     let via_v1 = run_against_bytes(encode_v1(&snapshot).unwrap()).await;
     let via_v2 = run_against_bytes(encode_v2(&snapshot).unwrap()).await;
 
@@ -202,7 +255,7 @@ async fn process_stream_stops_when_the_writer_channel_closes() {
     // stream processor returns rather than spinning.
     let (tx, rx) = mpsc::channel::<IngestFrame>(1);
     drop(rx);
-    let line = serde_json::to_string(&json!({"armed": true})).unwrap();
+    let line = serde_json::to_string(&live(json!({"armed": true}))).unwrap();
     let reader = BufReader::new(Cursor::new(format!("{line}\n").into_bytes()));
     let mut prev = PrevState::default();
     let mut shutdown = Shutdown::never();
@@ -226,12 +279,12 @@ async fn metrics_are_sampled_but_transitions_never_are() {
     let mut prev = PrevState::new(1.0);
 
     // First snapshot: armed, in GUIDED, carrying a metric. All three land.
-    let first = json!({"armed": true, "mode": "GUIDED", "battery": {"voltage": 12.4}});
+    let first = live(json!({"armed": true, "mode": "GUIDED", "battery": {"voltage": 12.4}}));
     emit_snapshot(&first, &mut prev, &tx).await.unwrap();
 
     // Second snapshot, immediately after: the metric is not due, but the
     // disarm and the mode change are facts and must still be recorded.
-    let second = json!({"armed": false, "mode": "LAND", "battery": {"voltage": 12.1}});
+    let second = live(json!({"armed": false, "mode": "LAND", "battery": {"voltage": 12.1}}));
     emit_snapshot(&second, &mut prev, &tx).await.unwrap();
 
     drop(tx);
@@ -335,7 +388,7 @@ async fn run_state_tap_reads_a_live_socket_then_reconnects_on_eof() {
     // First connection: send one snapshot, then close to force a reconnect.
     let (mut a, _addr) = listener.accept().await.unwrap();
     let line =
-        serde_json::to_string(&json!({"armed": true, "battery": {"voltage": 16.0}})).unwrap();
+        serde_json::to_string(&live(json!({"armed": true, "battery": {"voltage": 16.0}}))).unwrap();
     a.write_all(format!("{line}\n").as_bytes()).await.unwrap();
     a.flush().await.unwrap();
     drop(a); // EOF -> the tap reconnects
