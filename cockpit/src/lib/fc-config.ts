@@ -8,6 +8,7 @@ import { create } from "zustand";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { mspVariant, resolveFirmwareType, type MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
 import { armedWriteRefusal } from "@ados/web-shared/api/msp/fc-settings.ts";
+import { draftsAfterPartialSave } from "@ados/web-shared/api/msp/setting-draft.ts";
 import type { FirmwareType, ParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
 import { formatParamValue } from "@ados/web-shared/api/params.ts";
 import type { AgentHeartbeat, FcSnapshot } from "@ados/web-shared/api/types.ts";
@@ -227,6 +228,8 @@ interface MspDraftState {
   drafts: Map<string, string>;
   setDraft: (name: string, next: string, original: string) => void;
   clearAll: () => void;
+  /** Drop the saved edits after a write that refused only `rejected`. */
+  keepRejected: (rejected: readonly string[]) => void;
 }
 
 /** Session-only MSP drafts, kept across screens like the parameter drafts. */
@@ -234,6 +237,7 @@ export const useMspDrafts = create<MspDraftState>()((set) => ({
   drafts: new Map(),
   setDraft: (name, next, original) => set((s) => ({ drafts: withMspDraft(s.drafts, name, next, original) })),
   clearAll: () => set({ drafts: new Map() }),
+  keepRejected: (rejected) => set((s) => ({ drafts: draftsAfterPartialSave(s.drafts, rejected) })),
 }));
 
 /** What a typed CLI line does to the FC. `reboot` lines (save, exit, reboot,

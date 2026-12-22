@@ -1,19 +1,14 @@
 // The Hotspot settings page: what a flip of the access-point switch does.
 //
-// Turning the access point off is never destructive and commits at once.
-// Turning it on takes over the Wi-Fi radio, so with a client link up it drops
-// that link: that case waits behind a slide. With no client link it commits.
+// Turning it on takes over the Wi-Fi radio and drops a client link, possibly
+// the one this browser came in on. It commits at once only when the agent says
+// no client is connected; a connected or unread client link asks first.
 
 import type { WifiStatus } from "../api/types";
 
 export type HotspotStep = { kind: "commit"; enabled: boolean } | { kind: "confirm" };
 
-export function hotspotToggle(next: boolean, clientConnected: boolean): HotspotStep {
-  if (next && clientConnected) return { kind: "confirm" };
+export function hotspotToggle(next: boolean, client: Pick<WifiStatus, "connected"> | null | undefined): HotspotStep {
+  if (next && client?.connected !== false) return { kind: "confirm" };
   return { kind: "commit", enabled: next };
-}
-
-/** Only a status that says connected counts; an unknown status does not. */
-export function wifiClientConnected(status: WifiStatus | null | undefined): boolean {
-  return status?.connected === true;
 }

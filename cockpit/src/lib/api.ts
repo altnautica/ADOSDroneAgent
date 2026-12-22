@@ -3,6 +3,7 @@
 
 import type { StatusFull } from "@ados/web-shared/agent-api.generated.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { withCurrentPosition } from "@ados/web-shared/telemetry/position.ts";
 import { radioFleetApplyOf } from "@ados/web-shared/hud/status-pill.ts";
 import { LEASE_OWNER } from "@/lib/lease-owner";
 import { fcFamilyOf } from "@/nav/navigator";
@@ -159,9 +160,10 @@ export function getConfig(signal?: AbortSignal): Promise<AgentConfig> {
   return apiFetch<AgentConfig>("/api/config", { signal });
 }
 
-/** The live vehicle state (`GET /api/telemetry`), `{}` when none is heard. */
+/** The live vehicle state (`GET /api/telemetry`), `{}` when none is heard,
+ *  without a position that is no longer current. */
 export function getTelemetry(signal?: AbortSignal): Promise<VehicleState> {
-  return apiFetch<VehicleState>("/api/telemetry", { signal });
+  return apiFetch<VehicleState>("/api/telemetry", { signal }).then(withCurrentPosition);
 }
 
 /** The battery engine's per-pack read model (`GET /api/v1/battery`). */

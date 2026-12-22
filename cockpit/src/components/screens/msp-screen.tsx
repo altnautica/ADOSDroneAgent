@@ -25,9 +25,10 @@ import { TwoPane } from "@/components/ui/two-pane";
 import { useFcIdentity } from "@/hooks/use-fc-identity";
 import { useDraftGuard } from "@/hooks/use-draft-guard";
 import { useMspCli, useMspSettings, useMspTelemetry } from "@/hooks/use-msp";
-import { cliCommandRisk, mspSaveBlock, parseEntry, useMspDrafts } from "@/lib/fc-config";
+import { cliCommandRisk, mspSaveBlock, useMspDrafts } from "@/lib/fc-config";
 import type { MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
 import type { MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
+import { draftOutsideRange } from "@ados/web-shared/api/msp/setting-draft.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
 import "@ados/web-shared/i18n.ts";
 import { MspReadings } from "@ados/web-shared/telemetry/msp-readings.tsx";
@@ -85,7 +86,7 @@ function SettingsTab({
   const { t } = useTranslation();
   const { settings, loading, error, saving, refresh, apply } = useMspSettings(firmware, firmwareVersion);
   // Drafts outlive a tab or screen switch (each tab owns its own MSP session).
-  const { drafts, setDraft, clearAll } = useMspDrafts();
+  const { drafts, setDraft, clearAll, keepRejected } = useMspDrafts();
   const [category, setCategory] = useState<string | null>(null);
   const [picked, setPicked] = useState(false);
   const [search, setSearch] = useState("");
@@ -112,6 +113,7 @@ function SettingsTab({
       clearAll();
       toast.ok(res.message || t("fc.settings.savedToFc"));
     } else {
+      if (res.rejected) keepRejected(res.rejected);
       toast.err(t("fc.settings.saveFailed"), res.message);
     }
   }
@@ -178,8 +180,7 @@ function SettingsTab({
               dirty={draft !== undefined}
               onCommit={(text) => {
                 if (s.range) {
-                  const v = parseEntry(text);
-                  if (v === null || v < s.range.min || v > s.range.max) {
+                  if (draftOutsideRange(text, s.range)) {
                     toast.err(t("cockpit.msp.outOfRange", { name: s.name, min: s.range.min, max: s.range.max }));
                     return;
                   }

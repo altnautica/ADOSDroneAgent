@@ -1,13 +1,15 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { RotateCcw, Save, Search } from "lucide-react";
+import { RefreshCw, RotateCcw, Save, Search } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
+import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { useMspSettings } from "@/hooks/use-msp-settings";
 import type { MspFirmware, MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
+import { draftOutsideRange, draftsAfterPartialSave } from "@ados/web-shared/api/msp/setting-draft.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 
@@ -80,11 +82,18 @@ export function MspSettingsTab({ firmware, firmwareVersion }: Props) {
       setDrafts(new Map());
       toast.ok(res.message || t("fc.settings.savedToFc"));
     } else {
+      const { rejected } = res;
+      if (rejected) setDrafts((prev) => draftsAfterPartialSave(prev, rejected));
       toast.err(t("fc.settings.saveFailed"), res.message);
     }
   }
 
   const dirtyCount = drafts.size;
+  useDirtyGuard(dirtyCount > 0 || saving);
+  const invalid = settings.filter((s) => {
+    const draft = drafts.get(s.name);
+    return draft !== undefined && draftOutsideRange(draft, s.range);
+  });
   const fwLabel = firmware === "betaflight" ? "Betaflight" : "iNav";
 
   return (
@@ -143,11 +152,21 @@ export function MspSettingsTab({ firmware, firmwareVersion }: Props) {
             <RotateCcw className="h-3.5 w-3.5" />
             {t("telemetry.params.discard")}
           </Button>
-          <Button size="sm" disabled={dirtyCount === 0 || saving} onClick={save}>
+          <Button size="sm" variant="outline" disabled={loading || saving} onClick={refresh}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            {t("fc.settings.reread")}
+          </Button>
+          <Button size="sm" disabled={dirtyCount === 0 || saving || loading || invalid.length > 0} onClick={save}>
             <Save className="h-3.5 w-3.5" />
             {saving ? t("fc.settings.saving") : t("telemetry.params.saveButton", { n: dirtyCount || "" })}
           </Button>
         </div>
+
+        {invalid.map((s) => (
+          <p key={s.name} role="alert" className="text-xs text-destructive">
+            {t("cockpit.msp.outOfRange", { name: s.name, min: s.range?.min, max: s.range?.max })}
+          </p>
+        ))}
 
         {loading && (
           <p className="text-sm text-muted-foreground">

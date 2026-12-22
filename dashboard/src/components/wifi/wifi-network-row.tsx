@@ -24,6 +24,8 @@ export function WifiNetworkRow({ network, isCurrent, isSaved, onSelect }: Props)
     <button
       type="button"
       onClick={onSelect}
+      // A hidden network has no name to join by; it is added by hand.
+      disabled={network.ssid === ""}
       className={cn(
         "w-full flex items-center gap-3 px-3 py-2.5 text-left",
         "hover:bg-accent/40 focus:bg-accent/40 focus:outline-none",

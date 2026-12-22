@@ -26,6 +26,7 @@ import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 import type { GroundRole } from "@ados/web-shared/api/types.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { invalidateProfile } from "@ados/web-shared/use-profile.ts";
+import { profileDirty } from "@ados/web-shared/settings/profile.ts";
 import { profileLabel, roleLabel } from "@ados/web-shared/enum-labels.ts";
 import { type ProfileSuggestion, suggestionDraft, suggestionIsCurrent, suggestionLabel } from "@/lib/profile-suggestion";
 import { useUiStore } from "@/stores/ui-store";
@@ -85,7 +86,7 @@ export function ProfileSettings() {
   const heartbeat = useHeartbeat();
   const beginRestart = useUiStore((s) => s.beginRestart);
 
-  const [profile, setProfile] = useState<ApplyProfile>("drone");
+  const [profile, setProfile] = useState<ApplyProfile | null>(null);
   const [role, setRole] = useState<GroundRole>("direct");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -94,6 +95,8 @@ export function ProfileSettings() {
   // The pending armed-override question's resolver.
   const [armedPrompt, setArmedPrompt] = useState<{ resolve: (ok: boolean) => void } | null>(null);
 
+  // Null for a profile that is only ever detected, or before the agent has
+  // answered: nothing is preselected then, so any choice counts as a change.
   const initialProfile = profileFromStatus(identity.profile);
   const initialRole = identity.role;
 
@@ -104,9 +107,7 @@ export function ProfileSettings() {
     setProfile(initialProfile);
     setRole(initialRole);
   }, [initialProfile, initialRole]);
-  const dirty =
-    profile !== initialProfile ||
-    (profile === "ground_station" && role !== initialRole);
+  const dirty = profileDirty({ profile, role }, { profile: initialProfile, role: initialRole });
   useDirtyGuard(dirty || busy);
 
   async function handleRedetect() {
@@ -123,6 +124,7 @@ export function ProfileSettings() {
   }
 
   async function handleApply() {
+    if (!profile) return;
     setBusy(true);
     try {
       const res = await withArmedRetry(
@@ -172,7 +174,7 @@ export function ProfileSettings() {
         <CardContent className="pt-4 space-y-1">
           <SettingHead title={t("settings.shared.current")} />
           <div className="text-sm">
-            <span>{profileLabel(initialProfile)}</span>
+            <span>{profileLabel(identity.profile)}</span>
             {initialProfile === "ground_station" && (
               <>
                 <span className="text-muted-foreground">{t("settings.profile.roleSeparator")}</span>
@@ -310,7 +312,7 @@ export function ProfileSettings() {
                 />
               )}
             </div>
-            {profileChangeNoteKeys(initialProfile, profile).map((key) => (
+            {(profile ? profileChangeNoteKeys(initialProfile, profile) : []).map((key) => (
               <div key={key}>{t(key)}</div>
             ))}
           </div>

@@ -78,7 +78,7 @@ export function TxPowerCard() {
               onChange={(e) => setDraft(Number(e.target.value))}
               className="h-9 min-w-0 flex-1 accent-primary max-md:h-11"
             />
-            <span className="w-16 text-right font-mono text-sm tabular-nums">{t("cockpit.video.dbm", { dbm: value })}</span>
+            <span className="min-w-16 whitespace-nowrap text-right font-mono text-sm tabular-nums">{t("cockpit.video.dbm", { dbm: value })}</span>
             <Button disabled={busy || block !== null} onClick={() => void apply()}>
               {t("settings.shared.apply")}
             </Button>

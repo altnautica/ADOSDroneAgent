@@ -5,6 +5,7 @@
 import type { HardwareCheckItem } from "./agent-api.generated";
 import { mspVariant, type MspVariant } from "./api/fc-firmware";
 import type { FcSnapshot } from "./api/types";
+import { toNodeMs } from "./node-clock";
 import type { Tone } from "./tone";
 
 /** What the FC card can honestly show.
@@ -69,7 +70,7 @@ export function hardwareView(
   return {
     items: [...items.filter((i) => i.required), ...items.filter((i) => !i.required)],
     lastRunMs,
-    stale: lastRunMs !== null && nowMs - lastRunMs > HARDWARE_STALE_MS,
+    stale: lastRunMs !== null && toNodeMs(nowMs) - lastRunMs > HARDWARE_STALE_MS,
   };
 }
 

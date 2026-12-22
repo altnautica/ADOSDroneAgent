@@ -83,7 +83,7 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
           <List className="h-[1rem] w-[1rem] shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0">
             <div className="truncate text-[0.9rem] text-surface-foreground">{name}</div>
-            <div className="truncate text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.tree.listHint")}</div>
+            <div className="break-words text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.tree.listHint")}</div>
           </div>
         </div>
         <span className="shrink-0 font-mono text-[0.85rem] text-muted-foreground">
@@ -99,7 +99,7 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
       <div className="flex items-center justify-between gap-[0.6rem] rounded-md bg-input/20 px-[0.7rem] py-[0.4rem]">
         <div className="min-w-0">
           <div className="truncate text-[0.9rem] text-surface-foreground">{name}</div>
-          <div className="truncate text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.tree.readOnly")}</div>
+          <div className="break-words text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.tree.readOnly")}</div>
         </div>
         <span className="shrink-0 font-mono text-[0.85rem] text-muted-foreground">
           {value === "" ? t("cockpit.settingsSections.tree.autoDetect") : formatDisplayValue(secret, value)}

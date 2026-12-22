@@ -1,0 +1,1 @@
+import{tn as e}from"./vendor-CTbFD8Vw.js";import{t}from"./use-resource-fcAnaqcy.js";var n=2;function r(e){if(e.position_age_ms!=null&&e.position_age_ms<=5e3)return e;let t=(e.gps?.fix_type??0)>=n;return{...e,position:void 0,home_distance:t?null:e.home_distance}}var i=1e3;function a(){return e({...t(`vehicle-telemetry`,`/api/telemetry`,i),select:r})}export{a as n,i as t};

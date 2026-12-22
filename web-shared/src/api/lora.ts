@@ -2,6 +2,8 @@
 // page renders from. Kept free of React so the governor logic is unit-tested.
 
 import { apiFetch } from "../api-fetch";
+import { DASH } from "../format";
+import { toNodeMs } from "../node-clock";
 
 export type LoraBlockedReason =
   | "region_unset"
@@ -33,7 +35,14 @@ export type LoraRule =
       sub_band: string;
     }
   | { kind: "dwell_time"; limit_ms: number; per_s: number; last_tx_ms: number; ok: boolean }
-  | { kind: "lbt"; threshold_dbm: number; listen_us: number; last_rssi_dbm: number; busy_count: number }
+  | {
+      kind: "lbt";
+      threshold_dbm: number;
+      listen_us: number;
+      /** Null until the lane has listened once. */
+      last_rssi_dbm: number | null;
+      busy_count: number;
+    }
   | { kind: "max_power"; limit_mw: number; configured_mw: number; ok: boolean };
 
 export interface LoraStatus {
@@ -88,8 +97,9 @@ export interface LoraBeacon {
   kind: string;
   battery_pct: number | null;
   mode: string | null;
-  rssi_dbm: number;
-  snr_db: number;
+  /** Null when the radio reports no signal reading for the frame. */
+  rssi_dbm: number | null;
+  snr_db: number | null;
   received_at_ms: number;
 }
 
@@ -207,5 +217,16 @@ export function loraChips(
 
 /** Seconds since a beacon was heard, never negative. */
 export function beaconAgeS(b: LoraBeacon, nowMs: number): number {
-  return Math.max(0, Math.round((nowMs - b.received_at_ms) / 1000));
+  return Math.max(0, Math.round((toNodeMs(nowMs) - b.received_at_ms) / 1000));
+}
+
+/** The values of a `lora.beacon` line, with a dash for a reading the radio did
+ *  not take. */
+export function beaconReading(b: LoraBeacon, nowMs: number) {
+  return {
+    id: b.node_id,
+    age: beaconAgeS(b, nowMs),
+    rssi: b.rssi_dbm ?? DASH,
+    snr: b.snr_db?.toFixed(1) ?? DASH,
+  };
 }

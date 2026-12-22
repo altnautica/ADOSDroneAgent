@@ -2,6 +2,8 @@
 // null-safe: an absent reading renders an em-dash rather than a misleading
 // zero (a surface never fabricates a value it lacks).
 
+import { nodeNowMs } from "./node-clock";
+
 const DASH = "—";
 
 export function fmtDbm(v: number | null | undefined): string {
@@ -148,9 +150,10 @@ export function fmtVoltage(v: number | null | undefined): string {
   return v == null ? DASH : `${v.toFixed(2)} V`;
 }
 
-/** Compact relative time: "12s ago", "3m ago", "2h ago", "1d ago". */
+/** Compact relative time: "12s ago", "3m ago", "2h ago", "1d ago", from
+ *  a time on the node's clock. */
 export function fmtRelativeTime(timestampMs: number): string {
-  const s = Math.floor(Math.max(0, Date.now() - timestampMs) / 1000);
+  const s = Math.floor(Math.max(0, nodeNowMs() - timestampMs) / 1000);
   if (s < 60) return `${s}s ago`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ago`;

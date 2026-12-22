@@ -693,7 +693,11 @@
       "disarmedValue": "Disarmed",
       "state": "Flight state",
       "rcInput": "RC input",
-      "rcNone": "No RC channels reported."
+      "rcNone": "No RC channels reported.",
+      "outputs": "Servo and motor outputs",
+      "outputsPort": "Outputs, port {{port}}",
+      "output": "{{n}}",
+      "outputsNone": "No current output reading."
     }
   },
   "fc": {
@@ -759,7 +763,8 @@
       "reading": "Reading {{fw}} settings from the flight controller…",
       "readFailed": "Couldn't read the flight controller.",
       "empty": "No settings returned by the flight controller.",
-      "noMatch": "No settings match the current filter."
+      "noMatch": "No settings match the current filter.",
+      "reread": "Read again"
     },
     "write": {
       "refusedArmed": "The vehicle is armed. Disarm it to save settings.",
@@ -770,7 +775,8 @@
       "savedFlash": "Saved to flash",
       "appliedRam": "Applied to RAM",
       "noChanges": "No changes",
-      "notConnected": "Not connected"
+      "notConnected": "Not connected",
+      "savedExcept": "Saved, except these the flight controller rejected: {{names}}"
     }
   },
   "settings": {
@@ -1082,14 +1088,10 @@
   },
   "settingsMore": {
     "security": {
-      "wsEnforceOn": "WS auth enforcement on.",
-      "wsEnforceOff": "WS auth enforcement off.",
-      "wsEnforceError": "Could not change WS auth enforcement.",
       "wsEnforceLabel": "Enforce raw MAVLink WebSocket auth",
       "wsEnforceHint": "When on, the raw MAVLink WebSocket proxy rejects an off-box connection from a paired agent that presents no valid pairing key. On-box and unpaired connections stay open. Off by default: enabling it can lock out a ground station that has not been keyed.",
       "wsEnforceConfirmTitle": "Enforce MAVLink WS authentication?",
       "wsEnforceConfirmBody": "A paired agent will refuse an off-box MAVLink WebSocket connection that carries no valid pairing key. Make sure any ground station that talks to this node over the WebSocket bridge is paired first, or it will lose the link.",
-      "wsEnforceConfirm": "Enforce",
       "readingConfig": "Reading config…",
       "readError": "Could not read the security config from this node.",
       "apiKeyTitle": "Pairing API key",
@@ -1120,7 +1122,9 @@
       "hmacOnTitle": "Require signed requests?",
       "hmacOnBody": "Once this node has an HMAC secret, requests without a valid signature are refused, including from a browser that does not sign them.",
       "hmacOffTitle": "Stop requiring signed requests?",
-      "hmacOffBody": "A captured request can then be replayed to this node."
+      "hmacOffBody": "A captured request can then be replayed to this node.",
+      "wsEnforceOn": "WS auth enforcement on.",
+      "wsEnforceOff": "WS auth enforcement off."
     },
     "macPin": {
       "unknownAdapter": "Unknown adapter",
@@ -1540,7 +1544,11 @@
     "failure": {
       "tampered": "Files changed since install. Reinstall the extension.",
       "signerRevoked": "Its signer was revoked. Reinstall it from a trusted source.",
-      "other": "Stopped: {{reason}}"
+      "other": "Stopped: {{reason}}",
+      "archiveRevoked": "This package was revoked. Install a newer version.",
+      "versionRevoked": "This version was revoked. Install a newer version.",
+      "revocationUnreadable": "The list of revoked extensions could not be read, so it was not started.",
+      "boardMismatch": "It does not support this board."
     },
     "incompatible": "Not compatible with this agent version."
   },
@@ -1643,7 +1651,8 @@
       "password": "Password",
       "reusePlaceholder": "(leave blank to reuse saved)",
       "writeOnly": "Write-only. The agent never echoes Wi-Fi passwords back.",
-      "joining": "Joining…"
+      "joining": "Joining…",
+      "takeOver": "Stop access point and join"
     },
     "panel": {
       "disconnected": "Disconnected.",
@@ -2068,7 +2077,6 @@
       "failed": "Failed",
       "aborted": "Aborted"
     },
-    "rerun": "Re-run",
     "steps": "Steps",
     "live": "Live values",
     "result": "Result",
@@ -2146,7 +2154,6 @@
     },
     "chip": {
       "blocking": "What blocks take-off",
-      "noBlocking": "Nothing blocks take-off",
       "warnings": "Warnings ({{count}})"
     }
   },
@@ -2545,7 +2552,6 @@
     "settingsSections": {
       "heading": "Agent settings",
       "loading": "Loading…",
-      "notFound": "This settings section does not exist.",
       "notOnProfile": "This section does not apply to this node.",
       "residualMissing": "This action needs the setup service, which is not running on this node.",
       "saved": "Saved.",
@@ -2740,7 +2746,6 @@
         "allSettingsSummary": "Every agent setting as stored",
         "appearance": "Appearance",
         "appearanceSummary": "Theme and glove mode on this panel",
-        "controls": "Controls",
         "aircraftSetupSummary": "Calibrate, configure and tune the flight controller",
         "controlsSummary": "Controller map, sticks, stick calibration, on-screen sticks and voice prompts"
       },
@@ -2791,7 +2796,6 @@
         "themeNvg": "Night vision"
       },
       "controls": {
-        "bindingNone": "None",
         "calStart": "Start calibration",
         "calDone": "Done (sticks released)",
         "calClear": "Clear calibration",
@@ -2962,6 +2966,20 @@
         "enterPin": "Enter this node's access PIN below to unlock it from this browser.",
         "addInMissionControl": "Add this node in Mission Control: <code>{{hosts}}</code>, or reach it over its hotspot or a USB cable."
       }
+    },
+    "entry": {
+      "set": "Set",
+      "decrease": "Decrease",
+      "increase": "Increase",
+      "range": "{{min}} to {{max}}",
+      "rangeWhole": "{{min}} to {{max}}, whole numbers",
+      "whole": "Whole numbers",
+      "sign": "Change sign",
+      "point": "Decimal point",
+      "backspace": "Backspace",
+      "clear": "Clear",
+      "shift": "Shift",
+      "space": "Space"
     }
   },
   "remoteAccess": {

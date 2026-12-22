@@ -12,9 +12,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError } from "@ados/web-shared/api-fetch.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { isSecured, joinWifi } from "@ados/web-shared/api/wifi.ts";
+import { needsForce } from "@ados/web-shared/settings/wifi.ts";
 
 interface Target {
   ssid: string;
@@ -33,11 +33,15 @@ export function WifiPasswordModal({ target, onClose, onJoined }: Props) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set once the agent refuses because its access point holds the radio: the
+  // next join takes the radio over.
+  const [forcing, setForcing] = useState(false);
 
   useEffect(() => {
     setPassword("");
     setError(null);
     setBusy(false);
+    setForcing(false);
   }, [target?.ssid]);
 
   if (!target) {
@@ -76,18 +80,11 @@ export function WifiPasswordModal({ target, onClose, onJoined }: Props) {
         setError(res.error || t("wifi.join.failed"));
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        const body = (err.body ?? null) as
-          | { detail?: { needs_force?: boolean; error?: { message?: string } } }
-          | null;
-        if (body?.detail?.needs_force) {
-          setError(
-            body.detail.error?.message ||
-              t("wifi.join.apActive"),
-          );
-          setBusy(false);
-          return;
-        }
+      const conflict = force ? null : needsForce(err);
+      if (conflict) {
+        setForcing(true);
+        setError(conflict.message ?? t("wifi.join.apActive"));
+        return;
       }
       toastFromError(err, t("wifi.join.failed"));
     } finally {
@@ -132,7 +129,7 @@ export function WifiPasswordModal({ target, onClose, onJoined }: Props) {
                 setError(null);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void attemptJoin();
+                if (e.key === "Enter" && !busy && !forcing) void attemptJoin();
               }}
             />
             <p className="text-xs text-muted-foreground">
@@ -142,8 +139,9 @@ export function WifiPasswordModal({ target, onClose, onJoined }: Props) {
         )}
 
         {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {error}
+          <div className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <p>{error}</p>
+            {forcing ? <p>{t("cockpit.settingsSections.wifi.forceBody")}</p> : null}
           </div>
         )}
 
@@ -151,10 +149,16 @@ export function WifiPasswordModal({ target, onClose, onJoined }: Props) {
           <Button variant="outline" disabled={busy} onClick={onClose}>
             {t("wifi.common.cancel")}
           </Button>
-          <Button disabled={busy} onClick={() => void attemptJoin()}>
+          <Button
+            variant={forcing ? "destructive" : "default"}
+            disabled={busy}
+            onClick={() => void attemptJoin(forcing)}
+          >
             {busy
               ? t("wifi.join.joining")
-              : target.saved
+              : forcing
+                ? t("wifi.join.takeOver")
+                : target.saved
                 ? t("wifi.common.reconnect")
                 : t("wifi.common.join")}
           </Button>

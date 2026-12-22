@@ -3,6 +3,8 @@
 // cockpit. Pure, so the error, update and permission-count rules are
 // unit-testable; each surface turns the result kinds into words.
 
+import type { TFunction } from "i18next";
+
 import type { RiskLevel } from "./api/plugin-install";
 
 export interface CatalogEntry {
@@ -148,4 +150,21 @@ export function normalizeSha256(raw: string): string | null | "invalid" {
   const s = raw.trim().toLowerCase();
   if (!s) return null;
   return /^[0-9a-f]{64}$/.test(s) ? s : "invalid";
+}
+
+/** The host's `failure_reason` codes (a detail may follow a colon). */
+const FAILURE_KEYS = {
+  tampered: "extensions.failure.tampered",
+  signer_revoked: "extensions.failure.signerRevoked",
+  archive_revoked: "extensions.failure.archiveRevoked",
+  version_revoked: "extensions.failure.versionRevoked",
+  revocation_list_unreadable: "extensions.failure.revocationUnreadable",
+  board_mismatch: "extensions.failure.boardMismatch",
+} as const;
+
+/** One sentence for why the host stopped an extension; null when it has not. */
+export function failureText(reason: string | null | undefined, t: TFunction): string | null {
+  if (!reason) return null;
+  const code = reason.split(":")[0];
+  return code in FAILURE_KEYS ? t(FAILURE_KEYS[code as keyof typeof FAILURE_KEYS]) : t("extensions.failure.other", { reason });
 }

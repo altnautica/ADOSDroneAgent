@@ -24,7 +24,7 @@ import { ExtensionWidgetZones } from "@/components/plugins/extension-feed-mounts
 import { useZoomResetInCard } from "@/components/feed/video-zoom";
 import { SPLIT_MAX, SPLIT_MIN, Z, clampSplit, type GridMeasures } from "@/lib/cockpit-layout";
 import type { CockpitView } from "@/lib/cockpit-view";
-import { FLIGHT_PX, flightLayout, type FlightLayoutInput, type Rect, type RightItem } from "@/lib/flight-layout";
+import { FLIGHT_PX, flightLayout, videoNoteTop, type FlightLayoutInput, type Rect, type RightItem } from "@/lib/flight-layout";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitUiStore, type BottomLeftCard } from "@/stores/cockpit-ui-store";
@@ -252,7 +252,11 @@ export function LandscapeGrid({
   return (
     <div className="pointer-events-none absolute inset-0" data-flight-view={view}>
       {/* The stage: video (or the map) edge to edge. */}
-      <div className="pointer-events-auto absolute overflow-hidden" style={{ left: L.stage.x, top: L.stage.y, width: L.stage.w, height: L.stage.h }} data-zone="stage">
+      <div
+        className="pointer-events-auto absolute overflow-hidden"
+        style={{ left: L.stage.x, top: L.stage.y, width: L.stage.w, height: L.stage.h, ["--video-note-top" as string]: videoNoteTop(L) }}
+        data-zone="stage"
+      >
         {mapMain ? (
           slots.map?.("h-full w-full")
         ) : (

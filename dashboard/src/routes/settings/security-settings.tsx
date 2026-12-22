@@ -1,20 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConfigToggle } from "@/components/settings/config-fields";
-import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { McpTokensCard } from "@/components/settings/mcp-tokens-card";
-import { SettingHead } from "@/components/settings/setting-head";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
-import { Switch } from "@/components/ui/switch";
 import { useConfig } from "@/hooks/use-config";
 import { usePairingInfo } from "@/hooks/use-pairing";
 import { apiKeyView } from "@ados/web-shared/settings/security.ts";
-import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
 import { fetchPinStatus } from "@ados/web-shared/api/pin.ts";
-import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 /** Read-only state row with a coloured badge. */
@@ -43,75 +38,6 @@ function StateCard({
         </div>
       </CardContent>
     </Card>
-  );
-}
-
-/** MAVLink WS auth enforcement: enabling it can lock out an off-box GCS that
- * presents no pairing key, so the enable path is gated behind a confirm. */
-function WsEnforceToggle({ value }: { value: boolean | undefined }) {
-  const { t } = useTranslation();
-  const config = useConfig();
-  const [checked, setChecked] = useState(value ?? false);
-  const [pendingEnable, setPendingEnable] = useState(false);
-  const [pendingDisable, setPendingDisable] = useState(false);
-
-  useEffect(() => {
-    setChecked(value ?? false);
-  }, [value]);
-
-  async function commit(next: boolean) {
-    const previous = checked;
-    setChecked(next);
-    try {
-      await putConfigChecked("mavlink.ws_proxy_enforce_auth", String(next));
-      toast.ok(next ? t("settingsMore.security.wsEnforceOn") : t("settingsMore.security.wsEnforceOff"));
-      config.refetch();
-    } catch (err) {
-      setChecked(previous);
-      toastFromError(err, t("settingsMore.security.wsEnforceError"));
-    }
-  }
-
-  // Both directions ask: on can lock out unauthenticated clients, off is a
-  // downgrade.
-  function onToggle(next: boolean) {
-    if (next) setPendingEnable(true);
-    else setPendingDisable(true);
-  }
-
-  return (
-    <>
-      <div className="flex min-h-9 items-center justify-between gap-4 max-md:min-h-11">
-        <SettingHead title={t("settingsMore.security.wsEnforceLabel")} help={t("settingsMore.security.wsEnforceHint")} />
-        <Switch
-          checked={checked}
-          onCheckedChange={onToggle}
-          aria-label={t("settingsMore.security.wsEnforceLabel")}
-        />
-      </div>
-      <ConfirmDialog
-        open={pendingEnable}
-        onOpenChange={(open) => {
-          if (!open) setPendingEnable(false);
-        }}
-        title={t("settingsMore.security.wsEnforceConfirmTitle")}
-        description={<>{t("settingsMore.security.wsEnforceConfirmBody")}</>}
-        confirmLabel={t("settingsMore.security.wsEnforceConfirm")}
-        destructive
-        onConfirm={() => {
-          setPendingEnable(false);
-          return commit(true);
-        }}
-      />
-      <ConfirmDialog
-        open={pendingDisable}
-        onOpenChange={setPendingDisable}
-        title={t("settingsMore.security.wsDisableTitle")}
-        description={t("settingsMore.security.wsDisableBody")}
-        destructive
-        onConfirm={() => commit(false)}
-      />
-    </>
   );
 }
 
@@ -210,7 +136,16 @@ export function SecuritySettings() {
       {security ? (
         <Card>
           <CardContent className="pt-4 space-y-5">
-            <WsEnforceToggle value={config.data?.mavlink?.ws_proxy_enforce_auth} />
+            <ConfigToggle
+              configKey="mavlink.ws_proxy_enforce_auth"
+              label={t("settingsMore.security.wsEnforceLabel")}
+              hint={t("settingsMore.security.wsEnforceHint")}
+              value={config.data?.mavlink?.ws_proxy_enforce_auth}
+              confirm={(next) => ({
+                title: next ? t("settingsMore.security.wsEnforceConfirmTitle") : t("settingsMore.security.wsDisableTitle"),
+                description: next ? t("settingsMore.security.wsEnforceConfirmBody") : t("settingsMore.security.wsDisableBody"),
+              })}
+            />
             <div className="border-t border-border pt-5">
               <ConfigToggle
                 configKey="security.hmac_enabled"

@@ -22,6 +22,7 @@ import { SwitchSettingRow, TextSettingRow } from "@/components/ui/setting-row";
 import { TwoPane } from "@/components/ui/two-pane";
 import {
   catalogView,
+  failureText,
   installState,
   isInstallUrl,
   normalizeSha256,
@@ -299,7 +300,7 @@ function InstallDetail({
           .filter(Boolean)
           .join(" · ")}
       </div>
-      {row.failureReason ? <div className="text-[0.85rem] text-err">{row.failureReason}</div> : null}
+      {row.failureReason ? <div className="text-[0.85rem] text-err">{failureText(row.failureReason, t)}</div> : null}
       {row.status === "incompatible" ? (
         <div className="text-[0.85rem] text-warn">{t("cockpit.extensions.incompatible")}</div>
       ) : null}

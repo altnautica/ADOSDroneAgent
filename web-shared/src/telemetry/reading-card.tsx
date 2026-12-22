@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { PwmBars } from "../ui/instruments/pwm-bars";
-import { reportedChannels } from "./channels";
+import { reportedChannels, type PulseWidths } from "./channels";
 
 export function ReadingCard({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -35,7 +35,7 @@ export function ChannelCard({
   empty,
 }: {
   title: string;
-  values: readonly number[] | null | undefined;
+  values: PulseWidths | null | undefined;
   channelLabel: (n: number) => string;
   empty: string;
 }) {

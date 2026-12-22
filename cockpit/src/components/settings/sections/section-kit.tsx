@@ -12,7 +12,7 @@ import { NumberSettingRow } from "@/components/ui/number-setting-row";
 import { SettingRow } from "@/components/ui/setting-row";
 import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import { stepperRange, useConfigSchema } from "@ados/web-shared/config-schema.ts";
-import { NUMBER_COMMIT_IDLE_MS } from "@ados/web-shared/settings/guarded-leaf.ts";
+import { idleCommit, type IdleCommit } from "@ados/web-shared/settings/guarded-leaf.ts";
 import { useConfigStore } from "@/stores/config-store";
 import "@ados/web-shared/i18n.ts";
 
@@ -186,23 +186,13 @@ export function LeafNumberRow({
   const { schema } = useConfigSchema();
   const range = stepperRange(schema, path, scale);
   const [draft, setDraft] = useState<number | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef({ value, onCommit });
   useEffect(() => {
     latest.current = { value, onCommit };
   });
-  useEffect(
-    () => () => {
-      clearTimeout(timer.current ?? undefined);
-    },
-    [],
-  );
-
-  const change = (next: number) => {
-    setDraft(next);
-    clearTimeout(timer.current ?? undefined);
-    timer.current = setTimeout(() => {
-      timer.current = null;
+  const steps = useRef<IdleCommit | null>(null);
+  useEffect(() => {
+    const row = idleCommit((next) => {
       if (next === latest.current.value) {
         setDraft(null);
         return;
@@ -211,7 +201,15 @@ export function LeafNumberRow({
         if (ok) await useConfigStore.getState().refresh();
         setDraft((d) => (d === next ? null : d));
       });
-    }, NUMBER_COMMIT_IDLE_MS);
+    });
+    steps.current = row;
+    // Leaving within the pause still writes what the row showed.
+    return () => row.flush();
+  }, []);
+
+  const change = (next: number) => {
+    setDraft(next);
+    steps.current?.push(next);
   };
 
   const known = value ?? null;

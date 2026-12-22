@@ -163,9 +163,9 @@ export function WifiPanel() {
       <Card>
         <CardContent className="pt-5 pb-5 space-y-5">
           {/* Header + connected banner */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-center gap-2 text-sm font-semibold">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-48 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                 {t("wifi.panel.title")}
                 {status.isLoading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />

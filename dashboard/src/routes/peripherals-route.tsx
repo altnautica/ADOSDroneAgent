@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { useResource } from "@/hooks/use-resource";
 import i18n from "@ados/web-shared/i18n.ts";
+import { nodeNowMs } from "@ados/web-shared/node-clock.ts";
 
 interface PeripheralEntry {
   id: string;
@@ -43,7 +44,7 @@ function stateTone(
 }
 
 function relativeTime(unix: number): string {
-  const delta = Math.max(0, Date.now() / 1000 - unix);
+  const delta = Math.max(0, nodeNowMs() / 1000 - unix);
   if (delta < 60) return i18n.t("peripherals.time.seconds", { n: Math.floor(delta) });
   if (delta < 3600) return i18n.t("peripherals.time.minutes", { n: Math.floor(delta / 60) });
   if (delta < 86400) return i18n.t("peripherals.time.hours", { n: Math.floor(delta / 3600) });

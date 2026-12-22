@@ -23,3 +23,30 @@ export function stepLeafChange(change: LeafChange, guarded: boolean): LeafStep {
 /** How long a number row waits after the last step before it writes, so a
  *  held stepper sends one write rather than one per tick. */
 export const NUMBER_COMMIT_IDLE_MS = 700;
+
+export interface IdleCommit {
+  /** Hold `value` until the steps pause; a newer one replaces it. */
+  push: (value: number) => void;
+  /** Commit the held value now, if any (the row is going away). */
+  flush: () => void;
+}
+
+/** Commits a stepped value once the steps have paused for
+ *  `NUMBER_COMMIT_IDLE_MS`. */
+export function idleCommit(commit: (value: number) => void): IdleCommit {
+  let held: { value: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  const flush = () => {
+    if (!held) return;
+    const { value, timer } = held;
+    held = null;
+    clearTimeout(timer);
+    commit(value);
+  };
+  return {
+    push: (value) => {
+      if (held) clearTimeout(held.timer);
+      held = { value, timer: setTimeout(flush, NUMBER_COMMIT_IDLE_MS) };
+    },
+    flush,
+  };
+}

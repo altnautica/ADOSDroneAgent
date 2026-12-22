@@ -6,9 +6,9 @@ const TRACK_H = 72;
 const MID_Y = TRACK_H * (1 - (1500 - MIN_US) / (MAX_US - MIN_US));
 
 export interface PwmBarsProps {
-  /** Pulse widths in microseconds, channel 1 first; 0 is a channel the source
-   *  does not report. */
-  values: readonly number[];
+  /** Pulse widths in microseconds, channel 1 first; 0 or null is a channel the
+   *  source does not report or does not drive. */
+  values: readonly (number | null)[];
   /** Names the bar of channel `n` (from 1). */
   channelLabel: (n: number) => string;
 }
@@ -19,7 +19,7 @@ export function PwmBars({ values, channelLabel }: PwmBarsProps) {
   return (
     <ul className="grid grid-cols-[repeat(auto-fit,minmax(2.75rem,1fr))] gap-2">
       {values.map((us, i) => {
-        const known = us > 0;
+        const known = us !== null && us > 0;
         const h = known ? (TRACK_H * (Math.max(MIN_US, Math.min(MAX_US, us)) - MIN_US)) / (MAX_US - MIN_US) : 0;
         return (
           <li key={i} className="flex min-w-0 flex-col items-center gap-1">

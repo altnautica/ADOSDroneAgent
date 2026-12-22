@@ -70,11 +70,11 @@ const PREDICTION = {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="space-y-0.5">
+    <div className="min-w-0 space-y-0.5 break-words">
       <div className="text-xs text-muted-foreground">
         {label}
       </div>
-      <div className="font-mono text-sm">{value}</div>
+      <div className="whitespace-nowrap font-mono text-sm">{value}</div>
     </div>
   );
 }
@@ -147,7 +147,7 @@ export function BatteryPackCard({ pack }: { pack: BatteryPack }) {
   return (
     <Card>
       <CardContent className="pt-5 pb-5 space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm font-semibold">{t("settingsMore.battery.packTitle", { id: pack.id })}</div>
           <div className="flex items-center gap-2">
             <Badge variant={prediction.variant}>{t(prediction.labelKey)}</Badge>
@@ -157,7 +157,7 @@ export function BatteryPackCard({ pack }: { pack: BatteryPack }) {
 
         <CellBar pack={pack} />
 
-        <div className="grid grid-cols-3 gap-4 sm:grid-cols-6">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-4">
           <Stat label={t("settingsMore.battery.statVoltage")} value={fmtVoltage(pack.voltage_v)} />
           <Stat
             label={t("settingsMore.battery.statCurrent")}

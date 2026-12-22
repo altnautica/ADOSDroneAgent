@@ -13,7 +13,7 @@ const STORAGE_KEY = "ados-dashboard-session";
 
 interface StoredSession {
   token: string;
-  /** Unix SECONDS (the agent's `expires_at`), 0 when unknown. */
+  /** Unix SECONDS on this browser's clock, 0 when unknown. */
   expiresAt: number;
 }
 

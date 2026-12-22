@@ -25,14 +25,17 @@ const FIXTURE = path.resolve(__dirname, "../../../crates/ados-control/tests/fixt
 const shared = JSON.parse(readFileSync(FIXTURE, "utf8")) as Record<string, Record<string, unknown>>;
 
 const sent: Record<string, unknown>[] = [];
+let live: FakeSocket;
 class FakeSocket {
   static OPEN = 1;
   readyState = 1;
   onopen: (() => void) | null = null;
   onmessage: unknown = null;
-  onclose: unknown = null;
+  onclose: (() => void) | null = null;
   onerror: unknown = null;
   constructor() {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    live = this;
     queueMicrotask(() => this.onopen?.());
   }
   send(text: string): void {
@@ -115,6 +118,17 @@ describe("cockpit pilot frames match the agent fixture", () => {
   it("every frame carries this page's one instance id", () => {
     expect(PILOT_SID).toMatch(/^[0-9a-f]{32}$/);
     expect(sent.every((f) => f.sid === PILOT_SID)).toBe(true);
+  });
+});
+
+describe("a pilot link that closes", () => {
+  it("fails a waiting action at once", async () => {
+    const close = link.connectPilotLink("cockpit");
+    await vi.waitFor(() => expect(link.usePilotLinkStore.getState().link).toBe("connected"));
+    const result = link.sendPilotAction("pause");
+    live.onclose?.();
+    await expect(result).resolves.toEqual({ ok: false, err: "closed" });
+    close();
   });
 });
 

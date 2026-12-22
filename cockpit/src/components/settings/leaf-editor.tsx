@@ -61,7 +61,7 @@ export function LeafEditor({
   const kind = editorKind(widgetKind(schema, path, current));
   const bound = numberBound(schema, path);
 
-  const [pending, setPending] = useState<string>(() => initialPending(kind, current, redacted));
+  const [pending, setPending] = useState<string>(() => initialPending(current, redacted));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -188,15 +188,13 @@ function editorKind(k: WidgetKind): EditorKind {
   return k === "list" ? "text" : k; // a list should never reach the editor, but degrade safely
 }
 
-function initialPending(kind: EditorKind, value: ConfigValue | undefined, redacted: boolean): string {
+function initialPending(value: ConfigValue | undefined, redacted: boolean): string {
   if (redacted) return "";
-  if (kind === "toggle") return String(Boolean(value));
   if (value == null) return "";
   return String(value);
 }
 
 function isUnchanged(kind: EditorKind, current: ConfigValue | undefined, pending: string): boolean {
-  if (kind === "toggle") return pending === String(Boolean(current));
   if (kind === "number") {
     if (current == null || pending === "") return false;
     return Number(pending) === Number(current);

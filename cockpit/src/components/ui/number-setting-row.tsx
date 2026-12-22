@@ -5,10 +5,12 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { Dialog } from "@/components/ui/dialog";
 import { SettingRow } from "@/components/ui/setting-row";
 import { OnScreenNumpad } from "@/components/settings/on-screen-numpad";
+import "@ados/web-shared/i18n.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const REPEAT_DELAY_MS = 400;
@@ -29,9 +31,6 @@ export interface NumberSettingRowProps {
   format?: (value: number) => string;
   decrementLabel?: string;
   incrementLabel?: string;
-  /** Typed-entry dialog wording. */
-  entryConfirmLabel?: string;
-  entryCancelLabel?: string;
 }
 
 export function NumberSettingRow({
@@ -44,11 +43,10 @@ export function NumberSettingRow({
   summary,
   enabled = true,
   format = String,
-  decrementLabel = "Decrease",
-  incrementLabel = "Increase",
-  entryConfirmLabel = "Set",
-  entryCancelLabel = "Cancel",
+  decrementLabel,
+  incrementLabel,
 }: NumberSettingRowProps) {
+  const { t } = useTranslation();
   const valueRef = useRef(value);
   const changeRef = useRef(onChange);
   useEffect(() => {
@@ -99,7 +97,7 @@ export function NumberSettingRow({
     <button
       type="button"
       disabled={!enabled || (dir < 0 ? value <= min : value >= max)}
-      aria-label={dir < 0 ? decrementLabel : incrementLabel}
+      aria-label={dir < 0 ? (decrementLabel ?? t("cockpit.entry.decrease")) : (incrementLabel ?? t("cockpit.entry.increase"))}
       onPointerDown={() => startRepeat(dir)}
       onPointerUp={stopRepeat}
       onPointerLeave={stopRepeat}
@@ -151,7 +149,7 @@ export function NumberSettingRow({
               onClick={() => setEntry(null)}
               className="touch-target rounded-lg bg-muted px-[0.9rem] text-[0.85rem] text-surface-foreground"
             >
-              {entryCancelLabel}
+              {t("settings.shared.cancel")}
             </button>
           }
           confirm={
@@ -168,7 +166,7 @@ export function NumberSettingRow({
                 entryValid ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
               )}
             >
-              {entryConfirmLabel}
+              {t("cockpit.entry.set")}
             </button>
           }
         >

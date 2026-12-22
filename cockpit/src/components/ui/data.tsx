@@ -57,16 +57,16 @@ export function Row({
       <div className="flex min-w-0 items-center gap-[0.5rem]">
         {left}
         <div className="min-w-0">
-          <div className="truncate text-[0.85rem] text-surface-foreground">{label}</div>
+          <div className="break-words text-[0.85rem] text-surface-foreground">{label}</div>
           {hint != null ? (
-            <div className="truncate text-[0.85rem] text-muted-foreground">{hint}</div>
+            <div className="break-words text-[0.85rem] text-muted-foreground">{hint}</div>
           ) : null}
         </div>
       </div>
       {value != null ? (
         <span
           className={cn(
-            "shrink-0 text-right text-[0.9rem]",
+            "max-w-[65%] shrink-0 break-words text-right text-[0.9rem]",
             mono && "font-mono",
             tone ? toneClass(tone) : "text-surface-foreground",
           )}

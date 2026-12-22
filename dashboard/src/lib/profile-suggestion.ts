@@ -30,7 +30,7 @@ export function suggestionDraft(
  *  the agent for nothing. A ground role only counts on a ground station. */
 export function suggestionIsCurrent(
   s: ProfileSuggestion,
-  current: { profile: ApplyProfile; role: GroundRole },
+  current: { profile: ApplyProfile | null; role: GroundRole },
 ): boolean {
   const draft = suggestionDraft(s, current.role);
   return draft.profile === current.profile && (draft.profile !== "ground_station" || draft.role === current.role);

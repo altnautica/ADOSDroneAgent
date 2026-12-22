@@ -59,6 +59,17 @@ describe("schema-driven settings", () => {
     const editor = renderToStaticMarkup(
       createElement(LeafEditor, { path: "ground_station.mesh.channel", config, schema, write, onDone: noop }),
     );
-    expect(editor).toContain("range 1 … 13 · integer");
+    expect(editor).toContain("1 to 13, whole numbers");
+  });
+
+  it("offers Off for an on/off value that is not set, as a change", () => {
+    const key = "vision.enabled";
+    const editor = renderToStaticMarkup(
+      createElement(LeafEditor, { path: key, config: configWith(key, null), schema, write, onDone: noop }),
+    );
+    // Neither choice is picked yet, so picking Off is a change that can be saved.
+    expect(editor.match(/aria-pressed="false"/g)).toHaveLength(2);
+    expect(editor).not.toContain(`aria-pressed="true"`);
+    expect(editor).toContain("Unset");
   });
 });

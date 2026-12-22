@@ -4,6 +4,7 @@
 // formatting vocabulary without churning the shared HUD formatter module.
 
 import { DASH } from "@ados/web-shared/format.ts";
+import { nodeNowMs } from "@ados/web-shared/node-clock.ts";
 
 /** A plain decibel reading (SNR) → "12 dB". */
 export function fmtDb(v: number | null | undefined): string {
@@ -47,7 +48,7 @@ export function fmtClock(unixSeconds: number | null | undefined): string {
  *  or a dash when the window is not open / already elapsed. */
 export function fmtCountdown(closesAtMs: number | null | undefined): string {
   if (closesAtMs == null || !Number.isFinite(closesAtMs)) return DASH;
-  const remaining = Math.round((closesAtMs - Date.now()) / 1000);
+  const remaining = Math.round((closesAtMs - nodeNowMs()) / 1000);
   if (remaining <= 0) return "0s";
   if (remaining >= 60) return `${Math.floor(remaining / 60)}m ${remaining % 60}s`;
   return `${remaining}s`;

@@ -1,1 +1,0 @@
-import{Oo as e,ko as t,za as n}from"./index-rOr2tJi-.js";import{t as r}from"./use-dirty-guard-rPbKBoHS.js";var i=t(e(),1);function a(e,t,a){r(e,t);let o=(0,i.useRef)(a);(0,i.useEffect)(()=>{o.current=a}),(0,i.useEffect)(()=>n.subscribe((e,n)=>{n.pending&&!e.pending&&n.owners.includes(t)&&!e.owners.includes(t)&&o.current()}),[t])}export{a as t};

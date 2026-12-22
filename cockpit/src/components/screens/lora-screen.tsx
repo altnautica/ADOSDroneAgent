@@ -24,7 +24,7 @@ import {
   LORA_BEACONS_PATH,
   LORA_PATH,
   LORA_REGIONS_PATH,
-  beaconAgeS,
+  beaconReading,
   dutyFraction,
   formatCountdown,
   loraChips,
@@ -117,7 +117,11 @@ function RuleRow({ rule }: { rule: LoraRule }) {
     rule.kind === "dwell_time"
       ? t("lora.rule.dwellValue", { last: rule.last_tx_ms, limit: rule.limit_ms })
       : rule.kind === "lbt"
-        ? t("lora.rule.lbtValue", { rssi: rule.last_rssi_dbm, threshold: rule.threshold_dbm, busy: rule.busy_count })
+        ? t("lora.rule.lbtValue", {
+            rssi: rule.last_rssi_dbm ?? DASH,
+            threshold: rule.threshold_dbm,
+            busy: rule.busy_count,
+          })
         : t("lora.rule.powerValue", { configured: rule.configured_mw, limit: rule.limit_mw });
   return <Row label={t(`cockpit.lora.ruleName.${rule.kind}`)} value={value} />;
 }
@@ -271,7 +275,7 @@ export function LoraScreen() {
           list.slice(0, 16).map((b) => (
             <Row
               key={b.node_id}
-              label={t("lora.beacon", { id: b.node_id, age: beaconAgeS(b, nowMs), rssi: b.rssi_dbm, snr: b.snr_db.toFixed(1) })}
+              label={t("lora.beacon", beaconReading(b, nowMs))}
               value={b.battery_pct != null ? t("cockpit.lora.battery", { pct: b.battery_pct }) : undefined}
             />
           ))

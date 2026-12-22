@@ -85,6 +85,13 @@ export interface MspSetting {
   range?: { min: number; max: number };
 }
 
+/** How a settings write ended. `rejected` is set when the rest was saved. */
+export interface MspApplyResult {
+  ok: boolean;
+  message: string;
+  rejected?: string[];
+}
+
 export type MspFirmware = "betaflight" | "inav";
 
 /** Map one iNav SETTING_INFO into the normalized shape (enum labels + range
@@ -185,7 +192,7 @@ export class MspFcClient {
    * is a typed `set` then one EEPROM write; for Betaflight the CLI applies all
    * changes and `save noreboot`s in one session.
    */
-  async apply(changes: CliSettingChange[]): Promise<{ ok: boolean; message: string }> {
+  async apply(changes: CliSettingChange[]): Promise<MspApplyResult> {
     if (changes.length === 0) return { ok: true, message: i18n.t("fc.write.noChanges") };
     const refusal = armedWriteRefusal(await this.readArmed());
     if (refusal) return { ok: false, message: refusal };
@@ -212,7 +219,7 @@ export class MspFcClient {
     }
     if (!this.bfSettings) throw new Error("not connected");
     const res = await this.bfSettings.applySettings(changes, { persist: true });
-    return { ok: res.success, message: res.message };
+    return { ok: res.success, message: res.message, rejected: res.rejected };
   }
 
   /**

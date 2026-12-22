@@ -177,7 +177,7 @@ function CuratedGroups({ config, onGroup }: { config: AgentConfig; onGroup: (id:
             <Icon className="h-[1.4rem] w-[1.4rem] shrink-0 text-hud-primary" aria-hidden />
             <div className="min-w-0 flex-1">
               <div className="truncate text-[0.95rem] text-surface-foreground">{g.label}</div>
-              <div className="truncate text-[0.85rem] text-muted-foreground">{g.description}</div>
+              <div className="break-words text-[0.85rem] text-muted-foreground">{g.description}</div>
             </div>
             <ChevronRight className="h-[1.2rem] w-[1.2rem] shrink-0 text-muted-foreground" aria-hidden />
           </button>
@@ -226,7 +226,7 @@ function CuratedRoot({
         <Layers className="h-[1.4rem] w-[1.4rem] shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[0.95rem] text-surface-foreground">{t("cockpit.settingsSections.root.allSettings")}</div>
-          <div className="truncate text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.root.allSettingsSummary")}</div>
+          <div className="break-words text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.root.allSettingsSummary")}</div>
         </div>
         <ChevronRight className="h-[1.2rem] w-[1.2rem] shrink-0 text-muted-foreground" aria-hidden />
       </button>
@@ -239,7 +239,7 @@ function CuratedRoot({
         <Palette className="h-[1.4rem] w-[1.4rem] shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[0.95rem] text-surface-foreground">{t("cockpit.settingsSections.root.appearance")}</div>
-          <div className="truncate text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.root.appearanceSummary")}</div>
+          <div className="break-words text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.root.appearanceSummary")}</div>
         </div>
         <ChevronRight className="h-[1.2rem] w-[1.2rem] shrink-0 text-muted-foreground" aria-hidden />
       </button>
@@ -251,7 +251,7 @@ function CuratedRoot({
         <Gamepad2 className="h-[1.4rem] w-[1.4rem] shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[0.95rem] text-surface-foreground">{specText("controls.title")}</div>
-          <div className="truncate text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.root.controlsSummary")}</div>
+          <div className="break-words text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.root.controlsSummary")}</div>
         </div>
         <ChevronRight className="h-[1.2rem] w-[1.2rem] shrink-0 text-muted-foreground" aria-hidden />
       </button>
@@ -273,7 +273,7 @@ function CuratedRoot({
           <Wrench className="h-[1.4rem] w-[1.4rem] shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0 flex-1">
             <div className="truncate text-[0.95rem] text-surface-foreground">{t("nav.aircraftSetup")}</div>
-            <div className="truncate text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.root.aircraftSetupSummary")}</div>
+            <div className="break-words text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.root.aircraftSetupSummary")}</div>
           </div>
           <ChevronRight className="h-[1.2rem] w-[1.2rem] shrink-0 text-muted-foreground" aria-hidden />
         </button>
@@ -297,7 +297,7 @@ function CuratedRoot({
             <Icon className="h-[1.4rem] w-[1.4rem] shrink-0 text-hud-primary" aria-hidden />
             <div className="min-w-0 flex-1">
               <div className="truncate text-[0.95rem] text-surface-foreground">{label.title}</div>
-              <div className="truncate text-[0.85rem] text-muted-foreground">{label.summary}</div>
+              <div className="break-words text-[0.85rem] text-muted-foreground">{label.summary}</div>
             </div>
             <ChevronRight className="h-[1.2rem] w-[1.2rem] shrink-0 text-muted-foreground" aria-hidden />
           </button>

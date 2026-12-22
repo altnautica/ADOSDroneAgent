@@ -37,7 +37,7 @@ export function ListItem({
           {headline}
         </span>
         {supporting != null ? (
-          <span className="block truncate text-[0.85rem] text-muted-foreground">{supporting}</span>
+          <span className="block break-words text-[0.85rem] text-muted-foreground">{supporting}</span>
         ) : null}
       </span>
       {trailing}

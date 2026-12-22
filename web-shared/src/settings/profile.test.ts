@@ -14,6 +14,12 @@ describe("profileDirty", () => {
     expect(profileDirty({ profile: "ground_station", role: "relay" }, initial)).toBe(true);
     expect(profileDirty({ profile: "drone", role: "relay" }, { profile: "drone", role: "direct" })).toBe(false);
   });
+
+  it("counts any pick as a change on a node whose own profile is not an option", () => {
+    const none = { profile: null, role: "direct" } as const;
+    expect(profileDirty({ ...none }, none)).toBe(false);
+    expect(profileDirty({ profile: "drone", role: "direct" }, none)).toBe(true);
+  });
 });
 
 describe("profilePayload", () => {

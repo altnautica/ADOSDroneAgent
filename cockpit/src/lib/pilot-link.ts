@@ -133,6 +133,15 @@ export function sendPilotAction(name: string, args?: Record<string, unknown>): P
   });
 }
 
+/** Answer every waiting action: the link closed, so no result can come. */
+function failPendingActions(): void {
+  for (const w of pendingActions.values()) {
+    clearTimeout(w.timer);
+    w.resolve({ ok: false, err: "closed" });
+  }
+  pendingActions.clear();
+}
+
 /** Handle one server frame: pilot state into the nav-stream store, action
  *  results to their waiting caller. Exported for tests. */
 export function handlePilotFrame(raw: unknown): void {
@@ -220,6 +229,7 @@ export function connectPilotLink(source: PilotSource): () => void {
       socket = null;
       clearTimeout(silentTimer ?? undefined);
       usePilotLinkStore.getState().setStreaming(false);
+      failPendingActions();
       scheduleReconnect();
     };
     socket.onerror = () => {
@@ -249,11 +259,7 @@ export function connectPilotLink(source: PilotSource): () => void {
     clearTimeout(silentTimer ?? undefined);
     releasePilotInput();
     bye();
-    for (const [id, w] of pendingActions) {
-      clearTimeout(w.timer);
-      w.resolve({ ok: false, err: "closed" });
-      pendingActions.delete(id);
-    }
+    failPendingActions();
     if (socket) {
       socket.onclose = null;
       try {

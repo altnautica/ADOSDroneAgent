@@ -77,8 +77,10 @@ export class BfCliSettings implements CliSettingsCapability {
         const resp = await this.session.run(`set ${c.name} = ${c.value}`);
         if (isSetError(resp)) failed.push(c.name);
       }
+      const names = failed.join(", ");
+      if (failed.length === changes.length) return { success: false, resultCode: -1, message: i18n.t("fc.write.rejected", { names }) };
       if (opts?.persist) await this.session.run("save noreboot", SAVE_TIMEOUT_MS);
-      if (failed.length) return { success: false, resultCode: -1, message: i18n.t("fc.write.rejected", { names: failed.join(", ") }) };
+      if (failed.length) return { success: false, resultCode: -1, message: i18n.t("fc.write.savedExcept", { names }), rejected: failed };
       return {
         success: true,
         resultCode: 0,

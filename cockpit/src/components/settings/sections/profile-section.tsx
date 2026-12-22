@@ -14,7 +14,14 @@ import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { profileWordKey, roleWordKey } from "@/lib/profile-words";
 import { isKiosk } from "@/lib/kiosk";
 import { CLOSED_GATE, openGate, sectionVerdict, settleGate, type ConfirmGate } from "@ados/web-shared/settings/apply-form.ts";
-import { PROFILE_OPTIONS, ROLE_OPTIONS, profileDirty, profilePayload, type ProfileDraft } from "@ados/web-shared/settings/profile.ts";
+import {
+  PROFILE_OPTIONS,
+  ROLE_OPTIONS,
+  profileDirty,
+  profilePayload,
+  type ProfileDraft,
+  type ProfileForm,
+} from "@ados/web-shared/settings/profile.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { postApply, profileChangeNoteKeys, profileFromStatus } from "@ados/web-shared/api/apply-actions.ts";
@@ -36,10 +43,11 @@ export function ProfileSection() {
   const armed = useArmedConfirm();
 
   const known = identity.profile !== null;
-  const initialProfile = profileFromStatus(identity.profile ?? undefined);
+  // Null for a profile that is only ever detected: nothing is preselected then.
+  const initialProfile = profileFromStatus(identity.profile);
   const initialRole = identity.role ?? "direct";
 
-  const [draft, setDraft] = useState<ProfileDraft>({ profile: initialProfile, role: initialRole });
+  const [draft, setDraft] = useState<ProfileForm>({ profile: initialProfile, role: initialRole });
   const [gate, setGate] = useState<ConfirmGate<ProfileDraft>>(CLOSED_GATE);
   const [busy, setBusy] = useState(false);
   const [redetecting, setRedetecting] = useState(false);
@@ -100,7 +108,7 @@ export function ProfileSection() {
           value={
             initialProfile === "ground_station"
               ? `${t(profileWordKey(initialProfile))}${t("access.profileGate.roleSuffix", { role: t(roleWordKey(initialRole)) })}`
-              : t(profileWordKey(initialProfile))
+              : t(profileWordKey(identity.profile))
           }
           hint={`${t("settings.profile.sourceSeparator")}${source}`}
         />
@@ -144,7 +152,9 @@ export function ProfileSection() {
       <ApplyBar
         dirty={dirty}
         busy={busy}
-        onApply={() => setGate(openGate(draft))}
+        onApply={() => {
+          if (draft.profile) setGate(openGate({ profile: draft.profile, role: draft.role }));
+        }}
         onRevert={() => setDraft((d) => ({ ...d, profile: initialProfile, role: initialRole }))}
       />
 

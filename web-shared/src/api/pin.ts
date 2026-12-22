@@ -14,6 +14,7 @@
 
 import { credentialHeaders } from "../api-fetch";
 import i18n from "../i18n";
+import { fromNodeUnix, noteNodeTime } from "../node-clock";
 import { setSession } from "../session";
 
 export type LockScope = "peer" | "node";
@@ -68,8 +69,10 @@ export async function fetchPinStatus(signal?: AbortSignal): Promise<PinStatus> {
     headers: JSON_HEADERS,
     signal,
   });
+  noteNodeTime(res);
   if (!res.ok) throw new Error(`pin status ${res.status}`);
-  return (await res.json()) as PinStatus;
+  const status = (await res.json()) as PinStatus;
+  return status.locked_until == null ? status : { ...status, locked_until: fromNodeUnix(status.locked_until) };
 }
 
 /** Node name + profile for the splash's identity line. `/api/pairing/info` is
@@ -103,6 +106,7 @@ async function submit(path: string, body: object, credentials: Record<string, st
   } catch {
     return { ok: false, kind: "error", message: i18n.t("access.pin.networkError") };
   }
+  noteNodeTime(res);
   let data: Record<string, unknown> | null = null;
   try {
     data = (await res.json()) as Record<string, unknown>;
@@ -110,7 +114,7 @@ async function submit(path: string, body: object, credentials: Record<string, st
     // Non-JSON body; fall through to the status-code mapping.
   }
   if (res.ok && typeof data?.session === "string") {
-    setSession(data.session, typeof data.expires_at === "number" ? data.expires_at : 0);
+    setSession(data.session, typeof data.expires_at === "number" ? fromNodeUnix(data.expires_at) : 0);
     return { ok: true };
   }
   if (res.status === 423) {
@@ -122,7 +126,7 @@ async function submit(path: string, body: object, credentials: Record<string, st
     return {
       ok: false,
       kind: "locked",
-      lockedUntil: typeof data?.locked_until === "number" ? data.locked_until : 0,
+      lockedUntil: typeof data?.locked_until === "number" ? fromNodeUnix(data.locked_until) : 0,
       scope: data?.scope === "node" ? "node" : "peer",
     };
   }

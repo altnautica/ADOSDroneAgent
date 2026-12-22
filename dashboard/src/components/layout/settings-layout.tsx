@@ -139,7 +139,7 @@ export function SettingsLayout() {
                   }
                 >
                   <s.icon className="h-4 w-4 shrink-0" aria-hidden />
-                  <span className="min-w-0 truncate">{t(s.labelKey)}</span>
+                  <span className="min-w-0 break-words py-1 leading-tight">{t(s.labelKey)}</span>
                 </NavLink>
               ))}
             </div>

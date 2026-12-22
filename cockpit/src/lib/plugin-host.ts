@@ -62,9 +62,9 @@ const TOPICS: Record<string, (t: VehicleState, ts: number) => unknown | null> = 
           fixType: t.gps.fix_type ?? 0,
           satellites: t.gps.satellites ?? undefined,
           hdop: t.gps.eph ?? undefined,
-          lat: t.position?.lat ?? 0,
-          lon: t.position?.lon ?? 0,
-          alt: t.position?.alt_msl ?? 0,
+          lat: t.position?.lat ?? undefined,
+          lon: t.position?.lon ?? undefined,
+          alt: t.position?.alt_msl ?? undefined,
         }
       : null,
   vfr: (t, ts) =>
@@ -75,7 +75,7 @@ const TOPICS: Record<string, (t: VehicleState, ts: number) => unknown | null> = 
           groundspeed: t.velocity.groundspeed ?? undefined,
           heading: t.position?.heading ?? undefined,
           throttle: t.throttle ?? undefined,
-          alt: t.position?.alt_rel ?? 0,
+          alt: t.position?.alt_rel ?? undefined,
           climb: t.velocity.climb ?? 0,
         }
       : null,

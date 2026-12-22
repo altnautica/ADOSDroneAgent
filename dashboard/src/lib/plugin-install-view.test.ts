@@ -5,7 +5,6 @@ import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
 import {
-  failureText,
   installName,
   installStatusLabel,
   installStatusVariant,
@@ -30,13 +29,6 @@ describe("installed extension rows", () => {
     expect(installStatusVariant("incompatible")).toBe("warning");
     expect(installStatusVariant("disabled")).toBe("neutral");
     expect(installStatusVariant("running")).toBe("success");
-  });
-
-  it("says why the host stopped it in one sentence", () => {
-    expect(failureText(null, t)).toBeNull();
-    expect(failureText("tampered: agent/py/x.py digest mismatch", t)).toBe("extensions.failure.tampered");
-    expect(failureText("signer_revoked", t)).toBe("extensions.failure.signerRevoked");
-    expect(failureText("exit 3", t)).toBe('extensions.failure.other:{"reason":"exit 3"}');
   });
 
   it("names an install from the catalog, else by its id", () => {

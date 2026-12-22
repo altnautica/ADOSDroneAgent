@@ -8,6 +8,7 @@ import type { MspVariant } from "../api/fc-firmware";
 import type { MspTelemetrySnapshot } from "../api/msp/msp-telemetry-poller";
 import { gpsFixLabel } from "../api/msp/telemetry-decoders";
 import { DASH, fmtNum, fmtPct, fmtRelativeTime, fmtVoltage } from "../format";
+import { toNodeMs } from "../node-clock";
 import "../i18n";
 import type { Tone } from "../tone";
 import { CardGrid } from "../ui/card-grid";
@@ -43,7 +44,7 @@ function LinkLine({ snap, firmware, stale }: { snap: MspTelemetrySnapshot | null
     tone = "warn";
   } else if (snap.lastFrameAt == null) text = t("fc.msp.waitingFirstFrame", { fw });
   else {
-    text = t("fc.msp.live", { fw }) + (stale ? t("fc.msp.stale", { age: fmtRelativeTime(snap.lastFrameAt) }) : "");
+    text = t("fc.msp.live", { fw }) + (stale ? t("fc.msp.stale", { age: fmtRelativeTime(toNodeMs(snap.lastFrameAt)) }) : "");
     tone = stale ? "warn" : "ok";
   }
   return (

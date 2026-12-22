@@ -81,10 +81,10 @@ function StatusTile({ tile, isLoading }: { tile: Tile; isLoading: boolean }) {
         </span>
         <span className={cn("h-1.5 w-1.5 rounded-full", sev.dot)} />
       </div>
-      <div className="font-mono text-lg font-medium leading-tight">
+      <div className="break-words font-mono text-lg font-medium leading-tight">
         {isLoading ? "…" : tile.value}
       </div>
-      <div className="text-xs text-muted-foreground font-mono truncate">
+      <div className="break-words font-mono text-xs text-muted-foreground">
         {isLoading ? "—" : tile.sub}
       </div>
     </div>

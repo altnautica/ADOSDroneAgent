@@ -21,7 +21,7 @@ import {
   LORA_BEACONS_PATH,
   LORA_PATH,
   LORA_REGIONS_PATH,
-  beaconAgeS,
+  beaconReading,
   dutyFraction,
   formatCountdown,
   loraChips,
@@ -38,6 +38,7 @@ import {
 import { regionFromConfig } from "@ados/web-shared/api/region.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import { DASH } from "@ados/web-shared/format.ts";
 import { liveData } from "@ados/web-shared/ui/freshness.ts";
 import { Meter } from "@ados/web-shared/ui/meter.tsx";
 import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
@@ -104,7 +105,11 @@ function RuleRow({ rule, t }: { rule: LoraRule; t: TFunction }) {
     rule.kind === "dwell_time"
       ? t("lora.rule.dwellValue", { last: rule.last_tx_ms, limit: rule.limit_ms })
       : rule.kind === "lbt"
-        ? t("lora.rule.lbtValue", { rssi: rule.last_rssi_dbm, threshold: rule.threshold_dbm, busy: rule.busy_count })
+        ? t("lora.rule.lbtValue", {
+            rssi: rule.last_rssi_dbm ?? DASH,
+            threshold: rule.threshold_dbm,
+            busy: rule.busy_count,
+          })
         : t("lora.rule.powerValue", { configured: rule.configured_mw, limit: rule.limit_mw });
   return <StatRow label={t(`lora.rule.${rule.kind}`)} value={value} />;
 }
@@ -252,14 +257,7 @@ export function LoraView({
             <span className="font-mono">
               {beacons
                 .slice(0, 8)
-                .map((b) =>
-                  t("lora.beacon", {
-                    id: b.node_id,
-                    age: beaconAgeS(b, nowMs),
-                    rssi: b.rssi_dbm,
-                    snr: b.snr_db.toFixed(1),
-                  }),
-                )
+                .map((b) => t("lora.beacon", beaconReading(b, nowMs)))
                 .join(" · ")}
             </span>
           )}

@@ -158,7 +158,7 @@ export function MenuRail() {
                 data-testid="rail-item"
               >
                 {Icon ? <Icon className="h-[1.375rem] w-[1.375rem] shrink-0" aria-hidden /> : null}
-                <span className="whitespace-nowrap text-[0.85rem] font-medium leading-tight tracking-tight" data-testid="rail-label" aria-hidden>
+                <span className="max-w-full truncate text-[0.85rem] font-medium leading-tight tracking-tight" data-testid="rail-label" aria-hidden>
                   {t(`rail.label.${tab.id}`, { defaultValue: tab.title })}
                 </span>
               </button>

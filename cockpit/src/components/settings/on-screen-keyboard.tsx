@@ -6,7 +6,9 @@
 
 import { useState } from "react";
 import { ArrowBigUp, Delete, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
+import "@ados/web-shared/i18n.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const LETTERS: string[][] = [
@@ -58,6 +60,7 @@ export function OnScreenKeyboard({
   onChange: (next: string) => void;
   placeholder?: string;
 }) {
+  const { t } = useTranslation();
   const [symbols, setSymbols] = useState(false);
   const [shift, setShift] = useState(false);
 
@@ -91,7 +94,7 @@ export function OnScreenKeyboard({
             {!symbols && i === 2 ? (
               <Key
                 onClick={() => setShift((s) => !s)}
-                ariaLabel="Shift"
+                ariaLabel={t("cockpit.entry.shift")}
                 className={cn("max-w-[3.4rem]", shift && "bg-primary text-primary-foreground")}
               >
                 <ArrowBigUp className="h-[1.3rem] w-[1.3rem]" />
@@ -104,7 +107,7 @@ export function OnScreenKeyboard({
             ))}
             {/* Backspace sits on the last letters row, right of m. */}
             {!symbols && i === 2 ? (
-              <Key onClick={backspace} ariaLabel="Backspace" className="max-w-[3.4rem]">
+              <Key onClick={backspace} ariaLabel={t("cockpit.entry.backspace")} className="max-w-[3.4rem]">
                 <Delete className="h-[1.3rem] w-[1.3rem]" />
               </Key>
             ) : null}
@@ -122,15 +125,15 @@ export function OnScreenKeyboard({
           >
             {symbols ? "ABC" : "123"}
           </Key>
-          <Key onClick={() => append(" ")} ariaLabel="Space" className="flex-[3]">
+          <Key onClick={() => append(" ")} ariaLabel={t("cockpit.entry.space")} className="flex-[3]">
             {" "}
           </Key>
           {symbols ? (
-            <Key onClick={backspace} ariaLabel="Backspace" className="max-w-[4rem]">
+            <Key onClick={backspace} ariaLabel={t("cockpit.entry.backspace")} className="max-w-[4rem]">
               <Delete className="h-[1.3rem] w-[1.3rem]" />
             </Key>
           ) : null}
-          <Key onClick={clear} ariaLabel="Clear" className="max-w-[4rem]">
+          <Key onClick={clear} ariaLabel={t("cockpit.entry.clear")} className="max-w-[4rem]">
             <X className="h-[1.3rem] w-[1.3rem]" />
           </Key>
         </div>

@@ -6,7 +6,9 @@
 // the string buffer.
 
 import { Delete, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
+import "@ados/web-shared/i18n.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 
 /** The legal window the pad shows; an integer field hides the decimal point. */
@@ -55,6 +57,7 @@ export function OnScreenNumpad({
   onChange: (next: string) => void;
   bound?: PadBound;
 }) {
+  const { t } = useTranslation();
   const isInt = bound?.int ?? false;
   const allowSign = bound?.min == null || bound.min < 0;
 
@@ -72,9 +75,9 @@ export function OnScreenNumpad({
 
   const rangeHint =
     bound && (bound.min != null || bound.max != null)
-      ? `range ${bound.min ?? "−∞"} … ${bound.max ?? "∞"}${isInt ? " · integer" : ""}`
+      ? t(isInt ? "cockpit.entry.rangeWhole" : "cockpit.entry.range", { min: bound.min ?? "−∞", max: bound.max ?? "∞" })
       : isInt
-        ? "integer"
+        ? t("cockpit.entry.whole")
         : null;
 
   return (
@@ -92,20 +95,20 @@ export function OnScreenNumpad({
             {d}
           </Key>
         ))}
-        <Key onClick={() => append("-")} disabled={!allowSign} ariaLabel="Toggle sign">
+        <Key onClick={() => append("-")} disabled={!allowSign} ariaLabel={t("cockpit.entry.sign")}>
           ±
         </Key>
         <Key onClick={() => append("0")}>0</Key>
-        <Key onClick={() => append(".")} disabled={isInt} ariaLabel="Decimal point">
+        <Key onClick={() => append(".")} disabled={isInt} ariaLabel={t("cockpit.entry.point")}>
           .
         </Key>
       </div>
 
       <div className="flex gap-[0.4rem]">
-        <Key onClick={backspace} ariaLabel="Backspace" className="flex-1">
+        <Key onClick={backspace} ariaLabel={t("cockpit.entry.backspace")} className="flex-1">
           <Delete className="h-[1.3rem] w-[1.3rem]" />
         </Key>
-        <Key onClick={clear} ariaLabel="Clear" className="flex-1">
+        <Key onClick={clear} ariaLabel={t("cockpit.entry.clear")} className="flex-1">
           <X className="h-[1.3rem] w-[1.3rem]" />
         </Key>
       </div>

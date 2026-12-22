@@ -37,7 +37,7 @@ export function SettingRow({
     >
       <div className="min-w-0 flex-1">
         <div className="truncate text-[0.95rem] text-surface-foreground">{title}</div>
-        {summary != null ? <div className="truncate text-[0.85rem] text-muted-foreground">{summary}</div> : null}
+        {summary != null ? <div className="break-words text-[0.85rem] text-muted-foreground">{summary}</div> : null}
       </div>
       {children}
     </div>

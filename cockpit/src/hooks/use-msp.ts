@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
-import { MspFcClient, type MspFirmware, type MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
+import { MspFcClient, type MspApplyResult, type MspFirmware, type MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
 import { MspTelemetryClient, type MspTelemetrySnapshot } from "@ados/web-shared/api/msp/msp-telemetry-poller.ts";
 import type { CliSettingChange } from "@ados/web-shared/api/msp/types.ts";
 import { loadParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
@@ -42,7 +42,7 @@ export interface MspSettingsState {
   error: string | null;
   saving: boolean;
   refresh: () => void;
-  apply: (changes: CliSettingChange[]) => Promise<{ ok: boolean; message: string }>;
+  apply: (changes: CliSettingChange[]) => Promise<MspApplyResult>;
 }
 
 export function useMspSettings(firmware: MspFirmware, firmwareVersion?: string): MspSettingsState {
@@ -92,13 +92,13 @@ export function useMspSettings(firmware: MspFirmware, firmwareVersion?: string):
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
   const apply = useCallback(
-    async (changes: CliSettingChange[]) => {
+    async (changes: CliSettingChange[]): Promise<MspApplyResult> => {
       const client = clientRef.current;
       if (!client) return { ok: false, message: i18n.t("fc.write.notConnected") };
       setSaving(true);
       try {
         const res = await client.apply(changes);
-        if (res.ok) {
+        if (res.ok || res.rejected) {
           // Re-read so the view shows the FC, but a refresh failure never turns
           // a successful save into a reported failure.
           try {

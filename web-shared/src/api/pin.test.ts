@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { setApiKey } from "../api-key";
 import { clearSession, setSession } from "../session";
-import { isValidPin, lockMessage, setDashboardPin, splashMode, verifyDashboardPin } from "./pin";
+import { fetchPinStatus, isValidPin, lockMessage, setDashboardPin, splashMode, verifyDashboardPin } from "./pin";
 
 /** Stand up `fetch` answering one response, recording each request's headers. */
 function stubFetch(status: number, body: unknown): Record<string, string>[] {
@@ -41,6 +41,20 @@ describe("splashMode", () => {
     expect(splashMode({ pin_set: false, locked: false, locked_until: null })).toBe("set");
     expect(splashMode({ pin_set: true, locked: false, locked_until: null })).toBe("enter");
     expect(splashMode({ pin_set: true, locked: true, locked_until: 10, scope: "node" })).toBe("locked");
+  });
+});
+
+describe("a lock on a node whose clock is wrong", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("counts down against the node's own time", async () => {
+    // The node booted in 1970; its lock has 60 s left by its own clock.
+    const headers = { date: new Date(1_000_000).toUTCString() };
+    const locked = { pin_set: true, locked: true, locked_until: 1060, scope: "peer" };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(locked), { headers })));
+    const until = (await fetchPinStatus()).locked_until ?? 0;
+    expect(until - Date.now() / 1000).toBeGreaterThan(55);
+    expect(until - Date.now() / 1000).toBeLessThan(65);
   });
 });
 

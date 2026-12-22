@@ -196,6 +196,14 @@ export const CENTRE_MARK_REACH_U = 4;
 export const VIDEO_NOTE_OFFSET_U = CENTRE_MARK_REACH_U + 0.6;
 export const VIDEO_NOTE_TOP = `calc(50% + ${VIDEO_NOTE_OFFSET_U}rem)`;
 
+/** The note's top on the stage. A telemetry row raised to mid-stage (a small
+ *  screen) would cover it there, so it moves under the row. */
+export function videoNoteTop(L: Pick<FlightLayout, "stage" | "bottomRow">): string {
+  const row = L.bottomRow;
+  const atBottom = !row || row.y + 2 * row.h >= L.stage.y + L.stage.h;
+  return atBottom ? VIDEO_NOTE_TOP : `max(${VIDEO_NOTE_TOP}, ${Math.round(row.y + row.h - L.stage.y) + 8}px)`;
+}
+
 /** Unscaled CSS px. */
 export const FLIGHT_PX = {
   edge: CHROME_TOKENS.edge_inset_px,

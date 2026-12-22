@@ -108,13 +108,10 @@ export async function putConfigChecked(
 /** A profile the apply form can submit. */
 export type ApplyProfile = ProfileSection["profile"];
 
-// Narrows a resolved profile to one the apply form can submit.
-export function profileFromStatus(
-  profile: Profile | undefined,
-  fallback: ApplyProfile = "drone",
-): ApplyProfile {
-  if (profile === "drone" || profile === "ground_station" || profile === "visor") return profile;
-  return fallback;
+/** A resolved profile as one the apply form can submit; null for a profile
+ *  that is only ever detected (workstation, compute) or not known yet. */
+export function profileFromStatus(profile: Profile | null | undefined): ApplyProfile | null {
+  return profile === "drone" || profile === "ground_station" || profile === "visor" ? profile : null;
 }
 
 /** A confirm line of a profile or role change. */
@@ -132,10 +129,12 @@ export type ProfileChangeNoteKey =
  * the Wi-Fi access point with a ground station or visor that becomes a drone.
  * A role change on the same profile is a plain restart.
  */
-export function profileChangeNoteKeys(current: ApplyProfile, target: ApplyProfile): ProfileChangeNoteKey[] {
+export function profileChangeNoteKeys(current: ApplyProfile | null, target: ApplyProfile): ProfileChangeNoteKey[] {
   if (current === target) return ["settings.profile.confirmRoleRestart"];
   const keys: ProfileChangeNoteKey[] = ["settings.profile.confirmSwitch"];
   if (current === "ground_station") keys.push("settings.profile.confirmKioskStops");
-  if (current !== "drone" && target === "drone") keys.push("settings.profile.confirmAccessPointStops");
+  if (current !== null && current !== "drone" && target === "drone") {
+    keys.push("settings.profile.confirmAccessPointStops");
+  }
   return keys;
 }

@@ -30,10 +30,18 @@ export interface ProfileDraft {
   role: GroundRole;
 }
 
+/** The form's state: no profile is picked on a node whose own profile is not
+ *  one of the options. */
+export interface ProfileForm {
+  profile: ApplyProfile | null;
+  role: GroundRole;
+}
+
 /** The role only counts on a ground station. */
-export function profileDirty(draft: ProfileDraft, initial: { profile: ApplyProfile; role: GroundRole }): boolean {
+export function profileDirty(draft: ProfileForm, initial: ProfileForm): boolean {
   return (
-    draft.profile !== initial.profile || (draft.profile === "ground_station" && draft.role !== initial.role)
+    draft.profile !== null &&
+    (draft.profile !== initial.profile || (draft.profile === "ground_station" && draft.role !== initial.role))
   );
 }
 

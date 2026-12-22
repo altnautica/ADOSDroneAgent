@@ -61,7 +61,7 @@ export function FlightStateChip({ compact = false, fit = false }: { compact?: bo
   if (!chip) {
     return (
       <span
-        className="chrome-chip-text chrome-dim h-[var(--fs-control)] min-w-0 shrink truncate whitespace-nowrap rounded-[var(--fs-radius-sm)] border border-[var(--fs-border)] px-[10px] leading-[var(--fs-control)]"
+        className="chrome-chip-text chrome-dim h-[var(--fs-control)] shrink-0 truncate whitespace-nowrap rounded-[var(--fs-radius-sm)] border border-[var(--fs-border)] px-[10px] leading-[var(--fs-control)]"
         style={{ maxWidth }}
         data-testid="flight-state-chip"
       >

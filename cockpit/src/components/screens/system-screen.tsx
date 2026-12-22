@@ -372,7 +372,7 @@ export function SystemScreen({ dispatch }: { dispatch: (action: ScreenAction) =>
                       <Dot tone={serviceTone(s)} />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-[0.85rem] text-surface-foreground">{shortServiceName(s.name)}</div>
-                        <div className="truncate text-[0.85rem] text-muted-foreground">
+                        <div className="break-words text-[0.85rem] text-muted-foreground">
                           {serviceWord(s.state)}
                           {s.memory_mb != null ? ` · ${fmtMb(s.memory_mb)}` : ""}
                         </div>

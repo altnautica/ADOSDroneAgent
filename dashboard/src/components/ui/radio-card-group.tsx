@@ -114,7 +114,7 @@ export function RadioCardGroup<T extends string>({
               </div>
             </div>
             {opt.description && (
-              <p className="text-xs text-muted-foreground leading-snug">
+              <p className="break-words text-xs text-muted-foreground leading-snug">
                 {opt.description}
               </p>
             )}

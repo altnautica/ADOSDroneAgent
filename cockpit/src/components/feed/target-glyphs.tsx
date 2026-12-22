@@ -66,7 +66,7 @@ export const GlyphMarks = memo(function GlyphMarks({ g, minimal }: { g: GlyphLay
         <g
           opacity={g.item.modifiers.uncertain ? 0.55 : 1}
           className={cn(
-            g.item.modifiers.reacquired && "origin-center animate-in zoom-in-[1.15] duration-[320ms] ease-out motion-reduce:animate-none",
+            g.item.modifiers.reacquired && "origin-center animate-in zoom-in-[1.15] [animation-duration:320ms] ease-out motion-reduce:animate-none",
           )}
           style={{ transformBox: "fill-box" }}
         >

@@ -13,6 +13,7 @@ import { useStatus } from "@/hooks/use-status";
 import { postApply } from "@ados/web-shared/api/apply-actions.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { getWifiStatus } from "@ados/web-shared/api/wifi.ts";
+import { hotspotToggle } from "@ados/web-shared/settings/hotspot.ts";
 import { hotspotSharesRadio, resolveHotspotSsid } from "@ados/web-shared/api/hotspot.ts";
 import { getGsNetwork } from "@ados/web-shared/api/uplink.ts";
 import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
@@ -82,10 +83,9 @@ export function NetworkSettings() {
       setPendingDisable(true);
       return;
     }
-    // Enabling the AP commandeers wlan0. If the rig has an active
-    // Wi-Fi client link the connection drops; gate behind a confirm.
-    const clientConnected = wifiStatus.data?.connected === true;
-    if (clientConnected) {
+    // Turning the AP on takes over the Wi-Fi radio and drops a client link, so
+    // it asks first unless the agent reports no such link.
+    if (hotspotToggle(next, wifiStatus.data).kind === "confirm") {
       setPendingEnable(true);
       return;
     }
@@ -141,7 +141,7 @@ export function NetworkSettings() {
             <Switch
               checked={hotspot}
               onCheckedChange={onToggle}
-              disabled={busy}
+              disabled={busy || !status.data}
               aria-label={t("settings.network.hotspotTitle")}
             />
           </div>

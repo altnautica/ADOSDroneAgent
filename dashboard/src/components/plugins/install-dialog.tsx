@@ -145,7 +145,13 @@ export function PluginInstallDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // The running install ends in this dialog; closing it would not stop it.
+        if (stage !== "installing") onOpenChange(next);
+      }}
+    >
       <DialogContent className="max-w-xl">
         {stage === "summary" && (
           <SummaryStage

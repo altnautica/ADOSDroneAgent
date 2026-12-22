@@ -12,7 +12,7 @@
  * @module protocol/msp/settings
  */
 
-import type { MspSerialQueue } from './serial-queue'
+import { MspRefusedError, type MspSerialQueue } from './serial-queue'
 import {
   INAV_MSP,
   decodeCommonSetting,
@@ -131,8 +131,8 @@ export class SettingsClient {
 
   /**
    * Enumerate every named setting by requesting indices 0,1,2,… until the FC
-   * stops returning a valid named setting (error or empty name). Bounded to
-   * guard a misbehaving link.
+   * refuses one or answers an empty name. Throws when the link fails on the
+   * way. Bounded to guard a misbehaving FC.
    */
   async enumerateAllSettings(maxIndex = 2000): Promise<SettingInfo[]> {
     const out: SettingInfo[] = []
@@ -140,8 +140,11 @@ export class SettingsClient {
       let info: SettingInfo
       try {
         info = await this.getInfoByIndex(i)
-      } catch {
-        break // FC returned an error → end of the settings array
+      } catch (err) {
+        // The FC refuses the first index past the end. A refusal of index 0 or
+        // a link error is a failed read, never a shorter list.
+        if (i > 0 && err instanceof MspRefusedError) break
+        throw err
       }
       if (!info.name) break // empty name → no more settings
       out.push(info)

@@ -1,5 +1,5 @@
 // View model for an installed extension row: its display name, status words
-// and tone, and the sentence for why the host stopped it.
+// and tone.
 
 import type { TFunction } from "i18next";
 
@@ -27,14 +27,6 @@ export function installStatusVariant(status: string | undefined): BadgeVariant {
   if (status === "failed") return "error";
   if (status === "incompatible") return "warning";
   return "neutral";
-}
-
-/** One sentence for the host's `failure_reason`; null when it has not failed. */
-export function failureText(reason: string | null | undefined, t: TFunction): string | null {
-  if (!reason) return null;
-  if (reason.startsWith("tampered")) return t("extensions.failure.tampered");
-  if (reason.startsWith("signer_revoked")) return t("extensions.failure.signerRevoked");
-  return t("extensions.failure.other", { reason });
 }
 
 /** The catalog name for an installed id; the id when the catalog has none. */

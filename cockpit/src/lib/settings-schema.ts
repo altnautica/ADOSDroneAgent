@@ -62,8 +62,10 @@ export type WidgetKind = "toggle" | "enum" | "number" | "text" | "list";
 /** Resolve the widget kind for a leaf value at a path. */
 export function widgetKind(schema: ConfigSchema | null, dotpath: string, value: ConfigValue | undefined): WidgetKind {
   if (Array.isArray(value)) return "list";
-  if (typeof value === "boolean") return "toggle";
-  if (leafAt(schema, dotpath)?.kind.type === "enum") return "enum";
+  const kind = leafAt(schema, dotpath)?.kind.type;
+  // An optional on/off key that is not set yet is still an on/off key.
+  if (typeof value === "boolean" || (value == null && kind === "bool")) return "toggle";
+  if (kind === "enum") return "enum";
   if (typeof value === "number") return "number";
   return "text"; // string | null (optional) | anything else
 }

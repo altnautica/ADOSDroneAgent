@@ -3,6 +3,7 @@
 // panel can never disagree with the on-board TFT/OLED. Fields the agent may
 // send as null are typed nullable; unknown extras are tolerated.
 
+import type { ServoPortReading } from "@ados/web-shared/telemetry/channels.ts";
 import type { UplinkWire } from "@ados/web-shared/api/uplink-handover.ts";
 import type { PairRearm, RadioFleetApply } from "@ados/web-shared/hud/status-pill.ts";
 
@@ -247,6 +248,11 @@ export interface VehicleState {
   attitude?: VehicleAttitude;
   battery?: VehicleBattery;
   gps?: VehicleGps;
+  /** RC input pulse widths (µs), channel 1 first; 0 is an absent channel. */
+  rc?: { channels?: number[]; rssi?: number | null };
+  /** Servo and motor outputs, one entry per port; empty until the flight
+   *  controller reports them, absent on a relayed vehicle. */
+  servo_outputs?: ServoPortReading[];
   /** Distance to the launch/home point in metres, when the agent supplies it.
    *  Absent today (the vehicle snapshot carries no home), so the HUD renders a
    *  dash rather than fabricating a distance. */

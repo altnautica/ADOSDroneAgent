@@ -90,7 +90,7 @@ export function VideoLayer({
         // The inset has no centre marks: its note stays centred.
         <div
           className={ownsStore ? "absolute inset-x-0 flex justify-center" : "absolute inset-0 flex items-center justify-center"}
-          style={ownsStore ? { top: VIDEO_NOTE_TOP } : undefined}
+          style={ownsStore ? { top: `var(--video-note-top, ${VIDEO_NOTE_TOP})` } : undefined}
           data-testid="video-note"
         >
           <span

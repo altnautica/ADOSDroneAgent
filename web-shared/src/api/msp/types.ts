@@ -22,6 +22,9 @@ export interface CommandResult {
   success: boolean;
   resultCode: number;
   message: string;
+  /** Set when only part of a write was refused: the settings that were, every
+   *  other change having been saved. */
+  rejected?: string[];
 }
 
 /**

@@ -20,6 +20,8 @@ import { buildBindings, echoOutcome, type BindingConflict } from "@/lib/skill-ga
 import type { ParamValue, PendingWrite, ReportedSkillState, Skill } from "@/lib/skills";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
+import i18n from "@ados/web-shared/i18n.ts";
+import { failureText } from "@ados/web-shared/plugin-catalog.ts";
 
 interface InstallRow {
   plugin_id?: unknown;
@@ -133,7 +135,7 @@ export const useExtensionsStore = create<ExtensionsState>((set, get) => ({
     for (const ext of gone) {
       const row = rows.find((r) => r.plugin_id === ext.pluginId);
       const reason =
-        (typeof row?.failure_reason === "string" && row.failure_reason) ||
+        failureText(typeof row?.failure_reason === "string" ? row.failure_reason : null, i18n.t) ||
         (typeof row?.status === "string" && row.status) ||
         "removed";
       if (ext.skills.length > 0) toast.err(specText("skill.plugin_stopped", { plugin: ext.name, reason }));

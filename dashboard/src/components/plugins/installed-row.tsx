@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
-import { failureText, installStatusLabel, installStatusVariant } from "@/lib/plugin-install-view";
+import { installStatusLabel, installStatusVariant } from "@/lib/plugin-install-view";
+import { failureText } from "@ados/web-shared/plugin-catalog.ts";
 
 export interface InstallEntry {
   plugin_id: string;

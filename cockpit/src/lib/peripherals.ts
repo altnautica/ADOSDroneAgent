@@ -2,6 +2,7 @@
 // registered peripheral with its connection state, a tone for the state dot,
 // and the detail line. Pure, so the state rules are unit-testable.
 
+import { nodeNowMs } from "@ados/web-shared/node-clock.ts";
 import type { Tone } from "@ados/web-shared/tone.ts";
 
 export interface Peripheral {
@@ -59,7 +60,7 @@ export function parsePeripherals(body: unknown): Peripheral[] {
 }
 
 /** Elapsed time since `unix` as a count and unit for the locale string. */
-export function sinceParts(unix: number, nowMs = Date.now()): { n: number; unit: "seconds" | "minutes" | "hours" | "days" } {
+export function sinceParts(unix: number, nowMs = nodeNowMs()): { n: number; unit: "seconds" | "minutes" | "hours" | "days" } {
   const delta = Math.max(0, nowMs / 1000 - unix);
   if (delta < 60) return { n: Math.floor(delta), unit: "seconds" };
   if (delta < 3600) return { n: Math.floor(delta / 60), unit: "minutes" };

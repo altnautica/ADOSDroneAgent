@@ -1,6 +1,7 @@
+import type { TFunction } from "i18next";
 import { describe, expect, it } from "vitest";
 
-import { installStatusKey, installStatusTone, parseInstalls } from "./plugin-catalog";
+import { failureText, installStatusKey, installStatusTone, parseInstalls } from "./plugin-catalog";
 
 describe("extension install status", () => {
   it("maps every host status to a label key, never the raw word", () => {
@@ -20,5 +21,15 @@ describe("extension install status", () => {
   it("carries the failure reason", () => {
     const [row] = parseInstalls({ installs: [{ plugin_id: "a", status: "failed", failure_reason: "crashed on start" }] });
     expect(row.failureReason).toBe("crashed on start");
+  });
+
+  it("says why the host stopped it in words, never by its code", () => {
+    const t = ((key: string, opts?: Record<string, unknown>) =>
+      opts ? `${key}:${JSON.stringify(opts)}` : key) as unknown as TFunction;
+    expect(failureText(null, t)).toBeNull();
+    expect(failureText("tampered: agent/py/x.py digest mismatch", t)).toBe("extensions.failure.tampered");
+    expect(failureText("signer_revoked", t)).toBe("extensions.failure.signerRevoked");
+    expect(failureText("archive_revoked", t)).toBe("extensions.failure.archiveRevoked");
+    expect(failureText("exit 3", t)).toBe('extensions.failure.other:{"reason":"exit 3"}');
   });
 });

@@ -3,6 +3,7 @@
 // proxy and against the real agent. Throws `ApiError` on any non-2xx.
 
 import { getApiKey } from "./api-key";
+import { noteNodeTime } from "./node-clock";
 import { clearSession, getSession } from "./session";
 
 export class ApiError extends Error {
@@ -121,6 +122,7 @@ export async function apiFetch<T = unknown>(
   }
 
   const res = await fetch(path, init);
+  noteNodeTime(res);
 
   // Either credential suffices, so a 401 means a session we sent was not
   // accepted (expired or revoked by a PIN reset): drop it.

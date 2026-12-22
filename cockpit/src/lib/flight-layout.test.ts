@@ -32,6 +32,7 @@ import {
   TOUCH_MIN_PX,
   VIDEO_NOTE_OFFSET_U,
   VIDEO_NOTE_TOP,
+  videoNoteTop,
   type FlightLayout,
   type Rect,
 } from "@/lib/flight-layout";
@@ -282,11 +283,24 @@ describe("the top bar's controls", () => {
 });
 
 describe("the no-picture note", () => {
+  it("moves under a telemetry row raised to mid-stage, and only then", () => {
+    const at = (width: number, height: number) => {
+      const widthClass = widthClassFor(width, false);
+      const m = gridMeasures(widthClass, false, chromeScale(width, height));
+      return flightLayout({ width, height, m, widthClass, view: "pilot", flies: true, strip: false, gimbal: true, splitRatio: 0.6 });
+    };
+    const small = at(728, 480);
+    const row = small.bottomRow!;
+    expect(row.y + 2 * row.h).toBeLessThan(480);
+    expect(Number(/, (\d+)px\)$/.exec(videoNoteTop(small))?.[1])).toBeGreaterThan(row.y + row.h);
+    expect(videoNoteTop(at(1920, 1080))).toBe(VIDEO_NOTE_TOP);
+  });
+
   it("sits below the reticle and the horizon mark's whole travel", () => {
     expect(VIDEO_NOTE_OFFSET_U).toBeGreaterThan(CENTRE_MARK_REACH_U);
     expect(VIDEO_NOTE_TOP).toBe(`calc(50% + ${VIDEO_NOTE_OFFSET_U}rem)`);
     const video = readFileSync(path.resolve(__dirname, "../components/shell/video-layer.tsx"), "utf8");
-    expect(video).toContain("top: VIDEO_NOTE_TOP");
+    expect(video).toContain("--video-note-top");
     // Never the transport's error text, never a claim that no source exists.
     expect(video).not.toContain("snapshot.error");
     expect(video).not.toContain("No video source");

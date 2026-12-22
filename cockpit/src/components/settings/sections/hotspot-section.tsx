@@ -1,6 +1,6 @@
 // Hotspot: the node's own setup access point. Turning it off commits at once.
 // Turning it on takes over the Wi-Fi radio, so while a Wi-Fi client link is
-// up it drops that link and waits behind a slide; with no client link it
+// up, or not read yet, it waits behind a slide; with no client link it
 // commits at once. Writes go through the batch apply endpoint (residual
 // Python); a refused or failed write puts the switch back.
 
@@ -10,7 +10,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { EmptyNote } from "@/components/ui/data";
 import { SwitchSettingRow } from "@/components/ui/setting-row";
 import { sectionVerdict } from "@ados/web-shared/settings/apply-form.ts";
-import { hotspotToggle, wifiClientConnected } from "@ados/web-shared/settings/hotspot.ts";
+import { hotspotToggle } from "@ados/web-shared/settings/hotspot.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { postApply } from "@ados/web-shared/api/apply-actions.ts";
@@ -82,7 +82,7 @@ export function HotspotSection() {
   };
 
   const onToggle = (next: boolean) => {
-    const step = hotspotToggle(next, wifiClientConnected(wifi.data));
+    const step = hotspotToggle(next, wifi.data);
     if (step.kind === "confirm") setPendingEnable(true);
     else void commit(step.enabled);
   };

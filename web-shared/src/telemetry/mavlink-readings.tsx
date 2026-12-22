@@ -1,5 +1,5 @@
 // A MAVLink vehicle's live readings from `GET /api/telemetry`: state,
-// attitude, battery, GPS and RC input. Every field is absent or null until the
+// attitude, battery, GPS, the outputs it drives and RC input. Every field is absent or null until the
 // flight controller reports it, and reads as a dash. The caller passes nothing
 // once the read is no longer live.
 
@@ -12,6 +12,7 @@ import { CardGrid } from "../ui/card-grid";
 import { AttitudeIndicator } from "../ui/instruments/attitude-indicator";
 import { BatteryGauge } from "../ui/instruments/battery-gauge";
 import { StatRow } from "../ui/stat-row";
+import { currentOutputs, type ServoPortReading } from "./channels";
 import { ChannelCard, InstrumentCard, ReadingCard } from "./reading-card";
 
 export interface MavlinkReading {
@@ -24,6 +25,9 @@ export interface MavlinkReading {
   position?: { lat?: number | null; lon?: number | null; alt_rel?: number | null } | null;
   /** RC input pulse widths, channel 1 first; 0 is an absent channel. */
   rc?: { channels?: readonly number[] | null } | null;
+  /** Servo and motor outputs, one entry per port; empty until reported, absent
+   *  for a vehicle seen through a ground station. */
+  servo_outputs?: readonly ServoPortReading[] | null;
 }
 
 const toDeg = (rad: number | null | undefined) => (rad == null ? null : (rad * 180) / Math.PI);
@@ -37,6 +41,8 @@ export function MavlinkReadings({ reading: v }: { reading: MavlinkReading | null
   const lat = v?.position?.lat;
   const lon = v?.position?.lon;
   const fix = mavFixWord(v?.gps?.fix_type);
+  const ports = v?.servo_outputs ?? [];
+  const outputLabel = (n: number) => t("telemetry.sensors.output", { n });
   return (
     <CardGrid>
       <InstrumentCard
@@ -80,6 +86,24 @@ export function MavlinkReadings({ reading: v }: { reading: MavlinkReading | null
           value={v?.position?.alt_rel != null ? t("cockpit.fc.meters", { v: fmtNum(v.position.alt_rel, 1) }) : DASH}
         />
       </ReadingCard>
+      {ports.length === 0 ? (
+        <ChannelCard
+          title={t("telemetry.sensors.outputs")}
+          values={null}
+          channelLabel={outputLabel}
+          empty={t("telemetry.sensors.outputsNone")}
+        />
+      ) : (
+        ports.map((p) => (
+          <ChannelCard
+            key={p.port}
+            title={p.port === 0 ? t("telemetry.sensors.outputs") : t("telemetry.sensors.outputsPort", { port: p.port + 1 })}
+            values={currentOutputs(p)}
+            channelLabel={outputLabel}
+            empty={t("telemetry.sensors.outputsNone")}
+          />
+        ))
+      )}
       <ChannelCard
         title={t("telemetry.sensors.rcInput")}
         values={v?.rc?.channels}

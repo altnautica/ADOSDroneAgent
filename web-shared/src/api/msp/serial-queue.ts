@@ -21,6 +21,14 @@ interface PendingRequest {
   retries: number;
 }
 
+/** The FC answered a command with an error frame. */
+export class MspRefusedError extends Error {
+  constructor(command: number) {
+    super(`MSP error for command ${command}`);
+    this.name = 'MspRefusedError';
+  }
+}
+
 // ── Queue Class ────────────────────────────────────────────
 
 export class MspSerialQueue {
@@ -125,7 +133,7 @@ export class MspSerialQueue {
       // An MSP error frame ($X!/$M!) means the FC rejected the command — reject
       // the request so a failed setting write surfaces instead of reading as saved.
       if (frame.direction === 'error') {
-        req.reject(new Error(`MSP error for command ${frame.command}`));
+        req.reject(new MspRefusedError(frame.command));
       } else {
         req.resolve(frame);
       }

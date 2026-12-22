@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import i18n from "@ados/web-shared/i18n.ts";
-import { MspFcClient, type MspFirmware, type MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
+import { MspFcClient, type MspApplyResult, type MspFirmware, type MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
 import type { CliSettingChange } from "@ados/web-shared/api/msp/types.ts";
 import { loadParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
 
@@ -23,7 +23,7 @@ export interface MspSettingsState {
   error: string | null;
   saving: boolean;
   refresh: () => void;
-  apply: (changes: CliSettingChange[]) => Promise<{ ok: boolean; message: string }>;
+  apply: (changes: CliSettingChange[]) => Promise<MspApplyResult>;
 }
 
 /** Overlay Betaflight catalog metadata (enum options, ranges) onto dumped rows. */
@@ -97,13 +97,13 @@ export function useMspSettings(
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
   const apply = useCallback(
-    async (changes: CliSettingChange[]) => {
+    async (changes: CliSettingChange[]): Promise<MspApplyResult> => {
       const client = clientRef.current;
       if (!client) return { ok: false, message: i18n.t("fc.write.notConnected") };
       setSaving(true);
       try {
         const res = await client.apply(changes);
-        if (res.ok) {
+        if (res.ok || res.rejected) {
           // Re-read to reflect the FC, but never let a refresh failure flip an
           // already-successful save into a reported failure.
           try {
