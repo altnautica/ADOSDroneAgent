@@ -26,8 +26,11 @@ afterEach(() => {
 
 describe("pollLoop", () => {
   it("keeps one chain through quick hides and shows, with a request in flight or a tick due", async () => {
-    const slow = Promise.withResolvers<void>();
-    const run = vi.fn(() => slow.promise);
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const run = vi.fn(() => slow);
     const stop = pollLoop(run, () => 1_000);
     for (let i = 0; i < 5; i++) {
       page.show(false);
@@ -36,7 +39,7 @@ describe("pollLoop", () => {
     expect(run).toHaveBeenCalledTimes(1);
 
     run.mockImplementation(() => Promise.resolve());
-    slow.resolve();
+    release();
     await vi.advanceTimersByTimeAsync(0);
     for (let i = 0; i < 5; i++) {
       page.show(false);
