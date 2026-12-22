@@ -51,7 +51,7 @@ gpio-cdev = "0.6"
 # Pure-Rust Linux input (joystick/touch) over the evinput ioctls (built on
 # nix/libc, no C build-script). Only the node-open + read path is target-gated;
 # the gesture classifier and the gamepad-detection predicate stay host-portable.
-evdev = "0.12"
+evdev = "0.13"
 
 [dev-dependencies]
 tempfile = "3"

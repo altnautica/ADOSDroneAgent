@@ -43,7 +43,7 @@ async-trait = { workspace = true }
 # crypto), so it cross-compiles to aarch64-unknown-linux-musl cleanly. The
 # `all` feature unlocks `bind_device` (SO_BINDTODEVICE) on Linux. Crate-
 # specific (no other crate needs raw-socket options), declared here.
-socket2 = { version = "0.5", features = ["all"] }
+socket2 = { version = "0.6", features = ["all"] }
 # AT-command serial transport for the modem fallback when ModemManager / D-Bus
 # is absent. tokio-serial wraps mio-serial / serialport over the tokio runtime;
 # the AT driver opens /dev/ttyUSB2 at 115200 8N1 and runs the connect sequence.
@@ -75,4 +75,4 @@ nix = { workspace = true }
 # is a Linux concept, so this is confined to the Linux target; off Linux the
 # modem manager compiles with the D-Bus path disabled (always-fallback).
 # Crate-specific (no other crate speaks D-Bus), declared here.
-zbus = { version = "5", default-features = false, features = ["tokio"] }
+zbus = { version = "6", default-features = false, features = ["tokio"] }

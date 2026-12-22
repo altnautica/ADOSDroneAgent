@@ -153,7 +153,7 @@ sysinfo = { workspace = true }
 # publish it â€” a record pointing at a front that is not running is worse than
 # no record. Same version the groundlink advert uses, so one mDNS
 # implementation ships on the box.
-mdns-sd = "0.13"
+mdns-sd = "0.23"
 
 [dev-dependencies]
 # The IPC snapshot seams the route tests prime without a socket.
