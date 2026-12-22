@@ -14,11 +14,10 @@
 //!   transmit ingress (the receive chain's aux `wfb_tx`), limited to the two
 //!   application channels.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use ados_protocol::aux_mux::AuxChannel;
-use ados_protocol::shutdown::Shutdown;
-use ados_radio::aux_cmd::{self, AuxCmdState};
+use ados_radio::aux_cmd::AuxCmdState;
 
 use crate::aux_consumer::AppStreamSink;
 
@@ -44,26 +43,18 @@ impl AppStreamSink for AuxCmdState {
     }
 }
 
-/// Serve the socket until `shutdown` fires or the listener fails to bind.
-pub async fn serve(state: AuxCmdState, sock_path: &Path, shutdown: Shutdown) {
-    tokio::select! {
-        r = aux_cmd::serve(state, sock_path) => {
-            if let Err(e) = r {
-                tracing::warn!(path = %sock_path.display(), error = %e, "ground_app_lane_serve_ended");
-            }
-        }
-        _ = shutdown.wait() => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::net::Ipv4Addr;
     use std::sync::Arc;
     use std::time::Duration;
 
+    use std::path::Path;
+
     use ados_protocol::aux_mux;
     use ados_protocol::mavlink_ingest::MavlinkIngest;
+    use ados_protocol::shutdown::Shutdown;
+    use ados_radio::aux_cmd::serve;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::{UdpSocket, UnixStream};
 

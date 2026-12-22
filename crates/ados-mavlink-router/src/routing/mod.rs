@@ -332,13 +332,14 @@ impl FrameFeed {
 pub async fn run_classifier(
     hub: Arc<RouteHub>,
     mut frames: broadcast::Receiver<RxFrame>,
+    lagged: Arc<crate::lagged::LaggedFrames>,
     cancel: Shutdown,
 ) {
     loop {
         tokio::select! {
             r = frames.recv() => match r {
                 Ok(frame) => hub.publish_fc(frame),
-                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Lagged(n)) => lagged.add(crate::lagged::Edge::Route, n),
                 Err(RecvError::Closed) => break,
             },
             _ = cancel.wait() => break,

@@ -29,6 +29,7 @@ from ._net_helpers import (
     _build_known_hosts,
     _first_mavlink_tcp_port,
     _first_mavlink_ws_port,
+    _front_port,
     _hostname,
     _local_ip_addresses,
     _local_ips,
@@ -59,7 +60,7 @@ def _assemble_status(  # noqa: C901
 ) -> SetupStatus:
     """The blocking half of :func:`build_setup_status`."""
     config = runtime.config
-    port = int(getattr(config.api.rest, "port", 8080))
+    port = _front_port()
     local_ips = _local_ips()
     # The advertised mDNS reach name must be the system hostname avahi actually
     # publishes and that RESOLVES. A constructed `ados-<device_id>.local` is

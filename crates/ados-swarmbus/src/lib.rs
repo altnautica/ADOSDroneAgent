@@ -85,7 +85,7 @@ pub mod vehicle;
 
 pub use beacon::{SwarmBeacon, BEACON_WIRE_LEN};
 pub use bus::SwarmBus;
-pub use config::{SwarmBusConfig, CONFIG_YAML};
+pub use config::SwarmBusConfig;
 pub use crypto::{derive_fleet_key, FleetKeyWatch, SwarmCipher};
 pub use frame::SwarmFrameKind;
 pub use ingest::{ingest_frame, Ingest, IngestReject};

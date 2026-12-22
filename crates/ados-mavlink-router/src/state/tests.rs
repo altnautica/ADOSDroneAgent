@@ -2,8 +2,8 @@ use super::*;
 use ados_protocol::mavlink::ardupilotmega::{
     GpsFixType, MavAutopilot, MavBatteryFunction, MavBatteryType, MavModeFlag, MavSeverity,
     MavState, MavSysStatusSensor, MavType, BATTERY_STATUS_DATA, GLOBAL_POSITION_INT_DATA,
-    GPS_RAW_INT_DATA, HEARTBEAT_DATA, PARAM_VALUE_DATA, RC_CHANNELS_DATA, STATUSTEXT_DATA,
-    SYS_STATUS_DATA, VFR_HUD_DATA,
+    GPS_RAW_INT_DATA, HEARTBEAT_DATA, PARAM_VALUE_DATA, RC_CHANNELS_DATA, SERVO_OUTPUT_RAW_DATA,
+    STATUSTEXT_DATA, SYS_STATUS_DATA, VFR_HUD_DATA,
 };
 use ados_protocol::mavlink::MavMessage;
 use serde_json::Map;
@@ -842,4 +842,36 @@ fn the_position_age_counts_sim_time_on_a_node_following_the_simulator() {
     // 2.5 s of sim time, in no wall time at all.
     advance(&feed, 2, 3_500);
     assert_eq!(s.to_wire()["position_age_ms"], json!(2_500));
+}
+
+#[test]
+fn the_driven_outputs_are_published_per_port() {
+    let mut s = VehicleState::default();
+    assert_eq!(s.to_wire()["servo_outputs"], json!([]), "none reported");
+    let main = SERVO_OUTPUT_RAW_DATA {
+        servo1_raw: 1100,
+        servo2_raw: 0,
+        servo3_raw: 1900,
+        ..Default::default()
+    };
+    let aux = SERVO_OUTPUT_RAW_DATA {
+        port: 1,
+        servo1_raw: 1500,
+        ..Default::default()
+    };
+    let past_the_cap = SERVO_OUTPUT_RAW_DATA {
+        port: 200,
+        ..main.clone()
+    };
+    for m in [aux, main, past_the_cap] {
+        s.update_from_message(&MavMessage::SERVO_OUTPUT_RAW(m), TS);
+    }
+    let out = s.to_wire()["servo_outputs"].clone();
+    let ports = out.as_array().unwrap();
+    assert_eq!(ports.len(), 2);
+    assert_eq!(ports[0]["port"], json!(0));
+    // Output 2 is not driven: no reading, not a zero pulse.
+    assert_eq!(ports[0]["pwm_us"], json!([1100, null, 1900]));
+    assert!(ports[0]["age_ms"].as_u64().unwrap() < 1_000);
+    assert_eq!(ports[1]["pwm_us"], json!([1500]));
 }

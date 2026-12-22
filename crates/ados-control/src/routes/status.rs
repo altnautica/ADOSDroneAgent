@@ -47,6 +47,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+use ados_control_core::readings::{disk_percent, memory_percent, round1, signal_num};
 use ados_control_core::state::AppState;
 
 mod helpers;
@@ -153,8 +154,11 @@ const IPC_ONLY_KEYS: [&str; 16] = [
 /// the ground over the aux link, dropped as oversized, or failed to send; it
 /// explains a ground's silent pilot link whether or not the FC is heard.
 ///
+/// `proxy_lagged_frames` counts, per direct-GCS edge, the frames a slow
+/// consumer missed; on a ground station those are the relayed vehicle's.
+///
 /// Disjoint from [`IPC_ONLY_KEYS`] by construction; a test pins that.
-const AGENT_DIAGNOSTIC_KEYS: [&str; 26] = [
+const AGENT_DIAGNOSTIC_KEYS: [&str; 27] = [
     "agent_commands_unsigned_rejected_risk",
     "agent_signing",
     "aux_mavlink_tee",
@@ -174,6 +178,7 @@ const AGENT_DIAGNOSTIC_KEYS: [&str; 26] = [
     "param_sweep_send_failed",
     "param_sweep_timed_out",
     "pilot_downlink",
+    "proxy_lagged_frames",
     "swarm",
     "swarm_emergency",
     "swarm_precedence",
@@ -306,14 +311,8 @@ pub async fn get_status(State(state): State<AppState>) -> Json<AgentStatus> {
     // CPU/memory/disk instead of the zero-valued SystemHealth default. Board from
     // the sidecar the detector persists; when that file is absent (no detector on
     // a workstation host) the board is derived from the host instead of `{}`.
-    let signals = match state.logd.latest_hw_signals().await {
-        Some(s) => Some(s),
-        None => {
-            let local = ados_control_core::hw_local::collect_signals();
-            (!local.is_empty()).then_some(local)
-        }
-    };
-    let health = derive_health(signals.as_ref());
+    let signals = ados_control_core::hw_local::hw_signals(&state.logd).await;
+    let health = derive_health(signals.as_deref());
     let board = read_board(&state.board_path);
     let board = if board.as_object().map(Map::is_empty).unwrap_or(false) {
         ados_control_core::hw_local::host_board()
@@ -331,11 +330,6 @@ pub async fn get_status(State(state): State<AppState>) -> Json<AgentStatus> {
         perception_fields(&board, detector);
 
     let liveness = fc_liveness_from_snapshot(snapshot.as_ref());
-    // Honest reachability: true for a live MAVLink FC OR a detected MSP FC on an
-    // open transport (an MSP FC is present + reachable but never heartbeats, so
-    // fc_connected is correctly false for it). Read before the liveness fields
-    // are moved into the body below.
-    let fc_reachable = derive_fc_reachable(&liveness);
 
     // The node's wire-form profile and ground-station mesh role (null on every
     // other profile), resolved exactly as `/api/pairing/info` resolves them, so
@@ -385,7 +379,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<AgentStatus> {
         fc_variant: liveness.fc_variant,
         fc_msp_armed: liveness.fc_msp_armed,
         fc_firmware: liveness.fc_firmware,
-        fc_reachable,
+        fc_reachable: liveness.fc_reachable,
         npu_tops,
         has_accelerator,
         perception_tier,

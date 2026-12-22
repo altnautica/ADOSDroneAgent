@@ -170,52 +170,42 @@ fn fc_liveness_reads_the_snapshot_extras() {
     assert_eq!(l.fc_firmware, json!("betaflight"));
 }
 
+/// Reachability is the router's published verdict, not a second derivation
+/// from the parts: an MSP board it calls reachable reads reachable here.
 #[test]
-fn fc_reachable_is_true_for_a_live_mavlink_fc() {
-    let l = fc_liveness_from_snapshot(Some(&json!({
-        "transport_open": true,
+fn fc_reachable_is_the_routers_verdict() {
+    for verdict in [true, false] {
+        let l = fc_liveness_from_snapshot(Some(&json!({
+            "transport_open": true,
+            "mavlink_alive": false,
+            "fc_link_hint": "msp_detected",
+            "fc_reachable": verdict,
+        })));
+        assert_eq!(l.fc_reachable, verdict);
+    }
+    assert!(!fc_liveness_from_snapshot(None).fc_reachable);
+}
+
+/// The telemetry body carries the mission's progress and never its plan,
+/// however long the plan the snapshot holds.
+#[test]
+fn telemetry_carries_no_mission_items() {
+    let items: Vec<Value> = (1..=256)
+        .map(
+            |s| json!({"seq": s, "cmd": 16, "lat_e7": 470000000, "lon_e7": 85000000, "alt_m": 5.0}),
+        )
+        .collect();
+    let tel = project_telemetry(Some(json!({
         "mavlink_alive": true,
-        "fc_firmware": "ardupilot",
+        "mission": {"state": "active", "seq": 2, "total": 256, "uploads_seen": 3, "rev": 4,
+                    "items": items, "speeds": [{"seq": 5, "mps": 3.0}], "items_truncated": true,
+                    "target": {"seq": 2, "cmd": 16, "ned": [1.0, 2.0, -3.0]}},
     })));
-    assert!(derive_fc_reachable(&l));
-}
-
-#[test]
-fn fc_reachable_is_true_for_a_detected_msp_fc_on_an_open_port() {
-    // Betaflight/iNav never heartbeats, but it is present + reachable: an
-    // open transport plus the USB-descriptor variant is positive evidence.
-    let by_variant = fc_liveness_from_snapshot(Some(&json!({
-        "transport_open": true,
-        "mavlink_alive": false,
-        "fc_link_hint": "msp_detected",
-        "fc_variant": "betaflight",
-        "fc_firmware": "betaflight",
-    })));
-    assert!(derive_fc_reachable(&by_variant));
-
-    // Or an unrecognised-descriptor MSP board evidenced by the frame sniff
-    // alone (fc_variant null, hint msp_detected).
-    let by_sniff = fc_liveness_from_snapshot(Some(&json!({
-        "transport_open": true,
-        "mavlink_alive": false,
-        "fc_link_hint": "msp_detected",
-    })));
-    assert!(derive_fc_reachable(&by_sniff));
-}
-
-#[test]
-fn fc_reachable_is_false_for_a_silent_open_port_and_for_no_transport() {
-    // Port open, no heartbeat, no MSP evidence: nothing proves an FC is
-    // there, so reachability must not be claimed.
-    let silent = fc_liveness_from_snapshot(Some(&json!({
-        "transport_open": true,
-        "mavlink_alive": false,
-        "fc_link_hint": "no_heartbeat",
-    })));
-    assert!(!derive_fc_reachable(&silent));
-
-    // No transport at all.
-    assert!(!derive_fc_reachable(&fc_liveness_from_snapshot(None)));
+    assert_eq!(
+        tel["mission"],
+        json!({"state": "active", "seq": 2, "total": 256, "uploads_seen": 3,
+               "target": {"seq": 2, "cmd": 16, "ned": [1.0, 2.0, -3.0]}})
+    );
 }
 
 #[test]

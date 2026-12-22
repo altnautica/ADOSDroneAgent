@@ -38,7 +38,7 @@ pub(super) async fn run_page_ui(
     use crate::pages::plugin::PLUGIN_PAGE_ID;
     use crate::pages::{PageContext, PanelAction};
     use crate::panel_action::{AgentWriter, Outcome};
-    use crate::render_loop::{FramePresenter, TICK_GRANULARITY};
+    use crate::render_loop::{FramePresenter, WriterWatch, TICK_GRANULARITY};
     use crate::sidecar::{lcd_snapshot_path, write_plugin_tap, LcdFbStats};
     use crate::state_poller::StatePoller;
     use crate::state_source::StateSource;
@@ -205,6 +205,7 @@ pub(super) async fn run_page_ui(
     let now = Instant::now();
     let mut last_render: Option<Instant> = None;
     let mut last_latency_write = now;
+    let mut writer_watch = WriterWatch::default();
     let mut last_snapshot: Option<Instant> = None;
     // The active calibration wizard, if any. While `Some`, the loop paints the
     // calibration screen and routes every tap to it instead of the navigator.
@@ -301,7 +302,8 @@ pub(super) async fn run_page_ui(
 
                 // Mirror writer stats + consume a recalibration request at ~1 Hz.
                 if now.duration_since(last_latency_write) >= Duration::from_secs(1) {
-                    let fb_stats: LcdFbStats = writer.stats().into();
+                    let stats = writer.stats();
+                    let fb_stats: LcdFbStats = stats.into();
                     if let Err(e) = fb_stats.write_to(&ados_protocol::paths::lcd_fb_stats_json()) {
                         tracing::debug!(error = %e, "lcd-fb-stats write failed");
                     }
@@ -315,7 +317,11 @@ pub(super) async fn run_page_ui(
                         last_render = None;
                     }
                     last_latency_write = now;
-                    sd_watchdog();
+                    if writer_watch.healthy(stats, now) {
+                        sd_watchdog();
+                    } else {
+                        tracing::warn!("framebuffer writer is stuck; withholding the watchdog");
+                    }
                 }
             }
             maybe_event = touch_rx.recv(), if touch_open => {

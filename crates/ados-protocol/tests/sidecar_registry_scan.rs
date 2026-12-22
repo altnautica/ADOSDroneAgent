@@ -13,29 +13,13 @@
 //! `ados_protocol::paths`: every path goes through `run_dir`, `run_path`,
 //! `config_path` or a typed accessor there.
 
-use std::path::{Path, PathBuf};
+mod source_scan;
 
 use ados_protocol::paths::SIDECARS;
+use source_scan::{production_code, slashed, strip_cfg_test, workspace_sources};
 
 /// Test-only names that deliberately point at a file no service writes.
 const FIXTURE_PREFIX: &str = "does-not-exist-";
-
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name();
-        if path.is_dir() {
-            if name != "target" && name != ".git" {
-                rust_files(&path, out);
-            }
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
 
 /// Every `.json` file name named after `marker` in `text`, where the name runs
 /// to the next `"`.
@@ -73,19 +57,8 @@ fn registered(name: &str) -> bool {
 
 #[test]
 fn every_named_sidecar_has_a_registry_row() {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates dir")
-        .to_path_buf();
-    let mut files = Vec::new();
-    rust_files(&crates, &mut files);
-    assert!(
-        files.len() > 100,
-        "scan found too few sources under {crates:?}"
-    );
-
     let mut missing = Vec::new();
-    for file in &files {
+    for file in &workspace_sources() {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
@@ -97,7 +70,7 @@ fn every_named_sidecar_has_a_registry_row() {
             if name.starts_with(FIXTURE_PREFIX) || registered(name) {
                 continue;
             }
-            missing.push(format!("{}: {name}", file.display()));
+            missing.push(format!("{}: {name}", slashed(file)));
         }
     }
     assert!(
@@ -127,94 +100,20 @@ const FORBIDDEN: &[&str] = &[
     "var_os(\"ADOS_ETC_DIR\")",
 ];
 
-/// Whether `path` is test, bench, example or generator source, or a generated
-/// file, all of which may name the default paths.
-fn exempt(path: &Path, text: &str) -> bool {
-    // Forward slashes on every host, so the directory checks below match a
-    // Windows path too.
-    let s = path.to_string_lossy().replace('\\', "/");
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    text.starts_with("// @generated")
-        || s.contains("/ados-capabilities-codegen/")
-        || s.contains("/tests/")
-        || s.contains("/benches/")
-        || s.contains("/examples/")
-        || name == "tests.rs"
-        || name == "build.rs"
-        || name.ends_with("_tests.rs")
-        || name.ends_with("_test.rs")
-        || name.starts_with("tests_")
-        || name == "test_support.rs"
-}
-
-/// `text` with every test-only item (`#[cfg(test)]`, or `#[cfg(all(test, unix))]`
-/// for a test that needs a Unix host) removed: the item runs to its `;` or to
-/// the brace that closes its first `{`.
-fn strip_cfg_test(text: &str) -> String {
-    const ATTRS: [&str; 2] = ["#[cfg(test)]", "#[cfg(all(test, unix))]"];
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((i, attr)) = ATTRS
-        .iter()
-        .filter_map(|a| rest.find(a).map(|i| (i, *a)))
-        .min_by_key(|(i, _)| *i)
-    {
-        out.push_str(&rest[..i]);
-        let item = &rest[i + attr.len()..];
-        let (semi, brace) = (item.find(';'), item.find('{'));
-        let end = match (semi, brace) {
-            (Some(s), Some(b)) if s < b => s + 1,
-            (_, Some(b)) => {
-                let mut depth = 0usize;
-                let mut close = item.len();
-                for (j, c) in item[b..].char_indices() {
-                    match c {
-                        '{' => depth += 1,
-                        '}' => {
-                            depth -= 1;
-                            if depth == 0 {
-                                close = b + j + 1;
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                close
-            }
-            (Some(s), None) => s + 1,
-            (None, None) => item.len(),
-        };
-        rest = &item[end..];
-    }
-    out.push_str(rest);
-    out
-}
-
 #[test]
 fn no_crate_resolves_run_dir_or_config_on_its_own() {
-    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates dir")
-        .to_path_buf();
-    let mut files = Vec::new();
-    rust_files(&crates, &mut files);
     let mut hits = Vec::new();
-    for file in &files {
-        let Ok(text) = std::fs::read_to_string(file) else {
+    for file in &workspace_sources() {
+        let Some(body) = production_code(file) else {
             continue;
         };
-        if exempt(file, &text) {
-            continue;
-        }
-        let body = strip_cfg_test(&text);
         for (n, line) in body.lines().enumerate() {
             let code = line.trim_start();
             if code.starts_with("//") {
                 continue;
             }
             if FORBIDDEN.iter().any(|m| code.contains(m)) {
-                hits.push(format!("{}:{}: {}", file.display(), n + 1, code));
+                hits.push(format!("{}:{}: {}", slashed(file), n + 1, code));
             }
         }
     }

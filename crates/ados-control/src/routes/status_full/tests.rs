@@ -1,4 +1,5 @@
 use super::*;
+use ados_control_core::readings::{BYTES_PER_GB, BYTES_PER_MB};
 use ados_protocol::video_status::{
     build_video_block_with, gs_video_delivering, read_pipeline_outcome_in, PipelineSidecar,
 };
@@ -1519,31 +1520,6 @@ fn a_node_that_pinned_nothing_omits_the_mac_stability_block() {
     let empty = dir.path().join("empty.state");
     std::fs::write(&empty, r#"{"version":1,"adapters":[]}"#).unwrap();
     assert!(ados_macpin::engine::adapters_camel_from(&empty).is_none());
-}
-
-// -------- shared slow blocks --------
-
-/// Two requests inside the TTL share one computation, so one
-/// `systemctl list-units` serves both; the seam counts computations.
-#[tokio::test]
-async fn status_full_two_requests_one_list_units() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let cache = TtlCache::new();
-    let list_units_calls = AtomicUsize::new(0);
-    let calls = &list_units_calls;
-    let probe = move || async move {
-        calls.fetch_add(1, Ordering::SeqCst);
-        json!({"services": [{"name": "ados-logd"}], "folds": {}})
-    };
-    let (a, b) = tokio::join!(
-        cache.get_or_compute(SLOW_BLOCKS_TTL, probe),
-        cache.get_or_compute(SLOW_BLOCKS_TTL, probe),
-    );
-    assert_eq!(a, b);
-    assert_eq!(list_units_calls.load(Ordering::SeqCst), 1);
-    // An expired slot recomputes.
-    cache.get_or_compute(Duration::ZERO, probe).await;
-    assert_eq!(list_units_calls.load(Ordering::SeqCst), 2);
 }
 
 // -------- fc_identity + router extras --------

@@ -230,7 +230,7 @@ impl Sim {
             }
         }
         if !self.fc.mission.is_empty() && (now - self.start).is_multiple_of(MISSION_MS) {
-            let m = ados_pilot::router_state::mission_of(self.router_snapshot());
+            let m = self.mission_feed();
             self.p
                 .on_feed(ados_pilot::router_state::MISSION_TOPIC, &m, now);
         }
@@ -298,8 +298,8 @@ impl Sim {
         }
     }
 
-    /// The router's state snapshot of the FC's mission.
-    fn router_snapshot(&self) -> Value {
+    /// The mission feed payload the router's state yields for the FC's mission.
+    fn mission_feed(&self) -> Value {
         let f = &self.fc;
         let total = f.mission.len() as u32 + 1;
         let hold_mode = matches!(
@@ -323,16 +323,13 @@ impl Sim {
                 .map(|w| json!([w[0] as f64, w[1] as f64, w[2] as f64]))
         };
         let target = (f.seq > 0).then(|| json!({"seq": f.seq, "cmd": 16, "ned": ned(f.seq)}));
-        let items: Vec<Value> = (1..total)
-            .map(|s| json!({"seq": s, "cmd": 16, "ned": ned(s)}))
+        let route: Vec<Value> = (1..total)
+            .map(|s| json!({"seq": s, "cmd": 16, "ned": ned(s), "here": false, "up_m": null}))
             .collect();
-        json!({
-            "armed": f.armed,
-            "mission": {"state": state, "seq": f.seq, "total": total,
-                        "item_reached": f.seq.checked_sub(1), "id": null,
-                        "source": "mission_state", "age_ms": 100, "landing_seq": false,
-                        "target": target, "rev": 1, "uploads_seen": 0, "items": items},
-        })
+        json!({"state": state, "seq": f.seq, "total": total,
+               "item_reached": f.seq.checked_sub(1), "id": null,
+               "source": "mission_state", "age_ms": 100, "landing_seq": false,
+               "target": target, "route": route, "speeds": []})
     }
 
     /// An operator action from Mission Control; a deferred one runs the

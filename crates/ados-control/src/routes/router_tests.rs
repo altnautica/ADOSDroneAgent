@@ -171,34 +171,11 @@ fn every_route_module_has_a_caller() {
             .any(|(path, text)| !is_own(path, m) && text.contains(&needle))
     };
 
-    // Modules deliberately built and deliberately not called yet. Naming them
-    // is the difference between "inert on purpose" and "forgotten".
-    //
-    // `reachable_addr` detects a node advertising an address it cannot be
-    // reached on. Held report-only on purpose: nothing consumes its verdict.
-    const DELIBERATELY_UNCALLED: [&str; 1] = ["reachable_addr"];
-
-    let unreached: Vec<&String> = declared
-        .iter()
-        .filter(|m| !DELIBERATELY_UNCALLED.contains(&m.as_str()))
-        .filter(|m| !called(m))
-        .collect();
+    let unreached: Vec<&String> = declared.iter().filter(|m| !called(m)).collect();
     assert!(
         unreached.is_empty(),
         "module(s) declared under routes/ with no caller anywhere in the crate; \
-         wire them up, delete them, or record them in DELIBERATELY_UNCALLED \
-         with the reason: {unreached:?}"
-    );
-
-    let now_called: Vec<&str> = DELIBERATELY_UNCALLED
-        .iter()
-        .copied()
-        .filter(|m| called(m))
-        .collect();
-    assert!(
-        now_called.is_empty(),
-        "module(s) listed as deliberately uncalled now have callers; \
-         remove them from DELIBERATELY_UNCALLED: {now_called:?}"
+         wire them up or delete them: {unreached:?}"
     );
 }
 

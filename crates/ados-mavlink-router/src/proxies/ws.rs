@@ -1,6 +1,20 @@
 //! The WebSocket proxy.
+//!
+//! A client is pinged every [`PING_INTERVAL`], dropped after [`SILENCE_LIMIT`]
+//! without a Pong or any other frame, and dropped when it does not take a
+//! frame within [`SEND_TIMEOUT`], so one that vanished without closing releases
+//! its task and its subscriptions.
+
+use tokio::time::{Instant as TokioInstant, MissedTickBehavior};
 
 use super::*;
+
+/// How often each client is pinged.
+pub(super) const PING_INTERVAL: Duration = Duration::from_secs(5);
+/// A client silent this long (six unanswered pings) is gone.
+pub(super) const SILENCE_LIMIT: Duration = Duration::from_secs(30);
+/// The longest one frame may take to leave.
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A WebSocket session's admission inputs, kept for the periodic re-check.
 pub(super) struct WsSession {
@@ -38,11 +52,9 @@ pub(super) fn offered_subprotocols(
 /// [`edge::WS_MAX_MESSAGE`], so an admitted client cannot make the router
 /// buffer tens of megabytes per socket for writes the FC path would refuse.
 pub(super) fn ws_config() -> WebSocketConfig {
-    WebSocketConfig {
-        max_message_size: Some(edge::WS_MAX_MESSAGE),
-        max_frame_size: Some(edge::WS_MAX_MESSAGE),
-        ..WebSocketConfig::default()
-    }
+    WebSocketConfig::default()
+        .max_message_size(Some(edge::WS_MAX_MESSAGE))
+        .max_frame_size(Some(edge::WS_MAX_MESSAGE))
 }
 
 /// WebSocket MAVLink proxy. Binds `<bind_addr>:<port>` ([`ws_bind_addr`],
@@ -117,6 +129,8 @@ pub(super) async fn handle_ws_client(
     // enforcement off the callback admits everything; the log happens after the
     // handshake from the captured decision.
     let local = stream.local_addr().ok().map(|a| a.ip());
+    // Frames are small and time-critical: never hold one back for an ACK.
+    let _ = stream.set_nodelay(true);
     let decision: Arc<StdMutex<Option<HandshakeDecision>>> = Arc::new(StdMutex::new(None));
     let callback_decision = decision.clone();
     let callback_auth = auth.clone();
@@ -198,30 +212,37 @@ pub(super) async fn handle_ws_client(
     let (mut write, mut read) = ws.split();
     let (mut rx, route_ep) = fc.routes().client_feed("ws", fc.subscribe());
     let mut raw_rx = fc.subscribe_raw();
+    let lagged = fc.lagged().clone();
 
-    // FC -> client (binary frames).
-    let writer = tokio::spawn(async move {
+    // FC -> client (binary frames), and the pings.
+    let mut writer = tokio::spawn(async move {
+        let mut ping = tokio::time::interval_at(TokioInstant::now() + PING_INTERVAL, PING_INTERVAL);
+        ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             // Forward whichever lane produces bytes: the MAVLink frame lane for a
             // MAVLink FC, the raw byte lane for an MSP FC. Exactly one lane is
             // populated for a given FC, so there is no duplication.
-            let bytes = tokio::select! {
+            let msg = tokio::select! {
                 r = rx.recv() => match r {
-                    Ok(frame) => frame.bytes,
-                    Err(RecvError::Lagged(_)) => continue,
+                    Ok(frame) => Message::Binary(frame.bytes),
+                    Err(RecvError::Lagged(n)) => {
+                        lagged.add(Edge::Ws, n);
+                        continue;
+                    }
                     Err(RecvError::Closed) => break,
                 },
                 r = raw_rx.recv() => match r {
-                    Ok(raw) => raw,
-                    Err(RecvError::Lagged(_)) => continue,
+                    Ok(raw) => Message::Binary(raw),
+                    Err(RecvError::Lagged(n)) => {
+                        lagged.add(Edge::Ws, n);
+                        continue;
+                    }
                     Err(RecvError::Closed) => break,
                 },
+                _ = ping.tick() => Message::Ping(bytes::Bytes::new()),
             };
-            // tungstenite 0.24's `Binary` owns a `Vec`, so this lane pays one
-            // copy per frame per WebSocket client — exactly what it paid before,
-            // when the fan-out handed every consumer its own `Vec`. Every other
-            // consumer now avoids that copy.
-            if write.send(Message::Binary(bytes.to_vec())).await.is_err() {
+            let sent = tokio::time::timeout(SEND_TIMEOUT, write.send(msg)).await;
+            if !matches!(sent, Ok(Ok(()))) {
                 break;
             }
         }
@@ -234,16 +255,24 @@ pub(super) async fn handle_ws_client(
     let mut framer = ClientFramer::default();
     let link = crate::follow_beacon::LinkId::Ws(crate::follow_beacon::LinkId::next_serial());
     let mut recheck = recheck_interval();
+    let mut last_heard = TokioInstant::now();
     loop {
         tokio::select! {
             msg = read.next() => match msg {
                 Some(Ok(Message::Binary(data))) => {
+                    last_heard = TokioInstant::now();
                     forward_client_bytes(&fc, &mut framer, &data, ws_origin, route_ep.as_ref(), link).await
                 }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
-                Some(Ok(_)) => {}
+                Some(Ok(_)) => last_heard = TokioInstant::now(),
             },
+            // The client stopped taking frames.
+            _ = &mut writer => break,
             _ = recheck.tick() => {
+                if last_heard.elapsed() >= SILENCE_LIMIT {
+                    tracing::info!(peer = %peer, "ws_proxy_client_silent");
+                    break;
+                }
                 if session.as_ref().is_some_and(|s| !auth.ws_still_admitted(s)) {
                     tracing::warn!(peer = %peer, "ws_proxy_session_revoked");
                     break;

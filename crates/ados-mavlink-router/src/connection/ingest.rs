@@ -22,6 +22,11 @@ impl FcConnection {
         self.routes.feed(labels, self.subscribe())
     }
 
+    /// The tally of frames each consumer of the fan-out skipped by lagging it.
+    pub fn lagged(&self) -> &std::sync::Arc<crate::lagged::LaggedFrames> {
+        &self.lagged
+    }
+
     /// Subscribe to the raw inbound FC byte lane (populated only for an MSP FC).
     pub fn subscribe_raw(&self) -> broadcast::Receiver<Bytes> {
         self.raw_tx.subscribe()

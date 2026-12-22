@@ -79,6 +79,14 @@ def test_safe_host_for_rejects_unknown_host() -> None:
     assert _safe_host_for(None, hosts) == "localhost:8080"
 
 
+def test_safe_host_fallback_follows_the_front_port(monkeypatch) -> None:
+    monkeypatch.setenv("ADOS_CONTROL_PORT", "9090")
+    assert _safe_host_for(None, set()) == "localhost:9090"
+    for unusable in ("", "http", "0", "70000"):
+        monkeypatch.setenv("ADOS_CONTROL_PORT", unusable)
+        assert _safe_host_for(None, set()) == "localhost:8080"
+
+
 def test_safe_host_for_first_value_wins_in_chain() -> None:
     hosts = _build_known_hosts(local_ips=["10.0.0.5"], mdns_host="", config=_Cfg())
     assert _safe_host_for("10.0.0.5:8080, attacker.example.com", hosts) == "10.0.0.5:8080"

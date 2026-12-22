@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use crate::config::{Startup, SwarmBusConfig, CONFIG_YAML};
+use crate::config::{Startup, SwarmBusConfig};
 use tokio::sync::watch;
 
 fn init_tracing() {
@@ -55,10 +55,9 @@ pub fn run() -> std::process::ExitCode {
 async fn serve() {
     init_tracing();
 
-    let config = SwarmBusConfig::load_from(
-        Path::new(CONFIG_YAML),
-        Path::new(ados_radio::config::PROFILE_CONF),
-    );
+    let config_path = ados_protocol::paths::config_path();
+    let config =
+        SwarmBusConfig::load_from(&config_path, Path::new(ados_radio::config::PROFILE_CONF));
     tracing::info!(
         fleet_id = config.fleet_id,
         fleet_slot = config.fleet_slot,
@@ -92,7 +91,7 @@ async fn serve() {
 
     // ADOS time: the simulator's feed on `simulation.clock_feed` + 4 on a node
     // configured for `simulation.clock: sim`, wall otherwise.
-    let gate = ados_config::simulation::read_gate(Path::new(CONFIG_YAML));
+    let gate = ados_config::simulation::read_gate(&config_path);
     let clock = match ados_time::from_config(&gate, ados_time::FeedPeer::Swarmbus) {
         Ok(c) => ados_time::InstantClock::new(c),
         Err(e) => {

@@ -46,7 +46,6 @@ async def test_the_process_exits_nonzero_when_the_http_server_dies(monkeypatch) 
     config = SimpleNamespace(
         logging=SimpleNamespace(level="info"),
         agent=SimpleNamespace(profile="drone"),
-        api=SimpleNamespace(rest=SimpleNamespace(host="127.0.0.1", port=0)),
     )
     monkeypatch.setattr(api_main, "load_config", lambda: config)
     monkeypatch.setattr(api_main, "publish_config_status", lambda *a: None)
@@ -81,3 +80,63 @@ async def test_the_process_exits_nonzero_when_the_http_server_dies(monkeypatch) 
     code = await asyncio.wait_for(api_main.main(), timeout=2.0)
 
     assert code == 1
+
+
+class _Log:
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def info(self, *_a, **_k) -> None:
+        return None
+
+    def warning(self, _event, *, reason: str) -> None:
+        self.warnings.append(reason)
+
+
+@pytest.mark.asyncio
+async def test_the_profile_seed_keeps_trying_until_a_probe_settles_it(monkeypatch) -> None:
+    """A node whose probes tie at boot is seeded when hardware appears later."""
+    import ados.bootstrap.profile_detect as detect
+    import ados.core.profile as profile
+
+    recorded: list[str] = []
+    outcomes: list = [{"source": "default", "profile": "drone"}] * 9
+    outcomes += [OSError("i2c busy"), {"source": "detected", "profile": "ground_station"}]
+
+    def _redetect() -> dict:
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(api_main, "_PROFILE_SEED_DELAY_S", 0)
+    monkeypatch.setattr(api_main, "_PROFILE_SEED_RETRY_GAP_S", 0)
+    monkeypatch.setattr(profile, "_read_profile_conf_value", lambda: None)
+    monkeypatch.setattr(detect, "redetect", _redetect)
+    monkeypatch.setattr(detect, "write_profile_conf", lambda p: recorded.append(p) or True)
+    log = _Log()
+    config = SimpleNamespace(agent=SimpleNamespace(profile="auto"))
+
+    await asyncio.wait_for(api_main._seed_profile_conf_if_unset(config, log), timeout=5.0)
+
+    assert recorded == ["ground_station"]
+    # One line per reason, not one per attempt.
+    assert log.warnings == ["the hardware probes are tied", "i2c busy"]
+
+
+@pytest.mark.asyncio
+async def test_the_profile_seed_stops_when_the_operator_picks_a_profile(monkeypatch) -> None:
+    import ados.bootstrap.profile_detect as detect
+    import ados.core.profile as profile
+
+    chosen = iter([None, None, "visor"])
+    monkeypatch.setattr(api_main, "_PROFILE_SEED_DELAY_S", 0)
+    monkeypatch.setattr(api_main, "_PROFILE_SEED_RETRY_GAP_S", 0)
+    monkeypatch.setattr(profile, "_read_profile_conf_value", lambda: next(chosen))
+    monkeypatch.setattr(detect, "redetect", lambda: {"source": "default"})
+    monkeypatch.setattr(
+        detect, "write_profile_conf", lambda p: pytest.fail(f"overwrote the choice with {p}")
+    )
+    config = SimpleNamespace(agent=SimpleNamespace(profile="auto"))
+
+    await asyncio.wait_for(api_main._seed_profile_conf_if_unset(config, _Log()), timeout=5.0)

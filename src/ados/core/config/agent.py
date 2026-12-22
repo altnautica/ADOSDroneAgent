@@ -18,7 +18,6 @@ AgentProfile = Literal["auto", "drone", "ground_station", "workstation", "comput
 class AgentConfig(BaseModel):
     device_id: str = ""
     name: str = "my-drone"
-    tier: str = Field(default="auto", json_schema_extra=REBOOT)
     profile: AgentProfile = Field(default="auto", json_schema_extra=REBOOT)
     # Run with no Python services at all (native daemons only). Read by the
     # supervisor when it resolves which units the profile starts.

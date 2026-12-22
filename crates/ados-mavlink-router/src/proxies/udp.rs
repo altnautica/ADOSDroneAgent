@@ -53,6 +53,7 @@ pub async fn run_udp_proxy(
     let peer_eps = crate::routing::PeerEndpoints::new(fc.routes().clone(), &format!("udp{port}"));
     let send_eps = peer_eps.clone();
     let mut raw_rx = fc.subscribe_raw();
+    let lagged = fc.lagged().clone();
     let sender = tokio::spawn(async move {
         let mut targets: Vec<SocketAddr> = Vec::with_capacity(UDP_MAX_PEERS);
         let mut targets_generation = u64::MAX;
@@ -64,12 +65,18 @@ pub async fn run_udp_proxy(
             let (frame, routed) = tokio::select! {
                 r = rx.recv() => match r {
                     Ok((f, routed)) => (f.bytes, routed),
-                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Lagged(n)) => {
+                        lagged.add(Edge::Udp, n);
+                        continue;
+                    }
                     Err(RecvError::Closed) => break,
                 },
                 r = raw_rx.recv() => match r {
                     Ok(b) => (b, None),
-                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Lagged(n)) => {
+                        lagged.add(Edge::Udp, n);
+                        continue;
+                    }
                     Err(RecvError::Closed) => break,
                 },
             };

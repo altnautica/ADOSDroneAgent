@@ -11,6 +11,7 @@ use tokio::sync::mpsc;
 
 use super::super::Tasks;
 use crate::connection::{ClientOrigin, ConnFramers, FcConnection};
+use crate::lagged::Edge;
 
 // FC frames -> MAVLink socket clients. The socket contract is 4-byte
 // big-endian length-prefixed in both directions (the inbound reader decodes
@@ -28,6 +29,7 @@ pub(in crate::daemon) fn spawn_fc_to_mavlink(
     let mavlink_ipc = mavlink_ipc.clone();
     let cancel = cancel.clone();
     let mut rx = fc.frame_feed(&["ipc"]);
+    let lagged = fc.lagged().clone();
     tasks.push(tokio::spawn(async move {
         loop {
             tokio::select! {
@@ -36,7 +38,7 @@ pub(in crate::daemon) fn spawn_fc_to_mavlink(
                         Ok(framed) => mavlink_ipc.broadcast(framed.into()).await,
                         Err(e) => tracing::warn!(error = %e, "mavlink_frame_encode_failed"),
                     },
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => lagged.add(Edge::Ipc, n),
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                 },
                 _ = cancel.wait() => break,
@@ -103,6 +105,7 @@ pub(in crate::daemon) fn spawn_command_pumps(
         let msp_ipc = msp_ipc.clone();
         let cancel = cancel.clone();
         let mut raw_rx = fc.subscribe_raw();
+        let lagged = fc.lagged().clone();
         tasks.push(tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -111,7 +114,7 @@ pub(in crate::daemon) fn spawn_command_pumps(
                             Ok(framed) => msp_ipc.broadcast(framed.into()).await,
                             Err(e) => tracing::warn!(error = %e, "msp_chunk_encode_failed"),
                         },
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => lagged.add(Edge::Msp, n),
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                     },
                     _ = cancel.wait() => break,

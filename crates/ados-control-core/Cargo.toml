@@ -22,8 +22,6 @@ ados-protocol = { workspace = true, features = ["schema"] }
 ados-config = { path = "../ados-config" }
 # Bounded subprocess runs for the host probes and the macOS hardware fallback.
 ados-proc = { path = "../ados-proc" }
-# The swarm neighbour-table published shape the swarm IPC reader normalises.
-ados-swarmbus = { path = "../ados-swarmbus" }
 # Non-poisoning blocking locks for the IPC snapshot cells and the nav hub. No
 # guard crosses an await; async coordination stays on `tokio::sync`.
 parking_lot = { workspace = true }

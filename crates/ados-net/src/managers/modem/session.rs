@@ -10,11 +10,9 @@ impl ModemManager {
     }
 
     /// Whether the operator enabled the modem in the sidecar. The daemon gates
-    /// auto bring-up on this; default (absent key) is treated as enabled to
-    /// match the Python `config.get("enabled", True)`, BUT the daemon only
-    /// brings the modem up at all when a config file exists.
+    /// auto bring-up on this; an absent key is off.
     pub async fn enabled(&self) -> bool {
-        self.state.lock().await.config.enabled.unwrap_or(true)
+        self.state.lock().await.config.enabled()
     }
 
     pub(super) fn register_dbus_failure(&self, st: &mut ModemState, reason: &str) {
@@ -165,11 +163,7 @@ impl ModemManager {
         if !oper {
             return false;
         }
-        let out = self
-            .runner
-            .run(&["ip", "-4", "addr", "show", "dev", &iface], IP_TIMEOUT)
-            .await;
-        out.ok() && crate::managers::ethernet::parse_inet(&out.stdout).is_some()
+        self.iface_ip4(&iface).await.is_some()
     }
 
     /// Apply a static-method bearer's IPv4 settings: the address, then a

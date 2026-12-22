@@ -3,56 +3,34 @@
 use super::*;
 
 impl ModemManager {
-    /// Daemon-side modem status: liveness + mode + (in AT fallback) the
-    /// AT-polled signal / technology / operator / imei. The D-Bus path exposes
-    /// these properties through ModemManager and the in-process Python manager
-    /// reads them via mmcli, so on a D-Bus board the daemon does not duplicate
-    /// that read; it reports `mode: dbus` and leaves the rich fields to the REST
-    /// layer. In AT fallback the daemon owns the only serial handle, so it polls
-    /// AT here. Always reports iface liveness from sysfs.
-    pub async fn status(&self) -> Value {
+    /// What the modem is doing now, for the operator surfaces.
+    ///
+    /// Signal, technology and operator come from ModemManager on a D-Bus board
+    /// and from the held-open AT port in AT fallback. A leg nothing answered for
+    /// is `None`, never a default.
+    pub async fn status(&self) -> ModemStatus {
         // Snapshot the fast state fields and TAKE the held-open AT port out of
         // the locked state, then DROP the guard before any slow I/O. Holding the
         // async state mutex across the serial AT round-trip (and the D-Bus
         // round-trip) would serialize enabled()/bring_up()/bring_down()/
-        // configure() behind a slow or hung poll. With the port taken out, those
-        // fast methods stay responsive while this poll runs lock-free; the port
-        // is re-stored under a brief re-lock at the end.
-        let (fallback_mode, brought_up, mut at_port) = {
+        // configure() behind a slow or hung poll. The port is re-stored under a
+        // brief re-lock below.
+        let (fallback_mode, mut at_port) = {
             let mut st = self.state.lock().await;
-            (
-                st.fallback_mode,
-                st.brought_up,
-                std::mem::take(&mut st.at_port),
-            )
+            (st.fallback_mode, std::mem::take(&mut st.at_port))
         };
 
-        // Lock released. The D-Bus liveness probe runs without the state lock.
-        let present = self.dbus.modem_present().await.unwrap_or(false);
-        let iface = self.current_iface();
-        let up = self.iface_up();
-        let mode = if fallback_mode { "at" } else { "dbus" };
-
-        let mut out = json!({
-            "mode": mode,
-            "modem_present": present || fallback_mode,
-            "iface": iface,
-            "iface_up": up,
-            "brought_up": brought_up,
-            "needs_at_fallback": fallback_mode,
-        });
-
-        // In AT fallback, poll the taken-out port for the rich fields. Still
-        // lock-free here, so a slow/hung serial exchange never blocks the other
-        // manager methods.
-        if fallback_mode {
-            if let Some(port) = at_port.as_mut() {
-                let at = modem_at::status_over(port.as_mut()).await;
-                if let (Value::Object(dst), Value::Object(src)) = (&mut out, at) {
-                    dst.extend(src);
+        let (present, radio) = match at_port.as_mut() {
+            Some(port) => (Some(true), modem_at::status_over(port.as_mut()).await),
+            None => match self.dbus.radio().await {
+                Ok(Some(radio)) => (Some(true), radio),
+                Ok(None) => (Some(false), ModemRadio::default()),
+                Err(reason) => {
+                    debug!(reason = %reason, "modem.status_unavailable");
+                    (None, ModemRadio::default())
                 }
-            }
-        }
+            },
+        };
 
         // Re-store the port so the next poll reuses it. If a concurrent
         // bring_down() ran while we held the port out, it set at_port = None;
@@ -66,52 +44,73 @@ impl ModemManager {
             // else: teardown or a fresh re-open won the race; our handle is
             // stale, so let it drop (closing the serial fd cleanly).
         }
-        out
+
+        // A session this daemon did not dial still counts: ModemManager reports
+        // it in the modem state.
+        let connected =
+            self.session_up().await || radio.state.as_deref() == Some(MODEM_STATE_CONNECTED);
+        let iface = self.cellular_iface();
+        let ip = match &iface {
+            Some(iface) if connected => self.iface_ip4(iface).await,
+            _ => None,
+        };
+        ModemStatus {
+            mode: if fallback_mode {
+                ModemMode::At
+            } else {
+                ModemMode::Dbus
+            },
+            present,
+            connected: (present.is_some() || connected).then_some(connected),
+            iface,
+            ip,
+            state: radio
+                .state
+                .or_else(|| connected.then(|| MODEM_STATE_CONNECTED.to_string())),
+            signal_quality: radio.signal_quality,
+            technology: radio.technology,
+            operator: radio.operator,
+        }
     }
 
-    /// True if a modem is reachable: a present D-Bus modem, or (in fallback) an
-    /// up `usb0`/`wwan0` iface. A cheap liveness probe for the daemon's health
-    /// loop that never auto-connects.
-    pub async fn probe(&self) -> bool {
-        if self.dbus.modem_present().await.unwrap_or(false) {
-            return true;
-        }
-        self.iface_up()
+    /// [`status`](Self::status) for a socket caller: at most one probe runs at a
+    /// time and its answer is reused for [`STATUS_TTL`]. A probe that outlives
+    /// [`STATUS_BOUND`] yields `None` and finishes in the background: it holds
+    /// the AT port, so it is never cancelled half way.
+    pub async fn status_shared(self: &Arc<Self>) -> Option<ModemStatus> {
+        let manager = Arc::clone(self);
+        let probe = tokio::spawn(async move {
+            let mut last = manager.last_status.lock().await;
+            if let Some((at, status)) = last.as_ref() {
+                if at.elapsed() < STATUS_TTL {
+                    return status.clone();
+                }
+            }
+            let status = manager.status().await;
+            *last = Some((Instant::now(), status.clone()));
+            status
+        });
+        tokio::time::timeout(STATUS_BOUND, probe).await.ok()?.ok()
     }
 
-    /// Read byte counters from `/sys/class/net/<iface>/statistics`. Pure sysfs; returns
-    /// zeros + `available:false` when the iface is absent. (The chunk-2 data-cap
-    /// tracker reads the same counters via its own sysfs source; this is the
-    /// modem-scoped view for the API.)
-    pub fn data_usage(&self) -> Value {
-        let iface = self.current_iface();
-        let base = self.net_dir.join(&iface).join("statistics");
-        let rx = read_counter(&base.join("rx_bytes"));
-        let tx = read_counter(&base.join("tx_bytes"));
-        match (rx, tx) {
-            (Some(rx), Some(tx)) => json!({
-                "rx_bytes": rx,
-                "tx_bytes": tx,
-                "total_bytes": rx + tx,
-                "iface": iface,
-                "last_read": now_secs(),
-                "available": true,
-            }),
-            _ => json!({
-                "rx_bytes": 0,
-                "tx_bytes": 0,
-                "total_bytes": 0,
-                "iface": iface,
-                "last_read": now_secs(),
-                "available": false,
-            }),
+    /// The IPv4 address on `iface`, `None` when it holds none.
+    pub(super) async fn iface_ip4(&self, iface: &str) -> Option<String> {
+        let out = self
+            .runner
+            .run(&["ip", "-4", "addr", "show", "dev", iface], IP_TIMEOUT)
+            .await;
+        if !out.ok() {
+            return None;
         }
+        crate::managers::ethernet::parse_inet(&out.stdout)
     }
 
     /// Update the persisted config sidecar (atomic, byte-parity write). Returns
     /// the new config as a dict, or an error when the APN is not a valid APN
-    /// (nothing is written then). The bring-up/down side effect is driven by
-    /// the daemon, not here, to keep this lock-free of I/O on the link.
+    /// (nothing is written then). The written file always carries `enabled`, so
+    /// saving only an APN or a cap records the switch as the off it reads as.
+    /// The bring-up/down side effect is driven by the daemon, not here, to keep
+    /// this lock-free of I/O on the link.
     pub async fn configure(
         &self,
         apn: Option<&str>,
@@ -141,6 +140,10 @@ impl ModemManager {
                 cfg.enabled = Some(e);
                 changed = true;
             }
+        }
+        if cfg.enabled.is_none() {
+            cfg.enabled = Some(false);
+            changed |= self.config_path.is_file();
         }
         if changed {
             if let Err(exc) = sidecar::write_atomic(&self.config_path, cfg.render_json().as_bytes())

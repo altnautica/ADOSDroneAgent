@@ -26,9 +26,6 @@
 
 use std::path::Path;
 
-/// Where the agent config lives.
-pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-
 /// The parsed slice of `logging.store`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreGate {
@@ -99,7 +96,7 @@ pub fn read_gate(path: &Path) -> StoreGate {
 
 /// Read the gate from the canonical config path.
 pub fn store_enabled() -> bool {
-    read_gate(Path::new(CONFIG_YAML)).enabled
+    read_gate(&ados_protocol::paths::config_path()).enabled
 }
 
 #[cfg(test)]

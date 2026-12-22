@@ -19,7 +19,7 @@
 //!
 //! A field with no source is null, never a default that reads as a measurement.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use axum::Json;
@@ -34,11 +34,24 @@ use ados_video::config::{CameraConfig, RosterVideoConfig};
 use ados_control_core::config::PairingConfig;
 use ados_control_core::state::AppState;
 
-/// The last `bytesReceived` reading of the live `main` path and when it was
-/// taken, so consecutive polls turn the cumulative counter into a rate. Cleared
-/// whenever the stream is not live, so a later reading is never diffed against
-/// a publisher that no longer exists.
-static BITRATE_SAMPLE: Mutex<Option<(Instant, i64)>> = Mutex::new(None);
+/// The shortest window the bitrate is measured over. Every client's poll reads
+/// the one sample, so without it two pollers would each measure the gap between
+/// the other's poll and their own.
+const BITRATE_WINDOW: Duration = Duration::from_millis(500);
+
+/// One `bytesReceived` reading of the live `main` path, when it was taken, and
+/// the rate it gave against the reading before it.
+#[derive(Debug, Clone, Copy)]
+struct BitrateSample {
+    at: Instant,
+    bytes: i64,
+    kbps: Option<i64>,
+}
+
+/// The last sample, so consecutive polls turn the cumulative counter into a
+/// rate. Cleared whenever the stream is not live, so a later reading is never
+/// diffed against a publisher that no longer exists.
+static BITRATE_SAMPLE: Mutex<Option<BitrateSample>> = Mutex::new(None);
 
 /// GPS_RAW_INT carries eph as HDOP x100 with 65535 meaning "unknown"; the router
 /// publishes it divided by 100, so the unknown sentinel arrives as 655.35.
@@ -187,7 +200,7 @@ fn video_slice(
     state: &'static str,
     ready: bool,
     main: Option<&Map<String, Value>>,
-    sample: &Mutex<Option<(Instant, i64)>>,
+    sample: &Mutex<Option<BitrateSample>>,
     now: Instant,
 ) -> DashboardVideo {
     let mut codec = camera.codec.clone();
@@ -212,10 +225,7 @@ fn video_slice(
                 .get("bytesReceived")
                 .and_then(Value::as_i64)
                 .filter(|b| *b >= 0)
-                .and_then(|bytes| {
-                    let last = sample.lock().replace((now, bytes));
-                    last.and_then(|last| measured_kbps(last, (now, bytes)))
-                });
+                .and_then(|bytes| sample_kbps(&mut sample.lock(), now, bytes));
         }
         None => {
             sample.lock().take();
@@ -233,16 +243,28 @@ fn video_slice(
     }
 }
 
-/// The rate between two `(when, bytesReceived)` readings in kbps, or `None` when
-/// no time passed or the counter went backwards (the publisher restarted, so the
+/// The bitrate in kbps at `now`: the last result while it is younger than
+/// [`BITRATE_WINDOW`], else the rate since the last reading. `None` on the first
+/// reading and when the counter went backwards (the publisher restarted, so the
 /// next pair of readings gives the rate).
-fn measured_kbps(last: (Instant, i64), current: (Instant, i64)) -> Option<i64> {
-    let elapsed = current.0.saturating_duration_since(last.0).as_secs_f64();
-    if elapsed <= 0.0 || current.1 < last.1 {
-        return None;
-    }
-    let kbps = ((current.1 - last.1) as f64 * 8.0 / 1000.0 / elapsed).round_ties_even();
-    Some(kbps.max(0.0) as i64)
+fn sample_kbps(slot: &mut Option<BitrateSample>, now: Instant, bytes: i64) -> Option<i64> {
+    let last = *slot;
+    let elapsed = last.map(|l| now.saturating_duration_since(l.at));
+    let kbps = match (last, elapsed) {
+        (Some(last), Some(_)) if bytes < last.bytes => None,
+        (Some(last), Some(elapsed)) if elapsed < BITRATE_WINDOW => return last.kbps,
+        (Some(last), Some(elapsed)) => {
+            let bits = (bytes - last.bytes) as f64 * 8.0;
+            Some((bits / 1000.0 / elapsed.as_secs_f64()).round_ties_even() as i64)
+        }
+        _ => None,
+    };
+    *slot = Some(BitrateSample {
+        at: now,
+        bytes,
+        kbps,
+    });
+    kbps
 }
 
 /// The FC slice from the state snapshot (`None` when the hub has not published

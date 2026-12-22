@@ -44,7 +44,8 @@ use std::sync::atomic::{AtomicBool, AtomicI8, Ordering};
 use std::sync::Arc;
 
 #[cfg(unix)]
-use ados_protocol::ipc::{bind_command_socket, serve_rpc};
+use ados_protocol::ipc::serve_rpc_supervised;
+use ados_protocol::shutdown::Shutdown;
 #[cfg(unix)]
 use serde::Deserialize;
 #[cfg(unix)]
@@ -163,36 +164,36 @@ struct Request {
     preset: Option<String>,
 }
 
-/// Bind the command socket and serve one-shot requests until the listener errors.
-/// Run as its own task from the service main loop. The shared helper owns the
+/// Serve one-shot requests on the command socket until `shutdown` fires. Run as
+/// its own task from the service main loop. The shared helper owns the
 /// create-dir / remove-stale / bind / chmod (0660; root-owned, the api service
-/// runs as root on target) hygiene. Each connection is one newline-terminated
-/// request -> one newline-terminated response (the trailing newline is added by
-/// the shared serve loop; the handler returns the response body).
+/// runs as root on target) hygiene and retries a failed bind until it succeeds.
+/// Each connection is one newline-terminated request -> one newline-terminated
+/// response.
 #[cfg(unix)]
-pub async fn serve(state: CmdState, sock_path: &Path) -> std::io::Result<()> {
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "wfb command socket listening");
-
-    serve_rpc(listener, MAX_REQUEST_BYTES, move |req: Vec<u8>| {
-        let state = state.clone();
-        async move {
-            let resp = dispatch(&req, &state).await;
-            serde_json::to_vec(&resp)
-                .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
-        }
-    })
+pub async fn serve(state: CmdState, sock_path: &Path, shutdown: Shutdown) {
+    serve_rpc_supervised(
+        "wfb-cmd",
+        sock_path,
+        MAX_REQUEST_BYTES,
+        move |req: Vec<u8>| {
+            let state = state.clone();
+            async move {
+                let resp = dispatch(&req, &state).await;
+                serde_json::to_vec(&resp)
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
+            }
+        },
+        shutdown,
+    )
     .await;
-    Ok(())
 }
 
-/// Non-unix twin of [`serve`]: the wfb command socket is a unix socket.
+/// Non-unix twin of [`serve`]: the wfb command socket is a unix socket, so
+/// there is nothing to serve.
 #[cfg(not(unix))]
-pub async fn serve(_state: CmdState, _sock_path: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "unix sockets are unavailable on this platform",
-    ))
+pub async fn serve(_state: CmdState, _sock_path: &Path, shutdown: Shutdown) {
+    shutdown.wait().await;
 }
 
 /// A request that has been parsed + field-validated and is ready to apply to

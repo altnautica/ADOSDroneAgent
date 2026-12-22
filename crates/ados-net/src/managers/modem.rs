@@ -8,7 +8,7 @@
 //! AT/serial path: when D-Bus is unavailable the manager drives the modem's AT
 //! control port directly (see [`crate::managers::modem_at`]): open
 //! `/dev/ttyUSB2` at 115200 8N1, run the AT bring-up sequence, wait for the
-//! `usb0` netdev, and poll signal / technology / operator / imei over AT. The
+//! `usb0` netdev, and poll signal / technology / operator over AT. The
 //! serial port is opened only on a board that has actually flipped to fallback,
 //! so a board with ModemManager never touches the serial path.
 //!
@@ -18,27 +18,40 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::cmd::{CmdRunner, TokioCmdRunner};
 use crate::managers::modem_at::{self, SerialTransport};
 use crate::router::UplinkManager;
 use crate::sidecar;
 
+mod config;
 mod session;
 mod status;
+
+pub use config::{
+    apn_for_imsi, desired_modem_session, validate_apn, ModemConfig, ModemSession, IMSI_APN_MAP,
+};
 
 const USB_IFACE: &str = "usb0";
 /// Metric of the default route a static-IP bearer installs: below DHCP
 /// defaults, above the router's active-uplink route (10).
 const STATIC_ROUTE_METRIC: &str = "30";
 const IP_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long one modem status answer is reused, so several open surfaces cost
+/// one probe.
+const STATUS_TTL: Duration = Duration::from_secs(2);
+/// The longest a status caller waits for a probe: below the command-socket
+/// clients' own deadline, so the reply still carries the data usage.
+const STATUS_BOUND: Duration = Duration::from_secs(4);
+/// The state of a modem with an open data session, in ModemManager's words.
+const MODEM_STATE_CONNECTED: &str = "connected";
 const DBUS_FAIL_THRESHOLD: u32 = 3;
 /// How often a manager in AT fallback tries D-Bus again on a bring-up.
 const DBUS_RETRY_INTERVAL: Duration = Duration::from_secs(60);
@@ -60,139 +73,43 @@ const MM_SERVICE: &str = "org.freedesktop.ModemManager1";
 #[cfg(target_os = "linux")]
 const MM_ROOT_PATH: &str = "/org/freedesktop/ModemManager1";
 
-/// IMSI MCC-MNC prefix → APN for Indian carriers (MCC 404/405). Kept small and
-/// maintained rather than pulling a full mobile-network list. Verbatim from
-/// `_IMSI_APN_MAP`.
-pub const IMSI_APN_MAP: &[(&str, &str)] = &[
-    // Jio (Reliance)
-    ("405857", "jionet"),
-    ("405854", "jionet"),
-    ("405855", "jionet"),
-    ("405856", "jionet"),
-    ("405874", "jionet"),
-    // Airtel
-    ("40410", "airtelgprs.com"),
-    ("40445", "airtelgprs.com"),
-    ("40449", "airtelgprs.com"),
-    ("40490", "airtelgprs.com"),
-    ("40492", "airtelgprs.com"),
-    ("40493", "airtelgprs.com"),
-    ("40494", "airtelgprs.com"),
-    ("40495", "airtelgprs.com"),
-    ("40496", "airtelgprs.com"),
-    ("40497", "airtelgprs.com"),
-    ("40498", "airtelgprs.com"),
-    // Vi (Vodafone Idea)
-    ("40411", "portalnmms"),
-    ("40443", "www"),
-    ("40446", "www"),
-    // BSNL
-    ("40434", "bsnlnet"),
-    ("40438", "bsnlnet"),
-    ("40451", "bsnlnet"),
-    ("40453", "bsnlnet"),
-    ("40459", "bsnlnet"),
-];
-
-/// Resolve an APN from an IMSI by longest-matching the prefix table. Mirrors the
-/// Python `startswith` scan (first match in declared order wins).
-pub fn apn_for_imsi(imsi: &str) -> Option<&'static str> {
-    IMSI_APN_MAP
-        .iter()
-        .find(|(prefix, _)| imsi.starts_with(prefix))
-        .map(|(_, apn)| *apn)
+/// Which path the daemon drives the modem over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModemMode {
+    /// ModemManager over D-Bus.
+    Dbus,
+    /// The AT control port.
+    At,
 }
 
-/// An APN is 1-63 characters of `[A-Za-z0-9.-]`. It is spliced into an AT
-/// command line on the AT fallback path, so nothing else is ever accepted.
-pub fn validate_apn(apn: &str) -> Result<(), String> {
-    let ok = (1..=63).contains(&apn.len())
-        && apn
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
-    if ok {
-        Ok(())
-    } else {
-        Err("APN must be 1-63 characters of letters, digits, '.' and '-'".to_string())
-    }
+/// The live modem report the command socket serves. A `None` leg was not
+/// reported.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModemStatus {
+    pub mode: ModemMode,
+    /// Whether a modem is attached; `None` when nothing could be asked.
+    pub present: Option<bool>,
+    /// Whether a data session is up.
+    pub connected: Option<bool>,
+    pub iface: Option<String>,
+    pub ip: Option<String>,
+    /// ModemManager's state name (`registered`, `connected`, ...).
+    pub state: Option<String>,
+    /// Signal quality in percent.
+    pub signal_quality: Option<u8>,
+    pub technology: Option<String>,
+    pub operator: Option<String>,
 }
 
-/// The cellular session the daemon should drive given the persisted config.
-/// The daemon owns the modem (the REST modem write path only persists the
-/// config file), so it re-reads the file each poll and reconciles the live
-/// session to this desired state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModemSession {
-    /// Dial the data session (config file present AND `enabled` not false).
-    Up,
-    /// Tear the data session down (config file present AND `enabled` is false).
-    Down,
-    /// Leave the modem untouched (no config file → never auto-dial a bare board).
-    Leave,
-}
-
-/// Decide the desired cellular session from the persisted config. A board with
-/// no config file is left alone (`Leave`), so a bench box never auto-dials. With
-/// a config file present, `enabled` (default true when the key is absent, to
-/// match the Python `config.get("enabled", True)`) decides up vs down.
-pub fn desired_modem_session(config_present: bool, cfg: &ModemConfig) -> ModemSession {
-    if !config_present {
-        return ModemSession::Leave;
-    }
-    if cfg.enabled.unwrap_or(true) {
-        ModemSession::Up
-    } else {
-        ModemSession::Down
-    }
-}
-
-/// Persisted modem config sidecar (`{apn, cap_gb, enabled}`).
-#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
-pub struct ModemConfig {
-    #[serde(default)]
-    pub apn: Option<String>,
-    #[serde(default)]
-    pub cap_gb: Option<f64>,
-    #[serde(default)]
-    pub enabled: Option<bool>,
-}
-
-impl ModemConfig {
-    /// Load the persisted modem config from `path`, falling back to defaults on
-    /// any read/parse error (an absent sidecar is the no-modem-configured case).
-    pub fn load(path: &std::path::Path) -> Self {
-        match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
-            Err(_) => Self::default(),
-        }
-    }
-
-    /// Render byte-identically to Python `json.dumps({apn, cap_gb, enabled})`
-    /// (default `", "` / `": "` separators, key order apn → cap_gb → enabled,
-    /// floats rendered the same way serde and Python both render them, no
-    /// trailing newline). Only the present fields are emitted, matching the
-    /// Python dict that only carries set keys.
-    pub fn render_json(&self) -> String {
-        let mut parts: Vec<String> = Vec::new();
-        if let Some(apn) = &self.apn {
-            parts.push(format!("\"apn\": {}", json_str(apn)));
-        }
-        if let Some(cap) = self.cap_gb {
-            parts.push(format!("\"cap_gb\": {}", json_num(cap)));
-        }
-        if let Some(enabled) = self.enabled {
-            parts.push(format!("\"enabled\": {enabled}"));
-        }
-        format!("{{{}}}", parts.join(", "))
-    }
-}
-
-fn json_str(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
-}
-
-fn json_num(n: f64) -> String {
-    serde_json::to_string(&n).unwrap_or_else(|_| "0".into())
+/// The modem's network registration, as its control path reports it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModemRadio {
+    pub state: Option<String>,
+    /// Signal quality in percent.
+    pub signal_quality: Option<u8>,
+    pub technology: Option<String>,
+    pub operator: Option<String>,
 }
 
 /// Outcome of a D-Bus bring-up attempt.
@@ -242,8 +159,9 @@ pub trait ModemDbus: Send + Sync {
     async fn bring_up(&self, apn: &str) -> Result<DbusConnectResult, String>;
     /// Disconnect the first modem's data session.
     async fn bring_down(&self) -> Result<(), String>;
-    /// True if at least one modem object is present on the bus.
-    async fn modem_present(&self) -> Result<bool, String>;
+    /// The first modem's registration and signal. `Ok(None)` when the bus
+    /// answers and has no modem; `Err` on any bus error.
+    async fn radio(&self) -> Result<Option<ModemRadio>, String>;
     /// The first modem's SIM IMSI, for carrier-APN auto-detection. `Ok(None)`
     /// when the bus has a modem but no readable IMSI; `Err` on any bus error.
     async fn imsi(&self) -> Result<Option<String>, String>;
@@ -263,7 +181,7 @@ impl ModemDbus for DisabledDbus {
     async fn bring_down(&self) -> Result<(), String> {
         Err("dbus_disabled".into())
     }
-    async fn modem_present(&self) -> Result<bool, String> {
+    async fn radio(&self) -> Result<Option<ModemRadio>, String> {
         Err("dbus_disabled".into())
     }
     async fn imsi(&self) -> Result<Option<String>, String> {
@@ -315,6 +233,9 @@ pub struct ModemManager {
     /// slow D-Bus / AT dial so the state mutex never is, keeping `status`,
     /// `enabled`, `configure` and `reload_config` responsive during a dial.
     dial: Mutex<()>,
+    /// The last status answer and when it was read. Held across a probe, so
+    /// concurrent callers share one.
+    last_status: Mutex<Option<(Instant, ModemStatus)>>,
 }
 
 #[derive(Default)]
@@ -374,6 +295,7 @@ impl ModemManager {
                 ..Default::default()
             }),
             dial: Mutex::new(()),
+            last_status: Mutex::new(None),
         }
     }
 
@@ -414,19 +336,6 @@ impl Default for ModemManager {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn read_counter(path: &Path) -> Option<u64> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-}
-
-fn now_secs() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 fn load_config(path: &Path) -> ModemConfig {

@@ -142,32 +142,20 @@ pub struct VehicleState {
     /// monotonic. `None` until the FC sends one; published as `landed_state`
     /// only while fresh (see [`Self::landed_state_at`]).
     pub landed_state: Option<(MavLandedState, std::time::Instant)>,
+    /// The outputs the FC drives, from SERVO_OUTPUT_RAW.
+    pub servo_outputs: ServoOutputs,
     /// The clock every stamp above is taken and aged on: ADOS time, so on a
     /// node following the simulator a fix's age is sim time and a paused
     /// simulator ages nothing. Wall by default; the service sets the router's.
     pub clock: crate::clock::RouterClock,
 }
 
-/// How long GIMBAL_DEVICE_ATTITUDE_STATUS stays preferred over
-/// MOUNT_ORIENTATION after its last frame.
-pub const GIMBAL_DEVICE_PREFERRED: std::time::Duration = std::time::Duration::from_secs(2);
 /// How long a PreArm/Arm STATUSTEXT stays in the ring: ArduPilot repeats its
 /// PreArm failures every 30 s, so a line holds between repeats. The ring
 /// empties sooner once the checks pass or the vehicle arms.
 pub const PREARM_WINDOW: std::time::Duration = std::time::Duration::from_secs(35);
 /// Most texts the PreArm ring holds.
 pub const PREARM_MAX: usize = 16;
-
-/// A gimbal attitude reading.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Gimbal {
-    /// Degrees, negative looks down.
-    pub pitch_deg: f64,
-    /// Degrees; relative to the vehicle nose unless `earth_frame`.
-    pub yaw_deg: f64,
-    pub earth_frame: bool,
-    pub at: std::time::Instant,
-}
 
 impl Default for VehicleState {
     fn default() -> Self {
@@ -231,6 +219,7 @@ impl Default for VehicleState {
             prearm_chunks: PrearmChunks::default(),
             mission: None,
             landed_state: None,
+            servo_outputs: ServoOutputs::default(),
             clock: crate::clock::RouterClock::wall(),
         }
     }
@@ -447,6 +436,10 @@ impl VehicleState {
                 self.rc_rssi = (m.rssi != u8::MAX).then_some(m.rssi as i64);
                 None
             }
+            MavMessage::SERVO_OUTPUT_RAW(m) => {
+                self.servo_outputs.on_message(m, self.clock.now());
+                None
+            }
             MavMessage::PARAM_VALUE(m) => {
                 let name = param_id_to_string(&m.param_id[..]);
                 self.param_count = m.param_count as i64;
@@ -463,15 +456,6 @@ impl VehicleState {
     }
 }
 
-/// Pitch and yaw in degrees from a `[w, x, y, z]` quaternion (aerospace
-/// ZYX order), as GIMBAL_DEVICE_ATTITUDE_STATUS carries it.
-pub fn quat_pitch_yaw_deg(q: [f32; 4]) -> (f64, f64) {
-    let [w, x, y, z] = q.map(f64::from);
-    let pitch = (2.0 * (w * y - z * x)).clamp(-1.0, 1.0).asin();
-    let yaw = (2.0 * (w * z + x * y)).atan2(1.0 - 2.0 * (y * y + z * z));
-    (pitch.to_degrees(), yaw.to_degrees())
-}
-
 /// Trim the trailing NUL padding from a fixed-width MAVLink `param_id` field,
 /// matching Python's `msg.param_id.rstrip("\x00")`.
 fn param_id_to_string(raw: &[u8]) -> String {
@@ -483,13 +467,17 @@ mod landed;
 pub use landed::*;
 mod battery;
 pub use battery::*;
+mod gimbal;
+pub use gimbal::*;
 mod modes;
 pub use modes::*;
 mod source;
 pub use source::*;
 mod prearm;
+mod servo;
 mod wire;
 pub use prearm::PrearmChunks;
+pub use servo::ServoOutputs;
 
 #[cfg(test)]
 mod tests;

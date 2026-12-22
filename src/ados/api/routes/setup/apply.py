@@ -12,7 +12,7 @@ from ados.setup import display_install
 from ados.setup._regulatory import apply_regulatory
 from ados.setup.advanced import apply_advanced, read_board_override, write_board_override
 from ados.setup.models import SetupActionResult
-from ados.setup.network import apply_network
+from ados.setup.network import apply_network, join_wifi
 from ados.setup.profile import (
     ARBITRATION_LEAF,
     apply_profile,
@@ -58,11 +58,7 @@ def raise_if_armed(runtime, force: bool) -> None:
 # they read before the section ran, in one write.
 _SECTION_LEAVES: dict[str, tuple[str, ...]] = {
     "profile": ("agent.profile", "ground_station.role", ARBITRATION_LEAF),
-    "network": (
-        "network.wifi_client.ssid",
-        "network.wifi_client.password",
-        "network.hotspot.enabled",
-    ),
+    "network": ("network.hotspot.enabled",),
     "ui": ("ui.theme",),
     "wfb": (
         "video.wfb.channel",
@@ -90,10 +86,11 @@ async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
     partial-success cleanly.
 
     Every config-writing section runs before anything a rollback could not
-    undo: the profile's supervisor restart is dispatched only after every
-    section succeeded, and the display install (a root job) runs last. A
-    rollback therefore restores the config and the board override and leaves
-    nothing running that the restored config does not describe.
+    undo: the WiFi join (reported as its own ``wifi`` section) and then the
+    display install (a root job) run last, and the profile's supervisor
+    restart is dispatched only after every section succeeded. A rollback
+    therefore restores the config and the board override and leaves nothing
+    running that the restored config does not describe.
     """
     runtime = get_agent_app()
     if any(getattr(request, name) is not None for name in _LINK_DROPPING_SECTIONS):
@@ -103,6 +100,9 @@ async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
     completed: list[tuple[str, dict[str, object]]] = []
     rolled_back: list[str] = []
 
+    network = request.network
+    wants_wifi = network is not None and network.wifi_ssid is not None
+
     order: list[tuple[str, object]] = [
         ("profile", request.profile),
         ("network", request.network),
@@ -110,6 +110,7 @@ async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
         ("wfb", request.wfb),
         ("regulatory", request.regulatory),
         ("advanced", request.advanced),
+        ("wifi", network if wants_wifi else None),
         ("display", request.display),
     ]
 
@@ -182,6 +183,8 @@ async def _apply_single_section(
         )
     if name == "network":
         return await asyncio.to_thread(apply_network, runtime, payload)
+    if name == "wifi":
+        return await asyncio.to_thread(join_wifi, payload)
     if name == "ui":
         return await asyncio.to_thread(apply_ui, runtime, payload)
     if name == "wfb":

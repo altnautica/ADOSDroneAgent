@@ -17,6 +17,49 @@ fn unii3_set() -> std::collections::BTreeSet<u8> {
     [149u8, 153, 157, 161, 165].into_iter().collect()
 }
 
+fn idle_backend() -> DynBackend {
+    Arc::new(crate::backend::KernelMonitorBackend::new(
+        WfbConfig::default(),
+    ))
+}
+
+/// A control socket that cannot be opened (fd pressure) leaves hopping waiting
+/// for it, not switched off until the next radio respawn; a cancelled
+/// generation stops waiting.
+#[tokio::test(start_paused = true)]
+async fn a_control_socket_that_fails_to_bind_is_retried() {
+    let mut tries = 0;
+    let control = LoopbackControl::bind_with("wlan-test", idle_backend(), &Shutdown::new(), || {
+        tries += 1;
+        let refused = tries < 4;
+        async move {
+            if refused {
+                Err(std::io::Error::other("too many open files"))
+            } else {
+                tokio::net::UdpSocket::bind("127.0.0.1:0").await
+            }
+        }
+    })
+    .await;
+    assert!(control.is_some());
+    assert_eq!(tries, 4);
+
+    let cancelled = Shutdown::new();
+    let waiting = {
+        let cancelled = cancelled.clone();
+        tokio::spawn(async move {
+            LoopbackControl::bind_with("wlan-test", idle_backend(), &cancelled, || async {
+                Err(std::io::Error::other("too many open files"))
+            })
+            .await
+            .is_none()
+        })
+    };
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    cancelled.trigger();
+    assert!(waiting.await.unwrap());
+}
+
 #[test]
 fn manual_hop_rejected_when_not_paired() {
     // Not paired wins first, regardless of peer/bind/channel.

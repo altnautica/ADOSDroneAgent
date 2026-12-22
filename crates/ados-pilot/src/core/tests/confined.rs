@@ -127,7 +127,7 @@ pub(super) fn mission(w: &mut World, state: &str, seq: u32) {
         "id": null, "source": "mission_state", "age_ms": 100, "landing_seq": false,
         "rev": 1, "uploads_seen": 0, "items": items,
         "target": {"seq": seq, "cmd": 16, "ned": [target_n, 0.0, -5.0]}}});
-    let m = crate::router_state::mission_of(snapshot);
+    let m = super::harness::router_feed(snapshot);
     w.p.on_feed(crate::router_state::MISSION_TOPIC, &m, w.now);
     w.collect();
 }
@@ -606,11 +606,17 @@ fn the_golden_confined_frame_round_trips() {
 fn the_router_route_reaches_the_pilot_in_the_local_frame() {
     let snapshot = json!({"mission": {"state": "active", "seq": 2, "total": 4,
         "item_reached": 1, "id": null, "source": "mission_state", "age_ms": 40,
-        "landing_seq": false, "rev": 2, "uploads_seen": 0,
-        "items": [{"seq": 1, "cmd": 22, "frame": 3, "lat_e7": 0, "lon_e7": 0, "alt_m": 5.0, "ned": null},
-                  {"seq": 2, "cmd": 16, "frame": 6, "lat_e7": 1, "lon_e7": 1, "alt_m": 5.0,
-                   "ned": [10.0, 2.0, -5.0]}]}});
-    let m = crate::router_state::mission_of(snapshot);
+        "landing_seq": false, "rev": 2, "uploads_seen": 0},
+        "position": {"lat": 47.0, "lon": 8.5, "alt_msl": 500.0, "alt_rel": 5.0},
+        "position_age_ms": 50,
+        "local_position": {"x": 10.0, "y": 2.0, "z": -5.0, "age_ms": 50}});
+    // The vehicle is over item 2.
+    let mirror = json!({"rev": 2, "home_slot": true, "items": [
+        {"seq": 1, "command": 22, "frame": 3, "x": 0, "y": 0, "z": 5.0, "param1": 0.0, "param2": 0.0},
+        {"seq": 2, "command": 16, "frame": 6, "x": 470_000_000, "y": 85_000_000, "z": 5.0,
+         "param1": 0.0, "param2": 0.0}]});
+    let route = crate::router_state::route::Route::parse(&mirror.to_string()).unwrap();
+    let m = crate::router_state::mission_of(snapshot, Some(&route));
     let feed = crate::core::control::route_of(&m);
     let items = feed.items;
     assert_eq!(items.len(), 2);

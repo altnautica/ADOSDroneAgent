@@ -76,12 +76,12 @@ use ados_control_core::state::AppState;
 /// start/stop/status read so a drone-profile front (which never records) never
 /// constructs one.
 ///
-/// `pub(crate)` because the ground-station status route reports the recorder's
-/// live state and must read THIS instance: it previously hardcoded `false` on the
+/// Public because every surface that reports the recorder's live state (the
+/// ground-station status, `GET /api/video`) must read THIS instance: the status route previously hardcoded `false` on the
 /// stated grounds that the front had no in-process recorder, which this module
 /// contradicts, and an operator recording through the cockpit saw the status
 /// surface deny it.
-pub(crate) fn recorder() -> Arc<GroundStationRecorder> {
+pub fn recorder() -> Arc<GroundStationRecorder> {
     static RECORDER: OnceLock<Arc<GroundStationRecorder>> = OnceLock::new();
     RECORDER
         .get_or_init(|| Arc::new(GroundStationRecorder::default_recorder()))
@@ -108,7 +108,7 @@ pub(crate) fn recorder() -> Arc<GroundStationRecorder> {
 /// `current_path` after a stop (the stop reply needs it), so forwarding it
 /// unconditionally would render the last completed capture as if it were still
 /// running — the same class of frozen reading an honest surface must never show.
-pub(crate) async fn recording_view(recorder: &GroundStationRecorder) -> (bool, Option<String>) {
+pub async fn recording_view(recorder: &GroundStationRecorder) -> (bool, Option<String>) {
     if !recorder.is_active().await {
         return (false, None);
     }

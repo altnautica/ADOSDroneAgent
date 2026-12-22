@@ -16,14 +16,24 @@
 //! `thermal.*` signal and the temperature reads `null`.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 use sysinfo::{Disks, System};
 
-const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
+use crate::ipc::LogdQueryClient;
+use crate::readings::BYTES_PER_MB;
+use crate::ttl_cache::TtlCache;
+
+/// How long one host read is reused, so every poller inside the window shares
+/// it.
+const SIGNALS_TTL: Duration = Duration::from_secs(1);
+
+/// The longest a host read may take before the callers go without it. A disk
+/// listing stats every mount, so one hung mount would otherwise hold them all.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How often the background CPU sampler refreshes the aggregate utilisation.
 /// One second sits above sysinfo's minimum CPU update interval, so every
@@ -101,12 +111,64 @@ pub fn cpu_percent() -> Option<f32> {
     CPU_PERCENT.load()
 }
 
+/// Take the CPU sampler's priming measurement off the first status read. Call
+/// once at startup.
+pub fn start_cpu_sampler() {
+    tokio::task::spawn_blocking(cpu_percent);
+}
+
+/// The host's hardware signals: the log store's merged sample when it has one,
+/// else the direct read ([`collect_signals_cached`]). `None` when neither
+/// source answers.
+pub async fn hw_signals(logd: &LogdQueryClient) -> Option<Arc<Map<String, Value>>> {
+    if let Some(stored) = logd.latest_hw_signals().await {
+        return Some(Arc::new(stored));
+    }
+    let local = collect_signals_cached().await;
+    (!local.is_empty()).then_some(local)
+}
+
+/// [`collect_signals`] on the blocking pool, shared for [`SIGNALS_TTL`]. Empty
+/// when the read does not finish within [`PROBE_TIMEOUT`]; while such a read is
+/// still stuck no other is started, so a hung mount costs one pool thread.
+pub async fn collect_signals_cached() -> Arc<Map<String, Value>> {
+    static CACHE: TtlCache<Arc<Map<String, Value>>> = TtlCache::new();
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    CACHE
+        .get_or_compute(SIGNALS_TTL, || bounded_read(&RUNNING, collect_signals))
+        .await
+}
+
+/// Run `read` on the blocking pool for at most [`PROBE_TIMEOUT`]; `running`
+/// stays set while a read that overran is still stuck.
+async fn bounded_read(
+    running: &'static AtomicBool,
+    read: impl FnOnce() -> Map<String, Value> + Send + 'static,
+) -> Arc<Map<String, Value>> {
+    if running.swap(true, Ordering::AcqRel) {
+        return Arc::default();
+    }
+    let task = tokio::task::spawn_blocking(move || {
+        let signals = read();
+        running.store(false, Ordering::Release);
+        signals
+    });
+    match tokio::time::timeout(PROBE_TIMEOUT, task).await {
+        Ok(Ok(signals)) => Arc::new(signals),
+        _ => {
+            tracing::warn!("host hardware read did not finish; its readings are unknown");
+            Arc::default()
+        }
+    }
+}
+
 /// Collect the host hardware signals as a `logd`-compatible signal map, so the
 /// existing `derive_system` / `derive_health` mappers produce their canonical
 /// shapes from a host with no logging daemon (a workstation, or an SBC whose
 /// log store is off). Emits memory total + available, aggregate CPU once the
-/// sampler has a reading, filesystem total + used, swap when available, and
-/// `thermal.primary_c` when a thermal zone is readable.
+/// sampler has a reading, filesystem total + used, swap when available,
+/// `thermal.primary_c` when a thermal zone is readable, and `npu.load_pct` on a
+/// Rockchip NPU. Blocks on file IO: a route reads [`hw_signals`] instead.
 pub fn collect_signals() -> Map<String, Value> {
     let mut signals = Map::new();
     if let Some(cpu) = cpu_percent() {
@@ -126,7 +188,31 @@ pub fn collect_signals() -> Map<String, Value> {
     if let Some(c) = primary_thermal_c(Path::new(THERMAL_ROOT)) {
         signals.insert("thermal.primary_c".into(), json!(c));
     }
+    if let Some(load) = std::fs::read_to_string(RKNPU_LOAD)
+        .ok()
+        .and_then(|t| parse_rknpu_load(&t))
+    {
+        signals.insert("npu.load_pct".into(), json!(load));
+    }
     signals
+}
+
+/// Where the Rockchip NPU driver publishes its per-core load.
+const RKNPU_LOAD: &str = "/sys/kernel/debug/rknpu/load";
+
+/// The mean of the per-core percentages in an RKNPU load line (`NPU load:
+/// Core0: 15%, Core1:  0%,` or `NPU load:  43%,`), clamped to 0-100. `None`
+/// when it holds none, so a missing reading never reads as 0.
+fn parse_rknpu_load(text: &str) -> Option<f64> {
+    // The number that ends each segment before a `%`.
+    let loads: Vec<f64> = text
+        .split('%')
+        .filter_map(|seg| {
+            let digits = seg.len() - seg.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+            seg[seg.len() - digits..].parse().ok()
+        })
+        .collect();
+    (!loads.is_empty()).then(|| (loads.iter().sum::<f64>() / loads.len() as f64).clamp(0.0, 100.0))
 }
 
 /// The Linux thermal class directory.
@@ -345,6 +431,37 @@ mod tests {
         // zone0 has no reading, so the next zone in numeric order (2, not 10) is
         // primary.
         assert_eq!(primary_thermal_c(dir.path()), Some(47.5));
+    }
+
+    #[test]
+    fn the_npu_load_is_the_mean_of_its_cores() {
+        let tri = "NPU load:  Core0: 15%, Core1:  0%, Core2: 30%,\n";
+        assert_eq!(parse_rknpu_load(tri), Some(15.0));
+        assert_eq!(parse_rknpu_load("NPU load:  43%,\n"), Some(43.0));
+        assert_eq!(parse_rknpu_load("NPU load: unknown\n"), None);
+    }
+
+    /// A read that hangs is given up on, and no second one is stacked behind
+    /// it; once it returns, reads work again.
+    #[tokio::test]
+    async fn a_hung_host_read_costs_one_thread_and_no_caller() {
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let one = || Map::from_iter([("k".to_string(), json!(1))]);
+        let started = std::time::Instant::now();
+        let hung = bounded_read(&RUNNING, move || {
+            let _ = held.recv();
+            Map::new()
+        })
+        .await;
+        assert!(hung.is_empty());
+        assert!(started.elapsed() < PROBE_TIMEOUT * 2);
+        assert!(bounded_read(&RUNNING, one).await.is_empty());
+        drop(release);
+        while RUNNING.load(Ordering::Acquire) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(bounded_read(&RUNNING, one).await["k"], json!(1));
     }
 
     #[test]

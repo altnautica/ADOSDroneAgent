@@ -32,6 +32,7 @@ pub mod probe;
 pub mod profile;
 pub mod proxy;
 pub mod proxy_auth;
+pub mod readings;
 pub mod routes;
 pub mod routing;
 pub mod runtime_mode;
@@ -40,6 +41,7 @@ pub mod serve;
 pub mod service_control;
 pub mod sidecar;
 pub mod state;
+pub mod ttl_cache;
 pub mod vehicle_guard;
 pub mod wfb_pair_state;
 

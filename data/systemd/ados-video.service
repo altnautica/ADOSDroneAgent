@@ -21,13 +21,8 @@ StartLimitIntervalSec=0
 # observable per unit (the slice sets MemoryAccounting=yes).
 Slice=ados.slice
 Type=simple
-# The native video orchestrator is the only implementation; the standalone
-# Python video service was removed once the binary was bench-validated. Three
-# Python modules under services/video stay, each with a live consumer: mediamtx
-# (the ground-station manager), camera_mgr (the HAL camera CLI and the demo
-# pipeline), and the sei_* pair, which this binary spawns by module name. The
-# pipeline, encoder and local_tap modules named here previously are deleted --
-# the native service owns all three paths.
+# The native video orchestrator is the only implementation; no Python module
+# takes part in the pipeline.
 #
 # There is no `mkdir -p /run/ados` here. It could never run: ReadWritePaths=
 # lists /run/ados without a `-` prefix, so an absent path aborts namespace setup

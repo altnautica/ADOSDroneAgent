@@ -354,7 +354,7 @@ fn detail_label(key: &str) -> String {
         serde_json::from_str::<Spec>(include_str!(
             "../../../../web-shared/src/cockpit-spec/flight-state.json"
         ))
-        .expect("flight-state.json")
+        .expect("the embedded flight-state.json parses")
         .position_unverified_labels
     });
     LABELS

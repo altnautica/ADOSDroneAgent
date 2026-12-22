@@ -128,11 +128,10 @@ pub struct ModemConfigUpdate {
 /// `ados-net` command socket (the daemon persists the config sidecar through its
 /// live modem manager; its poll loop reconciles the live session), then returns
 /// the modem view — the SAME `_modem_view()` body the GET route serves over the
-/// freshly-persisted config (config file + the store's `net.modem_usage` overlay).
+/// freshly-persisted config.
 /// A failed configure maps to the 500 `E_MODEM_CONFIGURE_FAILED`; an
 /// unreachable socket → 503.
 pub async fn put_network_modem(
-    State(state): State<AppState>,
     Json(update): Json<ModemConfigUpdate>,
 ) -> crate::routes::wire::Reply<crate::routes::gs_network::ModemView> {
     // The APN is spliced into an AT command line on the modem's fallback path,
@@ -174,5 +173,5 @@ pub async fn put_network_modem(
 
     // The configure persisted the sidecar; the response is the modem view over the
     // freshly-persisted config (the same helper the GET route uses).
-    Ok(Json(crate::routes::gs_network::modem_view(&state).await))
+    Ok(Json(crate::routes::gs_network::modem_view().await))
 }

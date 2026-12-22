@@ -4,7 +4,7 @@
 //! the process group it owns.
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -48,10 +48,14 @@ impl KernelMonitorBackend {
         }
     }
 
+    /// The live radio. A panic elsewhere while the lock was held leaves the
+    /// handles valid, so a poisoned lock is still served.
+    fn live(&self) -> MutexGuard<'_, Option<Live>> {
+        self.live.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn iface(&self) -> Result<String, RadioError> {
-        self.live
-            .lock()
-            .unwrap()
+        self.live()
             .as_ref()
             .map(|l| l.iface.clone())
             .ok_or(RadioError::NotUp)
@@ -196,7 +200,7 @@ impl RadioBackend for KernelMonitorBackend {
                 }
             };
         let data_stats = processes.lock().await.data_stats();
-        *self.live.lock().unwrap() = Some(Live {
+        *self.live() = Some(Live {
             iface: iface.to_string(),
             processes: processes.clone(),
             data_stats,
@@ -244,7 +248,7 @@ impl RadioBackend for KernelMonitorBackend {
     /// the retained trio, so a hop never reverts a pinned tier.
     async fn restart_planes(&self) -> Result<(), RadioError> {
         let (processes, link) = {
-            let live = self.live.lock().unwrap();
+            let live = self.live();
             let live = live.as_ref().ok_or(RadioError::NotUp)?;
             (live.processes.clone(), live.link.clone())
         };
@@ -257,7 +261,7 @@ impl RadioBackend for KernelMonitorBackend {
     }
 
     async fn stop_planes(&self) -> Result<(), RadioError> {
-        let live = self.live.lock().unwrap().take();
+        let live = self.live().take();
         if let Some(live) = live {
             live.processes.lock().await.kill_all().await;
         }
@@ -269,9 +273,7 @@ impl RadioBackend for KernelMonitorBackend {
     /// receivers feed. The drone runs no video receiver.
     async fn plane_stats(&self) -> PlaneStats {
         let handles = self
-            .live
-            .lock()
-            .unwrap()
+            .live()
             .as_ref()
             .map(|l| (l.data_stats.clone(), l.link.clone(), l.usb_speed_mbps));
         let Some((data_stats, link, usb_speed_mbps)) = handles else {
@@ -289,7 +291,7 @@ impl RadioBackend for KernelMonitorBackend {
     /// Kill the process group, then put the adapter back in managed mode so it
     /// is not left stuck in monitor.
     async fn shut_down(&self) -> Result<(), RadioError> {
-        let live = self.live.lock().unwrap().take();
+        let live = self.live().take();
         if let Some(live) = live {
             live.processes.lock().await.kill_all().await;
             adapter::set_managed_mode(&live.iface).await;
@@ -302,7 +304,7 @@ impl RadioBackend for KernelMonitorBackend {
     async fn detect(&self, cfg: &WfbConfig) -> Detection {
         let outcome = adapter::detect_all(&cfg.interface).await;
         let roles_cfg =
-            crate::config::RadioAdaptersConfig::load_from(Path::new(crate::daemon::CONFIG_YAML));
+            crate::config::RadioAdaptersConfig::load_from(&ados_protocol::paths::config_path());
         let plan = adapter::AdapterPlan::new(adapter::resolve_roles(
             &outcome.verified(),
             &roles_cfg,

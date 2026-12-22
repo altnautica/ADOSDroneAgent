@@ -29,7 +29,7 @@ fn mission(state: &str, seq: u16, items: Vec<MissionItem>) -> MissionIn {
     MissionIn {
         state: state.into(),
         seq: Some(seq),
-        items,
+        items: items.into(),
         wire: json!({"state": state, "seq": seq}),
     }
 }

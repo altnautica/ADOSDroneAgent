@@ -18,6 +18,7 @@
 //! Only cameras and layers named in the view demand are computed.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 
@@ -39,7 +40,7 @@ const ORBIT_POINTS: usize = 36;
 /// A marker this much above the ground gets a ground point.
 const AIRBORNE_M: f64 = 1.0;
 
-/// One mission item as the state snapshot carries it.
+/// One navigation item of the mission.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MissionItem {
     pub seq: u16,
@@ -55,7 +56,7 @@ pub struct MissionIn {
     /// `none|loaded|active|paused|complete|returning`.
     pub state: String,
     pub seq: Option<u16>,
-    pub items: Vec<MissionItem>,
+    pub items: Arc<[MissionItem]>,
     /// The whole mission-state object, copied into the frame.
     pub wire: Value,
 }

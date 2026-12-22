@@ -27,6 +27,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use ados_control_core::ipc::logd_client::HwRow;
+use ados_control_core::readings::round1;
 use ados_control_core::state::AppState;
 
 mod janitor;
@@ -251,10 +252,6 @@ fn fs_usage(path: &Path) -> Option<(u64, u64)> {
 #[cfg(not(target_os = "linux"))]
 fn fs_usage(_path: &Path) -> Option<(u64, u64)> {
     None
-}
-
-fn round1(v: f64) -> f64 {
-    (v * 10.0).round() / 10.0
 }
 
 #[cfg(test)]

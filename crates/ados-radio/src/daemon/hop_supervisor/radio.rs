@@ -6,7 +6,10 @@
 //! decision code runs there unchanged.
 
 use std::collections::BTreeSet;
+use std::future::Future;
 
+use ados_protocol::ipc::supervise::bind_until;
+use ados_protocol::shutdown::Shutdown;
 use async_trait::async_trait;
 
 use crate::backend::DynBackend;
@@ -80,12 +83,40 @@ pub(crate) struct LoopbackControl {
 }
 
 impl LoopbackControl {
-    /// A control plane that sends from a fresh ephemeral socket. `iface`
-    /// labels the radio in logs.
-    pub(crate) async fn bind(iface: &str, backend: DynBackend) -> std::io::Result<Self> {
-        Ok(Self {
+    /// A control plane that sends from a fresh ephemeral socket, or `None` when
+    /// `cancel` fires first. A failed bind (fd pressure) is retried until it
+    /// succeeds, so hopping, beacons and capability adverts come back on their
+    /// own instead of waiting for the next radio respawn. `iface` labels the
+    /// radio in logs.
+    pub(crate) async fn bind(iface: &str, backend: DynBackend, cancel: &Shutdown) -> Option<Self> {
+        Self::bind_with(iface, backend, cancel, || {
+            tokio::net::UdpSocket::bind("0.0.0.0:0")
+        })
+        .await
+    }
+
+    /// [`bind`](Self::bind) over an injected socket bind.
+    pub(super) async fn bind_with<F, Fut>(
+        iface: &str,
+        backend: DynBackend,
+        cancel: &Shutdown,
+        bind: F,
+    ) -> Option<Self>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = std::io::Result<tokio::net::UdpSocket>>,
+    {
+        let mut logged = false;
+        let send = bind_until(cancel, bind, |e| {
+            if !logged {
+                logged = true;
+                tracing::warn!(iface, error = %e, "hop_control_socket_bind_failed_retrying");
+            }
+        })
+        .await?;
+        Some(Self {
             iface: iface.to_string(),
-            send: Some(tokio::net::UdpSocket::bind("0.0.0.0:0").await?),
+            send: Some(send),
             backend: Some(backend),
         })
     }

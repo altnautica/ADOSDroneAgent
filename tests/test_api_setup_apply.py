@@ -153,17 +153,101 @@ def test_apply_unknown_top_level_field_is_ignored(client) -> None:
     assert data["sections"] == {}
 
 
-def test_apply_network_writes_to_live_config(client, agent_app) -> None:
+@pytest.fixture
+def wifi_daemon(monkeypatch):
+    """A stand-in for the network daemon's command socket: ``serve(reply)``
+    answers one request and returns the list the request lands in."""
+    import json
+    import socket
+    import tempfile
+    import threading
+
+    with tempfile.TemporaryDirectory(dir="/tmp") as run_dir:
+        monkeypatch.setenv("ADOS_RUN_DIR", run_dir)
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(f"{run_dir}/wifi-cmd.sock")
+        listener.listen(1)
+        requests: list[dict] = []
+
+        def serve(reply: dict) -> list[dict]:
+            def _answer() -> None:
+                conn, _ = listener.accept()
+                with conn:
+                    requests.append(json.loads(conn.makefile().readline()))
+                    conn.sendall(json.dumps(reply).encode() + b"\n")
+
+            threading.Thread(target=_answer, daemon=True).start()
+            return requests
+
+        yield serve
+        listener.close()
+
+
+@pytest.mark.posix
+def test_apply_network_joins_wifi_through_the_daemon(client, agent_app, wifi_daemon) -> None:
+    requests = wifi_daemon({"ok": True, "joined": True, "ip": "10.0.0.7", "error": None})
     resp = client.post(
         "/api/v1/setup/apply",
-        json={"network": {"wifi_ssid": "mycompany-wifi", "hotspot_enabled": False}},
+        json={
+            "network": {
+                "wifi_ssid": " field-net ",
+                "wifi_password": "hunter2222",
+                "hotspot_enabled": True,
+            }
+        },
     )
     assert resp.status_code == 200
     data = resp.json()
     assert data["overall"] is True
     assert data["sections"]["network"]["ok"] is True
-    assert agent_app.config.network.wifi_client.ssid == "mycompany-wifi"
+    assert data["sections"]["wifi"]["data"] == {"joined": True, "ip": "10.0.0.7"}
+    assert requests == [
+        {"op": "wifi_join", "ssid": "field-net", "passphrase": "hunter2222", "force": False}
+    ]
+    assert agent_app.config.network.hotspot.enabled is True
+    assert "hunter2222" not in resp.text
+
+
+@pytest.mark.posix
+def test_a_refused_wifi_join_fails_the_batch_and_restores_the_config(
+    client, agent_app, wifi_daemon
+) -> None:
+    wifi_daemon({"ok": True, "joined": False, "error": "station_busy_ap_active"})
+    resp = client.post(
+        "/api/v1/setup/apply",
+        json={
+            "network": {"wifi_ssid": "field-net", "hotspot_enabled": True},
+            "advanced": {"log_level": "debug"},
+        },
+    )
+    data = resp.json()
+    assert data["overall"] is False
+    assert data["sections"]["wifi"]["ok"] is False
+    assert "access point" in data["sections"]["wifi"]["message"]
+    assert data["rolled_back"] == ["advanced", "network"]
     assert agent_app.config.network.hotspot.enabled is False
+    assert agent_app.config.logging.level != "debug"
+
+
+@pytest.mark.posix
+def test_a_wifi_join_without_the_network_daemon_is_not_reported_as_applied(
+    client, monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setenv("ADOS_RUN_DIR", str(tmp_path))
+    resp = client.post("/api/v1/setup/apply", json={"network": {"wifi_ssid": "field-net"}})
+    data = resp.json()
+    assert data["overall"] is False
+    assert "did not answer" in data["sections"]["wifi"]["message"]
+
+
+def test_a_wifi_password_without_a_network_name_is_refused(client) -> None:
+    resp = client.post(
+        "/api/v1/setup/apply", json={"network": {"wifi_password": "hunter2222"}}
+    )
+    data = resp.json()
+    assert data["overall"] is False
+    assert data["sections"]["network"]["ok"] is False
+    assert "wifi" not in data["sections"]
 
 
 def test_apply_advanced_log_level_persists_to_logging_config(

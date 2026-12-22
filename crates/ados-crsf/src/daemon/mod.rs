@@ -49,7 +49,6 @@ use crate::sources::{ChannelSourceMode, SourceMerge};
 use crate::transport::{open_serial, run_rx, run_tx, TelemetryState, WireCounters, CRSF_BAUD};
 use ados_crsf_codec::link::{derive_state, LaneState, LinkInputs};
 
-const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 const PROFILE_CONF: &str = "/etc/ados/profile.conf";
 /// Sidecar heartbeat cadence while the lane runs.
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
@@ -117,7 +116,7 @@ async fn serve() {
     }
 
     run_until_shutdown(
-        Path::new(CONFIG_YAML),
+        &ados_protocol::paths::config_path(),
         Path::new(PROFILE_CONF),
         shutdown_rx,
         reload,

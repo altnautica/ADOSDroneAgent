@@ -109,6 +109,9 @@ impl VehicleState {
                 "channels": self.rc_channels,
                 "rssi": self.rc_rssi,
             },
+            // One entry per output port, ordered by port; empty until the FC
+            // sends SERVO_OUTPUT_RAW.
+            "servo_outputs": self.servo_outputs.to_wire(now),
             "throttle": self.throttle,
             "last_heartbeat": self.last_heartbeat,
             "last_update": self.last_update,

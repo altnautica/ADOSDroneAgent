@@ -8,8 +8,8 @@ use super::*;
 ///
 /// `entrypoint` names the bundle the GCS loads into an iframe or inline. It
 /// may be omitted only when the half contributes nothing rendered from a
-/// bundle (no `panels`, `tabs`, `agent_pages` or `node_surfaces`), so a
-/// parameters- or skills-only half needs no bundle at all.
+/// bundle (no `panels`, `tabs`, `agent_pages`, `node_surfaces` or
+/// `node_home_tabs`), so a parameters- or skills-only half needs no bundle at all.
 #[derive(Debug, Clone, Deserialize)]
 pub struct GcsBlock {
     #[serde(default)]
@@ -42,6 +42,11 @@ impl GcsBlock {
     /// The node surfaces this half contributes.
     pub fn node_surfaces(&self) -> Vec<NodeSurface> {
         self.contribution("node_surfaces").unwrap_or_default()
+    }
+
+    /// The node home page tabs this half contributes.
+    pub fn node_home_tabs(&self) -> Vec<NodeHomeTab> {
+        self.contribution("node_home_tabs").unwrap_or_default()
     }
 
     pub(super) fn validate_contributions(&self) -> Result<(), ManifestError> {
@@ -101,6 +106,24 @@ impl GcsBlock {
                 )));
             }
         }
+        let tabs: Vec<NodeHomeTab> = self.contribution("node_home_tabs")?;
+        let mut tab_ids: BTreeSet<&str> = BTreeSet::new();
+        for tab in &tabs {
+            validate_contribution_id("gcs.contributes.node_home_tabs", &tab.id)?;
+            validate_title("gcs.contributes.node_home_tabs", &tab.id, &tab.title)?;
+            if let Some(profiles) = &tab.profile {
+                validate_profile_list(
+                    &format!("gcs.contributes.node_home_tabs[{}].profile", tab.id),
+                    profiles,
+                )?;
+            }
+            if !tab_ids.insert(tab.id.as_str()) {
+                return Err(ManifestError(format!(
+                    "gcs.contributes.node_home_tabs id {:?} appears twice",
+                    tab.id
+                )));
+            }
+        }
         Ok(())
     }
 
@@ -119,8 +142,13 @@ impl GcsBlock {
 
 /// The GCS contribution lists rendered from the half's bundle (an iframe or
 /// an inline module); declaring any of them requires `gcs.entrypoint`.
-pub(super) const GCS_BUNDLE_CONTRIBUTIONS: &[&str] =
-    &["panels", "tabs", "agent_pages", "node_surfaces"];
+pub(super) const GCS_BUNDLE_CONTRIBUTIONS: &[&str] = &[
+    "panels",
+    "tabs",
+    "agent_pages",
+    "node_surfaces",
+    "node_home_tabs",
+];
 
 /// The free-form GCS contribution lists the detail projection carries through
 /// unchanged, in the order they are emitted.
@@ -161,6 +189,10 @@ pub fn gcs_block_json(manifest: &PluginManifest) -> Option<serde_json::Value> {
     map.insert(
         "node_surfaces".to_string(),
         serde_json::to_value(gcs.node_surfaces()).unwrap_or_default(),
+    );
+    map.insert(
+        "node_home_tabs".to_string(),
+        serde_json::to_value(gcs.node_home_tabs()).unwrap_or_default(),
     );
     let locales = gcs
         .extra

@@ -362,6 +362,57 @@ async fn config_put_of_a_mavlink_key_off_the_link_passes_while_armed() {
     }
 }
 
+/// Swarm setpoints would take an aircraft in guided flight, so no form of the
+/// write turns them on while armed; every form that turns them off goes through.
+#[tokio::test]
+async fn swarm_can_be_turned_off_but_not_on_while_armed() {
+    let forms = |v: &str| {
+        [
+            format!(r#"{{"key":"swarm.enabled","value":{v}}}"#),
+            format!(r#"{{"key":"swarm","value":{{"mode":"formation","enabled":{v}}}}}"#),
+            format!(r#"{{"swarm":{{"enabled":{v}}},"ui":{{"theme":"dark"}}}}"#),
+        ]
+    };
+    for value in ["true", r#""true""#, r#""on""#, r#""1""#] {
+        for body in forms(value) {
+            let (status, hits) = send_armed("PUT", "/api/config", &body).await;
+            assert_eq!((status, hits), (StatusCode::CONFLICT, 0), "{body}");
+        }
+    }
+    for value in ["false", r#""false""#, r#""off""#, "0"] {
+        for body in forms(value) {
+            let (status, hits) = send_armed("PUT", "/api/config", &body).await;
+            assert_eq!((status, hits), (StatusCode::OK, 1), "{body}");
+        }
+    }
+    let forced = r#"{"key":"swarm.enabled","value":true,"force":true}"#;
+    let (status, hits) = send_armed("PUT", "/api/config", forced).await;
+    assert_eq!((status, hits), (StatusCode::OK, 1));
+    // A disarmed vehicle takes the write.
+    let (_dir, state) = state_for_profile("drone");
+    state.state.set_snapshot_for_test(json!({"armed": false}));
+    let router = guarded_router(state, Arc::new(AtomicUsize::new(0)));
+    let (status, _) = send(router, "PUT", "/api/config", &forms("true")[0]).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// A guarded key is refused inside a parent object as it is on its own, and a
+/// parent's other keys are not mistaken for it.
+#[tokio::test]
+async fn a_parent_object_carrying_a_guarded_key_is_refused_while_armed() {
+    let body = r#"{"key":"mavlink","value":{"baud_rate":921600}}"#;
+    let (status, _) = send_armed("PUT", "/api/config", body).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    for body in [
+        r#"{"key":"mavlink","value":{"route_aware":true}}"#,
+        r#"{"key":"swarm.enabled_note","value":true}"#,
+        r#"{"key":"swarm.default_spacing","value":15}"#,
+    ] {
+        let (status, _) = send_armed("PUT", "/api/config", body).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+}
+
 #[tokio::test]
 async fn lora_region_change_is_refused_while_armed() {
     let (status, hits) = send_armed("PUT", "/api/v1/lora", r#"{"region":"EU"}"#).await;

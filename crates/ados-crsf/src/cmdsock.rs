@@ -62,7 +62,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ados_protocol::ipc::{bind_command_socket, serve_rpc};
+use ados_protocol::ipc::serve_rpc_supervised;
+use ados_protocol::shutdown::Shutdown;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
@@ -187,22 +188,25 @@ struct Request {
     module: Option<String>,
 }
 
-/// Bind the command socket and serve one-shot requests until the listener
-/// errors. Run as its own task from the service main loop.
-pub async fn serve(state: CmdState, sock_path: &Path) -> std::io::Result<()> {
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "crsf command socket listening");
-
-    serve_rpc(listener, MAX_REQUEST_BYTES, move |req: Vec<u8>| {
-        let state = state.clone();
-        async move {
-            let resp = dispatch(&req, &state).await;
-            serde_json::to_vec(&resp)
-                .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
-        }
-    })
+/// Serve one-shot requests on the command socket until `shutdown` fires. Run as
+/// its own task from the service main loop. A failed bind is retried until it
+/// succeeds.
+pub async fn serve(state: CmdState, sock_path: &Path, shutdown: Shutdown) {
+    serve_rpc_supervised(
+        "crsf-cmd",
+        sock_path,
+        MAX_REQUEST_BYTES,
+        move |req: Vec<u8>| {
+            let state = state.clone();
+            async move {
+                let resp = dispatch(&req, &state).await;
+                serde_json::to_vec(&resp)
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
+            }
+        },
+        shutdown,
+    )
     .await;
-    Ok(())
 }
 
 /// A request that has been parsed + field-validated and is ready to apply.

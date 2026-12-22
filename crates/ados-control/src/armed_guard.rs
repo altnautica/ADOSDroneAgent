@@ -23,7 +23,8 @@
 //! - body-scoped: `POST /api/v1/setup/apply` carrying a `profile`, `wfb`,
 //!   `network` or `regulatory` section, and `PUT /api/config` of a profile,
 //!   role, radio, regulatory or flight-controller link key (`mavlink.source`,
-//!   `serial_port`, `baud_rate`, `system_id`, `component_id`), and
+//!   `serial_port`, `baud_rate`, `system_id`, `component_id`) or one that
+//!   turns `swarm.enabled` on (turning it off is always allowed), and
 //!   `POST /api/video/config` carrying a link-tuning knob (FEC, MCS, preset,
 //!   link tier, adaptive switch).
 //!
@@ -153,10 +154,40 @@ fn apply_body_is_guarded(body: &Value) -> bool {
         .any(|section| body.get(*section).is_some_and(|v| !v.is_null()))
 }
 
+/// Config switches refused only when the write turns them on: enabling the
+/// swarm layer hands an aircraft in guided flight to its velocity setpoints
+/// within seconds, while turning it off must work at any moment.
+const GUARDED_CONFIG_ENABLES: &[&str] = &["swarm.enabled"];
+
+/// The value a config write puts at the dotted `path`: the write's own value
+/// when it names `path`, the nested one when it writes a parent object or (with
+/// no `key`) a whole document.
+fn written_at<'a>(body: &'a Value, path: &str) -> Option<&'a Value> {
+    let (root, rest) = match body.get("key").and_then(Value::as_str) {
+        None => (body, path),
+        Some(key) => {
+            let rest = path.strip_prefix(key)?;
+            if rest.is_empty() {
+                return body.get("value").or(Some(&Value::Null));
+            }
+            (body.get("value")?, rest.strip_prefix('.')?)
+        }
+    };
+    rest.split('.').try_fold(root, |node, part| node.get(part))
+}
+
+/// Whether `value` reads as on, by the coercion the config route applies.
+fn turns_on(value: &Value) -> bool {
+    ados_config::schema::coerce(value, &Value::Bool(false)) == Ok(Value::Bool(true))
+}
+
 fn config_body_is_guarded(body: &Value) -> bool {
-    body.get("key")
-        .and_then(Value::as_str)
-        .is_some_and(|key| GUARDED_CONFIG_KEYS.contains(&key))
+    GUARDED_CONFIG_KEYS
+        .iter()
+        .any(|path| written_at(body, path).is_some())
+        || GUARDED_CONFIG_ENABLES
+            .iter()
+            .any(|path| written_at(body, path).is_some_and(turns_on))
 }
 
 /// A LoRa write that changes the region (the plan the lane transmits under).

@@ -19,10 +19,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+use ados_control_core::readings::{round1, round_int, signal_num, BYTES_PER_GB, BYTES_PER_MB};
 use ados_control_core::state::AppState;
-
-const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
-const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
 /// `GET /api/system`: the host resource snapshot. Every reading is null in the
 /// degraded shape, which alone carries `available: false`.
@@ -59,11 +57,11 @@ pub struct SystemResources {
 /// shaped as the same signal map, so the surface reports real numbers instead of
 /// the all-zero default. Only when both are empty does it serve the degraded shape.
 pub async fn get_system_resources(State(state): State<AppState>) -> Json<SystemResources> {
-    let signals = match state.logd.latest_hw_signals().await {
-        Some(s) => s,
-        None => ados_control_core::hw_local::collect_signals(),
-    };
-    Json(derive_system(&signals).unwrap_or_else(degraded))
+    let signals = ados_control_core::hw_local::hw_signals(&state.logd).await;
+    // The per-sensor temperatures are read off sysfs, so off the reactor.
+    let body =
+        ados_control_core::probe::offload(move || signals.as_deref().and_then(derive_system));
+    Json(body.await.flatten().unwrap_or_else(degraded))
 }
 
 /// Map merged hardware signals to the `/api/system` 14-field shape, or `None`
@@ -232,40 +230,6 @@ fn cpu_count() -> Value {
     }
 }
 
-/// A numeric signal value, or `None` if absent / non-numeric (a JSON `bool` is
-/// not a `Number`, so it is excluded).
-fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64> {
-    match signals.get(key) {
-        Some(Value::Number(n)) => n.as_f64(),
-        _ => None,
-    }
-}
-
-/// Round to one decimal place.
-fn round1(v: f64) -> f64 {
-    (v * 10.0).round() / 10.0
-}
-
-/// Round to the nearest integer with round-half-to-even (banker's rounding),
-/// the rounding the MB conversions use on the wire.
-fn round_int(v: f64) -> i64 {
-    let floor = v.floor();
-    let diff = v - floor;
-    let rounded = if diff < 0.5 {
-        floor
-    } else if diff > 0.5 {
-        floor + 1.0
-    } else {
-        let f = floor as i64;
-        if f % 2 == 0 {
-            floor
-        } else {
-            floor + 1.0
-        }
-    };
-    rounded as i64
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,13 +336,5 @@ mod tests {
         assert_eq!(d["cpu_percent"], Value::Null);
         assert_eq!(d["available"], json!(false));
         assert_eq!(d["temperatures"], json!({}));
-    }
-
-    #[test]
-    fn round_int_is_banker_s_rounding() {
-        assert_eq!(round_int(0.5), 0); // ties to even
-        assert_eq!(round_int(1.5), 2);
-        assert_eq!(round_int(2.5), 2);
-        assert_eq!(round_int(2.4), 2);
     }
 }

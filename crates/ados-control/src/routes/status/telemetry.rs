@@ -70,6 +70,11 @@ pub(crate) fn project_telemetry(snapshot: Option<Value>) -> Value {
                     projected.insert("relayed_link".into(), relayed_link_summary(block));
                 }
             }
+            if let Some(mission) = projected.get_mut("mission").and_then(Value::as_object_mut) {
+                for key in MISSION_PLAN_KEYS {
+                    mission.remove(key);
+                }
+            }
             if !projected.contains_key("home_distance") {
                 if let Some(d) = home_distance_m(&projected) {
                     projected.insert("home_distance".into(), json!(d));
@@ -80,6 +85,11 @@ pub(crate) fn project_telemetry(snapshot: Option<Value>) -> Value {
         _ => json!({}),
     }
 }
+
+/// The parts of the `mission` block that describe the stored plan rather than
+/// the flight of it. A long plan would dominate a body polled at several hertz
+/// over a relay; `GET /api/v1/mission` serves it.
+const MISSION_PLAN_KEYS: [&str; 4] = ["items", "speeds", "items_truncated", "rev"];
 
 /// A local position older than this does not place the aircraft.
 const LOCAL_FRESH_MS: u64 = 2000;
@@ -110,7 +120,7 @@ pub(crate) fn home_distance_m(t: &Map<String, Value>) -> Option<f64> {
             // ArduPilot's own earth model, so this reads as the FC's own
             // home distance does.
             let home = ados_protocol::geo::LocalTangent::new(hlat, hlon, 0.0);
-            return Some(round_dm(home.distance_m(lat, lon)));
+            return Some(round1(home.distance_m(lat, lon)));
         }
     }
     let lp = t.get("local_position").filter(|l| {
@@ -121,11 +131,7 @@ pub(crate) fn home_distance_m(t: &Map<String, Value>) -> Option<f64> {
     let ned = home.get("local_ned").and_then(Value::as_array)?;
     let dn = num(lp.get("x"))? - num(ned.first())?;
     let de = num(lp.get("y"))? - num(ned.get(1))?;
-    Some(round_dm(dn.hypot(de)))
-}
-
-fn round_dm(m: f64) -> f64 {
-    (m * 10.0).round() / 10.0
+    Some(round1(dn.hypot(de)))
 }
 
 /// The compact provenance block published alongside a relayed reading.
@@ -215,6 +221,10 @@ pub(crate) struct FcLiveness {
     /// available. Unlike `fc_variant` it distinguishes the MAVLink pair
     /// ArduPilot vs PX4, so a consumer can badge all four families.
     pub fc_firmware: Value,
+    /// The router's verdict that a flight controller is there: a live
+    /// HEARTBEAT, or an MSP board (which never sends one) evidenced on an open
+    /// transport. False when the port is open but nothing on it is an FC.
+    pub fc_reachable: bool,
 }
 
 /// Read the FC-liveness extras out of a snapshot. An absent snapshot or absent
@@ -271,18 +281,9 @@ pub(crate) fn fc_liveness_from_snapshot(snapshot: Option<&Value>) -> FcLiveness 
             .cloned()
             .filter(|v| !v.is_null())
             .unwrap_or_else(|| json!("unknown")),
+        fc_reachable: obj
+            .and_then(|m| m.get("fc_reachable"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     }
-}
-
-/// A truthful "the FC is reachable" signal. Unlike the heartbeat-gated
-/// `fc_connected`, this is also true for a detected MSP FC on an open transport:
-/// a Betaflight/iNav board never emits a MAVLink heartbeat, yet it is present
-/// and reachable over the byte-pipe (identified by its USB descriptor or a
-/// recent MSP frame sniff). It is false when the port is open but no FC is
-/// evidenced (no heartbeat and no MSP), and when there is no transport at all —
-/// it never claims a link that is not there.
-pub(crate) fn derive_fc_reachable(liveness: &FcLiveness) -> bool {
-    liveness.mavlink_alive
-        || (liveness.transport_open
-            && (!liveness.fc_variant.is_null() || liveness.fc_link_hint == json!("msp_detected")))
 }

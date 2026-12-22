@@ -99,7 +99,7 @@ fn mission_target(w: &mut World, seq: u32, total: u32, cmd: u16, ned: Option<[f6
                     "target": {"seq": seq, "cmd": cmd, "ned": ned},
                     "rev": 1, "uploads_seen": 0, "items": []},
     });
-    let m = crate::router_state::mission_of(snapshot);
+    let m = super::harness::router_feed(snapshot);
     w.p.on_feed(crate::router_state::MISSION_TOPIC, &m, w.now);
     w.collect();
 }

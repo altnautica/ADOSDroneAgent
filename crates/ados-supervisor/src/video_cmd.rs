@@ -153,10 +153,9 @@ async fn dispatch(req: &[u8], pm: &dyn ProcessManager) -> Value {
             "reason": "owner_conflict: a plugin source write cannot claim the operator owner",
         });
     }
-    let Some(cameras) = parsed.get("cameras").filter(|c| c.is_array()) else {
+    let Some((cameras, legs)) = parsed.get("cameras").and_then(|c| Some((c, c.as_array()?))) else {
         return json!({"ok": false, "error": "E_ARGS", "reason": "cameras must be an array"});
     };
-    let legs = cameras.as_array().expect("filtered on is_array");
     if legs.is_empty() {
         return json!({"ok": false, "error": "E_ARGS", "reason": "cameras must not be empty"});
     }

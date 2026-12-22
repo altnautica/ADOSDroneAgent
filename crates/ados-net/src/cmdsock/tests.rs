@@ -310,6 +310,7 @@ async fn a_lone_wifi_manager_refuses_the_uplink_daemon_ops() {
         &br#"{"op":"ap_config","enabled":true}"#[..],
         &br#"{"op":"eth_config","mode":"dhcp"}"#[..],
         &br#"{"op":"modem_config","enabled":false}"#[..],
+        &br#"{"op":"modem_status"}"#[..],
     ] {
         let v = dispatch_wifi_client(line, &wifi).await;
         assert_eq!(v["ok"], false);

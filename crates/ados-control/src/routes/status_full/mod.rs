@@ -65,17 +65,16 @@
 //! params and never mutates.
 
 use ados_control_core::state::AppState;
+use ados_control_core::ttl_cache::TtlCache;
 use ados_protocol::wfb_status::build_radio_block;
 use axum::extract::State;
 use axum::Json;
 use serde_json::json;
 use serde_json::Map;
 use serde_json::Value;
-use std::future::Future;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
-use std::time::Instant;
 use std::time::SystemTime;
 
 mod blocks;
@@ -124,15 +123,9 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
     // the GCS rendered a healthy idle node. The fallback is the same
     // `crate::hw_local` read the sibling route uses; when neither source answers
     // `derive_health` emits nulls rather than numbers.
-    let signals = match state.logd.latest_hw_signals().await {
-        Some(s) => Some(s),
-        None => {
-            let local = ados_control_core::hw_local::collect_signals();
-            (!local.is_empty()).then_some(local)
-        }
-    };
-    let health = crate::routes::status::derive_health(signals.as_ref());
-    let resources = derive_resources_subset(signals.as_ref());
+    let signals = ados_control_core::hw_local::hw_signals(&state.logd).await;
+    let health = crate::routes::status::derive_health(signals.as_deref());
+    let resources = derive_resources_subset(signals.as_deref());
 
     // --- Services + sidecar folds, shared by concurrent pollers (2 s TTL) ---
     let run_dir = state.paths.run_dir.clone();
@@ -169,8 +162,6 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
     let (npu_tops, has_accelerator, perception_tier, offload_target) =
         crate::routes::status::perception_fields(&board, detector);
 
-    // Derived before the fields below move `fc_liveness`'s values out.
-    let fc_reachable = super::status::derive_fc_reachable(&fc_liveness);
     let presence = presence::presence_flags(
         &resolved_profile,
         &presence::PresenceDirs {
@@ -223,7 +214,7 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
         // The honest connected-or-reachable verdict, and the protocol family it
         // was identified as: a healthy MSP flight controller never emits a
         // MAVLink heartbeat, so `fc_connected` alone reads it as absent.
-        fc_reachable,
+        fc_reachable: fc_liveness.fc_reachable,
         fc_variant: fc_liveness.fc_variant,
         // The firmware family, named the same way `/api/status` and the cloud
         // heartbeat name it, so a LAN-only node carries its ArduPilot/PX4 badge.
@@ -288,40 +279,7 @@ fn config_agent_profile(config_path: &Path) -> String {
 const SLOW_BLOCKS_TTL: Duration = Duration::from_secs(2);
 
 /// The process-wide cache behind [`get_full_status`].
-static SLOW_BLOCKS: TtlCache = TtlCache::new();
-
-/// A single-flight TTL cache for one JSON value. The lock is held across the
-/// computation, so concurrent callers on a cold or expired slot wait for the
-/// one computation in flight instead of starting their own.
-struct TtlCache {
-    slot: tokio::sync::Mutex<Option<(Instant, Value)>>,
-}
-
-impl TtlCache {
-    const fn new() -> Self {
-        Self {
-            slot: tokio::sync::Mutex::const_new(None),
-        }
-    }
-
-    /// The cached value when it is younger than `ttl`, else the result of
-    /// `compute`, stored for the next caller.
-    async fn get_or_compute<F, Fut>(&self, ttl: Duration, compute: F) -> Value
-    where
-        F: FnOnce() -> Fut,
-        Fut: Future<Output = Value>,
-    {
-        let mut slot = self.slot.lock().await;
-        if let Some((at, value)) = slot.as_ref() {
-            if at.elapsed() < ttl {
-                return value.clone();
-            }
-        }
-        let value = compute().await;
-        *slot = Some((Instant::now(), value.clone()));
-        value
-    }
-}
+static SLOW_BLOCKS: TtlCache<Value> = TtlCache::new();
 
 /// The services list and the sidecar folds as `{"services": [..], "folds": {..}}`.
 /// The sidecar reads are synchronous file IO, so they run on the blocking pool.

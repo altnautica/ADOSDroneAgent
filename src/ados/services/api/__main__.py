@@ -23,7 +23,6 @@ from ados.core.paths import ADOS_RUN_DIR
 
 _PROFILE_SEED_DELAY_S = 5.0
 _PROFILE_SEED_RETRY_GAP_S = 30.0
-_PROFILE_SEED_MAX_RETRIES = 4
 
 # State IPC reconnect cadence. The native router publishes the snapshot; this
 # process subscribes and keeps the connection live across router restarts and
@@ -83,68 +82,50 @@ async def _seed_profile_conf_if_unset(config, log) -> None:
 
     Some probes (i2c, gpio) flake at the moment systemd brings the API
     service up — a transient i2c byte-read on an empty bus can land at
-    0x3C and falsely score the node as a ground-station. To defend
-    against that, the seed retries after gaps when the probes tie
-    (source == "default"). The first attempt waits ~5 s for services
-    to settle; subsequent attempts run every 30 s for up to 4 tries
-    total. A clean non-tied result on any pass persists and ends the
-    loop. If every attempt ties, the seed gives up — the operator can
-    pick explicitly via ``ados profile set`` or the setup wizard.
+    0x3C and falsely score the node as a ground-station. The first attempt
+    therefore waits ~5 s for services to settle. While the probes tie
+    (source == "default"), fail or cannot be recorded, the seed tries again
+    every 30 s for as long as the profile is unset, so hardware attached
+    later still settles it; the operator can pick one at any time via
+    ``ados profile set`` or the setup wizard.
     """
-    try:
-        explicit = str(getattr(getattr(config, "agent", None), "profile", "") or "")
-        if explicit not in ("", "auto"):
-            return
+    explicit = str(getattr(getattr(config, "agent", None), "profile", "") or "")
+    if explicit not in ("", "auto"):
+        return
 
-        from ados.core.paths import PROFILE_CONF
-        from ados.core.profile import _read_profile_conf_value
+    from ados.core.profile import _read_profile_conf_value
 
-        if _read_profile_conf_value() is not None:
-            return
-
-        from ados.bootstrap.profile_detect import redetect, write_profile_conf
-
-        await asyncio.sleep(_PROFILE_SEED_DELAY_S)
-
-        for attempt in range(1, _PROFILE_SEED_MAX_RETRIES + 1):
-            # The operator may have set an explicit value (via the
-            # wizard or `ados profile set`) between attempts; bail
-            # cleanly if the file showed up while we were waiting.
-            if _read_profile_conf_value() is not None:
-                return
-
-            # `redetect` also persists the detection snapshot, so the first
-            # setup-status read serves it instead of re-running the probes.
-            result = await asyncio.to_thread(redetect)
-            source = str(result.get("source") or "")
-            if source != "default":
-                ok = await asyncio.to_thread(
-                    write_profile_conf, str(result.get("profile") or "")
-                )
-                if ok:
-                    log.info(
-                        "profile_conf_seeded",
-                        profile=result.get("profile"),
-                        source=source,
-                        attempt=attempt,
-                        path=str(PROFILE_CONF),
-                    )
-                return
-            log.info(
-                "profile_seed_tied_retrying",
-                attempt=attempt,
-                ground_score=result.get("ground_score"),
-                air_score=result.get("air_score"),
-            )
-            if attempt < _PROFILE_SEED_MAX_RETRIES:
-                await asyncio.sleep(_PROFILE_SEED_RETRY_GAP_S)
-
-        log.info("profile_seed_gave_up_after_ties", attempts=_PROFILE_SEED_MAX_RETRIES)
-    except Exception as exc:  # noqa: BLE001 - boot must never crash on seed
+    await asyncio.sleep(_PROFILE_SEED_DELAY_S)
+    waiting_on: str | None = None
+    while _read_profile_conf_value() is None:
         try:
-            log.warning("profile_seed_failed", error=str(exc))
-        except Exception:
-            pass
+            reason = await asyncio.to_thread(_seed_profile_once, log)
+        except Exception as exc:  # noqa: BLE001 - a failed probe is retried
+            reason = str(exc) or type(exc).__name__
+        if reason is None:
+            return
+        if reason != waiting_on:
+            log.warning("profile_seed_waiting", reason=reason)
+            waiting_on = reason
+        await asyncio.sleep(_PROFILE_SEED_RETRY_GAP_S)
+
+
+def _seed_profile_once(log) -> str | None:
+    """Probe and record the profile; the reason it is still unset, if it is."""
+    from ados.bootstrap.profile_detect import redetect, write_profile_conf
+    from ados.core.paths import PROFILE_CONF
+
+    # `redetect` also persists the detection snapshot, so the first
+    # setup-status read serves it instead of re-running the probes.
+    result = redetect()
+    source = str(result.get("source") or "")
+    if source == "default":
+        return "the hardware probes are tied"
+    profile = str(result.get("profile") or "")
+    if not write_profile_conf(profile):
+        return "the detected profile could not be recorded"
+    log.info("profile_conf_seeded", profile=profile, source=source, path=str(PROFILE_CONF))
+    return None
 
 
 

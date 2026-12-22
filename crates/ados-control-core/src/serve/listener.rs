@@ -159,6 +159,8 @@ pub async fn serve_tcp(listener: TcpListener, app: Router, stop: oneshot::Receiv
                             continue;
                         };
                         let local = stream.local_addr().ok();
+                        // The streams' small frames go out at once.
+                        let _ = stream.set_nodelay(true);
                         let app = app.clone();
                         tokio::spawn(async move {
                             serve_conn(TokioIo::new(stream), app, ConnEdge::Tcp { peer, local }).await;
@@ -212,6 +214,7 @@ pub async fn serve_proxy_protocol(listener: TcpListener, app: Router, stop: ones
                     tracing::debug!(via = %via, "control proxy-protocol handshake cap reached");
                     continue;
                 };
+                let _ = stream.set_nodelay(true);
                 let (app, total, counts) = (app.clone(), Arc::clone(&total), counts.clone());
                 tokio::spawn(async move {
                     let header = tokio::time::timeout(

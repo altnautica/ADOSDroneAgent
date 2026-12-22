@@ -1,7 +1,6 @@
 agent:
   device_id: ""
   name: "my-drone"
-  tier: "auto"
 
 mavlink:
   source: "auto"
@@ -68,16 +67,6 @@ security:
   api:
     cors_enabled: true
   setup_token_required: false
-
-api:
-  rest:
-    enabled: true
-    # IPv4 wildcard. The actual listener is dual-stack — a helper at
-    # service startup binds both AF_INET (this address) and AF_INET6
-    # (`::`) sockets so the agent answers on every interface family
-    # regardless of how the browser resolved the mDNS hostname.
-    host: "0.0.0.0"
-    port: 8080
 
 logging:
   level: "info"

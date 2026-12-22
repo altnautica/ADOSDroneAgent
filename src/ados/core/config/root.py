@@ -48,7 +48,6 @@ from .video import CameraLeg, VideoConfig
 SECRET_PATHS: tuple[str, ...] = (
     "security.api.api_key",
     "security.hmac_secret",
-    "network.wifi_client.password",
     "network.hotspot.password",
 )
 

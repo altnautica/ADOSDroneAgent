@@ -1,5 +1,9 @@
+use super::pairing::{PairingLost, Pending, MAX_PENDING};
 use super::*;
+use crate::ring::FrameTiming;
+use crate::sei::WeFrameId;
 use crate::trigger::{TriggerFeed, TriggerJoiner};
+use ados_protocol::framebus::TIMEBASE_SIM;
 use ados_sensorbus::v1::TriggerRecord;
 use ados_sensorbus::Origin;
 

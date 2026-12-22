@@ -47,6 +47,11 @@ pub struct VideoStatus {
     /// The primary HLS playlist, only while `main` is live.
     pub hls_url: Option<String>,
     pub mediamtx: MediamtxStatus,
+    /// Whether this node is recording its `main` stream; null when the
+    /// recorder did not answer.
+    pub recording: Option<bool>,
+    /// The file being recorded, only while recording.
+    pub recording_filename: Option<String>,
     pub state: VideoPipelineState,
     /// The primary WHEP endpoint, only while `main` is live.
     pub whep_url: Option<String>,
@@ -94,8 +99,11 @@ pub struct VideoDependency {
     pub path: Option<String>,
 }
 
+/// How long the recorder has to report its state.
+const RECORDER_ANSWER: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// `GET /api/video` → `{state, cameras, mediamtx, whep_url, hls_url, dependencies,
-/// framebus?}`.
+/// recording, recording_filename, framebus?}`.
 pub async fn get_video_status() -> Json<VideoStatus> {
     let list = read_paths_list().await;
     // An answering management API proves mediamtx is up. When it does not answer
@@ -111,6 +119,13 @@ pub async fn get_video_status() -> Json<VideoStatus> {
     // The frame-bus feed counters (frames skipped on the way to the encoder),
     // when a fresh pipeline sidecar carries them.
     body.framebus = read_pipeline_outcome().framebus;
+    // The recorder's lock is held while it starts or stops ffmpeg.
+    let recorder = gs_recording::recorder();
+    let view = gs_recording::recording_view(&recorder);
+    if let Ok((active, filename)) = tokio::time::timeout(RECORDER_ANSWER, view).await {
+        body.recording = Some(active);
+        body.recording_filename = filename;
+    }
     Json(body)
 }
 
@@ -144,6 +159,8 @@ fn build_video_status(
                 tracks: Some(main.get("tracks").cloned().unwrap_or_else(|| json!([]))),
                 webrtc_port: DEFAULT_WEBRTC_PORT,
             },
+            recording: None,
+            recording_filename: None,
             state: VideoPipelineState::Running,
             whep_url: Some(PRIMARY_WHEP_URL.into()),
         },
@@ -160,6 +177,8 @@ fn build_video_status(
                 tracks: None,
                 webrtc_port: DEFAULT_WEBRTC_PORT,
             },
+            recording: None,
+            recording_filename: None,
             state: VideoPipelineState::NotInitialized,
             whep_url: None,
         },
@@ -253,7 +272,7 @@ mod tests {
         assert_eq!(
             wire,
             format!(
-                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"dependencies":{{}},"hls_url":null,"mediamtx":{{"running":true,"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"state":"not_initialized","whep_url":null}}"#
+                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"dependencies":{{}},"hls_url":null,"mediamtx":{{"running":true,"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"recording":null,"recording_filename":null,"state":"not_initialized","whep_url":null}}"#
             )
         );
         let body = serde_json::to_value(&body).unwrap();
@@ -283,7 +302,7 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
             format!(
-                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"dependencies":{{"ffmpeg":{{"found":false,"path":null}}}},"framebus":{{"cam0":{{"written":1}}}},"hls_url":"/hls/main/index.m3u8","mediamtx":{{"readers":1,"ready":true,"running":true,"stream_name":"main","tracks":["H264"],"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"state":"running","whep_url":"/whep"}}"#
+                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"dependencies":{{"ffmpeg":{{"found":false,"path":null}}}},"framebus":{{"cam0":{{"written":1}}}},"hls_url":"/hls/main/index.m3u8","mediamtx":{{"readers":1,"ready":true,"running":true,"stream_name":"main","tracks":["H264"],"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"recording":null,"recording_filename":null,"state":"running","whep_url":"/whep"}}"#
             )
         );
         let body = serde_json::to_value(&body).unwrap();

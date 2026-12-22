@@ -24,9 +24,11 @@ pub(super) fn gimbal_of(state: &Value) -> Option<(f64, f64, bool)> {
     ))
 }
 
-/// The scene inputs from a state snapshot and the `pilot`/`follow` kinds.
+/// The scene inputs from a state snapshot, the route of the mission it names
+/// and the `pilot`/`follow` kinds.
 pub fn scene_from(
     state: &Value,
+    route: Arc<[MissionItem]>,
     ts_ms: i64,
     pilot: Option<&Value>,
     follow: Option<&Value>,
@@ -76,29 +78,11 @@ pub fn scene_from(
                 .unwrap_or("none")
                 .to_owned(),
             seq: m.get("seq").and_then(Value::as_u64).map(|s| s as u16),
-            items: m
-                .get("items")
-                .and_then(Value::as_array)
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|i| {
-                            Some(MissionItem {
-                                seq: i.get("seq")?.as_u64()? as u16,
-                                frame: i.get("frame")?.as_u64()? as u8,
-                                lat_e7: i.get("lat_e7")?.as_i64()? as i32,
-                                lon_e7: i.get("lon_e7")?.as_i64()? as i32,
-                                alt_m: f(i, "alt_m")?,
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
+            items: route,
             wire: {
-                // The frame carries the mission-state object, not the mirror's item list.
+                // The frame carries the mission state, not the mirror's counters.
                 let mut w = m.clone();
                 if let Value::Object(o) = &mut w {
-                    o.remove("items");
                     o.remove("rev");
                     o.remove("uploads_seen");
                 }

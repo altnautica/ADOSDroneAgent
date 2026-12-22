@@ -24,7 +24,7 @@ def test_default_config():
 def test_load_config_from_yaml():
     """Config loaded from YAML should override defaults."""
     data = {
-        "agent": {"name": "test-drone", "tier": "tier3"},
+        "agent": {"name": "test-drone"},
         "mavlink": {"baud_rate": 921600},
     }
     with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
@@ -33,7 +33,6 @@ def test_load_config_from_yaml():
         cfg = load_config(f.name)
 
     assert cfg.agent.name == "test-drone"
-    assert cfg.agent.tier == "tier3"
     assert cfg.mavlink.baud_rate == 921600
     # Defaults should still be intact
     assert cfg.logging.level == "info"

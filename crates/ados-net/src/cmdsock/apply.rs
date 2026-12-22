@@ -70,6 +70,11 @@ pub(super) async fn apply(cmd: Command, state: &CmdState) -> Value {
             Ok(res) => with_ok(res),
             Err(error) => json!({"ok": false, "error": format!("E_INVALID_APN: {error}")}),
         },
+        Command::ModemStatus => json!({
+            "ok": true,
+            "modem": state.modem.status_shared().await,
+            "usage": state.data_cap.lock().await.get_usage(),
+        }),
         Command::ShareUplink { enabled } => {
             let iface = state.router.active_iface().await;
             with_ok(

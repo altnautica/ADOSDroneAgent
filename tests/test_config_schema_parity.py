@@ -94,12 +94,11 @@ def test_committed_schema_shape_and_secret_markers() -> None:
             return sum(_count_markers(v) for v in node)
         return 0
 
-    assert _count_markers(schema) == 4
+    assert _count_markers(schema) == 3
     defs = schema["$defs"]
     for def_name, prop in (
         ("ApiSecurityConfig", "api_key"),
         ("SecurityConfig", "hmac_secret"),
-        ("WifiClientConfig", "password"),
         ("HotspotConfig", "password"),
     ):
         assert defs[def_name]["properties"][prop].get("x-secret") is True, (

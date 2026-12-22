@@ -111,16 +111,13 @@ fn try_load_config_mapping(path: &Path) -> Result<Mapping, String> {
 /// Get (materialising if absent) the nested mapping at `key`, replacing a
 /// non-mapping value the way `_get_section` does.
 fn ensure_map<'a>(parent: &'a mut Mapping, key: &str) -> &'a mut Mapping {
-    if !matches!(parent.get(key), Some(Value::Mapping(_))) {
-        parent.insert(
-            Value::String(key.to_string()),
-            Value::Mapping(Mapping::new()),
-        );
+    let section = parent.entry(key.into()).or_insert(Value::Null);
+    if !section.is_mapping() {
+        *section = Value::Mapping(Mapping::new());
     }
-    parent
-        .get_mut(key)
-        .and_then(Value::as_mapping_mut)
-        .expect("ensured mapping present")
+    section
+        .as_mapping_mut()
+        .expect("the section was just made a mapping")
 }
 
 fn set_str(map: &mut Mapping, key: &str, val: &str) {

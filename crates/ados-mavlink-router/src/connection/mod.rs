@@ -283,6 +283,8 @@ pub struct FcConnection {
     agent_signing: crate::signing::AgentSigning,
     /// Capture marker and IMU-stream fallback state the stream cadence reads.
     sensor_streams: imu_fallback::SensorStreams,
+    /// Frames each consumer of the fan-out skipped by falling behind it.
+    lagged: std::sync::Arc<crate::lagged::LaggedFrames>,
     /// Which requested streams arrive, per message id (`send_scheduler::StreamWatch`).
     stream_watch: send_scheduler::StreamWatch,
 }
@@ -350,6 +352,7 @@ impl FcConnection {
             routes,
             agent_signing,
             sensor_streams: imu_fallback::SensorStreams::default(),
+            lagged: std::sync::Arc::default(),
             stream_watch: send_scheduler::StreamWatch::default(),
         })
     }

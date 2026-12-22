@@ -759,7 +759,7 @@ async fn an_oversize_ws_message_closes_the_socket() {
         .unwrap();
     let _ = tokio::time::timeout(
         Duration::from_secs(2),
-        ws.send(Message::Binary(vec![0u8; 1024 * 1024])),
+        ws.send(Message::Binary(vec![0u8; 1024 * 1024].into())),
     )
     .await;
     tokio::time::timeout(Duration::from_secs(5), server)
@@ -773,6 +773,58 @@ fn the_ws_limits_are_set() {
     let cfg = ws_config();
     assert_eq!(cfg.max_message_size, Some(64 * 1024));
     assert_eq!(cfg.max_frame_size, Some(64 * 1024));
+}
+
+/// One served WebSocket session: the client end and the server task.
+async fn ws_session() -> (
+    tempfile::TempDir,
+    tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (dir, auth) = unpaired_auth(true);
+    let fc = test_fc(dir.path());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (stream, peer) = listener.accept().await.unwrap();
+        handle_ws_client(fc, stream, peer, auth).await;
+    });
+    let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let url = format!("ws://{addr}/");
+    let (ws, _) = tokio_tungstenite::client_async(url.as_str(), tcp)
+        .await
+        .unwrap();
+    (dir, ws, server)
+}
+
+/// A client that vanished without closing answers no ping: its session ends
+/// at the silence limit instead of living until TCP gives up.
+#[tokio::test(start_paused = true)]
+async fn a_silent_ws_client_is_dropped_at_the_silence_limit() {
+    let (_dir, _unread, server) = ws_session().await;
+    let opened = tokio::time::Instant::now();
+    server.await.unwrap();
+    let held = opened.elapsed();
+    let recheck = edge::AUTH_RECHECK;
+    assert!(
+        held >= ws::SILENCE_LIMIT - recheck && held <= ws::SILENCE_LIMIT + 2 * recheck,
+        "{held:?}"
+    );
+}
+
+/// A client with no flight controller to hear from still sees pings, and its
+/// Pongs keep the session open past the silence limit.
+#[tokio::test(start_paused = true)]
+async fn a_ws_client_that_answers_pings_stays_connected() {
+    let (_dir, mut ws, server) = ws_session().await;
+    let opened = tokio::time::Instant::now();
+    while opened.elapsed() < 3 * ws::SILENCE_LIMIT {
+        // Reading the ping queues its Pong; the flush sends it.
+        let msg = ws.next().await.expect("still open").expect("a frame");
+        assert!(matches!(msg, Message::Ping(_)), "{msg:?}");
+        ws.flush().await.unwrap();
+    }
+    assert!(!server.is_finished());
 }
 
 /// A port held by something else is retried until it frees, and the

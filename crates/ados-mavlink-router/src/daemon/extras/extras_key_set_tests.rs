@@ -17,7 +17,7 @@ use crate::daemon::startup::proxy_posture;
 /// vehicle fields up in place of the withheld local ones. So it appears here
 /// but in neither classification list, which is correct rather than an
 /// omission.
-const EXPECTED_EXTRAS_KEYS: [&str; 41] = [
+const EXPECTED_EXTRAS_KEYS: [&str; 42] = [
     "agent_commands_unsigned_rejected_risk",
     "agent_signing",
     "aux_mavlink_tee",
@@ -50,6 +50,7 @@ const EXPECTED_EXTRAS_KEYS: [&str; 41] = [
     "param_priming",
     "param_sweep_send_failed",
     "param_sweep_timed_out",
+    "proxy_lagged_frames",
     "relayed_vehicle",
     "service_uptime",
     "swarm_emergency",

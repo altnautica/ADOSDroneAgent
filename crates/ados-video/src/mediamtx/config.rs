@@ -379,5 +379,5 @@ pub fn mediamtx_config_yaml(params: &ConfigParams) -> String {
         auth_internal_users: auth_internal_users(),
     };
 
-    serde_norway::to_string(&config).expect("mediamtx config serializes")
+    serde_norway::to_string(&config).expect("a struct with string keys always serializes to YAML")
 }

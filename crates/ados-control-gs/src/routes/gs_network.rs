@@ -26,12 +26,11 @@
 //!   file), degrading to the all-default shape when the socket is unreachable.
 //!   `ethernet` from the board's physical wired port, resolved by device class
 //!   (`null` only when the board has none). `modem_4g` from the modem config file (enabled / apn
-//!   / cap) with every connectivity leg `null` (this front has no modem-status
-//!   seam) and the cumulative-usage legs overlaid from the store's most-recent
-//!   `net.modem_usage` event. `active_uplink` from the store's most-recent
-//!   `net.uplink_active` event (the daemon's selected uplink), else `null`.
-//!   `priority` from the uplink priority file (the default chain when absent).
-//!   `share_uplink` from the config flag.
+//!   / cap) plus the live connectivity and usage legs the net daemon's
+//!   `modem_status` op reports, `null` when it does not answer. `active_uplink`
+//!   from the uplink router's sentinel, else the store's most-recent
+//!   `net.uplink_active` event, else `null`. `priority` from the uplink priority
+//!   file (the default chain when absent). `share_uplink` from the config flag.
 //! - **`GET .../network/ethernet`** — `connection_name` from a read-only `nmcli`
 //!   connection list (the active ethernet profile's name, else `null`) plus the
 //!   wired port's live carrier, speed, address and gateway.
@@ -40,10 +39,10 @@
 //!   `ados_control_core::network_write::wifi_scan`).
 //! - **`GET .../network/modem`** — the modem view (same leg as `modem_4g`).
 //! - **`GET .../network/priority`** — the uplink priority list.
-//! - **`GET .../modem-status`** — the cellular detail snapshot; the front has no
-//!   `mmcli` polling seam, so it serves `modemmanager_not_installed` when
-//!   ModemManager is absent and otherwise `{"present": null, "reason":
-//!   "not_probed"}`: it never looked, so it claims neither a modem nor none.
+//! - **`GET .../modem-status`** — whether a modem is attached, from the net
+//!   daemon's `modem_status` op. When the daemon could not look, a box without
+//!   ModemManager is `modemmanager_not_installed` and any other is `{"present":
+//!   null, "reason": "not_probed"}`: it claims neither a modem nor none.
 
 use std::path::{Path, PathBuf};
 
@@ -54,6 +53,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use ados_control_core::state::AppState;
+use ados_net::managers::ModemStatus as LiveModem;
 
 mod ap;
 mod client_modem;
@@ -149,7 +149,7 @@ pub async fn get_ground_station_network(
         ap: ap_view(&cfg).await,
         config_error: None,
         ethernet: ethernet_view().await,
-        modem_4g: modem_view(&state).await,
+        modem_4g: modem_view().await,
         priority: priority_list(),
         share_uplink: Some(share_uplink_flag(&cfg)),
         wifi_client: wifi_client_view().await,
@@ -248,8 +248,8 @@ pub async fn get_network_client_scan() -> Response {
 
 /// `GET .../network/modem` → the modem status + usage + configured cap. 404s on
 /// a drone. Shares the `modem_view` leg the aggregate view uses.
-pub async fn get_network_modem(State(state): State<AppState>) -> Json<ModemView> {
-    Json(modem_view(&state).await)
+pub async fn get_network_modem() -> Json<ModemView> {
+    Json(modem_view().await)
 }
 
 // ---------------------------------------------------------------------------
@@ -293,22 +293,20 @@ fn priority_list() -> Vec<String> {
 // GET /api/v1/ground-station/modem-status — cellular detail snapshot.
 // ---------------------------------------------------------------------------
 
-/// `GET .../modem-status` → the cellular detail snapshot. 404s on a drone.
+/// `GET .../modem-status` → whether a cellular modem is attached. 404s on a
+/// drone.
 ///
-/// The modem snapshot comes from `mmcli`. Its FIRST branch — the
-/// one a box without ModemManager hits — returns
-/// `{"present": false, "reason": "modemmanager_not_installed"}` when `mmcli` is
-/// not on PATH. The front reproduces exactly that gate (a `which mmcli` probe)
-/// and serves that shape when ModemManager is absent. When `mmcli` IS present
-/// the front has no `mmcli` polling seam and never looks for a modem, so it
-/// answers `present: null` with `reason: "not_probed"` rather than claiming
+/// The net daemon owns the modem, so its answer decides. When it has none (it is
+/// down, or the modem bus did not answer), a box with no `mmcli` on PATH has
+/// nothing to probe with; any other answers `present: null` rather than claiming
 /// either a modem or none.
 pub async fn get_modem_status() -> Json<ModemStatus> {
-    // The `which mmcli` gate: exiting zero means present. An absent
-    // `which` / any spawn error / a timeout all read as ModemManager absent.
-    Json(modem_status_body(
-        ados_control_core::probe::on_path("mmcli").await,
-    ))
+    let present = modem_report(&wifi_cmd_sock())
+        .await
+        .modem
+        .and_then(|m| m.present);
+    let mmcli = present.is_some() || ados_control_core::probe::on_path("mmcli").await;
+    Json(modem_status_body(present, mmcli))
 }
 
 /// `GET /modem-status`: whether a modem is present (`null`: not probed) and
@@ -316,23 +314,20 @@ pub async fn get_modem_status() -> Json<ModemStatus> {
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ModemStatus {
     pub present: Option<bool>,
-    /// `not_probed` or `modemmanager_not_installed`.
+    /// `detected`, `no_modem`, `not_probed` or `modemmanager_not_installed`.
     pub reason: &'static str,
 }
 
-/// The modem-status body for a box where `mmcli` is (or is not) on PATH.
-fn modem_status_body(mmcli_present: bool) -> ModemStatus {
-    if mmcli_present {
-        ModemStatus {
-            present: None,
-            reason: "not_probed",
-        }
-    } else {
-        ModemStatus {
-            present: Some(false),
-            reason: "modemmanager_not_installed",
-        }
-    }
+/// The modem-status body for what the daemon saw, or, when it saw nothing, for
+/// a box where `mmcli` is (or is not) on PATH.
+fn modem_status_body(present: Option<bool>, mmcli_present: bool) -> ModemStatus {
+    let (present, reason) = match present {
+        Some(true) => (Some(true), "detected"),
+        Some(false) => (Some(false), "no_modem"),
+        None if mmcli_present => (None, "not_probed"),
+        None => (Some(false), "modemmanager_not_installed"),
+    };
+    ModemStatus { present, reason }
 }
 
 // ---------------------------------------------------------------------------
@@ -359,7 +354,7 @@ pub async fn wifi_status(sock: &std::path::Path) -> Option<Map<String, Value>> {
 }
 
 // ---------------------------------------------------------------------------
-// Store seams: net.uplink_active + net.modem_usage events.
+// Store seam: the net.uplink_active event.
 // ---------------------------------------------------------------------------
 
 /// The store's most-recent `active_uplink` value (the daemon's selected uplink), or
@@ -389,12 +384,6 @@ fn active_uplink_from(flag: &Path, store: Option<Value>) -> Value {
         .map(Value::String)
         .or(store)
         .unwrap_or(Value::Null)
-}
-
-/// The store's most-recent modem cumulative-usage block, or `None` when the store is
-/// unreachable / holds no such event.
-async fn latest_modem_usage(state: &AppState) -> Option<Map<String, Value>> {
-    state.logd.latest_event_detail("net.modem_usage").await
 }
 
 // ---------------------------------------------------------------------------
@@ -445,11 +434,6 @@ fn json_to_i64(v: &Value) -> Option<i64> {
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
         _ => None,
     }
-}
-
-/// Round to two decimal places, the precision the `percent` leg carries.
-fn round2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
 }
 
 #[cfg(test)]

@@ -66,6 +66,7 @@ from ados.plugins.manifest._gcs import (
     AgentPage,
     GcsBlock,
     GcsContributes,
+    NodeHomeTab,
     NodeSurface,
 )
 
@@ -345,6 +346,7 @@ __all__ = [
     "GcsContributes",
     "HardwareRequirements",
     "MavlinkComponent",
+    "NodeHomeTab",
     "NodeSurface",
     "PLUGIN_ID_PATTERN",
     "PROFILES",

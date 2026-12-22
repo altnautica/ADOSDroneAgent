@@ -19,7 +19,7 @@ per-domain files alongside this barrel:
 * ``sensors.py`` — :class:`SensorsConfig`, :class:`SensorHubConfig`
 * ``storage.py`` — :class:`StorageConfig` (the disk janitor) and
   :class:`HardwareConfig`
-* ``api.py`` — :class:`ApiConfig`, :class:`RestApiConfig`
+* ``api.py`` — :class:`ApiConfig`
 * ``battery.py`` — :class:`BatteryConfig`
 * ``pilot.py`` — :class:`ControlConfig`, :class:`PilotConfig`
 * ``system.py`` — :class:`VisionConfig`,
@@ -51,7 +51,7 @@ from ._lock import shared_config_lock
 from ._migrators import _deep_merge, apply_migrations
 from ._yaml import StringTimestampLoader
 from .agent import AgentConfig
-from .api import ApiConfig, RestApiConfig
+from .api import ApiConfig
 from .battery import BatteryConfig
 from .clock import ClockConfig, ClockSimConfig
 from .cloud import CloudflareTunnelConfig, RemoteAccessConfig
@@ -76,7 +76,6 @@ from .network import (
     HotspotConfig,
     NetworkConfig,
     RegulatoryConfig,
-    WifiClientConfig,
 )
 from .pilot import ControlConfig, PilotConfig
 from .plugins import PluginsConfig
@@ -116,7 +115,6 @@ __all__ = [
     "AgentConfig",
     # api
     "ApiConfig",
-    "RestApiConfig",
     # battery
     "BatteryConfig",
     "ControlConfig",
@@ -145,7 +143,6 @@ __all__ = [
     "HotspotConfig",
     "NetworkConfig",
     "RegulatoryConfig",
-    "WifiClientConfig",
     # radio
     "CrsfConfig",
     "RadioConfig",

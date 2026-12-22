@@ -2,7 +2,8 @@
 
 use ados_protocol::pilot::Owner;
 
-use super::{Battery, BatteryStep, FailsafeAction, Failsafes, Inputs, Reserve};
+use super::super::energy::Reserve;
+use super::{Battery, BatteryStep, FailsafeAction, Failsafes, Inputs};
 use crate::config::LinkLossAction;
 
 const WINDOW_MS: u64 = 5_000;

@@ -16,7 +16,6 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::load_yaml_or_default;
-use crate::log_store::CONFIG_YAML;
 
 /// The `host:` config section.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
@@ -42,7 +41,7 @@ pub fn reachable_on_lan(config_path: &Path) -> bool {
 
 /// [`reachable_on_lan`] for the canonical config path.
 pub fn reachable_on_lan_now() -> bool {
-    reachable_on_lan(Path::new(CONFIG_YAML))
+    reachable_on_lan(&ados_protocol::paths::config_path())
 }
 
 #[cfg(test)]

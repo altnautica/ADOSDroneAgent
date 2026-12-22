@@ -17,11 +17,12 @@
 pub mod geo;
 mod inputs;
 pub mod project;
+mod route;
 pub mod scene;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -36,6 +37,7 @@ use scene::{CameraIn, MissionIn, MissionItem, MotionIn, Orbit, RecoveryIn, Scene
 
 use inputs::*;
 pub use inputs::{cameras_from, scene_from};
+use route::RouteLoader;
 
 /// The fast rate, Hz.
 const FAST_HZ: f64 = 20.0;
@@ -340,9 +342,11 @@ fn unix_ms_of(at: Instant) -> i64 {
 /// the roster; called off the reactor every [`ROSTER_EVERY`].
 pub type RosterLoader = fn() -> Vec<Value>;
 
-/// Spawn the builder. Returns `None` when `ar.enabled` is false.
+/// Spawn the builder, reading the mission mirror in `run_dir`. Returns `None`
+/// when `ar.enabled` is false.
 pub fn spawn(
     config_path: &Path,
+    run_dir: &Path,
     state: StateIpcClient,
     hub: NavHub,
     load_roster: RosterLoader,
@@ -352,7 +356,8 @@ pub fn spawn(
         tracing::info!("ar_builder_disabled");
         return None;
     }
-    Some(tokio::spawn(run(cfg, state, hub, load_roster)))
+    let runner = Runner::new(&cfg, run_dir, state, hub, load_roster, Instant::now());
+    Some(tokio::spawn(run(runner)))
 }
 
 /// The 10 s build counter record.
@@ -370,6 +375,7 @@ struct Runner {
     hub: NavHub,
     builder: Builder,
     load_roster: RosterLoader,
+    route: RouteLoader,
     roster: Vec<RosterCam>,
     roster_at: Option<Instant>,
     log_at: Instant,
@@ -379,6 +385,7 @@ struct Runner {
 impl Runner {
     fn new(
         cfg: &ArConfig,
+        run_dir: &Path,
         state: StateIpcClient,
         hub: NavHub,
         load_roster: RosterLoader,
@@ -389,6 +396,7 @@ impl Runner {
             hub,
             builder: Builder::new(cfg.rate_hz),
             load_roster,
+            route: RouteLoader::new(run_dir),
             roster: Vec::new(),
             roster_at: None,
             log_at: now,
@@ -411,7 +419,7 @@ impl Runner {
         }
         let demand = self.hub.prune_views();
         if let Some((at, snapshot)) = self.state.snapshot_at() {
-            self.build(now, &demand, at, &snapshot);
+            self.build(now, &demand, at, &snapshot).await;
         }
         if now.saturating_duration_since(self.log_at) < LOG_EVERY {
             return None;
@@ -428,7 +436,7 @@ impl Runner {
         Some(log)
     }
 
-    fn build(&mut self, now: Instant, demand: &ViewDemand, at: Instant, snapshot: &Value) {
+    async fn build(&mut self, now: Instant, demand: &ViewDemand, at: Instant, snapshot: &Value) {
         let gimbal = gimbal_of(snapshot);
         let yaw_deg = snapshot
             .get("attitude")
@@ -442,6 +450,7 @@ impl Runner {
             .values()
             .any(|l| l.contains("ar_route") || l.contains("ar_motion"))
         {
+            self.route.clear();
             self.builder
                 .step(now, demand, &SceneIn::default(), &cams, None);
             return;
@@ -454,7 +463,14 @@ impl Runner {
         };
         let pilot = fresh(NavKind::Pilot);
         let follow = fresh(NavKind::Follow);
-        let scene = scene_from(snapshot, unix_ms_of(at), pilot.as_ref(), follow.as_ref());
+        let route = self.route.follow(now, snapshot).await;
+        let scene = scene_from(
+            snapshot,
+            route,
+            unix_ms_of(at),
+            pilot.as_ref(),
+            follow.as_ref(),
+        );
         if let Some(frame) = self.builder.step(now, demand, &scene, &cams, gimbal) {
             let ts = frame
                 .get("ts_ms")
@@ -465,8 +481,7 @@ impl Runner {
     }
 }
 
-async fn run(cfg: ArConfig, state: StateIpcClient, hub: NavHub, load_roster: RosterLoader) {
-    let mut runner = Runner::new(&cfg, state, hub, load_roster, Instant::now());
+async fn run(mut runner: Runner) {
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {

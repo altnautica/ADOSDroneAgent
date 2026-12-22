@@ -196,9 +196,9 @@ pub fn parse_radio_caps(pkt: &[u8], pair_key: &[u8; 32]) -> Option<RadioCaps> {
         ldpc: pkt[7] != 0,
         stbc: pkt[8] != 0,
         max_nss: pkt[9],
-        hop_us: u32::from_be_bytes(pkt[10..14].try_into().expect("4 bytes")),
-        device_id_hash: pkt[14..22].try_into().expect("8 bytes"),
-        tsf_us: u64::from_be_bytes(pkt[22..30].try_into().expect("8 bytes")),
+        hop_us: u32::from_be_bytes(pkt[10..14].try_into().expect("10..14 is 4 bytes")),
+        device_id_hash: pkt[14..22].try_into().expect("14..22 is 8 bytes"),
+        tsf_us: u64::from_be_bytes(pkt[22..30].try_into().expect("22..30 is 8 bytes")),
     })
 }
 

@@ -35,6 +35,7 @@
 
 use std::collections::BTreeMap;
 
+use ados_control_core::readings::round1;
 use axum::Json;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -450,11 +451,6 @@ fn page_size_bytes() -> u64 {
     } else {
         4096
     }
-}
-
-/// Round to one decimal place for the memory figures.
-fn round1(v: f64) -> f64 {
-    (v * 10.0).round() / 10.0
 }
 
 #[cfg(test)]

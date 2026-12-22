@@ -229,14 +229,12 @@ pub async fn engine_status(
     State(state): State<AppState>,
 ) -> Result<Json<VisionEngineStatus>, Response> {
     let client = VisionIpcClient::default_socket();
-    // The node NPU utilization from the logging store's hardware signals. `None`
-    // when no sampler feeds it (a board with no NPU, or debugfs not readable) —
-    // surfaced as `null`, never a fabricated 0.
-    let npu_util = state
-        .logd
-        .latest_hw_signals()
+    // The node NPU utilization: the log store's sample, else the host's own
+    // read. `None` on a board with no NPU load to read, surfaced as `null`,
+    // never a fabricated 0.
+    let npu_util = ados_control_core::hw_local::hw_signals(&state.logd)
         .await
-        .and_then(|s| s.get("npu.load_pct").and_then(|v| v.as_f64()));
+        .and_then(|s| ados_control_core::readings::signal_num(&s, "npu.load_pct"));
     match client.list_models().await {
         Ok(resp) => {
             let models =

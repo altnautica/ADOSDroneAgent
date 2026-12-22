@@ -103,10 +103,9 @@ pub(super) fn opt_str(value: Option<&str>) -> Value {
 /// Serialize an optional fingerprint into the roster row, treating an empty one
 /// as absent (`null`).
 pub(super) fn match_value(m: Option<&CameraMatch>) -> Value {
-    if match_is_empty(m) {
-        return Value::Null;
-    }
-    serde_json::to_value(m.expect("checked non-empty")).unwrap_or(Value::Null)
+    m.filter(|_| !match_is_empty(m))
+        .and_then(|m| serde_json::to_value(m).ok())
+        .unwrap_or(Value::Null)
 }
 
 /// Reconcile declared legs + discovered devices + live state into the roster rows.

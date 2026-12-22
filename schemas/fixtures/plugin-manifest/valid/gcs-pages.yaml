@@ -22,3 +22,9 @@ gcs:
         title: Status
         profile: [ground_station]
         group: status
+    node_home_tabs:
+      - id: spray
+        title: Spray
+        icon: droplet
+        order: 10
+        profile: [drone, ground_station]

@@ -37,6 +37,10 @@ impl Pilot {
         if after == "skill" && skill.is_none() || after == "goto" && goto.is_none() {
             return Err("bad_args".into());
         }
+        // Nothing to fly: AUTO would be refused at the top of the climb.
+        if after == "mission" && self.mission.as_ref().is_none_or(|m| m.state == "none") {
+            return Err("no_mission".into());
+        }
         // A launch into the mission flies all of it: an earlier flight's skips
         // are forgotten before the route is checked (an airborne launch is
         // refused below and forgets nothing).

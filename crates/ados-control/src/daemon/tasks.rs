@@ -42,6 +42,10 @@ where
         PairingState::with_path(paths.pairing_path.clone()).with_security(Arc::clone(&security)),
     );
 
+    // The CPU load needs two samples, so the sampler starts before the first
+    // status read asks for it.
+    ados_control_core::hw_local::start_cpu_sampler();
+
     // The vehicle-state reader the status + telemetry routes project. Its
     // background task connects to the state socket and reconnects on EOF / an
     // absent socket; an idle agent (no socket) leaves the snapshot empty, which
@@ -133,6 +137,7 @@ where
     // into the cameras a surface is watching (nav kind `ar`).
     let ar_task = ados_control_flight::ar::spawn(
         &paths.config_path,
+        &paths.run_dir,
         state.state.clone(),
         state.nav.clone(),
         crate::routes::camera_config::load_roster,
@@ -178,10 +183,15 @@ where
         let wifi = Arc::new(tokio::sync::Mutex::new(
             ados_net::managers::WifiClientManager::new(runner),
         ));
+        // Re-binds on its own until it holds the socket; it lives as long as
+        // the process.
         tokio::spawn(async move {
-            if let Err(e) = ados_net::cmdsock::serve_wifi_client(wifi, &sock).await {
-                tracing::error!(path = %sock.display(), error = %e, "wifi_client_socket_bind_failed");
-            }
+            ados_net::cmdsock::serve_wifi_client(
+                wifi,
+                &sock,
+                ados_protocol::shutdown::Shutdown::new(),
+            )
+            .await;
         });
     }
 
@@ -363,27 +373,18 @@ where
 
     sd_ready();
 
-    // Run until the stop trigger fires, pinging the systemd watchdog on a fixed
-    // cadence in between. A wedged async runtime stops pinging and systemd
-    // restarts the unit; a healthy daemon keeps the timer fed.
-    let mut watchdog = tokio::time::interval(WATCHDOG_PING_INTERVAL);
-    watchdog.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    // The first immediate tick fires right after READY; consume it so the
-    // cadence stays a steady WATCHDOG_PING_INTERVAL.
-    watchdog.tick().await;
-    let serving = async {
-        let _ = unix.await;
-        for tcp in tcp_tasks {
-            let _ = tcp.await;
-        }
-    };
-    tokio::pin!(serving);
-    loop {
-        tokio::select! {
-            _ = &mut serving => break,
-            _ = watchdog.tick() => sd_watchdog(),
-        }
+    // Run until the stop trigger fires, pinging the systemd watchdog in between
+    // while the front answers.
+    let watchdog = tokio::spawn(watchdog::run(
+        WATCHDOG_PING_INTERVAL,
+        paths.control_tcp_port,
+        paths.control_socket.clone(),
+    ));
+    let _ = unix.await;
+    for tcp in tcp_tasks {
+        let _ = tcp.await;
     }
+    watchdog.abort();
     sd_stopping();
 
     // Stop the IPC readers before exiting so their tasks do not outlive the run.

@@ -514,3 +514,17 @@ fn no_unit_gates_on_a_binary_with_path_exists() {
     }
     assert!(offenders.is_empty(), "binary gated by path: {offenders:?}");
 }
+
+/// These daemons ping systemd only while their main loop does its work, so the
+/// unit must arm the watchdog that acts on a missing ping.
+#[test]
+fn the_display_and_input_units_arm_the_watchdog_their_daemons_feed() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/systemd");
+    for unit in ["ados-pic", "ados-input", "ados-oled"] {
+        let body = std::fs::read_to_string(dir.join(format!("{unit}.service"))).unwrap();
+        let lines: Vec<&str> = body.lines().map(str::trim).collect();
+        for directive in ["Type=notify", "WatchdogSec=30"] {
+            assert!(lines.contains(&directive), "{unit} lacks {directive}");
+        }
+    }
+}

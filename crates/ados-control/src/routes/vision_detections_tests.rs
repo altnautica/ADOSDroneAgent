@@ -209,3 +209,116 @@ async fn the_stream_admits_a_ticket_and_refuses_no_credential() {
     let wrong_scope = handshake(addr, Some(&format!("ados-ws-ticket, {other}"))).await;
     assert!(!wrong_scope.starts_with("HTTP/1.1 101"), "{wrong_scope}");
 }
+
+/// Serve the stream over a node whose engine socket is `engine`'s, and open one
+/// WebSocket to it, past the handshake.
+async fn open_stream(addr: std::net::SocketAddr) -> tokio::net::TcpStream {
+    let token = ados_protocol::ws_ticket::WsTicketIssuer::from_api_key("k")
+        .mint(SCOPE_VISION_DETECTIONS, 30)
+        .unwrap()
+        .token;
+    let mut conn = tokio::net::TcpStream::connect(addr).await.unwrap();
+    conn.write_all(
+        format!(
+            "GET /api/vision/detections/ws HTTP/1.1\r\nHost: node\r\nConnection: Upgrade\r\n\
+             Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Sec-WebSocket-Protocol: ados-ws-ticket, {token}\r\n\r\n"
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    // The head ends at the first blank line; frames follow.
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        head.push(conn.read_u8().await.unwrap());
+    }
+    assert!(head.starts_with(b"HTTP/1.1 101"));
+    conn
+}
+
+/// The next unmasked server frame: `(opcode, payload)`.
+async fn ws_frame(conn: &mut tokio::net::TcpStream) -> (u8, Vec<u8>) {
+    let opcode = conn.read_u8().await.unwrap() & 0x0f;
+    let len = match conn.read_u8().await.unwrap() {
+        126 => usize::from(conn.read_u16().await.unwrap()),
+        n => usize::from(n),
+    };
+    let mut payload = vec![0u8; len];
+    conn.read_exact(&mut payload).await.unwrap();
+    (opcode, payload)
+}
+
+async fn serve(dir: &Path) -> std::net::SocketAddr {
+    let router = axum::Router::new()
+        .route("/api/vision/detections/ws", axum::routing::get(stream))
+        .with_state(paired_state(dir));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+    addr
+}
+
+/// A stream with nothing detected still beats, so its client can tell a quiet
+/// scene from a dead path.
+#[tokio::test(start_paused = true)]
+async fn a_quiet_stream_sends_the_keepalive() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vision-detections.sock");
+    let _engine = UnixListener::bind(&path).unwrap();
+    let mut conn = open_stream(serve(dir.path()).await).await;
+    for _ in 0..2 {
+        let (opcode, text) = ws_frame(&mut conn).await;
+        assert_eq!(opcode, 1);
+        assert_eq!(
+            text,
+            ados_control_core::routes::ws::KEEPALIVE_FRAME.as_bytes()
+        );
+        let (opcode, _) = ws_frame(&mut conn).await;
+        assert_eq!(opcode, 9, "a ping follows");
+    }
+}
+
+/// Two streams share one engine connection and both get every batch, the
+/// second joining on the newest; the engine is released with the last.
+#[tokio::test]
+async fn streams_share_one_engine_connection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vision-detections.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let addr = serve(dir.path()).await;
+    let camera = |text: &[u8]| {
+        let v: Value = serde_json::from_slice(text).unwrap();
+        v["camera_id"].as_str().unwrap().to_string()
+    };
+
+    let mut first = open_stream(addr).await;
+    let (mut engine, _) = listener.accept().await.unwrap();
+    engine
+        .write_all(&frame(&batch("t-share-a", 0, false)))
+        .await
+        .unwrap();
+    assert_eq!(camera(&ws_frame(&mut first).await.1), "t-share-a");
+
+    let mut second = open_stream(addr).await;
+    assert_eq!(camera(&ws_frame(&mut second).await.1), "t-share-a");
+    engine
+        .write_all(&frame(&batch("t-share-b", 0, false)))
+        .await
+        .unwrap();
+    assert_eq!(camera(&ws_frame(&mut first).await.1), "t-share-b");
+    assert_eq!(camera(&ws_frame(&mut second).await.1), "t-share-b");
+    let extra = tokio::time::timeout(Duration::from_millis(100), listener.accept()).await;
+    assert!(
+        extra.is_err(),
+        "the second stream opened its own connection"
+    );
+
+    drop((first, second));
+    let mut end = [0u8; 1];
+    let closed = tokio::time::timeout(Duration::from_secs(5), engine.read(&mut end)).await;
+    assert_eq!(closed.expect("the engine socket is released").unwrap(), 0);
+}

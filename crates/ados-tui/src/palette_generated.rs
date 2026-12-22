@@ -87,7 +87,7 @@ pub const BRAND_DARK: TuiPalette = TuiPalette {
         idx: 16,
     },
     border: Tone {
-        rgb: (38, 38, 38),
+        rgb: (34, 34, 34),
         idx: 235,
     },
     fg_primary: Tone {
@@ -115,7 +115,7 @@ pub const BRAND_DARK: TuiPalette = TuiPalette {
         idx: 214,
     },
     error: Tone {
-        rgb: (239, 68, 68),
+        rgb: (242, 80, 80),
         idx: 203,
     },
     info: Tone {
@@ -135,8 +135,8 @@ pub const BRAND_DARK: TuiPalette = TuiPalette {
 /// Theme `brand-light`.
 pub const BRAND_LIGHT: TuiPalette = TuiPalette {
     canvas: Tone {
-        rgb: (255, 255, 255),
-        idx: 231,
+        rgb: (245, 245, 245),
+        idx: 255,
     },
     border: Tone {
         rgb: (229, 229, 229),
@@ -159,11 +159,11 @@ pub const BRAND_LIGHT: TuiPalette = TuiPalette {
         idx: 231,
     },
     success: Tone {
-        rgb: (21, 128, 61),
+        rgb: (19, 122, 57),
         idx: 29,
     },
     warning: Tone {
-        rgb: (180, 83, 9),
+        rgb: (174, 79, 8),
         idx: 130,
     },
     error: Tone {
@@ -171,7 +171,7 @@ pub const BRAND_LIGHT: TuiPalette = TuiPalette {
         idx: 124,
     },
     info: Tone {
-        rgb: (37, 99, 235),
+        rgb: (35, 96, 230),
         idx: 26,
     },
     track: Tone {

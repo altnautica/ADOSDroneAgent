@@ -55,6 +55,18 @@ fn an_event_line_carries_the_host_stamped_publisher_and_json_payload() {
 }
 
 #[tokio::test]
+async fn an_event_is_encoded_once_for_every_subscriber() {
+    let bus = EventBus::new();
+    let (mut a, mut b) = (bus.subscribe(), bus.subscribe());
+    bus.publish(event("follow.state", "com.example.follow", 7));
+    let (a, b) = (a.recv().await.unwrap(), b.recv().await.unwrap());
+    let line = a.export_line(event_line);
+    assert_eq!(line, event_line(&a));
+    let again = b.export_line(|_| panic!("the line was already encoded"));
+    assert_eq!(line, again);
+}
+
+#[tokio::test]
 async fn forwards_only_the_subscribed_topics() {
     let dir = tempfile::tempdir().unwrap();
     let bus = Arc::new(EventBus::new());

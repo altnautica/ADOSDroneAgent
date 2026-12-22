@@ -79,6 +79,8 @@ pub(super) enum Command {
         cap_gb: Option<f64>,
         enabled: Option<bool>,
     },
+    /// Report the live modem state and the data usage.
+    ModemStatus,
     /// Apply (or remove) the share-uplink NAT on the active uplink now.
     ShareUplink {
         enabled: bool,
@@ -147,6 +149,7 @@ pub(super) fn parse_command(line: &[u8]) -> Parsed {
             cap_gb: req.cap_gb,
             enabled: req.enabled,
         }),
+        "modem_status" => Parsed::Cmd(Command::ModemStatus),
         "share_uplink" => match req.enabled {
             Some(enabled) => Parsed::Cmd(Command::ShareUplink { enabled }),
             None => Parsed::Reply(json!({"ok": false, "error": "E_MISSING_ENABLED"})),

@@ -26,6 +26,7 @@ pub mod demo;
 pub mod fc_sensors;
 pub mod follow_beacon;
 pub mod frame_ingest;
+pub mod lagged;
 pub mod mission_mirror;
 pub mod param_cache;
 pub mod pilot_link;

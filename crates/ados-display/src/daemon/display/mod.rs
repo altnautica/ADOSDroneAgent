@@ -105,6 +105,10 @@ async fn run_linux(
     use ados_display_driver::fb_geometry::{self, FbMatch};
     use ados_display_driver::fb_writer::{FbWriter, MmapSink};
 
+    // Ready before the probe: a notify unit that exits without it is a failed
+    // start, and a node with no panel bound is a clean exit.
+    sd_ready();
+
     let sys_root = Path::new(fb_geometry::SYS_GRAPHICS_DIR);
     let Some(FbMatch {
         dev_path,
@@ -140,8 +144,6 @@ async fn run_linux(
         }
         None => FbWriter::spawn(MmapSink::open(&dev_path.to_string_lossy(), frame_bytes)?),
     };
-
-    sd_ready();
 
     // The native in-process page UI drives ANY panel: the 480x320 page canvas is
     // scaled-to-fit (letterboxed) onto the probed geometry, so a smaller or

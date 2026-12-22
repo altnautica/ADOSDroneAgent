@@ -35,7 +35,7 @@ mod stream;
 #[cfg(test)]
 mod tests;
 
-pub use mission::{get_mission, mission_body};
+pub use mission::{get_mission, mission_body, MIRROR_FILE};
 
 use ados_protocol::pairing_posture::CallerClass;
 use axum::extract::ws::WebSocketUpgrade;

@@ -22,10 +22,6 @@ fn collect_device(path: &Path) -> Value {
     as_json(super::collect_device(path))
 }
 
-fn collect_network() -> Value {
-    as_json(super::collect_network())
-}
-
 fn signals(pairs: &[(&str, f64)]) -> Map<String, Value> {
     pairs
         .iter()
@@ -167,53 +163,6 @@ fn device_of_an_empty_config_falls_back_to_dashes() {
 }
 
 #[test]
-fn network_shape_carries_every_key() {
-    // The values depend on the host network; assert the structural contract:
-    // all three keys present (each is a string IP/MAC or null).
-    let n = collect_network();
-    assert!(n.get("ip").is_some());
-    assert!(n.get("mac_eth0").is_some());
-    assert!(n.get("mac_wlan0").is_some());
-}
-
-#[test]
-fn parse_primary_ipv4_picks_the_first_non_loopback_host() {
-    // A trimmed-down /proc/net/fib_trie dump: the loopback host first, then a
-    // real LAN host. The loopback /32 LOCAL is skipped; the LAN host wins.
-    let dump = "\
-Local:
-  +-- 0.0.0.0/0 2 0 2
-     |-- 127.0.0.1
-        /32 host LOCAL
-     |-- 192.168.1.42
-        /32 host LOCAL
-     |-- 192.168.1.255
-        /32 link BROADCAST
-";
-    assert_eq!(parse_primary_ipv4(dump), Some("192.168.1.42".to_string()));
-}
-
-#[test]
-fn parse_primary_ipv4_with_only_loopback_is_none() {
-    let dump = "\
-Local:
-     |-- 127.0.0.1
-        /32 host LOCAL
-";
-    assert_eq!(parse_primary_ipv4(dump), None);
-}
-
-#[test]
-fn is_ipv4_literal_accepts_dotted_quads_only() {
-    assert!(is_ipv4_literal("192.168.1.1"));
-    assert!(is_ipv4_literal("10.0.0.255"));
-    assert!(!is_ipv4_literal("256.0.0.1"));
-    assert!(!is_ipv4_literal("1.2.3"));
-    assert!(!is_ipv4_literal("not-an-ip"));
-    assert!(!is_ipv4_literal("/32"));
-}
-
-#[test]
 fn log_lines_render_the_store_rows_oldest_first() {
     let rows = vec![
         json!({"source": "ados-radio", "level": "warn", "msg": "second"}),
@@ -234,21 +183,6 @@ async fn an_unreadable_store_is_unknown_not_a_quiet_log() {
     let dir = tempfile::tempdir().unwrap();
     let logd = ados_control_core::ipc::LogdQueryClient::new(dir.path().join("absent.sock"));
     assert_eq!(collect_logs(&logd).await, Value::Null);
-}
-
-#[test]
-fn round_int_is_banker_s_rounding() {
-    assert_eq!(round_int(0.5), 0); // ties to even
-    assert_eq!(round_int(1.5), 2);
-    assert_eq!(round_int(2.5), 2);
-    assert_eq!(round_int(2.4), 2);
-}
-
-#[test]
-fn round2_matches_python_round_two() {
-    assert_eq!(round2(0.425), 0.43);
-    assert_eq!(round2(1.005), 1.0);
-    assert_eq!(round2(0.42), 0.42);
 }
 
 // --- video diagnostics: the upstream-aware hop verdict ----------------

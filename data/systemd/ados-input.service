@@ -11,7 +11,9 @@ StartLimitIntervalSec=0
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are
 # observable per unit (the slice sets MemoryAccounting=yes).
 Slice=ados.slice
-Type=simple
+# Fed only while the device poll runs and the command socket answers.
+Type=notify
+WatchdogSec=30
 User=root
 SupplementaryGroups=input plugdev bluetooth
 Environment=ADOS_CONFIG=/etc/ados/config.yaml

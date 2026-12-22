@@ -593,6 +593,26 @@ def test_node_surface_requires_profile() -> None:
     assert m.gcs.contributes.node_surfaces[0].profile == ["ground-station"]
 
 
+def test_node_home_tab_rules() -> None:
+    raw = _good_manifest_dict()
+    tab = {"id": "spray", "title": "Spray", "profile": ["ground_station"]}
+    raw["gcs"]["contributes"]["node_home_tabs"] = [tab, {"id": "log", "title": "Log"}]
+    m = PluginManifest.from_yaml_text(_yaml(raw))
+    assert m.gcs is not None
+    tabs = m.gcs.contributes.node_home_tabs
+    assert tabs[0].profile == ["ground-station"]
+    assert tabs[1].profile is None
+    for bad in (
+        [{"id": "a"}],
+        [{"id": "a", "title": "A", "profile": []}],
+        [{"id": "a", "title": "A"}, {"id": "a", "title": "B"}],
+        [{"id": "a", "title": "A", "group": "status"}],
+    ):
+        raw["gcs"]["contributes"]["node_home_tabs"] = bad
+        with pytest.raises(ManifestError):
+            PluginManifest.from_yaml_text(_yaml(raw))
+
+
 # ── gcs entrypoint is needed only by bundle-rendered contributions ──
 
 
@@ -628,6 +648,7 @@ def test_gcs_half_with_nothing_to_render_needs_no_entrypoint() -> None:
         ("tabs", [{"id": "t"}]),
         ("agent_pages", [{"id": "world", "title": "World"}]),
         ("node_surfaces", [{"id": "s", "title": "S", "profile": ["drone"]}]),
+        ("node_home_tabs", [{"id": "t", "title": "T"}]),
     ],
 )
 def test_bundle_contribution_without_entrypoint_is_refused(

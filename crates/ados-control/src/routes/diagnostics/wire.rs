@@ -49,12 +49,12 @@ pub struct DiagnosticsSystem {
     pub load_avg: Value,
 }
 
-/// The primary IPv4 and the `eth0` / `wlan0` MACs.
+/// The primary IPv4 and the MACs of the wired port and the Wi-Fi adapter.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct DiagnosticsNetwork {
     pub ip: Option<String>,
-    pub mac_eth0: Option<String>,
-    pub mac_wlan0: Option<String>,
+    pub mac_wired: Option<String>,
+    pub mac_wifi: Option<String>,
 }
 
 /// The node's resolved device id, `"--"` when unprovisioned.

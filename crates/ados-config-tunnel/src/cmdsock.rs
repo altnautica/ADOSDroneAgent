@@ -22,7 +22,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ados_protocol::ipc::{bind_command_socket, serve_rpc};
+use ados_protocol::ipc::serve_rpc_supervised;
+use ados_protocol::shutdown::Shutdown;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
@@ -143,20 +144,24 @@ async fn dispatch(line: &[u8], state: &CmdState) -> Value {
     }
 }
 
-/// Bind + serve the command socket until the listener errors.
-pub async fn serve(state: CmdState, sock_path: &Path) -> std::io::Result<()> {
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "tunnel-config command socket listening");
-    serve_rpc(listener, MAX_REQUEST_BYTES, move |req: Vec<u8>| {
-        let state = state.clone();
-        async move {
-            let resp = dispatch(&req, &state).await;
-            serde_json::to_vec(&resp)
-                .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
-        }
-    })
+/// Serve the command socket until `shutdown` fires. A failed bind is retried
+/// until it succeeds.
+pub async fn serve(state: CmdState, sock_path: &Path, shutdown: Shutdown) {
+    serve_rpc_supervised(
+        "tunnel-config-cmd",
+        sock_path,
+        MAX_REQUEST_BYTES,
+        move |req: Vec<u8>| {
+            let state = state.clone();
+            async move {
+                let resp = dispatch(&req, &state).await;
+                serde_json::to_vec(&resp)
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
+            }
+        },
+        shutdown,
+    )
     .await;
-    Ok(())
 }
 
 #[cfg(test)]

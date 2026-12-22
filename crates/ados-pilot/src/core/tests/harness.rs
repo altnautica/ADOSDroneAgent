@@ -504,7 +504,7 @@ impl World {
                         "id": null, "source": source, "age_ms": 100, "landing_seq": false,
                         "rev": 1, "uploads_seen": 0, "items": [{"seq": 1, "cmd": 16}]},
         });
-        let m = crate::router_state::mission_of(snapshot);
+        let m = router_feed(snapshot);
         self.p
             .on_feed(crate::router_state::MISSION_TOPIC, &m, self.now);
         self.collect();
@@ -606,4 +606,27 @@ impl World {
             _ => None,
         })
     }
+}
+
+/// The feed payload of a snapshot whose mission lists its placed `items`
+/// (`seq`, `cmd`, `frame`, `lat_e7`, `lon_e7`, `alt_m`, `ned`), as the route
+/// loader fills it from the mirror file.
+pub fn router_feed(mut snapshot: serde_json::Value) -> serde_json::Value {
+    use serde_json::{json, Value};
+    let mut m = snapshot["mission"].take();
+    let route: Vec<Value> = m["items"]
+        .take()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|i| {
+            let up_m = i
+                .get("alt_m")
+                .filter(|_| matches!(i["frame"].as_u64(), Some(3 | 6)));
+            json!({"seq": i["seq"], "cmd": i["cmd"], "ned": i["ned"], "up_m": up_m,
+                   "here": i["lat_e7"] == 0 && i["lon_e7"] == 0})
+        })
+        .collect();
+    m["route"] = Value::Array(route);
+    m
 }

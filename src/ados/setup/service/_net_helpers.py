@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 from pathlib import Path
@@ -18,6 +19,20 @@ from ._constants import (
 # link beats wireless, and a real WiFi association beats a USB tether
 # fallback. Cellular is last because the modem probe is best-effort.
 _UPLINK_PRIORITY = ("ethernet", "wifi", "usb-tether", "cellular")
+
+# The LAN port the agent's native HTTP front binds unless ``ADOS_CONTROL_PORT``
+# moves it.
+_FRONT_PORT = 8080
+
+
+def _front_port() -> int:
+    """The LAN port the agent's HTTP front listens on, as the front reads it."""
+    try:
+        port = int(os.environ.get("ADOS_CONTROL_PORT", ""))
+    except ValueError:
+        return _FRONT_PORT
+    return port if 0 < port <= 65535 else _FRONT_PORT
+
 
 
 def _hostname() -> str:
@@ -286,21 +301,23 @@ def _safe_host_for(host_header: str | None, known_hosts: set[str]) -> str:
     """Validate a Host header against known-good hosts.
 
     Returns ``host:port`` when the header carries a host the agent itself
-    advertises; otherwise falls back to ``localhost:8080``. Multi-value
+    advertises; otherwise falls back to localhost on the front's port. Multi-value
     chains (proxy lists) take only the first entry.
     """
+    fallback = f"localhost:{_front_port()}"
     if not host_header:
-        return "localhost:8080"
+        return fallback
     candidate = host_header.split(",")[0].strip()
     if not candidate:
-        return "localhost:8080"
+        return fallback
     host_only = candidate.split(":", 1)[0]
     if host_only and host_only in known_hosts:
         return candidate
-    return "localhost:8080"
+    return fallback
 
 
 __all__ = [
+    "_front_port",
     "_hostname",
     "_local_ips",
     "_local_ip_addresses",

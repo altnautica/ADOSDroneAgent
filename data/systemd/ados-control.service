@@ -17,7 +17,11 @@ Slice=ados.slice
 # residual Python API sits behind it on an internal socket; it also binds
 # /run/ados/control.sock. Restart forever on any exit: a node without its front
 # is unreachable on the LAN.
-Type=simple
+#
+# Type=notify + WatchdogSec so systemd also restarts a front that is up but no
+# longer answers: the daemon pings only while its own /healthz answers within 2 s.
+Type=notify
+WatchdogSec=30
 ExecStart=/opt/ados/bin/ados-control
 Restart=always
 RestartSec=3

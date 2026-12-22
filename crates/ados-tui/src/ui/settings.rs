@@ -11,7 +11,6 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
-use serde_json::Value;
 use tui_input::backend::crossterm::EventHandler;
 use tui_input::Input;
 
@@ -22,13 +21,13 @@ use crate::palette::{PaletteAction, PaletteItem};
 use crate::poll::{ResourceId, Sub};
 use crate::settings::all_settings;
 use crate::settings::config_rows;
-use crate::settings::page::Bespoke;
 use crate::settings::pages::Pages;
 use crate::settings::plugin_rows::{self, PluginConfigPane};
-use crate::settings::registry::{self, PageBody, PAGES};
+use crate::settings::registry::PageBody;
 use crate::settings::rows_view::{self, Item, RowsState};
-use crate::worker::{Purpose, Reply, Route};
+use crate::worker::{Purpose, Reply};
 
+mod host;
 mod rowpage;
 mod sidebar;
 #[cfg(test)]
@@ -114,122 +113,12 @@ impl SettingsTab {
         }
     }
 
-    fn entry(&self, core: &Core, id: &str) -> Option<Entry> {
-        sidebar::entries(core).into_iter().find(|e| e.id == id)
-    }
-
-    /// The focused page: the selected one, else the first shown.
-    fn current(&self, core: &Core) -> Entry {
-        let entries = sidebar::entries(core);
-        let pos = entries.iter().position(|e| e.id == self.page).unwrap_or(0);
-        entries.into_iter().nth(pos).unwrap_or_else(|| Entry {
-            id: PAGES[0].id.to_string(),
-            title: PAGES[0].title.to_string(),
-            group: PAGES[0].group,
-            body: PAGES[0].body,
-        })
-    }
-
     fn state(&self, id: &str) -> RowsState {
         self.rows.get(id).cloned().unwrap_or_default()
     }
 
     fn state_mut(&mut self, id: &str) -> &mut RowsState {
         self.rows.entry(id.to_string()).or_default()
-    }
-
-    fn select(&mut self, core: &mut Core, id: String) {
-        if id == self.page {
-            return;
-        }
-        self.page = id;
-        self.filter = Input::default();
-        self.filtering = false;
-        self.sync_plugins(core);
-        let entry = self.current(core);
-        if let Some(page) = self.bespoke_mut(&entry) {
-            page.on_activate(core);
-        }
-    }
-
-    fn step_page(&mut self, core: &mut Core, forward: bool) {
-        let entries = sidebar::entries(core);
-        if entries.is_empty() {
-            return;
-        }
-        let cur = self.current(core);
-        let pos = entries.iter().position(|e| e.id == cur.id).unwrap_or(0);
-        let n = entries.len();
-        let next = if forward {
-            (pos + 1) % n
-        } else {
-            (pos + n - 1) % n
-        };
-        self.select(core, entries[next].id.clone());
-    }
-
-    /// Keep one config pane per configurable extension.
-    fn sync_plugins(&mut self, core: &Core) {
-        let ids: Vec<String> = plugin_rows::configurable(core)
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect();
-        self.plugins
-            .retain(|p| ids.iter().any(|id| id == p.plugin_id()));
-        for id in ids {
-            if !self.plugins.iter().any(|p| p.plugin_id() == id) {
-                self.plugins
-                    .push(PluginConfigPane::new(id, Route::page(PLUGIN_ROUTE)));
-            }
-        }
-    }
-
-    fn pane_mut(&mut self, plugin: &str) -> Option<&mut PluginConfigPane> {
-        self.plugins.iter_mut().find(|p| p.plugin_id() == plugin)
-    }
-
-    fn bespoke(&self, entry: &Entry) -> Option<&dyn Bespoke> {
-        match entry.body {
-            PageBody::Bespoke(b) => Some(self.pages.get(b)),
-            PageBody::Plugin => {
-                let id = entry.plugin_id()?;
-                self.plugins
-                    .iter()
-                    .find(|p| p.plugin_id() == id)
-                    .map(|p| p as &dyn Bespoke)
-            }
-            _ => None,
-        }
-    }
-
-    fn bespoke_mut(&mut self, entry: &Entry) -> Option<&mut dyn Bespoke> {
-        match entry.body {
-            PageBody::Bespoke(b) => Some(self.pages.get_mut(b)),
-            PageBody::Plugin => {
-                let id = entry.plugin_id()?.to_string();
-                self.pane_mut(&id).map(|p| p as &mut dyn Bespoke)
-            }
-            _ => None,
-        }
-    }
-
-    /// The page a routed reply or overlay belongs to.
-    fn routed_mut(
-        &mut self,
-        core: &Core,
-        page: &str,
-        data: Option<&Value>,
-    ) -> Option<&mut dyn Bespoke> {
-        if page == PLUGIN_ROUTE {
-            let named = data
-                .and_then(|d| d.get("plugin"))
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .or_else(|| self.current(core).plugin_id().map(str::to_string))?;
-            return self.pane_mut(&named).map(|p| p as &mut dyn Bespoke);
-        }
-        let b = registry::bespoke_by_id(page)?;
-        Some(self.pages.get_mut(b))
     }
 
     /// Row-list navigation shared by every row page.

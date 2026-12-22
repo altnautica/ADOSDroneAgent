@@ -11,7 +11,10 @@
 //!   downlink only. A batch older than [`MAX_AGE_MS`] (the replay of a camera
 //!   that stopped) is never sent as current. When the engine socket cannot be
 //!   reached the stream closes `1011` with `{"available":false,...}`, so "vision
-//!   off" never reads as "nothing detected".
+//!   off" never reads as "nothing detected". The streams share one
+//!   engine connection, which decodes and encodes each batch once
+//!   ([`feed`]). Quiet streams carry the shared keepalive beat, so a client can
+//!   tell "nothing detected" from a dead path and a vanished client is dropped.
 //! * `GET /api/vision/detections/latest[?camera_id=]`: one read per call, for
 //!   a caller that cannot hold a WebSocket (the ground station's radio relay
 //!   tunnels one request and response at a time). With `camera_id`, the
@@ -36,11 +39,13 @@ use tokio::io::AsyncReadExt;
 
 use ados_control_core::routes::detail;
 use ados_control_core::routes::ws::{
-    caller_of, client_still_open, close_frame, decide_ws_auth, send_bounded, upgrade_with,
-    ws_reject,
+    caller_of, client_still_open, close_frame, decide_ws_auth, keepalive_beat, keepalive_ticker,
+    send_bounded, upgrade_with, ws_reject,
 };
 use ados_control_core::state::AppState;
 use ados_protocol::pairing_posture::CallerClass;
+
+mod feed;
 
 /// The ticket scope the stream requires.
 pub const SCOPE_VISION_DETECTIONS: &str = "vision.detections";
@@ -53,9 +58,6 @@ const CAMERA_WAIT: Duration = Duration::from_millis(500);
 const POLL_IO_TIMEOUT: Duration = Duration::from_secs(1);
 /// The largest batch frame accepted.
 const MAX_FRAME: usize = 1024 * 1024;
-/// Connect attempts the stream makes while the engine comes up.
-const CONNECT_ATTEMPTS: u32 = 5;
-const CONNECT_RETRY: Duration = Duration::from_millis(500);
 /// The close reason when the engine socket cannot be reached.
 const UNAVAILABLE_CLOSE_REASON: &str =
     r#"{"available":false,"error":"E_VISION_DETECTIONS_UNAVAILABLE"}"#;
@@ -86,10 +88,12 @@ fn mono_ms() -> i64 {
 }
 
 fn is_fresh(batch: &Value) -> bool {
-    batch
-        .get("ts_ms")
-        .and_then(Value::as_i64)
-        .is_some_and(|ts| mono_ms() - ts <= MAX_AGE_MS)
+    is_fresh_at(batch.get("ts_ms").and_then(Value::as_i64))
+}
+
+/// Whether a batch captured at `ts_ms` is still current.
+fn is_fresh_at(ts_ms: Option<i64>) -> bool {
+    ts_ms.is_some_and(|ts| mono_ms() - ts <= MAX_AGE_MS)
 }
 
 /// One frame read off the broadcast.
@@ -230,27 +234,12 @@ pub async fn stream(
     ws.on_upgrade(move |ws| stream_loop(ws, socket))
 }
 
-async fn connect_with_retry(socket: &Path) -> std::io::Result<UnixStream> {
-    let mut attempt = 1;
-    loop {
-        match UnixStream::connect(socket).await {
-            Ok(s) => return Ok(s),
-            Err(e) if attempt >= CONNECT_ATTEMPTS => return Err(e),
-            Err(_) => {
-                attempt += 1;
-                tokio::time::sleep(CONNECT_RETRY).await;
-            }
-        }
-    }
-}
-
-/// Forward fresh batches until either side ends. The engine socket is read on
-/// its own task (a frame read is never cut off mid-frame by a client frame);
-/// client frames are read only to notice a disconnect, which ends the stream
-/// and releases the engine socket even when no batch is flowing.
+/// Forward fresh batches until either side ends. Client frames are read only to
+/// notice a disconnect and to know the client is alive; an ended stream leaves
+/// the feed, whose last leaver releases the engine socket.
 async fn stream_loop(mut ws: WebSocket, socket: PathBuf) {
-    let mut engine = match connect_with_retry(&socket).await {
-        Ok(s) => s,
+    let mut batches = match feed::join(&socket).await {
+        Ok(batches) => batches,
         Err(e) => {
             tracing::info!(path = %socket.display(), error = %e, "vision_detections_sock_unavailable");
             let close = close_frame(1011, UNAVAILABLE_CLOSE_REASON);
@@ -258,28 +247,13 @@ async fn stream_loop(mut ws: WebSocket, socket: PathBuf) {
             return;
         }
     };
-    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(8);
-    let reader = tokio::spawn(async move {
-        loop {
-            match read_batch(&mut engine).await {
-                Ok(Frame::Batch(batch)) if is_fresh(&batch) => {
-                    let Ok(text) = serde_json::to_string(&batch) else {
-                        continue;
-                    };
-                    if tx.send(text).await.is_err() {
-                        return;
-                    }
-                }
-                Ok(Frame::Batch(_) | Frame::Malformed) => {}
-                Ok(Frame::BadLength) | Err(_) => return,
-            }
-        }
-    });
+    let mut keepalive = keepalive_ticker();
+    let mut last_heard = tokio::time::Instant::now();
     loop {
         tokio::select! {
-            text = rx.recv() => match text {
+            batch = batches.next() => match batch {
                 Some(text) => {
-                    if !send_bounded(&mut ws, Message::Text(text.into())).await {
+                    if !send_bounded(&mut ws, Message::Text(text)).await {
                         break;
                     }
                 }
@@ -289,10 +263,15 @@ async fn stream_loop(mut ws: WebSocket, socket: PathBuf) {
                 if !client_still_open(&incoming) {
                     break;
                 }
+                last_heard = tokio::time::Instant::now();
+            }
+            _ = keepalive.tick() => {
+                if !keepalive_beat(&mut ws, last_heard).await {
+                    break;
+                }
             }
         }
     }
-    reader.abort();
     let _ = send_bounded(&mut ws, Message::Close(None)).await;
 }
 

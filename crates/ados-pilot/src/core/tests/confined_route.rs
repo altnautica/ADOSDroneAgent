@@ -51,7 +51,7 @@ pub(super) fn feed(
         o.extend(x.clone());
     }
     let snapshot = json!({"armed": w.armed, "mission": m});
-    let m = crate::router_state::mission_of(snapshot);
+    let m = super::harness::router_feed(snapshot);
     w.p.on_feed(crate::router_state::MISSION_TOPIC, &m, w.now);
     w.collect();
 }

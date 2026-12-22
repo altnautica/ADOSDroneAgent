@@ -24,6 +24,7 @@ use std::time::Duration;
 
 use std::sync::Arc;
 
+use ados_protocol::shutdown::Shutdown;
 use anyhow::Result;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -152,10 +153,8 @@ async fn serve() -> Result<()> {
             rc: rc_tx,
         };
         tokio::spawn(async move {
-            let sock = hid_cmd_sock();
-            if let Err(e) = hid_cmd::serve(cmd_state, &sock).await {
-                tracing::error!(error = %e, "input command socket exited");
-            }
+            // Serves until the process exits.
+            hid_cmd::serve(cmd_state, &hid_cmd_sock(), Shutdown::new()).await;
         });
     }
 
@@ -164,6 +163,11 @@ async fn serve() -> Result<()> {
     let mut tick =
         tokio::time::interval(Duration::from_secs_f64(crate::input::HOTPLUG_POLL_SECONDS));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // The systemd keep-alive: fed from this loop, so a hung device scan
+    // withholds it, and only while the command socket answers a read, which also
+    // proves the tracker is not locked up.
+    let mut keepalive = super::keepalive_interval();
+    let command_sock = hid_cmd_sock();
 
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
@@ -183,7 +187,16 @@ async fn serve() -> Result<()> {
                     t.poll(snapshot)
                 };
                 handle_outcome(&outcome, state_path).await;
-                sd_watchdog();
+            }
+            _ = keepalive.tick() => {
+                if super::socket_answers(&command_sock, br#"{"op":"get_primary"}"#).await {
+                    sd_watchdog();
+                } else {
+                    tracing::warn!(
+                        sock = %command_sock.display(),
+                        "input command socket is not answering; withholding the watchdog"
+                    );
+                }
             }
             _ = sigterm.recv() => {
                 tracing::info!("received SIGTERM");

@@ -35,7 +35,8 @@
 use std::path::Path;
 
 #[cfg(unix)]
-use ados_protocol::ipc::{bind_command_socket, serve_rpc};
+use ados_protocol::ipc::serve_rpc_supervised;
+use ados_protocol::shutdown::Shutdown;
 #[cfg(unix)]
 use serde::Deserialize;
 #[cfg(unix)]
@@ -152,38 +153,37 @@ fn parse_command(line: &[u8]) -> Parsed {
     }
 }
 
-/// Bind the command socket and serve one-shot requests until the listener
-/// errors. Run as its own task from the service main loop. The shared helper
-/// owns the create-dir / remove-stale / bind / chmod hygiene, group-owns the
-/// socket to `ados-operator`, and admits only root and operator-group peers, so
-/// a plugin cannot hop the radio channel. Each connection is one
-/// newline-terminated request -> one newline-terminated response (the trailing
-/// newline is added by the shared serve loop; the handler returns the response
-/// body).
+/// Serve one-shot requests on the command socket until `shutdown` fires. Run as
+/// its own task from the service main loop. The shared helper owns the
+/// create-dir / remove-stale / bind / chmod hygiene, retries a failed bind until
+/// it succeeds, group-owns the socket to `ados-operator`, and admits only root
+/// and operator-group peers, so a plugin cannot hop the radio channel. Each
+/// connection is one newline-terminated request -> one newline-terminated
+/// response.
 #[cfg(unix)]
-pub async fn serve(state: CmdState, sock_path: &Path) -> std::io::Result<()> {
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "radio command socket listening");
-
-    serve_rpc(listener, MAX_REQUEST_BYTES, move |req: Vec<u8>| {
-        let state = state.clone();
-        async move {
-            let resp = dispatch(&req, &state).await;
-            serde_json::to_vec(&resp)
-                .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
-        }
-    })
+pub async fn serve(state: CmdState, sock_path: &Path, shutdown: Shutdown) {
+    serve_rpc_supervised(
+        "radio-cmd",
+        sock_path,
+        MAX_REQUEST_BYTES,
+        move |req: Vec<u8>| {
+            let state = state.clone();
+            async move {
+                let resp = dispatch(&req, &state).await;
+                serde_json::to_vec(&resp)
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
+            }
+        },
+        shutdown,
+    )
     .await;
-    Ok(())
 }
 
-/// Non-unix twin of [`serve`]: the radio command socket is a unix socket.
+/// Non-unix twin of [`serve`]: the radio command socket is a unix socket, so
+/// there is nothing to serve.
 #[cfg(not(unix))]
-pub async fn serve(_state: CmdState, _sock_path: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "unix sockets are unavailable on this platform",
-    ))
+pub async fn serve(_state: CmdState, _sock_path: &Path, shutdown: Shutdown) {
+    shutdown.wait().await;
 }
 
 /// Parse + route one request. The parse half is pure (covered by tests); a

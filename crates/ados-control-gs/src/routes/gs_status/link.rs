@@ -1,5 +1,7 @@
 //! The `link` sub-block (live radio link, off wfb-stats.json).
 
+use ados_control_core::readings::round2;
+
 use super::*;
 
 /// The reduced live radio link view the `/status` route carries, sourced from

@@ -26,8 +26,8 @@ use crate::stats::Counters;
 use crate::terminator::{run_terminator, TunnelAuth};
 use crate::transport::AuxTunnelTransport;
 use ados_protocol::paths;
+use ados_protocol::shutdown::Shutdown;
 
-const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 const PROFILE_CONF: &str = "/etc/ados/profile.conf";
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 const IDLE_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
@@ -79,7 +79,7 @@ async fn serve() {
     }
 
     run_until_shutdown(
-        Path::new(CONFIG_YAML),
+        &paths::config_path(),
         Path::new(PROFILE_CONF),
         shutdown_rx,
         reload,
@@ -308,6 +308,11 @@ async fn run_ground_station(
         latest_status,
     };
     let sock = paths::tunnel_config_cmd_sock();
+    let pass_over = Shutdown::new();
+    let server = tokio::spawn({
+        let pass_over = pass_over.clone();
+        async move { cmdsock::serve(cmd_state, &sock, pass_over).await }
+    });
 
     let exit = tokio::select! {
         biased;
@@ -315,13 +320,9 @@ async fn run_ground_station(
             if *shutdown.borrow() { RunExit::Shutdown } else { RunExit::Reload }
         }
         _ = reload.notified() => RunExit::Reload,
-        r = cmdsock::serve(cmd_state, &sock) => {
-            if let Err(e) = r {
-                tracing::warn!(error = %e, "tunnel_config_cmdsock_ended");
-            }
-            RunExit::Shutdown
-        }
     };
+    pass_over.trigger();
+    let _ = server.await;
     let _ = pass_stop_tx.send(true);
     let _ = hb.await;
     exit

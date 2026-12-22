@@ -283,6 +283,25 @@ pub struct NodeSurface {
     pub order: Option<i64>,
 }
 
+/// A tab a plugin adds to a node's home page (`gcs.contributes.node_home_tabs`,
+/// the `node.home` slot).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeHomeTab {
+    pub id: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_opt_profiles",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub profile: Option<Vec<String>>,
+}
+
 /// The node-surface groups a contribution may join.
 pub const NODE_SURFACE_GROUPS: &[&str] = &["status", "vehicle", "link", "device", "compute"];
 

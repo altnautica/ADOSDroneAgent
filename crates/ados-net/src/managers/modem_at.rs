@@ -5,8 +5,8 @@
 //! AT to the modem's serial control port directly. Ports the Python
 //! `AtModemService`: open `/dev/ttyUSB2` at 115200 8N1, run the bring-up
 //! sequence (`ATE0` → `AT+CFUN=1` → `AT+CPIN?` → `AT+CGDCONT` → `AT+CGACT=1,1`),
-//! wait for the `usb0` netdev, then expose signal / technology / operator /
-//! imei via status polls.
+//! wait for the `usb0` netdev, then expose signal / technology / operator via
+//! status polls.
 //!
 //! Hardware-gated: the real serial path only runs on Linux against a modem.
 //! A [`SerialTransport`] seam lets the AT state machine be exercised in tests
@@ -18,6 +18,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use tracing::{info, warn};
+
+use crate::managers::modem::ModemRadio;
 
 /// AT control-port baud rate (8N1, the modem default).
 const AT_BAUD: u32 = 115_200;
@@ -160,22 +162,18 @@ pub async fn read_imsi(port: &mut dyn SerialTransport) -> Option<String> {
     None
 }
 
-/// Poll modem health over AT: signal quality (`AT+CSQ`), technology + operator
-/// (`AT+COPS?`), and IMEI (`AT+GSN`). Returns a status dict with the same field
-/// names a daemon-side `status()` would surface.
-pub async fn status_over(port: &mut dyn SerialTransport) -> Value {
-    let signal_quality = parse_csq(&port.command("AT+CSQ", Duration::from_secs(3)).await);
+/// Poll the modem's registration over AT: signal quality (`AT+CSQ`) and
+/// technology + operator (`AT+COPS?`).
+pub async fn status_over(port: &mut dyn SerialTransport) -> ModemRadio {
+    let signal = parse_csq(&port.command("AT+CSQ", Duration::from_secs(3)).await);
     let (technology, operator) =
         parse_cops(&port.command("AT+COPS?", Duration::from_secs(3)).await);
-    let imei = parse_gsn(&port.command("AT+GSN", Duration::from_secs(3)).await);
-
-    json!({
-        "signal_quality": signal_quality,
-        "signal_dbm": signal_quality.map(csq_to_dbm),
-        "technology": technology,
-        "operator": operator,
-        "imei": imei,
-    })
+    ModemRadio {
+        state: None,
+        signal_quality: signal.map(csq_to_percent),
+        technology,
+        operator,
+    }
 }
 
 /// Parse the `AT+CSQ` reply (`+CSQ: <rssi>,<ber>`). Returns the raw RSSI index
@@ -192,9 +190,9 @@ fn parse_csq(resp: &str) -> Option<u32> {
     None
 }
 
-/// Convert a CSQ RSSI index (0..31) to dBm: `-113 + 2*rssi`.
-fn csq_to_dbm(rssi: u32) -> i32 {
-    -113 + (rssi as i32) * 2
+/// A CSQ RSSI index (0..31) in percent, the scale ModemManager reports.
+fn csq_to_percent(rssi: u32) -> u8 {
+    (rssi.min(31) * 100 / 31) as u8
 }
 
 /// Parse `AT+COPS?` (`+COPS: <mode>,<format>,"<operator>",<act>`). `<act>` is
@@ -212,38 +210,27 @@ fn parse_cops(resp: &str) -> (Option<String>, Option<String>) {
             let technology = fields
                 .get(3)
                 .and_then(|s| s.trim().parse::<u32>().ok())
-                .map(act_label);
+                .and_then(act_label)
+                .map(str::to_string);
             return (technology, operator.filter(|s| !s.is_empty()));
         }
     }
     (None, None)
 }
 
-/// Map the 3GPP access-technology number to a human label.
-fn act_label(act: u32) -> String {
-    match act {
-        0 => "gsm",
-        1 => "gsm_compact",
-        2 => "utran",       // 3G
-        3 => "gsm_egprs",   // 2.5G
-        4 => "utran_hsdpa", // 3G+
-        5 => "utran_hsupa", // 3G+
-        6 => "utran_hspa",  // 3G+
-        7 => "eutran",      // LTE / 4G
-        _ => "unknown",
-    }
-    .to_string()
-}
-
-/// Parse the `AT+GSN` reply (the IMEI, a 15-digit line). Returns the digit run.
-fn parse_gsn(resp: &str) -> Option<String> {
-    for line in resp.lines() {
-        let digits: String = line.chars().filter(|c| c.is_ascii_digit()).collect();
-        if digits.len() >= 15 {
-            return Some(digits);
-        }
-    }
-    None
+/// Map the 3GPP access-technology number to the label the D-Bus path uses;
+/// `None` for a number with no known technology.
+fn act_label(act: u32) -> Option<&'static str> {
+    Some(match act {
+        0 | 1 => "gsm",
+        2 => "umts",
+        3 => "edge",
+        4 => "hsdpa",
+        5 => "hsupa",
+        6 => "hspa",
+        7 => "lte",
+        _ => return None,
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -435,7 +422,8 @@ mod tests {
     #[test]
     fn parse_csq_extracts_rssi_and_handles_unknown() {
         assert_eq!(parse_csq("+CSQ: 24,99\r\nOK"), Some(24));
-        assert_eq!(csq_to_dbm(24), -65);
+        assert_eq!(csq_to_percent(0), 0);
+        assert_eq!(csq_to_percent(31), 100);
         assert_eq!(parse_csq("+CSQ: 99,99\r\nOK"), None); // 99 = unknown.
         assert_eq!(parse_csq("OK"), None);
     }
@@ -444,20 +432,11 @@ mod tests {
     fn parse_cops_extracts_operator_and_technology() {
         let (tech, op) = parse_cops("+COPS: 0,0,\"Jio 4G\",7\r\nOK");
         assert_eq!(op.as_deref(), Some("Jio 4G"));
-        assert_eq!(tech.as_deref(), Some("eutran"));
+        assert_eq!(tech.as_deref(), Some("lte"));
         // Deregistered / no fields.
         let (tech, op) = parse_cops("+COPS: 0\r\nOK");
         assert!(op.is_none());
         assert!(tech.is_none());
-    }
-
-    #[test]
-    fn parse_gsn_extracts_imei() {
-        assert_eq!(
-            parse_gsn("865123456789012\r\nOK").as_deref(),
-            Some("865123456789012")
-        );
-        assert_eq!(parse_gsn("OK"), None);
     }
 
     #[tokio::test]
@@ -465,13 +444,10 @@ mod tests {
         let mut port = ScriptedPort::new(&[
             "+CSQ: 20,99\r\nOK",             // AT+CSQ
             "+COPS: 0,0,\"Airtel\",7\r\nOK", // AT+COPS?
-            "865000000000001\r\nOK",         // AT+GSN
         ]);
         let s = status_over(&mut port).await;
-        assert_eq!(s["signal_quality"], 20);
-        assert_eq!(s["signal_dbm"], -73);
-        assert_eq!(s["technology"], "eutran");
-        assert_eq!(s["operator"], "Airtel");
-        assert_eq!(s["imei"], "865000000000001");
+        assert_eq!(s.signal_quality, Some(64));
+        assert_eq!(s.technology.as_deref(), Some("lte"));
+        assert_eq!(s.operator.as_deref(), Some("Airtel"));
     }
 }

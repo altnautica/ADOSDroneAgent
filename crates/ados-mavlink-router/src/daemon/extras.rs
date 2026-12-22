@@ -217,6 +217,8 @@ pub(super) async fn build_extras(
     extras.insert("param_generation".into(), json!(param_generation));
     extras.insert("ipc_mavlink_drops".into(), json!(mavlink_drops));
     extras.insert("ipc_state_drops".into(), json!(state_drops));
+    // Frames lost to each edge because its consumer fell behind the fan-out.
+    extras.insert("proxy_lagged_frames".into(), fc.lagged().to_value());
     // The MAVLink-over-radio tee's full tally: what it forwarded and, just as
     // importantly, everything it dropped and why. Present only where the tee
     // runs, so its absence reads as "not running on this profile" rather than

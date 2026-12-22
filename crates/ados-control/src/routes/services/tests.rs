@@ -112,13 +112,6 @@ fn an_unmeasured_unit_reports_null_memory_not_zero() {
 }
 
 #[test]
-fn round1_matches_python_rounding() {
-    assert_eq!(round1(12.34), 12.3);
-    assert_eq!(round1(12.35), 12.4);
-    assert_eq!(round1(0.0), 0.0);
-}
-
-#[test]
 fn process_metrics_has_the_three_keys_with_correct_types() {
     let p = serde_json::to_value(process_metrics()).unwrap();
     assert!(p["pid"].is_number());

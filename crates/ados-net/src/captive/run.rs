@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
 use super::{
-    api_port, dns_reply, dnsmasq_gs_owns_dns, http_response, stand_down_reason, CAPTURED_HOSTS,
+    dns_reply, dnsmasq_gs_owns_dns, front_port, http_response, stand_down_reason, CAPTURED_HOSTS,
     DNS_PORT, HTTP_PORT, SETUP_COMPLETE_PATH,
 };
 
@@ -32,7 +32,7 @@ pub async fn run() -> ExitCode {
         tracing::info!(reason, "captive_dns_inactive");
         return ExitCode::SUCCESS;
     }
-    let port = api_port(&ados_protocol::paths::config_path());
+    let port = front_port(std::env::var("ADOS_CONTROL_PORT").ok().as_deref());
     run_on(
         SocketAddr::from(([0, 0, 0, 0], DNS_PORT)),
         SocketAddr::from(([0, 0, 0, 0], HTTP_PORT)),

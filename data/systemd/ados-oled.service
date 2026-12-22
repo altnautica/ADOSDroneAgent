@@ -21,7 +21,10 @@ StartLimitIntervalSec=0
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are
 # observable per unit (the slice sets MemoryAccounting=yes).
 Slice=ados.slice
-Type=simple
+# Fed only while the render loop runs and the framebuffer writer finishes
+# frames, so a stuck SPI write restarts the panel.
+Type=notify
+WatchdogSec=30
 User=root
 # The native display writer renders the panel. ConditionPathExists gates the
 # unit on a recognized display surface, and the binary is provisioned by the

@@ -30,7 +30,7 @@ where
     Fut: Future<Output = Vec<u8>> + Send + 'static,
 {
     loop {
-        let mut stream = match listener.accept().await {
+        let stream = match listener.accept().await {
             Ok((s, _addr)) => s,
             Err(e) => {
                 // Backoff so a persistent accept error cannot hot-spin; never
@@ -40,23 +40,55 @@ where
                 continue;
             }
         };
-        let handler = handler.clone();
-        tokio::spawn(async move {
-            // One newline-terminated request per connection. A clean EOF before
-            // any request, or a line that exceeds the cap, just closes.
-            let request = match read_newline_line(&mut stream, max_request).await {
-                Ok(Some(req)) => req,
-                Ok(None) | Err(_) => return,
-            };
-            let mut response = handler(request).await;
-            response.push(b'\n');
-            if stream.write_all(&response).await.is_err() {
-                return;
-            }
-            let _ = stream.flush().await;
-            // `stream` drops here, closing the connection.
-        });
+        tokio::spawn(answer_rpc(stream, max_request, handler.clone()));
     }
+}
+
+/// [`serve_rpc`] on the command socket at `path` until `shutdown` fires, bound
+/// `0o660` for the operator group under the [`supervise`] policy: a bind that
+/// fails is retried until it succeeds, and a broken listener is bound again, so
+/// the commands are never dark for the life of the process. `name` labels the
+/// log lines.
+#[cfg(unix)]
+pub async fn serve_rpc_supervised<H, Fut>(
+    name: &str,
+    path: &Path,
+    max_request: usize,
+    handler: H,
+    shutdown: crate::shutdown::Shutdown,
+) where
+    H: Fn(Vec<u8>) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = Vec<u8>> + Send + 'static,
+{
+    supervise::serve_supervised(
+        name,
+        || bind_command_socket(path, 0o660),
+        |stream| {
+            tokio::spawn(answer_rpc(stream, max_request, handler.clone()));
+        },
+        shutdown,
+    )
+    .await;
+}
+
+/// Answer the one newline-terminated request of a [`serve_rpc`] connection. A
+/// clean EOF before any request, or a line that exceeds the cap, just closes.
+#[cfg(unix)]
+async fn answer_rpc<H, Fut>(mut stream: UnixStream, max_request: usize, handler: H)
+where
+    H: Fn(Vec<u8>) -> Fut,
+    Fut: Future<Output = Vec<u8>>,
+{
+    let request = match read_newline_line(&mut stream, max_request).await {
+        Ok(Some(req)) => req,
+        Ok(None) | Err(_) => return,
+    };
+    let mut response = handler(request).await;
+    response.push(b'\n');
+    if stream.write_all(&response).await.is_err() {
+        return;
+    }
+    let _ = stream.flush().await;
 }
 
 /// Connect to a Unix socket with bounded retry (as the Python

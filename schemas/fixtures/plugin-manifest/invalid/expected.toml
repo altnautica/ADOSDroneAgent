@@ -101,6 +101,12 @@ rule = "compatibility.min_tier is 1..=4"
 [no-halves]
 rule = "at least one of agent or gcs"
 
+[node-home-tab-duplicate]
+rule = "node home tab ids are unique"
+
+[node-home-tab-empty-profile]
+rule = "node home tab profile is non-empty"
+
 [node-surface-bad-group]
 rule = "node surface group is a known group"
 

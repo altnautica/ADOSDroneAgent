@@ -10,7 +10,7 @@
 //! * `system` — CPU / RAM / disk / temperature / load-average, sourced from the
 //!   durable logging store's merged hardware snapshot (the one Rust collector),
 //!   mapped to the diagnostics field names.
-//! * `network` — the primary IPv4 + the ethernet/wlan MAC reads.
+//! * `network` — the primary IPv4 + the wired and Wi-Fi MACs.
 //! * `device` — the node's resolved `device_id`.
 //! * `logs.agent` — the last few `ados-agent` log lines.
 //!
@@ -38,15 +38,18 @@ use axum::extract::State;
 use axum::Json;
 use serde_json::{json, Map, Value};
 
+use ados_control_core::readings::{
+    round1, round2, round_int, signal_num, BYTES_PER_GB, BYTES_PER_MB,
+};
 use ados_control_core::state::AppState;
 
+mod network;
 mod video;
 mod wire;
 pub use video::*;
 pub use wire::*;
 
-const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
-const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
+use network::collect_network;
 
 /// `GET /api/v1/diagnostics`. Guaranteed 200: every section degrades to its
 /// default rather than failing when its source is unavailable.
@@ -56,19 +59,13 @@ pub async fn get_diagnostics(State(state): State<AppState>) -> Json<DiagnosticsS
     // The log store ships off, so on a stock node the store has no signals; the
     // host read is the same fallback `/api/status/full` takes. The degraded
     // all-null shape is left for a host that answers neither.
-    let signals = match state.logd.latest_hw_signals().await {
-        Some(s) => Some(s),
-        None => {
-            let local = ados_control_core::hw_local::collect_signals();
-            (!local.is_empty()).then_some(local)
-        }
-    };
+    let signals = ados_control_core::hw_local::hw_signals(&state.logd).await;
 
     Json(DiagnosticsSnapshot {
         agent: collect_agent(&state),
         board: collect_board(&state.board_path),
-        system: collect_system(signals.as_ref()),
-        network: collect_network(),
+        system: collect_system(signals.as_deref()),
+        network: collect_network().await,
         device: collect_device(&state.pairing_paths.config),
         logs: DiagnosticsLogs {
             agent: collect_logs(&state.logd).await,
@@ -281,86 +278,6 @@ fn read_cpu_temp_sysfs() -> Option<f64> {
 }
 
 // ---------------------------------------------------------------------------
-// network — primary IPv4 + ethernet/wlan MAC.
-// ---------------------------------------------------------------------------
-
-/// The network block: the primary
-/// non-loopback IPv4 and the `eth0` / `wlan0` MAC addresses. Each leg degrades to
-/// `null` when its source is unavailable.
-fn collect_network() -> DiagnosticsNetwork {
-    DiagnosticsNetwork {
-        ip: read_primary_ipv4(),
-        mac_eth0: read_mac("eth0"),
-        mac_wlan0: read_mac("wlan0"),
-    }
-}
-
-/// The MAC address of `iface` from `/sys/class/net/<iface>/address`, trimmed.
-/// `None` when the file is absent
-/// (the interface is missing) / unreadable / empty.
-fn read_mac(iface: &str) -> Option<String> {
-    let path = format!("/sys/class/net/{iface}/address");
-    let mac = std::fs::read_to_string(path).ok()?;
-    let mac = mac.trim();
-    if mac.is_empty() {
-        None
-    } else {
-        Some(mac.to_string())
-    }
-}
-
-/// The first non-loopback IPv4 host address, as `ip -4 -o addr show` lists it.
-/// The native reads the
-/// kernel routing-table dump at `/proc/net/fib_trie` instead of shelling out: it
-/// scans for `/32` host entries tagged `LOCAL` (a locally-assigned address) and
-/// returns the first that is not loopback (`127.0.0.0/8`). `None` when the file is
-/// absent / unreadable or carries no usable address.
-fn read_primary_ipv4() -> Option<String> {
-    let text = std::fs::read_to_string("/proc/net/fib_trie").ok()?;
-    parse_primary_ipv4(&text)
-}
-
-/// Extract the first non-loopback `/32` LOCAL host address from a `/proc/net/fib_trie`
-/// dump. The dump indents a tree; a host address appears as a `|-- <ip>` line
-/// immediately followed (within the next couple of lines) by a `/32 host LOCAL`
-/// marker. This walks the lines, remembering the most recent `|-- <ip>` candidate,
-/// and returns it on the first `/32 host LOCAL` that is not in `127.0.0.0/8`. Pure
-/// (text in), so it is unit-testable without a host network.
-fn parse_primary_ipv4(text: &str) -> Option<String> {
-    let mut candidate: Option<String> = None;
-    for line in text.lines() {
-        let trimmed = line.trim_start_matches([' ', '|', '+', '-']).trim();
-        if is_ipv4_literal(trimmed) {
-            // A bare `<ip>` line (the tree leaf key) is the candidate for the
-            // marker line that follows it.
-            candidate = Some(trimmed.to_string());
-            continue;
-        }
-        if trimmed.contains("/32 host LOCAL") {
-            if let Some(ip) = candidate.take() {
-                if !ip.starts_with("127.") {
-                    return Some(ip);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// True when `s` is a dotted-quad IPv4 literal (four `0..=255` octets). Used to
-/// pick the leaf-key lines out of the `fib_trie` tree dump.
-fn is_ipv4_literal(s: &str) -> bool {
-    let mut octets = 0;
-    for part in s.split('.') {
-        match part.parse::<u16>() {
-            Ok(n) if n <= 255 && !part.is_empty() => octets += 1,
-            _ => return false,
-        }
-    }
-    octets == 4
-}
-
-// ---------------------------------------------------------------------------
 // device — this node's device id.
 // ---------------------------------------------------------------------------
 
@@ -406,51 +323,6 @@ fn log_lines(rows: &[Value]) -> Vec<Value> {
             )))
         })
         .collect()
-}
-
-// ---------------------------------------------------------------------------
-// Per-file helpers (copied verbatim from the sibling resource routes so the
-// rounding matches the wire values clients parse).
-// ---------------------------------------------------------------------------
-
-/// A numeric signal value, or `None` if absent / non-numeric (a JSON `bool` is not
-/// a `Number`, so it is excluded).
-fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64> {
-    match signals.get(key) {
-        Some(Value::Number(n)) => n.as_f64(),
-        _ => None,
-    }
-}
-
-/// Round to one decimal place.
-fn round1(v: f64) -> f64 {
-    (v * 10.0).round() / 10.0
-}
-
-/// Round to two decimal places, the precision the load
-/// average carries.
-fn round2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
-}
-
-/// Round to the nearest integer with round-half-to-even (banker's rounding),
-/// the rounding the MB conversions use on the wire.
-fn round_int(v: f64) -> i64 {
-    let floor = v.floor();
-    let diff = v - floor;
-    let rounded = if diff < 0.5 {
-        floor
-    } else if diff > 0.5 {
-        floor + 1.0
-    } else {
-        let f = floor as i64;
-        if f % 2 == 0 {
-            floor
-        } else {
-            floor + 1.0
-        }
-    };
-    rounded as i64
 }
 
 #[cfg(test)]

@@ -30,12 +30,6 @@
           "title": "Profile",
           "type": "string",
           "x-reboot": true
-        },
-        "tier": {
-          "default": "auto",
-          "title": "Tier",
-          "type": "string",
-          "x-reboot": true
         }
       },
       "title": "AgentConfig",
@@ -47,14 +41,6 @@
           "default": "",
           "title": "Mission Control Url",
           "type": "string"
-        },
-        "rest": {
-          "$ref": "#/$defs/RestApiConfig",
-          "default": {
-            "enabled": true,
-            "host": "0.0.0.0",
-            "port": 8080
-          }
         }
       },
       "title": "ApiConfig",
@@ -2293,14 +2279,6 @@
             "enabled": false
           }
         },
-        "wifi_client": {
-          "$ref": "#/$defs/WifiClientConfig",
-          "default": {
-            "enabled": false,
-            "password": "",
-            "ssid": ""
-          }
-        },
         "wifi_powersave": {
           "$ref": "#/$defs/WifiPowersaveConfig",
           "default": {
@@ -2883,30 +2861,6 @@
         }
       },
       "title": "RemoteAccessConfig",
-      "type": "object",
-      "x-reboot": true
-    },
-    "RestApiConfig": {
-      "properties": {
-        "enabled": {
-          "default": true,
-          "title": "Enabled",
-          "type": "boolean"
-        },
-        "host": {
-          "default": "0.0.0.0",
-          "title": "Host",
-          "type": "string"
-        },
-        "port": {
-          "default": 8080,
-          "maximum": 65535,
-          "minimum": 1,
-          "title": "Port",
-          "type": "integer"
-        }
-      },
-      "title": "RestApiConfig",
       "type": "object",
       "x-reboot": true
     },
@@ -4527,28 +4481,6 @@
       "type": "object",
       "x-reboot": true
     },
-    "WifiClientConfig": {
-      "properties": {
-        "enabled": {
-          "default": false,
-          "title": "Enabled",
-          "type": "boolean"
-        },
-        "password": {
-          "default": "",
-          "title": "Password",
-          "type": "string",
-          "x-secret": true
-        },
-        "ssid": {
-          "default": "",
-          "title": "Ssid",
-          "type": "string"
-        }
-      },
-      "title": "WifiClientConfig",
-      "type": "object"
-    },
     "WifiDirectConfig": {
       "properties": {
         "enabled": {
@@ -4631,19 +4563,13 @@
         "device_id": "",
         "headless": false,
         "name": "my-drone",
-        "profile": "auto",
-        "tier": "auto"
+        "profile": "auto"
       }
     },
     "api": {
       "$ref": "#/$defs/ApiConfig",
       "default": {
-        "mission_control_url": "",
-        "rest": {
-          "enabled": true,
-          "host": "0.0.0.0",
-          "port": 8080
-        }
+        "mission_control_url": ""
       }
     },
     "battery": {
@@ -4873,11 +4799,6 @@
         },
         "watchdog": {
           "enabled": false
-        },
-        "wifi_client": {
-          "enabled": false,
-          "password": "",
-          "ssid": ""
         },
         "wifi_powersave": {
           "enabled": true,

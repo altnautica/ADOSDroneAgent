@@ -52,7 +52,7 @@ fn init_logging() {
         .try_init();
 }
 
-/// systemd readiness. No-op off Linux / outside a Type=notify unit.
+/// systemd readiness. No-op off Linux.
 #[cfg(target_os = "linux")]
 fn sd_ready() {
     if let Err(e) = sd_notify::notify(&[sd_notify::NotifyState::Ready]) {
@@ -105,11 +105,15 @@ async fn serve() -> Result<()> {
         let button_bus = button_bus.clone();
         let sidecar_path = sidecar_path.clone();
         tokio::spawn(async move {
-            let path = pic_sock();
-            let path = path.as_path();
-            if let Err(e) = pic_ipc::serve(arbiter, button_bus, path, Some(sidecar_path)).await {
-                tracing::error!(error = %e, "pic control socket exited");
-            }
+            // Serves until the process exits.
+            pic_ipc::serve(
+                arbiter,
+                button_bus,
+                &pic_sock(),
+                Some(sidecar_path),
+                Shutdown::new(),
+            )
+            .await;
         });
     }
 
@@ -139,11 +143,7 @@ async fn serve() -> Result<()> {
         let inject = Arc::new(std::sync::Mutex::new(classifier));
         let button_bus = button_bus.clone();
         tokio::spawn(async move {
-            let path = buttons_sock();
-            let path = path.as_path();
-            if let Err(e) = buttons_ipc::serve_with_inject(button_bus, Some(inject), path).await {
-                tracing::error!(error = %e, "button event socket exited");
-            }
+            buttons_ipc::serve(button_bus, Some(inject), &buttons_sock(), Shutdown::new()).await;
         });
     }
 
@@ -156,6 +156,12 @@ async fn serve() -> Result<()> {
     // refresh the state sidecar on every tick.
     let mut tick = pic_ipc::watchdog_interval();
 
+    // The systemd keep-alive: fed from this loop, so a stalled session watchdog
+    // withholds it, and only while the control socket answers a state read,
+    // which also proves the arbiter is not locked up.
+    let mut keepalive = super::keepalive_interval();
+    let control_sock = pic_sock();
+
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
     let mut sighup = signal(SignalKind::hangup())?;
@@ -166,7 +172,16 @@ async fn serve() -> Result<()> {
                 if let Some(client) = pic_ipc::watchdog_pass(&sidecar_path, &arbiter).await {
                     tracing::info!(client_id = %client, "pic auto-released on heartbeat timeout");
                 }
-                sd_watchdog();
+            }
+            _ = keepalive.tick() => {
+                if super::socket_answers(&control_sock, br#"{"op":"get_state"}"#).await {
+                    sd_watchdog();
+                } else {
+                    tracing::warn!(
+                        sock = %control_sock.display(),
+                        "pic control socket is not answering; withholding the watchdog"
+                    );
+                }
             }
             _ = sighup.recv() => {
                 tracing::info!("SIGHUP: reloading button mapping");
@@ -222,10 +237,34 @@ fn read_buttons_block() -> Option<serde_norway::Value> {
         .cloned()
 }
 
-/// How long the reader waits for the supervisor to publish the board sidecar
-/// before giving up on buttons for this run.
+/// How often the reader looks again for a board sidecar the supervisor has not
+/// published yet.
 #[cfg(target_os = "linux")]
-const SIDECAR_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+const SIDECAR_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The board sidecar's text, read again every `every` until it is there: the
+/// supervisor may publish it long after this daemon starts, and buttons must
+/// work from then on. Blocks its thread. Logs the first miss only.
+#[cfg(any(target_os = "linux", test))]
+fn wait_for_sidecar(board: &std::path::Path, every: std::time::Duration) -> String {
+    let mut logged = false;
+    loop {
+        match std::fs::read_to_string(board) {
+            Ok(text) => return text,
+            Err(e) => {
+                if !logged {
+                    logged = true;
+                    tracing::info!(
+                        sidecar = %board.display(),
+                        error = %e,
+                        "waiting for the board sidecar; no buttons until it is published"
+                    );
+                }
+                std::thread::sleep(every);
+            }
+        }
+    }
+}
 
 /// Spawn the panel input reader on a blocking task. It waits for the board
 /// sidecar, resolves the board's button lines and its rotary encoder, and skips
@@ -247,21 +286,7 @@ fn spawn_button_reader(
 
     let board = ados_protocol::paths::board_json();
     tokio::task::spawn_blocking(move || {
-        let started = std::time::Instant::now();
-        let text = loop {
-            match std::fs::read_to_string(&board) {
-                Ok(text) => break Some(text),
-                Err(_) if started.elapsed() < SIDECAR_WAIT => {
-                    std::thread::sleep(std::time::Duration::from_secs(1));
-                }
-                Err(_) => break None,
-            }
-        };
-        let Some(text) = text else {
-            let skip = ButtonsSkip::SidecarUnreadable;
-            tracing::info!(sidecar = %board.display(), "{}", skip.event());
-            return;
-        };
+        let text = wait_for_sidecar(&board, SIDECAR_RETRY);
         let lines = match button_lines(&text) {
             Ok(lines) => Some(lines),
             Err(skip) => {
@@ -347,4 +372,33 @@ fn spawn_button_reader(
     _button_bus: ButtonEventBus,
 ) {
     tracing::debug!("button reader unavailable off Linux");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The supervisor publishes the board sidecar late: the reader is still
+    /// waiting for it, however many looks that took.
+    #[test]
+    fn a_board_sidecar_published_late_is_still_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let board = dir.path().join("board.json");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = board.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(wait_for_sidecar(&path, std::time::Duration::from_millis(5)));
+        });
+        assert!(rx
+            .recv_timeout(std::time::Duration::from_millis(100))
+            .is_err());
+        // Renamed into place, the way the supervisor publishes it.
+        let staged = dir.path().join("board.json.tmp");
+        std::fs::write(&staged, "{}").unwrap();
+        std::fs::rename(&staged, &board).unwrap();
+        assert_eq!(
+            rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap(),
+            "{}"
+        );
+    }
 }

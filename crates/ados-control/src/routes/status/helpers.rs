@@ -26,45 +26,6 @@ pub(crate) fn read_board(path: &Path) -> Value {
     }
 }
 
-/// A numeric signal value, or `None` if absent / non-numeric. A JSON `bool` is
-/// not a `Number`, so it is excluded naturally.
-pub(super) fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64> {
-    match signals.get(key) {
-        Some(Value::Number(n)) => n.as_f64(),
-        _ => None,
-    }
-}
-
-/// Memory used percentage from the total + available byte signals: `(total -
-/// available) / total * 100`, the same value `psutil.virtual_memory().percent`
-/// reports. `None` when either signal is absent; `0.0` when total is non-positive.
-pub(super) fn memory_percent(signals: &Map<String, Value>) -> Option<f64> {
-    let total = signal_num(signals, "mem.total_bytes")?;
-    let avail = signal_num(signals, "mem.avail_bytes")?;
-    if total <= 0.0 {
-        return Some(0.0);
-    }
-    let used = (total - avail).max(0.0);
-    Some(used / total * 100.0)
-}
-
-/// Filesystem used percentage from the total + used byte signals: `used / total *
-/// 100`, the same value `psutil.disk_usage("/").percent` reports. `None` when
-/// either signal is absent; `0.0` when total is non-positive.
-pub(super) fn disk_percent(signals: &Map<String, Value>) -> Option<f64> {
-    let total = signal_num(signals, "disk.fs_total_bytes")?;
-    let used = signal_num(signals, "disk.fs_used_bytes")?;
-    if total <= 0.0 {
-        return Some(0.0);
-    }
-    Some(used / total * 100.0)
-}
-
-/// Round to one decimal place, matching the canonical resource-field rounding.
-pub(super) fn round1(v: f64) -> f64 {
-    (v * 10.0).round() / 10.0
-}
-
 /// The current UTC time as an ISO-8601 string (`YYYY-MM-DDTHH:MM:SS+00:00`), the
 /// timestamp the health block carries. Second precision (the value is not
 /// byte-compared; it is a

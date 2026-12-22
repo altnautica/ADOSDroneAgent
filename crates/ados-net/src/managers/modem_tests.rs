@@ -54,8 +54,13 @@ impl ModemDbus for ScriptedDbus {
             Err("scripted_fail".to_string())
         }
     }
-    async fn modem_present(&self) -> Result<bool, String> {
-        Ok(true)
+    async fn radio(&self) -> Result<Option<ModemRadio>, String> {
+        Ok(Some(ModemRadio {
+            state: Some("registered".to_string()),
+            signal_quality: Some(71),
+            technology: Some("lte".to_string()),
+            operator: Some("Example Mobile".to_string()),
+        }))
     }
     async fn imsi(&self) -> Result<Option<String>, String> {
         Ok(self.imsi.clone())
@@ -164,10 +169,11 @@ fn desired_session_decides_up_down_leave() {
         desired_modem_session(false, &ModemConfig::default()),
         ModemSession::Leave
     );
-    // Config present, enabled absent → default-enabled → Up.
+    // Config present, enabled absent (only an APN or a cap was saved) → Down,
+    // the off every surface shows.
     assert_eq!(
         desired_modem_session(true, &ModemConfig::default()),
-        ModemSession::Up
+        ModemSession::Down
     );
     // Config present, enabled true → Up.
     let on = ModemConfig {
@@ -251,6 +257,36 @@ async fn configure_persists_sidecar_and_round_trips() {
     // A fresh manager reads it back.
     let m2 = mgr(Arc::new(DisabledDbus), dir.path());
     assert!(m2.enabled().await);
+}
+
+/// Saving one field from a surface that never sent the switch records the off
+/// it shows, so the file never leaves the dial decision to a default.
+#[tokio::test]
+async fn configure_always_writes_the_enabled_flag() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ground-station-modem.json");
+    let m = mgr(Arc::new(DisabledDbus), dir.path());
+    let out = m.configure(Some("jionet"), None, None).await.unwrap();
+    assert_eq!(out["enabled"], false);
+    let body = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(body, r#"{"apn": "jionet", "enabled": false}"#);
+    assert_eq!(
+        desired_modem_session(true, &m.reload_config().await),
+        ModemSession::Down
+    );
+
+    // A file without the flag gains it on the next save, even when the saved
+    // value is unchanged.
+    std::fs::write(&path, r#"{"apn": "jionet"}"#).unwrap();
+    m.reload_config().await;
+    m.configure(Some("jionet"), None, None).await.unwrap();
+    let body = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(body, r#"{"apn": "jionet", "enabled": false}"#);
+
+    // An enabled modem stays enabled when only the cap is saved.
+    m.configure(None, None, Some(true)).await.unwrap();
+    let out = m.configure(None, Some(2.0), None).await.unwrap();
+    assert_eq!(out["enabled"], true);
 }
 
 #[tokio::test]
@@ -366,23 +402,27 @@ async fn auto_apn_resolves_from_live_imsi_on_dbus_path() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn status_reports_mode_and_iface_liveness() {
+async fn status_reports_the_registration_and_the_iface() {
     let dir = tempfile::tempdir().unwrap();
     let net = dir.path().join("net");
-    // D-Bus present (modem_present → true), not in fallback → mode "dbus".
+    // D-Bus answers, not in fallback → mode "dbus" and the bus's own facts.
     let m = mgr(Arc::new(ScriptedDbus::new(vec![true])), dir.path());
     let s = m.status().await;
-    assert_eq!(s["mode"], "dbus");
-    assert_eq!(s["needs_at_fallback"], false);
-    // Bring wwan0 up in sysfs → iface_up true.
+    assert_eq!(s.mode, ModemMode::Dbus);
+    assert_eq!(s.present, Some(true));
+    assert_eq!(s.connected, Some(false));
+    assert_eq!(s.state.as_deref(), Some("registered"));
+    assert_eq!(s.signal_quality, Some(71));
+    assert_eq!(s.technology.as_deref(), Some("lte"));
+    assert_eq!(s.operator.as_deref(), Some("Example Mobile"));
+    assert_eq!(s.iface, None);
+    // wwan0 appears in sysfs → it is the reported iface.
     rig_cellular(&net, "wwan0", "qmi_wwan");
     let wwan = net.join("wwan0");
     std::fs::create_dir_all(&wwan).unwrap();
     std::fs::write(wwan.join("operstate"), "up\n").unwrap();
     let s = m.status().await;
-    assert_eq!(s["iface_up"], true);
-    assert_eq!(s["iface"], "wwan0");
-    assert!(m.probe().await);
+    assert_eq!(s.iface.as_deref(), Some("wwan0"));
 }
 
 #[cfg(unix)]
@@ -401,8 +441,8 @@ async fn usb0_is_the_tether_not_the_modem_when_the_gadget_is_provisioned() {
     let usb = net.join(USB_IFACE);
     std::fs::write(usb.join("operstate"), "up\n").unwrap();
 
-    // DisabledDbus → modem_present is false, so liveness depends purely on
-    // the resolved iface. Point the gadget marker at the (present) tempdir.
+    // DisabledDbus → liveness depends purely on the resolved iface. Point the
+    // gadget marker at the (present) tempdir.
     let m = ModemManager::with_parts_at(
         Arc::new(DisabledDbus),
         Arc::new(NoAtPort),
@@ -416,20 +456,18 @@ async fn usb0_is_the_tether_not_the_modem_when_the_gadget_is_provisioned() {
     std::fs::create_dir_all(&gadget).unwrap();
     assert_eq!(m.get_iface(), "");
     assert!(!m.is_up().await);
-    assert!(!m.probe().await);
     let s = m.status().await;
-    assert_eq!(s["iface"], "");
-    assert_eq!(s["iface_up"], false);
+    assert_eq!(s.iface, None);
+    assert_eq!(s.present, None, "nothing could be asked");
+    assert_eq!(s.connected, None);
 
     // Remove the gadget marker → a real modem owns `usb0` (RNDIS/AT) → the
     // same up `usb0` now counts as the cellular link.
     std::fs::remove_dir_all(&gadget).unwrap();
     assert_eq!(m.get_iface(), USB_IFACE);
     assert!(m.is_up().await);
-    assert!(m.probe().await);
     let s = m.status().await;
-    assert_eq!(s["iface"], USB_IFACE);
-    assert_eq!(s["iface_up"], true);
+    assert_eq!(s.iface.as_deref(), Some(USB_IFACE));
 }
 
 #[tokio::test]
@@ -479,7 +517,7 @@ async fn status_does_not_hold_state_lock_across_the_at_round_trip() {
     let still_responsive = tokio::time::timeout(Duration::from_millis(200), m.enabled())
         .await
         .expect("enabled() must not block behind a parked AT poll");
-    assert!(still_responsive); // default (absent enabled key) → true.
+    assert!(!still_responsive); // an absent enabled key is off.
 
     // Release the AT exchange and let status() finish.
     release.notify_one();
@@ -487,34 +525,11 @@ async fn status_does_not_hold_state_lock_across_the_at_round_trip() {
         .await
         .expect("status() completes after release")
         .expect("status task did not panic");
-    assert_eq!(out["mode"], "at");
-    assert_eq!(out["needs_at_fallback"], true);
+    assert_eq!(out.mode, ModemMode::At);
+    assert_eq!(out.present, Some(true));
 
     // The port was re-stored for the next poll (no teardown raced).
     assert!(m.state.lock().await.at_port.is_some());
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn data_usage_reads_sysfs_and_is_absent_when_iface_missing() {
-    let dir = tempfile::tempdir().unwrap();
-    let net = dir.path().join("net");
-    let m = mgr(Arc::new(DisabledDbus), dir.path());
-    // No iface dir → available:false.
-    let u = m.data_usage();
-    assert_eq!(u["available"], false);
-    assert_eq!(u["total_bytes"], 0);
-    // Create wwan0 stats.
-    rig_cellular(&net, "wwan0", "qmi_wwan");
-    let stats = net.join("wwan0").join("statistics");
-    std::fs::create_dir_all(&stats).unwrap();
-    std::fs::write(stats.join("rx_bytes"), "1000\n").unwrap();
-    std::fs::write(stats.join("tx_bytes"), "500\n").unwrap();
-    let u = m.data_usage();
-    assert_eq!(u["available"], true);
-    assert_eq!(u["iface"], "wwan0");
-    assert_eq!(u["rx_bytes"], 1000);
-    assert_eq!(u["total_bytes"], 1500);
 }
 
 #[cfg(unix)]
@@ -561,8 +576,8 @@ impl ModemDbus for BearerDbus {
     async fn bring_down(&self) -> Result<(), String> {
         Ok(())
     }
-    async fn modem_present(&self) -> Result<bool, String> {
-        Ok(true)
+    async fn radio(&self) -> Result<Option<ModemRadio>, String> {
+        Ok(Some(ModemRadio::default()))
     }
     async fn imsi(&self) -> Result<Option<String>, String> {
         Ok(None)
@@ -615,6 +630,9 @@ async fn bearer_disconnected_redials() {
         ]
     );
     assert!(m.session_up().await);
+    let live = m.status().await;
+    assert_eq!(live.connected, Some(true));
+    assert_eq!(live.iface.as_deref(), Some("wwan0"));
 
     // The carrier detached the bearer; the netdev is still present.
     dbus.connected.store(false, Ordering::SeqCst);

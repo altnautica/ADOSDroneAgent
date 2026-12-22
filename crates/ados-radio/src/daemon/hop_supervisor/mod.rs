@@ -124,10 +124,9 @@ pub(crate) fn manual_hop_verdict(
     HopVerdict::Accepted { channel: target }
 }
 
-/// FHSS hop supervisor on the drone's own radio: binds the announce socket and
-/// runs [`run_hop_loop`] over [`LiveRadio`], which retunes and restarts through
-/// `backend` under `region`. Waits for `cancel` when the announce socket cannot
-/// be bound.
+/// FHSS hop supervisor on the drone's own radio: binds the announce socket
+/// (retried until it binds) and runs [`run_hop_loop`] over [`LiveRadio`], which
+/// retunes and restarts through `backend` under `region`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run_hop_supervisor(
     iface: &str,
@@ -147,8 +146,7 @@ pub(crate) async fn run_hop_supervisor(
     manual_rx: tokio::sync::mpsc::Receiver<ManualHopRequest>,
     cancel: Shutdown,
 ) {
-    let Ok(control) = LoopbackControl::bind(iface, backend.clone()).await else {
-        cancel.wait().await;
+    let Some(control) = LoopbackControl::bind(iface, backend.clone(), &cancel).await else {
         return;
     };
     let radio = Arc::new(LiveRadio {

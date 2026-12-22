@@ -19,7 +19,7 @@ fn video_slice(
     state: &'static str,
     ready: bool,
     main: Option<&Map<String, Value>>,
-    sample: &Mutex<Option<(Instant, i64)>>,
+    sample: &Mutex<Option<BitrateSample>>,
     now: Instant,
 ) -> Value {
     serde_json::to_value(super::video_slice(camera, state, ready, main, sample, now)).unwrap()
@@ -149,6 +149,28 @@ fn live_main(bytes: i64) -> Map<String, Value> {
         .clone()
 }
 
+/// Two clients polling 40 ms apart at 1 Hz each read the same rate, the
+/// stream's own, not a rate over the 40 ms between them.
+#[test]
+fn two_clients_read_the_same_bitrate() {
+    let camera = CameraConfig::default();
+    let sample = Mutex::new(None);
+    let t0 = Instant::now();
+    // 4 Mbit/s, delivered in 100 ms bursts of 50 000 bytes.
+    let poll = |ms: u64| {
+        let path = live_main((ms / 100) as i64 * 50_000);
+        let at = t0 + Duration::from_millis(ms);
+        video_slice(&camera, "running", true, Some(&path), &sample, at)["bitrate_kbps"].clone()
+    };
+    poll(0);
+    poll(40);
+    for s in 1..6 {
+        let (a, b) = (poll(s * 1000), poll(s * 1000 + 40));
+        assert_eq!(a, json!(4000), "second {s}");
+        assert_eq!(a, b, "second {s}");
+    }
+}
+
 #[test]
 fn bitrate_is_measured_across_two_live_readings_and_reset_when_the_stream_drops() {
     let camera = CameraConfig::default();
@@ -201,8 +223,17 @@ fn bitrate_is_measured_across_two_live_readings_and_reset_when_the_stream_drops(
 fn a_rewound_counter_is_not_a_rate() {
     let t0 = Instant::now();
     let t1 = t0 + Duration::from_secs(1);
-    assert_eq!(measured_kbps((t0, 1_000), (t1, 10)), None);
-    assert_eq!(measured_kbps((t0, 0), (t0, 1_000)), None);
+    let mut slot = None;
+    assert_eq!(sample_kbps(&mut slot, t0, 1_000), None);
+    assert_eq!(sample_kbps(&mut slot, t1, 10), None);
+    // The next pair of readings gives the rate again, also when the counter
+    // rewound inside the window.
+    let t2 = t1 + Duration::from_secs(1);
+    assert_eq!(sample_kbps(&mut slot, t2, 500_010), Some(4000));
+    assert_eq!(
+        sample_kbps(&mut slot, t2 + Duration::from_millis(10), 5),
+        None
+    );
 }
 
 #[test]

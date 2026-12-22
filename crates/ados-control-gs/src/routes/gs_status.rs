@@ -415,15 +415,6 @@ async fn latest_event_detail(state: &AppState, event_kind: &str) -> Option<Map<S
 /// The exact 64-byte size a complete WFB-ng key file is.
 const WFB_KEY_FILE_BYTES: usize = 64;
 
-/// A numeric signal value, or `None` if absent / non-numeric. A JSON `bool` is not
-/// a `Number`, so it is excluded naturally.
-fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64> {
-    match signals.get(key) {
-        Some(Value::Number(n)) => n.as_f64(),
-        _ => None,
-    }
-}
-
 /// Coerce a JSON number value to `i64`, accepting an integer or a float. `None` for
 /// a non-number.
 fn json_to_i64(v: &Value) -> Option<i64> {
@@ -444,12 +435,6 @@ fn json_truthy(v: &Value) -> bool {
         Value::Array(a) => !a.is_empty(),
         Value::Object(o) => !o.is_empty(),
     }
-}
-
-/// Round to two decimal places, the precision the `bitrate_mbps` derivation
-/// carries.
-fn round2(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
 }
 
 #[cfg(test)]

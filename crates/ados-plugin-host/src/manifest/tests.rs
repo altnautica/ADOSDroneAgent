@@ -518,9 +518,35 @@ fn agent_pages_and_node_surfaces_are_validated() {
 }
 
 #[test]
+fn node_home_tabs_are_validated() {
+    let tabs = |list: &str| gcs_manifest(&format!("  contributes:\n    node_home_tabs: {list}\n"));
+    let gcs = tabs("[{id: spray, title: Spray, profile: [drone, ground_station], order: 5}, {id: log, title: Log}]")
+        .unwrap()
+        .gcs
+        .unwrap();
+    let got = gcs.node_home_tabs();
+    assert_eq!(got.len(), 2);
+    assert_eq!(
+        got[0].profile.as_deref(),
+        Some(["drone".to_string(), "ground-station".to_string()].as_slice())
+    );
+    assert_eq!(got[1].profile, None, "every profile");
+    for bad in [
+        "[{id: a}]",
+        "[{id: a, title: ''}]",
+        "[{id: A!, title: A}]",
+        "[{id: a, title: A, profile: []}]",
+        "[{id: a, title: A}, {id: a, title: B}]",
+        "[{id: a, title: A, group: status}]",
+    ] {
+        assert!(tabs(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn the_gcs_block_projection_carries_isolation_and_every_contribution() {
     let m = PluginManifest::from_yaml_text(
-            "id: com.altnautica.panel\nversion: 1.0.0\ncompatibility:\n  ados_version: \">=0.1.0\"\ngcs:\n  entrypoint: gcs/index.mjs\n  isolation: inline\n  locales: [en]\n  contributes:\n    panels: [{id: p}]\n    settings: [{key: a}]\n    agent_pages:\n      - {id: world, title: World, profile: [ground_station]}\n    node_surfaces:\n      - {id: overview, title: Compute, profile: [compute]}\n",
+            "id: com.altnautica.panel\nversion: 1.0.0\ncompatibility:\n  ados_version: \">=0.1.0\"\ngcs:\n  entrypoint: gcs/index.mjs\n  isolation: inline\n  locales: [en]\n  contributes:\n    panels: [{id: p}]\n    settings: [{key: a}]\n    agent_pages:\n      - {id: world, title: World, profile: [ground_station]}\n    node_surfaces:\n      - {id: overview, title: Compute, profile: [compute]}\n    node_home_tabs:\n      - {id: spray, title: Spray, profile: [drone]}\n",
         )
         .unwrap();
     let block = gcs_block_json(&m).unwrap();
@@ -538,6 +564,10 @@ fn the_gcs_block_projection_carries_isolation_and_every_contribution() {
     assert_eq!(
         c["node_surfaces"],
         serde_json::json!([{"id": "overview", "title": "Compute", "profile": ["compute"]}])
+    );
+    assert_eq!(
+        c["node_home_tabs"],
+        serde_json::json!([{"id": "spray", "title": "Spray", "profile": ["drone"]}])
     );
     let agent_only = agent_manifest("com.example.x", "").unwrap();
     assert!(gcs_block_json(&agent_only).is_none());
@@ -580,6 +610,10 @@ fn a_rendered_contribution_without_a_bundle_is_refused() {
         (
             "  contributes:\n    node_surfaces:\n      - {id: s, title: S, profile: [drone]}\n",
             "node_surfaces",
+        ),
+        (
+            "  contributes:\n    node_home_tabs: [{id: t, title: T}]\n",
+            "node_home_tabs",
         ),
     ] {
         let err = gcs_manifest_without_entrypoint(contributes).unwrap_err();

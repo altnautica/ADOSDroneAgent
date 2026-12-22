@@ -45,6 +45,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ados_protocol::ipc::bind_command_socket;
+use ados_protocol::ipc::supervise::serve_supervised;
+use ados_protocol::shutdown::Shutdown;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -85,10 +87,11 @@ struct Request {
 /// uses.
 const DEFAULT_CLIENT_HINT: &str = "hdmi-kiosk";
 
-/// Bind the control socket and serve requests until the listener errors. Run as
-/// its own task. Removes a stale socket first and chmods it 0660 (root-owned;
-/// the api service runs as root on target). Returns only on a bind error; the
-/// accept loop never exits on the happy path.
+/// Serve the control socket until `shutdown` fires. Run as its own task. A
+/// failed bind is retried until it succeeds and a broken listener is bound
+/// again ([`serve_supervised`]): while this socket is dark nobody can claim or
+/// release control. The socket is 0660, root-owned (the api service runs as
+/// root on target).
 ///
 /// The `buttons` handle is the fanout the `subscribe_buttons` op streams from;
 /// pass a clone of the daemon's button bus so the display/OLED consumer can
@@ -104,40 +107,33 @@ pub async fn serve(
     buttons: ButtonEventBus,
     sock_path: &Path,
     sidecar_path: Option<Arc<PathBuf>>,
-) -> std::io::Result<()> {
-    // The shared helper owns the create-dir / remove-stale / bind / chmod (0660;
-    // root-owned, the api service runs as root on target) hygiene. This socket is
-    // NOT a plain one-shot request/response: the subscribe ops stream events and
-    // one-shot ops mirror the state sidecar after dispatch, so it keeps its own
-    // accept loop below and adopts only the shared bind.
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "pic control socket listening");
-
+    shutdown: Shutdown,
+) {
     // Seed the sidecar with the current (unclaimed) snapshot at startup so a
     // reader has a file from the first boot before any transition.
     if let Some(path) = sidecar_path.as_ref() {
         write_sidecar(path, &arbiter).await;
     }
 
-    loop {
-        match listener.accept().await {
-            Ok((stream, _addr)) => {
-                let arbiter = arbiter.clone();
-                let buttons = buttons.clone();
-                let sidecar_path = sidecar_path.clone();
-                tokio::spawn(async move {
-                    if let Err(e) = handle_conn(stream, arbiter, buttons, sidecar_path).await {
-                        tracing::debug!(error = %e, "pic conn error");
-                    }
-                });
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "pic accept failed");
-                // Brief backoff so a persistent accept error can't hot-spin.
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            }
-        }
-    }
+    // This socket is NOT a plain one-shot request/response: the subscribe ops
+    // stream events and one-shot ops mirror the state sidecar after dispatch, so
+    // each connection runs its own handler.
+    serve_supervised(
+        "pic",
+        || bind_command_socket(sock_path, 0o660),
+        |stream| {
+            let arbiter = arbiter.clone();
+            let buttons = buttons.clone();
+            let sidecar_path = sidecar_path.clone();
+            tokio::spawn(async move {
+                if let Err(e) = handle_conn(stream, arbiter, buttons, sidecar_path).await {
+                    tracing::debug!(error = %e, "pic conn error");
+                }
+            });
+        },
+        shutdown,
+    )
+    .await;
 }
 
 /// Mirror the current arbiter snapshot to the state sidecar. Best-effort: a write
@@ -580,7 +576,7 @@ mod tests {
             let arbiter = arbiter.clone();
             let buttons = buttons.clone();
             let sock = sock.clone();
-            async move { serve(arbiter, buttons, &sock, None).await }
+            async move { serve(arbiter, buttons, &sock, None, Shutdown::new()).await }
         });
         // Wait for the socket to appear.
         for _ in 0..50 {
@@ -674,7 +670,7 @@ mod tests {
             let arbiter = arbiter.clone();
             let buttons = buttons.clone();
             let sock = sock.clone();
-            async move { serve(arbiter, buttons, &sock, None).await }
+            async move { serve(arbiter, buttons, &sock, None, Shutdown::new()).await }
         });
         for _ in 0..50 {
             if sock.exists() {
@@ -730,7 +726,7 @@ mod tests {
             let buttons = buttons.clone();
             let sock = sock.clone();
             let sidecar = Arc::new(sidecar.clone());
-            async move { serve(arbiter, buttons, &sock, Some(sidecar)).await }
+            async move { serve(arbiter, buttons, &sock, Some(sidecar), Shutdown::new()).await }
         });
         for _ in 0..50 {
             if sock.exists() {

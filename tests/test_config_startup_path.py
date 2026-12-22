@@ -30,17 +30,18 @@ from ados.core.config.maintenance import migrate_config_file
 
 # A config that trips every migrator at once: a legacy `scripting` block to
 # relocate, recorded ws_proxy_enforce_auth=false and raw_proxy_enforce_auth=false,
-# the retired cloud-relay `server` block and `pairing.convex_url`, and the
-# retired security.tls / wireguard blocks.
+# the retired cloud-relay `server` block and `pairing.convex_url`, the retired
+# security.tls / wireguard blocks, and the settings no service reads.
 _LEGACY_CONFIG = {
-    "agent": {"name": "test-node", "profile": "drone"},
+    "agent": {"name": "test-node", "profile": "drone", "tier": "auto"},
+    "api": {"rest": {"enabled": True, "host": "127.0.0.1", "port": 8099}},
+    "network": {"wifi_client": {"ssid": "home", "password": "hunter22"}},
     "mavlink": {
         "system_id": 42,
         "ws_proxy_enforce_auth": False,
         "raw_proxy_enforce_auth": False,
     },
     "scripting": {
-        "rest_api": {"enabled": True, "host": "127.0.0.1", "port": 8099},
         "mission_control_url": "https://gcs.example.com",
     },
     "server": {"mode": "cloud", "mqtt_username": "ados"},
@@ -167,8 +168,7 @@ def test_load_config_still_applies_every_migration_in_memory(
 
     conf = load_config(cfg)
 
-    # scripting.rest_api -> api.rest
-    assert conf.api.rest.port == 8099
+    # scripting.mission_control_url -> api.mission_control_url
     assert conf.api.mission_control_url == "https://gcs.example.com"
     # legacy ground-station-ui.json -> ground_station.*
     assert conf.ground_station.share_uplink is True
@@ -247,12 +247,17 @@ def test_migrate_config_file_persists_every_migration(monkeypatch, tmp_path):
         "api_from_scripting",
         "drop_retired_security_blocks",
         "drop_retired_cloud_blocks",
+        "drop_unread_keys",
         "ws_proxy_enforce_default",
         "raw_proxy_enforce_default",
     }
 
     on_disk = yaml.safe_load(cfg.read_text())
-    assert on_disk["api"]["rest"]["port"] == 8099
+    assert on_disk["api"] == {"mission_control_url": "https://gcs.example.com"}
+    assert "tier" not in on_disk["agent"]
+    # The stored WiFi password is gone from the file, not just unread.
+    assert on_disk["network"] == {}
+    assert "hunter22" not in cfg.read_text()
     assert on_disk["ground_station"]["share_uplink"] is True
     assert "ws_proxy_enforce_auth" not in on_disk["mavlink"]
     assert "raw_proxy_enforce_auth" not in on_disk["mavlink"]
@@ -483,7 +488,7 @@ def test_migrate_config_file_rereads_inside_the_lock(monkeypatch, tmp_path):
         "the migration reverted a write that landed before it took the "
         "lock: it is not re-reading inside the lock"
     )
-    assert on_disk["api"]["rest"]["port"] == 8099
+    assert on_disk["api"]["mission_control_url"] == "https://gcs.example.com"
 
 
 def test_migrate_config_file_refuses_an_unparseable_config(

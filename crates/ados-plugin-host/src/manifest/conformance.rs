@@ -127,6 +127,7 @@ const GCS_CONTRIBUTES: &[&str] = &[
     "mission_templates",
     "agent_pages",
     "node_surfaces",
+    "node_home_tabs",
 ];
 const HARDWARE: &[&str] = &["cameras", "fc_firmware", "boards", "optional"];
 const IMPACT: &[&str] = &[

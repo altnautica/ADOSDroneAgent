@@ -120,13 +120,14 @@ fn stands_down_when_setup_is_complete_or_dnsmasq_owns_dns() {
 }
 
 #[test]
-fn api_port_comes_from_config_with_the_shipped_fallback() {
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("config.yaml");
-    // Absent file: the schema default.
-    assert_eq!(api_port(&cfg), 8080);
-    std::fs::write(&cfg, "api:\n  rest:\n    port: 9090\n").unwrap();
-    assert_eq!(api_port(&cfg), 9090);
-    std::fs::write(&cfg, "api: [unparseable\n").unwrap();
-    assert_eq!(api_port(&cfg), DEFAULT_API_PORT);
+fn the_redirect_follows_the_port_the_front_listens_on() {
+    assert_eq!(front_port(None), 8080);
+    assert_eq!(front_port(Some("9090")), 9090);
+    for unusable in ["", "0", "http", "70000"] {
+        assert_eq!(
+            front_port(Some(unusable)),
+            DEFAULT_FRONT_PORT,
+            "{unusable:?}"
+        );
+    }
 }

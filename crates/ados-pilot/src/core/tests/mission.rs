@@ -39,10 +39,32 @@ fn an_inferred_mission_state_is_named_in_readiness() {
     assert_eq!(inferred(&w), None);
 }
 
+/// With no mission on the drone, or none known, a launch into it is refused
+/// before anything is sent: it would climb and then have nothing to fly.
+#[test]
+fn a_launch_into_no_mission_is_refused() {
+    let launch = |w: &mut World| w.action_args("launch", json!({"after": "mission"}));
+    let refused =
+        |r: &Reply| matches!(r, Reply::Action(a) if a.err.as_deref() == Some("no_mission"));
+    let mut w = World::new();
+    w.run(500);
+    let r = launch(&mut w);
+    assert!(refused(&r), "no mission state yet: {r:?}");
+    w.mission("none", 0, 0);
+    let r = launch(&mut w);
+    assert!(refused(&r), "no mission on the FC: {r:?}");
+    w.run(1000);
+    assert!(!w.armed);
+    assert_eq!(w.commands(MavCmd::MAV_CMD_COMPONENT_ARM_DISARM, None), 0);
+    w.mission("loaded", 0, 4);
+    assert!(ok(&launch(&mut w)));
+}
+
 /// Launch into the mission (`after: mission`) with `when_done`, up to the
 /// point the FC flies it in AUTO.
 fn launched_into_mission(when_done: Option<&str>) -> World {
     let mut w = World::new();
+    w.mission("loaded", 0, 4);
     let mut args = json!({"after": "mission", "alt_m": 3.0});
     if let Some(wd) = when_done {
         args["when_done"] = json!(wd);

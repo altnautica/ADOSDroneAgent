@@ -15,8 +15,6 @@ use ados_protocol::shutdown::Shutdown;
 use crate::config::{AgentVideoConfig, CameraConfig};
 use crate::orchestrator::VideoOrchestrator;
 
-/// Canonical agent config file.
-const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 /// Directory the mediamtx config is written into.
 const CONFIG_DIR: &str = "/etc/ados";
 
@@ -67,8 +65,9 @@ pub fn run() -> ExitCode {
 async fn run_async() {
     init_tracing();
 
-    let config = AgentVideoConfig::load_from(Path::new(CONFIG_YAML));
-    let camera_cfg = CameraConfig::load_from(Path::new(CONFIG_YAML));
+    let config_path = ados_protocol::paths::config_path();
+    let config = AgentVideoConfig::load_from(&config_path);
+    let camera_cfg = CameraConfig::load_from(&config_path);
     tracing::info!(
         mode = %config.mode,
         profile = ?config.profile,

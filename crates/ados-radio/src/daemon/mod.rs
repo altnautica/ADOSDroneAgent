@@ -31,7 +31,6 @@ use crate::adapter;
 use crate::config::WfbConfig;
 use signals::{wait_for_shutdown, wait_for_shutdown_flag};
 
-pub(crate) const CONFIG_YAML: &str = "/etc/ados/config.yaml";
 /// Poll interval while waiting for the WFB TX key (unpaired state).
 const KEY_WAIT_INTERVAL: Duration = Duration::from_secs(5);
 /// Minimum gap between two heartbeat regulatory reconciles. One reconcile runs
@@ -76,7 +75,8 @@ pub async fn run() -> ExitCode {
     }
     tracing::info!("wfb_service_starting");
 
-    let mut cfg = WfbConfig::load_from(Path::new(CONFIG_YAML));
+    let config_path = ados_protocol::paths::config_path();
+    let mut cfg = WfbConfig::load_from(&config_path);
     // Fold the operator-facing link preset onto the MCS/FEC trio before the
     // radio comes up so the data plane spawns at the preset's tunables. The
     // default `conservative` is a no-op (the explicit config stands).
@@ -87,7 +87,7 @@ pub async fn run() -> ExitCode {
     // binary must idle (the GS runs ados-wfb-rx) so it doesn't clobber the GS's
     // wfb-stats.json. Defensive — the supervisor already profile-gates the unit.
     if crate::config::profile_is_ground_station(
-        Path::new(CONFIG_YAML),
+        &config_path,
         Path::new(crate::config::PROFILE_CONF),
     ) {
         tracing::warn!("wfb_tx_idle_on_ground_station_profile");
@@ -208,7 +208,7 @@ async fn wait_for_fleet_identity(
             _ = wait_for_shutdown_flag(shutdown) => return None,
             _ = tokio::time::sleep(KEY_WAIT_INTERVAL) => {}
         }
-        cfg = WfbConfig::load_from(Path::new(CONFIG_YAML));
+        cfg = WfbConfig::load_from(&ados_protocol::paths::config_path());
         cfg.apply_link_preset();
     }
 }

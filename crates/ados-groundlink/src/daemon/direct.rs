@@ -385,7 +385,7 @@ async fn unix_lanes(
         let shutdown = aux_shutdown.clone();
         tokio::spawn(async move {
             let path = crate::app_lane::socket_path();
-            crate::app_lane::serve(state, &path, shutdown).await
+            ados_radio::aux_cmd::serve(state, &path, shutdown).await
         })
     });
     let pilot_relay = crate::pilot_relay::PilotRelay::new(

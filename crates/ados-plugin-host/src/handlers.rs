@@ -14,7 +14,7 @@ mod route;
 mod topic_glob;
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use rmpv::Value;
 use tokio::sync::broadcast;
@@ -51,6 +51,29 @@ pub struct Event {
     pub payload: Value,
 }
 
+/// An event as the bus carries it: with the line the export socket writes for
+/// it, encoded once by the first subscriber that forwards it.
+#[derive(Debug)]
+pub struct BusEvent {
+    event: Event,
+    export_line: OnceLock<Vec<u8>>,
+}
+
+impl BusEvent {
+    /// The export line, from `encode` on the first call.
+    pub(crate) fn export_line(&self, encode: impl FnOnce(&Event) -> Vec<u8>) -> &[u8] {
+        self.export_line.get_or_init(|| encode(&self.event))
+    }
+}
+
+impl std::ops::Deref for BusEvent {
+    type Target = Event;
+
+    fn deref(&self) -> &Event {
+        &self.event
+    }
+}
+
 /// In-process fanout bus. Every subscriber gets a bounded receiver; a slow
 /// consumer is lagged rather than allowed to block the publisher, mirroring the
 /// drop-on-full-queue policy of the Python `EventBus`.
@@ -59,11 +82,11 @@ pub struct Event {
 /// receiver to each plugin's fan-out task. Topic matching is applied per
 /// subscriber against the topic the event carries; the publisher does not
 /// pre-filter, so the bus stays a single shared channel. Events travel as
-/// `Arc<Event>`: every receiver shares the one payload (a depth frame is
+/// `Arc<BusEvent>`: every receiver shares the one payload (a depth frame is
 /// 48 KiB) rather than cloning it.
 #[derive(Debug)]
 pub struct EventBus {
-    tx: broadcast::Sender<Arc<Event>>,
+    tx: broadcast::Sender<Arc<BusEvent>>,
 }
 
 impl EventBus {
@@ -73,7 +96,7 @@ impl EventBus {
     }
 
     /// A receiver a plugin fan-out task drains, applying its own topic match.
-    pub fn subscribe(&self) -> broadcast::Receiver<Arc<Event>> {
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<BusEvent>> {
         self.tx.subscribe()
     }
 
@@ -81,6 +104,10 @@ impl EventBus {
     /// with no receivers returns 0 rather than erroring, matching the Python
     /// `publish` which returns a delivered count.
     pub fn publish(&self, event: Event) -> usize {
+        let event = BusEvent {
+            event,
+            export_line: OnceLock::new(),
+        };
         self.tx.send(Arc::new(event)).unwrap_or(0)
     }
 
@@ -670,7 +697,7 @@ mod tests {
         let delivered = bus.publish(evt.clone());
         assert_eq!(delivered, 1);
         let got = rx.recv().await.unwrap();
-        assert_eq!(*got, evt);
+        assert_eq!(**got, evt);
     }
 
     #[test]

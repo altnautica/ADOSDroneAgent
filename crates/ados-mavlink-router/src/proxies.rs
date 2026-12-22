@@ -43,6 +43,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::connection::{ClientFramer, ClientOrigin, FcConnection};
+use crate::lagged::Edge;
 pub use edge::ListenFlag;
 use edge::{bind_until, forward_client_bytes, AcceptErrors, ListeningGuard, UdpPeers, UdpVerdicts};
 

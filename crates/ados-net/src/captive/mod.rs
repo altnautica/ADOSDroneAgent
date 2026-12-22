@@ -8,12 +8,12 @@
 //!    own setup names) with the AP gateway address, and NXDOMAIN for every
 //!    other name;
 //! 2. answers every HTTP request on port 80 with a `302` to the setup webapp
-//!    on the agent's API port.
+//!    on the port of the agent's HTTP front.
 //!
 //! Every probe gets the redirect rather than its expected answer: a `204` on
 //! `/generate_204` tells Android the network is validated and suppresses the
-//! sign-in sheet. The redirect target is on the API port, never port 80, so a
-//! browser that follows it lands on the wizard instead of looping here.
+//! sign-in sheet. The redirect target is on the front's port, never port 80, so
+//! a browser that follows it lands on the wizard instead of looping here.
 //!
 //! The service stands down (exit 0, which the unit treats as final) once setup
 //! is complete, when `ados-dnsmasq-gs` is the node's DNS owner, or when port 53
@@ -41,8 +41,9 @@ pub const AP_GATEWAY_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 /// TTL of a captured-name answer, in seconds.
 pub const ANSWER_TTL_S: u32 = 60;
 
-/// The API port the redirect targets when the config cannot be read.
-pub const DEFAULT_API_PORT: u16 = 8080;
+/// The port the agent's HTTP front listens on unless `ADOS_CONTROL_PORT` moves
+/// it.
+pub const DEFAULT_FRONT_PORT: u16 = 8080;
 
 /// DNS and HTTP ports the service binds on the node.
 pub const DNS_PORT: u16 = 53;
@@ -261,16 +262,14 @@ pub async fn dnsmasq_gs_owns_dns() -> bool {
     .success()
 }
 
-/// The agent's REST port from the config at `config_path` (schema defaults
-/// apply), or [`DEFAULT_API_PORT`] when it cannot be read.
-pub fn api_port(config_path: &Path) -> u16 {
-    match ados_config::schema::load_slice::<u16>(config_path, "/api/rest/port") {
-        Ok(port) => port,
-        Err(error) => {
-            tracing::warn!(%error, "captive_api_port_unreadable");
-            DEFAULT_API_PORT
-        }
-    }
+/// The port the agent's HTTP front listens on, from the `ADOS_CONTROL_PORT` the
+/// front itself reads (every unit loads the same `/etc/ados/env`), or
+/// [`DEFAULT_FRONT_PORT`] when it is unset or not a usable port.
+pub fn front_port(control_port: Option<&str>) -> u16 {
+    control_port
+        .and_then(|port| port.trim().parse().ok())
+        .filter(|port| *port != 0)
+        .unwrap_or(DEFAULT_FRONT_PORT)
 }
 
 #[cfg(test)]

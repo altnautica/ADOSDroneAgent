@@ -136,6 +136,7 @@ pub struct Page {
 const ALL: &[&str] = &[];
 const DRONE_VISOR: &[&str] = &["drone", "visor"];
 const DRONE_GS: &[&str] = &["drone", "ground_station"];
+const VIDEO_NODES: &[&str] = &["drone", "visor", "ground_station"];
 const DRONE: &[&str] = &["drone"];
 const VISOR: &[&str] = &["visor"];
 const GS: &[&str] = &["ground_station"];
@@ -298,7 +299,7 @@ pub const PAGES: &[Page] = &[
         "cellular",
         G::LinkNetwork,
         "Cellular",
-        ALL,
+        GS,
     ),
     bespoke(
         BespokeId::MacPin,
@@ -336,6 +337,13 @@ pub const PAGES: &[Page] = &[
         G::VideoVision,
         "Video link",
         DRONE,
+    ),
+    bespoke(
+        BespokeId::Recording,
+        "recording",
+        G::VideoVision,
+        "Recording",
+        VIDEO_NODES,
     ),
     page(
         "vision",
@@ -513,6 +521,10 @@ mod tests {
         assert!(visible(radio, "auto") && visible(radio, ""));
         let display = by_id("display").unwrap();
         assert!(!visible(display, "drone") && visible(display, "ground_station"));
+        // Only a ground station runs a modem manager.
+        let cellular = by_id("cellular").unwrap();
+        assert!(!visible(cellular, "drone") && !visible(cellular, "visor"));
+        assert!(visible(cellular, "ground_station"));
     }
 
     #[test]

@@ -61,11 +61,6 @@ class FcStatus:
         return bool(self.fc_variant) or self.fc_link_hint == "msp_detected"
 
 
-# The state snapshot carries the link keys alongside the vehicle keys; the
-# vehicle view strips them so it holds only what the GCS reads as telemetry.
-_IPC_LINK_KEYS = frozenset({"fc_connected", "fc_port", "fc_baud", "service_uptime"})
-
-
 class ApiRuntimeFacade:
     """Named API-facing accessors over the agent runtime implementation."""
 
@@ -157,14 +152,6 @@ class ApiRuntimeFacade:
             ),
             fc_link_hint=(str(fc_link_hint) if fc_link_hint else None),
         )
-
-    def vehicle_state_dict(self) -> dict:
-        """The vehicle snapshot the native router publishes, link keys removed."""
-        return {
-            k: v
-            for k, v in self.state_ipc_state().items()
-            if k not in _IPC_LINK_KEYS
-        }
 
 
 class StandaloneApiRuntime:

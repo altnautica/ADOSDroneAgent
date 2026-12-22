@@ -24,8 +24,8 @@ pub const START_LEAD: Duration = Duration::from_millis(500);
 
 /// SipHash-2-4 of `msg` under the 128-bit `key`.
 pub fn siphash24(key: &[u8; 16], msg: &[u8]) -> u64 {
-    let k0 = u64::from_le_bytes(key[..8].try_into().expect("8 bytes"));
-    let k1 = u64::from_le_bytes(key[8..].try_into().expect("8 bytes"));
+    let k0 = u64::from_le_bytes(key[..8].try_into().expect("half of 16 bytes is 8"));
+    let k1 = u64::from_le_bytes(key[8..].try_into().expect("half of 16 bytes is 8"));
     let mut v = [
         k0 ^ 0x736f_6d65_7073_6575,
         k1 ^ 0x646f_7261_6e64_6f6d,

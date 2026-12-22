@@ -121,6 +121,47 @@ async fn a_socket_whose_directory_appears_late_is_served_within_one_retry() {
     shutdown.trigger();
 }
 
+/// A command socket served over a directory that is not there yet answers a
+/// request once the directory appears.
+#[tokio::test]
+async fn a_supervised_rpc_socket_answers_after_a_late_bind() {
+    use crate::ipc::{read_newline_line, serve_rpc_supervised};
+    use tokio::io::AsyncWriteExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("run");
+    // A file where the run directory belongs: the bind cannot create it.
+    std::fs::write(&blocker, b"").unwrap();
+    let path = blocker.join("cmd.sock");
+    let shutdown = Shutdown::new();
+    let server = {
+        let (path, shutdown) = (path.clone(), shutdown.clone());
+        tokio::spawn(async move {
+            serve_rpc_supervised(
+                "late-rpc",
+                &path,
+                64,
+                |req: Vec<u8>| async move { [b"echo:", &req[..]].concat() },
+                shutdown,
+            )
+            .await;
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    std::fs::remove_file(&blocker).unwrap();
+
+    let mut client = connect_soon(&path, RETRY_INTERVAL + Duration::from_secs(2)).await;
+    client.write_all(b"ping\n").await.unwrap();
+    let line = read_newline_line(&mut client, 64).await.unwrap();
+    assert_eq!(line.as_deref(), Some(&b"echo:ping"[..]));
+
+    shutdown.trigger();
+    tokio::time::timeout(Duration::from_secs(1), server)
+        .await
+        .expect("shutdown ends the server")
+        .unwrap();
+}
+
 #[tokio::test]
 async fn transient_accept_errors_back_off_and_keep_the_listener() {
     let dir = tempfile::tempdir().unwrap();

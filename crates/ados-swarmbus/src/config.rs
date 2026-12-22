@@ -22,9 +22,6 @@ use ados_radio::config::{
 };
 use serde::Deserialize;
 
-/// Canonical agent config file.
-pub const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-
 /// The runtime directory the IPC sockets live under.
 fn default_socket_dir() -> String {
     ados_protocol::paths::run_dir()

@@ -62,7 +62,7 @@ mod tests {
         }
         let schema: serde_json::Value =
             serde_json::from_str(SCHEMA).expect("committed schema parses");
-        assert_eq!(count(&schema), 4, "secret-marker set drifted");
+        assert_eq!(count(&schema), 3, "secret-marker set drifted");
         assert_eq!(
             schema["$defs"]["ApiSecurityConfig"]["properties"]["api_key"]["x-secret"],
             serde_json::json!(true)

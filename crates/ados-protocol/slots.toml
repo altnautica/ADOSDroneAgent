@@ -72,3 +72,8 @@ description = "A page in a node's Agent sidebar, narrowed by profile."
 id = "node.surface"
 scope = "drone"
 description = "A top-level node-detail surface for the profiles it declares."
+
+[[slot]]
+id = "node.home"
+scope = "drone"
+description = "A tab on a node's home page, narrowed by profile."

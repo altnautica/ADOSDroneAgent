@@ -34,6 +34,10 @@
 //!     -> {"ok":true,"mode":"dhcp",...}     (a no_ethernet_connection apply -> ok:false)
 //! {"op":"modem_config","apn":"internet","cap_gb":5.0,"enabled":true}
 //!     -> {"ok":true,"apn":"internet","cap_gb":5.0,"enabled":true}
+//! {"op":"modem_status"}
+//!     -> {"ok":true,"modem":{"mode":"dbus","present":true,"connected":true,"signal_quality":71,...},
+//!         "usage":{"data_used_mb":512,"cap_mb":5120,"percent":10.0,...}}
+//!        ("modem" is null when the modem did not answer in time)
 //! {"op":"share_uplink","enabled":true}
 //!     -> {"ok":true,"applied":true,"backend":"nftables","apply_error":null}
 //! ```
@@ -49,11 +53,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use ados_protocol::ipc::{bind_command_socket, serve_rpc};
+use ados_protocol::ipc::serve_rpc_supervised;
+use ados_protocol::shutdown::Shutdown;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio::sync::Mutex;
 
+use crate::data_cap::DataCapTracker;
 use crate::firewall::ShareUplinkFirewall;
 use crate::managers::{EthernetManager, HostapdManager, ModemManager, WifiClientManager};
 use crate::router::UplinkRouter;
@@ -84,35 +90,37 @@ pub struct CmdState {
     /// The Ethernet manager (stateless nmcli apply peer); drives `eth_config`.
     pub ethernet: Arc<EthernetManager>,
     /// The live cellular modem manager the daemon owns; drives `modem_config`
-    /// (persist only — the daemon's poll loop reconciles the live session).
+    /// (persist only — the daemon's poll loop reconciles the live session) and
+    /// `modem_status`.
     pub modem: Arc<ModemManager>,
     /// The share-uplink firewall the daemon's uplink-switch consumer also
     /// drives; drives `share_uplink`. Its applies are serialized internally.
     pub firewall: Arc<ShareUplinkFirewall>,
     /// The live uplink router, for the active iface `share_uplink` applies on.
     pub router: Arc<UplinkRouter>,
+    /// The cellular data-cap tracker, for the usage `modem_status` reports.
+    pub data_cap: Arc<Mutex<DataCapTracker>>,
 }
 
-/// Bind the command socket and serve requests until the listener errors. Run as
-/// its own task from the service main loop. The shared helper removes a stale
-/// socket first and chmods it 0660 (root-owned; the api service runs as root on
-/// target). Each connection is one newline-terminated JSON request → one
-/// newline-terminated JSON response, then close (the radio command socket's
-/// framing). Returns only on a bind error.
-pub async fn serve(state: CmdState, sock_path: &Path) -> std::io::Result<()> {
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "wifi command socket listening");
-
-    serve_rpc(listener, MAX_REQUEST_BYTES, move |req: Vec<u8>| {
-        let state = state.clone();
-        async move {
-            let resp = dispatch(&req, &state).await;
-            serde_json::to_vec(&resp)
-                .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
-        }
-    })
+/// Serve the command socket until `shutdown` fires. Each connection is one
+/// newline-terminated JSON request → one newline-terminated JSON response, then
+/// close. A failed bind is retried until it succeeds.
+pub async fn serve(state: CmdState, sock_path: &Path, shutdown: Shutdown) {
+    serve_rpc_supervised(
+        "wifi-cmd",
+        sock_path,
+        MAX_REQUEST_BYTES,
+        move |req: Vec<u8>| {
+            let state = state.clone();
+            async move {
+                let resp = dispatch(&req, &state).await;
+                serde_json::to_vec(&resp)
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
+            }
+        },
+        shutdown,
+    )
     .await;
-    Ok(())
 }
 
 /// Parse + route one request to the relevant manager. The parse half is pure
@@ -127,27 +135,32 @@ async fn dispatch(line: &[u8], state: &CmdState) -> Value {
     apply(cmd, state).await
 }
 
-/// Serve ONLY the Wi-Fi-client ops on `sock_path`, for a node that runs no
-/// uplink daemon (a drone). The REST layer talks to the same socket with the
-/// same wire protocol on every profile; here the one Wi-Fi-client manager behind
-/// it is owned by the caller's process. The AP, Ethernet and modem ops have no
-/// manager on such a node and reply `ok:false` with `E_UNSUPPORTED_OP`.
+/// Serve ONLY the Wi-Fi-client ops on `sock_path` until `shutdown` fires, for a
+/// node that runs no uplink daemon (a drone). The REST layer talks to the same
+/// socket with the same wire protocol on every profile; here the one
+/// Wi-Fi-client manager behind it is owned by the caller's process. The AP,
+/// Ethernet and modem ops have no manager on such a node and reply `ok:false`
+/// with `E_UNSUPPORTED_OP`. A failed bind is retried until it succeeds.
 pub async fn serve_wifi_client(
     wifi: Arc<Mutex<WifiClientManager>>,
     sock_path: &Path,
-) -> std::io::Result<()> {
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "wifi client command socket listening");
-    serve_rpc(listener, MAX_REQUEST_BYTES, move |req: Vec<u8>| {
-        let wifi = Arc::clone(&wifi);
-        async move {
-            let resp = dispatch_wifi_client(&req, &wifi).await;
-            serde_json::to_vec(&resp)
-                .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
-        }
-    })
+    shutdown: Shutdown,
+) {
+    serve_rpc_supervised(
+        "wifi-cmd",
+        sock_path,
+        MAX_REQUEST_BYTES,
+        move |req: Vec<u8>| {
+            let wifi = Arc::clone(&wifi);
+            async move {
+                let resp = dispatch_wifi_client(&req, &wifi).await;
+                serde_json::to_vec(&resp)
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
+            }
+        },
+        shutdown,
+    )
     .await;
-    Ok(())
 }
 
 /// Parse + route one request against a lone Wi-Fi-client manager.

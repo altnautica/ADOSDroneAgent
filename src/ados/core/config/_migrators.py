@@ -127,42 +127,19 @@ def apply_gs_ui_from_legacy_json(raw: dict[str, Any]) -> bool:
 
 
 def apply_api_from_scripting(raw: dict[str, Any]) -> bool:
-    """Relocate the REST-API surface out of the legacy ``scripting`` block.
+    """Move the Mission Control URL out of the legacy ``scripting`` block.
 
-    The host/port for the agent's HTTP server and the optional Mission
-    Control URL used to live under ``scripting.rest_api`` and
-    ``scripting.mission_control_url``; they now live under ``api.rest`` and
-    ``api.mission_control_url``. Per field: a value already present under
-    ``api`` wins, so an operator who customised the REST port keeps it.
+    It used to live at ``scripting.mission_control_url`` and now lives at
+    ``api.mission_control_url``. A value already present under ``api`` wins.
     """
     legacy = raw.get("scripting")
     if not isinstance(legacy, dict):
         return False
-
-    legacy_rest = legacy.get("rest_api")
     legacy_mc_url = legacy.get("mission_control_url")
-    if not isinstance(legacy_rest, dict) and legacy_mc_url is None:
-        return False
-
     api_section = _section(raw, "api")
-    changed = False
-
-    if isinstance(legacy_rest, dict):
-        rest_section = _section(api_section, "rest")
-        for key in ("enabled", "host", "port"):
-            if key in legacy_rest and key not in rest_section:
-                rest_section[key] = legacy_rest[key]
-                changed = True
-        if rest_section:
-            api_section["rest"] = rest_section
-
-    if legacy_mc_url is not None and "mission_control_url" not in api_section:
-        api_section["mission_control_url"] = legacy_mc_url
-        changed = True
-
-    if not changed:
+    if legacy_mc_url is None or "mission_control_url" in api_section:
         return False
-
+    api_section["mission_control_url"] = legacy_mc_url
     raw["api"] = api_section
     return True
 
@@ -271,6 +248,32 @@ def apply_drop_retired_cloud_blocks(raw: dict[str, Any]) -> bool:
     return removed
 
 
+# Settings that were writable but that no service ever read, by section: the
+# compute tier, the HTTP listener address (the native front binds its own port)
+# and the WiFi client block, which kept a network password on disk while the
+# node's connections live in NetworkManager.
+_UNREAD_KEYS: tuple[tuple[str, str], ...] = (
+    ("agent", "tier"),
+    ("api", "rest"),
+    ("network", "wifi_client"),
+)
+
+
+def apply_drop_unread_keys(raw: dict[str, Any]) -> bool:
+    """Remove the recorded settings no service reads.
+
+    Idempotent: the keys are not in the schema, so there is no operator value
+    to preserve, and the stored WiFi password leaves the file.
+    """
+    removed = False
+    for section, key in _UNREAD_KEYS:
+        block = raw.get(section)
+        if isinstance(block, dict) and key in block:
+            del block[key]
+            removed = True
+    return removed
+
+
 def apply_kiosk_enabled_default(raw: dict[str, Any]) -> bool:
     """Drop a persisted ``ground_station.kiosk.enabled: false``.
 
@@ -357,6 +360,7 @@ NORMALISERS: tuple[tuple[str, Migration], ...] = (
     ("api_from_scripting", apply_api_from_scripting),
     ("drop_retired_security_blocks", apply_drop_retired_security_blocks),
     ("drop_retired_cloud_blocks", apply_drop_retired_cloud_blocks),
+    ("drop_unread_keys", apply_drop_unread_keys),
 )
 
 # One-shot cleanups. These *remove* a recorded value, which is only correct

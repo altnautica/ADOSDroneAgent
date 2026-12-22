@@ -15,6 +15,7 @@ mod mcp_recipe;
 pub mod pairing;
 pub mod profile;
 pub mod radio;
+pub mod recording;
 pub mod region;
 pub mod remote_access;
 pub mod security;
@@ -37,6 +38,7 @@ pub struct Pages {
     pub discovery: discovery::Page,
     pub radio: radio::Page,
     pub video_link: video_link::Page,
+    pub recording: recording::Page,
     pub sensors: sensors::Page,
     pub capture: capture::Page,
     pub remote_access: remote_access::Page,
@@ -60,6 +62,7 @@ impl Pages {
             BespokeId::Discovery => &mut self.discovery,
             BespokeId::Radio => &mut self.radio,
             BespokeId::VideoLink => &mut self.video_link,
+            BespokeId::Recording => &mut self.recording,
             BespokeId::Sensors => &mut self.sensors,
             BespokeId::Capture => &mut self.capture,
             BespokeId::RemoteAccess => &mut self.remote_access,
@@ -83,6 +86,7 @@ impl Pages {
             BespokeId::Discovery => &self.discovery,
             BespokeId::Radio => &self.radio,
             BespokeId::VideoLink => &self.video_link,
+            BespokeId::Recording => &self.recording,
             BespokeId::Sensors => &self.sensors,
             BespokeId::Capture => &self.capture,
             BespokeId::RemoteAccess => &self.remote_access,

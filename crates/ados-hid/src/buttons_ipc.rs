@@ -26,6 +26,8 @@
 use std::path::Path;
 
 use ados_protocol::ipc::bind_command_socket;
+use ados_protocol::ipc::supervise::serve_supervised;
+use ados_protocol::shutdown::Shutdown;
 use serde::Deserialize;
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -67,20 +69,15 @@ struct InjectRequest {
     ts_ms: u64,
 }
 
-/// Bind the button fanout socket and stream events to each subscriber until the
-/// listener errors. Run as its own task. The shared helper removes a stale
-/// socket first and chmods it 0660 (root-owned; the front/api service runs as
-/// root on target). Returns only on a bind error; the accept loop never exits on
-/// the happy path.
+/// Serve the button fanout socket until `shutdown` fires, streaming events to
+/// each subscriber. Run as its own task. A failed bind is retried until it
+/// succeeds and a broken listener is bound again ([`serve_supervised`]), so a
+/// press always finds its way back to a consumer. The socket is 0660,
+/// root-owned (the front/api service runs as root on target).
 ///
 /// `buttons` is a clone of the daemon's button bus — the same fanout the pic.sock
 /// `subscribe_buttons` op reads — so the classifier stays the single source of
 /// truth for short / long / cancel and the config mapping.
-pub async fn serve(buttons: ButtonEventBus, sock_path: &Path) -> std::io::Result<()> {
-    serve_with_inject(buttons, None, sock_path).await
-}
-
-/// [`serve`] plus an optional injection classifier.
 ///
 /// When `inject` is `Some`, the `inject` op is served (subject to the
 /// [`INJECT_ENABLE_ENV`] gate): a synthetic edge is fed to that classifier and
@@ -90,32 +87,27 @@ pub async fn serve(buttons: ButtonEventBus, sock_path: &Path) -> std::io::Result
 /// second implementation, so short/long/cancel and the action mapping cannot
 /// drift. On a node with no GPIO (a VM) the reader is skipped entirely, so this
 /// is then the only classifier and there is no second instance at all.
-pub async fn serve_with_inject(
+pub async fn serve(
     buttons: ButtonEventBus,
     inject: Option<Arc<Mutex<PressClassifier>>>,
     sock_path: &Path,
-) -> std::io::Result<()> {
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "button event socket listening");
-
-    loop {
-        match listener.accept().await {
-            Ok((stream, _addr)) => {
-                let buttons = buttons.clone();
-                let inject = inject.clone();
-                tokio::spawn(async move {
-                    if let Err(e) = handle_conn(stream, buttons, inject).await {
-                        tracing::debug!(error = %e, "button conn error");
-                    }
-                });
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "button accept failed");
-                // Brief backoff so a persistent accept error can't hot-spin.
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            }
-        }
-    }
+    shutdown: Shutdown,
+) {
+    serve_supervised(
+        "buttons",
+        || bind_command_socket(sock_path, 0o660),
+        |stream| {
+            let buttons = buttons.clone();
+            let inject = inject.clone();
+            tokio::spawn(async move {
+                if let Err(e) = handle_conn(stream, buttons, inject).await {
+                    tracing::debug!(error = %e, "button conn error");
+                }
+            });
+        },
+        shutdown,
+    )
+    .await;
 }
 
 /// Read one newline-terminated request and, when it is the `subscribe` op, stream
@@ -390,7 +382,7 @@ mod tests {
         let server = tokio::spawn({
             let buttons = buttons.clone();
             let sock = sock.clone();
-            async move { serve(buttons, &sock).await }
+            async move { serve(buttons, None, &sock, Shutdown::new()).await }
         });
         // Wait for the socket to appear.
         for _ in 0..50 {
@@ -444,7 +436,7 @@ mod tests {
         let server = tokio::spawn({
             let buttons = buttons.clone();
             let sock = sock.clone();
-            async move { serve(buttons, &sock).await }
+            async move { serve(buttons, None, &sock, Shutdown::new()).await }
         });
         for _ in 0..50 {
             if sock.exists() {
@@ -514,7 +506,7 @@ mod tests {
         let server = tokio::spawn({
             let buttons = buttons.clone();
             let sock = sock.clone();
-            async move { serve(buttons, &sock).await }
+            async move { serve(buttons, None, &sock, Shutdown::new()).await }
         });
         for _ in 0..50 {
             if sock.exists() {
@@ -573,7 +565,7 @@ mod tests {
         let server = tokio::spawn({
             let buttons = buttons.clone();
             let sock = sock.clone();
-            async move { serve(buttons, &sock).await }
+            async move { serve(buttons, None, &sock, Shutdown::new()).await }
         });
         for _ in 0..50 {
             if sock.exists() {

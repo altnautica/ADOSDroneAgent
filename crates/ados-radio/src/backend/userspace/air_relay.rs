@@ -140,7 +140,9 @@ pub async fn run(cfg: &WfbConfig, mut shutdown: tokio::sync::watch::Receiver<boo
     loop {
         tokio::select! {
             r = run_once(cfg) => {
-                tracing::warn!(error = %r.unwrap_err(), "radio.air_relay.down");
+                if let Err(error) = r {
+                    tracing::warn!(%error, "radio.air_relay.down");
+                }
             }
             _ = shutdown.wait_for(|s| *s) => return,
         }

@@ -43,7 +43,7 @@ pub async fn get_sensors(State(state): State<AppState>) -> Json<Value> {
         let snapshot = state.state.snapshot();
         let l = crate::routes::status::fc_liveness_from_snapshot(snapshot.as_ref());
         FcView {
-            connected: crate::routes::status::derive_fc_reachable(&l),
+            connected: l.fc_reachable,
             autopilot: l.fc_firmware.as_str().map(str::to_string),
         }
     });

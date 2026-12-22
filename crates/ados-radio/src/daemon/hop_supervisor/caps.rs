@@ -11,8 +11,8 @@ use crate::hop::caps::{
 };
 use crate::hop::width_switch::WidthLeader;
 
-/// Bind the control plane and run [`caps_leader_on`]. Ends at once when the
-/// send socket cannot be bound.
+/// Bind the control plane (retried until it succeeds) and run
+/// [`caps_leader_on`].
 pub(crate) async fn run_caps_leader(
     iface: &str,
     backend: DynBackend,
@@ -21,7 +21,7 @@ pub(crate) async fn run_caps_leader(
     exchange: Arc<CapsExchange>,
     cancel: Shutdown,
 ) {
-    let Ok(control) = LoopbackControl::bind(iface, backend.clone()).await else {
+    let Some(control) = LoopbackControl::bind(iface, backend.clone(), &cancel).await else {
         return;
     };
     caps_leader_on(&control, &*backend, want_width, pair_key, &exchange, cancel).await;

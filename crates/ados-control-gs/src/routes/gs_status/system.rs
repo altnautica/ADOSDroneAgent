@@ -1,5 +1,7 @@
 //! The `system` sub-block (CPU/RAM/temp/uptime/version).
 
+use ados_control_core::readings::{signal_num, BYTES_PER_MB};
+
 use super::*;
 
 /// The system snapshot the `/status` route carries: `{cpu_pct, ram_used_mb,
@@ -7,7 +9,7 @@ use super::*;
 ///
 /// CPU / RAM / temperature come from the most-recent hardware snapshots in the
 /// logging store (the continuous collector samples them) with a direct host read
-/// (`crate::hw_local`) behind them, `uptime_seconds` from `/proc/uptime`, and
+/// ([`hw_signals`](ados_control_core::hw_local::hw_signals)) behind them, `uptime_seconds` from `/proc/uptime`, and
 /// `agent_version` from the resolved app version.
 ///
 /// A leg neither source supplies is `null`. It used to be `0.0` / `0` — and the
@@ -16,15 +18,9 @@ use super::*;
 /// total as measurements. Same reasoning as `status::derive_health`; the keys
 /// stay present so a client cannot mistake an unreported leg for an absent one.
 pub(super) async fn system_snapshot(state: &AppState) -> SystemBlock {
-    let signals = match state.logd.latest_hw_signals().await {
-        Some(s) => Some(s),
-        None => {
-            let local = ados_control_core::hw_local::collect_signals();
-            (!local.is_empty()).then_some(local)
-        }
-    };
+    let signals = ados_control_core::hw_local::hw_signals(&state.logd).await;
     system_block(
-        signals.as_ref(),
+        signals.as_deref(),
         proc_uptime_seconds(),
         &state.agent_version(),
     )
@@ -78,8 +74,10 @@ pub(super) fn ram_mb(signals: &Map<String, Value>) -> Option<(i64, i64)> {
     let total = signal_num(signals, "mem.total_bytes")?;
     let avail = signal_num(signals, "mem.avail_bytes")?;
     let used_bytes = (total - avail).max(0.0);
-    let mib = 1024.0 * 1024.0;
-    Some(((used_bytes / mib) as i64, (total / mib) as i64))
+    Some((
+        (used_bytes / BYTES_PER_MB) as i64,
+        (total / BYTES_PER_MB) as i64,
+    ))
 }
 
 /// System uptime in whole seconds from `/proc/uptime`, the kernel's own counter.

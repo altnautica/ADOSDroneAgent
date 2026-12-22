@@ -76,7 +76,12 @@ pub(super) fn spawn_core(
         let hub = fc.routes().clone();
         let frames = fc.subscribe();
         let c = cancel.clone();
-        tasks.push(tokio::spawn(routing::run_classifier(hub, frames, c)));
+        tasks.push(tokio::spawn(routing::run_classifier(
+            hub,
+            frames,
+            fc.lagged().clone(),
+            c,
+        )));
     }
     {
         let path = std::path::Path::new(dir).join(routing::SIDECAR_NAME);

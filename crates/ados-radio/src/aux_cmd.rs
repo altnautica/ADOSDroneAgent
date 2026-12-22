@@ -86,7 +86,9 @@ use std::sync::Arc;
 
 use ados_protocol::aux_egress::{AuxEgress, AuxEgressError};
 use ados_protocol::aux_mux::{self, AuxChannel};
-use ados_protocol::ipc::{bind_command_socket, read_newline_line, OperatorListener};
+use ados_protocol::ipc::supervise::serve_supervised;
+use ados_protocol::ipc::{bind_command_socket, read_newline_line};
+use ados_protocol::shutdown::Shutdown;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
@@ -191,45 +193,31 @@ impl AuxCmdState {
     }
 }
 
-/// Bind the aux command socket and serve connections until the listener errors.
-/// Run as its own task from the service main loop. The shared helper owns the
-/// create-dir / remove-stale / bind / chmod (0660, group `ados-operator`) hygiene
-/// and admits only root and operator-group peers. Each connection serves one request:
+/// Serve the aux command socket until `shutdown` fires. Run as its own task from
+/// the service main loop. A failed bind is retried until it succeeds
+/// ([`serve_supervised`]); the shared bind owns the create-dir / remove-stale /
+/// chmod (0660, group `ados-operator`) hygiene and admits only root and
+/// operator-group peers. Each connection serves one request:
 /// `open`/`close`/`status`/`send` reply once and close; `subscribe` replies then
 /// streams application datagrams until the client disconnects or asks to close.
 ///
-/// A Unix-domain listener supports multiple concurrent connecting clients, so a
-/// subscriber holding a connection open never blocks a one-shot caller.
-pub async fn serve(state: AuxCmdState, sock_path: &Path) -> std::io::Result<()> {
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "aux command socket listening");
-
-    accept_loop(listener, state).await;
-    Ok(())
-}
-
-/// Accept loop over the aux command listener. Backs off on a transient accept
-/// error rather than dying (a command socket that dies while the service stays
-/// up would need a manual restart), mirroring the shared one-shot helper. Each
-/// connection runs on its own task; a streaming subscriber does not block the
-/// other connections.
-async fn accept_loop(listener: OperatorListener, state: AuxCmdState) {
-    loop {
-        let mut stream = match listener.accept().await {
-            Ok((s, _addr)) => s,
-            Err(e) => {
-                tracing::warn!(error = %e, "aux command socket accept failed");
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                continue;
-            }
-        };
-        let state = state.clone();
-        tokio::spawn(async move {
-            if let Err(e) = serve_connection(&mut stream, &state).await {
-                tracing::debug!(error = %e, "aux command connection ended");
-            }
-        });
-    }
+/// Each connection runs on its own task, so a subscriber holding a connection
+/// open never blocks a one-shot caller.
+pub async fn serve(state: AuxCmdState, sock_path: &Path, shutdown: Shutdown) {
+    serve_supervised(
+        "radio-aux",
+        || bind_command_socket(sock_path, 0o660),
+        |mut stream| {
+            let state = state.clone();
+            tokio::spawn(async move {
+                if let Err(e) = serve_connection(&mut stream, &state).await {
+                    tracing::debug!(error = %e, "aux command connection ended");
+                }
+            });
+        },
+        shutdown,
+    )
+    .await;
 }
 
 /// Serve one connection: read one newline-terminated request, then either reply

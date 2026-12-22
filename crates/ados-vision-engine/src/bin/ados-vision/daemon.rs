@@ -31,14 +31,11 @@ use ados_vision_engine::{export_feed, subject_bus, visionsock};
 mod camera;
 use camera::run_camera;
 
-/// Canonical agent config file.
-const CONFIG_YAML: &str = "/etc/ados/config.yaml";
-
 #[tokio::main]
 pub(super) async fn main() {
     init_tracing();
 
-    let config = VisionConfig::load_from(Path::new(CONFIG_YAML));
+    let config = VisionConfig::load_from(&ados_protocol::paths::config_path());
     tracing::info!(
         enabled = config.enabled,
         profile = ?config.profile,

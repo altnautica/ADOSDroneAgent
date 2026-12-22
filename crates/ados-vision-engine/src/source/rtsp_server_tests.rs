@@ -7,7 +7,9 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use super::pairing::{MAX_PENDING, NAL_PPS};
 use super::*;
+use crate::sei::{nal_type, starts_picture, NAL_IDR, NAL_SPS};
 
 const WIDTH: u32 = 160;
 const HEIGHT: u32 = 120;

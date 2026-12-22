@@ -62,8 +62,7 @@ pub(super) fn workstation_config_yaml(short_id: &str, name: &str, profile: &str)
 agent:\n  \
 device_id: \"{short_id}\"\n  \
 name: \"{name}\"\n  \
-profile: \"{profile}\"\n  \
-tier: \"auto\"\n"
+profile: \"{profile}\"\n"
     )
 }
 

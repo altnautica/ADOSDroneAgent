@@ -368,9 +368,7 @@ async fn end_to_end_over_a_real_unix_socket() {
     let server = tokio::spawn({
         let st = st.clone();
         let sock = sock.clone();
-        async move {
-            let _ = serve(st, &sock).await;
-        }
+        async move { serve(st, &sock, Shutdown::new()).await }
     });
     // Wait for the socket to appear.
     for _ in 0..100 {

@@ -300,6 +300,7 @@ pub async fn forward_websocket_tcp(
         Ok(s) => s,
         Err(_) => return on_absent(),
     };
+    let _ = stream.set_nodelay(true);
     upgrade_over(stream, request, UPSTREAM_HEAD_TIMEOUT, on_absent).await
 }
 

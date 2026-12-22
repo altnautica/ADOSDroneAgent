@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Ratchet the size of every Rust source file under ``crates/``.
 
-A file's size is its line count before the first ``#[cfg(test)]`` test module
-(the whole file when it has none), so inline test modules never count against
-it. A ``#[cfg(test)]`` on any other item (a ``use``, a helper ``fn``) does not
-end the count: only the attribute that opens a ``mod`` does.
+A file's size is its line count before the first inline ``#[cfg(test)]`` test
+module (the whole file when it has none), so inline test modules never count
+against it. A ``#[cfg(test)]`` on any other item (a ``use``, a helper ``fn``, or
+an out-of-line ``mod tests;`` declaration, which usually sits near the top) does
+not end the count: only the attribute on a ``mod`` with a body does.
 
 - A file at or under ``LIMIT`` lines passes.
 - A file over ``LIMIT`` must be listed in ``crates/.loc-baseline`` and may not
@@ -40,7 +41,8 @@ LIMIT = 500
 GENERATED = {"capabilities.rs", "dispatch.rs", "wfb_tables.rs", "contracts.rs", "paths.rs"}
 SKIP_DIRS = {"target", ".git"}
 TEST_MARKER = "#[cfg(test)]"
-MOD_DECL = re.compile(r"^(pub(\([^)]*\))?\s+)?mod\s")
+# A module with its body in this file; `mod tests;` names another file.
+INLINE_MOD = re.compile(r"^(pub(\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 LEADING_ATTR = re.compile(r"^#\[[^\]]*\]\s*")
 
 
@@ -64,7 +66,7 @@ def measure(path: Path) -> int:
         while not item and j < len(lines):
             item = _item_after_attrs(lines[j].strip())
             j += 1
-        if MOD_DECL.match(item):
+        if INLINE_MOD.match(item):
             return i
     return len(lines)
 

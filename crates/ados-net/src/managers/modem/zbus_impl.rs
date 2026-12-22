@@ -42,6 +42,66 @@ fn parse_ip4_static(cfg: &HashMap<String, OwnedValue>) -> Option<Ip4Static> {
 /// only need the object-path keys.
 type ManagedObjects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
 
+/// `MM_MODEM_STATE_ENABLED`: the radio is on from this state up.
+const MM_STATE_ENABLED: i32 = 6;
+
+/// The name of an `MMModemState`; `None` for unknown.
+fn state_name(state: i32) -> Option<&'static str> {
+    Some(match state {
+        -1 => "failed",
+        1 => "initializing",
+        2 => "locked",
+        3 => "disabled",
+        4 => "disabling",
+        5 => "enabling",
+        6 => "enabled",
+        7 => "searching",
+        8 => "registered",
+        9 => "disconnecting",
+        10 => "connecting",
+        11 => MODEM_STATE_CONNECTED,
+        _ => return None,
+    })
+}
+
+/// The fastest technology in an `MMModemAccessTechnology` bitmask; `None` when
+/// the modem reports none.
+fn access_technology(mask: u32) -> Option<&'static str> {
+    const FASTEST_FIRST: &[(u32, &str)] = &[
+        (1 << 15, "5g"),
+        (1 << 14, "lte"),
+        (1 << 16, "lte-m"),
+        (1 << 17, "nb-iot"),
+        (1 << 9, "hspa+"),
+        (1 << 8, "hspa"),
+        (1 << 7, "hsupa"),
+        (1 << 6, "hsdpa"),
+        (1 << 5, "umts"),
+        (0b111 << 11, "evdo"),
+        (1 << 10, "1xrtt"),
+        (1 << 4, "edge"),
+        (1 << 3, "gprs"),
+        (0b11 << 1, "gsm"),
+    ];
+    FASTEST_FIRST
+        .iter()
+        .find(|(bits, _)| mask & bits != 0)
+        .map(|(_, name)| *name)
+}
+
+/// One property read within the D-Bus deadline; `None` when it is absent or
+/// the bus did not answer.
+async fn property<T>(proxy: &Proxy<'_>, name: &str) -> Option<T>
+where
+    T: TryFrom<OwnedValue>,
+    T::Error: Into<zbus::Error>,
+{
+    tokio::time::timeout(DBUS_TIMEOUT, proxy.get_property::<T>(name))
+        .await
+        .ok()?
+        .ok()
+}
+
 pub struct ZbusModem;
 
 impl ZbusModem {
@@ -142,18 +202,10 @@ impl ModemDbus for ZbusModem {
                 .map_err(|e| e.to_string())?;
 
         let proxy = self.bearer_proxy(&conn, &bearer).await?;
-        let iface = tokio::time::timeout(DBUS_TIMEOUT, proxy.get_property::<String>("Interface"))
+        let iface = property::<String>(&proxy, "Interface")
             .await
-            .ok()
-            .and_then(Result::ok)
             .unwrap_or_default();
-        let ip4 = tokio::time::timeout(
-            DBUS_TIMEOUT,
-            proxy.get_property::<HashMap<String, OwnedValue>>("Ip4Config"),
-        )
-        .await
-        .ok()
-        .and_then(Result::ok);
+        let ip4 = property::<HashMap<String, OwnedValue>>(&proxy, "Ip4Config").await;
         let ip4_static = ip4.as_ref().and_then(parse_ip4_static);
         Ok(DbusConnectResult {
             iface,
@@ -199,13 +251,50 @@ impl ModemDbus for ZbusModem {
         .map_err(|e| e.to_string())
     }
 
-    async fn modem_present(&self) -> Result<bool, String> {
+    async fn radio(&self) -> Result<Option<ModemRadio>, String> {
         let conn = self.connect().await?;
-        match self.first_modem_path(&conn).await {
-            Ok(_) => Ok(true),
-            Err(e) if e == "no_modem" => Ok(false),
-            Err(e) => Err(e),
-        }
+        let path = match self.first_modem_path(&conn).await {
+            Ok(p) => p,
+            Err(e) if e == "no_modem" => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let modem = Proxy::new(
+            &conn,
+            MM_SERVICE,
+            path.clone(),
+            "org.freedesktop.ModemManager1.Modem",
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        let state = property::<i32>(&modem, "State").await;
+        // ModemManager holds the quality at 0 while the radio is off, which is
+        // not a reading of 0 %.
+        let radio_on = state.is_some_and(|s| s >= MM_STATE_ENABLED);
+        let signal_quality = property::<(u32, bool)>(&modem, "SignalQuality")
+            .await
+            .filter(|_| radio_on)
+            .map(|(percent, _recent)| percent.min(100) as u8);
+        let technology = property::<u32>(&modem, "AccessTechnologies")
+            .await
+            .and_then(access_technology)
+            .map(str::to_string);
+        let modem3gpp = Proxy::new(
+            &conn,
+            MM_SERVICE,
+            path,
+            "org.freedesktop.ModemManager1.Modem.Modem3gpp",
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        let operator = property::<String>(&modem3gpp, "OperatorName")
+            .await
+            .filter(|name| !name.is_empty());
+        Ok(Some(ModemRadio {
+            state: state.and_then(state_name).map(str::to_string),
+            signal_quality,
+            technology,
+            operator,
+        }))
     }
 
     async fn imsi(&self) -> Result<Option<String>, String> {
@@ -230,5 +319,25 @@ impl ModemDbus for ZbusModem {
             Ok(_) => Ok(None),
             Err(_) => Err("dbus_imsi_timeout".to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fastest_reported_technology_is_named() {
+        // An LTE anchor with 5G reports both bits.
+        assert_eq!(access_technology((1 << 14) | (1 << 15)), Some("5g"));
+        assert_eq!(access_technology((1 << 5) | (1 << 6)), Some("hsdpa"));
+        assert_eq!(access_technology(0), None);
+    }
+
+    #[test]
+    fn an_unknown_modem_state_is_unreported() {
+        assert_eq!(state_name(11), Some("connected"));
+        assert_eq!(state_name(-1), Some("failed"));
+        assert_eq!(state_name(0), None);
     }
 }

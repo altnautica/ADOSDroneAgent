@@ -1,10 +1,11 @@
 //! The link supervisor: resolve and open the transport, run sessions with
-//! reconnect backoff, forward RTCM from the bus, and write the sidecar.
+//! a fixed reconnect cadence, forward RTCM from the bus, and write the sidecar.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_protocol::retry::OS_STATE;
 use ados_protocol::shutdown::Shutdown;
 use ados_sensorbus::time::mono_ns;
 use ados_sensorbus::{Kind, Origin, Publisher, Subscriber};
@@ -16,10 +17,9 @@ use crate::session::{lock, run_session, SessionCtx, SessionEnd, Stop};
 use crate::state::{write_sidecar, RateMeter, SharedState};
 use crate::transport::{open, resolve};
 
-const MIN_BACKOFF: Duration = Duration::from_millis(500);
-const MAX_BACKOFF: Duration = Duration::from_secs(10);
-/// Backoff after the hub reported a protocol version this build cannot read.
-const UNSUPPORTED_BACKOFF: Duration = Duration::from_secs(30);
+/// Pause after the hub reported a protocol version this build cannot read: only
+/// a firmware or agent update changes that answer.
+const UNSUPPORTED_RETRY: Duration = Duration::from_secs(30);
 const SIDECAR_INTERVAL: Duration = Duration::from_secs(1);
 const BUS_RETRY: Duration = Duration::from_secs(1);
 /// RTCM payloads queued toward the hub before new ones are dropped.
@@ -52,12 +52,15 @@ pub async fn run_link(p: LinkParams, shutdown: Shutdown, reload: Arc<Notify>) ->
     let forwarder = tokio::spawn(rtcm_from_bus(p.socket.clone(), p.cfg.clone(), rtcm_tx));
     let sidecar = tokio::spawn(sidecar_loop(p.sidecar.clone(), state.clone()));
 
-    let mut backoff = MIN_BACKOFF;
+    // The hub is a device on this node with one reader, so every reconnect
+    // waits the same: a growing wait would only leave the vehicle without its
+    // IMU and rangefinders longer after the hub came back.
+    let mut open_failed = false;
     let why = loop {
         let wait = match resolve(&p.cfg.transport, &p.tty_root) {
             None => {
                 tracing::debug!("sensor hub not attached");
-                backoff
+                OS_STATE.wait()
             }
             Some(ep) => {
                 lock(&state).transport = ep.label();
@@ -68,10 +71,15 @@ pub async fn run_link(p: LinkParams, shutdown: Shutdown, reload: Arc<Notify>) ->
                 };
                 match opened {
                     Err(e) => {
-                        tracing::warn!(transport = %ep.label(), error = %e, "sensor hub open failed");
-                        backoff
+                        // Retried every pass, logged on the first of a run.
+                        if !open_failed {
+                            open_failed = true;
+                            tracing::warn!(transport = %ep.label(), error = %e, "sensor hub open failed; retrying");
+                        }
+                        OS_STATE.wait()
                     }
                     Ok(io) => {
+                        open_failed = false;
                         tracing::info!(transport = %ep.label(), "sensor hub connected");
                         lock(&state).begin_session(p.cfg.imu_odr_hz, p.cfg.trigger_hz);
                         let ctx = SessionCtx {
@@ -84,25 +92,22 @@ pub async fn run_link(p: LinkParams, shutdown: Shutdown, reload: Arc<Notify>) ->
                         let (end, packets) =
                             run_session(io, ctx, stop_signal(&shutdown, &reload)).await;
                         lock(&state).end_session();
-                        if packets > 0 {
-                            backoff = MIN_BACKOFF;
-                        }
                         match end {
                             SessionEnd::Stopped(why) => break why,
                             SessionEnd::Closed => {
                                 tracing::warn!(packets, "sensor hub closed the link");
-                                backoff
+                                OS_STATE.wait()
                             }
                             SessionEnd::Io(e) => {
                                 tracing::warn!(packets, error = %e, "sensor hub link error");
-                                backoff
+                                OS_STATE.wait()
                             }
                             SessionEnd::Unsupported(v) => {
                                 tracing::error!(
                                     proto_ver = v,
                                     "sensor hub protocol version unsupported; not streaming"
                                 );
-                                UNSUPPORTED_BACKOFF
+                                UNSUPPORTED_RETRY
                             }
                         }
                     }
@@ -114,7 +119,6 @@ pub async fn run_link(p: LinkParams, shutdown: Shutdown, reload: Arc<Notify>) ->
             why = stop_signal(&shutdown, &reload) => break why,
             _ = tokio::time::sleep(wait) => {}
         }
-        backoff = (backoff * 2).min(MAX_BACKOFF);
     };
 
     forwarder.abort();

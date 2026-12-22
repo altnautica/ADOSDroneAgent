@@ -197,14 +197,7 @@ impl GroupTasks {
         let cmd_cancel = cancel.clone();
         let cmd_sock_path = crate::paths::run_path("wfb-cmd.sock");
         let cmd_server = tokio::spawn(async move {
-            tokio::select! {
-                r = cmdsock::serve(cmd_state, Path::new(&cmd_sock_path)) => {
-                    if let Err(e) = r {
-                        tracing::warn!(error = %e, "wfb_command_socket_serve_ended");
-                    }
-                }
-                _ = cmd_cancel.wait() => {}
-            }
+            cmdsock::serve(cmd_state, Path::new(&cmd_sock_path), cmd_cancel).await;
         });
 
         // Radio command socket: an operator (the REST layer) can trigger a
@@ -225,17 +218,12 @@ impl GroupTasks {
         let radio_cmd_cancel = cancel.clone();
         let radio_cmd_sock_path = crate::paths::run_path("radio-cmd.sock");
         let radio_cmd_server = tokio::spawn(async move {
-            tokio::select! {
-                r = crate::radio_cmd::serve(
-                    radio_cmd_state,
-                    Path::new(&radio_cmd_sock_path),
-                ) => {
-                    if let Err(e) = r {
-                        tracing::warn!(error = %e, "radio_command_socket_serve_ended");
-                    }
-                }
-                _ = radio_cmd_cancel.wait() => {}
-            }
+            crate::radio_cmd::serve(
+                radio_cmd_state,
+                Path::new(&radio_cmd_sock_path),
+                radio_cmd_cancel,
+            )
+            .await;
         });
 
         // Auxiliary-stream command socket: a plugin (via the plugin host) opens or
@@ -259,14 +247,7 @@ impl GroupTasks {
             let aux_cmd_cancel = cancel.clone();
             let aux_cmd_sock_path = crate::paths::run_path("radio-aux.sock");
             tokio::spawn(async move {
-                tokio::select! {
-                    r = aux_cmd::serve(aux_cmd_state, Path::new(&aux_cmd_sock_path)) => {
-                        if let Err(e) = r {
-                            tracing::warn!(error = %e, "aux_command_socket_serve_ended");
-                        }
-                    }
-                    _ = aux_cmd_cancel.wait() => {}
-                }
+                aux_cmd::serve(aux_cmd_state, Path::new(&aux_cmd_sock_path), aux_cmd_cancel).await;
             })
         };
 

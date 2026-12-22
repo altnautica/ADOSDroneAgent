@@ -26,11 +26,20 @@ fn snapshot() -> Value {
         "gimbal": null,
         "mission": {"state": "loaded", "seq": 1, "total": 2, "item_reached": null, "id": null,
                     "source": "mission_state", "age_ms": 100, "landing_seq": false, "rev": 3,
-                    "uploads_seen": 0,
-                    "items": [
-                        {"seq": 1, "cmd": 16, "frame": 3, "lat_e7": 470_003_593, "lon_e7": 85_000_000, "alt_m": 10.0},
-                        {"seq": 2, "cmd": 16, "frame": 3, "lat_e7": 470_007_186, "lon_e7": 85_000_000, "alt_m": 10.0}]},
+                    "uploads_seen": 0},
     })
+}
+
+/// The route of the mission in [`snapshot`].
+fn route() -> Arc<[MissionItem]> {
+    let wp = |seq, lat_e7| MissionItem {
+        seq,
+        frame: 3,
+        lat_e7,
+        lon_e7: 85_000_000,
+        alt_m: 10.0,
+    };
+    [wp(1, 470_003_593), wp(2, 470_007_186)].into()
 }
 
 fn demand(views: &[&str]) -> ViewDemand {
@@ -81,19 +90,19 @@ fn camera_models_follow_the_roster_and_the_gimbal() {
 }
 
 #[test]
-fn scene_from_reads_the_v5_snapshot() {
-    let s = scene_from(&snapshot(), 7, None, None);
+fn scene_from_reads_the_snapshot_and_the_route() {
+    let s = scene_from(&snapshot(), route(), 7, None, None);
     assert_eq!(s.pose.unwrap().ned, [0.0, 0.0, -10.0]);
     assert_eq!(s.home.unwrap().alt_msl_m, 400.0);
     let m = s.mission.unwrap();
     assert_eq!(m.items.len(), 2);
     assert_eq!(m.state, "loaded");
-    assert!(m.wire.get("items").is_none() && m.wire.get("rev").is_none());
+    assert!(m.wire.get("rev").is_none() && m.wire.get("uploads_seen").is_none());
     assert_eq!(m.wire["source"], "mission_state");
     // A stale local position is no pose.
     let mut stale = snapshot();
     stale["local_position"]["age_ms"] = json!(5000);
-    assert!(scene_from(&stale, 7, None, None).pose.is_none());
+    assert!(scene_from(&stale, route(), 7, None, None).pose.is_none());
 }
 
 #[test]
@@ -102,7 +111,7 @@ fn follow_geometry_comes_from_the_pilot_while_a_skill_flies() {
                        "setpoint_ned": [1.0, 0.0, -9.0], "avoid_state": "detour"});
     let follow = json!({"follow_mode": "orbit", "target_ned": [20.0, 0.0, 0.0],
                         "orbit_radius_m": 8.0, "orbit_direction": "ccw"});
-    let s = scene_from(&snapshot(), 7, Some(&pilot), Some(&follow));
+    let s = scene_from(&snapshot(), route(), 7, Some(&pilot), Some(&follow));
     let fi = s.motion.unwrap();
     assert_eq!(fi.plan_ne, vec![[5.0, 1.0]]);
     assert_eq!(fi.setpoint_d, Some(-9.0));
@@ -111,16 +120,18 @@ fn follow_geometry_comes_from_the_pilot_while_a_skill_flies() {
     assert!(!o.cw && o.radius_m == 8.0);
     // The pilot flying sticks: no motion items.
     let idle = json!({"owner": "pilot"});
-    assert!(scene_from(&snapshot(), 7, Some(&idle), Some(&follow))
-        .motion
-        .is_none());
+    assert!(
+        scene_from(&snapshot(), route(), 7, Some(&idle), Some(&follow))
+            .motion
+            .is_none()
+    );
 }
 
 #[test]
 fn a_goto_draws_its_planned_path_and_goal() {
     let pilot = json!({"owner": "goto", "plan_ned": [[5.0, 1.0], [9.0, 2.0]], "goal_ned": [12.0, 3.0, -10.0],
                        "setpoint_ned": [1.0, 0.0, -10.0], "avoid_state": "clear"});
-    let s = scene_from(&snapshot(), 7, Some(&pilot), None);
+    let s = scene_from(&snapshot(), route(), 7, Some(&pilot), None);
     let fi = s.motion.expect("goto geometry");
     assert_eq!(fi.plan_ne, vec![[5.0, 1.0], [9.0, 2.0]]);
     assert_eq!(fi.goal, Some([12.0, 3.0, -10.0]));
@@ -135,7 +146,7 @@ fn a_goto_beside_an_idle_orbit_follow_draws_no_orbit() {
                        "avoid_state": "clear"});
     let follow = json!({"active": false, "follow_mode": "orbit", "target_ned": [20.0, 0.0, 0.0],
                         "orbit_radius_m": 8.0, "orbit_direction": "cw"});
-    let fi = scene_from(&snapshot(), 7, Some(&pilot), Some(&follow))
+    let fi = scene_from(&snapshot(), route(), 7, Some(&pilot), Some(&follow))
         .motion
         .expect("goto geometry");
     assert_eq!(fi.goal, Some([12.0, 3.0, -10.0]));
@@ -145,7 +156,7 @@ fn a_goto_beside_an_idle_orbit_follow_draws_no_orbit() {
 /// The `ar_motion` items over the primary for the snapshot and a follow state.
 fn follow_items(follow: &Value) -> Vec<Value> {
     let (cams, _) = cameras_from(&roster(), None, 0.0);
-    let s = scene_from(&snapshot(), 7, None, Some(follow));
+    let s = scene_from(&snapshot(), route(), 7, None, Some(follow));
     let layers = std::collections::BTreeSet::from(["ar_motion".to_owned()]);
     let f = scene::build(
         &s,
@@ -199,7 +210,7 @@ fn a_searching_follow_draws_the_search_area_and_the_vantage() {
 fn empty_demand_builds_nothing() {
     let mut b = Builder::new(10.0);
     let (cams, _) = cameras_from(&roster(), None, 0.0);
-    let scene = scene_from(&snapshot(), 1, None, None);
+    let scene = scene_from(&snapshot(), route(), 1, None, None);
     let t0 = Instant::now();
     for i in 0..50 {
         let out = b.step(
@@ -231,7 +242,7 @@ fn two_clients_on_one_camera_cost_one_computation() {
     let t0 = Instant::now();
     let both = demand(&["main:ar_route", "main:ar_route,ar_motion"]);
     for i in 0..10u32 {
-        let mut scene = scene_from(&snapshot(), i64::from(i), None, None);
+        let mut scene = scene_from(&snapshot(), route(), i64::from(i), None, None);
         // Move a little each tick so every frame differs.
         scene.pose.as_mut().unwrap().yaw = f64::from(i) * 0.01;
         b.step(
@@ -255,7 +266,7 @@ fn two_clients_on_one_camera_cost_one_computation() {
 fn an_unchanged_scene_sends_only_keepalives() {
     let mut b = Builder::new(10.0);
     let (cams, _) = cameras_from(&roster(), None, 0.0);
-    let scene = scene_from(&snapshot(), 42, None, None);
+    let scene = scene_from(&snapshot(), route(), 42, None, None);
     let d = demand(&["main:ar_route"]);
     let t0 = Instant::now();
     let mut published = Vec::new();
@@ -286,14 +297,14 @@ fn fast_motion_raises_the_rate_to_20_hz() {
     let t0 = Instant::now();
     let mut built_slow = 0;
     for i in 0..20u64 {
-        let scene = scene_from(&snapshot(), i as i64, None, None);
+        let scene = scene_from(&snapshot(), route(), i as i64, None, None);
         b.step(t0 + Duration::from_millis(50 * i), &d, &scene, &cams, None);
         built_slow = b.frames_built;
     }
     assert_eq!(built_slow, 10, "10 Hz while still");
     let mut b = Builder::new(10.0);
     for i in 0..20u64 {
-        let mut scene = scene_from(&snapshot(), i as i64, None, None);
+        let mut scene = scene_from(&snapshot(), route(), i as i64, None, None);
         // 60 deg/s of yaw.
         scene.pose.as_mut().unwrap().yaw = (3.0 * i as f64).to_radians();
         b.step(t0 + Duration::from_millis(50 * i), &d, &scene, &cams, None);
@@ -315,13 +326,13 @@ fn the_rate_holds_under_tick_jitter() {
     let t0 = Instant::now();
     let mut b = Builder::new(10.0);
     for i in 0..40u64 {
-        let scene = scene_from(&snapshot(), i as i64, None, None);
+        let scene = scene_from(&snapshot(), route(), i as i64, None, None);
         b.step(jittered(t0, i), &d, &scene, &cams, None);
     }
     assert_eq!(b.frames_built, 20, "10 Hz over 2 s while still");
     let mut b = Builder::new(10.0);
     for i in 0..40u64 {
-        let mut scene = scene_from(&snapshot(), i as i64, None, None);
+        let mut scene = scene_from(&snapshot(), route(), i as i64, None, None);
         scene.pose.as_mut().unwrap().yaw = (3.0 * i as f64).to_radians();
         b.step(jittered(t0, i), &d, &scene, &cams, None);
     }
@@ -333,6 +344,7 @@ async fn the_build_counter_is_logged_every_10_s_without_vehicle_state() {
     let t0 = Instant::now();
     let mut r = Runner::new(
         &ArConfig::default(),
+        Path::new("/nonexistent"),
         StateIpcClient::disconnected(),
         NavHub::new(),
         Vec::new,

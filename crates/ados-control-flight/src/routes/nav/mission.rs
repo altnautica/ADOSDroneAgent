@@ -35,7 +35,6 @@ pub fn mission_body(mirror: Option<&str>, snapshot: Option<&Value>) -> Value {
     let wire = mission.map(|m| {
         let mut w = m.clone();
         if let Value::Object(o) = &mut w {
-            o.remove("items");
             o.remove("rev");
             o.remove("uploads_seen");
         }
@@ -69,14 +68,13 @@ mod tests {
             "items":[{"param1":0.0,"param2":0.0,"param3":0.0,"param4":0.0,"x":470000000,
             "y":85000000,"z":30.0,"seq":0,"command":16,"frame":3,"current":0,
             "autocontinue":1,"mission_type":0}]}"#;
-        let snap = json!({"mission": {"state": "active", "seq": 1, "rev": 2, "uploads_seen": 3,
-                                     "items": [{"seq": 1}]}});
+        let snap = json!({"mission": {"state": "active", "seq": 1, "rev": 2, "uploads_seen": 3}});
         let b = mission_body(Some(mirror), Some(&snap));
         assert_eq!(b["rev"], 2);
         assert_eq!(b["items"][0]["command"], 16);
         assert_eq!(b["uploads_seen"], 3);
         assert_eq!(b["mission"]["state"], "active");
-        assert!(b["mission"].get("items").is_none());
+        assert!(b["mission"].get("rev").is_none());
     }
 
     #[test]

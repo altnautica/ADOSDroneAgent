@@ -4,8 +4,8 @@
 use super::*;
 
 /// Emit a periodic PresenceBeacon on the control plane so the peer hears this
-/// rig even when the hop supervisor is disabled. Ends at once when the send
-/// socket cannot be bound.
+/// rig even when the hop supervisor is disabled. The send socket's bind is
+/// retried until it succeeds.
 pub(crate) async fn emit_presence_beacons(
     device_id: &str,
     iface: &str,
@@ -14,7 +14,7 @@ pub(crate) async fn emit_presence_beacons(
     pair_key: &[u8; 32],
     cancel: Shutdown,
 ) {
-    let Ok(control) = LoopbackControl::bind(iface, backend).await else {
+    let Some(control) = LoopbackControl::bind(iface, backend, &cancel).await else {
         return;
     };
     emit_presence_beacons_on(&control, device_id, fallback_channel, pair_key, cancel).await;

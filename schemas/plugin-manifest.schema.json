@@ -524,6 +524,13 @@
           "title": "Models",
           "type": "array"
         },
+        "node_home_tabs": {
+          "items": {
+            "$ref": "#/$defs/NodeHomeTab"
+          },
+          "title": "Node Home Tabs",
+          "type": "array"
+        },
         "node_surfaces": {
           "items": {
             "$ref": "#/$defs/NodeSurface"
@@ -782,6 +789,74 @@
         "safety_class"
       ],
       "title": "McpTool",
+      "type": "object"
+    },
+    "NodeHomeTab": {
+      "additionalProperties": false,
+      "description": "A tab the plugin adds to a node's home page in the GCS (the\n``node.home`` slot), rendered in a sandboxed iframe and gated by the\n``ui.slot.node-home`` permission. ``profile`` narrows the node profiles it\nappears on (``None`` = every profile).",
+      "properties": {
+        "icon": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Icon"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order"
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "drone",
+                  "ground-station",
+                  "workstation",
+                  "compute",
+                  "visor"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Profile"
+        },
+        "title": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "title": "NodeHomeTab",
       "type": "object"
     },
     "NodeSurface": {

@@ -203,7 +203,7 @@ pub async fn run(
     ingest: Option<ados_protocol::logd::emitter::IngestEmitter>,
     progress: ados_supervisor::sdnotify::MonitorProgress,
 ) {
-    let cfg = GroundStationConfig::load_from(Path::new("/etc/ados/config.yaml"));
+    let cfg = GroundStationConfig::load_from(&ados_protocol::paths::config_path());
     let mesh_iface = cfg.mesh.bat_iface.clone();
     let service_type = cfg.wfb_relay.receiver_mdns_service.clone();
 

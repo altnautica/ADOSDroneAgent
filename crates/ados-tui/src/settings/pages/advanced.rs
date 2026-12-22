@@ -1,5 +1,5 @@
-//! Settings page: SYSTEM & SAFETY › Advanced. The log level and the board
-//! override, both written through `POST /api/v1/setup/apply {advanced:
+//! Settings page: SYSTEM & SAFETY › Advanced. The log-store switch (a config
+//! key), and the log level and the board override, both written through `POST /api/v1/setup/apply {advanced:
 //! {log_level?|board_override?}}`. The override slug is validated here
 //! (`[A-Za-z0-9_-]{0,64}`) before anything is sent.
 
@@ -13,6 +13,7 @@ use crate::keymap::Command;
 use crate::overlay::{Overlay, OverlayResult, Ret};
 use crate::poll::{ResourceId, Sub};
 use crate::settings::apply_result;
+use crate::settings::config_rows;
 use crate::settings::page::{Bespoke, BespokeId};
 use crate::settings::row::cycle;
 use crate::settings::rows_view::{self, Item, RowsState};
@@ -25,6 +26,8 @@ const AUTO: &str = "auto-detect";
 
 const LEVEL_HELP: &str =
     "Verbosity for the structured logger. Saved on selection; applies on the next service restart.";
+const STORE_KEY: &str = "logging.store.enabled";
+const STORE_HELP: &str = "Stores agent logs on this node for the Logs tab. Off, the system journal is the log of record. Takes effect after the agent restarts.";
 const BOARD_HELP: &str = "Force the HAL detector to use a specific board profile slug. Leave blank for auto-detect. Wrong values can disable peripherals.";
 
 fn route() -> Route {
@@ -73,6 +76,12 @@ impl Page {
         if let Some(note) = kit::resource_note(core, &ResourceId::Config, "the config") {
             items.push(note);
         }
+        items.push(Item::Row(config_rows::config_row(
+            core,
+            STORE_KEY,
+            "Keep logs on this node",
+            STORE_HELP,
+        )));
         let mut row = kit::row(
             "log_level",
             "Log level",
@@ -139,12 +148,8 @@ impl Page {
 }
 
 impl Bespoke for Page {
-    fn subs(&self, _core: &Core) -> Vec<Sub> {
-        vec![Sub::every_ms(
-            ResourceId::Config,
-            "/api/config",
-            crate::settings::config_rows::CONFIG_EVERY_MS,
-        )]
+    fn subs(&self, core: &Core) -> Vec<Sub> {
+        config_rows::subs(core)
     }
 
     fn on_command(&mut self, core: &mut Core, cmd: Command) -> bool {
@@ -154,6 +159,9 @@ impl Bespoke for Page {
         }
         let row = self.rows.focused_row(&items).cloned();
         match (cmd, row) {
+            (Command::Left | Command::Right | Command::Activate, Some(r)) if r.key == STORE_KEY => {
+                kit::config_cycle(core, route(), BespokeId::Advanced.id(), &r, true);
+            }
             (Command::Left | Command::Right, Some(r)) if r.key == "log_level" => {
                 if self.pending_level.is_some() {
                     return true;
@@ -233,6 +241,10 @@ impl Bespoke for Page {
     }
 
     fn on_reply(&mut self, core: &mut Core, reply: Reply) {
+        let items = self.items(core);
+        if kit::config_reply(core, &items, &reply) {
+            return;
+        }
         let Purpose::Page { tag, data } = &reply.purpose else {
             return;
         };

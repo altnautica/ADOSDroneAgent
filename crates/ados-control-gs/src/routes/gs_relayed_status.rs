@@ -35,6 +35,7 @@ use axum::Json;
 use serde::Serialize;
 use serde_json::Value;
 
+use ados_control_core::readings::round2;
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;
 
@@ -217,10 +218,6 @@ fn refresh_peer(peer: &Value, now: f64, stale_after: f64) -> Option<RelayedPeer>
         status_fresh,
         status_frames: carried("status_frames"),
     })
-}
-
-fn round2(x: f64) -> f64 {
-    (x * 100.0).round() / 100.0
 }
 
 #[cfg(test)]

@@ -66,8 +66,7 @@ pub fn default_config_yaml(
 agent:\n  \
 device_id: \"{device_id}\"\n  \
 name: \"{agent_name}\"\n  \
-profile: \"{profile}\"\n  \
-tier: \"auto\"\n\
+profile: \"{profile}\"\n\
 \n\
 mavlink:\n  \
 serial_port: \"{fc_port}\"\n  \

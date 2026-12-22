@@ -15,8 +15,6 @@
 use std::net::SocketAddr;
 use std::path::Path;
 
-use crate::log_store::CONFIG_YAML;
-
 /// Which clock the agent's control loops read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -95,7 +93,7 @@ pub fn read_gate(path: &Path) -> SimulationGate {
 
 /// Read the gate from the canonical config path.
 pub fn simulation_enabled() -> bool {
-    read_gate(Path::new(CONFIG_YAML)).enabled
+    read_gate(&ados_protocol::paths::config_path()).enabled
 }
 
 #[cfg(test)]

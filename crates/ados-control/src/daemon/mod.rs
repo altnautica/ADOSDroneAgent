@@ -38,6 +38,7 @@ use ados_control_core::state::{AppState, PairingPaths};
 mod signals;
 mod startup;
 mod tasks;
+mod watchdog;
 
 use signals::*;
 pub use startup::{DaemonPaths, WATCHDOG_PING_INTERVAL};

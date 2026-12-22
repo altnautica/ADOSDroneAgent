@@ -19,6 +19,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ados_protocol::shutdown::Shutdown;
 use anyhow::Result;
 use tokio::sync::Mutex;
 
@@ -300,13 +301,12 @@ async fn serve() -> Result<()> {
             modem: Arc::clone(&modem),
             firewall: Arc::clone(&firewall),
             router: Arc::clone(&router),
+            data_cap: Arc::clone(&data_cap),
         };
         tokio::spawn(async move {
-            if let Err(e) =
-                crate::cmdsock::serve(state, &ados_protocol::paths::wifi_cmd_sock()).await
-            {
-                tracing::warn!(error = %e, "wifi command socket exited");
-            }
+            // Runs until the task is aborted at shutdown.
+            let sock = ados_protocol::paths::wifi_cmd_sock();
+            crate::cmdsock::serve(state, &sock, Shutdown::new()).await;
         })
     };
 

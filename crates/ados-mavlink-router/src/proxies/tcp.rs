@@ -74,9 +74,12 @@ pub(super) async fn handle_tcp_client(
     peer: std::net::IpAddr,
     local: Option<std::net::IpAddr>,
 ) {
+    // Frames are small and time-critical: never hold one back for an ACK.
+    let _ = stream.set_nodelay(true);
     let (mut rd, mut wr) = stream.into_split();
     let (mut rx, route_ep) = fc.routes().client_feed("tcp", fc.subscribe());
     let mut raw_rx = fc.subscribe_raw();
+    let lagged = fc.lagged().clone();
 
     // FC -> client.
     let writer = tokio::spawn(async move {
@@ -87,12 +90,18 @@ pub(super) async fn handle_tcp_client(
             let bytes = tokio::select! {
                 r = rx.recv() => match r {
                     Ok(frame) => frame.bytes,
-                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Lagged(n)) => {
+                        lagged.add(Edge::Tcp, n);
+                        continue;
+                    }
                     Err(RecvError::Closed) => break,
                 },
                 r = raw_rx.recv() => match r {
                     Ok(raw) => raw,
-                    Err(RecvError::Lagged(_)) => continue,
+                    Err(RecvError::Lagged(n)) => {
+                        lagged.add(Edge::Tcp, n);
+                        continue;
+                    }
                     Err(RecvError::Closed) => break,
                 },
             };

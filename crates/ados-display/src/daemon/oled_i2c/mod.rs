@@ -295,7 +295,7 @@ fn drive() {
     let geom = geometry_from_env();
     let _ = controller_from_env();
     let _ = addresses_to_probe();
-    let mut config = ConfigWatch::new(std::path::PathBuf::from("/etc/ados/config.yaml"));
+    let mut config = ConfigWatch::new(ados_protocol::paths::config_path());
     config.refresh();
     let _ = crate::oled_link::brightness_to_contrast(config.brightness);
     let mut ip = CachedIp::new();

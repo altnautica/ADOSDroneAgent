@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use ados_protocol::mavlink::ardupilotmega::MavMessage;
+use serde_json::Value;
 
 use super::status::MissionState;
 use super::wire::{self, build::v2};
@@ -112,67 +113,37 @@ fn passive_capture_of_a_gcs_download() {
     assert_eq!(l.core.mirror.items[3].x, 470_000_003);
 }
 
+/// The snapshot names the revision and never carries the items, however long
+/// the mission: they are in the mirror file.
 #[test]
-fn state_json_carries_nav_items_without_the_home_slot() {
+fn the_snapshot_carries_the_revision_and_the_file_the_items() {
     let mut l = copter_with_mission();
     let t = l.t;
     let v = l.core.state_json(t);
     assert_eq!(v["rev"], 1);
-    assert_eq!(v["items"].as_array().unwrap().len(), 4);
-    assert_eq!(v["items"][0]["seq"], 1);
     assert_eq!(v["uploads_seen"], 0);
+    assert!(v.get("items").is_none() && v.get("speeds").is_none());
+    assert!(v.to_string().len() < 1024, "{v}");
     let full = l.core.mirror_json();
+    assert_eq!(full["rev"], 1);
+    assert_eq!(full["home_slot"], true);
     assert_eq!(full["items"].as_array().unwrap().len(), 5);
     assert_eq!(full["items"][0]["command"], 16);
 }
 
-/// A mirrored mission of `cmds` after the home slot; `param1`/`param2` of
-/// every item set to `p12`.
-fn copter_with(cmds: &[u16], p12: [f32; 2]) -> Link {
-    let mut l = Link::new();
-    l.heartbeat(2, 0, false);
-    let n = u16::try_from(cmds.len() + 1).unwrap();
-    l.fc(wire::MSG_MISSION_COUNT, &count_payload(n, GCS));
-    for seq in 0..n {
-        let cmd = if seq == 0 {
-            16
-        } else {
-            cmds[usize::from(seq) - 1]
-        };
-        let mut p = item_payload(seq, GCS, cmd);
-        p[0..4].copy_from_slice(&p12[0].to_le_bytes());
-        p[4..8].copy_from_slice(&p12[1].to_le_bytes());
-        l.fc(wire::MSG_MISSION_ITEM_INT, &p);
-    }
-    l
-}
-
+/// The file says whether item 0 is home; a firmware named after the mission
+/// was mirrored changes that, and the revision with it.
 #[test]
-fn state_json_carries_loiter_to_alt_the_speed_items_and_truncation() {
-    // LOITER_TO_ALT is flown to a place; a ground-speed DO_CHANGE_SPEED is
-    // listed with its speed.
-    let mut l = copter_with(&[16, 178, 31], [1.0, 3.0]);
-    let t = l.t;
-    let v = l.core.state_json(t);
-    let cmds: Vec<u64> = v["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["cmd"].as_u64().unwrap())
-        .collect();
-    assert_eq!(cmds, vec![16, 31]);
-    assert_eq!(v["speeds"], serde_json::json!([{"seq": 2, "mps": 3.0}]));
-    assert!(v.get("items_truncated").is_none());
-    // A climb-rate change (type 2) is not a horizontal speed.
-    let mut l = copter_with(&[178], [2.0, 3.0]);
-    let t = l.t;
-    assert_eq!(l.core.state_json(t)["speeds"], serde_json::json!([]));
-    // More navigation items than the snapshot carries.
-    let mut l = copter_with(&[16; STATE_ITEMS_CAP + 1], [0.0, 0.0]);
-    let t = l.t;
-    let v = l.core.state_json(t);
-    assert_eq!(v["items"].as_array().unwrap().len(), STATE_ITEMS_CAP);
-    assert_eq!(v["items_truncated"], true);
+fn a_change_of_the_home_slot_moves_the_revision() {
+    let mut l = copter_with_mission();
+    assert_eq!(l.core.mirror.rev, 1);
+    // MAV_AUTOPILOT_PX4.
+    l.fc(wire::MSG_HEARTBEAT, &[0, 0, 0, 0, 2, 12, 0, 0, 3]);
+    l.adv(200);
+    assert_eq!(l.core.mirror.rev, 2);
+    assert_eq!(l.core.mirror_json()["home_slot"], false);
+    l.adv(200);
+    assert_eq!(l.core.mirror.rev, 2);
 }
 
 #[test]
@@ -574,32 +545,6 @@ fn the_target_is_the_current_item_in_the_local_frame() {
     assert_eq!((typed.seq, typed.cmd, typed.radius_m), (1, 16, None));
     // AMSL: 510 m with the vehicle at 500 m.
     assert_ned(&target_at(&mut l, 2), [25.0, 15.0, -13.0]);
-}
-
-#[test]
-fn every_snapshot_item_carries_its_local_ned() {
-    let mut l = flying(&[
-        spot(16, 6, 20.0, 10.0, 10.0),
-        spot(16, 6, 30.0, 10.0, 10.0),
-        (19, 6, 0, 0, 10.0, 0.0),
-    ]);
-    // No fresh position of the vehicle: every item's place is unknown.
-    let t = l.t;
-    let v = l.core.state_json(t);
-    assert!(v["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|i| i["ned"].is_null()));
-    vehicle_here(&mut l);
-    let t = l.t;
-    let v = l.core.state_json(t);
-    let items = v["items"].as_array().unwrap();
-    assert_eq!(items.len(), 3);
-    assert_ned(&items[0], [25.0, 15.0, -10.0]);
-    assert_ned(&items[1], [35.0, 15.0, -10.0]);
-    // A zero position (here) has none.
-    assert!(items[2]["ned"].is_null());
 }
 
 #[test]

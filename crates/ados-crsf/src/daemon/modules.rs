@@ -79,9 +79,7 @@ pub(super) fn module_targets(
 pub(super) fn serve_command_socket(state: CmdState) -> AbortOnDrop {
     AbortOnDrop(tokio::spawn(async move {
         let sock = crate::paths::run_path("crsf-cmd.sock");
-        if let Err(e) = cmdsock::serve(state, Path::new(&sock)).await {
-            tracing::warn!(error = %e, "crsf command socket failed");
-        }
+        cmdsock::serve(state, Path::new(&sock), Shutdown::new()).await;
     }))
 }
 

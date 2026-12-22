@@ -1,4 +1,4 @@
-"""Network configuration (WiFi client, cellular, hotspot)."""
+"""Network configuration (cellular, hotspot, onboard adapters, regulatory)."""
 
 from __future__ import annotations
 
@@ -8,12 +8,6 @@ from pydantic import BaseModel, Field
 
 from ._bounds import I64_MAX, U8_MAX, U32_MAX
 from ._hints import REBOOT_MODEL
-
-
-class WifiClientConfig(BaseModel):
-    enabled: bool = False
-    ssid: str = ""
-    password: str = ""
 
 
 class CellularConfig(BaseModel):
@@ -184,7 +178,6 @@ class NetworkConfig(BaseModel):
     # The network managers read their config when they start.
     model_config = REBOOT_MODEL
 
-    wifi_client: WifiClientConfig = WifiClientConfig()
     cellular: CellularConfig = CellularConfig()
     hotspot: HotspotConfig = HotspotConfig()
     mac_pin: MacPinConfig = MacPinConfig()

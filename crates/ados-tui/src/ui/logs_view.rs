@@ -19,7 +19,7 @@ const LOGGER_W: usize = 22;
 /// The dashboard's words for the logging store being off (the default).
 pub const STORE_OFF: &str =
     "The logging store is off or not answering, so this node has no log history to show.";
-pub const STORE_OFF_HINT: &str = "It is off by default. While it is off the system journal is the log of record (journalctl -u ados-supervisor -f). To keep logs here, set logging.store.enabled: true in /etc/ados/config.yaml, then re-run the installer or `ados update`.";
+pub const STORE_OFF_HINT: &str = "It is off by default. While it is off the system journal is the log of record (journalctl -u ados-supervisor -f). To keep logs here, turn on Settings › Advanced › Keep logs on this node.";
 
 /// Whether the agent said its logging store cannot serve.
 fn store_off(tab: &LogsTab) -> bool {

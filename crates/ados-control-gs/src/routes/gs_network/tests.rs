@@ -257,26 +257,17 @@ fn resolve_ap_ssid_gate_matches_the_hostapd_override_rule() {
     assert_eq!(resolve_ap_ssid("Other-1234", "abcd"), "ADOS-GS-ABCD");
 }
 
-/// The configured legs are real; every measured leg this front cannot probe
-/// is `null`.
-///
-/// The old expectations were `connected:false`, `iface:"wwan0"`,
-/// `signal_quality:-1`, `technology:"unknown"`, `operator:""`,
-/// `state:"disconnected"`, `data_used_mb:0`, `percent:0.0`, commented as "the
-/// live manager's no-modem defaults, NOT nulls". They were exactly the wrong
-/// thing: the live manager returns those after looking at a modem-less box,
-/// and this front never looks — so a working modem read as disconnected on a
-/// named interface with a -1 signal bar and zero data consumed.
+/// The configured legs are real with the daemon down; every measured leg is an
+/// explicit `null`, never a default that reads as a measurement.
 #[test]
-fn modem_body_reports_config_legs_and_nulls_every_unprobed_leg() {
+fn modem_body_reports_config_legs_and_nulls_every_unreported_leg() {
     let cfg: Map<String, Value> =
         serde_json::from_value(json!({"enabled": true, "apn": "internet", "cap_gb": 2.0})).unwrap();
-    let v = json!(modem_body(&cfg, None));
+    let v = json!(modem_body(&cfg, &ModemReport::default()));
     // Configured: real.
     assert_eq!(v["enabled"], json!(true));
     assert_eq!(v["apn"], json!("internet"));
     assert_eq!(v["cap_mb"], json!(2048)); // 2 GB → 2048 MB
-                                          // Measured but unprobed on this front: null, with the key present.
     for leg in [
         "connected",
         "iface",
@@ -295,7 +286,7 @@ fn modem_body_reports_config_legs_and_nulls_every_unprobed_leg() {
         );
     }
     // An empty modem config: nothing is configured, so nothing is claimed.
-    let v2 = json!(modem_body(&Map::new(), None));
+    let v2 = json!(modem_body(&Map::new(), &ModemReport::default()));
     assert_eq!(v2["apn"], Value::Null);
     assert_eq!(v2["enabled"], json!(false));
     assert_eq!(
@@ -305,19 +296,64 @@ fn modem_body_reports_config_legs_and_nulls_every_unprobed_leg() {
     );
 }
 
-#[test]
-fn modem_body_overlays_the_store_usage_block() {
+/// The view over the net daemon's own reply line, read off a socket: the live
+/// legs, the usage, and the just-written cap over the tracker's stale one.
+#[tokio::test]
+async fn modem_view_carries_the_daemons_live_report() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let live = LiveModem {
+        mode: ados_net::managers::ModemMode::Dbus,
+        present: Some(true),
+        connected: Some(true),
+        iface: Some("wwan0".into()),
+        ip: Some("10.64.12.7".into()),
+        state: Some("connected".into()),
+        signal_quality: Some(71),
+        technology: Some("lte".into()),
+        operator: Some("Example Mobile".into()),
+    };
+    let reply = json!({
+        "ok": true,
+        "modem": live,
+        "usage": {"data_used_mb": 512, "cap_mb": 5120, "percent": 10.0, "state": "ok"},
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("wifi-cmd.sock");
+    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let server = tokio::spawn(async move {
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 64];
+        let n = conn.read(&mut buf).await.unwrap();
+        assert_eq!(&buf[..n], b"{\"op\":\"modem_status\"}\n");
+        conn.write_all(format!("{reply}\n").as_bytes())
+            .await
+            .unwrap();
+    });
+    let report = modem_report(&sock).await;
+    server.await.unwrap();
+
     let cfg: Map<String, Value> =
         serde_json::from_value(json!({"enabled": true, "cap_gb": 1.0})).unwrap();
-    let usage: Map<String, Value> =
-        serde_json::from_value(json!({"data_used_mb": 512, "cap_mb": 1000, "percent": 51.234}))
-            .unwrap();
-    let v = json!(modem_body(&cfg, Some(&usage)));
+    let v = json!(modem_body(&cfg, &report));
+    assert_eq!(v["connected"], json!(true));
+    assert_eq!(v["iface"], json!("wwan0"));
+    assert_eq!(v["ip"], json!("10.64.12.7"));
+    assert_eq!(v["state"], json!("connected"));
+    assert_eq!(v["signal_quality"], json!(71));
+    assert_eq!(v["technology"], json!("lte"));
+    assert_eq!(v["operator"], json!("Example Mobile"));
     assert_eq!(v["data_used_mb"], json!(512));
-    assert_eq!(v["cap_mb"], json!(1000)); // store cap wins over the config cap
-    assert_eq!(v["percent"], json!(51.23)); // rounded to 2 decimals
-                                            // The connectivity legs are still unprobed even when usage is known.
-    assert_eq!(v["connected"], Value::Null);
+    assert_eq!(v["cap_mb"], json!(1024));
+    assert_eq!(v["percent"], json!(50.0));
+
+    // With no cap configured the view shows the one the daemon enforces.
+    let v = json!(modem_body(&Map::new(), &report));
+    assert_eq!(v["cap_mb"], json!(5120));
+    assert_eq!(v["percent"], json!(10.0));
+    // A cleared cap has nothing to be a percentage of.
+    let cleared: Map<String, Value> = serde_json::from_value(json!({"cap_gb": 0})).unwrap();
+    assert_eq!(json!(modem_body(&cleared, &report))["percent"], Value::Null);
 }
 
 #[test]
@@ -547,15 +583,20 @@ fn parse_nmcli_terse_handles_escapes_and_short_rows() {
 
 #[test]
 fn modem_status_never_claims_no_modem_without_looking() {
-    // With ModemManager installed the front has not probed for a modem, so
-    // a working modem must not read as "No modem detected".
-    let probed_nothing = json!(modem_status_body(true));
-    assert_eq!(probed_nothing["present"], Value::Null);
-    assert_eq!(probed_nothing["reason"], json!("not_probed"));
+    // The daemon looked: its answer stands.
+    let seen = modem_status_body(Some(true), true);
+    assert_eq!((seen.present, seen.reason), (Some(true), "detected"));
+    let none = modem_status_body(Some(false), true);
+    assert_eq!((none.present, none.reason), (Some(false), "no_modem"));
+    // Nothing looked: a working modem must not read as "No modem detected".
+    let unknown = modem_status_body(None, true);
+    assert_eq!((unknown.present, unknown.reason), (None, "not_probed"));
     // Without ModemManager there is nothing to probe with, and that is a fact.
-    let no_manager = json!(modem_status_body(false));
-    assert_eq!(no_manager["present"], json!(false));
-    assert_eq!(no_manager["reason"], json!("modemmanager_not_installed"));
+    let no_manager = modem_status_body(None, false);
+    assert_eq!(
+        (no_manager.present, no_manager.reason),
+        (Some(false), "modemmanager_not_installed")
+    );
 }
 
 #[test]
@@ -622,7 +663,7 @@ fn a_malformed_config_nulls_the_config_derived_fields() {
         ),
         config_error: None,
         ethernet: None,
-        modem_4g: modem_body(&Map::new(), None),
+        modem_4g: modem_body(&Map::new(), &ModemReport::default()),
         priority: vec!["eth0".into()],
         share_uplink: Some(false),
         wifi_client: wifi_client_view_compose(None, false),

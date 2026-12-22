@@ -2,7 +2,6 @@
 //! bring-up per pass, the group's tasks, the respawn-trigger select and the
 //! teardown.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,7 +25,6 @@ use super::sidecar::{write_stats_sidecar, ChannelTruth, RegPosture, RegSnapshot}
 use super::signals::wait_for_shutdown_flag;
 use super::tasks::GroupTasks;
 use super::txrate::TxRates;
-use super::CONFIG_YAML;
 
 /// Fixed pause before the radio processes are respawned after an exit.
 const RESPAWN_DELAY: Duration = Duration::from_secs(2);
@@ -63,7 +61,7 @@ impl<'a> Service<'a> {
         // re-enables the strict regulatory gate for that jurisdiction. It never
         // lifts the power-budget / brownout clamp (tx_power_max_dbm / the
         // muted-readback rf_unverified detector stay armed in both postures).
-        let posture = Posture::load(Path::new(CONFIG_YAML));
+        let posture = Posture::load(&ados_protocol::paths::config_path());
         let unrestricted = posture.is_unrestricted();
         // The wanted domain the bring-up + global reconciler target. Region → the
         // pinned region code; unrestricted → the configured `reg_domain` fallback so

@@ -17,9 +17,8 @@ const BLOCK: usize = 512;
 pub fn encode(drone_key: &[u8], mtime: u64) -> String {
     let tar = tar(&members(drone_key), mtime);
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    // Writing into a Vec cannot fail.
-    gz.write_all(&tar).expect("in-memory gzip");
-    let gz = gz.finish().expect("in-memory gzip");
+    gz.write_all(&tar).expect("writing into a Vec cannot fail");
+    let gz = gz.finish().expect("writing into a Vec cannot fail");
     base64::engine::general_purpose::STANDARD.encode(gz)
 }
 

@@ -38,7 +38,8 @@ use tokio::sync::Mutex;
 
 use crate::sidecar::GpioOutputState;
 use crate::{beep_schedule, parse_command, Command};
-use ados_protocol::ipc::{bind_command_socket, serve_rpc};
+use ados_protocol::ipc::serve_rpc_supervised;
+use ados_protocol::shutdown::Shutdown;
 
 /// Cap on a single request line so a malformed client can't grow the buffer.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
@@ -126,10 +127,10 @@ async fn run_async() -> Result<()> {
     let sock_state = state.clone();
     let cmd_sock = ados_protocol::paths::gpio_cmd_sock();
     let server_sock = cmd_sock.clone();
-    let server = tokio::spawn(async move {
-        if let Err(e) = serve(sock_state, &server_sock).await {
-            tracing::warn!(error = %e, "gpio command socket exited");
-        }
+    let shutdown = Shutdown::new();
+    let server = tokio::spawn({
+        let shutdown = shutdown.clone();
+        async move { serve(sock_state, &server_sock, shutdown).await }
     });
 
     sd_ready();
@@ -141,7 +142,8 @@ async fn run_async() -> Result<()> {
         _ = sigint.recv() => tracing::info!("received SIGINT"),
     }
 
-    server.abort();
+    shutdown.trigger();
+    let _ = server.await;
     // Drive every owned line low so a buzzer/LED is never left energized.
     #[cfg(target_os = "linux")]
     {
@@ -167,27 +169,29 @@ async fn persist_state(state: &State) {
     }
 }
 
-/// Bind the command socket and serve requests until the listener errors. The
-/// shared helper removes a stale socket, chmods it 0660, group-owns it to
-/// `ados-operator`, and admits only root and operator-group peers on accept, so
-/// a plugin (which runs as `ados`, outside that group) cannot drive a line past
-/// the plugin host's capability gate. Each connection is one newline-terminated
-/// JSON request → one newline-terminated JSON response, then close. Returns only
-/// on a bind error.
-async fn serve(state: State, sock_path: &Path) -> std::io::Result<()> {
-    let listener = bind_command_socket(sock_path, 0o660)?;
-    tracing::info!(path = %sock_path.display(), "gpio command socket listening");
-
-    serve_rpc(listener, MAX_REQUEST_BYTES, move |req: Vec<u8>| {
-        let state = state.clone();
-        async move {
-            let resp = dispatch(&req, &state).await;
-            serde_json::to_vec(&resp)
-                .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
-        }
-    })
+/// Serve the command socket until `shutdown` fires. The shared helper removes a
+/// stale socket, chmods it 0660, group-owns it to `ados-operator`, and admits
+/// only root and operator-group peers on accept, so a plugin (which runs as
+/// `ados`, outside that group) cannot drive a line past the plugin host's
+/// capability gate; it retries a failed bind until it succeeds. Each connection
+/// is one newline-terminated JSON request → one newline-terminated JSON
+/// response, then close.
+async fn serve(state: State, sock_path: &Path, shutdown: Shutdown) {
+    serve_rpc_supervised(
+        "gpio-cmd",
+        sock_path,
+        MAX_REQUEST_BYTES,
+        move |req: Vec<u8>| {
+            let state = state.clone();
+            async move {
+                let resp = dispatch(&req, &state).await;
+                serde_json::to_vec(&resp)
+                    .unwrap_or_else(|_| br#"{"ok":false,"error":"E_ENCODE"}"#.to_vec())
+            }
+        },
+        shutdown,
+    )
     .await;
-    Ok(())
 }
 
 /// Parse + route one request. The parse half is pure (covered by the lib tests);

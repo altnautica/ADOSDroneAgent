@@ -1,12 +1,10 @@
 //! Resources: the 13-field subset of derive_resources.
 
+use ados_control_core::readings::{round1, round_int, signal_num, BYTES_PER_GB, BYTES_PER_MB};
 use ados_protocol::wfb_status::json_truthy;
 use serde_json::json;
 use serde_json::Map;
 use serde_json::Value;
-
-pub(crate) const BYTES_PER_MB: f64 = 1024.0 * 1024.0;
-pub(crate) const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
 /// Derive the consolidated-status `resources` block from merged hardware signals.
 ///
@@ -74,43 +72,6 @@ pub(crate) fn derive_resources_subset(signals: Option<&Map<String, Value>>) -> V
         "disk_total_gb": round1(disk_total / BYTES_PER_GB),
         "temperature": primary.map(Value::from).unwrap_or(Value::Null),
     })
-}
-
-/// A numeric signal value, or `None` if absent / non-numeric. A JSON `bool` is not
-/// a `Number`, so it is excluded naturally.
-pub(crate) fn signal_num(signals: &Map<String, Value>, key: &str) -> Option<f64> {
-    match signals.get(key) {
-        Some(Value::Number(n)) => n.as_f64(),
-        _ => None,
-    }
-}
-
-/// Round to one decimal place.
-pub(crate) fn round1(v: f64) -> f64 {
-    (v * 10.0).round() / 10.0
-}
-
-/// Round to the nearest integer with round-half-to-even (banker's rounding),
-/// the rounding the MB conversions use on the wire. The
-/// distinction only bites at an exact `.5` (which a real byte/MB conversion almost
-/// never hits), but the contract is byte-parity, so the tie-break must match.
-pub(crate) fn round_int(v: f64) -> i64 {
-    let floor = v.floor();
-    let diff = v - floor;
-    let rounded = if diff < 0.5 {
-        floor
-    } else if diff > 0.5 {
-        floor + 1.0
-    } else {
-        // Exactly .5: round to the even neighbour.
-        let f = floor as i64;
-        if f % 2 == 0 {
-            floor
-        } else {
-            floor + 1.0
-        }
-    };
-    rounded as i64
 }
 
 // ---------------------------------------------------------------------------

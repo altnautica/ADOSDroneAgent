@@ -195,7 +195,7 @@ pub(crate) async fn serve_connection(
             event = rx.recv() => match event {
                 Ok(event) => {
                     if topics.contains(&event.topic)
-                        && !write_line(&mut write_half, &event_line(&event)).await
+                        && !write_line(&mut write_half, event.export_line(event_line)).await
                     {
                         return;
                     }

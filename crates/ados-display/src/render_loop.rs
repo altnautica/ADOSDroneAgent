@@ -13,16 +13,51 @@
 //! canvas bytes; any other size is scaled and letterboxed first.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::graphics::primitives::Canvas;
-use ados_display_driver::fb_writer::{hash_bytes, FbWriter, Frame};
+use ados_display_driver::fb_writer::{hash_bytes, FbWriter, Frame, WriterStats};
 use ados_display_driver::pack::pack_for_bpp;
 
 /// Render-loop tick granularity. The render period derives from the active
 /// page's refresh rate; this is the resolution the loop wakes at to decide
 /// whether a render is due.
 pub const TICK_GRANULARITY: Duration = Duration::from_millis(100);
+
+/// How long the framebuffer writer may leave newer frames waiting behind one it
+/// never finishes before it counts as wedged. A slow SPI push takes tens of
+/// milliseconds.
+const WRITER_STALL: Duration = Duration::from_secs(10);
+
+/// Judges from the writer's counters whether it is still finishing frames, so
+/// the daemon feeds its systemd watchdog only while the panel really updates.
+///
+/// A frame dropped for a newer one means the writer was busy. That is normal
+/// once; a writer that drops and then finishes nothing for [`WRITER_STALL`] is
+/// stuck in a device write that will not return.
+#[derive(Debug, Default)]
+pub struct WriterWatch {
+    finished: u64,
+    drops: u64,
+    /// When the first drop after the last finished frame was seen.
+    busy_since: Option<Instant>,
+}
+
+impl WriterWatch {
+    /// Whether the writer is making progress, given its counters at `now`.
+    pub fn healthy(&mut self, stats: WriterStats, now: Instant) -> bool {
+        let finished = stats.writes + stats.skipped_duplicates;
+        if finished != self.finished {
+            self.finished = finished;
+            self.drops = stats.drops;
+            self.busy_since = None;
+        } else if stats.drops > self.drops && self.busy_since.is_none() {
+            self.busy_since = Some(now);
+        }
+        self.busy_since
+            .is_none_or(|since| now.duration_since(since) < WRITER_STALL)
+    }
+}
 
 /// Pack a finished page canvas into the panel's framebuffer bytes for `bpp`.
 ///
@@ -331,5 +366,37 @@ mod tests {
         writer.cleanup();
         assert_eq!(writes.load(std::sync::atomic::Ordering::SeqCst), 1);
         assert!(png.exists(), "the writer thread encoded the snapshot");
+    }
+
+    #[test]
+    fn the_writer_watch_flags_only_a_writer_that_finishes_nothing() {
+        let stats = |writes, drops| WriterStats {
+            writes,
+            drops,
+            skipped_duplicates: 0,
+            last_write_ms: None,
+        };
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+
+        // A static page presents nothing: no write for an hour is healthy.
+        let mut idle = WriterWatch::default();
+        assert!(idle.healthy(stats(1, 0), at(0)));
+        assert!(idle.healthy(stats(1, 0), at(3600)));
+
+        // Drops while frames still finish: a busy panel, healthy.
+        let mut busy = WriterWatch::default();
+        for s in 0..60 {
+            assert!(busy.healthy(stats(s, s * 2), at(s)));
+        }
+
+        // The write never returns: newer frames pile up behind it.
+        let mut stuck = WriterWatch::default();
+        assert!(stuck.healthy(stats(5, 0), at(0)));
+        assert!(stuck.healthy(stats(5, 1), at(1)));
+        assert!(stuck.healthy(stats(5, 5), at(10)));
+        assert!(!stuck.healthy(stats(5, 6), at(12)));
+        // It finishing again clears the verdict.
+        assert!(stuck.healthy(stats(6, 6), at(13)));
     }
 }

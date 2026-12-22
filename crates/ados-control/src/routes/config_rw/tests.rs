@@ -74,12 +74,11 @@ fn every_set_secret_is_redacted_and_an_unset_one_is_left_empty() {
     )
     .unwrap();
     let body = read_config_at(&cfg).unwrap();
-    assert_eq!(SECRET_PATHS.len(), 4);
+    assert_eq!(SECRET_PATHS.len(), 3);
     assert_eq!(body["security"]["api"]["api_key"], json!("***"));
     assert_eq!(body["security"]["hmac_secret"], json!("***"));
     assert_eq!(body["network"]["hotspot"]["password"], json!("***"));
     assert!(!serde_json::to_string(&body).unwrap().contains("s3cret"));
-    assert_ne!(body["network"]["wifi_client"]["password"], json!("***"));
 }
 
 #[test]

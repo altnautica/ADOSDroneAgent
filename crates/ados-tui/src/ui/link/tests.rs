@@ -176,7 +176,7 @@ fn leaving_the_tab_resets_counter_baselines() {
 
 #[test]
 fn key_status_view_maps_each_state_and_hides_the_rest() {
-    use super::key_status_view;
+    use super::radio::key_status_view;
     let cfg = |s: Value| json!({"hopping": {"enabled": true, "key_status": s}});
     assert_eq!(
         key_status_view(&cfg(json!("bound"))),
@@ -290,7 +290,7 @@ fn a_drone_says_its_delivered_fleet_slot_applies_after_landing() {
 #[test]
 fn the_radio_path_names_the_driver_and_only_once_reported() {
     use crate::model::link::Wfb;
-    let path = |v: Value| super::radio_path(&Wfb::from_value(&v));
+    let path = |v: Value| super::radio::radio_path(&Wfb::from_value(&v));
     assert_eq!(path(json!({"state": "connected"})), None);
     assert_eq!(
         path(json!({"backend": "kernel"})).as_deref(),

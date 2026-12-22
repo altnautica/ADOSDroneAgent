@@ -95,7 +95,7 @@ impl Default for DaemonPaths {
             pairing_path: PathBuf::from(crate::query::auth::DEFAULT_PAIRING_PATH),
             hw_root: PathBuf::from(crate::hw::DEFAULT_ROOT),
             taps: TapPaths::default(),
-            config: PathBuf::from(ados_config::log_store::CONFIG_YAML),
+            config: ados_protocol::paths::config_path(),
         }
     }
 }

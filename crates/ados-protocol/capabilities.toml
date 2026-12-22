@@ -724,6 +724,14 @@ category = "ui_slot"
 risk = "low"
 risk_reason = "Scoped to one node's detail panel; the surface acts only through the plugin's other capabilities."
 
+[[gcs]]
+id = "ui.slot.node-home"
+label = "Add a tab to a node's home page"
+description = "Lets the plugin add a tab to the home page of a node, next to the built-in readings, on the node profiles it declares. The tab is scoped to the selected node and renders inside a sandboxed iframe with no host DOM access."
+category = "ui_slot"
+risk = "low"
+risk_reason = "Sandboxed iframe scoped to one node; the tab acts only through the plugin's other capabilities."
+
 # ===========================================================================
 # Plugin RPC dispatch table (48): wire method -> dispatch-level required cap.
 #

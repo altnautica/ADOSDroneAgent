@@ -19,8 +19,8 @@ pub(super) async fn wait_for_shutdown() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
-        let mut term = signal(SignalKind::terminate()).expect("SIGTERM handler");
-        let mut int = signal(SignalKind::interrupt()).expect("SIGINT handler");
+        let mut term = signal(SignalKind::terminate()).expect("a SIGTERM handler can be installed");
+        let mut int = signal(SignalKind::interrupt()).expect("a SIGINT handler can be installed");
         tokio::select! {
             _ = term.recv() => {}
             _ = int.recv() => {}
