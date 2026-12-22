@@ -4081,9 +4081,7 @@
     {
       "default": [
         149,
-        153,
         157,
-        161,
         165
       ],
       "description": "Hop Set",

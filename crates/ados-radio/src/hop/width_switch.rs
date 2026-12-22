@@ -15,7 +15,9 @@
 
 use std::time::{Duration, Instant};
 
-use super::caps::{width_shared, LocalCaps, RadioCaps, BASELINE_WIDTH_MHZ};
+use super::caps::{
+    width_shared, LocalCaps, RadioCaps, BASELINE_WIDTH_MHZ, CAPS_INTERVAL, CAPS_SWITCH_INTERVAL,
+};
 
 /// The drone sends a pending switch for at most this long without an echo.
 pub const SWITCH_ECHO_TIMEOUT: Duration = Duration::from_secs(3);
@@ -39,6 +41,17 @@ struct Pending {
     target: u8,
     started: Instant,
     switch_at: Option<Instant>,
+}
+
+/// How soon to send the next advertisement after one at `now`. A fixed switch
+/// instant ends the wait early, so the switch is made on it.
+fn next_wait(pending: Option<Pending>, now: Instant) -> Duration {
+    let Some(p) = pending else {
+        return CAPS_INTERVAL;
+    };
+    p.switch_at.map_or(CAPS_SWITCH_INTERVAL, |at| {
+        at.saturating_duration_since(now).min(CAPS_SWITCH_INTERVAL)
+    })
 }
 
 /// The drone's side of the handshake.
@@ -74,13 +87,9 @@ impl WidthLeader {
         }
     }
 
-    /// How soon to send the next advertisement.
-    pub fn interval(&self) -> Duration {
-        if self.pending.is_some() {
-            super::caps::CAPS_SWITCH_INTERVAL
-        } else {
-            super::caps::CAPS_INTERVAL
-        }
+    /// How long to wait from `now` before the next step.
+    pub fn wait(&self, now: Instant) -> Duration {
+        next_wait(self.pending, now)
     }
 
     /// Advance at `now` (slot clock `clock_us`) with the peer's fresh
@@ -171,13 +180,9 @@ impl WidthFollower {
         }
     }
 
-    /// How soon to send the next advertisement.
-    pub fn interval(&self) -> Duration {
-        if self.echo.is_some() {
-            super::caps::CAPS_SWITCH_INTERVAL
-        } else {
-            super::caps::CAPS_INTERVAL
-        }
+    /// How long to wait from `now` before the next step.
+    pub fn wait(&self, now: Instant) -> Duration {
+        next_wait(self.echo, now)
     }
 
     /// Record that an advertisement went out at `now`; the first echo of a

@@ -5,7 +5,11 @@
 //! comes from the hop pair key, so only the paired peer can follow the order.
 //!
 //! Slots count on the drone's slot clock (the RadioCaps `tsf_us`); the ground
-//! reads that clock through the offset its RadioCaps exchange measured.
+//! reads that clock through the offset its RadioCaps exchange measured. Both
+//! ends leave the rendezvous channel on the same slot, [`START_LEAD`] after
+//! each has told the other that it hears it.
+
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -14,6 +18,9 @@ pub const HOP_MODE_KEYED: &str = "keyed";
 /// Shortest and longest slot the hopper accepts, milliseconds.
 pub const SLOT_MS_MIN: u16 = 10;
 pub const SLOT_MS_MAX: u16 = 1_000;
+/// Hopping starts at least this long after both ends are ready, so the
+/// advertisement that says so has several repeats to get through.
+pub const START_LEAD: Duration = Duration::from_millis(500);
 
 /// SipHash-2-4 of `msg` under the 128-bit `key`.
 pub fn siphash24(key: &[u8; 16], msg: &[u8]) -> u64 {
@@ -103,9 +110,16 @@ impl KeyedSchedule {
         clock_us / self.slot_us
     }
 
-    /// Microseconds from `clock_us` to the start of the next slot.
-    pub fn until_next_slot(&self, clock_us: u64) -> u64 {
-        self.slot_us - clock_us % self.slot_us
+    /// How long `slot` still lasts at `clock_us`: zero once it is over, so a
+    /// retune that ran into the next slot is followed by that slot's at once.
+    pub fn until_end(&self, slot: u64, clock_us: u64) -> Duration {
+        Duration::from_micros(((slot + 1) * self.slot_us).saturating_sub(clock_us))
+    }
+
+    /// The slot clock at which hopping starts for ends ready at `ready_us`:
+    /// the first slot boundary at least [`START_LEAD`] later.
+    pub fn start_us(&self, ready_us: u64) -> u64 {
+        (ready_us + START_LEAD.as_micros() as u64).next_multiple_of(self.slot_us)
     }
 
     /// The channel of `slot`.
@@ -126,6 +140,59 @@ impl KeyedSchedule {
             order.swap(i, j);
         }
         order
+    }
+}
+
+/// What an end does with its radio now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyedPhase {
+    /// Stay on the rendezvous channel; hopping starts after the given time,
+    /// if both ends are ready.
+    Home(Option<Duration>),
+    /// Follow the schedule.
+    Hop,
+}
+
+/// One end's start rule, the same on the drone and the ground.
+#[derive(Debug, Default)]
+pub struct KeyedStart {
+    /// The readiness acted on and the slot clock it starts hopping at.
+    armed: Option<(Instant, u64)>,
+    hopping: bool,
+}
+
+impl KeyedStart {
+    /// Advance at `now`, when the drone's slot clock reads `clock_us`.
+    /// `ready` is when both ends became ready
+    /// ([`CapsExchange::keyed_ready_at`](super::caps::CapsExchange::keyed_ready_at));
+    /// a new one starts over from the rendezvous channel, as the peer does.
+    pub fn step(
+        &mut self,
+        schedule: &KeyedSchedule,
+        now: Instant,
+        clock_us: u64,
+        ready: Option<Instant>,
+    ) -> KeyedPhase {
+        let Some(ready) = ready else {
+            *self = Self::default();
+            return KeyedPhase::Home(None);
+        };
+        let start_us = match self.armed {
+            Some((at, start_us)) if at == ready => start_us,
+            _ => {
+                let since = now.saturating_duration_since(ready).as_micros() as u64;
+                let start_us = schedule.start_us(clock_us.saturating_sub(since));
+                self.armed = Some((ready, start_us));
+                self.hopping = false;
+                start_us
+            }
+        };
+        self.hopping |= clock_us >= start_us;
+        if self.hopping {
+            KeyedPhase::Hop
+        } else {
+            KeyedPhase::Home(Some(Duration::from_micros(start_us - clock_us)))
+        }
     }
 }
 

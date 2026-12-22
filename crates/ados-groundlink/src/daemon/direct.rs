@@ -108,7 +108,6 @@ pub(super) async fn run_direct(
         presence_cache.clone(),
         backend.manager().radio().clone(),
         config.data_width_mhz(),
-        config.keyed_hop(),
     ));
     // The survey adapter, when one is configured, measures channel activity.
     #[cfg(feature = "userspace-usb")]

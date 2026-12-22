@@ -1,23 +1,20 @@
-//! The drone's keyed hopper: while both ends advertise keyed hopping in a
-//! fresh RadioCaps, retune to each slot's channel on the slot boundary of this
+//! The drone's keyed hopper: once both ends advertise keyed hopping and hear
+//! each other, retune to each slot's channel on the slot boundary of this
 //! node's slot clock (the clock the ground follows). The coordinated hop
-//! stands down while it runs; when the peer stops advertising it the radio
-//! returns to the rendezvous channel and the coordinated hop resumes.
+//! stands down while it runs; when the peer goes quiet or stops hearing this
+//! end the radio returns to the rendezvous channel and the coordinated hop
+//! resumes.
 
 use super::*;
 use crate::backend::{LivePlanes, RadioBackend};
-use crate::hop::caps::{slot_clock_us, CapsExchange, FLAG_KEYED_HOP};
-use crate::hop::keyed::KeyedSchedule;
+use crate::hop::caps::{slot_clock_us, slot_clock_us_at, CapsExchange};
+use crate::hop::keyed::{KeyedPhase, KeyedSchedule, KeyedStart};
 
 /// How often an idle hopper rechecks whether keyed hopping can start.
 const IDLE_RECHECK: Duration = Duration::from_millis(200);
-
-/// Whether the peer's fresh advertisement says it runs keyed hopping.
-pub(crate) fn peer_keyed(exchange: &CapsExchange, now: Instant) -> bool {
-    exchange
-        .peer_fresh(now)
-        .is_some_and(|p| p.flags & FLAG_KEYED_HOP != 0)
-}
+/// How long one answer to [`KeyedRadio::advertises`] is used: it asks the
+/// radio driver, too slow for every slot.
+const ADVERTISES_RECHECK: Duration = Duration::from_secs(1);
 
 /// What the hopper drives.
 #[async_trait]
@@ -50,8 +47,9 @@ impl KeyedRadio for BackendRadio<'_> {
     }
 }
 
-/// Run the hopper over `schedule` until `cancel`. `home` is where the radio
-/// returns when keyed hopping stops.
+/// Run the hopper over `schedule` until `cancel`, advertising keyed hopping
+/// through `exchange`. `home` is where the radio returns when keyed hopping
+/// stops.
 pub async fn keyed_hopper<R: KeyedRadio + ?Sized>(
     radio: &R,
     schedule: &KeyedSchedule,
@@ -59,27 +57,41 @@ pub async fn keyed_hopper<R: KeyedRadio + ?Sized>(
     home: u8,
     cancel: Shutdown,
 ) {
+    exchange.enable_keyed();
+    let mut start = KeyedStart::default();
     let mut current: Option<u8> = None;
+    let mut advertises = radio.advertises().await;
+    let mut asked = Instant::now();
     loop {
-        let active = radio.advertises().await && peer_keyed(exchange, Instant::now());
-        let wait = if active {
+        let now = Instant::now();
+        let clock = slot_clock_us_at(now);
+        let slot = schedule.slot_at(clock);
+        let ready = exchange.keyed_ready_at(now).filter(|_| advertises);
+        let phase = start.step(schedule, now, clock, ready);
+        if phase == KeyedPhase::Hop {
             if !exchange.keyed_active() {
                 tracing::info!(slot_ms = schedule.slot_us() / 1_000, channels = ?schedule.channels(), "radio.keyed_hop.start");
                 exchange.set_keyed_active(true);
             }
-            let target = schedule.channel(schedule.slot_at(slot_clock_us()));
+            let target = schedule.channel(slot);
             if current != Some(target) && radio.retune(target).await {
                 current = Some(target);
             }
-            Duration::from_micros(schedule.until_next_slot(slot_clock_us()))
-        } else {
-            if exchange.keyed_active() {
-                tracing::info!(home, "radio.keyed_hop.stop");
-                exchange.set_keyed_active(false);
-                radio.retune(home).await;
-                current = None;
-            }
-            IDLE_RECHECK
+        } else if exchange.keyed_active() {
+            tracing::info!(home, "radio.keyed_hop.stop");
+            exchange.set_keyed_active(false);
+            radio.retune(home).await;
+            current = None;
+        }
+        // After the retune, so asking never delays a hop.
+        if asked.elapsed() >= ADVERTISES_RECHECK {
+            advertises = radio.advertises().await;
+            asked = Instant::now();
+        }
+        let wait = match phase {
+            KeyedPhase::Hop => schedule.until_end(slot, slot_clock_us()),
+            KeyedPhase::Home(None) => IDLE_RECHECK,
+            KeyedPhase::Home(Some(left)) => left.saturating_sub(now.elapsed()).min(IDLE_RECHECK),
         };
         tokio::select! {
             _ = tokio::time::sleep(wait) => {}
@@ -92,7 +104,8 @@ pub async fn keyed_hopper<R: KeyedRadio + ?Sized>(
 }
 
 /// The keyed schedule for `cfg`; `None` when keyed hopping is not configured,
-/// the set has fewer than two channels, or any of them is outside the
+/// the set lacks the rendezvous channel (both ends start from it and fall back
+/// to it), has fewer than two channels, or lists one outside the
 /// regulatory-permitted set (`enabled`, empty = unknown, not restricted). The
 /// set is never trimmed: the ground walks the configured set, so a trimmed
 /// drone set would put the two ends on different orders.
@@ -102,6 +115,11 @@ pub fn keyed_schedule(
     enabled: &BTreeSet<u8>,
 ) -> Option<KeyedSchedule> {
     if !cfg.keyed_hop() {
+        return None;
+    }
+    let home = cfg.rendezvous_channel();
+    if !cfg.hop_set.contains(&home) {
+        tracing::warn!(home, hop_set = ?cfg.hop_set, "radio.keyed_hop.home_not_in_set");
         return None;
     }
     let refused: Vec<u8> = cfg

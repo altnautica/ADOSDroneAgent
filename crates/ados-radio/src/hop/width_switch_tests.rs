@@ -42,7 +42,7 @@ fn drone_and_ground_switch_together_after_the_echo() {
     assert_eq!(drone.step(t0, 0, &local, Some(&gs_plain)), None);
     let announce = drone.advert(advert(&local, "drone"));
     assert_eq!(announce.pending_width(), Some(40));
-    assert_eq!(drone.interval(), Duration::from_millis(100));
+    assert_eq!(drone.wait(t0), Duration::from_millis(100));
 
     // The ground echoes; its first echo fixes its instant on the drone clock.
     let t1 = t0 + Duration::from_millis(100);
@@ -54,6 +54,12 @@ fn drone_and_ground_switch_together_after_the_echo() {
     // The drone hears the echo at the same moment.
     assert_eq!(drone.step(t1, 100_000, &local, Some(&echo)), None);
     let at = t1 + Duration::from_millis(500);
+    // Both waits end on the switch instant, not a full interval later.
+    for (ms, wait) in [(100, 100), (30, 30), (0, 0)] {
+        let before = at - Duration::from_millis(ms);
+        assert_eq!(drone.wait(before), Duration::from_millis(wait));
+        assert_eq!(ground.wait(before), Duration::from_millis(wait));
+    }
     assert_eq!(
         drone.step(at - Duration::from_millis(1), 599_000, &local, Some(&echo)),
         None
@@ -64,7 +70,7 @@ fn drone_and_ground_switch_together_after_the_echo() {
         Some(40)
     );
     assert_eq!((drone.active(), ground.active()), (40, 40));
-    assert_eq!(drone.interval(), Duration::from_secs(1));
+    assert_eq!(drone.wait(at), Duration::from_secs(1));
     assert_eq!(ground.advert(gs_plain).pending_width(), None);
 }
 

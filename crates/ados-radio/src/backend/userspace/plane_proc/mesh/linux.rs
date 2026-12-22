@@ -2,7 +2,7 @@
 //! and the engine streams on the radio driver, one receive tunnel per peer.
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
@@ -16,16 +16,14 @@ use tokio::io::Interest;
 
 use super::super::tun_linux::{self, ip, Kind};
 use super::super::{budget_qdbm, chains, connect, lost, posture_region, tx_msg};
+use super::window::MeshQueue;
 use super::{
-    in_mesh_window, node_link_id, port_filter, rate, tap_mtu, MeshArgs, MeshRadio, MAX_PEERS,
-    MESH_IFNAME, MESH_PORT,
+    node_link_id, port_filter, rate, tap_mtu, MeshArgs, MeshRadio, MAX_PEERS, MESH_IFNAME,
+    MESH_PORT,
 };
 use crate::backend::userspace::client::RadiodClient;
 use crate::config::WfbConfig;
 use crate::reg_gate::Posture;
-
-/// Frames a shared adapter holds for its next mesh window.
-const MAX_HELD: usize = 256;
 
 async fn request(client: &RadiodClient, m: Msg, what: &str) -> Result<(), String> {
     match client.request(m).await {
@@ -166,43 +164,32 @@ pub async fn run(a: &MeshArgs) -> Result<(), String> {
     );
 
     let mut frames: Vec<OutFrame> = Vec::new();
-    let mut held: VecDeque<OutFrame> = VecDeque::new();
     let mut packets: Vec<Vec<u8>> = Vec::new();
     let mut buf = vec![0u8; 65536];
     let mut tick = tokio::time::interval(AGG_TIMEOUT.min(Duration::from_millis(5)));
     let epoch = Instant::now();
-    // On a shared adapter frames wait for the mesh window; past a window's
-    // worth the oldest are dropped (batman-adv and IP above retry).
-    let mut send = |frames: &mut Vec<OutFrame>| {
-        held.extend(frames.drain(..));
-        let open = share.is_none_or(|pct| in_mesh_window(epoch.elapsed().as_millis() as u64, pct));
-        if open {
-            for f in held.drain(..) {
-                client.send_tx(tx_msg(id, f, 0));
-            }
-        } else {
-            while held.len() > MAX_HELD {
-                held.pop_front();
-            }
-        }
-    };
+    let now_us = || epoch.elapsed().as_micros() as u64;
+    let mut queue = MeshQueue::new(share);
     loop {
+        queue.push(&mut frames);
+        let mut now = now_us();
+        while let Some(f) = queue.pop(now) {
+            client.send_tx(tx_msg(id, f, 0));
+            now = now_us();
+        }
+        let window = queue.next_window_us(now);
+        let opens = epoch + Duration::from_micros(window.unwrap_or(now));
         tokio::select! {
+            _ = tokio::time::sleep_until(opens.into()), if window.is_some() => {}
             ready = tap.readable() => {
                 let mut guard = ready.map_err(|e| e.to_string())?;
                 match guard.try_io(|f| (&mut f.get_ref()).read(&mut buf)) {
-                    Ok(Ok(n)) => {
-                        tunnel.send(Instant::now(), &buf[..n], &mut frames);
-                        send(&mut frames);
-                    }
+                    Ok(Ok(n)) => tunnel.send(Instant::now(), &buf[..n], &mut frames),
                     Ok(Err(e)) => return Err(format!("tap read: {e}")),
                     Err(_would_block) => {}
                 }
             }
-            _ = tick.tick() => {
-                tunnel.tick(Instant::now(), &mut frames);
-                send(&mut frames);
-            }
+            _ = tick.tick() => tunnel.tick(Instant::now(), &mut frames),
             m = pushes.rx.recv() => {
                 let Some(m) = m else { return Err("radio driver connection closed".into()) };
                 if m.id != id || m.flags & RX_FLAG_CRC_OK == 0 {

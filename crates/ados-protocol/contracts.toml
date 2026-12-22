@@ -206,7 +206,7 @@ wire = "binary"
 transport = "udp"
 status = "active"
 rust_const = "ados_radio::hop::caps::RADIO_CAPS_VERSION"
-description = "The userspace radio's capability advertisement on control port 1 (46 bytes, magic ADRC): u8 version, u8 flags (bit0 width switch pending), u8 widths (bit 0..4 = 5/10/20/40/80 MHz), u8 ldpc, u8 stbc, u8 max_nss, u32 hop_us, 8-byte device id hash, u64 sender slot clock in microseconds, all big-endian, then the first 16 bytes of an HMAC-SHA256 under the hop pair key. Sent every second (every 100 ms while a data-plane width switch is pending or echoed) by nodes on the userspace radio backend; kernel-path nodes drop it by length. A feature is used toward a peer only while its advertisement is under 5 s old."
+description = "The userspace radio's capability advertisement on control port 1 (46 bytes, magic ADRC): u8 version, u8 flags (bit0 width switch pending, bit1 keyed hopper running, bit2 holds a fresh keyed advertisement of the peer), u8 widths (bit 0..4 = 5/10/20/40/80 MHz), u8 ldpc, u8 stbc, u8 max_nss, u32 hop_us, 8-byte device id hash, u64 sender slot clock in microseconds, all big-endian, then the first 16 bytes of an HMAC-SHA256 under the hop pair key. Sent every second (every 100 ms while a data-plane width switch is pending or echoed, or while keyed hopping is enabled and has not started) by nodes on the userspace radio backend; kernel-path nodes drop it by length. Keyed hopping starts only once both ends have set bit2. A feature is used toward a peer only while its advertisement is under 5 s old."
 
 [[contract]]
 id = "state.v1"

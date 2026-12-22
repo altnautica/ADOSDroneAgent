@@ -293,7 +293,6 @@ impl GroupTasks {
         let beacon_device = device_id.clone();
         let caps_backend = svc.backend.clone();
         let caps_width = svc.cfg.data_width_mhz();
-        let caps_keyed = svc.cfg.keyed_hop();
         let caps_leader_exchange = caps_exchange.clone();
         let keyed_backend = svc.backend.clone();
         let keyed_region = svc.posture.clone();
@@ -321,7 +320,6 @@ impl GroupTasks {
                             &beacon_iface,
                             caps_backend,
                             caps_width,
-                            caps_keyed,
                             &key,
                             caps_leader_exchange,
                             beacon_cancel.clone(),

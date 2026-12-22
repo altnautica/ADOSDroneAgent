@@ -12,12 +12,15 @@
 //! The `tsf_us` field is the sender's slot clock ([`slot_clock_us`]): a
 //! monotonic microsecond count the receiver aligns slot boundaries to.
 
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
 use super::sign;
+
+mod exchange;
+pub use exchange::CapsExchange;
 
 /// Frame length.
 pub const RADIO_CAPS_LEN: usize = 46;
@@ -29,16 +32,20 @@ const SIGNED_LEN: usize = 30;
 
 /// Send interval while nothing is pending.
 pub const CAPS_INTERVAL: Duration = Duration::from_secs(1);
-/// Send interval while a width switch is pending or being acknowledged.
+/// Send interval while a width switch is pending or being acknowledged, or
+/// keyed hopping is enabled and has not started.
 pub const CAPS_SWITCH_INTERVAL: Duration = Duration::from_millis(100);
 /// A peer's advertisement counts for this long after it was heard.
 pub const CAPS_FRESH: Duration = Duration::from_secs(5);
 
 /// `flags` bit 0: a width switch to the single width in `widths` is pending.
 pub const FLAG_SWITCH_PENDING: u8 = 1 << 0;
-/// `flags` bit 1: this node runs keyed hopping (`video.wfb.hop_mode: keyed`).
-/// Both ends must set it before either leaves the coordinated hop.
+/// `flags` bit 1: this node's keyed hopper runs (`video.wfb.hop_mode: keyed`).
 pub const FLAG_KEYED_HOP: u8 = 1 << 1;
+/// `flags` bit 2: the sender holds a fresh peer advertisement that carries
+/// [`FLAG_KEYED_HOP`]. Neither end leaves the coordinated hop before both
+/// have set it.
+pub const FLAG_PEER_HEARD: u8 = 1 << 2;
 
 /// The baseline width every node supports.
 pub const BASELINE_WIDTH_MHZ: u8 = 20;
@@ -228,78 +235,6 @@ pub fn negotiate(local: &LocalCaps, peer: Option<&RadioCaps>, width_mhz: u8) -> 
 /// Whether both ends support `width_mhz`.
 pub fn width_shared(local: &LocalCaps, peer: &RadioCaps, width_mhz: u8) -> bool {
     width_bit(width_mhz).is_some_and(|b| local.widths & b != 0 && peer.widths & b != 0)
-}
-
-/// The peer's last verified advertisement, shared between the control-plane
-/// listener that hears it and the task that acts on it.
-#[derive(Debug)]
-pub struct CapsExchange {
-    own_hash: [u8; 8],
-    peer: Mutex<Option<(RadioCaps, Instant, u64)>>,
-    /// Keyed hopping is moving the radio: the coordinated hop stands down.
-    keyed_active: std::sync::atomic::AtomicBool,
-}
-
-/// The exchange of this node, identified by its device id.
-impl Default for CapsExchange {
-    fn default() -> Self {
-        Self::new(&ados_protocol::identity::device_id(None))
-    }
-}
-
-impl CapsExchange {
-    pub fn new(device_id: &str) -> Self {
-        Self {
-            own_hash: device_id_hash(device_id),
-            peer: Mutex::new(None),
-            keyed_active: std::sync::atomic::AtomicBool::new(false),
-        }
-    }
-
-    /// Whether keyed hopping is moving the radio now.
-    pub fn keyed_active(&self) -> bool {
-        self.keyed_active.load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    pub fn set_keyed_active(&self, on: bool) {
-        self.keyed_active
-            .store(on, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// This node's sender identity.
-    pub fn own_hash(&self) -> [u8; 8] {
-        self.own_hash
-    }
-
-    /// Record a verified advertisement heard at `now`. A copy of this node's
-    /// own frame (a loopback race can deliver it) is dropped: returns `false`.
-    pub fn observe(&self, caps: RadioCaps, now: Instant) -> bool {
-        if caps.device_id_hash == self.own_hash {
-            return false;
-        }
-        let local_us = slot_clock_us_at(now);
-        *self.peer.lock().unwrap_or_else(|e| e.into_inner()) = Some((caps, now, local_us));
-        true
-    }
-
-    /// The peer's advertisement if heard within [`CAPS_FRESH`] of `now`.
-    pub fn peer_fresh(&self, now: Instant) -> Option<RadioCaps> {
-        self.peer_entry(now).map(|(c, _)| c)
-    }
-
-    /// The peer's slot clock minus ours, from its last fresh advertisement
-    /// (the link latency, a few milliseconds at most, is not removed).
-    pub fn peer_clock_offset_us(&self, now: Instant) -> Option<i64> {
-        self.peer_entry(now)
-            .map(|(c, local_us)| c.tsf_us as i64 - local_us as i64)
-    }
-
-    fn peer_entry(&self, now: Instant) -> Option<(RadioCaps, u64)> {
-        let g = self.peer.lock().unwrap_or_else(|e| e.into_inner());
-        g.as_ref()
-            .filter(|(_, at, _)| now.saturating_duration_since(*at) <= CAPS_FRESH)
-            .map(|(c, _, local_us)| (*c, *local_us))
-    }
 }
 
 #[cfg(test)]

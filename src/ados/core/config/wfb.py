@@ -240,8 +240,10 @@ class WfbConfig(BaseModel):
     # link trouble; `keyed` walks `hop_set` one channel per `hop_slot_ms` slot in
     # a keyed order once both ends advertise it, else stays coordinated.
     hop_mode: str = "coordinated"
-    # Keyed hopping channel set and slot length; both ends must match.
-    hop_set: list[int] = Field(default=[149, 153, 157, 161, 165])
+    # Keyed hopping channel set and slot length; both ends must match. A set
+    # without the rendezvous channel is refused. The default leaves out 153 and
+    # 161, whose retunes are too slow for short slots.
+    hop_set: list[int] = Field(default=[149, 157, 165])
     hop_slot_ms: int = Field(default=20, ge=0, le=U16_MAX)
     # Userspace backend: `endpoint` carries this drone's own link; `relay`
     # carries another drone's link instead, per `relay`.

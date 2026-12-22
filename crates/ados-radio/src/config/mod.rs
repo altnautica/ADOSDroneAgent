@@ -279,8 +279,8 @@ pub struct WfbConfig {
     /// falls back to coordinated otherwise. Read from `video.wfb.hop_mode`.
     #[serde(default = "default_hop_mode")]
     pub hop_mode: String,
-    /// Keyed hopping's channel set (intersected with the regulatory set). Both
-    /// ends must list the same channels. Read from `video.wfb.hop_set`.
+    /// Keyed hopping's channel set, alike on both ends. A set without the rendezvous
+    /// channel or with one the region forbids is refused. Read from `video.wfb.hop_set`.
     #[serde(default = "default_hop_set")]
     pub hop_set: Vec<u8>,
     /// Keyed hopping's slot length, milliseconds (10 to 1000). Both ends must
@@ -314,7 +314,7 @@ fn default_hop_mode() -> String {
 }
 
 fn default_hop_set() -> Vec<u8> {
-    vec![149, 153, 157, 161, 165]
+    vec![149, 157, 165]
 }
 
 fn default_hop_slot_ms() -> u16 {

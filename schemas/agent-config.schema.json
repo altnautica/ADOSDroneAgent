@@ -3571,9 +3571,7 @@
             "hop_rssi_threshold_dbm": -75.0,
             "hop_set": [
               149,
-              153,
               157,
-              161,
               165
             ],
             "hop_slot_ms": 20,
@@ -4330,9 +4328,7 @@
         "hop_set": {
           "default": [
             149,
-            153,
             157,
-            161,
             165
           ],
           "items": {
@@ -5133,9 +5129,7 @@
           "hop_rssi_threshold_dbm": -75.0,
           "hop_set": [
             149,
-            153,
             157,
-            161,
             165
           ],
           "hop_slot_ms": 20,

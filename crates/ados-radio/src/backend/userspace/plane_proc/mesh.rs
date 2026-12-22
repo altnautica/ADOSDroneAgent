@@ -83,22 +83,12 @@ pub enum MeshRadio {
     Dedicated { channel: u8 },
     /// The node's one adapter, controlled by the video link: the carrier
     /// rides the link's channel and transmits only in its share of each
-    /// [`SLOT_CYCLE_MS`] cycle.
+    /// [`window::CYCLE_US`] cycle.
     Shared { pct: u8 },
 }
 
-/// One video-and-mesh cycle on a shared adapter.
-pub const SLOT_CYCLE_MS: u64 = 50;
 /// The bounds of `ground_station.mesh.share_pct`.
 pub const SHARE_PCT: std::ops::RangeInclusive<u8> = 5..=50;
-
-/// Whether a shared adapter is in its mesh window at host-monotonic
-/// `now_ms`: the last `pct` percent of each cycle. The rest of the cycle is
-/// left to the video link; reception runs throughout.
-pub fn in_mesh_window(now_ms: u64, pct: u8) -> bool {
-    let pct = u64::from(pct.clamp(*SHARE_PCT.start(), *SHARE_PCT.end()));
-    now_ms % SLOT_CYCLE_MS >= SLOT_CYCLE_MS - SLOT_CYCLE_MS * pct / 100
-}
 
 /// `ados-wfb-plane mesh <adapter> <channel | share:<pct>> <key file> <mesh id>
 /// <device id>`: the adapter's USB path, the 5 GHz channel of a dedicated
@@ -187,6 +177,7 @@ pub async fn run(_args: &MeshArgs) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 mod linux;
+pub mod window;
 
 #[cfg(test)]
 mod tests {
@@ -245,19 +236,5 @@ mod tests {
             bad[2] = share.into();
             assert!(MeshArgs::parse(&bad[1..]).is_err(), "{share}");
         }
-    }
-
-    #[test]
-    fn a_shared_adapter_transmits_mesh_only_in_the_tail_of_each_cycle() {
-        let open: Vec<u64> = (0..100).filter(|&t| in_mesh_window(t, 20)).collect();
-        assert_eq!(open.len(), 20, "20 % of two 50 ms cycles");
-        assert_eq!(open.first(), Some(&40));
-        assert!(open.contains(&49) && open.contains(&90) && !open.contains(&50));
-        assert_eq!((0..50).filter(|&t| in_mesh_window(t, 50)).count(), 25);
-        assert_eq!(
-            (0..50).filter(|&t| in_mesh_window(t, 1)).count(),
-            2,
-            "clamped to 5 %"
-        );
     }
 }
