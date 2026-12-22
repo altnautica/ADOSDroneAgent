@@ -193,8 +193,8 @@ jobs:
           CEILINGS='src/ados/hal 0
           src/ados/setup 16
           src/ados/sdk 12
-          src/ados/plugins 96
-          src/ados/api 43'
+          src/ados/plugins 81
+          src/ados/api 34'
 
           checked=0
           while read -r pkg ceiling; do

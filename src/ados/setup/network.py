@@ -96,7 +96,7 @@ def join_wifi(request: NetworkApplyRequest) -> SetupActionResult:
     and the operator turns it off first. The password is never echoed back.
     """
     ssid = str(request.wifi_ssid or "").strip()
-    command = {
+    command: dict[str, object] = {
         "op": "wifi_join",
         "ssid": ssid,
         "passphrase": request.wifi_password or None,

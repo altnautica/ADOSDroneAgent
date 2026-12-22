@@ -1,1 +1,0 @@
-import{Sa as e}from"./index-Cq2MYb7K.js";function t(t,n){return e(1e3)-t.dataUpdatedAt<=2*n?t.data:null}export{t};
