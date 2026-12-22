@@ -227,7 +227,7 @@ async function chipsCase(browser) {
   await page.route("**/api/telemetry", (route) =>
     route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify({ armed: true, mode: "GUIDED", autopilot: 3, attitude: { roll: 0, pitch: 0, yaw: 0 }, position: { alt_rel: 3, heading: 0 }, velocity: { groundspeed: 0, climb: 0 }, gps: { fix_type: 1, satellites: 0 }, last_update: new Date().toISOString() }),
+      body: JSON.stringify({ armed: true, mode: "GUIDED", autopilot: 3, attitude: { roll: 0, pitch: 0, yaw: 0 }, position_age_ms: 100, position: { alt_rel: 3, heading: 0 }, velocity: { groundspeed: 0, climb: 0 }, gps: { fix_type: 1, satellites: 0 }, last_update: new Date().toISOString() }),
     }),
   );
   await page.goto(`${BASE}?kiosk=1&demo=1`);

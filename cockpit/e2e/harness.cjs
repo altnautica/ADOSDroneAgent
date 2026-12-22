@@ -119,7 +119,7 @@ async function mockAgent(page, { profile = "drone" } = {}) {
     if (/^\/api\/plugins\/[^/]+\/config$/.test(p)) return json({ values: {} });
     if (/^\/api\/plugins\/[^/]+\/state$/.test(p)) return json({});
     if (p === "/api/telemetry")
-      return json({ armed: false, mode: "LOITER", autopilot: 3, attitude: { roll: 0.05, pitch: -0.03, yaw: 1.2 }, position: { alt_rel: 0, heading: 70 }, velocity: { groundspeed: 0, climb: 0 }, last_update: new Date().toISOString() });
+      return json({ armed: false, mode: "LOITER", autopilot: 3, attitude: { roll: 0.05, pitch: -0.03, yaw: 1.2 }, position_age_ms: 100, position: { alt_rel: 0, heading: 70 }, velocity: { groundspeed: 0, climb: 0 }, last_update: new Date().toISOString() });
     if (p === "/api/v1/gimbal/rate" && route.request().method() === "GET") return json({ available: true, reason: null });
     return json({ detail: "not mocked" }, 404);
   });
@@ -161,6 +161,7 @@ function telemetryFor(airborne) {
   return {
     armed: airborne, mode: airborne ? "GUIDED" : "LOITER", autopilot: 3,
     attitude: { roll: 0, pitch: 0, yaw: 0 },
+    position_age_ms: 100,
     position: { lat: 12.97, lon: 77.59, alt_rel: airborne ? 12 : 0, heading: 70 },
     velocity: { groundspeed: 0, climb: 0 }, gps: { fix_type: 3, satellites: 14 },
     home: { lat_e7: 129700000, lon_e7: 775900000, local_ned: [0, 0, 0] },

@@ -31,6 +31,7 @@ function telemetry({ fix = 3, local = false } = {}) {
     mode: "GUIDED",
     autopilot: 3,
     attitude: { roll: 0.05, pitch: -0.03, yaw: 1.2 },
+    position_age_ms: 100,
     position: { lat: 12.9716, lon: 77.5946, alt_rel: 12, alt_msl: 912, heading: 70 },
     velocity: { groundspeed: 2, climb: 0.3 },
     gps: { fix_type: fix, satellites: fix >= 3 ? 14 : 0 },

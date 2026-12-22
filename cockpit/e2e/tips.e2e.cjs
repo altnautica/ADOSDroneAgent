@@ -51,6 +51,7 @@ async function mockAgent(page) {
         mode: "LOITER",
         autopilot: 3,
         attitude: { roll: 0, pitch: 0, yaw: 0 },
+        position_age_ms: 100,
         position: { alt_rel: 0, heading: 70 },
         velocity: { groundspeed: 0, climb: 0 },
         last_update: new Date().toISOString(),
