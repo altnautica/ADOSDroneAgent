@@ -16,8 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicI16, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use ados_radio_wire::{
-    AdapterInfo, AdapterState, Caps, CcaMode, EventKind, FwKind, Msg, RegMode, RxMsg, StatsMsg,
-    RX_MATCH_LEN,
+    AdapterInfo, AdapterState, Caps, CcaMode, FwKind, Msg, RegMode, RxMsg, StatsMsg, RX_MATCH_LEN,
 };
 use ados_wfb_engine::RateSel;
 use tokio::sync::mpsc;
@@ -269,10 +268,14 @@ impl Session {
         self.events.take()
     }
 
-    /// Fold one adapter event: an unplug or a firmware fault loses the
-    /// adapter for this session. Returns whether it did.
+    /// Fold one adapter event: a [`plane_proc::lost`] kind on this session's
+    /// adapter loses it. Returns whether it did. Events of other adapters the
+    /// daemon holds are not this session's.
     pub fn note_event(&self, ev: &AdapterEvent) -> bool {
-        let lost = matches!(ev.kind, EventKind::Unplugged | EventKind::FwFault);
+        if ev.id != self.adapter.id {
+            return false;
+        }
+        let lost = plane_proc::lost(ev.kind);
         tracing::warn!(kind = ?ev.kind, detail = ev.detail, lost, "radio.userspace.adapter_event");
         if lost {
             self.lost.store(true, Ordering::Relaxed);

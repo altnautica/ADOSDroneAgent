@@ -5,7 +5,10 @@
 
 use std::collections::BTreeMap;
 
+use ados_radio_wire::StatsMsg;
 use ados_wfb_engine::RxStats;
+
+use crate::backend::userspace::planes::on_air::on_air;
 
 /// Centre frequency of a 20 MHz channel number.
 pub fn channel_mhz(ch: u8) -> u32 {
@@ -117,33 +120,49 @@ pub struct TxCounts {
     pub fec_timeouts: u64,
     pub packets_in: u64,
     pub bytes_in: u64,
-    pub packets_injected: u64,
-    pub bytes_injected: u64,
+    /// Frames the daemon connection accepted.
+    pub packets_queued: u64,
+    pub bytes_queued: u64,
+    /// Frames the daemon connection had no room for.
     pub packets_dropped: u64,
     pub packets_truncated: u64,
 }
 
 /// One transmit plane's interval state.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct TxReport {
     prev: TxCounts,
+    radio: Option<StatsMsg>,
 }
 
 impl TxReport {
-    /// The interval's `PKT` line:
+    /// Starts from the adapter's counters before this plane sent anything.
+    pub fn new(radio: Option<StatsMsg>) -> Self {
+        Self {
+            prev: TxCounts::default(),
+            radio,
+        }
+    }
+
+    /// Close the interval at the plane's counts and the adapter's counters:
     /// `fec_timeouts:p_in:b_in:p_injected:b_injected:p_dropped:p_truncated`.
-    pub fn line(&mut self, ts_ms: u64, now: TxCounts) -> String {
+    /// Injected is the queued part the adapter sent. Its failures join the
+    /// drops up to what this plane queued, as other planes share the adapter.
+    pub fn line(&mut self, ts_ms: u64, now: TxCounts, radio: StatsMsg) -> String {
         let p = self.prev;
         let d = |a: u64, b: u64| a.saturating_sub(b);
+        let queued = d(now.packets_queued, p.packets_queued);
+        let air = on_air(self.radio.as_ref(), &radio, queued);
         self.prev = now;
+        self.radio = Some(radio);
         format!(
             "{ts_ms}\tPKT\t{}:{}:{}:{}:{}:{}:{}",
             d(now.fec_timeouts, p.fec_timeouts),
             d(now.packets_in, p.packets_in),
             d(now.bytes_in, p.bytes_in),
-            d(now.packets_injected, p.packets_injected),
-            d(now.bytes_injected, p.bytes_injected),
-            d(now.packets_dropped, p.packets_dropped),
+            air.share(queued),
+            air.share(d(now.bytes_queued, p.bytes_queued)),
+            d(now.packets_dropped, p.packets_dropped) + air.errors.min(queued),
             d(now.packets_truncated, p.packets_truncated),
         )
     }
@@ -191,22 +210,37 @@ mod tests {
 
     #[test]
     fn transmit_line_parses_as_the_liveness_signal() {
-        let mut t = TxReport::default();
-        let now = TxCounts {
-            packets_in: 3,
-            bytes_in: 300,
-            packets_injected: 6,
-            bytes_injected: 900,
-            packets_dropped: 1,
-            ..TxCounts::default()
+        let radio = |tx_frames, tx_err| StatsMsg {
+            tx_frames,
+            tx_err,
+            ..StatsMsg::default()
         };
-        let pkt = crate::tx_liveness::parse_tx_pkt(&t.line(1, now)).unwrap();
+        // The adapter had sent 40 frames for others before this plane began.
+        let mut t = TxReport::new(Some(radio(40, 3)));
+        let mut line = |queued: u64, tx_frames, tx_err| {
+            let counts = TxCounts {
+                bytes_in: 50 * queued,
+                packets_queued: queued,
+                bytes_queued: 150 * queued,
+                packets_dropped: 1,
+                ..TxCounts::default()
+            };
+            let text = t.line(1, counts, radio(tx_frames, tx_err));
+            let p = crate::tx_liveness::parse_tx_pkt(&text).unwrap();
+            (p.bytes_in, p.bytes_injected, p.packets_dropped)
+        };
+        assert_eq!(line(6, 46, 3), (300, 900, 1));
+        assert_eq!(line(6, 46, 3), (0, 0, 0));
         assert_eq!(
-            (pkt.bytes_in, pkt.bytes_injected, pkt.packets_dropped),
-            (300, 900, 1)
+            line(12, 46, 9),
+            (300, 0, 6),
+            "queued frames a dead transmitter never sent are not injected"
         );
-        let pkt = crate::tx_liveness::parse_tx_pkt(&t.line(2, now)).unwrap();
-        assert_eq!((pkt.bytes_in, pkt.bytes_injected), (0, 0));
+        assert_eq!(
+            line(14, 46, 500),
+            (100, 0, 2),
+            "other planes' failures are not this plane's"
+        );
     }
 
     #[test]

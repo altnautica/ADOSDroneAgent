@@ -5,6 +5,7 @@ use crate::backend::userspace::tests::fake_daemon;
 use ados_radio_wire::{RxMsg, TxMsg};
 use ados_wfb_engine::{generate_keys, KeyPair};
 use bytes::Bytes;
+use std::sync::Arc;
 use tokio::sync::mpsc;
 
 struct Daemon {
@@ -18,7 +19,7 @@ async fn daemon() -> Daemon {
     let (a, b) = tokio::io::duplex(1 << 20);
     let (tx_out, tx_frames) = mpsc::channel(256);
     let (rx_push, rx_in) = mpsc::channel(256);
-    tokio::spawn(fake_daemon(b, tx_out, rx_in));
+    tokio::spawn(fake_daemon(b, tx_out, rx_in, Arc::default()));
     let (rd, wr) = tokio::io::split(a);
     let (mut client, pushes) = RadiodClient::over(rd, wr);
     client.hello("plane-test").await.unwrap();

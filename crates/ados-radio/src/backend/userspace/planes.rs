@@ -7,11 +7,13 @@
 //! them through a [`WfbRx`] and re-emit the payloads over UDP. Planes can be
 //! added and removed while running (the aux pair opens on demand).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-use ados_radio_wire::{RateKind, RxMsg, TxMsg, TX_FLAG_LDPC, TX_FLAG_SGI, TX_FLAG_STBC};
+use ados_radio_wire::{
+    RateKind, RxMsg, StatsMsg, TxMsg, TX_FLAG_LDPC, TX_FLAG_PRIORITY, TX_FLAG_SGI, TX_FLAG_STBC,
+};
 use ados_wfb_engine::{
     FrameType, KeyPair, OutFrame, RateSel, RxConfig, RxMeta, RxStats, TxConfig, TxError, TxStats,
     WfbRx, WfbTx,
@@ -29,6 +31,7 @@ use crate::process::TxPlaneCounters;
 use crate::tx_liveness::TxPkt;
 
 mod io;
+pub(crate) mod on_air;
 pub(crate) use io::tx_msg;
 use io::{report_loop, rx_loop, tick_loop, udp_to_air};
 
@@ -132,12 +135,16 @@ pub struct UserspacePlanes {
     tx: TxList,
     rx: RxList,
     tasks: Vec<JoinHandle<()>>,
-    rate: std::sync::Mutex<RateSel>,
+    rate: RateSel,
+    /// The data plane's MCS, moved by the bitrate controller. The control and
+    /// aux planes keep the one in `rate`, so they outlast the video as the
+    /// link fades.
+    data_mcs: AtomicU8,
     /// The data plane's width and coding toward the peer, over `rate`; the
     /// control and aux planes keep `rate` so a peer on either width hears them.
     data_phy: std::sync::Mutex<Option<LinkPhy>>,
-    /// Per-second report passes so far (the planes' own heartbeat, as a
-    /// receiver's stats lines are for the process planes).
+    /// Per-second report passes the daemon answered (the planes' own
+    /// heartbeat, as a receiver's stats lines are for the process planes).
     reports: Arc<AtomicU64>,
 }
 
@@ -156,12 +163,16 @@ impl UserspacePlanes {
         let tx: TxList = Arc::default();
         let rx: RxList = Arc::default();
         let reports = Arc::new(AtomicU64::new(0));
+        let radio = on_air::radio_stats(&client, adapter).await;
         let tasks = vec![
             tokio::spawn(tick_loop(Arc::clone(&tx), Arc::clone(&client), adapter)),
             tokio::spawn(report_loop(
                 Arc::clone(&tx),
                 Arc::clone(&rx),
                 Arc::clone(&reports),
+                Arc::clone(&client),
+                adapter,
+                radio,
             )),
             tokio::spawn(rx_loop(rx_frames, Arc::clone(&rx), adapter)),
         ];
@@ -172,7 +183,8 @@ impl UserspacePlanes {
             tx,
             rx,
             tasks,
-            rate: std::sync::Mutex::new(rate),
+            rate,
+            data_mcs: AtomicU8::new(rate.mcs),
             data_phy: std::sync::Mutex::new(None),
             reports,
         };
@@ -297,25 +309,22 @@ impl UserspacePlanes {
         Ok(())
     }
 
-    /// Change the modulation of every transmit plane.
-    pub async fn set_rate(&self, rate: RateSel) {
-        *self.rate.lock().unwrap_or_else(|e| e.into_inner()) = rate;
-        for side in read(&self.tx) {
-            let r = self.plane_rate(side.plane.radio_port);
-            side.wfb.lock().await.set_rate(r);
-        }
-    }
-
-    pub fn rate(&self) -> RateSel {
-        *self.rate.lock().unwrap_or_else(|e| e.into_inner())
+    /// Change the MCS of the data plane (port 0).
+    pub async fn set_data_mcs(&self, mcs: u8) {
+        self.data_mcs.store(mcs, Ordering::Relaxed);
+        self.apply_data_rate().await;
     }
 
     /// Run the data plane (port 0) at `phy` over the base rate.
     pub async fn set_data_phy(&self, phy: LinkPhy) {
         *self.data_phy.lock().unwrap_or_else(|e| e.into_inner()) = Some(phy);
+        self.apply_data_rate().await;
+    }
+
+    async fn apply_data_rate(&self) {
         if let Ok(side) = self.tx_side(DATA_RADIO_PORT) {
-            let r = self.plane_rate(DATA_RADIO_PORT);
-            side.wfb.lock().await.set_rate(r);
+            let mut wfb = side.wfb.lock().await;
+            wfb.set_rate(self.plane_rate(DATA_RADIO_PORT));
         }
     }
 
@@ -326,8 +335,9 @@ impl UserspacePlanes {
 
     /// The rate the plane on `radio_port` transmits at.
     fn plane_rate(&self, radio_port: u8) -> RateSel {
-        let mut r = self.rate();
+        let mut r = self.rate;
         if radio_port == DATA_RADIO_PORT {
+            r.mcs = self.data_mcs.load(Ordering::Relaxed);
             if let Some(p) = self.data_phy() {
                 r.width_mhz = p.width_mhz;
                 r.ldpc = p.ldpc;

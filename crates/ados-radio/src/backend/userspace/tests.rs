@@ -8,10 +8,13 @@ use ados_radio_wire::{
 };
 use ados_wfb_engine::{generate_keys, OutFrame, RxConfig, RxMeta, TxConfig, WfbRx, WfbTx};
 use bytes::Bytes;
+use std::sync::atomic::AtomicU64;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
+
+mod reports;
 
 fn adapter(id: u32, bus: &str, state: AdapterState) -> AdapterInfo {
     AdapterInfo {
@@ -40,12 +43,23 @@ fn caps() -> Caps {
     }
 }
 
+/// The fake daemon's transmitter.
+#[derive(Default)]
+pub(super) struct FakeRadio {
+    /// Takes frames, sends none: the sent counter stands still.
+    dead: AtomicBool,
+    /// Leaves counter requests unanswered.
+    mute: AtomicBool,
+    tx_frames: AtomicU64,
+}
+
 /// Fake daemon: answers requests, forwards `Tx` frames to `tx_out`, and
 /// pushes every `RxMsg` it gets on `rx_in` to the client.
 pub(super) async fn fake_daemon(
     mut s: DuplexStream,
     tx_out: mpsc::Sender<TxMsg>,
     mut rx_in: mpsc::Receiver<RxMsg>,
+    radio: Arc<FakeRadio>,
 ) {
     let mut buf = Vec::new();
     let mut chunk = vec![0u8; 65536];
@@ -66,7 +80,19 @@ pub(super) async fn fake_daemon(
                         Msg::OpenAdapter { id, .. } => Some(Msg::OpenAck { id, caps: caps() }),
                         Msg::SetTxPower { id, qdbm } => Some(Msg::TxPowerAck { id, applied_qdbm: qdbm.min(60), readback_qdbm: qdbm.min(60) }),
                         Msg::Tx(t) if t.id == 99 => Some(Msg::Error { request_type: msg_type::TX, code: ErrorCode::NoSuchAdapter, message: "no".into() }),
-                        Msg::Tx(t) => { let _ = tx_out.send(t).await; None }
+                        Msg::Tx(t) => {
+                            if !radio.dead.load(Ordering::Relaxed) {
+                                radio.tx_frames.fetch_add(1, Ordering::Relaxed);
+                            }
+                            let _ = tx_out.send(t).await;
+                            None
+                        }
+                        Msg::GetStats { .. } if radio.mute.load(Ordering::Relaxed) => None,
+                        Msg::GetStats { id } => Some(Msg::Stats(StatsMsg {
+                            id,
+                            tx_frames: radio.tx_frames.load(Ordering::Relaxed),
+                            ..StatsMsg::default()
+                        })),
                         other => Some(Msg::Ok { request_type: other.type_byte() }),
                     };
                     if let Some(r) = reply {
@@ -89,13 +115,15 @@ struct Rig {
     session: Session,
     tx_frames: mpsc::Receiver<TxMsg>,
     rx_push: mpsc::Sender<RxMsg>,
+    radio: Arc<FakeRadio>,
 }
 
 async fn rig(want: &str) -> Result<Rig, SessionError> {
     let (a, b) = tokio::io::duplex(1 << 20);
     let (tx_out, tx_frames) = mpsc::channel(4096);
     let (rx_push, rx_in) = mpsc::channel(4096);
-    tokio::spawn(fake_daemon(b, tx_out, rx_in));
+    let radio = Arc::<FakeRadio>::default();
+    tokio::spawn(fake_daemon(b, tx_out, rx_in, Arc::clone(&radio)));
     let (rd, wr) = tokio::io::split(a);
     let (mut client, pushes) = RadiodClient::over(rd, wr);
     client.hello(CLIENT_NAME).await?;
@@ -113,6 +141,7 @@ async fn rig(want: &str) -> Result<Rig, SessionError> {
         session,
         tx_frames,
         rx_push,
+        radio,
     })
 }
 
@@ -425,7 +454,6 @@ async fn plane_control_drives_the_userspace_planes() {
 
     assert!(ctl.set_manual_tier(3, 4, 6).await);
     assert_eq!((ctl.data_fec(), ctl.data_mcs()), ((4, 6), 3));
-    assert_eq!(ctl.planes().rate().mcs, 3);
     assert!(!ctl.set_fec(6, 4).await, "k above n is refused");
     assert!(!ctl.set_mcs(200).await);
     assert_eq!(ctl.apply_counters().tx_cmd, 2);

@@ -1,6 +1,8 @@
 //! The planes' tasks: UDP ingest, timers, per-second reports, and the
 //! receive path from the daemon's frame stream.
 
+use super::super::plane_proc::mesh::MESH_PORT;
+use super::on_air::{on_air, radio_stats};
 use super::*;
 
 fn chains(v: &[i8], missing: i8) -> [i8; 2] {
@@ -16,6 +18,7 @@ pub const CONTROL_POWER_OFFSET_QDB: i8 = 12;
 
 /// Wire frame for one engine output frame on `adapter`, sent from the plane on
 /// `radio_port` (the control plane, port 1, gets [`CONTROL_POWER_OFFSET_QDB`]).
+/// Every plane but the bulk ones, video and mesh, goes ahead of queued frames.
 pub(crate) fn tx_msg(adapter: u32, f: OutFrame, radio_port: u8) -> TxMsg {
     let r = f.rate;
     let mut flags = 0u16;
@@ -27,6 +30,9 @@ pub(crate) fn tx_msg(adapter: u32, f: OutFrame, radio_port: u8) -> TxMsg {
     }
     if r.stbc {
         flags |= TX_FLAG_STBC;
+    }
+    if radio_port != DATA_RADIO_PORT && radio_port != MESH_PORT {
+        flags |= TX_FLAG_PRIORITY;
     }
     TxMsg {
         id: adapter,
@@ -92,30 +98,26 @@ pub(super) async fn tick_loop(tx: TxList, client: Arc<RadiodClient>, adapter: u3
     }
 }
 
-/// Once a second, fold each transmit plane's interval into its watchdog
-/// counters (the way the process planes fold one transmitter stats line) and
-/// close each receive plane's link interval (one receiver stats dump).
-pub(super) async fn report_loop(tx: TxList, rx: RxList, reports: Arc<AtomicU64>) {
+/// Once a second, close each receive plane's link interval (one receiver stats
+/// dump) and fold each transmit plane's interval into its watchdog counters
+/// (the way the process planes fold one transmitter stats line), counting as
+/// injected only what the adapter's own counters show went out. A daemon that
+/// does not answer leaves the transmit interval open and `reports` still, so
+/// the watchdogs see the silence. `radio` is the adapter's counters from before
+/// any plane sent.
+pub(super) async fn report_loop(
+    tx: TxList,
+    rx: RxList,
+    reports: Arc<AtomicU64>,
+    client: Arc<RadiodClient>,
+    adapter: u32,
+    mut radio: Option<StatsMsg>,
+) {
     let mut iv = tokio::time::interval(Duration::from_secs(1));
     iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut queued = 0;
     loop {
         iv.tick().await;
-        reports.fetch_add(1, Ordering::Relaxed);
-        for side in read(&tx) {
-            let c = &side.counters;
-            let now = (
-                c.bytes_in.load(Ordering::Relaxed),
-                c.frame_bytes.load(Ordering::Relaxed),
-                c.frames_dropped.load(Ordering::Relaxed),
-            );
-            let mut prev = side.reported.lock().unwrap_or_else(|e| e.into_inner());
-            side.stats.record(&TxPkt {
-                bytes_in: now.0 - prev.0,
-                bytes_injected: now.1 - prev.1,
-                packets_dropped: now.2 - prev.2,
-            });
-            *prev = now;
-        }
         let now_iso = crate::link_quality::now_iso();
         for side in read(&rx) {
             let stats = side.wfb.lock().unwrap_or_else(|e| e.into_inner()).stats();
@@ -124,6 +126,44 @@ pub(super) async fn report_loop(tx: TxList, rx: RxList, reports: Arc<AtomicU64>)
                 .unwrap_or_else(|e| e.into_inner())
                 .fold(stats, &now_iso);
         }
+        // The daemon answers in order, so its counters cover the frames
+        // counted here and none queued later.
+        let sides: Vec<_> = read(&tx)
+            .into_iter()
+            .map(|side| {
+                let c = &side.counters;
+                let now = (
+                    c.bytes_in.load(Ordering::Relaxed),
+                    c.frame_bytes.load(Ordering::Relaxed),
+                    c.frames_dropped.load(Ordering::Relaxed),
+                );
+                (side, now)
+            })
+            .collect();
+        let queued_now = client.tx_counts().0;
+        let Some(radio_now) = radio_stats(&client, adapter).await else {
+            continue;
+        };
+        let air = on_air(radio.as_ref(), &radio_now, queued_now - queued);
+        radio = Some(radio_now);
+        queued = queued_now;
+        for (side, now) in sides {
+            let mut prev = side.reported.lock().unwrap_or_else(|e| e.into_inner());
+            // The daemon counts failures per adapter; the data plane, which
+            // sends nearly every frame, carries them.
+            let radio_drops = if side.plane.radio_port == DATA_RADIO_PORT {
+                air.errors
+            } else {
+                0
+            };
+            side.stats.record(&TxPkt {
+                bytes_in: now.0 - prev.0,
+                bytes_injected: air.share(now.1 - prev.1),
+                packets_dropped: now.2 - prev.2 + radio_drops,
+            });
+            *prev = now;
+        }
+        reports.fetch_add(1, Ordering::Relaxed);
     }
 }
 

@@ -31,7 +31,7 @@ use tokio::net::UdpSocket;
 use super::backend::radiod_socket;
 use super::client::{Pushes, RadiodClient};
 use super::pick_adapter;
-use super::planes::tx_msg;
+use super::planes::{on_air::radio_stats, tx_msg};
 use cli::{Plane, RxArgs, TxArgs};
 use report::{channel_mhz, RxReport, TxCounts, TxReport};
 
@@ -139,10 +139,13 @@ fn ts(start: Instant) -> u64 {
     start.elapsed().as_millis() as u64
 }
 
-/// An unplug or a firmware fault on one of `ours` ends the plane.
-/// An adapter event after which the adapter is gone for this connection.
+/// Whether an adapter event means the adapter is gone for this connection: it
+/// was unplugged, or its chip or USB pipe stopped and the daemon reopens it.
 pub(crate) fn lost(kind: EventKind) -> bool {
-    matches!(kind, EventKind::Unplugged | EventKind::FwFault)
+    matches!(
+        kind,
+        EventKind::Unplugged | EventKind::FwFault | EventKind::UsbStall
+    )
 }
 
 async fn run_rx(a: RxArgs) -> Result<(), String> {
@@ -256,18 +259,22 @@ async fn run_tx_on(client: RadiodClient, mut pushes: Pushes, a: TxArgs) -> Resul
     )
     .map_err(|e| format!("link engine: {e}"))?;
     let mut counts = TxCounts::default();
-    let mut report = TxReport::default();
+    let mut report = TxReport::new(radio_stats(&client, info.id).await);
     let mut frames: Vec<OutFrame> = Vec::new();
     let mut buf = vec![0u8; 65536];
     let start = Instant::now();
     let mut tick = tokio::time::interval(TICK);
     let mut iv = tokio::time::interval(Duration::from_millis(a.log_ms.max(1)));
+    iv.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // The read of the adapter's counters in flight, and the plane's counts
+    // when it was asked for. The plane keeps moving frames meanwhile.
+    let mut asked = None;
     let send = |frames: &mut Vec<OutFrame>, counts: &mut TxCounts| {
         for f in frames.drain(..) {
             let len = f.mpdu.len() as u64;
             if client.send_tx(tx_msg(info.id, f, a.radio_port)) {
-                counts.packets_injected += 1;
-                counts.bytes_injected += len;
+                counts.packets_queued += 1;
+                counts.bytes_queued += len;
             } else {
                 counts.packets_dropped += 1;
             }
@@ -284,13 +291,25 @@ async fn run_tx_on(client: RadiodClient, mut pushes: Pushes, a: TxArgs) -> Resul
                 wfb.tick(Instant::now(), &mut frames);
                 send(&mut frames, &mut counts);
             }
-            _ = iv.tick() => {
+            _ = iv.tick(), if asked.is_none() => {
                 let s = wfb.stats();
                 counts.fec_timeouts = s.fec_timeouts;
                 counts.packets_in = s.packets_in;
                 counts.bytes_in = s.bytes_in;
                 counts.packets_truncated = s.packets_truncated;
-                print_lines([report.line(ts(start), counts)]);
+                asked = Some((Box::pin(radio_stats(&client, info.id)), counts));
+            }
+            (radio, at) = async {
+                match &mut asked {
+                    Some((read, at)) => (read.await, *at),
+                    None => std::future::pending().await,
+                }
+            } => {
+                asked = None;
+                // No answer, no line: the supervisor reads the silence.
+                if let Some(radio) = radio {
+                    print_lines([report.line(ts(start), at, radio)]);
+                }
             }
             ev = pushes.events.recv() => match ev {
                 Some(ev) if ev.id == info.id && lost(ev.kind) => {

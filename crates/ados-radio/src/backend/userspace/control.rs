@@ -80,9 +80,7 @@ impl UserspaceControl {
     }
 
     async fn apply_mcs(&mut self, mcs: u8) {
-        let mut rate = self.planes.rate();
-        rate.mcs = mcs;
-        self.planes.set_rate(rate).await;
+        self.planes.set_data_mcs(mcs).await;
         self.mcs = mcs;
         self.applies.tx_cmd += 1;
     }
