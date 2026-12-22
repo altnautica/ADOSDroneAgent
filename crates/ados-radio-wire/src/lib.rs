@@ -23,6 +23,9 @@ pub const TX_FLAG_SGI: u16 = 1 << 0;
 pub const TX_FLAG_LDPC: u16 = 1 << 1;
 /// `Tx` flag: STBC.
 pub const TX_FLAG_STBC: u16 = 1 << 2;
+/// `Tx` flag: the frame goes ahead of queued bulk frames. A daemon that does
+/// not know the flag ignores it and sends the frame in order.
+pub const TX_FLAG_PRIORITY: u16 = 1 << 3;
 
 /// `Rx` flag: frame check sequence was valid.
 pub const RX_FLAG_CRC_OK: u8 = 1 << 0;
