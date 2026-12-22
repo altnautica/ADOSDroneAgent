@@ -2,7 +2,7 @@
 // carries.
 
 import type { BindSession } from "@/lib/bind-phase";
-import { isArmedRefusal, radioWriteBlock, type ArmedReading } from "@/lib/radio-gate";
+import { isArmedRefusal, radioWriteBlock, type ArmedReading } from "@ados/web-shared/api/radio-gate.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 

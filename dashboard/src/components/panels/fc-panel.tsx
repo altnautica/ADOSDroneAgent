@@ -1,114 +1,27 @@
 import { Plane } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useNow } from "@/hooks/use-now";
 import { SNAPSHOT_POLL_MS, useSnapshot } from "@/hooks/use-snapshot";
-import { isLive } from "@/lib/freshness";
-import { cn } from "@/lib/utils";
-import { mspVariant, mspVariantLabel } from "@ados/web-shared/api/fc-firmware.ts";
-import { fmtNum, fmtPct, fmtVoltage } from "@ados/web-shared/format.ts";
-
-function Row({
-  label,
-  value,
-  mono = true,
-}: {
-  label: string;
-  value: React.ReactNode;
-  mono?: boolean;
-}) {
-  return (
-    <div className="flex items-baseline justify-between border-b border-border/50 py-1.5 last:border-b-0">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className={mono ? "font-mono text-sm" : "text-sm"}>{value}</span>
-    </div>
-  );
-}
+import { mspVariantLabel } from "@ados/web-shared/api/fc-firmware.ts";
+import type { FcSnapshot } from "@ados/web-shared/api/types.ts";
+import { DASH, fmtNum, fmtPct, fmtVoltage } from "@ados/web-shared/format.ts";
+import { fcView } from "@ados/web-shared/home-cards.ts";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
+import { cn } from "@ados/web-shared/ui/cn.ts";
+import { isLive } from "@ados/web-shared/ui/freshness.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
 export function FcPanel() {
   const { t } = useTranslation();
   const snap = useSnapshot();
   const hb = useHeartbeat();
+  const now = useNow();
   const fc = snap.data?.fc;
-  const now = useNow(1_000);
-  // A failed or late read dashes the live values (mode, arm state, GPS,
-  // battery, RC) and dims the card; identity rows stay.
-  const live = isLive(snap, SNAPSHOT_POLL_MS, now);
-
-  if (!snap.data) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Plane className="h-3.5 w-3.5" />
-            {t("panels.fc.title")}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-xs text-muted-foreground">{t("panels.fc.connecting")}</p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  // A Betaflight/iNav FC speaks MSP, never a MAVLink heartbeat, so `fc.connected`
-  // stays false even though the agent has identified it over the serial link.
-  // Render it as a connected FC (identity now; live values on the Sensors tab
-  // once the browser MSP poller is running).
-  const variant = mspVariant(hb.data?.fcVariant);
-  if (!fc?.connected && variant) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Plane className="h-3.5 w-3.5" />
-            {t("panels.fc.title")}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-0">
-          <Row label={t("panels.fc.firmware")} value={mspVariantLabel(variant)} mono={false} />
-          <Row label={t("panels.fc.telemetry")} value={t("panels.fc.viaMsp")} mono={false} />
-          {fc?.fc_port ? (
-            <Row label={t("panels.fc.port")} value={`${fc.fc_port} @ ${fc.fc_baud ?? "—"}`} />
-          ) : null}
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (!fc?.connected) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Plane className="h-3.5 w-3.5" />
-            {t("panels.fc.title")}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            {t("panels.fc.noFcConnected")}
-            {fc?.fc_port ? (
-              <Trans
-                i18nKey="panels.fc.notBound"
-                values={{ port: fc.fc_port }}
-                components={{ mono: <span className="font-mono" /> }}
-              />
-            ) : null}
-          </p>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const heartbeatLanded = fc.last_heartbeat != null;
+  // A Betaflight/iNav FC speaks MSP, never a MAVLink heartbeat, so it shows by
+  // its identity here and its live values on the Sensors tab.
+  const view = fcView(fc, snap.data !== undefined, hb.data?.fcVariant);
 
   return (
     <Card>
@@ -118,49 +31,87 @@ export function FcPanel() {
           {t("panels.fc.title")}
         </CardTitle>
       </CardHeader>
-      <CardContent className={cn("space-y-0", !live && "opacity-60")} data-live={live}>
-        {!heartbeatLanded && (
-          <p className="text-xs text-warn pb-2">
-            {t("panels.fc.waitingTelemetry")}
-          </p>
-        )}
-        <Row label={t("panels.fc.vehicle")} value={fc.vehicle || "—"} />
-        <Row label={t("panels.fc.firmware")} value={fc.firmware || "—"} />
-        <Row
-          label={t("panels.fc.mode")}
-          value={
-            !live ? "—" : <span className="uppercase">
-              {fc.mode || "—"}
-              {fc.armed === true ? (
-                <span className="ml-2 text-warn">{t("panels.fc.armed")}</span>
-              ) : fc.armed === false ? (
-                <span className="ml-2 text-muted-foreground">{t("panels.fc.disarmed")}</span>
-              ) : (
-                <span className="ml-2 text-muted-foreground">{t("panels.fc.armStateUnknown")}</span>
-              )}
-            </span>
-          }
-          mono={false}
-        />
-        <Row
-          label={t("panels.fc.gps")}
-          value={
-            live && fc.gps.satellites_visible != null
-              ? t("panels.fc.gpsValue", { sats: fc.gps.satellites_visible, hdop: fmtNum(fc.gps.hdop, 1) })
-              : "—"
-          }
-        />
-        <Row
-          label={t("panels.fc.battery")}
-          value={
-            live && fc.battery.voltage != null
-              ? `${fmtVoltage(fc.battery.voltage)} · ${fmtPct(fc.battery.remaining)}`
-              : "—"
-          }
-        />
-        <Row label={t("panels.fc.rc")} value={live ? fmtPct(fc.rc) : "—"} />
-        <Row label={t("panels.fc.port")} value={fc.fc_port ? `${fc.fc_port} @ ${fc.fc_baud ?? "—"}` : "—"} />
-      </CardContent>
+      {view.kind === "mavlink" && fc ? (
+        <MavlinkRows fc={fc} waiting={view.waiting} live={isLive(snap, SNAPSHOT_POLL_MS, now)} />
+      ) : (
+        <CardContent>
+          {view.kind === "msp" ? (
+            <>
+              <StatRow label={t("panels.fc.firmware")} value={mspVariantLabel(view.variant)} mono={false} />
+              <StatRow label={t("panels.fc.telemetry")} value={t("panels.fc.viaMsp")} mono={false} />
+              {fc?.fc_port ? <StatRow label={t("panels.fc.port")} value={portText(fc)} /> : null}
+            </>
+          ) : view.kind === "connecting" ? (
+            <p className="text-xs text-muted-foreground">{t("panels.fc.connecting")}</p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {t("panels.fc.noFcConnected")}
+              {fc?.fc_port ? (
+                <Trans
+                  i18nKey="panels.fc.notBound"
+                  values={{ port: fc.fc_port }}
+                  components={{ mono: <span className="font-mono" /> }}
+                />
+              ) : null}
+            </p>
+          )}
+        </CardContent>
+      )}
     </Card>
+  );
+}
+
+function portText(fc: FcSnapshot): string {
+  return fc.fc_port ? `${fc.fc_port} @ ${fc.fc_baud ?? DASH}` : DASH;
+}
+
+/** A failed or late read dashes the live values (mode, arm state, GPS,
+ *  battery, RC) and dims the card; identity rows stay. */
+function MavlinkRows({ fc, waiting, live }: { fc: FcSnapshot; waiting: boolean; live: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <CardContent className={cn(!live && "opacity-60")} data-live={live}>
+      {waiting ? <p className="pb-2 text-xs text-warn">{t("panels.fc.waitingTelemetry")}</p> : null}
+      <StatRow label={t("panels.fc.vehicle")} value={fc.vehicle || DASH} />
+      <StatRow label={t("panels.fc.firmware")} value={fc.firmware || DASH} />
+      <StatRow
+        label={t("panels.fc.mode")}
+        value={
+          live ? (
+            <span className="uppercase">
+              {fc.mode || DASH}
+              <span className={cn("ml-2", fc.armed === true ? "text-warn" : "text-muted-foreground")}>
+                {fc.armed === true
+                  ? t("panels.fc.armed")
+                  : fc.armed === false
+                    ? t("panels.fc.disarmed")
+                    : t("panels.fc.armStateUnknown")}
+              </span>
+            </span>
+          ) : (
+            DASH
+          )
+        }
+        mono={false}
+      />
+      <StatRow
+        label={t("panels.fc.gps")}
+        value={
+          live && fc.gps.satellites_visible != null
+            ? t("panels.fc.gpsValue", { sats: fc.gps.satellites_visible, hdop: fmtNum(fc.gps.hdop, 1) })
+            : DASH
+        }
+      />
+      <StatRow
+        label={t("panels.fc.battery")}
+        value={
+          live && fc.battery.voltage != null
+            ? `${fmtVoltage(fc.battery.voltage)} · ${fmtPct(fc.battery.remaining)}`
+            : DASH
+        }
+      />
+      <StatRow label={t("panels.fc.rc")} value={live ? fmtPct(fc.rc) : DASH} />
+      <StatRow label={t("panels.fc.port")} value={portText(fc)} />
+    </CardContent>
   );
 }

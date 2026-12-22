@@ -1,8 +1,8 @@
-// Settings → Cellular. A ground station shows its live modem (presence and
-// facts polled every 10 s) and writes through the ground-station modem routes,
-// rendering each write's read-back; every other profile has no modem manager
-// and writes the `network.cellular.*` config leaves. Turning the uplink off and
-// changing the APN are slides; turning it on and the data cap write at once.
+// Settings → Cellular, on a ground station: its live modem (presence and facts
+// polled every 10 s) and the writes through the ground-station modem routes,
+// rendering each write's read-back. No other profile runs a modem manager, so
+// the section does not show there. Turning the uplink off and changing the APN
+// are slides; turning it on and the data cap write at once.
 
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { useState } from "react";
@@ -16,7 +16,6 @@ import {
   capMbToGb,
   changeFailedKey,
   changeSavedKey,
-  configLeaf,
   modemFacts,
   parseCapGb,
   presenceKey,
@@ -25,23 +24,14 @@ import {
 } from "@ados/web-shared/settings/cellular.ts";
 import { getModemStatus, getModemView, setModem, type ModemView } from "@ados/web-shared/api/modem.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
-import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 
 import { ApplyBar, SectionGroup, SlideConfirmDialog } from "./section-kit";
-import { useAgentConfig, useLeafWriter } from "./section-hooks";
 
 // An example APN value, not copy.
 const APN_PLACEHOLDER = "internet";
 
 export function CellularSection() {
-  const { t } = useTranslation();
-  const profile = useProfile();
-  if (profile === null) return <EmptyNote>{t("cockpit.settingsSections.loading")}</EmptyNote>;
-  return profile === "ground_station" ? <GsCellular /> : <ConfigCellular />;
-}
-
-function GsCellular() {
   const { t } = useTranslation();
   const view = useResource(() => getModemView(), CELLULAR_POLL_MS);
   const presence = useResource(() => getModemStatus(), CELLULAR_POLL_MS);
@@ -56,10 +46,10 @@ function GsCellular() {
     try {
       const next = await setModem(change);
       setReadBack({ of: view.data, view: next });
-      toast.ok(t(changeSavedKey(change, true)));
+      toast.ok(t(changeSavedKey(change)));
       return true;
     } catch (err) {
-      toastFromError(err, t(changeFailedKey(change, true)));
+      toastFromError(err, t(changeFailedKey(change)));
       return false;
     }
   };
@@ -74,7 +64,7 @@ function GsCellular() {
       <SectionGroup title={t("settings.cellular.modemTitle")}>
         <Row
           label={t("settings.cellular.presence")}
-          value={t(presenceKey(presence.data))}
+          value={t(presenceKey(presence.stale ? null : presence.data))}
           left={<StaleBadge stale={view.stale || presence.stale} />}
           mono={false}
         />
@@ -103,8 +93,6 @@ function GsCellular() {
         <CellularWrites
           enabled={modem.enabled === true}
           apn={typeof modem.apn === "string" ? modem.apn : ""}
-          apnHint={t("settings.cellular.apnHintExample")}
-          enableHint={t("settings.cellular.uplinkHintGs")}
           capGb={capMbToGb(facts?.capMb)}
           write={write}
         />
@@ -113,53 +101,18 @@ function GsCellular() {
   );
 }
 
-function ConfigCellular() {
-  const { t } = useTranslation();
-  const { config, ready, get } = useAgentConfig();
-  const { save } = useLeafWriter();
-
-  if (!ready) return <EmptyNote>{t("settings.shared.readingConfig")}</EmptyNote>;
-  if (config == null) return <EmptyNote>{t("settings.cellular.configReadFailed")}</EmptyNote>;
-
-  const write = async (change: CellularChange): Promise<boolean> => {
-    const leaf = configLeaf(change);
-    if (!leaf) return false;
-    const ok = await save(leaf.key, leaf.value, { quiet: true });
-    if (ok) toast.ok(t(changeSavedKey(change, false)));
-    return ok;
-  };
-
-  return (
-    <div className="flex flex-col gap-[0.6rem]">
-      <p className="px-[0.75rem] text-[0.8rem] text-muted-foreground">{t("settings.cellular.noModemManagerNote")}</p>
-      <CellularWrites
-        enabled={get<boolean>("network.cellular.enabled", false)}
-        apn={get<string>("network.cellular.apn", "")}
-        apnHint={t("settings.cellular.apnHint")}
-        enableHint={t("settings.cellular.uplinkHintConfig")}
-        capGb={null}
-        write={write}
-      />
-    </div>
-  );
-}
-
-/** The uplink switch, the APN and (on a live modem) the data cap. A disable or
- *  an APN change waits in `staged` for its slide. */
+/** The uplink switch, the APN and the data cap. A disable or an APN change
+ *  waits in `staged` for its slide. */
 function CellularWrites({
   enabled,
   apn,
-  apnHint,
-  enableHint,
   capGb,
   write,
 }: {
   enabled: boolean;
   apn: string;
-  apnHint: string;
-  enableHint: string;
-  /** The cap as a GB string, or null where the data cap does not apply. */
-  capGb: string | null;
+  /** The cap as a GB string. */
+  capGb: string;
   write: (change: CellularChange) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
@@ -183,7 +136,7 @@ function CellularWrites({
 
   const apnValue = apnDraft ?? apn;
   const apnDirty = apnDraft !== null && apnDraft.trim() !== apn;
-  const capValue = capDraft ?? capGb ?? "";
+  const capValue = capDraft ?? capGb;
   const capDirty = capDraft !== null && capDraft !== capGb;
   useDirtyGuard(apnDirty || capDirty, "settings-cellular");
   const capParsed = parseCapGb(capValue);
@@ -191,7 +144,7 @@ function CellularWrites({
   return (
     <>
       <SectionGroup>
-        <SettingRow title={t("settings.cellular.uplinkTitle")} summary={enableHint}>
+        <SettingRow title={t("settings.cellular.uplinkTitle")} summary={t("settings.cellular.uplinkHintGs")}>
           <Toggle
             on={enabled}
             disabled={busy}
@@ -204,7 +157,7 @@ function CellularWrites({
       <SectionGroup>
         <TextSettingRow
           title={t("settings.cellular.apn")}
-          summary={apnHint}
+          summary={t("settings.cellular.apnHintExample")}
           value={apnValue}
           placeholder={APN_PLACEHOLDER}
           enabled={!busy}
@@ -218,26 +171,24 @@ function CellularWrites({
         />
       </SectionGroup>
 
-      {capGb !== null ? (
-        <SectionGroup>
-          <TextSettingRow
-            title={t("settings.cellular.capLabel")}
-            summary={capDirty && capParsed === null ? t("settings.cellular.capInvalid") : t("settings.cellular.capHint")}
-            value={capValue}
-            placeholder="0"
-            inputMode="decimal"
-            enabled={!busy}
-            onChange={setCapDraft}
-          />
-          <ApplyBar
-            dirty={capDirty}
-            canApply={capParsed !== null}
-            busy={busy}
-            onApply={() => capParsed !== null && submit({ cap_gb: capParsed })}
-            onRevert={() => setCapDraft(null)}
-          />
-        </SectionGroup>
-      ) : null}
+      <SectionGroup>
+        <TextSettingRow
+          title={t("settings.cellular.capLabel")}
+          summary={capDirty && capParsed === null ? t("settings.cellular.capInvalid") : t("settings.cellular.capHint")}
+          value={capValue}
+          placeholder="0"
+          inputMode="decimal"
+          enabled={!busy}
+          onChange={setCapDraft}
+        />
+        <ApplyBar
+          dirty={capDirty}
+          canApply={capParsed !== null}
+          busy={busy}
+          onApply={() => capParsed !== null && submit({ cap_gb: capParsed })}
+          onRevert={() => setCapDraft(null)}
+        />
+      </SectionGroup>
 
       {staged && "enabled" in staged ? (
         <SlideConfirmDialog

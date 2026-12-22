@@ -18,7 +18,7 @@ import { useTourCapturesPad, useTourStage } from "@/components/controls/tour-sta
 import { chromeStyle } from "@/lib/chrome-tokens";
 import { TOUR_BUTTONS, TOUR_CARDS, tourCardRect, tourPadCommand, tourStep, type Rect, type TourCursor } from "@/lib/controller-tour";
 import { useChromeScale } from "@/lib/ui-scale";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useControlsStore } from "@/stores/controls-store";
 import { useInputStore } from "@/stores/input-store";
@@ -182,7 +182,7 @@ export function ControllerTour() {
       data-testid={`controls-tour-${b}`}
       onClick={() => apply(b)}
       className={cn(
-        "min-h-[44px] flex-1 rounded-[var(--fs-radius-sm)] border px-[12px] text-[13px] font-semibold",
+        "min-h-[48px] flex-1 rounded-[var(--fs-radius-sm)] border px-[12px] text-[13px] font-semibold",
         b === "advance" ? "border-primary bg-primary/25" : "border-[var(--fs-border)]",
         drive && cursor.focus === i && "outline outline-2 outline-offset-2 outline-primary",
       )}
@@ -212,7 +212,7 @@ export function ControllerTour() {
         <p className="text-[14px]">{specText("controls.press_any_button")}</p>
       ) : (
         <>
-          <div className="chrome-label uppercase tracking-wide">{specText("controls.tour.title")}</div>
+          <div className="chrome-label">{specText("controls.tour.title")}</div>
           <h3 className="text-[15px] font-semibold">{specText(`controls.tour.${id}.title`)}</h3>
           <p className="text-[13px] leading-[18px]">{specText(`controls.tour.${id}.body`)}</p>
           <div className="flex gap-[8px]">{TOUR_BUTTONS.map(button)}</div>

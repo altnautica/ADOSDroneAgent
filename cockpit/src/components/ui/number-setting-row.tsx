@@ -9,7 +9,7 @@ import { Minus, Plus } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { SettingRow } from "@/components/ui/setting-row";
 import { OnScreenNumpad } from "@/components/settings/on-screen-numpad";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const REPEAT_DELAY_MS = 400;
 const REPEAT_INTERVAL_MS = 80;

@@ -14,13 +14,20 @@ import { remoteSummaryView } from "./settings/remote-access";
 import type { DashboardSnapshot } from "./api/types";
 import { fmtBitrate, severityFromState, type Severity } from "./format";
 
-export interface Tile {
+export type TileId = "fc" | "hardware" | "video" | "network" | "remote" | "pairing";
+
+/** What a tile shows, before it is placed in the row. */
+interface TileBody {
   label: string;
   icon: LucideIcon;
   value: string;
   sub: string;
   severity: Severity;
   title?: string;
+}
+
+export interface Tile extends TileBody {
+  id: TileId;
 }
 
 export interface TileInputs {
@@ -36,11 +43,11 @@ export interface TileInputs {
 }
 
 /** A tile whose source is not live: it claims nothing. */
-function unknownTile(label: string, icon: LucideIcon): Tile {
+function unknownTile(label: string, icon: LucideIcon): TileBody {
   return { label, icon, value: "—", sub: "—", severity: "idle" };
 }
 
-function fcTile(snap: DashboardSnapshot | undefined, fcVariant: TileInputs["fcVariant"], fcReachable: TileInputs["fcReachable"]): Tile {
+function fcTile(snap: DashboardSnapshot | undefined, fcVariant: TileInputs["fcVariant"], fcReachable: TileInputs["fcReachable"]): TileBody {
   if (!snap && fcVariant === undefined) return unknownTile(i18n.t("panels.tiles.mav"), Radio);
   const fcConnected = snap?.fc?.connected ?? false;
   const variant = mspVariant(fcVariant);
@@ -68,7 +75,7 @@ function fcTile(snap: DashboardSnapshot | undefined, fcVariant: TileInputs["fcVa
   };
 }
 
-function hwTile(status: SetupStatus | undefined): Tile {
+function hwTile(status: SetupStatus | undefined): TileBody {
   const items = status?.hardware_check?.items ?? [];
   const sum = summarizeHardware(items);
   const severity: Severity =
@@ -93,7 +100,7 @@ function hwTile(status: SetupStatus | undefined): Tile {
   };
 }
 
-function pairTile(pairing: TileInputs["pairing"]): Tile {
+function pairTile(pairing: TileInputs["pairing"]): TileBody {
   const label = i18n.t("panels.tiles.pair");
   // Pairing state not live: claim nothing.
   if (pairing === undefined) return unknownTile(label, KeyRound);
@@ -103,7 +110,7 @@ function pairTile(pairing: TileInputs["pairing"]): Tile {
 }
 
 /** REM: how the node is reached from off its own network. */
-function remoteTile(remote: TileInputs["remote"]): Tile {
+function remoteTile(remote: TileInputs["remote"]): TileBody {
   const label = i18n.t("panels.tiles.rem");
   const view = remoteSummaryView(remote);
   if (!view) return unknownTile(label, Globe);
@@ -134,7 +141,7 @@ function remoteTile(remote: TileInputs["remote"]): Tile {
 export function buildTiles({ snapshot: s, status: cfg, fcVariant, fcReachable, remote, pairing }: TileInputs): Tile[] {
   const vState = s?.video?.state ?? "unknown";
   const vBitrate = s?.video?.bitrate_kbps ?? 0;
-  const vid: Tile = !s
+  const vid: TileBody = !s
     ? unknownTile(i18n.t("panels.tiles.vid"), Video)
     : {
     label: i18n.t("panels.tiles.vid"),
@@ -148,7 +155,7 @@ export function buildTiles({ snapshot: s, status: cfg, fcVariant, fcReachable, r
 
   const uplink = cfg?.network?.uplink_kind ?? "—";
   const rssi = cfg?.network?.rssi_dbm ?? null;
-  const net: Tile = {
+  const net: TileBody = {
     label: i18n.t("panels.tiles.net"),
     icon: Wifi,
     value: typeof uplink === "string" && uplink !== "—" ? uplinkKindLabel(uplink) : "—",
@@ -156,5 +163,12 @@ export function buildTiles({ snapshot: s, status: cfg, fcVariant, fcReachable, r
     severity: uplink && uplink !== "—" ? "ok" : "idle",
   };
 
-  return [fcTile(s, fcVariant, fcReachable), hwTile(cfg), vid, net, remoteTile(remote), pairTile(pairing)];
+  return [
+    { id: "fc", ...fcTile(s, fcVariant, fcReachable) },
+    { id: "hardware", ...hwTile(cfg) },
+    { id: "video", ...vid },
+    { id: "network", ...net },
+    { id: "remote", ...remoteTile(remote) },
+    { id: "pairing", ...pairTile(pairing) },
+  ];
 }

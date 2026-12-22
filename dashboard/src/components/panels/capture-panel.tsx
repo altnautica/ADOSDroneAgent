@@ -5,12 +5,12 @@ import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { useNow } from "@/hooks/use-now";
-import { liveData } from "@/lib/freshness";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
 import {
   CAPTURE_STATE_PATH,
   HEALTH_IDS,
@@ -148,7 +148,7 @@ export function CapturePanel() {
   });
   // Agent down: the last read is not shown as current. The window is wider
   // than the 1 s poll so a slow reply never blinks the form away.
-  const now = useNow(1_000);
+  const now = useNow();
   const live = liveData(capture, 2_500, now);
 
   async function run(action: () => Promise<unknown>) {

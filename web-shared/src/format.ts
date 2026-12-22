@@ -129,6 +129,15 @@ export function fmtBitrate(kbps: number | null | undefined): string {
   return `${kbps.toFixed(0)} kbps`;
 }
 
+/** A raw byte count → a human MB/GB string ("1.4 GB", "512 MB", "48 KB"). */
+export function fmtBytes(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v) || v < 0) return DASH;
+  if (v >= 1e9) return `${(v / 1e9).toFixed(1)} GB`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1)} MB`;
+  if (v >= 1e3) return `${Math.round(v / 1e3)} KB`;
+  return `${Math.round(v)} B`;
+}
+
 /** A number with a fixed count of decimals, or a dash. */
 export function fmtNum(v: number | null | undefined, digits = 1): string {
   if (v == null || Number.isNaN(v)) return DASH;

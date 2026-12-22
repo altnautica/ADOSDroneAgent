@@ -5,8 +5,9 @@ import { ReadErrorCard } from "@/components/read-error-card";
 import { ConfigToggle } from "@/components/settings/config-fields";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { RiskBadge } from "@/components/settings/risk-badge";
+import { SettingHead } from "@/components/settings/setting-head";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useConfig } from "@/hooks/use-config";
@@ -14,6 +15,7 @@ import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { advancedSectionSchema, postApply } from "@ados/web-shared/api/apply-actions.ts";
 import { issueMessage } from "@/lib/validation-message";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 const LOG_LEVELS = ["debug", "info", "warning", "error", "critical"] as const;
 type LogLevel = (typeof LOG_LEVELS)[number];
@@ -53,6 +55,7 @@ export function AdvancedSettings() {
         toast.err(section?.message ?? t("settingsMore.advanced.logLevelFailed"));
       } else {
         toast.ok(section.message || t("settingsMore.advanced.logLevelSet", { level: next }));
+        void config.refetch();
       }
     } catch (err) {
       setLogLevel(previous);
@@ -94,16 +97,16 @@ export function AdvancedSettings() {
   }
 
   if (config.isLoading) {
-    return <p className="text-[11px] text-muted-foreground">{t("settings.shared.readingConfig")}</p>;
+    return <p className="text-xs text-muted-foreground">{t("settings.shared.readingConfig")}</p>;
   }
   if (config.isError || !config.data) {
     return <ReadErrorCard message={t("settingsMore.advanced.readFailed")} onRetry={() => void config.refetch()} />;
   }
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       <Card id="log-store">
-        <CardContent className="pt-5 pb-5">
+        <CardContent className="pt-4">
           <ConfigToggle
             configKey="logging.store.enabled"
             label={t("settingsMore.advanced.logStoreLabel")}
@@ -114,14 +117,10 @@ export function AdvancedSettings() {
       </Card>
 
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            {t("settingsMore.advanced.logLevel")}
+        <CardContent className="pt-4 space-y-3">
+          <SettingHead title={t("settingsMore.advanced.logLevel")} help={t("settingsMore.advanced.logLevelHint")}>
             <RiskBadge tone="auto" />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {t("settingsMore.advanced.logLevelHint")}
-          </p>
+          </SettingHead>
           <div className="flex flex-wrap gap-2">
             {LOG_LEVELS.map((lvl) => {
               const active = lvl === logLevel;
@@ -147,14 +146,10 @@ export function AdvancedSettings() {
       </Card>
 
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            {t("settingsMore.advanced.boardOverride")}
+        <CardContent className="pt-4 space-y-3">
+          <SettingHead title={t("settingsMore.advanced.boardOverride")} help={t("settingsMore.advanced.boardOverrideHint")}>
             <RiskBadge tone="manual" />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {t("settingsMore.advanced.boardOverrideHint")}
-          </p>
+          </SettingHead>
           <div className="space-y-2">
             <Label htmlFor="board-override">{t("settingsMore.advanced.slug")}</Label>
             <Input
@@ -206,6 +201,6 @@ export function AdvancedSettings() {
         destructive
         onConfirm={applyOverride}
       />
-    </div>
+    </CardGrid>
   );
 }

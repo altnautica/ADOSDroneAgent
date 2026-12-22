@@ -3,16 +3,17 @@
 // interval (`NavPoller`, one per query client) while any reader is mounted;
 // readers subscribe to its cache entry and never fetch on their own, so a page
 // with the chip and the video panel makes one request per tick:
-//   - 5 Hz while a video panel is mounted, else 1 Hz;
+//   - 5 Hz while a video panel shows live video, else 1 Hz;
 //   - while the panel shows live video its layers lease a view
 //     (`?view=main:<layers>`), so the agent computes them for that camera.
 // Each request renews the lease; leaving the panel drops it. A hidden page
 // skips its ticks.
 
 import { focusManager, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { create } from "zustand";
 
+import { subscribeSecond } from "@/lib/second-ticker";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 
 export const NAV_POLL_IDLE_MS = 1_000;
@@ -161,12 +162,24 @@ export function useNavStatus() {
   return useQuery<NavStatusBody>(navStatusReaderOptions);
 }
 
-/** Marks a mounted video panel (the poll runs at 5 Hz while one is). */
-export function useNavVideoPanel(): void {
+/** The nav-status read as of the last shared second tick, for a card whose
+ *  words change slowly: while a video panel polls at 5 Hz it still renders
+ *  once a second. */
+export function useNavStatusEverySecond(): { data: NavStatusBody | undefined; dataUpdatedAt: number } {
+  const client = useQueryClient();
+  useEffect(() => navPoller(client).acquire(), [client]);
+  const read = () => client.getQueryState<NavStatusBody>(NAV_STATUS_KEY);
+  const state = useSyncExternalStore(subscribeSecond, read, read);
+  return { data: state?.data, dataUpdatedAt: state?.dataUpdatedAt ?? 0 };
+}
+
+/** Runs the poll at 5 Hz while `active` (a panel showing live video). */
+export function useNavVideoPanel(active: boolean): void {
   useEffect(() => {
+    if (!active) return;
     useNavPollStore.getState().addPanel(1);
     return () => useNavPollStore.getState().addPanel(-1);
-  }, []);
+  }, [active]);
 }
 
 /** Leases `view` through the shared poll while non-null. */

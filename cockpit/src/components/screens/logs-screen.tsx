@@ -29,7 +29,7 @@ import {
   type LogEntry,
   type LogLevel,
 } from "@ados/web-shared/logs-stream.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { logsEmptyState } from "@ados/web-shared/api/logs-empty.ts";
 import "@ados/web-shared/i18n.ts";
@@ -119,7 +119,7 @@ export function LogsScreen() {
       onBack={() => useNavStore.getState().back()}
       actions={
         <div className="flex items-center gap-[0.4rem]">
-          <span className="font-mono text-[0.75rem] text-muted-foreground">
+          <span className="font-mono text-[0.85rem] text-muted-foreground">
             {t(pollFallback ? "cockpit.logs.countPoll" : "cockpit.logs.countLive", { count: entries.length })}
           </span>
           <StaleBadge stale={pollFallback && poll.stale} />
@@ -152,9 +152,9 @@ export function LogsScreen() {
           <EmptyNote>
             {emptyText}
             {empty.kind === "storeOff" ? (
-              <span className="mt-[0.3rem] block text-[0.75rem] opacity-80">{t("logs.empty.storeOffHint")}</span>
+              <span className="mt-[0.3rem] block text-[0.85rem] opacity-80">{t("logs.empty.storeOffHint")}</span>
             ) : empty.kind === "noMatch" || empty.kind === "noEntries" ? (
-              <span className="mt-[0.3rem] block text-[0.75rem] opacity-80">{t("logs.empty.hint")}</span>
+              <span className="mt-[0.3rem] block text-[0.85rem] opacity-80">{t("logs.empty.hint")}</span>
             ) : null}
           </EmptyNote>
         ) : (
@@ -210,7 +210,7 @@ function VirtualLog({ entries, follow }: { entries: LogEntry[]; follow: boolean 
           setExpanded((x) => (x === topRow ? null : topRow));
         }
       }}
-      className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border font-mono text-[0.75rem]"
+      className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border font-mono text-[0.85rem]"
       onScroll={(e) => {
         const el = e.currentTarget;
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < ROW_PX * 2;

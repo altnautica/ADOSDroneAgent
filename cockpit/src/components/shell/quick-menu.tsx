@@ -81,7 +81,7 @@ function MenuRow({
 }
 
 function MenuHeading({ children }: { children: string }) {
-  return <h3 className="mb-[4px] mt-[4px] text-[12px] uppercase tracking-wide text-muted-foreground">{children}</h3>;
+  return <h3 className="mb-[4px] mt-[4px] text-[12px] text-muted-foreground">{children}</h3>;
 }
 
 /** The Pre-flight row's passed/total, coloured by the worst item. */

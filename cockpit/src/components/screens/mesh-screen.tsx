@@ -18,6 +18,7 @@ import type { Tone } from "@ados/web-shared/tone.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { DASH, fmtInt, fmtTq } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 import { useStatusStore } from "@/stores/status-store";
 
@@ -54,22 +55,24 @@ function identity(n: { orig?: string; mac?: string; address?: string; name?: str
   return n.orig ?? n.mac ?? n.address ?? n.name ?? DASH;
 }
 
+const MESH_POLL_MS = 2000;
+
 export function MeshScreen() {
   const { t } = useTranslation();
   const status = useStatusStore((s) => s.status);
   const mesh = useResource<MeshState>(
     useCallback((s) => apiFetch<MeshState>("/api/v1/ground-station/mesh", { signal: s }), []),
-    2000,
+    MESH_POLL_MS,
   );
 
+  const state = useLive(mesh, MESH_POLL_MS);
   const role = status?.role;
   const health = status?.mesh;
-  const current = role?.current ?? mesh.data?.role ?? null;
+  const current = role?.current ?? state?.role ?? null;
   // A role as a word; one outside the set reads unrecognised.
   const roleText = (r: string | null | undefined) => (r == null ? DASH : t(roleWordKey(r)));
   // Null until the status read names it: never a definite "no".
   const meshCapable = role?.mesh_capable ?? null;
-  const state = mesh.data;
   const kind = meshViewKind({ data: state, httpStatus: mesh.status, error: mesh.error, role: current });
 
   const carrierUp = state?.up ?? health?.up ?? false;
@@ -149,7 +152,7 @@ export function MeshScreen() {
       actions={
         <span className="flex items-center gap-[0.5rem]">
           <Dot tone={carrierTone} />
-          <span className="text-[0.8rem] text-surface-foreground">{roleText(current)}</span>
+          <span className="text-[0.85rem] text-surface-foreground">{roleText(current)}</span>
           <StaleBadge stale={mesh.stale && kind === "ok"} />
         </span>
       }

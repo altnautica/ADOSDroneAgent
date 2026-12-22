@@ -22,7 +22,7 @@ import type { WidthClass } from "@/lib/cockpit-layout";
 import { cameraLabel } from "@/lib/feed-legs";
 import { compactFollowLine, followPanelModel } from "@/lib/follow-panel";
 import type { RosterCamera } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { FOLLOW_FRESH_MS } from "@ados/web-shared/hud/target-state.ts";
 import { useFeedStore } from "@/stores/feed-store";
@@ -75,7 +75,7 @@ export function FollowStrip({
             aria-expanded={panelOpen}
             aria-label={specText("follow.range")}
             data-zone="follow_range"
-            className={cn("flex h-[44px] min-w-0 shrink items-center gap-[6px] rounded-[var(--fs-radius-sm)] px-[8px] font-mono hover:bg-white/10", m.stale && "opacity-50")}
+            className={cn("flex h-[48px] min-w-0 shrink items-center gap-[6px] rounded-[var(--fs-radius-sm)] px-[8px] font-mono hover:bg-white/10", m.stale && "opacity-50")}
           >
             <span className="truncate">{compactFollowLine(m)}</span>
             <ChevronDown className={cn("h-[14px] w-[14px] shrink-0 transition-transform duration-150", panelOpen && "rotate-180")} aria-hidden />

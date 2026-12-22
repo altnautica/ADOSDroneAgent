@@ -17,13 +17,13 @@ describe("radioPathLabel", () => {
   });
 
   it("names the kernel driver", () => {
-    expect(radioPathLabel(t, { backend: "kernel" })).toBe("kernel driver");
+    expect(radioPathLabel(t, { backend: "kernel" })).toBe("Kernel driver");
   });
 
   it("names the userspace driver with its version and last retune", () => {
     expect(radioPathLabel(t, { backend: "userspace", radiod_version: "0.3.1", hop_us_last: 2400 })).toBe(
-      "userspace driver 0.3.1 · 2.4 ms retune",
+      "Userspace driver 0.3.1 · 2.4 ms retune",
     );
-    expect(radioPathLabel(t, { backend: "userspace" })).toBe("userspace driver");
+    expect(radioPathLabel(t, { backend: "userspace" })).toBe("Userspace driver");
   });
 });

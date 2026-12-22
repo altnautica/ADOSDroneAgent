@@ -20,7 +20,7 @@ import { BOTTOM_CHROME_CLEARANCE_PX, Z, ZONE_TOP_CLEARANCE_PX } from "@/lib/cock
 import { pluginLayerId } from "@/lib/cockpit-view";
 import { mountablePanels, type ExtensionPanel, type InstalledExtension } from "@/lib/extensions";
 import { computeRenderedRect, pickActiveBatch } from "@/lib/overlay-geometry";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import {
   buildVideoOverlayProps,
   VIDEO_OVERLAY_PROPS_CAPABILITY,

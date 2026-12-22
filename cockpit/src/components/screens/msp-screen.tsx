@@ -13,7 +13,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Field, FieldPanel, OptionSheet, PickerChip, ValueEntry } from "@/components/fc/fc-editors";
+import { OptionSheet, PickerChip, ValueEntry } from "@/components/fc/fc-editors";
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { ActionButton, EmptyNote, ErrorNote } from "@/components/ui/data";
 import { readFailed } from "@/lib/read-failed";
@@ -28,10 +28,9 @@ import { useMspCli, useMspSettings, useMspTelemetry } from "@/hooks/use-msp";
 import { cliCommandRisk, mspSaveBlock, parseEntry, useMspDrafts } from "@/lib/fc-config";
 import type { MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
 import type { MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
-import { gpsFixLabel } from "@ados/web-shared/api/msp/telemetry-decoders.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
-import { DASH, fmtNum, fmtPct, fmtRelativeTime, fmtVoltage } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
+import { MspReadings } from "@ados/web-shared/telemetry/msp-readings.tsx";
 
 function fwLabel(fw: MspVariant): string {
   return fw === "betaflight" ? "Betaflight" : "iNav";
@@ -122,7 +121,7 @@ function SettingsTab({
     return (
       <div className="flex flex-col items-start gap-[0.5rem]">
         <EmptyNote>{t("fc.settings.readFailed")}</EmptyNote>
-        <div className="text-[0.8rem] text-muted-foreground">{error}</div>
+        <div className="text-[0.85rem] text-muted-foreground">{error}</div>
         <ActionButton label={t("cockpit.fc.retry")} onClick={refresh} />
       </div>
     );
@@ -133,7 +132,7 @@ function SettingsTab({
     <div className="flex flex-col gap-[0.15rem] pr-[0.4rem]">
       <ListItem
         headline={t("telemetry.params.all")}
-        trailing={<span className="font-mono text-[0.8rem]">{settings.length}</span>}
+        trailing={<span className="font-mono text-[0.85rem]">{settings.length}</span>}
         selected={category === null}
         onClick={() => {
           setCategory(null);
@@ -146,7 +145,7 @@ function SettingsTab({
           <ListItem
             key={cat}
             headline={<span className="font-mono">{cat}</span>}
-            trailing={<span className="font-mono text-[0.8rem]">{n}</span>}
+            trailing={<span className="font-mono text-[0.85rem]">{n}</span>}
             selected={category === cat}
             onClick={() => {
               setCategory(cat);
@@ -215,9 +214,9 @@ function SettingsTab({
           onFired={() => void save()}
         />
       </div>
-      {dirtyCount > 0 && saveBlock ? <p className="text-[0.8rem] text-warn">{saveBlock}</p> : null}
+      {dirtyCount > 0 && saveBlock ? <p className="text-[0.85rem] text-warn">{saveBlock}</p> : null}
       {dirtyCount > 0 && !saveBlock ? (
-        <p className="text-[0.75rem] text-muted-foreground">{t("cockpit.msp.saveNote")}</p>
+        <p className="text-[0.85rem] text-muted-foreground">{t("cockpit.msp.saveNote")}</p>
       ) : null}
       <div className="min-h-0 flex-1">
         <TwoPane showDetailInPortrait={picked} list={categories} detail={list} />
@@ -236,128 +235,8 @@ function SettingsTab({
 }
 
 function SensorsTab({ firmware }: { firmware: MspVariant }) {
-  const { t } = useTranslation();
-  const { snap: tel, stale } = useMspTelemetry(firmware);
-  const fw = fwLabel(firmware);
-
-  let header: string;
-  let tone = "text-muted-foreground";
-  if (!tel || tel.linkState === "connecting") header = t("fc.msp.connecting", { fw });
-  else if (tel.linkState === "error") {
-    header = tel.error ? t("fc.msp.linkErrorDetail", { error: tel.error }) : t("fc.msp.linkError");
-    tone = "text-err";
-  } else if (tel.linkState === "closed") {
-    header = t("fc.msp.linkClosed");
-    tone = "text-warn";
-  } else if (tel.lastFrameAt == null) header = t("fc.msp.waitingFirstFrame", { fw });
-  else {
-    header = t("fc.msp.live", { fw }) + (stale ? t("fc.msp.stale", { age: fmtRelativeTime(tel.lastFrameAt) }) : "");
-    tone = stale ? "text-warn" : "text-ok";
-  }
-
-  const gps = tel?.gps;
-  const dopKind = gps?.dopKind ?? (firmware === "betaflight" ? "pdop" : "hdop");
-  return (
-    <div className="flex flex-col gap-[0.5rem]">
-      <div className={`text-[0.8rem] ${tone}`}>{header}</div>
-      <div className="grid grid-cols-1 gap-[0.5rem] landscape:grid-cols-3">
-        <FieldPanel title={t("telemetry.sensors.attitude")}>
-          <Field label={t("telemetry.sensors.roll")} value={tel?.attitude ? `${fmtNum(tel.attitude.roll, 1)}°` : DASH} />
-          <Field label={t("telemetry.sensors.pitch")} value={tel?.attitude ? `${fmtNum(tel.attitude.pitch, 1)}°` : DASH} />
-          <Field label={t("telemetry.sensors.yaw")} value={tel?.attitude ? `${fmtNum(tel.attitude.yaw, 0)}°` : DASH} />
-        </FieldPanel>
-        <FieldPanel title={t("telemetry.sensors.battery")}>
-          <Field label={t("telemetry.sensors.voltage")} value={tel?.analog ? fmtVoltage(tel.analog.voltage) : DASH} />
-          <Field
-            label={t("telemetry.sensors.current")}
-            value={tel?.analog ? t("cockpit.fc.amps", { v: fmtNum(tel.analog.amperage, 2) }) : DASH}
-          />
-          <Field label={t("fc.msp.drawn")} value={tel?.analog ? t("cockpit.msp.mah", { v: tel.analog.mAhDrawn }) : DASH} />
-          <Field
-            label={t("fc.msp.rssi")}
-            value={tel?.analog ? fmtPct(Math.max(0, Math.min(100, (tel.analog.rssi / 1023) * 100))) : DASH}
-          />
-        </FieldPanel>
-        <FieldPanel title={t("telemetry.sensors.gps")}>
-          <Field label={t("fc.msp.fix")} value={gps ? gpsFixLabel(gps.fixType, firmware) : DASH} />
-          <Field label={t("telemetry.sensors.sats")} value={gps ? String(gps.numSat) : DASH} />
-          <Field
-            label={dopKind === "pdop" ? t("fc.msp.pdop") : t("telemetry.sensors.hdop")}
-            value={gps?.dop != null ? fmtNum(gps.dop, 2) : DASH}
-          />
-          <Field
-            label={t("telemetry.sensors.position")}
-            value={gps && (gps.lat !== 0 || gps.lon !== 0) ? `${fmtNum(gps.lat, 5)}, ${fmtNum(gps.lon, 5)}` : DASH}
-          />
-          <Field label={t("fc.msp.speed")} value={gps ? t("cockpit.fc.mps", { v: fmtNum(gps.speed / 100, 1) }) : DASH} />
-        </FieldPanel>
-        <FieldPanel title={t("fc.msp.altitudeTitle")}>
-          <Field
-            label={t("fc.msp.altitude")}
-            value={tel?.altitude ? t("cockpit.fc.meters", { v: fmtNum(tel.altitude.altitude, 1) }) : DASH}
-          />
-          <Field
-            label={t("fc.msp.vario")}
-            value={tel?.altitude?.vario != null ? t("cockpit.fc.mps", { v: fmtNum(tel.altitude.vario / 100, 1) }) : DASH}
-          />
-        </FieldPanel>
-        <FieldPanel title={t("fc.msp.statusTitle")}>
-          <Field
-            label={t("telemetry.sensors.armed")}
-            value={
-              tel?.status
-                ? tel.status.armed
-                  ? t("telemetry.sensors.armedValue")
-                  : t("telemetry.sensors.disarmedValue")
-                : DASH
-            }
-          />
-          <Field label={t("fc.msp.cpuLoad")} value={tel?.status ? fmtPct(tel.status.cpuLoad) : DASH} />
-          <Field label={t("fc.msp.cycleTime")} value={tel?.status ? t("cockpit.msp.micros", { v: tel.status.cycleTime }) : DASH} />
-          <Field label={t("fc.msp.i2cErrors")} value={tel?.status ? String(tel.status.i2cErrors) : DASH} />
-          {tel?.status?.hardwareFailure != null ? (
-            <Field
-              label={t("fc.msp.hardware")}
-              value={tel.status.hardwareFailure ? t("fc.msp.fault") : t("fc.msp.healthy")}
-            />
-          ) : null}
-        </FieldPanel>
-        <FieldPanel title={t("telemetry.tabs.sensors")}>
-          {tel?.sensors ? (
-            <div className="flex flex-wrap gap-[0.3rem] pt-[0.2rem]">
-              {tel.sensors.map((s) => (
-                <span
-                  key={s.labelKey}
-                  className={`rounded border px-[0.35rem] py-[0.1rem] text-[0.7rem] uppercase tracking-wider ${
-                    s.present ? "border-ok/40 text-ok" : "border-border text-muted-foreground"
-                  }`}
-                >
-                  {t(s.labelKey)}
-                  {s.present ? "" : t("cockpit.msp.sensorAbsent")}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <div className="text-[0.8rem] text-muted-foreground">{DASH}</div>
-          )}
-        </FieldPanel>
-      </div>
-      <FieldPanel title={t("fc.msp.rcChannels")}>
-        {tel?.rc && tel.rc.length > 0 ? (
-          <div className="grid grid-cols-4 gap-[0.4rem] pt-[0.2rem] landscape:grid-cols-8">
-            {tel.rc.map((v, i) => (
-              <div key={i} className="font-mono text-[0.8rem]">
-                <div className="text-[0.7rem] text-muted-foreground">{t("fc.msp.channel", { n: i + 1 })}</div>
-                <div>{v}</div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="text-[0.8rem] text-muted-foreground">{DASH}</div>
-        )}
-      </FieldPanel>
-    </div>
-  );
+  const { snap, stale } = useMspTelemetry(firmware);
+  return <MspReadings snap={snap} firmware={firmware} stale={stale} />;
 }
 
 function CliTab() {
@@ -375,7 +254,7 @@ function CliTab() {
     return (
       <div className="flex flex-col items-start gap-[0.5rem]">
         <EmptyNote>{cli.phase === "refused" ? t("cockpit.msp.cliRefused") : t("cockpit.msp.cliError")}</EmptyNote>
-        {cli.reason ? <div className="text-[0.8rem] text-muted-foreground">{cli.reason}</div> : null}
+        {cli.reason ? <div className="text-[0.85rem] text-muted-foreground">{cli.reason}</div> : null}
         <ActionButton label={t("cockpit.fc.retry")} onClick={cli.reopen} />
       </div>
     );
@@ -392,7 +271,7 @@ function CliTab() {
     <div className="flex h-full min-h-0 flex-col gap-[0.5rem]">
       <pre
         ref={logRef}
-        className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap rounded-md bg-black/60 p-[0.6rem] font-mono text-[0.8rem] text-surface-foreground"
+        className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap rounded-md bg-black/60 p-[0.6rem] font-mono text-[0.85rem] text-surface-foreground"
       >
         {cli.transcript}
       </pre>
@@ -424,7 +303,7 @@ function CliTab() {
           onFired={() => cli.send("save")}
         />
       </div>
-      {risky ? <p className="text-[0.75rem] text-warn">{t("cockpit.msp.cliRebootNote")}</p> : null}
+      {risky ? <p className="text-[0.85rem] text-warn">{t("cockpit.msp.cliRebootNote")}</p> : null}
     </div>
   );
 }

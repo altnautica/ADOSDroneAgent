@@ -10,5 +10,10 @@ export default {
   presets: [preset],
   darkMode: ["selector", '[data-theme="dark"]'],
   content: ["./index.html", "./src/**/*.{ts,tsx}", "../web-shared/src/**/*.{ts,tsx}"],
+  theme: {
+    // Framed screens are read at arm's length on a small panel: the smallest
+    // text step, the shared components' included, is 0.85 rem.
+    extend: { fontSize: { xs: ["0.85rem", { lineHeight: "1.15rem" }] } },
+  },
   plugins: [animate],
 } satisfies Config;

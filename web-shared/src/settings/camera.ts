@@ -1,5 +1,5 @@
-// The Camera settings page model: the legal clockwise rotations the camera
-// config key accepts, and the flip keys.
+// The Camera settings model: the picture size and codec the encoder sends, the
+// legal clockwise rotations and the flip keys.
 
 export const ROTATIONS = ["0", "90", "180", "270"] as const;
 export type Rotation = (typeof ROTATIONS)[number];
@@ -11,7 +11,42 @@ export const ROTATION_HINT = {
   "270": "settings.camera.rotation270",
 } as const satisfies Record<Rotation, string>;
 
+/** `video.camera` as the config carries it. */
+export interface CameraBlock {
+  source?: string;
+  codec?: string;
+  width?: number;
+  height?: number;
+  rotation?: number;
+  hflip?: boolean;
+  vflip?: boolean;
+}
+
+/** The one codec the encoder can send. */
+export const ENCODER_CODEC = "h264";
+
+const FRAME_SIZES = ["640x480", "1280x720", "1920x1080", "2560x1440", "3840x2160"] as const;
+
+/** The stored picture size as `WxH`, or null while either side is unknown. */
+export function frameSize(c: Pick<CameraBlock, "width" | "height">): string | null {
+  return c.width && c.height ? `${c.width}x${c.height}` : null;
+}
+
+/** The sizes to offer: the common ones, and the stored one when it is another. */
+export function frameSizeOptions(c: Pick<CameraBlock, "width" | "height">): readonly string[] {
+  const now = frameSize(c);
+  return now === null || (FRAME_SIZES as readonly string[]).includes(now) ? FRAME_SIZES : [now, ...FRAME_SIZES];
+}
+
+export function parseFrameSize(v: string): { width: number; height: number } | null {
+  const m = /^(\d+)x(\d+)$/.exec(v);
+  return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
+}
+
 export const CAMERA_KEYS = {
+  codec: "video.camera.codec",
+  width: "video.camera.width",
+  height: "video.camera.height",
   rotation: "video.camera.rotation",
   hflip: "video.camera.hflip",
   vflip: "video.camera.vflip",

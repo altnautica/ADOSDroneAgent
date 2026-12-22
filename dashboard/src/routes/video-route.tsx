@@ -3,17 +3,19 @@ import { ReadErrorCard } from "@/components/read-error-card";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { PageShell } from "@/components/page-shell";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
 import { LinkTuningCard } from "@/components/panels/link-tuning-card";
+import { RecorderCard } from "@/components/panels/recorder-card";
 import { VideoPanel } from "@/components/panels/video-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useResource } from "@/hooks/use-resource";
 import { assignmentRows, showsLongRangeRadio } from "@/lib/video-page";
 import { fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
 import { capturedLabel, fetchSnapshot } from "@ados/web-shared/api/snapshot.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
 interface VideoCamerasResponse {
   cameras: Array<{
@@ -136,8 +138,8 @@ export function VideoRoute() {
   return (
     <PageShell
       title={t("video.panel.title")}
-      blurb={t("video.route.blurb")}
-      rightAction={
+      help={t("video.route.blurb")}
+      actions={
         <div className="flex items-center gap-2">
           {snapshotAt && (
             <span className="text-xs font-mono text-muted-foreground">
@@ -153,9 +155,13 @@ export function VideoRoute() {
         </div>
       }
     >
-      <VideoPanel />
+      <div className="card-grid-full">
+        <VideoPanel />
+      </div>
+      {error && <p className="card-grid-full text-sm text-destructive">{error}</p>}
 
-      <div className="grid gap-4 md:grid-cols-2">
+        <RecorderCard />
+
         <Card>
           <CardHeader>
             <CardTitle>{t("video.route.encoder")}</CardTitle>
@@ -164,19 +170,11 @@ export function VideoRoute() {
             {configError ? (
               <ReadErrorCard message={t("video.route.configError", { error: configError })} />
             ) : (
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-              <div className="text-xs text-muted-foreground">{t("video.fields.codec")}</div>
-              <div className="font-mono">{enc?.codec ?? "—"}</div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.resolution")}</div>
-              <div className="font-mono">
-                {enc?.width && enc?.height ? `${enc.width}×${enc.height}` : "—"}
-              </div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.fps")}</div>
-              <div className="font-mono">
-                {enc?.fps != null ? fmtNum(enc.fps, 0) : "—"}
-              </div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.bitrate")}</div>
-              <div className="font-mono">{fmtBitrate(enc?.bitrate_kbps ?? null)}</div>
+            <div>
+              <StatRow label={t("video.fields.codec")} value={enc?.codec ?? "—"} />
+              <StatRow label={t("video.fields.resolution")} value={enc?.width && enc?.height ? `${enc.width}×${enc.height}` : "—"} />
+              <StatRow label={t("video.fields.fps")} value={enc?.fps != null ? fmtNum(enc.fps, 0) : "—"} />
+              <StatRow label={t("video.fields.bitrate")} value={fmtBitrate(enc?.bitrate_kbps ?? null)} />
             </div>
             )}
           </CardContent>
@@ -191,29 +189,18 @@ export function VideoRoute() {
             {configError ? (
               <ReadErrorCard message={t("video.route.configError", { error: configError })} />
             ) : (
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-              <div className="text-xs text-muted-foreground">{t("wfb.fields.channel")}</div>
-              <div className="font-mono">{radio?.channel ?? "—"}</div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.band")}</div>
-              <div className="font-mono">{radio?.band ?? "—"}</div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.mcsIndex")}</div>
-              <div className="font-mono">{radio?.mcs_index ?? "—"}</div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.fecRatio")}</div>
-              <div className="font-mono">{fecRatio}</div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.adaptiveBitrate")}</div>
-              <div className="font-mono">
-                {adaptive?.adaptive_bitrate_enabled == null
+            <div>
+              <StatRow label={t("wfb.fields.channel")} value={radio?.channel ?? "—"} />
+              <StatRow label={t("video.fields.band")} value={radio?.band ?? "—"} />
+              <StatRow label={t("video.fields.mcsIndex")} value={radio?.mcs_index ?? "—"} />
+              <StatRow label={t("video.fields.fecRatio")} value={fecRatio} />
+              <StatRow label={t("video.fields.adaptiveBitrate")} value={adaptive?.adaptive_bitrate_enabled == null
                   ? "—"
                   : adaptive.adaptive_bitrate_enabled
                     ? t("video.fields.on")
-                    : t("video.fields.off")}
-              </div>
-              <div className="text-xs text-muted-foreground">{t("wfb.fields.txPower")}</div>
-              <div className="font-mono">
-                {radio?.tx_power_dbm != null ? `${radio.tx_power_dbm} dBm` : "—"}
-              </div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.preset")}</div>
-              <div className="font-mono">{radio?.preset ?? "—"}</div>
+                    : t("video.fields.off")} />
+              <StatRow label={t("wfb.fields.txPower")} value={radio?.tx_power_dbm != null ? `${radio.tx_power_dbm} dBm` : "—"} />
+              <StatRow label={t("video.fields.preset")} value={radio?.preset ?? "—"} />
             </div>
             )}
           </CardContent>
@@ -236,19 +223,11 @@ export function VideoRoute() {
             <CardTitle>{t("video.route.latency")}</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-              <div className="text-xs text-muted-foreground">{t("video.fields.latest")}</div>
-              <div className="font-mono">
-                {latencyMs != null ? `${fmtNum(latencyMs, 0)} ms` : "—"}
-              </div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.ewma")}</div>
-              <div className="font-mono">
-                {ewma != null ? `${fmtNum(ewma, 0)} ms` : "—"}
-              </div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.samples")}</div>
-              <div className="font-mono">{samples}</div>
-              <div className="text-xs text-muted-foreground">{t("video.fields.source")}</div>
-              <div className="font-mono">{latency.data?.source ?? "—"}</div>
+            <div>
+              <StatRow label={t("video.fields.latest")} value={latencyMs != null ? `${fmtNum(latencyMs, 0)} ms` : "—"} />
+              <StatRow label={t("video.fields.ewma")} value={ewma != null ? `${fmtNum(ewma, 0)} ms` : "—"} />
+              <StatRow label={t("video.fields.samples")} value={samples} />
+              <StatRow label={t("video.fields.source")} value={latency.data?.source ?? "—"} />
             </div>
           </CardContent>
         </Card>
@@ -301,11 +280,6 @@ export function VideoRoute() {
             )}
           </CardContent>
         </Card>
-      </div>
-
-      {error && (
-        <p className="text-sm text-destructive">{error}</p>
-      )}
     </PageShell>
   );
 }

@@ -35,10 +35,9 @@ const noop = () => {};
 const write = async () => ({ ok: true }) as never;
 
 describe("schema-driven settings", () => {
-  it("knows all four secret fields from the schema", () => {
+  it("knows the secret fields from the schema", () => {
     expect(secrets.sort()).toEqual([
       "network.hotspot.password",
-      "network.wifi_client.password",
       "security.api.api_key",
       "security.hmac_secret",
     ]);

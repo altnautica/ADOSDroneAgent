@@ -9,7 +9,7 @@
 
 import { useEffect } from "react";
 
-import { pollLoop } from "@/hooks/use-status-poll";
+import { pollLoop } from "@ados/web-shared/poll-loop.ts";
 import { flushQueuedStops } from "@/lib/skill-runner";
 import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { useExtensionsStore } from "@/stores/extensions-store";

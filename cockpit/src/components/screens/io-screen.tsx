@@ -2,21 +2,21 @@
 // controller primary moves RC input to it, so it fires from a guarded button;
 // Bluetooth discovery and pairing are plain actions.
 
-import { getArmedReading, radioWriteBlock } from "@/lib/radio-gate";
+import { getArmedReading, radioWriteBlock } from "@ados/web-shared/api/radio-gate.ts";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Bluetooth, Gamepad2, Monitor, RefreshCw } from "lucide-react";
+import { Bluetooth, Gamepad2, RefreshCw } from "lucide-react";
 
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
-import { ActionButton, EmptyNote, ErrorNote, Row, StaleBadge } from "@/components/ui/data";
+import { ActionButton, EmptyNote, ErrorNote, StaleBadge } from "@/components/ui/data";
 import { readFailed } from "@/lib/read-failed";
+import { KioskSettings } from "@/components/settings/kiosk-settings";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { ListItem } from "@/components/ui/list-item";
 import {
   BT_SCAN_SECONDS,
   canMakePrimary,
   forgetBt,
-  getDisplay,
   getGamepads,
   getPairedBt,
   pairBt,
@@ -24,9 +24,8 @@ import {
   setPrimaryGamepad,
   unpairedFound,
   type BtDevice,
-} from "@/lib/io-model";
+} from "@ados/web-shared/api/ground-io.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
-import { DASH } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 
@@ -38,7 +37,6 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
   const [found, setFound] = useState<BtDevice[] | null>(null);
 
   const gamepads = useResource(useCallback((s: AbortSignal) => getGamepads(s), []), 5_000, { enabled: tab === 0 });
-  const display = useResource(useCallback((s: AbortSignal) => getDisplay(s), []), 10_000, { enabled: tab === 1 });
   const paired = useResource(useCallback((s: AbortSignal) => getPairedBt(s), []), 15_000, { enabled: tab === 2 });
   const armed = useResource(useCallback((s: AbortSignal) => getArmedReading(s), []), 1_000, { enabled: tab === 0 || tab === 2 });
   // Making a pad primary, or forgetting a paired controller, moves or drops
@@ -101,7 +99,7 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
       ) : (
         <div className="flex flex-col gap-[0.3rem]">
           {armedBlock && pads.devices.length > 1 ? (
-            <p className="text-[0.8rem] text-warn">{t(`cockpit.radio.${armedBlock}`)}</p>
+            <p className="text-[0.85rem] text-warn">{t(`cockpit.radio.${armedBlock}`)}</p>
           ) : null}
           {pads.devices.map((pad) => (
             <ListItem
@@ -111,7 +109,7 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
               supporting={pad.path ?? pad.deviceId}
               trailing={
                 pad.deviceId === pads.primaryId ? (
-                  <span className="text-[0.8rem] font-medium text-ok">{t("io.gamepads.primary")}</span>
+                  <span className="text-[0.85rem] font-medium text-ok">{t("io.gamepads.primary")}</span>
                 ) : (
                   <GuardedButton
                     label={t("io.gamepads.makePrimary")}
@@ -126,18 +124,7 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
         </div>
       );
   } else if (tab === 1) {
-    const d = display.data;
-    body = !display.ready ? (
-      <EmptyNote>{t("io.display.loading")}</EmptyNote>
-    ) : !d ? (
-      <EmptyNote>{t("io.display.readFailed")}</EmptyNote>
-    ) : (
-      <div className="flex flex-col gap-[0.3rem]">
-        <Row left={<Monitor className="h-[1rem] w-[1rem]" aria-hidden />} label={t("io.display.kiosk")} value={d.kioskEnabled ? t("io.display.on") : t("io.display.off")} />
-        <Row label={t("io.display.resolution")} value={d.resolution ?? DASH} />
-        <Row label={t("io.display.target")} value={d.kioskTargetUrl ?? t("io.display.default")} />
-      </div>
-    );
+    body = <KioskSettings />;
   } else {
     const list = paired.data ?? [];
     const nearby = found ? unpairedFound(found, list) : null;
@@ -149,7 +136,7 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
           onClick={scan}
           busy={scanning}
         />
-        <h2 className="pt-[0.4rem] text-[0.75rem] font-medium uppercase tracking-wider text-muted-foreground">
+        <h2 className="pt-[0.4rem] text-[0.85rem] font-medium text-muted-foreground">
           {t("io.bluetooth.pairedHeading")}
         </h2>
         {readFailed(paired) ? (
@@ -158,7 +145,7 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
           <EmptyNote>{t("io.bluetooth.noPaired")}</EmptyNote>
         ) : (
           <>
-            {armedBlock ? <p className="text-[0.8rem] text-warn">{t(`cockpit.radio.${armedBlock}`)}</p> : null}
+            {armedBlock ? <p className="text-[0.85rem] text-warn">{t(`cockpit.radio.${armedBlock}`)}</p> : null}
             {list.map((d) => (
               <ListItem
                 key={d.mac}
@@ -166,7 +153,7 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
                 supporting={[d.mac, d.type].filter(Boolean).join(" · ")}
                 trailing={
                   <span className="flex items-center gap-[0.4rem]">
-                    <span className={d.connected ? "text-[0.8rem] text-ok" : "text-[0.8rem] text-muted-foreground"}>
+                    <span className={d.connected ? "text-[0.85rem] text-ok" : "text-[0.85rem] text-muted-foreground"}>
                       {d.connected ? t("io.bluetooth.connected") : t("io.bluetooth.paired")}
                     </span>
                     <GuardedButton
@@ -183,7 +170,7 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
         )}
         {nearby ? (
           <>
-            <h2 className="pt-[0.4rem] text-[0.75rem] font-medium uppercase tracking-wider text-muted-foreground">
+            <h2 className="pt-[0.4rem] text-[0.85rem] font-medium text-muted-foreground">
               {t("io.bluetooth.foundNearby")}
             </h2>
             {nearby.length === 0 ? (
@@ -205,20 +192,19 @@ export function IoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
   }
 
   return (
-    <ConsoleScaffold stale={gamepads.stale || display.stale || paired.stale}
+    <ConsoleScaffold stale={gamepads.stale || paired.stale}
       title={t("io.route.title")}
       tabs={[t("io.gamepads.title"), t("io.display.title"), t("io.bluetooth.title")]}
       selectedTab={tab}
       onSelectTab={setTab}
       actions={
         <div className="flex items-center gap-[0.4rem]">
-          <StaleBadge stale={gamepads.stale || display.stale || paired.stale} />
+          <StaleBadge stale={gamepads.stale || paired.stale} />
           <ActionButton
             label={t("io.route.refresh")}
             icon={RefreshCw}
             onClick={() => {
               gamepads.refresh();
-              display.refresh();
               paired.refresh();
             }}
           />

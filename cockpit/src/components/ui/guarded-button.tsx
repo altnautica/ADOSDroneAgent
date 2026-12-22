@@ -9,7 +9,7 @@ import type { LucideIcon } from "lucide-react";
 
 import { useHold } from "@/hooks/use-hold";
 import { GUARD_HOLD_MS, GUARD_WINDOW_MS } from "@/lib/skills";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export interface GuardedButtonProps {
   label: string;

@@ -48,7 +48,7 @@ import {
   type LatLon,
 } from "@/lib/minimap-geometry";
 import { useTrackStore } from "@/stores/track-store";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { useMissionRoute } from "@/lib/mission-route";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { fmtDistance } from "@ados/web-shared/hud/format.ts";
@@ -127,7 +127,7 @@ export function MiniMap({ className }: { className?: string } = {}) {
         style={{ top: zoned ? Math.max(insetTop, CARD_HIT_INSET_PX) : insetTop, fontSize: labelPx }}
         data-testid="minimap-header"
       >
-        <span className="pt-[2px] uppercase tracking-wide text-muted-foreground">
+        <span className="pt-[2px] text-muted-foreground">
           {local ? specText(reason === "pinned" ? "minimap.local" : "minimap.local_no_gps") : specText("cockpit.card.map")}
         </span>
         {/* Apart enough that the two 48 px hit areas do not overlap. */}

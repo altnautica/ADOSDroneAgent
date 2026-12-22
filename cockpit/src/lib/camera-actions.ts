@@ -13,7 +13,7 @@
 // recorder on a ground station). Without video every camera button except a
 // vehicle camera's is unavailable and says so.
 
-import { startNodeRecording, startRecording, stopNodeRecording, stopRecording } from "@/lib/api";
+import { startRecording, stopRecording } from "@ados/web-shared/api/recording.ts";
 import { isDemoMode } from "@/lib/utils";
 import { ApiError, apiFetch, errorDetail } from "@ados/web-shared/api-fetch.ts";
 import { registerCockpitActions, runCockpitAction } from "@/lib/cockpit-actions";
@@ -454,8 +454,7 @@ export async function toggleRecording(groundStation: boolean): Promise<void> {
   const s = useStatusStore.getState().status;
   const recording = s?.recording === true || s?.video?.recording === true;
   try {
-    if (groundStation) await (recording ? stopRecording() : startRecording());
-    else await (recording ? stopNodeRecording() : startNodeRecording());
+    await (recording ? stopRecording(groundStation) : startRecording(groundStation));
   } catch {
     // The next status poll keeps the shutter honest (the agent's real state).
   } finally {

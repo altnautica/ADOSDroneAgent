@@ -6,10 +6,12 @@ import { ReadErrorCard } from "@/components/read-error-card";
 import { ConfigToggle } from "@/components/settings/config-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 import { useConfig } from "@/hooks/use-config";
 import { getMacAdapters, pinMac, unpinMac, type MacAdapter } from "@ados/web-shared/api/mac-pin.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 const ADAPTERS_KEY = ["mac-adapters"] as const;
 
@@ -24,15 +26,6 @@ function StateBadge({ state }: { state: string }) {
     <Badge variant={variant}>
       {state}
     </Badge>
-  );
-}
-
-function StatRow({ label, value, mono = true }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <span className="text-[11px] text-muted-foreground">{label}</span>
-      <span className={`shrink-0 text-xs ${mono ? "font-mono" : ""}`}>{value}</span>
-    </div>
   );
 }
 
@@ -55,12 +48,12 @@ function AdapterCard({
 
   return (
     <Card>
-      <CardContent className="pt-4 pb-4 space-y-2">
+      <CardContent className="space-y-2 pt-4">
         <div className="flex items-center justify-between gap-3">
           <span className="font-mono text-sm">{title}</span>
           <StateBadge state={state} />
         </div>
-        <div className="space-y-1">
+        <div>
           {adapter.vidpid && <StatRow label={t("settingsMore.macPin.chipset")} value={adapter.vidpid} />}
           {adapter.pinnedMac && <StatRow label={t("settingsMore.macPin.pinnedMac")} value={adapter.pinnedMac} />}
           {adapter.lastSeenMac && adapter.lastSeenMac !== adapter.pinnedMac && (
@@ -69,7 +62,7 @@ function AdapterCard({
           {adapter.source && <StatRow label={t("settingsMore.macPin.source")} value={adapter.source} mono={false} />}
         </div>
         {adapter.deferredReason && (
-          <p className="text-[11px] text-warn">{t("settingsMore.macPin.deferred", { reason: adapter.deferredReason })}</p>
+          <p className="text-xs text-warn">{t("settingsMore.macPin.deferred", { reason: adapter.deferredReason })}</p>
         )}
         {state === "candidate" && (
           <div className="flex items-center gap-3 pt-1">
@@ -81,7 +74,7 @@ function AdapterCard({
             >
               {busy ? t("settingsMore.macPin.pinning") : t("settingsMore.macPin.pinNextBoot")}
             </Button>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {t("settingsMore.macPin.pinHint")}
             </span>
           </div>
@@ -96,7 +89,7 @@ function AdapterCard({
             >
               {busy ? t("settingsMore.macPin.removing") : t("settingsMore.macPin.unpin")}
             </Button>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {t("settingsMore.macPin.unpinHint")}
             </span>
           </div>
@@ -155,12 +148,12 @@ export function MacPinSettings() {
   const list = adapters.data?.adapters;
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       {config.isError && (
         <ReadErrorCard message={t("cockpit.readFailed.config")} onRetry={() => void config.refetch()} />
       )}
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-5">
+        <CardContent className="pt-4 space-y-5">
           <ConfigToggle
             configKey="network.mac_pin.enabled"
             label={t("settingsMore.macPin.autoPinLabel")}
@@ -178,37 +171,27 @@ export function MacPinSettings() {
         </CardContent>
       </Card>
 
-      <div className="space-y-2">
-        <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-          {t("settingsMore.macPin.trackedAdapters")}
-        </div>
-        {adapters.isError ? (
-          <ReadErrorCard message={t("settingsMore.macPin.readError")} onRetry={() => void adapters.refetch()} />
-        ) : adapters.isLoading ? (
-          <p className="text-[11px] text-muted-foreground">{t("settingsMore.macPin.reading")}</p>
-        ) : !list || list.length === 0 ? (
-          <p className="text-[11px] text-muted-foreground">
-            {t("settingsMore.macPin.empty")}
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {list.map((a, idx) => (
-              <AdapterCard
-                key={a.usbPath || a.name || a.vidpid || String(idx)}
-                adapter={a}
-                onPin={onPin}
-                onUnpin={onUnpin}
-                busyIface={busyIface}
-              />
-            ))}
-            {list.some((a) => a.pinnedMac) && (
-              <p className="text-[11px] text-muted-foreground">
-                {t("settingsMore.macPin.pinnedFooter")}
-              </p>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+      <h2 className="card-grid-full text-sm font-medium">{t("settingsMore.macPin.trackedAdapters")}</h2>
+      {adapters.isError ? (
+        <ReadErrorCard message={t("settingsMore.macPin.readError")} onRetry={() => void adapters.refetch()} />
+      ) : adapters.isLoading ? (
+        <p className="text-xs text-muted-foreground">{t("settingsMore.macPin.reading")}</p>
+      ) : !list || list.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t("settingsMore.macPin.empty")}</p>
+      ) : (
+        list.map((a, idx) => (
+          <AdapterCard
+            key={a.usbPath || a.name || a.vidpid || String(idx)}
+            adapter={a}
+            onPin={onPin}
+            onUnpin={onUnpin}
+            busyIface={busyIface}
+          />
+        ))
+      )}
+      {list?.some((a) => a.pinnedMac) ? (
+        <p className="card-grid-full text-xs text-muted-foreground">{t("settingsMore.macPin.pinnedFooter")}</p>
+      ) : null}
+    </CardGrid>
   );
 }

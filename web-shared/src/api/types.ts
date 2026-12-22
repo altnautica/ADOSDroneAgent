@@ -2,6 +2,7 @@
 // have no generated type yet. The setup-status types are generated from the
 // agent's response schemas into `@/shared/agent-api.generated`.
 
+import type { CameraBlock } from "../settings/camera";
 import type { RemoteAccessSummary } from "../agent-api.generated";
 import type { PairRearm } from "../hud/status-pill";
 
@@ -105,6 +106,9 @@ export interface AgentHeartbeat {
    *  An MSP FC (Betaflight/iNav) never emits a MAVLink heartbeat, so `fc_connected`
    *  stays false while `fcReachable` is true. */
   fcReachable?: boolean;
+  /** Whether the board has an inference accelerator, and its rated TOPS. */
+  hasAccelerator?: boolean;
+  npuTops?: number;
 }
 
 // /api/v1/network/client/* — Wi-Fi client surface
@@ -196,6 +200,16 @@ export interface WfbStatus {
   radiod_version?: string | null;
   /** The radio's own measure of its last channel change, microseconds. */
   hop_us_last?: number | null;
+  /** The agent's one-word diagnosis of the link. */
+  link_diag?: string | null;
+  /** Frames heard and frames that failed to decrypt, per second. */
+  packets_all?: number | null;
+  decrypt_errors?: number | null;
+  /** Packets a ground station's receiver passed on to its video pipeline. */
+  fanout_forwarded?: number | null;
+  rx_silent_seconds?: number | null;
+  adapter_chipset?: string | null;
+  adapter_injection_ok?: boolean | null;
 }
 
 // Loose shape — the agent returns a Pydantic dump with secrets redacted.
@@ -203,6 +217,7 @@ export interface WfbStatus {
 // fields. Everything else is opaque pass-through and ignored.
 export interface AgentConfig {
   agent?: {
+    name?: string;
     profile?: string;
     // Injected by GET /api/config from the /etc/ados/board_override file the
     // HAL detector reads; empty string = auto-detect.
@@ -229,7 +244,6 @@ export interface AgentConfig {
     role?: string;
   };
   network?: {
-    wifi_client?: { ssid?: string };
     hotspot?: { enabled?: boolean };
     cellular?: { enabled?: boolean; apn?: string };
     mac_pin?: { enabled?: boolean; apply_live_allowed?: boolean };
@@ -246,12 +260,12 @@ export interface AgentConfig {
       allow_ppps?: boolean;
       cold_boot_enum_aid?: boolean;
     };
-    camera?: {
-      // Image-orientation transforms applied before encode (see the Camera
-      // settings page). rotation is clockwise degrees ∈ {0,90,180,270}.
-      rotation?: number;
-      hflip?: boolean;
-      vflip?: boolean;
+    camera?: CameraBlock;
+    wfb?: {
+      fleet_id?: number;
+      fleet_slot?: number;
+      band?: string;
+      auto_hop_enabled?: boolean;
     };
   };
   // GET /api/config redacts secrets: api_key comes back as the "***" sentinel

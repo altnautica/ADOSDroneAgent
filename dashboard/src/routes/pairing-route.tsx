@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import {
   useDecidePhoneInvite,
   usePairingInfo,
@@ -15,6 +15,9 @@ import {
   useUnpair,
 } from "@/hooks/use-pairing";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
+import { HelpTip } from "@ados/web-shared/ui/help-tip.tsx";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 import { nodeSubject } from "@ados/web-shared/enum-labels.ts";
 
 /** The address Mission Control adds this node by, with a copy button. */
@@ -61,12 +64,10 @@ function PhoneReceiversCard() {
         <CardTitle className="flex items-center gap-2">
           <Smartphone className="h-3.5 w-3.5" />
           {t("pairing.phones.title")}
+          <HelpTip label={t("common.about", { topic: t("pairing.phones.title") })}>{t("pairing.phones.description")}</HelpTip>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <p className="text-sm text-muted-foreground">
-          {t("pairing.phones.description")}
-        </p>
         {invites.isError && !invites.data && (
           <p className="text-xs text-destructive">{t("pairing.phones.readError")}</p>
         )}
@@ -129,20 +130,13 @@ export function PairingRoute() {
   const paired = info.data?.paired === true;
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <header>
-        <h1 className="text-xl font-semibold tracking-tight">{t("pairing.page.title")}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t("pairing.page.blurb", { subject })}
-        </p>
-      </header>
-
+    <PageShell title={t("pairing.page.title")} help={t("pairing.page.blurb", { subject })}>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center justify-between">
             <span className="flex items-center gap-2">
               <Link2 className="h-3.5 w-3.5" />
-              {t("pairing.page.title")}
+              {t("pairing.page.ownerCard")}
             </span>
             {paired && (
               <Button
@@ -168,16 +162,11 @@ export function PairingRoute() {
             (paired ? (
               <div className="space-y-2">
                 <Badge variant="success">{t("pairing.page.paired")}</Badge>
-                <div className="grid grid-cols-[110px_1fr] gap-y-1 text-sm">
-                  <span className="text-xs text-muted-foreground">{t("pairing.page.owner")}</span>
-                  <span className="font-mono truncate">{info.data.owner_id ?? "—"}</span>
-                  <span className="text-xs text-muted-foreground">{t("pairing.page.paired")}</span>
-                  <span className="font-mono">
-                    {info.data.paired_at != null
-                      ? new Date(info.data.paired_at * 1000).toLocaleString()
-                      : "—"}
-                  </span>
-                </div>
+                <StatRow label={t("pairing.page.owner")} value={info.data.owner_id ?? "—"} />
+                <StatRow
+                  label={t("pairing.page.paired")}
+                  value={info.data.paired_at != null ? new Date(info.data.paired_at * 1000).toLocaleString() : "—"}
+                />
               </div>
             ) : (
               <div className="space-y-2">
@@ -231,6 +220,6 @@ export function PairingRoute() {
         destructive
         onConfirm={() => armedPrompt?.resolve(true)}
       />
-    </div>
+    </PageShell>
   );
 }

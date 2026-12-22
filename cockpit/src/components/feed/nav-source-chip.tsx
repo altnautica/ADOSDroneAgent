@@ -13,7 +13,7 @@ import { useNavSource } from "@/hooks/use-nav-source";
 import { useWidthClass } from "@/hooks/use-width-class";
 import { CHROME_TOKENS } from "@/lib/chrome-tokens";
 import { HIT_AREA } from "@/lib/flight-layout";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { navSourceTextEn, type NavSourceKind, type NavTone } from "@ados/web-shared/hud/nav-source.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { severityTextColor } from "@ados/web-shared/hud/status-pill.ts";

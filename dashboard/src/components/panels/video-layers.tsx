@@ -2,8 +2,8 @@
 // layer engine at the Route level (AR route and motion items, obstacles),
 // plus the depth and surfaces layers when their toggle is on (off by
 // default, as `layers.json` defaults them). Frames come from the shared
-// nav-status poll (5 Hz while this panel is mounted). While the panel shows
-// live video the poll carries the view lease `?view=main:<layers>`, so the
+// nav-status poll, at 5 Hz while this panel shows live video. Meanwhile
+// the poll carries the view lease `?view=main:<layers>`, so the
 // agent computes these layers for the primary camera only while this panel
 // watches; a toggled-on depth or surfaces layer joins the same lease and
 // holds a vision demand lease of its kind, which is what makes the engine run
@@ -17,7 +17,7 @@ import { useEffect, useRef } from "react";
 
 import { useNavLease, useNavStatus, useNavVideoPanel } from "@/hooks/use-nav-status";
 import { holdLayerDemand, LEASED_LAYERS, layersViewQuery, type DemandKind } from "@/lib/video-layer-lease";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import {
   parseArFrame,
@@ -65,7 +65,7 @@ export function VideoLayers({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<{ engine: LayerEngine; store: LayerFrameStore; mission: string } | null>(null);
   const view = layersViewQuery(toggles, cameraId);
-  useNavVideoPanel();
+  useNavVideoPanel(active);
   useNavLease(active ? view : null);
   useLayerDemand("depth", active && toggles.depth === true, cameraId);
   useLayerDemand("surfaces", active && toggles.surfaces === true, cameraId);
@@ -206,10 +206,10 @@ export function CameraSelect({
 }) {
   if (options.length < 2) return null;
   return (
-    <label className="inline-flex items-center gap-1.5 text-xs">
+    <label className="inline-flex items-center gap-1.5 text-xs max-md:min-h-11">
       <span className="text-muted-foreground">{label}</span>
       <select
-        className="h-7 rounded-md border border-border bg-background px-2 text-xs"
+        className="h-7 rounded-md border border-border bg-background px-2 text-xs max-md:h-11"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         data-testid="camera-select"
@@ -237,8 +237,8 @@ export function GimbalBadge() {
   return (
     <span
       className={cn(
-        "rounded border px-1.5 py-0.5 text-[11px] uppercase tracking-wider",
-        available ? "border-ok/40 text-ok" : "border-border text-muted-foreground",
+        "rounded border px-1.5 py-0.5 text-xs",
+        available ? "border-border text-foreground" : "border-border text-muted-foreground",
       )}
       data-testid="gimbal-badge"
       data-available={available}

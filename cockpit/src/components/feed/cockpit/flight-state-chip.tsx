@@ -23,7 +23,7 @@ import { useFlightChip, useFreshPilot } from "@/hooks/use-pilot";
 import { chipBlockingAlerts, chipButton, chipFullText, chipLines, chipLineTextColor } from "@/lib/chip-view";
 import { popoverStyle } from "@/lib/chrome-tokens";
 import { CHIP_MAX_FRAC, HIT_AREA } from "@/lib/flight-layout";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { useChromeScale } from "@/lib/ui-scale";
 import { CHROME_ALERT_SKIN } from "@ados/web-shared/hud/alert-centre.ts";
 import { AlertRow } from "@ados/web-shared/hud/alert-rows.tsx";

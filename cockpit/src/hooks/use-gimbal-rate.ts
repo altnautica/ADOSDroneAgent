@@ -9,6 +9,7 @@ import { create } from "zustand";
 
 import { createGimbalRateSender, gimbalRateAvailability, sendGimbalRate, type GimbalRateSender } from "@/lib/gimbal-rate";
 import { useInputStore } from "@/stores/input-store";
+import { pollLoop } from "@ados/web-shared/poll-loop.ts";
 
 const AVAILABILITY_POLL_MS = 5000;
 
@@ -30,18 +31,14 @@ export function useGimbalAvailable(enabled: boolean): boolean {
   const [available, setAvailable] = useState(false);
   useEffect(() => {
     if (!enabled) return;
-    const ac = new AbortController();
-    const poll = () =>
-      gimbalRateAvailability(ac.signal).then(
-        (a) => setAvailable(a.available),
-        () => setAvailable(false),
-      );
-    void poll();
-    const id = setInterval(() => void poll(), AVAILABILITY_POLL_MS);
-    return () => {
-      clearInterval(id);
-      ac.abort();
-    };
+    return pollLoop(
+      (signal) =>
+        gimbalRateAvailability(signal).then(
+          (a) => setAvailable(a.available),
+          () => setAvailable(false),
+        ),
+      () => AVAILABILITY_POLL_MS,
+    );
   }, [enabled]);
   return enabled && available;
 }

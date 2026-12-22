@@ -13,13 +13,14 @@ import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import { useNow } from "@/hooks/use-now";
 import { useResource } from "@/hooks/use-resource";
 import { ApiError } from "@ados/web-shared/api-fetch.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { UPLINK_PATH, takeBackUplink, uplinkView } from "@ados/web-shared/api/uplink-handover.ts";
 import { fmtRelativeTime } from "@ados/web-shared/format.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
 const UPLINK_KEY = "gs-uplink";
 const UPLINK_POLL_MS = 2_000;
@@ -30,7 +31,7 @@ export function UplinkHandoverPanel() {
   const read = useResource<{ uplink?: unknown }>(UPLINK_KEY, UPLINK_PATH, UPLINK_POLL_MS);
   const [confirming, setConfirming] = useState(false);
   // "Last heard" ages with the clock between polls.
-  useNow(1_000);
+  useNow();
 
   if (read.error instanceof ApiError && read.error.status === 404) return null;
   if (read.data === undefined) return null;
@@ -80,11 +81,8 @@ export function UplinkHandoverPanel() {
         ) : view.state === "standby" ? (
           <>
             <p className="text-xs text-muted-foreground">{t("wfb.uplink.standbyHint", { holder })}</p>
-            <div className="grid grid-cols-2 gap-x-4 text-sm">
-              <div className="text-xs text-muted-foreground">{t("wfb.uplink.lastHeard")}</div>
-              <div className="font-mono">
-                {view.lastBeaconMs === null ? t("wfb.uplink.notHeard") : fmtRelativeTime(view.lastBeaconMs)}
-              </div>
+            <div>
+              <StatRow label={t("wfb.uplink.lastHeard")} value={view.lastBeaconMs === null ? t("wfb.uplink.notHeard") : fmtRelativeTime(view.lastBeaconMs)} />
             </div>
             <Button variant="destructive" size="sm" onClick={() => setConfirming(true)}>
               {t("wfb.uplink.takeBack")}

@@ -1,24 +1,23 @@
 import { Network as NetworkIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { useStatus } from "@/hooks/use-status";
+import { useNow } from "@/hooks/use-now";
+import { STATUS_POLL_MS, useStatus } from "@/hooks/use-status";
+import { DASH, fmtDbm } from "@ados/web-shared/format.ts";
+import { readNotice } from "@ados/web-shared/home-cards.ts";
 import { uplinkKindLabel } from "@ados/web-shared/state-labels.ts";
-import { fmtDbm } from "@ados/web-shared/format.ts";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
 export function NetworkPanel() {
   const { t } = useTranslation();
   const status = useStatus();
-
-  const ips = status.data?.network?.ip_addresses ?? {};
-  const uplink = status.data?.network?.uplink_kind;
-  const rssi = status.data?.network?.rssi_dbm ?? null;
-  const interfaces = Object.entries(ips);
+  const now = useNow();
+  // Agent down: the last addresses and signal are not shown as current.
+  const net = liveData(status, STATUS_POLL_MS, now)?.network;
+  const notice = readNotice(net !== undefined, !status.isLoading);
+  const interfaces = Object.entries(net?.ip_addresses ?? {});
 
   return (
     <Card>
@@ -28,32 +27,19 @@ export function NetworkPanel() {
           {t("panels.network.title")}
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-2">
-        <div className="flex items-baseline justify-between text-sm">
-          <span className="text-xs text-muted-foreground">{t("panels.network.uplink")}</span>
-          <span className="font-mono">{uplink ? uplinkKindLabel(uplink) : "—"}</span>
-        </div>
-        <div className="flex items-baseline justify-between text-sm">
-          <span className="text-xs text-muted-foreground">{t("panels.network.rssi")}</span>
-          <span className="font-mono">{fmtDbm(rssi)}</span>
-        </div>
-
-        {interfaces.length > 0 ? (
-          <ul className="space-y-1 pt-2 border-t border-border/50">
-            {interfaces.map(([iface, addr]) => (
-              <li key={iface} className="flex items-baseline justify-between">
-                <span className="font-mono text-xs text-muted-foreground">
-                  {iface}
-                </span>
-                <span className="font-mono text-xs">{addr || "—"}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-xs text-muted-foreground pt-2 border-t border-border/50">
-            {t("panels.network.noInterfaces")}
-          </p>
-        )}
+      <CardContent>
+        <StatRow label={t("panels.network.uplink")} value={net?.uplink_kind ? uplinkKindLabel(net.uplink_kind) : DASH} mono={false} />
+        <StatRow label={t("panels.network.rssi")} value={fmtDbm(net?.rssi_dbm)} />
+        {interfaces.map(([iface, addr]) => (
+          <StatRow key={iface} label={<span className="font-mono">{iface}</span>} value={addr || DASH} />
+        ))}
+        {notice === "failed" ? (
+          <p className="pt-2 text-xs text-destructive">{t("cockpit.readFailed.network")}</p>
+        ) : notice === "loading" ? (
+          <p className="pt-2 text-xs text-muted-foreground">{t("common.loading")}</p>
+        ) : interfaces.length === 0 ? (
+          <p className="pt-2 text-xs text-muted-foreground">{t("panels.network.noInterfaces")}</p>
+        ) : null}
       </CardContent>
     </Card>
   );

@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next";
 import { useAgentConfig, useLeafWriter } from "@/components/settings/sections/section-hooks";
 import { useNow } from "@/hooks/use-now";
 import { VISION_KEYS } from "@ados/web-shared/settings/vision.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useFlightStore } from "@/stores/flight-store";
@@ -114,7 +114,7 @@ export function VisionEngineCard() {
 
   return (
     <section className="space-y-[8px] rounded-md bg-white/5 p-[12px]" data-testid="vision-engine-card" data-state={state}>
-      <h3 className="text-[0.85em] uppercase tracking-wider text-white/60">{t("vision.engine.title")}</h3>
+      <h3 className="text-[0.85em] text-white/60">{t("vision.engine.title")}</h3>
       <div className="flex items-center gap-[8px]">
         {busy ? (
           <Loader2 className="h-[1em] w-[1em] animate-spin text-amber-400" aria-hidden />

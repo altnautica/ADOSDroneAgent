@@ -47,7 +47,7 @@ export function VisionSection() {
       {enabled ? (
         <>
           <SectionGroup title={t("settingsMore.vision.backendTitle")}>
-            <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+            <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
               {t("settingsMore.vision.backendHint")}
             </p>
             <SelectSettingRow<VisionBackend>
@@ -95,7 +95,7 @@ export function VisionSection() {
       ) : null}
 
       <SectionGroup title={t("settingsMore.vision.managedElsewhere")}>
-        <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+        <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
           {t("settingsMore.vision.managedElsewhereBody")}
         </p>
       </SectionGroup>

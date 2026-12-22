@@ -28,7 +28,7 @@ import {
   type SkillParam,
 } from "@/lib/skills";
 import { groupByPlugin, paramValues, PICKER_TABS, stepParam, visibleParams } from "@/lib/skill-picker-model";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
 import { useConfirmStore } from "@/stores/confirm-store";
@@ -44,7 +44,7 @@ export function SkillAckLine() {
     <div
       role="status"
       className={cn(
-        "pointer-events-auto max-w-[22rem] truncate rounded-md bg-hud-glass-strong px-[0.5rem] py-[0.25rem] font-mono text-[0.75rem] backdrop-blur-hud",
+        "pointer-events-auto max-w-[22rem] truncate rounded-md bg-hud-glass-strong px-[0.5rem] py-[0.25rem] font-mono text-[0.85rem] backdrop-blur-hud",
         ack.kind === "ok" && "text-ok",
         ack.kind === "warn" && "text-warn",
         ack.kind === "err" && "text-err",
@@ -66,7 +66,7 @@ function ParamRow({ skill, param, focused }: { skill: Skill; param: SkillParam; 
         c.pending && "outline-dashed outline-1 outline-primary/70",
       )}
     >
-      <span className="min-w-[7rem] flex-1 text-[0.82rem]">{param.label}</span>
+      <span className="min-w-[7rem] flex-1 text-[0.85rem]">{param.label}</span>
       {param.kind === "number" ? (
         <>
           <button type="button" aria-label={specText("flow.stepper.down", { label: param.label })} onClick={() => c.set(stepParam(param, c.value, -1))} className="flex h-[48px] w-[48px] items-center justify-center rounded-lg border border-border">
@@ -96,7 +96,7 @@ function ParamRow({ skill, param, focused }: { skill: Skill; param: SkillParam; 
               role="radio"
               aria-checked={c.value === v}
               onClick={() => c.set(v)}
-              className={cn("min-h-[48px] rounded-lg border px-[0.5rem] text-[0.8rem] uppercase", c.value === v ? "border-primary bg-primary/25" : "border-border")}
+              className={cn("min-h-[48px] rounded-lg border px-[0.5rem] text-[0.85rem]", c.value === v ? "border-primary bg-primary/25" : "border-border")}
             >
               {v}
             </button>
@@ -108,7 +108,7 @@ function ParamRow({ skill, param, focused }: { skill: Skill; param: SkillParam; 
           role="switch"
           aria-checked={c.value === true}
           onClick={() => c.set(!(c.value === true))}
-          className={cn("min-h-[48px] rounded-lg border px-[0.7rem] text-[0.8rem]", c.value === true ? "border-primary bg-primary/25" : "border-border")}
+          className={cn("min-h-[48px] rounded-lg border px-[0.7rem] text-[0.85rem]", c.value === true ? "border-primary bg-primary/25" : "border-border")}
         >
           {specText(c.value === true ? "skill.param.on" : "cockpit.level.off")}
         </button>
@@ -130,7 +130,7 @@ function SkillTweak({ skill, focusedParam, onBack }: { skill: Skill; focusedPara
   const params = visibleParams(skill.params ?? [], useParamValues(skill));
   return (
     <div className="flex flex-col gap-[0.5rem]">
-      <button type="button" onClick={onBack} className="flex min-h-[44px] items-center gap-[0.3rem] text-[0.85rem] text-muted-foreground">
+      <button type="button" onClick={onBack} className="flex min-h-[48px] items-center gap-[0.3rem] text-[0.85rem] text-muted-foreground">
         <ChevronLeft className="h-[1rem] w-[1rem]" aria-hidden />
         {skill.extension?.pluginName}
       </button>
@@ -140,7 +140,7 @@ function SkillTweak({ skill, focusedParam, onBack }: { skill: Skill; focusedPara
           <span
             data-testid="picker-avoid-chip"
             className={cn(
-              "rounded border px-[0.3rem] font-mono text-[0.7rem]",
+              "rounded border px-[0.3rem] font-mono text-[0.85rem]",
               avoid === "clear"
                 ? "border-ok/60 text-ok"
                 : avoid === "detour" || avoid === "stale" || avoid === "unavailable"
@@ -162,8 +162,8 @@ function SkillTweak({ skill, focusedParam, onBack }: { skill: Skill; focusedPara
           </span>
         ) : null}
       </div>
-      {!state.enabled && state.reason ? <p className="text-[0.8rem] text-err">{state.reason}</p> : null}
-      {state.stale ? <p className="text-[0.8rem] text-warn">{specText("skill.last_seen", { n: state.lastSeenS ?? "?" })}</p> : null}
+      {!state.enabled && state.reason ? <p className="text-[0.85rem] text-err">{state.reason}</p> : null}
+      {state.stale ? <p className="text-[0.85rem] text-warn">{specText("skill.last_seen", { n: state.lastSeenS ?? "?" })}</p> : null}
       <div className="flex flex-col gap-[0.2rem]">
         {params.map((p, i) => (
           <ParamRow key={p.key} skill={skill} param={p} focused={i === focusedParam} />
@@ -346,7 +346,7 @@ export function SkillPicker() {
                       setTab(t.id);
                       setFocus(0);
                     }}
-                    className={cn("min-h-[44px] flex-1 rounded-lg border text-[0.8rem] font-semibold", tab === t.id ? "border-primary bg-primary/25" : "border-border")}
+                    className={cn("min-h-[48px] flex-1 rounded-lg border text-[0.85rem] font-semibold", tab === t.id ? "border-primary bg-primary/25" : "border-border")}
                   >
                     {t.label}
                   </button>
@@ -355,7 +355,7 @@ export function SkillPicker() {
               {inTab.length === 0 ? <p className="text-[0.85rem] text-muted-foreground">{specText("skill.picker.empty")}</p> : null}
               {groupByPlugin(inTab).map((g) => (
                 <section key={g.plugin} className="py-[0.3rem]">
-                  <h3 className="text-[0.72rem] font-semibold uppercase tracking-wide text-muted-foreground">{g.plugin}</h3>
+                  <h3 className="text-[0.85rem] font-semibold text-muted-foreground">{g.plugin}</h3>
                   <ul className="flex flex-col gap-[0.2rem] pt-[0.2rem]">
                     {g.skills.map((s) => {
                       const st = resolveSkillState(s, ctx);
@@ -375,8 +375,8 @@ export function SkillPicker() {
                             style={st.active ? { borderColor: STATE_COLORS.skill, background: `color-mix(in srgb, ${STATE_COLORS.skill} 15%, transparent)` } : undefined}
                           >
                             <span className="flex-1">{s.label}</span>
-                            {st.active ? <span className="font-mono text-[0.7rem]">{specText(st.stale ? "skill.active_stale" : "skill.active")}</span> : null}
-                            {!st.enabled && st.reason ? <span className="text-[0.7rem] text-muted-foreground">{st.reason}</span> : null}
+                            {st.active ? <span className="font-mono text-[0.85rem]">{specText(st.stale ? "skill.active_stale" : "skill.active")}</span> : null}
+                            {!st.enabled && st.reason ? <span className="text-[0.85rem] text-muted-foreground">{st.reason}</span> : null}
                           </button>
                         </li>
                       );

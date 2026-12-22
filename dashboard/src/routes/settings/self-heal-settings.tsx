@@ -1,11 +1,13 @@
 import { useTranslation } from "react-i18next";
 
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
+import { SettingHead } from "@/components/settings/setting-head";
 import {
   ConfigNumberField,
   ConfigToggle,
 } from "@/components/settings/config-fields";
 import { useConfig } from "@/hooks/use-config";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 /** Auto-recovery reconcilers the operator can tune, plus an honest note about
  * the always-on guardians that carry no config knob. Every write is a
@@ -16,12 +18,12 @@ export function SelfHealSettings() {
 
   if (config.isLoading) {
     return (
-      <p className="text-[11px] text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>
+      <p className="text-xs text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>
     );
   }
   if (config.isError) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
         {t("settingsMore.selfHeal.readError")}
       </div>
     );
@@ -31,17 +33,12 @@ export function SelfHealSettings() {
   const usbRecovery = config.data?.video?.usb_recovery;
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       {/* Onboard-WiFi self-heal — always present in the config model. */}
       {selfheal ? (
         <Card>
-          <CardContent className="pt-5 pb-5 space-y-5">
-            <div>
-              <div className="text-sm font-semibold">{t("settingsMore.selfHeal.wifiTitle")}</div>
-              <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                {t("settingsMore.selfHeal.wifiBody")}
-              </p>
-            </div>
+          <CardContent className="pt-4 space-y-5">
+            <SettingHead title={t("settingsMore.selfHeal.wifiTitle")} help={t("settingsMore.selfHeal.wifiBody")} />
             <ConfigToggle
               configKey="network.wifi_selfheal.enabled"
               label={t("settingsMore.selfHeal.wifiEnabledLabel")}
@@ -68,7 +65,7 @@ export function SelfHealSettings() {
         </Card>
       ) : (
         <Card>
-          <CardContent className="pt-5 pb-5 text-sm text-muted-foreground">
+          <CardContent className="pt-4 text-sm text-muted-foreground">
             {t("settingsMore.selfHeal.wifiUnavailable")}
           </CardContent>
         </Card>
@@ -77,13 +74,8 @@ export function SelfHealSettings() {
       {/* Camera USB-recovery — a video-domain reconciler, present in config. */}
       {usbRecovery && (
         <Card>
-          <CardContent className="pt-5 pb-5 space-y-5">
-            <div>
-              <div className="text-sm font-semibold">{t("settingsMore.selfHeal.usbTitle")}</div>
-              <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                {t("settingsMore.selfHeal.usbBody")}
-              </p>
-            </div>
+          <CardContent className="pt-4 space-y-5">
+            <SettingHead title={t("settingsMore.selfHeal.usbTitle")} help={t("settingsMore.selfHeal.usbBody")} />
             <ConfigToggle
               configKey="video.usb_recovery.enabled"
               label={t("settingsMore.selfHeal.usbEnabledLabel")}
@@ -103,16 +95,7 @@ export function SelfHealSettings() {
       )}
 
       {/* Honest disclosure: the deeper guardians have no operator knob. */}
-      <Card>
-        <CardContent className="pt-5 pb-5 space-y-1.5">
-          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {t("settingsMore.selfHeal.guardiansTitle")}
-          </div>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            {t("settingsMore.selfHeal.guardiansBody")}
-          </p>
-        </CardContent>
-      </Card>
-    </div>
+      <p className="card-grid-full text-xs text-muted-foreground">{t("settingsMore.selfHeal.guardiansBody")}</p>
+    </CardGrid>
   );
 }

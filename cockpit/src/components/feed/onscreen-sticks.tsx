@@ -16,7 +16,7 @@ import { radialDeadzone, pilotAxes, type Stick } from "@/lib/pad/conditioning";
 import { STREAM_INTERVAL_MS } from "@/lib/pad/ds4-map";
 import { PilotStreamer } from "@/lib/pad/pilot-stream";
 import { releasePilotInput, sendPilotInput } from "@/lib/pilot-link";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useControlsStore } from "@/stores/controls-store";
 import { useInputStore } from "@/stores/input-store";

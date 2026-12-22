@@ -126,7 +126,7 @@ describe("the battery failsafe item", () => {
     expect(html).toMatch(new RegExp(`aria-label="Warning">(?:(?!</li>).)*<span>${LOW_NONE.replace(/[()]/g, "\\$&")}</span>`));
     expect(html).toContain('data-testid="preflight-fix-battery-failsafe"');
     expect(html).toContain(specText("readiness.battery_failsafe.fix"));
-    expect(html).toMatch(/preflight-fix-battery-failsafe"[^>]*min-h-\[40px\]/);
+    expect(html).toMatch(/preflight-fix-battery-failsafe"[^>]*min-h-\[48px\]/);
   });
 });
 

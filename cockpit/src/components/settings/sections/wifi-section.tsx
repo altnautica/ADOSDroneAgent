@@ -203,7 +203,7 @@ export function WifiSection() {
           title={
             <span className="flex items-center gap-[0.5rem]">
               {t("wifi.panel.title")}
-              <span className={connected ? "text-[0.75rem] text-ok" : "text-[0.75rem] text-muted-foreground"}>
+              <span className={connected ? "text-[0.85rem] text-ok" : "text-[0.85rem] text-muted-foreground"}>
                 {connected ? t("wifi.network.connected") : t("wifi.panel.notConnected")}
               </span>
               <StaleBadge stale={status.stale} />
@@ -239,7 +239,7 @@ export function WifiSection() {
 
       <SectionGroup title={t("wifi.panel.nearbyNetworks")}>
         <div className="flex items-center justify-between gap-[0.5rem] px-[0.75rem]">
-          <span className="text-[0.75rem] text-muted-foreground">
+          <span className="text-[0.85rem] text-muted-foreground">
             {scan.failed
               ? t("cockpit.settingsSections.wifi.scanFailed")
               : scan.networks.length > 0
@@ -350,7 +350,7 @@ function SavedRow({
       title={connection.name}
       summary={[active ? t("wifi.saved.active") : null, connection.device].filter(Boolean).join(" · ") || null}
     >
-      <span className="text-[0.75rem] text-muted-foreground">{t("wifi.saved.autoconnect")}</span>
+      <span className="text-[0.85rem] text-muted-foreground">{t("wifi.saved.autoconnect")}</span>
       <Toggle
         on={connection.autoconnect}
         disabled={autoBusy}
@@ -433,7 +433,7 @@ function JoinSheet({
             </p>
             {secured ? (
               <label className="flex flex-col gap-[0.3rem]">
-                <span className="text-[0.8rem] text-muted-foreground">{t("wifi.join.password")}</span>
+                <span className="text-[0.85rem] text-muted-foreground">{t("wifi.join.password")}</span>
                 <input
                   type="password"
                   autoComplete="new-password"
@@ -445,11 +445,11 @@ function JoinSheet({
                   onChange={(e) => onPassword(e.target.value)}
                   className={INPUT_CLASS}
                 />
-                <span className="text-[0.75rem] text-muted-foreground">{t("wifi.join.writeOnly")}</span>
+                <span className="text-[0.85rem] text-muted-foreground">{t("wifi.join.writeOnly")}</span>
               </label>
             ) : null}
             {state.phase === "password" && state.error ? (
-              <p className="rounded-md border border-err/40 bg-err/10 px-[0.6rem] py-[0.4rem] text-[0.8rem] text-err">
+              <p className="rounded-md border border-err/40 bg-err/10 px-[0.6rem] py-[0.4rem] text-[0.85rem] text-err">
                 {"key" in state.error ? t(state.error.key) : state.error.text}
               </p>
             ) : null}

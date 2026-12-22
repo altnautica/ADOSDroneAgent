@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { CircleCheck, CircleX, Info } from "lucide-react";
 
 import { BOTTOM_CHROME_CLEARANCE_PX } from "@/lib/cockpit-layout";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { onToast, type ToastMessage } from "@ados/web-shared/api/toast.ts";
 
 const MAX_SHOWN = 3;
@@ -65,7 +65,7 @@ export function ToastHost() {
             />
             <div className="min-w-0">
               <div className="text-[0.85rem]">{t.message}</div>
-              {t.description ? <div className="text-[0.75rem] text-muted-foreground">{t.description}</div> : null}
+              {t.description ? <div className="text-[0.85rem] text-muted-foreground">{t.description}</div> : null}
             </div>
           </div>
         );

@@ -1,1 +1,0 @@
-import{Rt as e,zt as t}from"./vendor-cX1hpAXV.js";import{c as n}from"./text-DC60PsBX.js";var r={en:{translation:n}};t.use(e).init({resources:r,lng:`en`,fallbackLng:`en`,interpolation:{escapeValue:!1}});var i=t;export{i as t};

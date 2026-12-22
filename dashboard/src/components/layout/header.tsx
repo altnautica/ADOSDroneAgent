@@ -15,7 +15,7 @@ import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { fmtUptime } from "@ados/web-shared/format.ts";
 import { profileLabel, roleLabel } from "@ados/web-shared/enum-labels.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { useUiStore } from "@/stores/ui-store";
 
 function profileVariant(profile?: string) {

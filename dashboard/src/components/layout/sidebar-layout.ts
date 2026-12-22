@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 /** The desktop aside: held under the sticky header (h-14 plus its 1 px
  *  border) at the viewport's height, so the nav scrolls on its own and the

@@ -49,8 +49,8 @@ export function PipInset({ camera, streamNonce }: { camera: RosterCamera; stream
         type="button"
         onClick={swapPip}
         aria-label={specText("cockpit.pip.swap_leg", { leg: label })}
-        className="absolute left-[4px] top-[4px] z-[16] flex min-h-[48px] min-w-[48px] items-center gap-[5px] rounded-md bg-hud-glass-strong px-[7px] font-semibold uppercase tracking-wide text-hud-ink"
-        style={{ fontSize: 11 }}
+        className="absolute left-[4px] top-[4px] z-[16] flex min-h-[48px] min-w-[48px] items-center gap-[5px] rounded-md bg-hud-glass-strong px-[7px] font-semibold text-hud-ink"
+        style={{ fontSize: "var(--fs-type-label)" }}
       >
         <ArrowLeftRight className="h-[13px] w-[13px]" aria-hidden />
         {camWord ? (

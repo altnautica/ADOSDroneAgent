@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { ArrowBigUp, Delete, X } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const LETTERS: string[][] = [
   ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],

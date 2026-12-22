@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { RadarLidarHeader } from "@/components/feed/radar-lidar-header";
 import { RADAR_RANGE_M, RADAR_STALE_MS, sectorRadius } from "@/lib/cockpit-flow";
 import { layerFrames } from "@/lib/layer-frames";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { STATE_COLORS } from "@/lib/cockpit-spec";
 import { nearestSector } from "@ados/web-shared/hud/layer-layout.ts";
@@ -94,7 +94,7 @@ function useObstacleCanvas(): React.RefObject<HTMLCanvasElement> {
 /** A face's small title, top-left inside the card. */
 function FaceTitle({ text }: { text: string }) {
   return (
-    <span className="chrome-label pointer-events-none absolute left-[6px] top-[4px] z-[1] uppercase tracking-wide" style={{ fontSize: 11, lineHeight: "16px" }} data-testid="card-title">
+    <span className="chrome-label pointer-events-none absolute left-[6px] top-[4px] z-[1]" style={{ fontSize: "var(--fs-type-label)", lineHeight: "16px" }} data-testid="card-title">
       {text}
     </span>
   );
@@ -112,7 +112,7 @@ export function ObstacleRadarCard({ className, titled = true }: { className?: st
       <RadarLidarHeader className={cn("left-[6px]", titled ? "top-[22px]" : "top-[6px]")} />
       <canvas ref={ref} className="h-full w-full" aria-label={title} />
       {/* Top-right: the title sits top-left and the card's dots along the foot. */}
-      <span className="absolute right-[6px] top-[4px] font-mono text-[11px] text-hud-ink">{nearest}</span>
+      <span className="absolute right-[6px] top-[4px] font-mono text-[length:var(--fs-type-label)] text-hud-ink">{nearest}</span>
     </div>
   );
 }

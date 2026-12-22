@@ -11,12 +11,13 @@ import { EmptyNote, Row, SectionHeader, StaleBadge, Tile, TileGrid } from "@/com
 import { NumberSettingRow } from "@/components/ui/number-setting-row";
 import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
-import { armedRefusalText, getArmedReading, radioWriteBlock } from "@/lib/radio-gate";
-import { txAdapterMissing, txPowerBlock, txPowerBounds } from "@/lib/transmit-model";
+import { armedRefusalText, getArmedReading, radioWriteBlock } from "@ados/web-shared/api/radio-gate.ts";
+import { txAdapterMissing, txPowerBlock, txPowerBounds } from "@ados/web-shared/api/tx-power.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { getWfbStatus, setWfbTxPower } from "@ados/web-shared/api/wfb.ts";
 import { DASH, fmtBitrate, fmtInt, fmtNum } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const WFB_POLL_MS = 2_000;
@@ -30,7 +31,7 @@ export function TransmitScreen() {
   const wfb = useResource(useCallback(() => getWfbStatus(), []), WFB_POLL_MS);
   const armed = useResource(useCallback((s: AbortSignal) => getArmedReading(s), []), ARMED_POLL_MS);
 
-  const w = wfb.data;
+  const w = useLive(wfb, WFB_POLL_MS);
   const bounds = txPowerBounds(w);
   const current = typeof w?.tx_power_dbm === "number" ? w.tx_power_dbm : null;
   const value = draft ?? current ?? bounds?.min ?? 1;
@@ -95,7 +96,6 @@ export function TransmitScreen() {
         ) : null}
         <Row label={t("wfb.fields.mcs")} value={w.mcs_index ?? DASH} />
         <Row label={t("wfb.fields.domain")} value={w.regulatory_domain || DASH} />
-        <Row label={t("wfb.fields.packets")} value={fmtInt(w.packets_received)} />
         <Row label={t("wfb.fields.restarts")} value={fmtInt(w.restart_count)} />
         <SectionHeader>{t("cockpit.transmit.powerHeader")}</SectionHeader>
         {bounds ? (
@@ -111,7 +111,7 @@ export function TransmitScreen() {
               onChange={setDraft}
               enabled={!busy}
             />
-            <div className="text-[0.8rem] text-muted-foreground">
+            <div className="text-[0.85rem] text-muted-foreground">
               {block ? t(`cockpit.transmit.block.${block}`) : t("cockpit.transmit.ready", { dbm: value })}
             </div>
             <SlideToConfirm

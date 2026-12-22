@@ -17,7 +17,7 @@ import {
   requiredPermissions,
   reviewReducer,
 } from "@/lib/install-review";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import {
   disablePlugin,
   groupPermissions,
@@ -41,7 +41,7 @@ const RISK_CLASS: Record<RiskLevel, string> = {
 export function RiskBadge({ level }: { level: RiskLevel }) {
   const { t } = useTranslation();
   return (
-    <span className={cn("rounded border px-[0.4rem] py-[0.1rem] text-[0.7rem] uppercase tracking-wider", RISK_CLASS[level])}>
+    <span className={cn("rounded border px-[0.4rem] py-[0.1rem] text-[0.85rem]", RISK_CLASS[level])}>
       {t(`extensions.risk.${level}`)}
     </span>
   );
@@ -135,15 +135,15 @@ export function InstallSheet({
     >
       {state.stage === "summary" ? (
         <div className="flex flex-col gap-[0.6rem] text-[0.9rem]">
-          <p className="text-[0.8rem] text-muted-foreground">{t("extensions.install.description")}</p>
+          <p className="text-[0.85rem] text-muted-foreground">{t("extensions.install.description")}</p>
           <div>
             <span className="font-medium">{manifest.name}</span>{" "}
-            <span className="font-mono text-[0.75rem] text-muted-foreground">{`v${manifest.version}`}</span>
+            <span className="font-mono text-[0.85rem] text-muted-foreground">{`v${manifest.version}`}</span>
             {manifest.author ? (
-              <div className="text-[0.75rem] text-muted-foreground">{t("extensions.install.byAuthor", { author: manifest.author })}</div>
+              <div className="text-[0.85rem] text-muted-foreground">{t("extensions.install.byAuthor", { author: manifest.author })}</div>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-center gap-[0.4rem] text-[0.75rem]">
+          <div className="flex flex-wrap items-center gap-[0.4rem] text-[0.85rem]">
             <RiskBadge level={manifest.risk} />
             <span className={manifest.signed ? "text-ok" : "text-err"}>
               {manifest.signed
@@ -155,20 +155,20 @@ export function InstallSheet({
           </div>
           {manifest.description ? (
             <div>
-              <div className="text-[0.7rem] uppercase tracking-wider text-muted-foreground">{t("extensions.install.whatItDoes")}</div>
+              <div className="text-[0.85rem] text-muted-foreground">{t("extensions.install.whatItDoes")}</div>
               <p>{manifest.description}</p>
             </div>
           ) : null}
           {!manifest.signed ? (
-            <p className="rounded-md border border-err/50 bg-err/10 p-[0.5rem] text-[0.8rem]">{t("extensions.install.unsignedWarning")}</p>
+            <p className="rounded-md border border-err/50 bg-err/10 p-[0.5rem] text-[0.85rem]">{t("extensions.install.unsignedWarning")}</p>
           ) : null}
-          <div className="text-[0.75rem] text-muted-foreground">
+          <div className="text-[0.85rem] text-muted-foreground">
             {t("extensions.install.pluginId")} <span className="font-mono">{manifest.plugin_id}</span>
           </div>
         </div>
       ) : (
         <div className="flex flex-col gap-[0.7rem]">
-          <p className="text-[0.8rem] text-muted-foreground">
+          <p className="text-[0.85rem] text-muted-foreground">
             {t("extensions.install.approveDescription", { name: manifest.name, version: manifest.version })}
           </p>
           {groups.length === 0 ? (
@@ -176,20 +176,20 @@ export function InstallSheet({
           ) : (
             groups.map((g) => (
               <section key={g.group}>
-                <h3 className="mb-[0.3rem] text-[0.7rem] uppercase tracking-wider text-muted-foreground">{g.group}</h3>
+                <h3 className="mb-[0.3rem] text-[0.85rem] text-muted-foreground">{g.group}</h3>
                 <ul className="flex flex-col gap-[0.3rem]">
                   {g.rows.map((row) => (
                     <li key={row.id} className="rounded-md border border-border px-[0.6rem] py-[0.4rem]">
                       <div className="flex flex-wrap items-center gap-[0.4rem]">
                         <RiskBadge level={row.risk} />
-                        <span className="font-mono text-[0.7rem] text-muted-foreground">{row.id}</span>
-                        <span className="text-[0.65rem] uppercase text-muted-foreground">
+                        <span className="font-mono text-[0.85rem] text-muted-foreground">{row.id}</span>
+                        <span className="text-[0.85rem] text-muted-foreground">
                           {row.required ? t("extensions.install.required") : t("extensions.install.optional")}
                         </span>
                       </div>
                       <div className="text-[0.85rem]">{row.label ?? row.id}</div>
-                      {row.description ? <div className="text-[0.75rem] text-muted-foreground">{row.description}</div> : null}
-                      {row.risk_reason ? <div className="text-[0.7rem] text-muted-foreground">{row.risk_reason}</div> : null}
+                      {row.description ? <div className="text-[0.85rem] text-muted-foreground">{row.description}</div> : null}
+                      {row.risk_reason ? <div className="text-[0.85rem] text-muted-foreground">{row.risk_reason}</div> : null}
                     </li>
                   ))}
                 </ul>

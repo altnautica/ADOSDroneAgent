@@ -1,29 +1,56 @@
 import { CloudOff, Globe, RefreshCw } from "lucide-react";
+import type { ComponentType, CSSProperties } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 
+import { CapturePanel } from "@/components/panels/capture-panel";
 import { CockpitLauncher } from "@/components/panels/cockpit-launcher";
+import { ComputeJobsPanel, ComputeNodePanel } from "@/components/panels/compute-panels";
 import { FcPanel } from "@/components/panels/fc-panel";
-import { RemoteAccessPanel } from "@/components/panels/remote-access-panel";
 import { HardwarePanel } from "@/components/panels/hardware-panel";
 import { MeshPanel } from "@/components/panels/mesh-panel";
 import { NetworkPanel } from "@/components/panels/network-panel";
+import { NodeSparklines } from "@/components/panels/node-sparklines";
+import { RemoteAccessPanel } from "@/components/panels/remote-access-panel";
+import { SensorsPanel } from "@/components/panels/sensors-panel";
 import { ServicesPanel } from "@/components/panels/services-panel";
 import { SourcesPanel } from "@/components/panels/sources-panel";
-import { SparklinesRow } from "@/components/panels/sparklines-row";
-import { StatusTiles } from "@/components/panels/status-tiles";
+import { StatusTiles, VehicleStatus } from "@/components/panels/status-tiles";
 import { VideoPanel } from "@/components/panels/video-panel";
 import { WfbRxPanel } from "@/components/panels/wfb-rx-panel";
 import { WfbTxPanel } from "@/components/panels/wfb-tx-panel";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useConfig } from "@/hooks/use-config";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useStatus } from "@/hooks/use-status";
+import { homeRows, type HomeCardId } from "@/lib/home-rows";
 import { refusalDetail } from "@/lib/refusal";
-import { cn } from "@/lib/utils";
+import { showsLongRangeRadio } from "@/lib/video-page";
 import { useUiStore } from "@/stores/ui-store";
 import { modeFromConfig, regionFromConfig } from "@ados/web-shared/api/region.ts";
+import type { GroundRole, Profile } from "@ados/web-shared/api/types.ts";
+import type { TileId } from "@ados/web-shared/status-tiles.ts";
+import { cn } from "@ados/web-shared/ui/cn.ts";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
+
+const CARDS: Record<HomeCardId, ComponentType> = {
+  video: VideoPanel,
+  fc: FcPanel,
+  radioTx: WfbTxPanel,
+  radioRx: WfbRxPanel,
+  mesh: MeshPanel,
+  sources: SourcesPanel,
+  capture: CapturePanel,
+  sensors: SensorsPanel,
+  jobs: ComputeJobsPanel,
+  computeNode: ComputeNodePanel,
+  hardware: HardwarePanel,
+  network: NetworkPanel,
+  remote: RemoteAccessPanel,
+  services: ServicesPanel,
+};
 
 export function HomeRoute() {
   const status = useStatus({ poll: true });
@@ -50,7 +77,8 @@ export function HomeRoute() {
     }} />;
   }
 
-  return profile === "ground_station" ? <GroundHome role={role} /> : <DroneHome />;
+  // Which cards apply is not known until the agent names its profile.
+  return profile === "auto" ? <HomeSkeleton /> : <NodeHome profile={profile} role={role} />;
 }
 
 function OfflineHome({
@@ -101,6 +129,19 @@ function OfflineHome({
   );
 }
 
+function HomeSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" data-testid="home-skeleton">
+      <Skeleton className="h-8 w-40" />
+      <Skeleton className="h-20 w-full" />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Skeleton className="h-80" />
+        <Skeleton className="h-80" />
+      </div>
+    </div>
+  );
+}
+
 // Compact chip showing the operating-region RF posture. Amber when the
 // radio is unrestricted (operator-responsibility framing), neutral when
 // a region is pinned. Links to the Region settings page.
@@ -124,7 +165,7 @@ function RegionChip() {
           : t("home.region.pinnedTitle", { region })
       }
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors",
+        "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors max-md:min-h-11",
         unrestricted
           ? "border-warn/60 text-warn hover:bg-warn/10"
           : "border-border bg-card text-muted-foreground hover:bg-accent/30",
@@ -136,100 +177,42 @@ function RegionChip() {
   );
 }
 
-function DroneHome() {
+/** The status tiles that name parts a profile does not have. */
+const HIDDEN_TILES: Partial<Record<Profile, readonly TileId[]>> = {
+  visor: ["fc"],
+  workstation: ["fc", "video"],
+  compute: ["fc", "video"],
+};
+
+function NodeHome({ profile, role }: { profile: Profile; role: GroundRole }) {
   const { t } = useTranslation();
+  const radio = showsLongRangeRadio(profile);
+  const help =
+    profile === "drone"
+      ? t("home.droneSubtitle")
+      : profile === "ground_station"
+        ? t(`home.groundSubtitle.${role}`)
+        : undefined;
   return (
-    <div className="space-y-4 max-w-[1400px]">
+    <PageShell variant="wide" title={t("home.title")} help={help} actions={radio ? <RegionChip /> : undefined}>
       <CockpitLauncher />
-
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("home.title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("home.droneSubtitle")}</p>
-        </div>
-        <RegionChip />
-      </header>
-
-      <StatusTiles />
-      <SparklinesRow />
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-7 xl:col-span-8">
-          <VideoPanel />
-        </div>
-        <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-4">
-          <FcPanel />
-          <WfbTxPanel />
-          <RemoteAccessPanel />
-        </div>
-        <div className="lg:col-span-6">
-          <HardwarePanel />
-        </div>
-        <div className="lg:col-span-6">
-          <NetworkPanel />
-        </div>
-        <div className="lg:col-span-12">
-          <ServicesPanel />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function GroundHome({ role }: { role: "direct" | "relay" | "receiver" }) {
-  const { t } = useTranslation();
-  const subtitle =
-    role === "receiver"
-      ? t("home.groundSubtitle.receiver")
-      : role === "relay"
-        ? t("home.groundSubtitle.relay")
-        : t("home.groundSubtitle.direct");
-
-  return (
-    <div className="space-y-4 max-w-[1400px]">
-      <CockpitLauncher />
-
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("home.title")}</h1>
-          <p className="text-sm text-muted-foreground">{subtitle}</p>
-        </div>
-        <RegionChip />
-      </header>
-
-      <StatusTiles />
-      <SparklinesRow />
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-7 xl:col-span-8">
-          <VideoPanel />
-        </div>
-        <div className="lg:col-span-5 xl:col-span-4 flex flex-col gap-4">
-          <WfbRxPanel />
-          <RemoteAccessPanel />
-        </div>
-
-        {(role === "relay" || role === "receiver") && (
-          <div className="lg:col-span-6">
-            <MeshPanel />
+      {radio ? <VehicleStatus /> : null}
+      <StatusTiles hide={HIDDEN_TILES[profile]} />
+      <NodeSparklines profile={profile} />
+      <div className="home-rows">
+        {homeRows(profile, role).map((row) => (
+          <div key={row.flatMap((c) => c.cards).join()} className="home-row">
+            {row.map((cell) => (
+              <div key={cell.cards.join()} style={{ "--span": cell.span } as CSSProperties}>
+                {cell.cards.map((id) => {
+                  const Panel = CARDS[id];
+                  return <Panel key={id} />;
+                })}
+              </div>
+            ))}
           </div>
-        )}
-        {role === "receiver" && (
-          <div className="lg:col-span-6">
-            <SourcesPanel />
-          </div>
-        )}
-
-        <div className="lg:col-span-6">
-          <HardwarePanel />
-        </div>
-        <div className="lg:col-span-6">
-          <NetworkPanel />
-        </div>
-        <div className="lg:col-span-12">
-          <ServicesPanel />
-        </div>
+        ))}
       </div>
-    </div>
+    </PageShell>
   );
 }

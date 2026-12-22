@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 interface Props {
   tone: "auto" | "manual";
@@ -18,7 +18,7 @@ export function RiskBadge({ tone, className }: Props) {
           : t("settings.shared.riskManualTitle")
       }
       className={cn(
-        "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-medium border",
+        "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium border",
         isAuto
           ? "border-ok/40 text-ok"
           : "border-warn/40 text-warn",

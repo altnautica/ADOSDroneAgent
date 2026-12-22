@@ -30,7 +30,7 @@ import { HIT_AREA } from "@/lib/flight-layout";
 import { fcOrigin, flyHerePosition, localToLatLon } from "@/lib/fly-here";
 import { freshLocalPosition, localDrone, localSceneInput, localTarget, panBy, screenToLocal } from "@/lib/local-minimap";
 import { emptyTextTop, latLonToEN, ORIGIN_CROSS_ARM_PX } from "@/lib/minimap-geometry";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { mapToScreen } from "@ados/web-shared/hud/local-frame.ts";
 import { buildLocalScene, DEFAULT_LOCAL_ZOOM, stepZoom, viewCentre, wheelZoom } from "@ados/web-shared/hud/local-scene.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";

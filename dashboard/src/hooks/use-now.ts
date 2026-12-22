@@ -1,11 +1,9 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
-/** Wall-clock now (the clock react-query stamps `dataUpdatedAt` with), re-read every `ms`. */
-export function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(id);
-  }, [ms]);
-  return now;
+import { secondNow, subscribeSecond } from "@/lib/second-ticker";
+
+/** Wall-clock now (the clock react-query stamps `dataUpdatedAt` with), re-read
+ *  every second on the ticker every reader shares. */
+export function useNow(): number {
+  return useSyncExternalStore(subscribeSecond, secondNow, secondNow);
 }

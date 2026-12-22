@@ -4,8 +4,9 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { RiskBadge } from "@/components/settings/risk-badge";
+import { SettingHead } from "@/components/settings/setting-head";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioCardGroup } from "@/components/ui/radio-card-group";
@@ -21,6 +22,7 @@ import {
 import { postRegion } from "@ados/web-shared/api/setup-actions.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import type { RegulatoryMode } from "@ados/web-shared/api/types.ts";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 const MODE_OPTIONS = [
   {
@@ -111,11 +113,11 @@ export function RegionSettings() {
   }
 
   if (config.isLoading) {
-    return <p className="text-[11px] text-muted-foreground">{t("settings.shared.readingConfig")}</p>;
+    return <p className="text-xs text-muted-foreground">{t("settings.shared.readingConfig")}</p>;
   }
   if (config.isError || !config.data) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
         {t("settings.region.readFailed")}
       </div>
     );
@@ -133,13 +135,10 @@ export function RegionSettings() {
   ];
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-1">
-          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {t("settings.shared.current")}
-            <RiskBadge tone="manual" />
-          </div>
+        <CardContent className="pt-4 space-y-1">
+          <SettingHead title={t("settings.shared.current")} />
           <div className="text-sm">
             {initialMode === "region" && initialRegion ? (
               <>
@@ -155,7 +154,7 @@ export function RegionSettings() {
       </Card>
 
       {mode === "unrestricted" && (
-        <div className="rounded-md border border-warn/60 px-4 py-3 text-sm">
+        <div className="card-grid-full rounded-lg bg-warn/10 px-4 py-3 text-sm">
           <span className="font-medium text-warn">{t("settings.region.unrestrictedBannerTitle")}</span>{" "}
           <span className="text-muted-foreground">
             {t("settings.region.unrestrictedBannerBody")}
@@ -163,11 +162,11 @@ export function RegionSettings() {
         </div>
       )}
 
-      <div>
-        <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground mb-2">
-          {t("settings.region.operatingRegion")}
+      <Card className="card-grid-full">
+        <CardContent className="space-y-2 pt-4">
+        <SettingHead title={t("settings.region.operatingRegion")}>
           <RiskBadge tone="manual" />
-        </div>
+        </SettingHead>
         <RadioCardGroup
           value={mode}
           onChange={(v) => setMode(v)}
@@ -179,13 +178,13 @@ export function RegionSettings() {
           }))}
           columns={2}
         />
-      </div>
+        </CardContent>
+      </Card>
 
       {mode === "region" && (
-        <div className="space-y-3">
-          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {t("settings.region.region")}
-          </div>
+        <Card className="card-grid-full">
+          <CardContent className="space-y-3 pt-4">
+          <SettingHead title={t("settings.region.region")} />
           <RadioCardGroup
             value={choice}
             onChange={(v) => setChoice(v)}
@@ -211,10 +210,11 @@ export function RegionSettings() {
               )}
             </div>
           )}
-        </div>
+          </CardContent>
+        </Card>
       )}
 
-      <div className="flex items-center justify-end gap-3">
+      <div className="card-grid-full flex items-center justify-end gap-3">
         {dirty && (
           <span className="text-xs text-muted-foreground">{t("settings.shared.unsavedChanges")}</span>
         )}
@@ -255,6 +255,6 @@ export function RegionSettings() {
         destructive
         onConfirm={handleApply}
       />
-    </div>
+    </CardGrid>
   );
 }

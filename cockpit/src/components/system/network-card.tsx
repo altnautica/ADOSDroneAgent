@@ -1,35 +1,45 @@
 // The node's network on the System screen: uplink kind, its RSSI and every
-// interface address, from `GET /api/v1/setup/status`. Self-polling.
+// interface address, from the setup status.
 
-import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import { EmptyNote, Row, SectionHeader } from "@/components/ui/data";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { DASH, fmtDbm } from "@ados/web-shared/format.ts";
+import { readNotice } from "@ados/web-shared/home-cards.ts";
 import "@ados/web-shared/i18n.ts";
-import { useResource } from "@ados/web-shared/use-resource.ts";
+import { uplinkKindLabel } from "@ados/web-shared/state-labels.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
-export function NetworkCard() {
+import { SystemCard } from "./system-card";
+
+export function NetworkCard({
+  setup,
+  settled,
+}: {
+  /** The setup status while live, else null. */
+  setup: SetupStatus | null;
+  /** The read has answered or failed at least once. */
+  settled: boolean;
+}) {
   const { t } = useTranslation();
-  const setup = useResource(
-    useCallback((s: AbortSignal) => apiFetch<SetupStatus>("/api/v1/setup/status", { signal: s }), []),
-    20_000,
-  );
-  const net = setup.data?.network;
+  const net = setup?.network;
   const interfaces = Object.entries(net?.ip_addresses ?? {});
+  const notice = readNotice(net != null, settled);
 
   return (
-    <div className="flex flex-col gap-[0.15rem]">
-      <SectionHeader>{t("panels.network.title")}</SectionHeader>
-      <Row label={t("panels.network.uplink")} value={net?.uplink_kind ?? DASH} />
-      <Row label={t("panels.network.rssi")} value={fmtDbm(net?.rssi_dbm ?? null)} />
-      {interfaces.length > 0 ? (
-        interfaces.map(([iface, addr]) => <Row key={iface} label={iface} value={addr || DASH} />)
-      ) : (
-        <EmptyNote>{t("panels.network.noInterfaces")}</EmptyNote>
-      )}
-    </div>
+    <SystemCard title={t("panels.network.title")}>
+      <StatRow label={t("panels.network.uplink")} value={net?.uplink_kind ? uplinkKindLabel(net.uplink_kind) : DASH} mono={false} />
+      <StatRow label={t("panels.network.rssi")} value={fmtDbm(net?.rssi_dbm ?? null)} />
+      {interfaces.map(([iface, addr]) => (
+        <StatRow key={iface} label={<span className="font-mono">{iface}</span>} value={addr || DASH} />
+      ))}
+      {notice === "failed" ? (
+        <p className="pt-[0.5rem] text-xs text-err">{t("cockpit.readFailed.network")}</p>
+      ) : notice === "loading" ? (
+        <p className="pt-[0.5rem] text-xs text-muted-foreground">{t("common.loading")}</p>
+      ) : interfaces.length === 0 ? (
+        <p className="pt-[0.5rem] text-xs text-muted-foreground">{t("panels.network.noInterfaces")}</p>
+      ) : null}
+    </SystemCard>
   );
 }

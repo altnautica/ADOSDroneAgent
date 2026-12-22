@@ -18,7 +18,7 @@ import { freshSensors } from "@/lib/sensor-words";
 import { FLIGHT_PX } from "@/lib/flight-layout";
 import { requestSkill } from "@/lib/skill-runner";
 import { BUILTIN_SKILL_BY_ID, resolveSkillState } from "@/lib/skills";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import builtinsJson from "@ados/web-shared/cockpit-spec/builtins.json";
 import { aglMarkText } from "@ados/web-shared/hud/chip-inputs.ts";
 import { sensorRowWords } from "@ados/web-shared/hud/sensor-health.ts";
@@ -162,7 +162,7 @@ export function BottomRow({ short = false }: { short?: boolean }) {
           <Readout label={specText("cockpit.readout.vspeed")} value={readoutParts("speed", t?.velocity?.climb)} />
           <Readout label={specText("cockpit.readout.agl")} value={readoutParts("metres", agl.m)} mark={aglMarkText(agl.mark)} dim={agl.stale} />
           {sensorWords.length > 0 ? (
-            <span className="flex flex-col items-start gap-[3px] font-mono text-[11px] leading-none" data-testid="sensor-words">
+            <span className="flex flex-col items-start gap-[3px] font-mono text-[length:var(--fs-type-label)] leading-none" data-testid="sensor-words">
               {sensorWords.map((w) => (
                 <span key={w.text} className="whitespace-nowrap" style={{ color: w.hex }} data-state={w.state}>
                   {w.text}

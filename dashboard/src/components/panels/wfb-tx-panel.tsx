@@ -7,19 +7,20 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-} from "@/components/ui/card";
+} from "@ados/web-shared/ui/card.tsx";
 import { useNow } from "@/hooks/use-now";
 import { useWfb, WFB_POLL_MS } from "@/hooks/use-wfb";
-import { liveData } from "@/lib/freshness";
-import { cn } from "@/lib/utils";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { radioPathLabel } from "@ados/web-shared/radio-path.ts";
 import { wfbStale, wfbStateBadge } from "@/lib/wfb-state";
 import { fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
 export function WfbTxPanel() {
   const { t } = useTranslation();
   const wfb = useWfb();
-  const now = useNow(1_000);
+  const now = useNow();
   // Agent down: the last read is not shown as current.
   const w = liveData(wfb, WFB_POLL_MS, now);
 
@@ -34,8 +35,7 @@ export function WfbTxPanel() {
   const txPowerMax = w?.tx_power_max_dbm ?? null;
   const mcs = w?.mcs_index ?? null;
   const regDomain = w?.regulatory_domain ?? "";
-  const bitrate = w?.bitrate_kbps ?? 0;
-  const packetsSent = w?.packets_received ?? 0; // tx adapter reports its own packet counter on receive too
+  const bitrate = w?.bitrate_kbps ?? null;
   const restarts = w?.restart_count ?? 0;
 
   const adapterMissing =
@@ -62,69 +62,42 @@ export function WfbTxPanel() {
             <Trans i18nKey="wfb.tx.notRunning" components={{ code: <code /> }} />
           </p>
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.interface")}</div>
-            <div className="font-mono">{iface || "—"}</div>
+          <div>
+            <StatRow label={t("wfb.fields.interface")} value={iface || "—"} />
 
             {radioPath && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.radioPath")}</div>
-                <div className="font-mono">{radioPath}</div>
-              </>
+              <StatRow label={t("wfb.fields.radioPath")} value={radioPath} />
             )}
 
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.channel")}</div>
-            <div className="font-mono">
-              {channel != null
+            <StatRow label={t("wfb.fields.channel")} value={channel != null
                 ? `${channel}${freq ? ` (${fmtNum(freq, 0)} MHz)` : ""}`
-                : "—"}
-            </div>
+                : "—"} />
 
             {bw != null && bw > 0 && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.bandwidth")}</div>
-                <div className="font-mono">{`${fmtNum(bw, 0)} MHz`}</div>
-              </>
+              <StatRow label={t("wfb.fields.bandwidth")} value={`${fmtNum(bw, 0)} MHz`} />
             )}
 
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.txPower")}</div>
-            <div className="font-mono">
-              {txPower != null
-                ? `${fmtNum(txPower, 0)} dBm${
-                    txPowerMax != null ? ` / ${fmtNum(txPowerMax, 0)}` : ""
-                  }`
-                : "—"}
-            </div>
+            <StatRow
+              label={t("wfb.fields.txPower")}
+              value={
+                txPower != null
+                  ? `${fmtNum(txPower, 0)} dBm${txPowerMax != null ? ` / ${fmtNum(txPowerMax, 0)}` : ""}`
+                  : "—"
+              }
+            />
 
             {mcs != null && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.mcs")}</div>
-                <div className="font-mono">{mcs}</div>
-              </>
+              <StatRow label={t("wfb.fields.mcs")} value={mcs} />
             )}
 
             {regDomain && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.domain")}</div>
-                <div className="font-mono">{regDomain}</div>
-              </>
+              <StatRow label={t("wfb.fields.domain")} value={regDomain} />
             )}
 
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.bitrate")}</div>
-            <div className="font-mono">{fmtBitrate(bitrate)}</div>
-
-            {packetsSent > 0 && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.packets")}</div>
-                <div className="font-mono">{packetsSent.toLocaleString()}</div>
-              </>
-            )}
+            <StatRow label={t("wfb.fields.bitrate")} value={fmtBitrate(bitrate)} />
 
             {restarts > 0 && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.restarts")}</div>
-                <div className="font-mono">{restarts}</div>
-              </>
+              <StatRow label={t("wfb.fields.restarts")} value={restarts} />
             )}
           </div>
         )}

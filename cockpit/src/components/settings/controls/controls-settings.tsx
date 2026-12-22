@@ -47,7 +47,7 @@ import { actionLabel } from "@/lib/pad/labels";
 import { useTourCapturesPad } from "@/components/controls/tour-stage";
 import { useDraftGuard } from "@/hooks/use-draft-guard";
 import { stickModeTap } from "@/lib/pad/stick-mode-gate";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { syncRefusedText, useControlsStore } from "@/stores/controls-store";
 import { useInputStore } from "@/stores/input-store";
 import { useVoiceStore, voiceSupported } from "@/stores/voice-store";
@@ -76,7 +76,7 @@ function useRegistry(): Map<string, string> {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-[0.4rem] border-t border-border py-[0.6rem]">
-      <h3 className="text-[0.75rem] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+      <h3 className="text-[0.85rem] font-semibold text-muted-foreground">{title}</h3>
       {children}
     </section>
   );
@@ -85,7 +85,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function ActionSelect({ value, onChange, registry, label, gesture }: { value: string; onChange: (a: string) => void; registry: ReadonlyMap<string, string>; label: string; gesture: string }) {
   const extra = [...registry.entries()].filter(([id]) => !COVERED_COCKPIT_IDS.has(id) && id.startsWith("skill:"));
   return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="min-h-[44px] flex-1 rounded-lg border border-border bg-surface px-[0.4rem] text-[0.82rem]">
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="min-h-[48px] flex-1 rounded-lg border border-border bg-surface px-[0.4rem] text-[0.85rem]">
       {Object.keys(GROUP_LABEL)
         .filter((g) => g !== "none")
         .map((g) => (
@@ -125,7 +125,7 @@ function ControlEditor({ control, registry }: { control: ControlId; registry: Re
     <div className="flex flex-col gap-[0.4rem]" data-testid="control-editor" data-control={control}>
       <h3 className="text-[1rem] font-semibold">{CONTROL_LABELS[control]}</h3>
       {error ? (
-        <p role="alert" className="text-[0.8rem] text-err" data-testid="editor-error">
+        <p role="alert" className="text-[0.85rem] text-err" data-testid="editor-error">
           {error}
         </p>
       ) : null}
@@ -133,7 +133,7 @@ function ControlEditor({ control, registry }: { control: ControlId; registry: Re
         const own = rows.filter(({ r }) => r.gesture === g && r.with.length === 0);
         return (
           <div key={g} className="flex flex-col gap-[0.25rem]">
-            <span className="text-[0.75rem] text-muted-foreground">{specText(`controls.gesture.${g}`)}</span>
+            <span className="text-[0.85rem] text-muted-foreground">{specText(`controls.gesture.${g}`)}</span>
             {own.length === 0 ? (
               <ActionSelect value="none" gesture={g} label={`${CONTROL_LABELS[control]} ${g}`} registry={registry} onChange={(a) => a !== "none" && setDraft(addRow(draft, control, g, a))} />
             ) : (
@@ -152,7 +152,7 @@ function ControlEditor({ control, registry }: { control: ControlId; registry: Re
                       aria-label={`Move ${actionLabel(r.action, registry)}`}
                       value={control}
                       onChange={(e) => apply(moveRow(draft, i, e.target.value as ControlId))}
-                      className="min-h-[44px] rounded-lg border border-border bg-surface px-[0.3rem] text-[0.8rem]"
+                      className="min-h-[48px] rounded-lg border border-border bg-surface px-[0.3rem] text-[0.85rem]"
                     >
                       {BUTTON_CONTROLS.map((c) => (
                         <option key={c} value={c}>
@@ -168,7 +168,7 @@ function ControlEditor({ control, registry }: { control: ControlId; registry: Re
         );
       })}
       {rows.some(({ r }) => r.with.length > 0) ? (
-        <div className="text-[0.75rem] text-muted-foreground">
+        <div className="text-[0.85rem] text-muted-foreground">
           {t("cockpit.settingsSections.controls.combos", {
             list: rows
               .filter(({ r }) => r.with.length > 0)
@@ -201,7 +201,7 @@ function CalibrationCard() {
   }, [running]);
   return (
     <Section title={specText("controls.calibrate.title")}>
-      <p className="text-[0.8rem] text-muted-foreground">{specText("controls.calibrate.body")}</p>
+      <p className="text-[0.85rem] text-muted-foreground">{specText("controls.calibrate.body")}</p>
       <div className="flex gap-[0.4rem]">
         {!running ? (
           <button type="button" disabled={!pad} onClick={() => { setCal(null); setRunning(true); }} className="min-h-[48px] rounded-lg border border-border px-[0.8rem] text-[0.85rem] disabled:opacity-45">
@@ -226,7 +226,7 @@ function CalibrationCard() {
           </button>
         ) : null}
       </div>
-      <label className="flex items-center gap-[0.5rem] text-[0.82rem]">
+      <label className="flex items-center gap-[0.5rem] text-[0.85rem]">
         {specText("controls.deadzone")}
         <input type="range" min={DEADZONE_MIN} max={DEADZONE_MAX} step={0.01} value={deadzone} onChange={(e) => setDeadzone(Number(e.target.value))} aria-label={specText("controls.deadzone")} />
         <span className="font-mono">{deadzone.toFixed(2)}</span>
@@ -388,7 +388,7 @@ export function ControlsSettings() {
           }}
         />
       </div>
-      {importErrors.length > 0 ? <p role="alert" className="text-[0.82rem] text-err">{importErrors.join("; ")}</p> : null}
+      {importErrors.length > 0 ? <p role="alert" className="text-[0.85rem] text-err">{importErrors.join("; ")}</p> : null}
       <Section title={specText("controls.section.test")}>
         <div className="flex flex-wrap gap-[0.4rem]">
           <button
@@ -414,7 +414,7 @@ export function ControlsSettings() {
           </button>
         </div>
         {showAxes && pad ? (
-          <p className="font-mono text-[0.8rem]" data-testid="stick-values">
+          <p className="font-mono text-[0.85rem]" data-testid="stick-values">
             L {pad.sticks.l.map((v) => v.toFixed(2)).join(", ")} · R {pad.sticks.r.map((v) => v.toFixed(2)).join(", ")} · L2 {pad.l2.toFixed(2)} · R2 {pad.r2.toFixed(2)}
           </p>
         ) : null}

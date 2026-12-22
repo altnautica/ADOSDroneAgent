@@ -1,11 +1,12 @@
 import { useTranslation } from "react-i18next";
 
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
+import { SettingHead } from "@/components/settings/setting-head";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 import {
   ConfigEnumField,
   ConfigNumberField,
   ConfigTextField,
-  ReadRow,
 } from "@/components/settings/config-fields";
 import { useConfig } from "@/hooks/use-config";
 import {
@@ -15,17 +16,18 @@ import {
   SOURCE_LABEL,
   toSource,
 } from "@ados/web-shared/settings/mavlink.ts";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 export function MavlinkSettings() {
   const { t } = useTranslation();
   const config = useConfig();
 
   if (config.isLoading) {
-    return <p className="text-[11px] text-muted-foreground">{t("settings.shared.readingConfig")}</p>;
+    return <p className="text-xs text-muted-foreground">{t("settings.shared.readingConfig")}</p>;
   }
   if (config.isError) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
         {t("settings.mavlink.readFailed")}
       </div>
     );
@@ -35,7 +37,7 @@ export function MavlinkSettings() {
   if (!mav) {
     return (
       <Card>
-        <CardContent className="pt-5 pb-5 text-sm text-muted-foreground">
+        <CardContent className="pt-4 text-sm text-muted-foreground">
           {t("settings.mavlink.notExposed")}
         </CardContent>
       </Card>
@@ -47,16 +49,11 @@ export function MavlinkSettings() {
   const endpoints = mav.endpoints ?? [];
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       {/* FC transport source. */}
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-4">
-          <div>
-            <div className="text-sm font-semibold">{t("settings.mavlink.transportTitle")}</div>
-            <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-              {t("settings.mavlink.transportHint")}
-            </p>
-          </div>
+        <CardContent className="pt-4 space-y-4">
+          <SettingHead title={t("settings.mavlink.transportTitle")} help={t("settings.mavlink.transportHint")} />
           <ConfigEnumField
             configKey="mavlink.source"
             value={source}
@@ -78,7 +75,7 @@ export function MavlinkSettings() {
 
       {/* Serial / network target + baud. */}
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-5">
+        <CardContent className="pt-4 space-y-5">
           <ConfigTextField
             configKey="mavlink.serial_port"
             id="mavlink-serial-port"
@@ -105,13 +102,8 @@ export function MavlinkSettings() {
 
       {/* Agent MAVLink identity. */}
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-5">
-          <div>
-            <div className="text-sm font-semibold">{t("settings.mavlink.identityTitle")}</div>
-            <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-              {t("settings.mavlink.identityHint")}
-            </p>
-          </div>
+        <CardContent className="pt-4 space-y-5">
+          <SettingHead title={t("settings.mavlink.identityTitle")} help={t("settings.mavlink.identityHint")} />
           <ConfigNumberField
             configKey="mavlink.system_id"
             id="mavlink-system-id"
@@ -129,16 +121,16 @@ export function MavlinkSettings() {
 
       {/* Advertised endpoints — read-only (the list is not a single-key write). */}
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-2">
-          <div className="text-sm font-semibold mb-1">{t("settings.mavlink.endpointsTitle")}</div>
+        <CardContent className="pt-4 space-y-2">
+          <SettingHead title={t("settings.mavlink.endpointsTitle")} help={t("settings.mavlink.endpointsHint")} />
           {endpoints.length === 0 ? (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t("settings.mavlink.noEndpoints")}
             </p>
           ) : (
-            <div className="space-y-1">
+            <div>
               {endpoints.map((ep, idx) => (
-                <ReadRow
+                <StatRow
                   key={`${ep.type ?? "endpoint"}-${ep.port ?? idx}`}
                   label={ep.type ?? t("settings.mavlink.endpointFallback")}
                   value={`${ep.host ?? "0.0.0.0"}:${ep.port ?? "?"}${
@@ -148,23 +140,11 @@ export function MavlinkSettings() {
               ))}
             </div>
           )}
-          <p className="text-[11px] text-muted-foreground pt-1">
-            {t("settings.mavlink.endpointsHint")}
-          </p>
         </CardContent>
       </Card>
 
       {/* Honest absence: signing + rates + WS auth are elsewhere / not config. */}
-      <Card>
-        <CardContent className="pt-5 pb-5 space-y-1.5">
-          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {t("settings.mavlink.notConfiguredTitle")}
-          </div>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            {t("settings.mavlink.notConfiguredBody")}
-          </p>
-        </CardContent>
-      </Card>
-    </div>
+      <p className="card-grid-full text-xs text-muted-foreground">{t("settings.mavlink.notConfiguredBody")}</p>
+    </CardGrid>
   );
 }

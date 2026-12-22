@@ -52,7 +52,8 @@ import {
   targetMenuEntries,
 } from "@/lib/target-overlay";
 import { useChromeScale } from "@/lib/ui-scale";
-import { cn, isDemoMode } from "@/lib/utils";
+import { isDemoMode } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { BoxEaser } from "@/lib/box-easer";
 import type { SmoothBox } from "@ados/web-shared/hud/box-smoothing.ts";
 import { cycleFocus, dragAccepted, dragFrameBox, dragScreenRect, dragStarted, DOUBLE_CLICK_MS, focusOrder } from "@ados/web-shared/hud/target-interaction.ts";
@@ -432,9 +433,10 @@ export function TargetLayer({
           role="status"
           className={cn(
             "pointer-events-none absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-[4px] bg-hud-glass font-mono font-semibold tracking-hud-tag text-hud-muted backdrop-blur-hud",
-            pip ? "bottom-[4px] px-[5px] text-[9px]" : "bottom-[12px] px-[8px]",
+            "max-w-full truncate",
+            pip ? "bottom-[4px] px-[5px]" : "bottom-[12px] px-[8px]",
           )}
-          style={pip ? undefined : { fontSize: CHROME_TOKENS.type.label_px * chromeScale }}
+          style={{ fontSize: CHROME_TOKENS.type.label_px * chromeScale }}
         >
           {notice}
         </span>

@@ -7,7 +7,7 @@
 import { Sheet } from "@/components/ui/sheet";
 import { useNow } from "@/hooks/use-now";
 import { MAP_STATUS_FRESH_MS, mapStatusRows, type MapRowTone } from "@/lib/map-status-view";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { ageOf, useNavStreamStore } from "@/stores/nav-stream-store";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 

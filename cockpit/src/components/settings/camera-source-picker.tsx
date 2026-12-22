@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { EmptyNote } from "@/components/ui/data";
 import { OnScreenKeyboard } from "@/components/settings/on-screen-keyboard";
 import { SegmentedPicker } from "@/components/settings/widgets";
-import { CAMERA_SOURCE_HINTS, cameraSourceOptions, isOtherSource, OTHER_SOURCE } from "@/lib/camera-source";
+import { CAMERA_SOURCE_HINTS, cameraSourceOptions, isOtherSource, OTHER_SOURCE } from "@ados/web-shared/settings/camera-source.ts";
 import { getVideoCameras } from "@/lib/video-model";
 import "@ados/web-shared/i18n.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
@@ -32,7 +32,7 @@ export function CameraSourcePicker({ value, onChange }: { value: string; onChang
     <div className="flex flex-col gap-[0.4rem]">
       {options.length ? (
         <>
-          <div className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">
+          <div className="text-[0.85rem] text-muted-foreground">
             {t("cockpit.settingsSections.camera.sourcePick")}
           </div>
           <SegmentedPicker

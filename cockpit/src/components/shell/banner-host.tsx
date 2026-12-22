@@ -10,7 +10,7 @@ import { AlertCircle, AlertTriangle } from "lucide-react";
 import { SetupOfferBanner } from "@/components/shell/setup-offer-banner";
 import { useChromeScale } from "@/lib/ui-scale";
 import { bannerTextStyle, shellBanners } from "@/lib/shell-banners";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useReachStore } from "@/stores/reach-store";
 import { useStatusStore } from "@/stores/status-store";

@@ -6,11 +6,12 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-} from "@/components/ui/card";
+} from "@ados/web-shared/ui/card.tsx";
 import { useNow } from "@/hooks/use-now";
 import { useResource } from "@/hooks/use-resource";
-import { liveData } from "@/lib/freshness";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
 import { fmtBitrate } from "@ados/web-shared/format.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
 // GET /api/v1/ground-station/wfb/receiver/combined — the receiver's combined
 // FEC output. Every counter is null under `stale: true` (nothing is reporting).
@@ -44,7 +45,7 @@ export function SourcesPanel() {
     SOURCES_POLL_MS,
   );
   // Agent down: the last read is not shown as current.
-  const now = useNow(1_000);
+  const now = useNow();
   const c = liveData(combined, SOURCES_POLL_MS, now);
   const r = liveData(relays, SOURCES_POLL_MS, now);
   const stale = c?.stale === true;
@@ -67,18 +68,14 @@ export function SourcesPanel() {
         {combined.isError ? (
           <p className="text-xs text-destructive">{t("panels.sources.readError")}</p>
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-            <div className="text-xs text-muted-foreground">{t("panels.sources.combinedOutput")}</div>
-            <div className="font-mono">{fmtBitrate(c?.output_kbps)}</div>
+          <div>
+            <StatRow label={t("panels.sources.combinedOutput")} value={fmtBitrate(c?.output_kbps)} />
 
-            <div className="text-xs text-muted-foreground">{t("panels.sources.fragmentsDedup")}</div>
-            <div className="font-mono">{c?.fragments_after_dedup?.toLocaleString() ?? "—"}</div>
+            <StatRow label={t("panels.sources.fragmentsDedup")} value={c?.fragments_after_dedup?.toLocaleString() ?? "—"} />
 
-            <div className="text-xs text-muted-foreground">{t("panels.sources.fecRepaired")}</div>
-            <div className="font-mono">{c?.fec_repaired?.toLocaleString() ?? "—"}</div>
+            <StatRow label={t("panels.sources.fecRepaired")} value={c?.fec_repaired?.toLocaleString() ?? "—"} />
 
-            <div className="text-xs text-muted-foreground">{t("panels.sources.relays")}</div>
-            <div className="font-mono">{perSource ? perSource.length : "—"}</div>
+            <StatRow label={t("panels.sources.relays")} value={perSource ? perSource.length : "—"} />
           </div>
         )}
 

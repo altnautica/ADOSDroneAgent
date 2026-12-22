@@ -1,7 +1,7 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 // Outline status badge, the same shape as Mission Control's: a thin tinted
 // border and coloured text on a transparent fill. Callers showing a code (an
@@ -11,7 +11,8 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        success: "border-ok/40 text-ok",
+        // A normal state: a neutral chip with a small dot.
+        success: "border-border text-foreground before:h-1.5 before:w-1.5 before:rounded-full before:bg-ok before:content-['']",
         warning: "border-warn/40 text-warn",
         serious: "border-serious/40 text-serious",
         error: "border-err/40 text-err",
@@ -19,7 +20,7 @@ const badgeVariants = cva(
         neutral: "border-border text-muted-foreground",
       },
       size: {
-        sm: "h-5 px-1.5 text-[11px]",
+        sm: "h-5 px-1.5 text-xs",
         md: "h-6 px-2 text-xs",
       },
     },

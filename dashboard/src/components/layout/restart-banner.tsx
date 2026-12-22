@@ -37,7 +37,7 @@ export function RestartBanner() {
   const markDown = useUiStore((s) => s.markRestartDown);
   const clear = useUiStore((s) => s.clearRestart);
   const heartbeat = useHeartbeat();
-  const now = useNow(1_000);
+  const now = useNow();
   const visibility = useHiddenTime(pending?.since ?? null);
 
   useEffect(() => {

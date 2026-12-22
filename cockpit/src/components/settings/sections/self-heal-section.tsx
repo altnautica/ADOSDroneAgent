@@ -34,7 +34,7 @@ export function SelfHealSection() {
       <SectionGroup title={t("settingsMore.selfHeal.wifiTitle")}>
         {selfheal ? (
           <>
-            <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+            <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
               {t("settingsMore.selfHeal.wifiBody")}
             </p>
             <SwitchSettingRow
@@ -66,7 +66,7 @@ export function SelfHealSection() {
 
       {usb ? (
         <SectionGroup title={t("settingsMore.selfHeal.usbTitle")}>
-          <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+          <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
             {t("settingsMore.selfHeal.usbBody")}
           </p>
           <SwitchSettingRow
@@ -96,7 +96,7 @@ export function SelfHealSection() {
       ) : null}
 
       <SectionGroup title={t("settingsMore.selfHeal.guardiansTitle")}>
-        <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+        <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
           {t("settingsMore.selfHeal.guardiansBody")}
         </p>
       </SectionGroup>

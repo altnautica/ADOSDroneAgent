@@ -97,7 +97,7 @@ export function MavlinkSection() {
       ) : null}
 
       <SectionGroup title={t("settings.mavlink.transportTitle")}>
-        <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+        <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
           {t("settings.mavlink.transportHint")}
         </p>
         <SelectSettingRow<MavlinkSource>
@@ -132,7 +132,7 @@ export function MavlinkSection() {
       </SectionGroup>
 
       <SectionGroup title={t("settings.mavlink.identityTitle")}>
-        <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+        <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
           {t("settings.mavlink.identityHint")}
         </p>
         <LeafNumberRow
@@ -163,11 +163,11 @@ export function MavlinkSection() {
             />
           ))
         )}
-        <p className="px-[0.75rem] text-[0.75rem] text-muted-foreground">{t("settings.mavlink.endpointsHint")}</p>
+        <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">{t("settings.mavlink.endpointsHint")}</p>
       </SectionGroup>
 
       <SectionGroup title={t("settings.mavlink.notConfiguredTitle")}>
-        <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+        <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
           {t("settings.mavlink.notConfiguredBody")}
         </p>
       </SectionGroup>

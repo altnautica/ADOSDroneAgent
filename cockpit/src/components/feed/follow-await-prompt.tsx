@@ -19,7 +19,7 @@ import { FOLLOW_ACTION_KEYS, followActionForKey, runFollowAction } from "@/lib/f
 import { railButtonPx } from "@/lib/follow-rail";
 import { requestSkill } from "@/lib/skill-runner";
 import { BUILTIN_SKILL_BY_ID } from "@/lib/skills";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
 import { followPrompt, type FollowPromptAction } from "@ados/web-shared/hud/follow-prompt.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
@@ -109,7 +109,7 @@ export function FollowAwaitPrompt({ widthClass }: { widthClass: WidthClass }) {
             )}
           >
             <span>{specText(`follow.prompt.action.${a}`)}</span>
-            <kbd aria-hidden className="rounded border border-hud-hair px-[4px] font-mono text-[11px] text-hud-ink-2">
+            <kbd aria-hidden className="rounded border border-hud-hair px-[4px] font-mono text-[length:var(--fs-type-label)] text-hud-ink-2">
               {FOLLOW_ACTION_KEYS[a].toUpperCase()}
             </kbd>
           </button>

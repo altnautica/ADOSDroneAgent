@@ -11,7 +11,6 @@ import { useTranslation } from "react-i18next";
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { EmptyNote, ErrorNote, StaleBadge, Tile, TileGrid } from "@/components/ui/data";
 import { readFailed } from "@/lib/read-failed";
-import { jobStateKey, sessionStateKey } from "@/lib/screen-words";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { ListItem } from "@/components/ui/list-item";
 import { TwoPane } from "@/components/ui/two-pane";
@@ -22,9 +21,11 @@ import {
   getNodeStatus,
   getOffloadSessions,
   isJobActive,
+  jobStateKey,
+  sessionStateKey,
   type NodeJob,
   type OffloadSession,
-} from "@/lib/node-api";
+} from "@ados/web-shared/api/node.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { DASH, fmtInt } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
@@ -146,9 +147,9 @@ function JobDetail({ job, onCancelled }: { job: NodeJob; onCancelled: () => void
   );
   return (
     <div className="flex flex-col gap-[0.5rem] pl-[0.6rem]">
-      <div className="font-mono text-[0.8rem] text-muted-foreground">{job.id}</div>
+      <div className="font-mono text-[0.85rem] text-muted-foreground">{job.id}</div>
       {job.error ? <div className="text-[0.85rem] text-err">{job.error}</div> : null}
-      <h2 className="text-[0.75rem] font-medium uppercase tracking-wider text-muted-foreground">
+      <h2 className="text-[0.85rem] font-medium text-muted-foreground">
         {t("cockpit.node.products")}
       </h2>
       {(outputs.data ?? []).length === 0 ? (

@@ -1,6 +1,7 @@
-// Display: the kiosk display overlays this board supports and the active one
-// (`GET /api/v1/setup/display/options`, residual Python). Read-only:
-// installing an overlay edits the boot config and is an installer job.
+// Display: the kiosk's switches, then the display overlays this board supports
+// and the active one (`GET /api/v1/setup/display/options`, residual Python).
+// The overlays are read-only: installing one edits the boot config and is an
+// installer job.
 
 import { useCallback } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -17,9 +18,20 @@ import {
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import "@ados/web-shared/i18n.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
+import { KioskSettings } from "@/components/settings/kiosk-settings";
+
 import { ResidualMissingNote, SectionGroup } from "./section-kit";
 
 export function DisplaySection() {
+  return (
+    <div className="flex flex-col gap-[0.6rem]">
+      <KioskSettings />
+      <DisplayOverlays />
+    </div>
+  );
+}
+
+function DisplayOverlays() {
   const { t } = useTranslation();
   const opts = useResource(
     useCallback(
@@ -38,7 +50,7 @@ export function DisplaySection() {
 
   return (
     <div className="flex flex-col gap-[0.6rem]">
-      <p className="px-[0.75rem] text-[0.8rem] text-muted-foreground">
+      <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">
         <Trans i18nKey="settings.display.description" components={{ code: <code className="font-mono" /> }} />
       </p>
 
@@ -71,7 +83,7 @@ export function DisplaySection() {
               selected={d.active}
               trailing={
                 d.active ? (
-                  <span className="text-[0.7rem] uppercase tracking-wide text-ok">
+                  <span className="text-[0.85rem] text-ok">
                     {t("settings.display.activeBadge")}
                   </span>
                 ) : undefined

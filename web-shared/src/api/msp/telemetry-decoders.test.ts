@@ -51,7 +51,7 @@ function rawGps(fix: number, dop: number): Uint8Array {
 describe("MSP_RAW_GPS decoding", () => {
   it("reads Betaflight's fix byte as a has-fix flag and its DOP as PDOP", () => {
     const g = decodeRawGps(rawGps(1, 145), "betaflight");
-    expect(gpsFixLabel(g!.fixType, "betaflight")).toBe("fix");
+    expect(gpsFixLabel(g!.fixType, "betaflight")).toBe("Fix");
     expect(g?.dopKind).toBe("pdop");
     expect(g?.dop).toBeCloseTo(1.45);
   });

@@ -91,6 +91,9 @@ module.exports = {
         display: ["Space Grotesk", "sans-serif"],
       },
       transitionDuration: {
+        press: "120ms",
+        popover: "180ms",
+        panel: "240ms",
         quick: "200ms",
         base: "320ms",
         scene: "900ms",
@@ -98,6 +101,7 @@ module.exports = {
       transitionTimingFunction: {
         standard: "ease-out",
         emphasized: "cubic-bezier(0.16,1,0.3,1)",
+        out: "cubic-bezier(0.23,1,0.32,1)",
       },
       backdropBlur: {
         hud: "9px",

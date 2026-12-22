@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ReadErrorCard } from "@/components/read-error-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -24,6 +24,8 @@ import { STORAGE_PATH, type StorageStatus } from "@ados/web-shared/api/sensors.t
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { fmtNum } from "@ados/web-shared/format.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 const MODES: NonNullable<CaptureExposure["mode"]>[] = ["walking", "slow", "short"];
 
@@ -45,36 +47,29 @@ function StorageCard() {
         ) : !s.present ? (
           <p className="text-muted-foreground">{t("settings.capture.storageAbsent")}</p>
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-            <div className="text-xs text-muted-foreground">{t("settings.capture.root")}</div>
-            <div className="font-mono text-xs">{s.capture_root ?? t("common.dash")}</div>
+          <div>
+            <StatRow label={t("settings.capture.root")} value={s.capture_root ?? t("common.dash")} />
             {s.capture && (
               <>
-                <div className="text-xs text-muted-foreground">{t("settings.capture.budget")}</div>
-                <div className="font-mono text-xs">
-                  {t("settings.capture.budgetValue", {
+                <StatRow label={t("settings.capture.budget")} value={t("settings.capture.budgetValue", {
                     used: gb(s.capture.used_bytes),
                     budget: gb(s.capture.budget_bytes),
                     pct: s.capture.budget_pct,
-                  })}
-                </div>
-                <div className="text-xs text-muted-foreground">{t("settings.capture.sessions")}</div>
-                <div className="font-mono text-xs">
-                  {t("settings.capture.sessionsValue", { sessions: s.capture.sessions, uploaded: s.capture.uploaded })}
-                </div>
-                <div className="text-xs text-muted-foreground">{t("settings.capture.state")}</div>
-                <div>
-                  <Badge variant={s.capture.state === "ok" ? "success" : s.capture.state === "full" ? "error" : "warning"}>
-                    {storageStateLabel(s.capture.state)}
-                  </Badge>
-                </div>
+                  })} />
+                <StatRow label={t("settings.capture.sessions")} value={t("settings.capture.sessionsValue", { sessions: s.capture.sessions, uploaded: s.capture.uploaded })} />
+                <StatRow
+                  label={t("settings.capture.state")}
+                  value={
+                    <Badge variant={s.capture.state === "ok" ? "success" : s.capture.state === "full" ? "error" : "warning"}>
+                      {storageStateLabel(s.capture.state)}
+                    </Badge>
+                  }
+                  mono={false}
+                />
               </>
             )}
             {s.write_probe && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("settings.capture.writeProbe")}</div>
-                <div className="font-mono text-xs">{t("settings.capture.mbps", { mbps: fmtNum(s.write_probe.mbps, 0) })}</div>
-              </>
+              <StatRow label={t("settings.capture.writeProbe")} value={t("settings.capture.mbps", { mbps: fmtNum(s.write_probe.mbps, 0) })} />
             )}
           </div>
         )}
@@ -220,9 +215,9 @@ function ExposureCard() {
 
 export function CaptureSettings() {
   return (
-    <div className="space-y-6">
+    <CardGrid>
       <StorageCard />
       <ExposureCard />
-    </div>
+    </CardGrid>
   );
 }

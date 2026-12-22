@@ -18,6 +18,7 @@ import { HEALTH_IDS, captureErrorCode, markCapture, startCapture, stopCapture, t
 import { toastFromError } from "@ados/web-shared/api/toast.ts";
 import { DASH, fmtDuration, fmtInt } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const LEVEL_TONE: Record<HealthLevel, Tone> = { ok: "ok", warn: "warn", bad: "err" };
@@ -25,6 +26,8 @@ const LEVEL_TONE: Record<HealthLevel, Tone> = { ok: "ok", warn: "warn", bad: "er
 function healthTone(level: HealthLevel | undefined): Tone {
   return level ? LEVEL_TONE[level] : "muted";
 }
+
+const CAPTURE_POLL_MS = 1_000;
 
 export function CaptureScreen() {
   const { t } = useTranslation();
@@ -34,8 +37,11 @@ export function CaptureScreen() {
   const [roomEdit, setRoom] = useState<string | null>(null);
   const [floorEdit, setFloor] = useState<string | null>(null);
 
-  const capture = useResource(useCallback((s: AbortSignal) => getCaptureState(s), []), 1_000);
+  const capture = useResource(useCallback((s: AbortSignal) => getCaptureState(s), []), CAPTURE_POLL_MS);
   const state = capture.data;
+  // The readings while live; the controls keep the last session seen, so Stop
+  // stays reachable through a lost read.
+  const live = useLive(capture, CAPTURE_POLL_MS);
   const room = roomEdit ?? state?.room ?? "";
   const floor = floorEdit ?? (state?.floor != null ? String(state.floor) : "0");
 
@@ -68,22 +74,22 @@ export function CaptureScreen() {
     body = (
       <div className="flex flex-col gap-[0.5rem]">
         <TileGrid>
-          <Tile label={t("cockpit.capture.state")} value={captureWord ? t(captureWord) : DASH} tone={c.recording ? "err" : "muted"} />
-          <Tile label={t("cockpit.capture.duration")} value={c.recording ? fmtDuration(state.duration_s) : DASH} />
-          <Tile label={t("cockpit.capture.segment")} value={c.recording ? fmtInt(state.segment) : DASH} />
-          <Tile label={t("cockpit.capture.frames")} value={fmtInt(state.frames?.total)} />
+          <Tile label={t("cockpit.capture.state")} value={live && captureWord ? t(captureWord) : DASH} tone={live && c.recording ? "err" : "muted"} />
+          <Tile label={t("cockpit.capture.duration")} value={live && c.recording ? fmtDuration(live.duration_s) : DASH} />
+          <Tile label={t("cockpit.capture.segment")} value={live && c.recording ? fmtInt(live.segment) : DASH} />
+          <Tile label={t("cockpit.capture.frames")} value={fmtInt(live?.frames?.total)} />
           <Tile
             label={t("cockpit.capture.storage")}
-            value={state.storage ? fmtDuration(state.storage.est_remaining_s) : DASH}
+            value={live?.storage ? fmtDuration(live.storage.est_remaining_s) : DASH}
           />
         </TileGrid>
         {state.session_id ? <Row label={t("cockpit.capture.session")} value={state.session_id} /> : null}
         <div className="flex flex-wrap gap-[0.4rem]">
           {HEALTH_IDS.map((id) => {
-            const h = state.health.find((x) => x.id === id);
+            const h = live?.health.find((x) => x.id === id);
             const tone = healthTone(h?.level);
             return (
-              <span key={id} className="flex items-center gap-[0.3rem] rounded-md bg-input/40 px-[0.5rem] py-[0.25rem] text-[0.8rem]">
+              <span key={id} className="flex items-center gap-[0.3rem] rounded-md bg-input/40 px-[0.5rem] py-[0.25rem] text-[0.85rem]">
                 <Dot tone={tone} />
                 {t(`capture.health.${id}`)}
                 <span className="text-muted-foreground">{h ? t(`cockpit.capture.level.${h.level}`) : DASH}</span>

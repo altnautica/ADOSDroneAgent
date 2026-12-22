@@ -2,7 +2,7 @@ import { AlertCircle, ArrowUpCircle, Check, Download, ExternalLink, Shield } fro
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { usePluginCatalog } from "@/hooks/use-plugin-catalog";
 import { type CatalogEntry, catalogView, installState } from "@ados/web-shared/plugin-catalog.ts";
 
@@ -100,12 +100,12 @@ export function RegistryGrid({ installedVersions, busy, onInstall }: Props) {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium text-sm">{entry.name}</span>
-                        <span className="text-[10px] text-muted-foreground font-mono">
+                        <span className="text-xs text-muted-foreground font-mono">
                           {`v${entry.version}`}
                         </span>
                         {tone && (
                           <span
-                            className={`text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${tone.classes}`}
+                            className={`text-xs px-1.5 py-0.5 rounded border ${tone.classes}`}
                           >
                             {t(tone.labelKey)}
                           </span>
@@ -117,13 +117,13 @@ export function RegistryGrid({ installedVersions, busy, onInstall }: Props) {
                     </div>
                     <div className="shrink-0">
                       {state === "installed" ? (
-                        <span className="text-[10px] uppercase tracking-wider text-ok flex items-center gap-1">
+                        <span className="text-xs text-ok flex items-center gap-1">
                           <Check className="h-3 w-3" />
                           {t("extensions.catalog.installed")}
                         </span>
                       ) : state === "update" ? (
                         <div className="flex flex-col items-end gap-1">
-                          <span className="text-[10px] uppercase tracking-wider text-info">
+                          <span className="text-xs text-info">
                             {t("extensions.catalog.updateAvailable")}
                           </span>
                           <Button size="sm" variant="outline" onClick={() => onInstall(entry)} disabled={busy}>
@@ -143,7 +143,7 @@ export function RegistryGrid({ installedVersions, busy, onInstall }: Props) {
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
                     <div className="flex items-center gap-3">
                       {entry.author && <span>{entry.author}</span>}
                       {entry.category && (

@@ -10,11 +10,10 @@ import { Upload, Wrench } from "lucide-react";
 
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { ActionButton, Dot, EmptyNote, ErrorNote, Row, SectionHeader, StaleBadge } from "@/components/ui/data";
-import { readFailed } from "@/lib/read-failed";
 import { ListItem } from "@/components/ui/list-item";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { openAircraftSetup } from "@/lib/aircraft-setup";
-import { FIX_WORDS, knownWord, RTK_WORDS } from "@/lib/mav-gps";
+import { FIX_WORDS, knownWord, RTK_WORDS } from "@ados/web-shared/api/mav-gps.ts";
 import { hubTransportWord, sensorKindKey, sensorSourceKey } from "@/lib/screen-words";
 import { getClock, getSensors, rigRejection, sensorTone } from "@/lib/sensors-model";
 import { NO_RIG, pickRig, rigPayload, type RigPick } from "@ados/web-shared/settings/sensors.ts";
@@ -23,6 +22,7 @@ import { toast } from "@ados/web-shared/api/toast.ts";
 import { DASH, fmtNum } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const POLL_MS = 2_000;
@@ -64,8 +64,8 @@ export function SensorsScreen() {
       .finally(() => setUploading(false));
   };
 
-  const s = sensors.data;
-  const c = clock.data;
+  const s = useLive(sensors, POLL_MS);
+  const c = useLive(clock, POLL_MS);
 
   const rigSection = (
     <>
@@ -140,7 +140,7 @@ export function SensorsScreen() {
               : t("sensors.notConfigured")
           }
         />
-        {readFailed(clock) ? (
+        {clock.ready && !c ? (
           <ErrorNote onRetry={clock.refresh}>{t("cockpit.readFailed.clock")}</ErrorNote>
         ) : (
         <Row
@@ -189,7 +189,7 @@ export function SensorsScreen() {
                   sigma: formatSigma(row.sigma_ns),
                 })}
                 trailing={
-                  <span className="flex items-center gap-[0.3rem] font-mono text-[0.8rem]">
+                  <span className="flex items-center gap-[0.3rem] font-mono text-[0.85rem]">
                     <Dot tone={sensorTone(row)} />
                     {row.expected_hz == null
                       ? t("sensors.rateOnly", { rate: fmtNum(row.rate_hz, 1) })

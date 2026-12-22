@@ -17,7 +17,7 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import type { HardwareCheckItem } from "@ados/web-shared/agent-api.generated.ts";
 
 interface HardwareItemListProps {
@@ -40,7 +40,7 @@ const STATE_META: Record<
       | "panels.hardwareList.state.unknown";
   }
 > = {
-  ok: { tone: "text-ok", Icon: CheckCircle2, labelKey: "panels.hardwareList.state.ok" },
+  ok: { tone: "text-muted-foreground", Icon: CheckCircle2, labelKey: "panels.hardwareList.state.ok" },
   warning: { tone: "text-warn", Icon: AlertTriangle, labelKey: "panels.hardwareList.state.warning" },
   missing: { tone: "text-destructive", Icon: X, labelKey: "panels.hardwareList.state.missing" },
   checking: { tone: "text-muted-foreground", Icon: Circle, labelKey: "panels.hardwareList.state.checking" },
@@ -90,7 +90,7 @@ export function HardwareItemList({
 function Section({ title, items }: { title: string; items: HardwareCheckItem[] }) {
   return (
     <div>
-      <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1.5">
+      <div className="text-xs text-muted-foreground mb-1.5">
         {title}
       </div>
       <ul className="space-y-1.5">
@@ -130,9 +130,9 @@ function HardwareItemRow({ item }: { item: HardwareCheckItem }) {
             <span className="text-sm font-medium">{item.label}</span>
             <span
               className={cn(
-                "text-[10px] uppercase tracking-wider px-1 rounded border",
+                "text-xs px-1 rounded border",
                 item.state === "ok"
-                  ? "border-ok/40 text-ok"
+                  ? "border-border text-muted-foreground"
                   : item.state === "warning"
                     ? "border-warn/40 text-warn"
                     : item.state === "missing"

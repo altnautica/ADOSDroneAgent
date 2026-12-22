@@ -5,7 +5,7 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { RiskBadge } from "@/components/settings/risk-badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
@@ -48,7 +48,7 @@ export function CloudflareTokenCard() {
 
   return (
     <Card>
-      <CardContent className="pt-5 pb-5 space-y-4">
+      <CardContent className="pt-4 space-y-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <KeyRound className="h-4 w-4" />
           {t("settings.shared.cfTitle")}

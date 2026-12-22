@@ -4,12 +4,12 @@ import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { useMspSettings } from "@/hooks/use-msp-settings";
 import type { MspFirmware, MspSetting } from "@ados/web-shared/api/msp/fc-settings.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 interface Props {
   firmware: MspFirmware;
@@ -101,7 +101,7 @@ export function MspSettingsTab({ firmware, firmwareVersion }: Props) {
           )}
         >
           <span className="font-mono">{t("telemetry.params.all")}</span>
-          <span className="text-[10px] tabular-nums">{settings.length}</span>
+          <span className="text-xs tabular-nums">{settings.length}</span>
         </button>
         {Object.entries(counts)
           .sort()
@@ -118,7 +118,7 @@ export function MspSettingsTab({ firmware, firmwareVersion }: Props) {
               )}
             >
               <span className="font-mono">{cat}</span>
-              <span className="text-[10px] tabular-nums">{n}</span>
+              <span className="text-xs tabular-nums">{n}</span>
             </button>
           ))}
       </aside>
@@ -247,7 +247,7 @@ export function MspSettingsTab({ firmware, firmwareVersion }: Props) {
                         />
                       )}
                       <span
-                        className="text-muted-foreground w-24 shrink-0 truncate text-[10px]"
+                        className="text-muted-foreground w-24 shrink-0 truncate text-xs"
                         title={hint}
                       >
                         {hint}

@@ -3,14 +3,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { useSnapshot } from "@/hooks/use-snapshot";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
+import { useNow } from "@/hooks/use-now";
+import { SNAPSHOT_POLL_MS, useSnapshot } from "@/hooks/use-snapshot";
 import { useStatus } from "@/hooks/use-status";
 import { useWfb } from "@/hooks/use-wfb";
-import { fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
+import { DASH, fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
 import { capturedLabel, fetchSnapshot } from "@ados/web-shared/api/snapshot.ts";
-import { cn } from "@/lib/utils";
-import { wfbStateLabel } from "@ados/web-shared/state-labels.ts";
+import { cn } from "@ados/web-shared/ui/cn.ts";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
+import { videoStateLabel, wfbStateLabel } from "@ados/web-shared/state-labels.ts";
 import { cameraVideoUrls, videoIdleDetailKey } from "@/lib/video-page";
 import { VideoDetections } from "@/components/panels/video-detections";
 import { CameraSelect, GimbalBadge, LayerToggles, VideoLayers } from "@/components/panels/video-layers";
@@ -22,6 +24,7 @@ import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useVideoTransport } from "@ados/web-shared/use-video-transport.ts";
 import type { TransportKind } from "@ados/web-shared/video-transport.ts";
 import { useWakeLock } from "@ados/web-shared/wake-lock.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
 // Playback goes through the shared video transport: it reports `live` only
 // once a frame is presented, re-dials a frozen feed once and steps to the next
@@ -79,14 +82,10 @@ export function VideoPanel() {
     { whepUrl: status.data?.video?.whep_url ?? "", hlsUrl: status.data?.video?.hls_url ?? "" },
     cameraId,
   );
-  const v = snap.data?.video;
-  const codec = v?.codec ?? "";
-  const w = v?.width ?? 0;
-  const h = v?.height ?? 0;
-  const fps = v?.fps ?? 0;
-  const bitrate = v?.bitrate_kbps ?? 0;
-  const pipelineState = v?.state ?? "unknown";
-  const g2g = v?.glass_to_glass_ms;
+  const pipelineState = snap.data?.video?.state ?? "unknown";
+  // Agent down: the last encoder settings and rate are not shown as current.
+  const now = useNow();
+  const shown = liveData(snap, SNAPSHOT_POLL_MS, now)?.video;
 
   const isGround = profile === "ground_station";
 
@@ -204,7 +203,7 @@ export function VideoPanel() {
           {t("video.panel.title")}
           <span
             className={cn(
-              "ml-auto text-xs uppercase tracking-wider px-1.5 py-0.5 rounded border",
+              "ml-auto text-xs px-1.5 py-0.5 rounded border",
               badgeClass,
             )}
             title={badgeTitle}
@@ -214,27 +213,28 @@ export function VideoPanel() {
           </span>
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3">
-        {whepUrl && hlsUrl && (
-          <TransportChip
-            value={preferredTransport}
-            onChange={setOverride}
-            isGround={isGround}
-          />
-        )}
-
-        {!isGround && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <LayerToggles
-              toggles={layerToggles}
-              onChange={(id, on) => setLayerToggles((s) => ({ ...s, [id]: on }))}
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          {whepUrl && hlsUrl && (
+            <TransportChip
+              value={preferredTransport}
+              onChange={setOverride}
+              isGround={isGround}
             />
-            <CameraSelect options={cameras} value={cameraId} onChange={setCameraId} label={t("nav.camera")} />
-            <GimbalBadge />
-          </div>
-        )}
+          )}
+          {!isGround && (
+            <>
+              <LayerToggles
+                toggles={layerToggles}
+                onChange={(id, on) => setLayerToggles((s) => ({ ...s, [id]: on }))}
+              />
+              <CameraSelect options={cameras} value={cameraId} onChange={setCameraId} label={t("nav.camera")} />
+              <GimbalBadge />
+            </>
+          )}
+        </div>
 
-        <div className="relative aspect-video w-full rounded-md border border-border bg-letterbox overflow-hidden">
+        <div className="relative aspect-video w-full flex-1 overflow-hidden rounded-md border border-border bg-letterbox">
           <video
             ref={videoRef}
             className="absolute inset-0 h-full w-full object-contain"
@@ -333,49 +333,23 @@ export function VideoPanel() {
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-          <div className="text-xs text-muted-foreground">{t("video.fields.pipeline")}</div>
-          <div className="font-mono">{pipelineState}</div>
-
-          {codec && (
-            <>
-              <div className="text-xs text-muted-foreground">{t("video.fields.codec")}</div>
-              <div className="font-mono">{codec}</div>
-            </>
-          )}
-
-          {w > 0 && h > 0 && (
-            <>
-              <div className="text-xs text-muted-foreground">{t("video.fields.res")}</div>
-              <div className="font-mono">{`${w}×${h}`}</div>
-            </>
-          )}
-
-          {fps > 0 && (
-            <>
-              <div className="text-xs text-muted-foreground">{t("video.fields.fps")}</div>
-              <div className="font-mono">{fmtNum(fps, 0)}</div>
-            </>
-          )}
-
-          {bitrate > 0 && (
-            <>
-              <div className="text-xs text-muted-foreground">{t("video.fields.bitrate")}</div>
-              <div className="font-mono">{fmtBitrate(bitrate)}</div>
-            </>
-          )}
-
-          {g2g != null && (
-            <>
-              <div className="text-xs text-muted-foreground">{t("video.fields.g2g")}</div>
-              <div className="font-mono">{`${fmtNum(g2g, 0)} ms`}</div>
-            </>
-          )}
+        <div className="grid gap-x-6 sm:grid-cols-2">
+          <StatRow label={t("video.fields.pipeline")} value={shown ? videoStateLabel(shown.state) : DASH} mono={false} />
+          <StatRow label={t("video.fields.codec")} value={shown?.codec || DASH} />
+          <StatRow label={t("video.fields.res")} value={shown?.width && shown.height ? `${shown.width}×${shown.height}` : DASH} />
+          <StatRow label={t("video.fields.fps")} value={shown?.fps ? fmtNum(shown.fps, 0) : DASH} />
+          <StatRow label={t("video.fields.bitrate")} value={fmtBitrate(shown?.bitrate_kbps)} />
+          <StatRow label={t("video.fields.targetBitrate")} value={fmtBitrate(shown?.target_bitrate_kbps)} />
         </div>
       </CardContent>
     </Card>
   );
 }
+
+const TRANSPORTS = [
+  ["hls", "video.transport.hls"],
+  ["whep", "video.transport.webrtc"],
+] as const;
 
 function TransportChip({
   value,
@@ -391,36 +365,23 @@ function TransportChip({
     ? t("video.transport.hintGround")
     : t("video.transport.hintDrone");
   return (
-    <div
-      className="inline-flex items-center gap-1 text-xs uppercase tracking-wider"
-      title={hint}
-    >
+    <div className="inline-flex items-center gap-2 text-xs" title={hint}>
       <span className="text-muted-foreground">{t("video.transport.label")}</span>
-      <div className="inline-flex rounded border border-border overflow-hidden">
-        <button
-          type="button"
-          onClick={() => onChange("hls")}
-          className={cn(
-            "px-2 py-0.5 transition-colors",
-            value === "hls"
-              ? "bg-accent text-accent-foreground"
-              : "bg-transparent text-muted-foreground hover:bg-accent/40",
-          )}
-        >
-          {t("video.transport.hls")}
-        </button>
-        <button
-          type="button"
-          onClick={() => onChange("whep")}
-          className={cn(
-            "px-2 py-0.5 transition-colors border-l border-border",
-            value === "whep"
-              ? "bg-accent text-accent-foreground"
-              : "bg-transparent text-muted-foreground hover:bg-accent/40",
-          )}
-        >
-          {t("video.transport.webrtc")}
-        </button>
+      <div className="inline-flex divide-x divide-border overflow-hidden rounded-md border border-border">
+        {TRANSPORTS.map(([id, labelKey]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onChange(id)}
+            aria-pressed={value === id}
+            className={cn(
+              "px-2 py-0.5 transition-colors max-md:min-h-11 max-md:px-4",
+              value === id ? "bg-accent text-accent-foreground" : "bg-transparent text-muted-foreground hover:bg-accent/40",
+            )}
+          >
+            {t(labelKey)}
+          </button>
+        ))}
       </div>
     </div>
   );

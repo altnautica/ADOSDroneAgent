@@ -19,8 +19,8 @@ const PAIRED = [{ mac: "AA:BB:CC:DD:EE:FF", name: "Pad", type: "gamepad", connec
 
 /** The Forget button's opening tag in the Bluetooth tab. */
 function forgetButton(armed: Partial<Resource<unknown>>): string {
-  // gamepads, display, paired, armed
-  answerReads([ok(null), ok(null), ok(PAIRED), armed]);
+  // gamepads, paired, armed
+  answerReads([ok(null), ok(PAIRED), armed]);
   const html = renderScreen(IoScreen, { initialTab: 2 });
   const button = html.split("<button").find((b) => b.includes(en("cockpit.io.forget")));
   expect(button).toBeDefined();
@@ -42,7 +42,7 @@ describe("IO Bluetooth Forget", () => {
   });
 
   it("says why it is held back", () => {
-    answerReads([ok(null), ok(null), ok(PAIRED), ok({ connected: true, armed: true })]);
+    answerReads([ok(null), ok(PAIRED), ok({ connected: true, armed: true })]);
     expect(renderScreen(IoScreen, { initialTab: 2 })).toContain(en("cockpit.radio.armed"));
   });
 });

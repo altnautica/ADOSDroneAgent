@@ -56,7 +56,7 @@ export function PreflightSheet() {
     >
       <ul className="flex flex-col gap-[0.25rem] py-[0.4rem]" data-testid="preflight-list">
         {items.map((i) => (
-          <li key={i.id} className="flex min-h-[40px] items-center gap-[0.5rem] text-[0.85rem]">
+          <li key={i.id} className="flex min-h-[48px] items-center gap-[0.5rem] text-[0.85rem]">
             {i.state === "pass" ? (
               <CircleCheck className="h-[1.1rem] w-[1.1rem] shrink-0 text-ok" aria-label={specText("setup.result.pass")} />
             ) : i.state === "warn" ? (
@@ -73,7 +73,7 @@ export function PreflightSheet() {
                   fixBatteryFailsafe();
                 }}
                 data-testid="preflight-fix-battery-failsafe"
-                className="ml-auto min-h-[40px] shrink-0 rounded-md border border-primary px-[0.6rem] text-[0.8rem] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                className="ml-auto min-h-[48px] shrink-0 rounded-md border border-primary px-[0.6rem] text-[0.85rem] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
               >
                 {specText(BATTERY_FAILSAFE_FIX_KEY)}
               </button>
@@ -82,7 +82,7 @@ export function PreflightSheet() {
                 type="button"
                 onClick={resetAirframe}
                 data-testid="preflight-airframe-reset"
-                className="ml-auto min-h-[40px] shrink-0 rounded-md border border-primary px-[0.6rem] text-[0.8rem] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                className="ml-auto min-h-[48px] shrink-0 rounded-md border border-primary px-[0.6rem] text-[0.85rem] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
               >
                 {specText(AIRFRAME_RESET_KEY)}
               </button>

@@ -7,7 +7,7 @@ import { useCameraHealthStore } from "@/hooks/use-camera-health";
 import { cameraLabel } from "@/lib/feed-legs";
 import { legCameraWord } from "@/lib/sensor-words";
 import type { RosterCamera } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useFeedStore } from "@/stores/feed-store";
 

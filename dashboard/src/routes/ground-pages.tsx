@@ -4,6 +4,8 @@
 
 import { useTranslation } from "react-i18next";
 
+import { RadioSettingsCard } from "@/components/settings/radio-settings-card";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
 import { GnssPanel } from "@/components/panels/gnss-panel";
 import { LoraPanel } from "@/components/panels/lora-panel";
 import { MeshPanel } from "@/components/panels/mesh-panel";
@@ -12,34 +14,17 @@ import { WfbRxPanel } from "@/components/panels/wfb-rx-panel";
 import { UplinkHandoverPanel } from "@/components/panels/uplink-handover-panel";
 import { VideoReceivePanel } from "@/components/panels/video-receive-panel";
 
-interface ShellProps {
-  title: string;
-  blurb: string;
-  children: React.ReactNode;
-}
-
-function PageShell({ title, blurb, children }: ShellProps) {
-  return (
-    <div className="space-y-6 max-w-3xl">
-      <header>
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        <p className="text-sm text-muted-foreground">{blurb}</p>
-      </header>
-      {children}
-    </div>
-  );
-}
-
 export function ReceiveRoute() {
   const { t } = useTranslation();
   return (
     <PageShell
       title={t("nav.link")}
-      blurb={t("app.pages.receiveBlurb")}
+      help={t("app.pages.receiveBlurb")}
     >
       <WfbRxPanel />
       <VideoReceivePanel />
       <UplinkHandoverPanel />
+      <RadioSettingsCard />
     </PageShell>
   );
 }
@@ -49,7 +34,7 @@ export function MeshRoute() {
   return (
     <PageShell
       title={t("nav.mesh")}
-      blurb={t("app.pages.meshBlurb")}
+      help={t("app.pages.meshBlurb")}
     >
       <MeshPanel />
     </PageShell>
@@ -61,7 +46,7 @@ export function SourcesRoute() {
   return (
     <PageShell
       title={t("nav.sources")}
-      blurb={t("app.pages.sourcesBlurb")}
+      help={t("app.pages.sourcesBlurb")}
     >
       <SourcesPanel />
     </PageShell>
@@ -71,7 +56,7 @@ export function SourcesRoute() {
 export function GnssRoute() {
   const { t } = useTranslation();
   return (
-    <PageShell title={t("nav.gnss")} blurb={t("app.pages.gnssBlurb")}>
+    <PageShell title={t("nav.gnss")} help={t("app.pages.gnssBlurb")} variant="wide">
       <GnssPanel />
     </PageShell>
   );
@@ -80,7 +65,7 @@ export function GnssRoute() {
 export function LoraRoute() {
   const { t } = useTranslation();
   return (
-    <PageShell title={t("nav.lora")} blurb={t("app.pages.loraBlurb")}>
+    <PageShell title={t("nav.lora")} help={t("app.pages.loraBlurb")}>
       <LoraPanel />
     </PageShell>
   );

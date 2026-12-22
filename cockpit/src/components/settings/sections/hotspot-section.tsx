@@ -99,7 +99,7 @@ export function HotspotSection() {
           onChange={onToggle}
           enabled={!busy && setup.data != null}
         />
-        <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+        <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
           {ssid.known ? (
             <Trans
               i18nKey="settings.network.hotspotHintNamed"
@@ -121,7 +121,7 @@ export function HotspotSection() {
           ) : null}
         </p>
         {hotspotSharesRadio(gsAp) ? (
-          <p className="px-[0.75rem] text-[0.8rem] text-warn">{t("settings.network.hotspotWarning")}</p>
+          <p className="px-[0.75rem] text-[0.85rem] text-warn">{t("settings.network.hotspotWarning")}</p>
         ) : null}
       </SectionGroup>
 

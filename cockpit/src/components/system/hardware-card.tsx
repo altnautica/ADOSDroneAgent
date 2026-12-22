@@ -1,51 +1,41 @@
-// The hardware check on the System screen: every probed item from
-// `GET /api/v1/setup/status` (required first), its state word and the fix hint
-// for anything not ok, plus a Rescan (`POST /api/v1/setup/hardware-check/refresh`,
-// residual Python; a 501 is reported as a toast, not hidden). Self-polling.
+// The hardware check on the System screen: every probed item from the setup
+// status (required first), its state word and the fix hint for anything not
+// ok, plus a Rescan (`POST /api/v1/setup/hardware-check/refresh`, residual
+// Python; a 501 is reported as a toast, not hidden).
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ActionButton, EmptyNote, SectionHeader } from "@/components/ui/data";
-import { ListItem } from "@/components/ui/list-item";
-import { toneClass } from "@/lib/tone";
-import type { Tone } from "@ados/web-shared/tone.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { ActionButton } from "@/components/ui/data";
 import type { HardwareCheckItem, SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { refreshHardwareCheck } from "@ados/web-shared/api/setup-actions.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { fmtRelativeTime } from "@ados/web-shared/format.ts";
+import { HARDWARE_TONE, hardwareView, readNotice } from "@ados/web-shared/home-cards.ts";
 import "@ados/web-shared/i18n.ts";
-import { useResource } from "@ados/web-shared/use-resource.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
-const STALE_AFTER_MS = 5 * 60 * 1000;
+import { SystemCard } from "./system-card";
 
-const STATE_TONE: Record<HardwareCheckItem["state"], Tone> = {
-  ok: "ok",
-  warning: "warn",
-  missing: "err",
-  checking: "muted",
-  unknown: "muted",
-};
-
-export function HardwareCard() {
+export function HardwareCard({
+  setup,
+  failed,
+  nowMs,
+  onRescanned,
+}: {
+  /** The last setup status received. */
+  setup: SetupStatus | null;
+  /** The most recent read failed. */
+  failed: boolean;
+  nowMs: number;
+  /** Re-reads the setup status after a rescan. */
+  onRescanned: () => void;
+}) {
   const { t } = useTranslation();
-  // The read time travels with the reading, so the stale check stays pure.
-  const setup = useResource(
-    useCallback(
-      (s: AbortSignal) =>
-        apiFetch<SetupStatus>("/api/v1/setup/status", { signal: s }).then((status) => ({ status, readAt: Date.now() })),
-      [],
-    ),
-    20_000,
-  );
   const [busy, setBusy] = useState(false);
-
-  const check = setup.data?.status.hardware_check;
-  const items = [...(check?.items ?? [])].sort((a, b) => Number(b.required) - Number(a.required));
-  const lastRun = check?.last_run ? Date.parse(check.last_run) : null;
-  const stale = lastRun != null && setup.data != null && setup.data.readAt - lastRun > STALE_AFTER_MS;
+  const { items, lastRunMs, stale } = hardwareView(setup?.hardware_check, nowMs);
+  const notice = readNotice(setup != null, failed);
 
   const rescan = () => {
     if (busy) return;
@@ -55,43 +45,50 @@ export function HardwareCard() {
       .catch((err: unknown) => toastFromError(err, t("panels.hardware.rescanFailed")))
       .finally(() => {
         setBusy(false);
-        setup.refresh();
+        onRescanned();
       });
   };
 
+  /** What the item says under its name: how to fix it, else its detail. */
+  const hint = (item: HardwareCheckItem) => {
+    if (item.state !== "ok" && item.fix_hint) return `${t("panels.hardwareList.fix")} ${item.fix_hint}`;
+    return item.detail || (item.required ? t("panels.hardwareList.required") : t("panels.hardwareList.optional"));
+  };
+
   return (
-    <div className="flex flex-col gap-[0.2rem]">
-      <div className="flex items-center justify-between">
-        <SectionHeader>{t("panels.hardware.title")}</SectionHeader>
-        {stale ? (
-          <span className="text-[0.75rem] uppercase text-warn">{t("panels.hardware.stale")}</span>
-        ) : lastRun != null ? (
-          <span className="font-mono text-[0.75rem] text-muted-foreground">{fmtRelativeTime(lastRun)}</span>
-        ) : null}
-      </div>
-      {items.length === 0 ? (
-        <EmptyNote>{t("panels.hardware.scanning")}</EmptyNote>
+    <SystemCard
+      title={t("panels.hardware.title")}
+      trailing={
+        stale || (failed && !notice) ? (
+          <span className="text-xs font-normal text-warn">{t("cockpit.stale")}</span>
+        ) : lastRunMs !== null ? (
+          <span className="font-mono text-xs font-normal text-muted-foreground">{fmtRelativeTime(lastRunMs)}</span>
+        ) : null
+      }
+    >
+      {notice === "failed" ? (
+        <p className="text-xs text-err">{t("cockpit.readFailed.hardware")}</p>
+      ) : notice === "loading" ? (
+        <p className="text-xs text-muted-foreground">{t("common.loading")}</p>
+      ) : items.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {lastRunMs === null ? t("panels.hardware.scanning") : t("panels.hardwareList.empty")}
+        </p>
       ) : (
         items.map((item) => (
-          <ListItem
+          <StatRow
             key={item.id}
-            headline={item.label}
-            supporting={
-              item.state !== "ok" && item.fix_hint
-                ? `${t("panels.hardwareList.fix")} ${item.fix_hint}`
-                : item.detail || (item.required ? t("panels.hardwareList.required") : t("panels.hardwareList.optional"))
-            }
-            trailing={
-              <span className={`text-[0.8rem] ${toneClass(STATE_TONE[item.state] ?? "muted")}`}>
-                {t(`panels.hardwareList.state.${item.state}`)}
-              </span>
-            }
+            label={<span className="text-sm text-foreground">{item.label}</span>}
+            hint={hint(item)}
+            value={t(`panels.hardwareList.state.${item.state}`)}
+            tone={HARDWARE_TONE[item.state]}
+            mono={false}
           />
         ))
       )}
-      <div className="mt-[0.3rem]">
+      <div className="pt-[0.6rem]">
         <ActionButton label={t("panels.hardware.rescan")} icon={RefreshCw} onClick={rescan} busy={busy} full />
       </div>
-    </div>
+    </SystemCard>
   );
 }

@@ -1,11 +1,11 @@
 import { Cpu } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 
-import { PageShell } from "@/components/page-shell";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
 import { ReadErrorCard } from "@/components/read-error-card";
 import { ApiError } from "@ados/web-shared/api-fetch.ts";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { useResource } from "@/hooks/use-resource";
 import i18n from "@ados/web-shared/i18n.ts";
 
@@ -68,8 +68,8 @@ export function PeripheralsRoute() {
   return (
     <PageShell
       title={t("peripherals.page.title")}
-      blurb={t("peripherals.page.blurb")}
-      rightAction={
+      help={t("peripherals.page.blurb")}
+      actions={
         <Button variant="outline" size="sm" onClick={() => list.refetch()}>
           {t("peripherals.page.refresh")}
         </Button>
@@ -109,7 +109,6 @@ export function PeripheralsRoute() {
         </Card>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {items.map((p) => {
           // Prefer the new top-level `connected` boolean shipped by
           // the registry; fall back to the legacy state/status fields
@@ -159,9 +158,9 @@ export function PeripheralsRoute() {
                     {p.display_name ?? p.name ?? p.id}
                   </span>
                   <span
-                    className={`ml-auto text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+                    className={`ml-auto text-xs px-1.5 py-0.5 rounded border ${
                       tone === "ok"
-                        ? "border-ok/40 text-ok"
+                        ? "border-border text-foreground"
                         : tone === "warn"
                           ? "border-warn/40 text-warn"
                           : tone === "err"
@@ -172,7 +171,7 @@ export function PeripheralsRoute() {
                     {stateText}
                   </span>
                 </div>
-                <div className="text-[11px] text-muted-foreground font-mono">
+                <div className="text-xs text-muted-foreground font-mono">
                   {p.id}
                 </div>
                 {detailBits.length > 0 && (
@@ -186,7 +185,7 @@ export function PeripheralsRoute() {
                   </p>
                 )}
                 {!isConnected && typeof p.last_seen === "number" && (
-                  <div className="text-[10px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                     {t("peripherals.page.lastSeen", { time: relativeTime(p.last_seen) })}
                   </div>
                 )}
@@ -194,7 +193,6 @@ export function PeripheralsRoute() {
             </Card>
           );
         })}
-      </div>
     </PageShell>
   );
 }

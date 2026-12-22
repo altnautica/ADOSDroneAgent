@@ -113,7 +113,7 @@ export function AdvancedSection() {
       </SectionGroup>
 
       <SectionGroup title={t("settingsMore.advanced.boardOverride")}>
-        <p className="px-[0.75rem] text-[0.8rem] text-muted-foreground">
+        <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">
           {t("settingsMore.advanced.boardOverrideHint")}
         </p>
         <TextSettingRow
@@ -126,12 +126,12 @@ export function AdvancedSection() {
           }}
         />
         {shownError ? (
-          <div className="mx-[0.75rem] rounded-md border border-err/40 bg-err/10 px-[0.75rem] py-[0.4rem] text-[0.8rem] text-err">
+          <div className="mx-[0.75rem] rounded-md border border-err/40 bg-err/10 px-[0.75rem] py-[0.4rem] text-[0.85rem] text-err">
             {shownError}
           </div>
         ) : null}
         {override !== agentOverride && draftCheck.ok ? (
-          <p className="px-[0.75rem] text-[0.8rem] text-warn">
+          <p className="px-[0.75rem] text-[0.85rem] text-warn">
             <Trans
               i18nKey="settingsMore.advanced.confirmBody"
               values={{ slug: override || t("settingsMore.advanced.autoDetect") }}

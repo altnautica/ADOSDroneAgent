@@ -8,7 +8,7 @@ import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useSnapshot } from "@/hooks/use-snapshot";
 import { useWfb } from "@/hooks/use-wfb";
 import { buildBanners } from "@ados/web-shared/api/banners.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { radioFleetApplyOf } from "@ados/web-shared/hud/status-pill.ts";
 import { RestartBanner } from "@/components/layout/restart-banner";
 import { SetupNeededBanner } from "@/components/layout/setup-needed-banner";

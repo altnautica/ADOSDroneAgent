@@ -69,7 +69,7 @@ export function BitmaskModal({ open, onOpenChange, name, bitmask, value, onApply
             </label>
           ))}
           {unknown !== 0 && (
-            <p className="text-[10px] text-warn pt-1">
+            <p className="text-xs text-warn pt-1">
               {t("fc.bitmask.preservingUnknown", { hex: unknown.toString(16) })}
             </p>
           )}

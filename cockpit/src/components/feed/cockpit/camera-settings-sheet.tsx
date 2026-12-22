@@ -6,7 +6,7 @@ import { recordRoute } from "@/lib/camera-actions";
 import { runCockpitAction } from "@/lib/cockpit-actions";
 import { cameraLabel } from "@/lib/feed-legs";
 import type { RosterCamera } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { pressOrExplain } from "@/lib/zone-press";
 import { STREAM_QUALITIES, useStreamQualityStore } from "@/lib/stream-quality";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";

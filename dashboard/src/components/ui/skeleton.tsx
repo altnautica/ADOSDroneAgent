@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import type { HTMLAttributes } from "react";
 
 export function Skeleton({ className, ...props }: HTMLAttributes<HTMLDivElement>) {

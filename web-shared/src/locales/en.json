@@ -1,13 +1,14 @@
 {
   "common": {
     "retry": "Retry",
-    "backToHome": "Back to Home",
+    "backToHome": "Back to home",
     "close": "Close",
     "loading": "Loading…",
     "dash": "—",
     "refusedFallback": "This device refused the request.",
     "armedRefused": "Refused: the vehicle is armed or its arm state is unknown. Disarm it, or connect the flight controller so it reports disarmed.",
-    "back": "Back"
+    "back": "Back",
+    "about": "About {{topic}}"
   },
   "nav": {
     "home": "Home",
@@ -24,7 +25,7 @@
     "io": "Controllers & display",
     "mesh": "Mesh",
     "sources": "Sources",
-    "navigation": "navigation",
+    "navigation": "Navigation",
     "profile": "Profile",
     "network": "Network",
     "cellular": "Cellular",
@@ -40,7 +41,7 @@
     "security": "Security",
     "display": "Display",
     "advanced": "Advanced",
-    "primary": "primary",
+    "primary": "Primary",
     "gnss": "GNSS",
     "lora": "LoRa",
     "capture": "Capture",
@@ -87,7 +88,6 @@
       "groupVideo": "Video & vision",
       "groupSystem": "System & safety",
       "title": "Settings",
-      "intro": "Live agent configuration. Risky changes (passwords, profile switches, board override) require explicit Save and a confirm prompt.",
       "captureBlurb": "Capture storage and camera exposure.",
       "sensorsBlurb": "Sensor hub, rig file and clock sources.",
       "aircraftSetupBlurb": "Calibrate, configure and tune the flight controller.",
@@ -97,16 +97,16 @@
       "groupRemote": "Remote access"
     },
     "header": {
-      "copyHost": "copy {{host}}",
-      "toggleNavigation": "toggle navigation",
+      "copyHost": "Copy {{host}}",
+      "toggleNavigation": "Toggle navigation",
       "homeAria": "ADOS dashboard home",
-      "online": "online",
-      "offline": "offline",
-      "board": "board",
-      "version": "version",
+      "online": "Online",
+      "offline": "Offline",
+      "board": "Board",
+      "version": "Version",
       "uptimeTitle": "How long the agent has run since it last started",
-      "uptime": "agent up {{uptime}}",
-      "settings": "settings",
+      "uptime": "Agent up {{uptime}}",
+      "settings": "Settings",
       "brand": "ADOS"
     },
     "banners": {
@@ -115,10 +115,10 @@
       "setupNeededDismiss": "Dismiss"
     },
     "theme": {
-      "dark": "dark theme",
-      "light": "light theme",
-      "system": "follow system",
-      "switchTo": "switch to {{theme}}"
+      "dark": "Dark theme",
+      "light": "Light theme",
+      "system": "Follow system",
+      "switchTo": "Switch to {{theme}}"
     }
   },
   "access": {
@@ -277,51 +277,50 @@
       "vid": "VID",
       "net": "NET",
       "pair": "PAIR",
-      "linked": "linked",
+      "linked": "Linked",
       "noStream": "No stream",
-      "off": "off",
+      "off": "Off",
       "betaflightMsp": "betaflight · msp",
       "inavMsp": "inav · msp",
       "sats": "sats",
-      "waitingForFix": "waiting for fix",
-      "noFc": "no fc",
-      "scanning": "scanning",
-      "allRequiredOk": "all required ok",
+      "waitingForFix": "Waiting for fix",
+      "noFc": "No FC",
+      "scanning": "Scanning",
+      "allRequiredOk": "All required ok",
       "failingRequired": "Failing required: {{failing}}",
-      "paired": "paired",
-      "unpaired": "unpaired",
-      "live": "live",
-      "online": "online",
+      "paired": "Paired",
+      "unpaired": "Unpaired",
+      "live": "Live",
+      "online": "Online",
       "rem": "REM",
       "lanOnly": "LAN only",
-      "tunnel": "tunnel",
+      "tunnel": "Tunnel",
       "https": "HTTPS",
-      "tailnetOnly": "tailnet only",
-      "awaitingApproval": "awaiting approval",
-      "notConnected": "not connected"
+      "tailnetOnly": "Tailnet only",
+      "awaitingApproval": "Awaiting approval",
+      "notConnected": "Not connected"
     },
     "snapshot": {
       "captured": "Captured {{time}}"
     },
     "network": {
       "title": "Network",
-      "uplink": "uplink",
-      "rssi": "rssi",
-      "noInterfaces": "no interfaces reported"
+      "uplink": "Uplink",
+      "rssi": "RSSI",
+      "noInterfaces": "No interfaces reported."
     },
     "hardware": {
       "rescanned": "Hardware rescanned.",
       "rescanFailed": "Hardware rescan failed.",
       "title": "Hardware",
-      "stale": "stale",
-      "scanning": "scanning…",
+      "scanning": "Scanning…",
       "rescan": "Rescan"
     },
     "services": {
       "title": "Services",
-      "loading": "loading…",
-      "unavailable": "services unavailable",
-      "inventoryUnavailable": "service inventory unavailable — check <mono>journalctl -u ados-supervisor</mono>"
+      "loading": "Loading…",
+      "unavailable": "Could not read the services.",
+      "inventoryUnavailable": "Service inventory unavailable — check <mono>journalctl -u ados-supervisor</mono>"
     },
     "sparklines": {
       "last60s": "last 60s",
@@ -332,18 +331,18 @@
     },
     "cockpit": {
       "ariaLabel": "Enter the full-screen cockpit",
-      "enter": "Enter Cockpit",
-      "description": "Immersive full-screen piloting & video — works on this laptop or the ground-station touchscreen.",
+      "enter": "Open the cockpit",
+      "description": "Full-screen flying and video, on this computer or the ground station's screen.",
       "launch": "Launch"
     },
     "sources": {
       "title": "Sources",
-      "stale": "stale",
+      "stale": "Stale",
       "readError": "Could not read the receiver state.",
-      "combinedOutput": "combined output",
-      "fragmentsDedup": "fragments (dedup)",
+      "combinedOutput": "Combined output",
+      "fragmentsDedup": "Fragments, deduplicated",
       "fecRepaired": "FEC repaired",
-      "relays": "relays",
+      "relays": "Relays",
       "frags": "{{frags}} frags",
       "noRelayContributing": "No relay is contributing right now.",
       "notReporting": "The receive loop is not reporting, so relay contributions are unknown."
@@ -352,27 +351,27 @@
       "title": "Mesh",
       "notInMesh": "This node is not in a mesh.",
       "readError": "Could not read the mesh state.",
-      "loading": "loading…",
+      "loading": "Loading…",
       "noSnapshot": "No current mesh snapshot. The mesh service is not reporting.",
-      "carrier": "carrier",
-      "up": "up",
-      "down": "down",
-      "partition": "partition",
-      "partitioned": "partitioned",
-      "joined": "joined",
-      "gateway": "gateway",
-      "noneElected": "none elected",
-      "meshId": "mesh id",
-      "peers": "peers",
+      "carrier": "Carrier",
+      "up": "Up",
+      "down": "Down",
+      "partition": "Partition",
+      "partitioned": "Partitioned",
+      "joined": "Joined",
+      "gateway": "Gateway",
+      "noneElected": "None elected",
+      "meshId": "Mesh ID",
+      "peers": "Peers",
       "noNeighbours": "No batman-adv neighbours discovered yet."
     },
     "hardwareList": {
       "state": {
-        "ok": "ok",
-        "warning": "warning",
-        "missing": "missing",
-        "checking": "checking",
-        "unknown": "unknown"
+        "ok": "Ok",
+        "warning": "Warning",
+        "missing": "Missing",
+        "checking": "Checking",
+        "unknown": "Unknown"
       },
       "empty": "No hardware detected.",
       "required": "Required",
@@ -382,24 +381,24 @@
       "requiredFalse": "false (optional)"
     },
     "fc": {
-      "title": "Flight Controller",
-      "connecting": "connecting…",
-      "firmware": "firmware",
-      "telemetry": "telemetry",
+      "title": "Flight controller",
+      "connecting": "Connecting…",
+      "firmware": "Firmware",
+      "telemetry": "Telemetry",
       "viaMsp": "via MSP",
-      "port": "port",
-      "noFcConnected": "no FC connected",
+      "port": "Port",
+      "noFcConnected": "No flight controller connected",
       "notBound": " — <mono>{{port}}</mono> not bound",
-      "waitingTelemetry": "connected but waiting for telemetry…",
-      "vehicle": "vehicle",
-      "mode": "mode",
+      "waitingTelemetry": "Connected but waiting for telemetry…",
+      "vehicle": "Vehicle",
+      "mode": "Mode",
       "armed": "ARMED",
-      "disarmed": "disarmed",
+      "disarmed": "Disarmed",
       "armStateUnknown": "arm state —",
-      "gps": "gps",
+      "gps": "GPS",
       "gpsValue": "{{sats}} sats · hdop {{hdop}}",
-      "battery": "battery",
-      "rc": "rc"
+      "battery": "Battery",
+      "rc": "RC"
     }
   },
   "wfb": {
@@ -413,32 +412,31 @@
       "fecCounts": "{{recovered}} ok · {{failed}} fail"
     },
     "radioPath": {
-      "kernel": "kernel driver",
-      "userspace": "userspace driver {{version}}",
+      "kernel": "Kernel driver",
+      "userspace": "Userspace driver {{version}}",
       "retune": "{{ms}} ms retune"
     },
     "fields": {
-      "interface": "interface",
-      "radioPath": "radio path",
-      "channel": "channel",
-      "bandwidth": "bandwidth",
-      "txPower": "tx power",
+      "interface": "Interface",
+      "radioPath": "Radio path",
+      "channel": "Channel",
+      "bandwidth": "Bandwidth",
+      "txPower": "TX power",
       "mcs": "MCS",
-      "domain": "domain",
-      "bitrate": "bitrate",
-      "packets": "packets",
-      "restarts": "restarts",
-      "rssi": "rssi",
-      "snr": "snr",
-      "noise": "noise",
-      "packetLoss": "packet loss",
+      "domain": "Domain",
+      "bitrate": "Bitrate",
+      "restarts": "Restarts",
+      "rssi": "RSSI",
+      "snr": "SNR",
+      "noise": "Noise",
+      "packetLoss": "Packet loss",
       "fec": "FEC",
-      "linkKey": "link key"
+      "linkKey": "Link key"
     },
     "keyStatus": {
-      "bound": "bound",
-      "cold_start": "waiting for key (cold start)",
-      "key_unavailable": "key unavailable"
+      "bound": "Bound",
+      "cold_start": "Waiting for key (cold start)",
+      "key_unavailable": "Key unavailable"
     },
     "uplink": {
       "title": "Uplink",
@@ -449,7 +447,7 @@
       "unknownHint": "The radio service is not reporting, so which ground transmits to the fleet is not known.",
       "standbyHint": "{{holder}} transmits to the fleet. This ground station only receives, and refuses commands from its own controls until it takes the uplink back.",
       "lastHeard": "Phone last heard",
-      "notHeard": "not heard yet",
+      "notHeard": "Not heard yet",
       "aPhone": "a phone",
       "stripStandby": "Standby · {{holder}} transmits",
       "takeBack": "Take back",
@@ -459,26 +457,20 @@
       "takenBack": "This ground station transmits to the fleet again.",
       "takeBackFailed": "The ground station did not take the uplink back."
     },
-    "state": {
-      "connecting": "connecting",
-      "error": "error",
-      "disabled": "disabled",
-      "stale": "Stale"
-    },
+    "state": {},
     "tuning": {
       "title": "Link tuning",
       "preset": "Preset",
-      "selectPreset": "select preset",
-      "presetConservative": "conservative",
-      "presetBalanced": "balanced",
-      "presetAggressive": "aggressive",
+      "selectPreset": "Select preset",
+      "presetConservative": "Conservative",
+      "presetBalanced": "Balanced",
+      "presetAggressive": "Aggressive",
       "fec": "FEC (k / n)",
       "fecOption": "{{k}} / {{n}} ({{redundancy}}% redundancy)",
       "mcsRate": "MCS rate",
-      "adaptive": "Adaptive error correction",
       "applied": "Applied",
       "appliedWithWarnings": "Applied with warnings: {{warnings}}",
-      "applyFailed": "apply failed"
+      "applyFailed": "Apply failed"
     }
   },
   "video": {
@@ -486,12 +478,12 @@
       "title": "Video",
       "wfbWaitDetail": "radio {{state}}",
       "wfbWaitDetailChannel": "radio {{state}} on ch {{channel}}",
-      "badgeLive": "live · {{transport}}",
+      "badgeLive": "Live · {{transport}}",
       "badgeFrozen": "{{transport}} · frozen",
-      "badgeConnecting": "connecting",
-      "badgeSnapshot": "snapshot",
-      "badgeError": "error",
-      "badgeIdle": "idle",
+      "badgeConnecting": "Connecting",
+      "badgeSnapshot": "Snapshot",
+      "badgeError": "Error",
+      "badgeIdle": "Idle",
       "titleFellBack": "WebRTC failed, so playback fell back to HLS (several seconds of latency). WebRTC is retried every 10 s in the background.",
       "titleHls": "HLS playback. Several seconds of latency vs WebRTC's 100-300 ms; no decoder freeze.",
       "titleFrozen": "No new frame shown recently; reconnecting unless the picture resumes on its own.",
@@ -504,35 +496,35 @@
       "pipelineIdle": "Pipeline idle.",
       "plugInCamera": "Plug in a camera and the agent will publish a video stream automatically.",
       "gsIdle": "No stream from the drone yet.",
-      "connectingEllipsis": "connecting…",
+      "connectingEllipsis": "Connecting…",
       "snapshotOnly": "Snapshot only — live feed unavailable",
       "noVideoWfb": "No video. {{detail}}; WFB-rx received 0 packets.",
       "snapshotAlsoUnavailable": "{{error}} Snapshot also unavailable.",
       "streamUnavailable": "Stream unavailable."
     },
     "fields": {
-      "pipeline": "pipeline",
-      "codec": "codec",
-      "res": "res",
-      "fps": "fps",
-      "bitrate": "bitrate",
-      "g2g": "g2g",
-      "resolution": "resolution",
-      "band": "band",
+      "pipeline": "Pipeline",
+      "codec": "Codec",
+      "res": "Resolution",
+      "fps": "Frame rate",
+      "bitrate": "Bitrate",
+      "resolution": "Resolution",
+      "band": "Band",
       "mcsIndex": "MCS index",
       "fecRatio": "FEC ratio",
-      "adaptiveFec": "adaptive FEC",
-      "adaptiveBitrate": "adaptive bitrate",
-      "preset": "preset",
-      "on": "on",
-      "off": "off",
-      "latest": "latest",
-      "ewma": "ewma",
-      "samples": "samples",
-      "source": "source"
+      "adaptiveFec": "Adaptive FEC",
+      "adaptiveBitrate": "Adaptive bitrate",
+      "preset": "Preset",
+      "on": "On",
+      "off": "Off",
+      "latest": "Latest",
+      "ewma": "Average",
+      "samples": "Samples",
+      "source": "Source",
+      "targetBitrate": "Target bitrate"
     },
     "transport": {
-      "label": "transport",
+      "label": "Transport",
       "hls": "HLS",
       "webrtc": "WebRTC",
       "hintGround": "HLS is preferred on ground (no Chrome decoder freeze). WebRTC has lower latency.",
@@ -542,8 +534,8 @@
       "blurb": "Live stream, encoder configuration and latency probe.",
       "rescan": "Refresh",
       "snapshot": "Snapshot",
-      "snapshotFailed": "snapshot failed",
-      "rescanFailed": "rescan failed",
+      "snapshotFailed": "Snapshot failed",
+      "rescanFailed": "Rescan failed",
       "encoder": "Encoder",
       "radio": "Radio",
       "latency": "Latency",
@@ -565,6 +557,17 @@
       "rates": "fps decoded {{decoded}} · shown {{shown}} · received {{received}}",
       "timing": "dropped {{dropped}} · interframe {{mean}} ± {{sd}} ms · jitter buffer {{jitter}} ms",
       "link": "{{kbps}} kbps · decoder {{decoder}}"
+    },
+    "recorder": {
+      "title": "Recording",
+      "state": "State",
+      "recording": "Recording",
+      "idle": "Not recording",
+      "file": "File",
+      "start": "Record",
+      "stop": "Stop",
+      "startFailed": "Could not start the recording.",
+      "stopFailed": "Could not stop the recording."
     }
   },
   "io": {
@@ -576,20 +579,24 @@
     "display": {
       "title": "Kiosk display",
       "readFailed": "Could not read the display config.",
-      "loading": "loading…",
-      "kiosk": "kiosk",
-      "on": "on",
-      "off": "off",
-      "resolution": "resolution",
-      "target": "target",
-      "default": "default"
+      "kiosk": "Show the kiosk",
+      "resolution": "Resolution",
+      "target": "Page",
+      "default": "Default",
+      "auto": "Automatic",
+      "onTitle": "Turn on the kiosk?",
+      "onBody": "The cockpit opens on the attached HDMI screen.",
+      "offTitle": "Turn off the kiosk?",
+      "offBody": "The attached HDMI screen stops showing the cockpit until you turn it on again.",
+      "offBodyHere": "This screen goes dark. Turn it on again from the dashboard, Mission Control or the terminal.",
+      "offSlide": "Slide to turn off"
     },
     "gamepads": {
       "title": "Gamepads / joysticks",
       "readFailed": "Could not read the attached controllers.",
       "empty": "No game controllers attached. Plug in a USB joystick or pair a Bluetooth controller below.",
       "unnamed": "Unnamed controller",
-      "primary": "primary",
+      "primary": "Primary",
       "setting": "Setting…",
       "makePrimary": "Make primary",
       "setPrimaryFailed": "Could not set the primary controller.",
@@ -603,11 +610,11 @@
       "title": "Bluetooth",
       "scan": "Scan",
       "scanning": "Scanning {{seconds}}s…",
-      "scanFailed": "scan failed",
+      "scanFailed": "Scan failed",
       "pairedHeading": "Paired",
       "noPaired": "No paired Bluetooth devices. Scan to find a controller nearby.",
-      "connected": "connected",
-      "paired": "paired",
+      "connected": "Connected",
+      "paired": "Paired",
       "foundNearby": "Found nearby",
       "noUnpaired": "No unpaired devices found. Put the controller in pairing mode and scan again.",
       "pair": "Pair",
@@ -628,7 +635,7 @@
       "sensors": "Sensors"
     },
     "params": {
-      "bitsNone": "none",
+      "bitsNone": "None",
       "saveItemFailed": "{{name}}: failed",
       "savedCount_one": "Saved {{count}} parameter.",
       "savedCount_other": "Saved {{count}} parameters.",
@@ -639,7 +646,7 @@
       "modifiedOnly": "Modified only",
       "discard": "Discard",
       "saveButton": "Write {{n}} to flight controller",
-      "loading": "loading parameters…",
+      "loading": "Loading parameters…",
       "serviceUnreachable": "Couldn't reach the parameter service.",
       "priming": "Priming parameter cache from FC…",
       "primingProgress": "{{got}} of {{expected}} parameters received.",
@@ -661,29 +668,32 @@
       "writeBlockedUnknown": "Armed state not reported yet — parameter writes are blocked until the flight controller reports it disarmed.",
       "outOfRange": "(outside the documented range)",
       "moreStaged_one": "…and {{count}} more",
-      "moreStaged_other": "…and {{count}} more"
+      "moreStaged_other": "…and {{count}} more",
+      "readOnly": "Read-only"
     },
     "sensors": {
       "readFailed": "Couldn't read the vehicle state from the agent.",
       "attitude": "Attitude",
-      "roll": "roll",
-      "pitch": "pitch",
-      "yaw": "yaw",
+      "roll": "Roll",
+      "pitch": "Pitch",
+      "yaw": "Yaw",
       "battery": "Battery",
-      "voltage": "voltage",
-      "current": "current",
-      "remaining": "remaining",
+      "voltage": "Voltage",
+      "current": "Current",
+      "remaining": "Remaining",
       "gps": "GPS",
-      "fixType": "fix type",
-      "sats": "sats",
-      "hdop": "hdop",
-      "position": "position",
-      "altRel": "alt (rel)",
-      "mode": "mode",
-      "armed": "armed",
+      "fixType": "Fix",
+      "sats": "Satellites",
+      "hdop": "HDOP",
+      "position": "Position",
+      "altRel": "Altitude above home",
+      "mode": "Mode",
+      "armed": "Arm state",
       "armedValue": "ARMED",
-      "disarmedValue": "disarmed",
-      "editHint": "Want to edit FC parameters? Use the <link>Parameters tab</link>."
+      "disarmedValue": "Disarmed",
+      "state": "Flight state",
+      "rcInput": "RC input",
+      "rcNone": "No RC channels reported."
     }
   },
   "fc": {
@@ -709,42 +719,44 @@
       "sonar": "Sonar"
     },
     "gps": {
-      "fix": "fix",
-      "noFix": "no fix",
-      "fixN": "fix {{n}}"
+      "fix": "Fix",
+      "noFix": "No fix",
+      "fixN": "Fix {{n}}"
     },
     "msp": {
-      "connecting": "connecting to {{fw}} over MSP…",
+      "connecting": "Connecting to {{fw}} over MSP…",
       "linkError": "MSP link error — retrying…",
       "linkErrorDetail": "MSP link error: {{error}} — retrying…",
       "linkClosed": "MSP link closed — reconnecting…",
-      "waitingFirstFrame": "connected — waiting for the first {{fw}} frame…",
-      "live": "live from {{fw}} over MSP",
+      "waitingFirstFrame": "Connected — waiting for the first {{fw}} frame…",
+      "live": "Live from {{fw}} over MSP",
       "stale": " · stale ({{age}})",
-      "drawn": "drawn",
-      "rssi": "rssi",
-      "fix": "fix",
-      "pdop": "pdop",
-      "speed": "speed",
+      "drawn": "Drawn",
+      "rssi": "RSSI",
+      "fix": "Fix",
+      "pdop": "PDOP",
+      "speed": "Speed",
       "altitudeTitle": "Altitude",
-      "altitude": "altitude",
-      "vario": "vario",
+      "altitude": "Altitude",
+      "vario": "Climb",
       "statusTitle": "Status",
-      "cpuLoad": "cpu load",
-      "cycleTime": "cycle time",
-      "i2cErrors": "i2c errors",
-      "hardware": "hardware",
-      "fault": "fault",
-      "healthy": "healthy",
+      "cpuLoad": "CPU load",
+      "cycleTime": "Cycle time",
+      "i2cErrors": "I2C errors",
+      "hardware": "Hardware",
+      "fault": "Fault",
+      "healthy": "Healthy",
       "rcChannels": "RC channels",
-      "channel": "ch{{n}}"
+      "channel": "ch{{n}}",
+      "outputs": "Motor outputs",
+      "output": "M{{n}}"
     },
     "settings": {
       "savedToFc": "Saved to flight controller.",
       "saveFailed": "Save failed",
       "searchPlaceholder": "Search {{fw}} settings…",
       "saving": "Saving…",
-      "reading": "reading {{fw}} settings from the flight controller…",
+      "reading": "Reading {{fw}} settings from the flight controller…",
       "readFailed": "Couldn't read the flight controller.",
       "empty": "No settings returned by the flight controller.",
       "noMatch": "No settings match the current filter."
@@ -758,7 +770,7 @@
       "savedFlash": "Saved to flash",
       "appliedRam": "Applied to RAM",
       "noChanges": "No changes",
-      "notConnected": "not connected"
+      "notConnected": "Not connected"
     }
   },
   "settings": {
@@ -795,14 +807,16 @@
       "armedTitle": "Vehicle is armed",
       "applyAnyway": "Apply anyway",
       "source": {
-        "detected": "detected from hardware",
-        "tiebreaker": "picked by tiebreak",
-        "override": "set by override",
-        "default": "default",
-        "user": "set by the operator"
+        "detected": "Detected from hardware",
+        "tiebreaker": "Picked by tiebreak",
+        "override": "Set by override",
+        "default": "Default",
+        "user": "Set by the operator"
       },
       "suggested": "Suggested: {{profile}}",
-      "applySuggestion": "Apply suggestion"
+      "applySuggestion": "Apply suggestion",
+      "nodeName": "Node name",
+      "nodeNameHint": "How this node is listed in Mission Control and on the network."
     },
     "network": {
       "hotspotFailed": "Hotspot toggle failed.",
@@ -826,12 +840,11 @@
       "modemUpdateFailed": "Could not update the modem.",
       "apnSaved": "APN saved.",
       "apnFailed": "Could not save the APN.",
-      "capInvalidHint": "Enter a non-negative number of GB (0 clears the cap).",
       "capSaved": "Data cap saved.",
       "capCleared": "Data cap cleared.",
       "capFailed": "Could not save the data cap.",
-      "presenceDetected": "detected",
-      "presenceNoModem": "no modem detected",
+      "presenceDetected": "Detected",
+      "presenceNoModem": "No modem detected",
       "presenceNoModemManager": "ModemManager not installed",
       "readFailed": "Could not read the modem from this node.",
       "modemTitle": "Modem",
@@ -850,13 +863,6 @@
       "capLabel": "Data cap (GB)",
       "capHint": "Warn once the modem has used this much data. 0 disables the cap.",
       "capInvalid": "Enter a non-negative number of GB.",
-      "cellularEnabled": "Cellular enabled.",
-      "cellularDisabled": "Cellular disabled.",
-      "cellularUpdateFailed": "Could not update the cellular setting.",
-      "noModemManagerNote": "This node has no live modem manager, so signal and usage are not reported here. You can still configure the cellular uplink keys below; a ground-station node shows live modem status.",
-      "uplinkHintConfig": "Enable an attached USB cellular modem as an uplink.",
-      "apnHint": "The carrier access point name for your SIM.",
-      "configReadFailed": "Could not read the cellular config from this node.",
       "enableTitle": "Turn on the cellular uplink?",
       "enableBody": "The node brings up the modem and may route traffic over it, which uses mobile data.",
       "disableTitle": "Turn off the cellular uplink?",
@@ -874,16 +880,16 @@
       "countryCA": "Canada",
       "countryWithCode": "{{label}} ({{code}})",
       "modeUnrestrictedLabel": "Unrestricted",
-      "modeDefaultBadge": "default",
+      "modeDefaultBadge": "Default",
       "modeUnrestrictedDescription": "The radio works anywhere with no region enforced. Operator responsible for local RF compliance.",
       "modeRegionLabel": "Pin a region",
       "modeRegionDescription": "Enforce a single jurisdiction's channel and power limits.",
       "saved": "Operating region saved.",
       "restartNote": "The radio re-reads this at the next restart.",
       "otherIsoCode": "Other ISO code",
-      "modeRegionValue": "region",
+      "modeRegionValue": "Region",
       "enforcingSeparator": " · enforcing ",
-      "modeUnrestrictedValue": "unrestricted",
+      "modeUnrestrictedValue": "Unrestricted",
       "unrestrictedBannerTitle": "Unrestricted.",
       "unrestrictedBannerBody": "Operator responsible for local RF compliance.",
       "operatingRegion": "Operating region",
@@ -923,13 +929,13 @@
       "componentId": "Component ID",
       "endpointsTitle": "Endpoints",
       "noEndpoints": "No MAVLink endpoints reported.",
-      "endpointFallback": "endpoint",
+      "endpointFallback": "Endpoint",
       "disabledSuffix": " (disabled)",
       "endpointsHint": "The MAVLink WebSocket bridge a ground station dials. Endpoints are managed at install time, so they are read-only here.",
-      "notConfiguredTitle": "Not configured here",
-      "notConfiguredBody": "Message signing is owned by Mission Control in the browser; the agent does not persist key material, so there is nothing to set here. The flight controller's own MAVLink stream rates are negotiated per connection, not stored in the agent config. MAVLink WebSocket authentication enforcement lives on the Security page.",
+      "notConfiguredBody": "The agent stores no MAVLink signing key: Mission Control holds it. The flight controller's stream rates are agreed on each connection. WebSocket authentication is on the Security page.",
       "sourceConfirmTitle": "Change the flight controller link?",
-      "sourceConfirmBody": "The agent reconnects to the flight controller over {{source}}. Telemetry and control drop until the new link answers, so check the port and baud first."
+      "sourceConfirmBody": "The agent reconnects to the flight controller over {{source}}. Telemetry and control drop until the new link answers, so check the port and baud first.",
+      "notConfiguredTitle": "Not configured here"
     },
     "camera": {
       "rotation0": "No rotation.",
@@ -939,28 +945,37 @@
       "readFailed": "Could not read the camera config from this node.",
       "notExposed": "Camera image settings are not exposed by this agent version.",
       "rotationTitle": "Rotation",
-      "rotationHint": "Clockwise image rotation applied by the encoder before the frame is compressed and sent to the live feed. Applies at the next video restart (the stretch is applied per-leg from the same config key).",
+      "rotationHint": "Clockwise rotation applied before the picture is compressed. Applies at the next video restart.",
       "hflip": "Horizontal flip",
       "hflipHint": "Mirror the image left-to-right. Useful for a camera mounted facing backwards.",
       "vflip": "Vertical flip",
-      "vflipHint": "Mirror the image top-to-bottom. Combine with rotation to correct upside-down mounts."
+      "vflipHint": "Mirror the image top-to-bottom. Combine with rotation to correct upside-down mounts.",
+      "streamTitle": "Camera and encoder",
+      "source": "Camera",
+      "sourceHint": "The camera the encoder opens. Applies at the next video restart.",
+      "size": "Picture size",
+      "sizeHint": "The size the encoder sends. Applies at the next video restart.",
+      "codec": "Codec",
+      "codecHint": "The encoder sends H.264 only.",
+      "codecUnsupported": "This node is set to {{codec}}, which the encoder cannot send, so video does not start.",
+      "codecReset": "Use H.264"
     },
     "display": {
-      "none": "none",
+      "none": "None",
       "title": "Local kiosk display",
       "description": "HDMI and SPI displays for the local kiosk renderer. Installing an overlay edits the boot config and needs a reboot; run it from the installer with <code>--upgrade --display ‹id›</code>.",
       "active": "Active",
-      "loading": "loading…",
+      "loading": "Loading…",
       "supportedOnBoard": "Supported on this board ({{board}})",
-      "activeBadge": "active",
+      "activeBadge": "Active",
       "touchSuffix": " · touch {{chip}}",
       "noOverlays": "No display overlays declared in this board's HAL profile."
     },
     "shared": {
       "applyFailed": "Apply failed.",
       "current": "Current",
-      "unknown": "unknown",
-      "unsavedChanges": "unsaved changes",
+      "unknown": "Unknown",
+      "unsavedChanges": "Unsaved changes",
       "apply": "Apply",
       "saved": "Saved.",
       "saveFailed": "Could not save the change.",
@@ -973,8 +988,8 @@
       "save": "Save",
       "riskAutoTitle": "Saved automatically when this field loses focus.",
       "riskManualTitle": "Requires explicit Save and confirmation. Risky for the live agent.",
-      "riskAuto": "auto",
-      "riskManual": "manual",
+      "riskAuto": "Auto",
+      "riskManual": "Manual",
       "cancel": "Cancel",
       "working": "Working…",
       "confirm": "Confirm",
@@ -1003,14 +1018,14 @@
       "mbps": "{{mbps}} MB/s",
       "exposureTitle": "Capture exposure",
       "locked": "Lock exposure",
-      "notApplied": "requested, not applied",
+      "notApplied": "Requested, not applied",
       "exposureUs": "Exposure (µs)",
       "gain": "Gain",
       "mode": "Mode",
       "modes": {
-        "walking": "walking",
-        "slow": "slow",
-        "short": "short"
+        "walking": "Walking",
+        "slow": "Slow",
+        "short": "Short"
       },
       "exposureSaved": "Exposure updated.",
       "storageReadFailed": "Could not read the storage status from this node."
@@ -1024,7 +1039,7 @@
       "errors": "Errors",
       "errorsValue": "crc {{crc}}, dropped {{dropped}}",
       "rigTitle": "Rig file",
-      "rigCurrent": "rig {{rig}}, calibration {{calib}}",
+      "rigCurrent": "Rig {{rig}}, calibration {{calib}}",
       "rigFile": "rig.json",
       "rigUpload": "Upload rig",
       "rigParse": "Not valid JSON: {{detail}}",
@@ -1040,7 +1055,29 @@
         "skew": "Skew",
         "sigma": "σ"
       },
-      "ppm": "{{ppm}} ppm"
+      "ppm": "{{ppm}} ppm",
+      "rigConfirmTitle": "Replace the rig and its calibration?",
+      "rigConfirmBody": "The file replaces the sensor list and calibration this node uses now. The old calibration is not kept."
+    },
+    "radio": {
+      "title": "Fleet and channel",
+      "readFailed": "Could not read the radio settings from this node.",
+      "fleetId": "Fleet ID",
+      "fleetIdHint": "Every node that must hear every other node shares this number. Two fleets can share a channel without hearing each other.",
+      "fleetIdConfirmTitle": "Change the fleet ID?",
+      "fleetIdConfirmBody": "After its next radio start this node hears only nodes with the same fleet ID. Change every node in the fleet to match, the ground station included.",
+      "fleetIdConfirm": "Change fleet ID",
+      "slot": "Fleet slot",
+      "slotHint": "Issued by the ground station when a node pairs.",
+      "slotGround": "0 (ground station)",
+      "slotUnassigned": "Not assigned",
+      "band": "Band",
+      "bandHint": "The channels automatic hopping may use.",
+      "bandLow": "5170 to 5250 MHz",
+      "bandHigh": "5745 to 5825 MHz",
+      "bandAll": "All standard channels",
+      "autoHop": "Automatic channel hopping",
+      "autoHopHint": "Moves the link to the quietest channel in the band, together with its radio peer."
     }
   },
   "settingsMore": {
@@ -1056,10 +1093,10 @@
       "readingConfig": "Reading config…",
       "readError": "Could not read the security config from this node.",
       "apiKeyTitle": "Pairing API key",
-      "badgeSet": "set",
-      "badgeNotSet": "not set",
-      "badgeUnknown": "unknown",
-      "badgeLocked": "locked",
+      "badgeSet": "Set",
+      "badgeNotSet": "Not set",
+      "badgeUnknown": "Unknown",
+      "badgeLocked": "Locked",
       "apiKeySet": "This node is paired, so off-box clients must present its pairing key to reach the agent's data routes. The value is never shown here; re-pair this node from Mission Control to rotate it.",
       "apiKeySecondKey": "The operator-configured key in security.api.api_key is accepted too.",
       "apiKeyNotSet": "This node is not paired, so no key is required yet. Its data routes answer the node itself and its hotspot, USB and link-local connections; a browser elsewhere on the LAN needs the dashboard PIN, and remote callers are refused. Pair this node from Mission Control to require a key.",
@@ -1079,10 +1116,14 @@
       "setupTokenOnTitle": "Require the setup token?",
       "setupTokenOnBody": "Setup requests without the token are refused, including from a browser that has not entered it.",
       "setupTokenOffTitle": "Stop requiring the setup token?",
-      "setupTokenOffBody": "Anyone who can reach this node can then run setup."
+      "setupTokenOffBody": "Anyone who can reach this node can then run setup.",
+      "hmacOnTitle": "Require signed requests?",
+      "hmacOnBody": "Once this node has an HMAC secret, requests without a valid signature are refused, including from a browser that does not sign them.",
+      "hmacOffTitle": "Stop requiring signed requests?",
+      "hmacOffBody": "A captured request can then be replayed to this node."
     },
     "macPin": {
-      "unknownAdapter": "unknown adapter",
+      "unknownAdapter": "Unknown adapter",
       "chipset": "Chipset",
       "pinnedMac": "Pinned MAC",
       "currentMac": "Current MAC",
@@ -1118,7 +1159,7 @@
       "reachTitle": "How to reach this node",
       "reachReadError": "Could not read reach names from this node.",
       "mdnsName": "mDNS name",
-      "nonePublished": "none published",
+      "nonePublished": "None published",
       "noMdnsHint": "This node publishes no resolvable mDNS name, so reach it by IP below.",
       "hostname": "Hostname",
       "lanHost": "LAN host",
@@ -1186,8 +1227,6 @@
       "spacingLabel": "Default spacing (metres)",
       "spacingHint": "The default inter-node spacing a formation should target.",
       "readError": "Could not read the swarm config from this node.",
-      "title": "Swarm",
-      "configOnlyBadge": "config only",
       "enableTitle": "Turn the swarm runtime on?",
       "enableBody": "The onboard swarm runtime commands the flight controller while Enabled is on and the aircraft is in GUIDED."
     },
@@ -1208,8 +1247,8 @@
       "usbEnabledHint": "Rebind or re-enable a camera that did not enumerate at boot. Bounded by an attempt budget and cooldown; never restarts the video service.",
       "pppsLabel": "Per-port power re-enable",
       "pppsHint": "Allow a clean per-port power cycle on an external hub that exposes per-port power switching.",
-      "guardiansTitle": "Always-on guardians",
-      "guardiansBody": "The regulatory-domain reconciler and the management-link guardian run automatically and expose no operator setting. They re-assert the configured RF region and repair a dead operator link (no carrier, no DHCP lease, gateway ARP incomplete) without a reboot. There is nothing to toggle here — they are part of the runtime."
+      "guardiansBody": "The regulatory-domain reconciler and the management-link guardian run automatically and expose no operator setting. They re-assert the configured RF region and repair a dead operator link (no carrier, no DHCP lease, gateway ARP incomplete) without a reboot. There is nothing to toggle here — they are part of the runtime.",
+      "guardiansTitle": "Always-on guardians"
     },
     "battery": {
       "lowCellLabel": "Low cell (mV)",
@@ -1235,8 +1274,6 @@
       "thresholdsUnavailable": "Battery thresholds are not exposed by this agent version.",
       "monitoringLabel": "Battery health monitoring",
       "monitoringHint": "Evaluate cell, sag, temperature and time-to-reserve rules on every pack and log each alert.",
-      "livePacks": "Live packs",
-      "refresh": "2 s refresh",
       "thresholds": "Thresholds",
       "ruleCellCritical": "Cell critical",
       "ruleCellLow": "Cell low",
@@ -1244,10 +1281,10 @@
       "ruleVoltageSag": "Voltage sag",
       "ruleTempSpike": "Temperature spike",
       "ruleReserveSoon": "Reserve soon",
-      "severityWarning": "warning",
-      "severityCritical": "critical",
-      "eventRaised": "raised",
-      "eventCleared": "cleared",
+      "severityWarning": "Warning",
+      "severityCritical": "Critical",
+      "eventRaised": "Raised",
+      "eventCleared": "Cleared",
       "predIdle": "Idle",
       "predDraining": "Draining",
       "predDrainingFast": "Draining fast",
@@ -1255,7 +1292,7 @@
       "noCellData": "Per-cell data not reported by the flight controller.",
       "cellLabel": "C{{n}}",
       "cellSpread": "Spread {{spread}} · min {{min}} · max {{max}}",
-      "clearing": "clearing",
+      "clearing": "Clearing",
       "packTitle": "Pack {{id}}",
       "healthy": "Healthy",
       "statVoltage": "Voltage",
@@ -1268,7 +1305,9 @@
       "activeAnomalies": "Active anomalies",
       "recentEvents": "Recent events",
       "eventLine": "<rule>{{rule}}</rule> {{state}} at {{value}}",
-      "orderNote": "Critical must stay below low: the agent refuses a pair in the wrong order. The flight controller's own failsafe is set on the controller, not here."
+      "orderNote": "Critical must stay below low: the agent refuses a pair in the wrong order. The flight controller's own failsafe is set on the controller, not here.",
+      "livePacks": "Live packs",
+      "refresh": "2 s refresh"
     },
     "advanced": {
       "logLevelFailed": "Log level update failed.",
@@ -1279,7 +1318,7 @@
       "boardOverride": "Board override",
       "boardOverrideHint": "Force the HAL detector to use a specific board profile slug. Leave blank for auto-detect. Wrong values can disable peripherals.",
       "slug": "Slug",
-      "autoDetect": "auto-detect",
+      "autoDetect": "Auto-detect",
       "saveOverride": "Save override",
       "confirmTitle": "Override the detected board?",
       "confirmBody": "HAL will use <slug>{{slug}}</slug> on the next config reload. If the slug is wrong, peripherals keyed on the board profile (display, GPIO, encoder API) may stop working until you clear the override.",
@@ -1329,7 +1368,6 @@
       "cacheLabel": "Model cache cap (MB)",
       "cacheHint": "How much disk the downloaded-model cache may use before older models are pruned.",
       "modelsDir": "Models directory",
-      "managedElsewhere": "Managed elsewhere",
       "managedElsewhereBody": "The active detector model is not a config key here; it is selected in Mission Control's vision hub, which writes the engine's detector and restarts it.",
       "demandTitle": "When detection runs",
       "demandHint": "Detection costs CPU on every camera it runs on. On demand runs it only on cameras something is using; capture, video and the frame bus keep running either way.",
@@ -1360,7 +1398,47 @@
       "depthRateLabel": "Depth rate (Hz)",
       "depthRateHint": "Depth runs per second on a watched camera. 2 on the CPU runtime and 5 on the Rockchip accelerator when unset.",
       "depthThreadsLabel": "Depth threads",
-      "depthThreadsHint": "CPU threads one depth run may use on the CPU runtime."
+      "depthThreadsHint": "CPU threads one depth run may use on the CPU runtime.",
+      "managedElsewhere": "Managed elsewhere"
+    },
+    "mcp": {
+      "title": "MCP tokens",
+      "help": "A token lets an AI client reach this node with limited rights instead of the pairing key. Flight and destructive tokens are created in Mission Control.",
+      "accept": "Accept MCP tokens",
+      "acceptHint": "Off refuses every MCP token, including the ones listed here.",
+      "acceptOnTitle": "Accept MCP tokens?",
+      "acceptOnBody": "Anyone who holds an active token can use its rights over the network.",
+      "readFailed": "Could not read the MCP tokens.",
+      "empty": "No tokens yet.",
+      "active": "Active",
+      "expired": "Expired",
+      "revoked": "Revoked",
+      "expires": "{{scopes}} · until {{date}}",
+      "revoke": "Revoke",
+      "revokeAll": "Revoke all",
+      "revokeTitle": "Revoke \"{{label}}\"?",
+      "revokeAllTitle": "Revoke every token?",
+      "revokeBody": "Clients that use it lose access at once. This cannot be undone.",
+      "revokeDone": "Token revoked.",
+      "revokeFailed": "Could not revoke the token.",
+      "newTitle": "New token",
+      "label": "Name",
+      "labelPlaceholder": "laptop",
+      "rights": "Rights",
+      "scope": {
+        "read": "Read",
+        "safe_write": "Change settings",
+        "admin": "Administer"
+      },
+      "lifetime": "Valid for",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "create": "Create token",
+      "createFailed": "Could not create the token.",
+      "created": "Copy this token now. It is not shown again.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "done": "Done"
     }
   },
   "extensions": {
@@ -1370,7 +1448,7 @@
       "refresh": "Refresh",
       "parsing": "Parsing…",
       "install": "Install",
-      "loading": "loading…",
+      "loading": "Loading…",
       "dropToInstall": "Drop the .adosplug to install",
       "listFailed": "Could not read the installed extensions from this node.",
       "removeTitle": "Remove {{name}}?",
@@ -1413,13 +1491,13 @@
       "enableDescription": "The extension will start with its declared capabilities."
     },
     "catalog": {
-      "requestFailed": "request failed",
+      "requestFailed": "Request failed",
       "loadFailed": "Could not load the extension catalog: {{message}}",
       "parseFailed": "The bundled catalog could not be read: {{message}}",
       "title": "Available extensions",
       "subtitle": "First-party catalog. Downloaded fresh each install.",
-      "installed": "installed",
-      "updateAvailable": "update available",
+      "installed": "Installed",
+      "updateAvailable": "Update available",
       "updateTo": "Update to v{{version}}",
       "viewSource": "View source"
     },
@@ -1453,8 +1531,8 @@
       "approveTitle": "Approve permissions",
       "approveDescription": "{{name}} v{{version}} needs the following:",
       "noPermissions": "No permissions declared.",
-      "required": "required",
-      "optional": "optional",
+      "required": "Required",
+      "optional": "Optional",
       "understand": "I understand this extension can take {{risk}}-risk actions.",
       "wait": "Wait {{seconds}}…",
       "approve": "Approve and install"
@@ -1476,16 +1554,17 @@
       "title": "Pairing",
       "blurb": "Link this {{subject}} to its Mission Control owner. Pairing binds it to one owner until it is unpaired.",
       "unpair": "Unpair",
-      "loading": "loading…",
+      "loading": "Loading…",
       "readError": "Could not read the pairing state.",
-      "paired": "paired",
-      "owner": "owner",
-      "awaiting": "awaiting pair",
+      "paired": "Paired",
+      "owner": "Owner",
+      "awaiting": "Awaiting pair",
       "unpairFailed": "Unpair failed.",
       "addInMissionControl": "Add this node in Mission Control:",
       "addHint": "Open Mission Control, choose Add a node, and enter this address or pick the node from the list.",
       "copy": "Copy",
-      "copied": "Copied"
+      "copied": "Copied",
+      "ownerCard": "Mission Control"
     },
     "confirm": {
       "title": "Unpair this {{subject}}?",
@@ -1509,17 +1588,17 @@
       "title": "Peripherals",
       "blurb": "Registered peripheral manifests with live connection state. Plug a known device and the agent picks it up automatically.",
       "refresh": "Refresh",
-      "loading": "loading…",
-      "lastSeen": "last seen {{time}}"
+      "loading": "Loading…",
+      "lastSeen": "Last seen {{time}}"
     },
     "empty": {
       "title": "No peripherals registered.",
       "body": "Manifests come from pip packages and <mono>/etc/ados/peripherals/*.yaml</mono>. Install a peripheral plugin and it appears here."
     },
     "state": {
-      "connected": "connected",
-      "disconnected": "disconnected",
-      "unknown": "unknown"
+      "connected": "Connected",
+      "disconnected": "Disconnected",
+      "unknown": "Unknown"
     },
     "time": {
       "seconds": "{{n}}s ago",
@@ -1541,14 +1620,14 @@
     },
     "network": {
       "hidden": "(hidden)",
-      "connected": "connected",
-      "saved": "saved",
-      "secured": "secured",
-      "open": "open"
+      "connected": "Connected",
+      "saved": "Saved",
+      "secured": "Secured",
+      "open": "Open"
     },
     "saved": {
-      "active": "active",
-      "autoconnect": "auto-connect",
+      "active": "Active",
+      "autoconnect": "Auto-connect",
       "autoconnectFor": "Auto-connect for {{name}}",
       "forget": "Forget"
     },
@@ -1573,7 +1652,7 @@
       "forgetFailed": "Forget failed.",
       "autoconnectFailed": "Auto-connect toggle failed.",
       "title": "Wi-Fi client",
-      "notConnected": "not connected",
+      "notConnected": "Not connected",
       "connectedTo": "Connected to \"{{ssid}}\"",
       "pickHint": "Pick a nearby network to join, or add a hidden SSID.",
       "disconnect": "Disconnect",
@@ -1600,16 +1679,16 @@
       "ap": "Access point"
     },
     "state": {
-      "active": "active",
-      "notReported": "not reported",
-      "carryingTraffic": "carrying traffic",
-      "notConnected": "not connected",
-      "connected": "connected",
-      "disabled": "disabled",
-      "standingDown": "standing down ({{reason}})",
-      "unknown": "unknown",
-      "broadcasting": "broadcasting",
-      "off": "off",
+      "active": "Active",
+      "notReported": "Not reported",
+      "carryingTraffic": "Carrying traffic",
+      "notConnected": "Not connected",
+      "connected": "Connected",
+      "disabled": "Disabled",
+      "standingDown": "Standing down ({{reason}})",
+      "unknown": "Unknown",
+      "broadcasting": "Broadcasting",
+      "off": "Off",
       "capUsed": "{{percent}} % of cap"
     },
     "toast": {
@@ -1628,7 +1707,7 @@
     "active": {
       "title": "Active uplink",
       "description": "The path carrying the cloud relay right now.",
-      "none": "none"
+      "none": "None"
     },
     "failover": {
       "title": "Failover order",
@@ -1646,8 +1725,7 @@
       "confirmOnBody": "Devices on the hotspot get internet through this node's uplink.",
       "confirmOffTitle": "Stop sharing the uplink?",
       "confirmOffBody": "Devices on the hotspot lose internet access through this node."
-    },
-    "notGroundStation": "The uplink matrix, failover order and uplink sharing run on the ground-station uplink manager. This node is a <code>{{profile}}</code>; its network settings are the hotspot and Wi-Fi client below."
+    }
   },
   "logs": {
     "page": {
@@ -1702,7 +1780,7 @@
       "restartFailed": "Service restart failed.",
       "title": "Agent services",
       "refresh": "Refresh",
-      "loading": "loading…",
+      "loading": "Loading…",
       "unreachable": "Couldn't reach the service inventory. Check <code>journalctl -u ados-supervisor</code>.",
       "retry": "Retry",
       "noSystemd": "Couldn't query systemd from the agent (systemctl missing or blocked). Inventory is unavailable; running services may still be alive. Check <code>journalctl -u ados-supervisor</code>.",
@@ -1862,7 +1940,7 @@
     "followCountry": "Follow country setting ({{country}})",
     "followShort": "country setting",
     "regionOption": "{{code}}  {{plan}}  {{rules}} {{module}}",
-    "notVerified": "not verified",
+    "notVerified": "Not verified",
     "moduleCannot": "(module cannot tune)",
     "applyRegion": "Apply region",
     "adminNote": "Admin only, refused while armed.",
@@ -1871,7 +1949,7 @@
     "regionSaved": "LoRa region updated.",
     "armedLocked": "Region changes are locked while armed.",
     "beacons": "beacons:",
-    "noBeacons": "none heard",
+    "noBeacons": "None heard",
     "beacon": "node {{id}} {{age}} s {{rssi}}/{{snr}}"
   },
   "gnss": {
@@ -1886,8 +1964,8 @@
       "hdop": "HDOP",
       "pps": "PPS"
     },
-    "ppsLocked": "lock",
-    "ppsFree": "free",
+    "ppsLocked": "Lock",
+    "ppsFree": "Free",
     "base": "Base",
     "surveyProgress": "{{elapsed}}/{{min}} s, acc {{acc}}/{{target}} m",
     "rtcmOut": "RTCM out {{rate}} msg/s, {{bytes}} bytes, {{targets}} targets",
@@ -1913,11 +1991,11 @@
     "hub": "Sensor hub",
     "clock": "Clock",
     "gnss": "GNSS",
-    "notConfigured": "not configured",
-    "connected": "connected",
-    "disconnected": "disconnected",
-    "locked": "locked",
-    "unlocked": "unlocked",
+    "notConfigured": "Not configured",
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "locked": "Locked",
+    "unlocked": "Unlocked",
     "hubLine": "{{state}} {{transport}} crc {{crc}} drop {{dropped}}",
     "clockLine": "{{timebase}} {{state}} σ {{sigma}}",
     "gnssLine": "{{fix}} {{sats}} sats hdop {{hdop}} rtk {{rtk}}",
@@ -1934,9 +2012,9 @@
     "rateVs": "{{rate}}/{{expected}} Hz",
     "ageMs": "{{ms}} ms",
     "verdict": {
-      "ok": "ok",
-      "degraded": "degraded",
-      "low": "low"
+      "ok": "Ok",
+      "degraded": "Degraded",
+      "low": "Low"
     }
   },
   "capture": {
@@ -1944,19 +2022,19 @@
     "loadFailed": "Could not read the capture state.",
     "extensionMissing": "The Capture extension is not installed on this node.",
     "state": {
-      "idle": "idle",
-      "recording": "recording",
-      "paused": "paused",
-      "closing": "closing"
+      "idle": "Idle",
+      "recording": "Recording",
+      "paused": "Paused",
+      "closing": "Closing"
     },
     "progress": "{{duration}}  segment {{segment}}  {{frames}} frames",
     "health": {
-      "blur": "blur",
-      "texture": "texture",
-      "flicker": "flicker",
-      "corridor": "corridor",
-      "storage": "storage",
-      "clock": "clock"
+      "blur": "Blur",
+      "texture": "Texture",
+      "flicker": "Flicker",
+      "corridor": "Corridor",
+      "storage": "Storage",
+      "clock": "Clock"
     },
     "room": "Room",
     "floor": "Floor",
@@ -2037,7 +2115,7 @@
       "current": "Current",
       "wanted": "Wanted",
       "new": "New",
-      "notReported": "not reported",
+      "notReported": "Not reported",
       "showAll": "Show all {{count}}",
       "showFewer": "Show fewer"
     },
@@ -2093,7 +2171,7 @@
     },
     "transmit": {
       "title": "Transmit",
-      "state": "state",
+      "state": "State",
       "ceiling": "region ceiling {{max}} dBm",
       "channelFreq": "{{ch}} ({{mhz}} MHz)",
       "mhz": "{{mhz}} MHz",
@@ -2145,9 +2223,9 @@
         "rtk_fixed": "RTK fixed"
       },
       "rtkLabel": {
-        "none": "none",
-        "float": "float",
-        "fixed": "fixed"
+        "none": "None",
+        "float": "Float",
+        "fixed": "Fixed"
       },
       "baseStateLabel": {
         "off": "Off",
@@ -2157,7 +2235,7 @@
       }
     },
     "lora": {
-      "mismatch": "mismatch",
+      "mismatch": "Mismatch",
       "battery": "{{pct}}%",
       "transport": {
         "e22": "LoRa module",
@@ -2179,24 +2257,24 @@
       "dutyBand": "Duty cycle, sub-band {{band}}"
     },
     "capture": {
-      "state": "state",
-      "duration": "duration",
-      "segment": "segment",
-      "frames": "frames",
-      "storage": "storage left",
+      "state": "State",
+      "duration": "Duration",
+      "segment": "Segment",
+      "frames": "Frames",
+      "storage": "Storage left",
       "session": "Session",
       "stopGuard": "Hold to close session",
       "level": {
-        "ok": "ok",
-        "warn": "warn",
-        "bad": "bad"
+        "ok": "Ok",
+        "warn": "Warn",
+        "bad": "Bad"
       }
     },
     "sensors": {
       "streams": "Streams",
       "noStreams": "No sensor streams reported.",
       "streamLine": "{{role}} · {{source}} · age {{age}} · σ {{sigma}}",
-      "rigReady": "ready to replace",
+      "rigReady": "Ready to replace",
       "rigGuard": "Hold to replace the rig",
       "kind": {
         "imu": "IMU",
@@ -2239,8 +2317,8 @@
       "health": "Health",
       "cores": "Cores",
       "recording": "Recording",
-      "recordingNow": "recording…",
-      "recordingIdle": "idle",
+      "recordingNow": "Recording…",
+      "recordingIdle": "Idle",
       "record": "Record",
       "stop": "Stop",
       "recordFailed": "Recording did not change.",
@@ -2279,7 +2357,6 @@
       "saving": "Saving {{done}}/{{total}}…",
       "saveGuard_one": "Hold to write {{count}} parameter",
       "saveGuard_other": "Hold to write {{count}} parameters",
-      "vehicle": "Vehicle",
       "outOfRange": "{{name}} must be between {{min}} and {{max}}. Nothing was staged.",
       "rebootNeeded": "Saved. Reboot the flight controller for these to take effect.",
       "nonDefault": "default {{value}}",
@@ -2320,18 +2397,18 @@
       "unpaired": "Unpaired from Mission Control.",
       "unpairArmed": "The vehicle is armed. Unpairing waits until it disarms.",
       "unpairArmedUnknown": "The vehicle's arm state is not known yet. Unpairing waits until it reports disarmed.",
-      "bound": "bound",
-      "peerUnknown": "drone not identified",
+      "bound": "Bound",
+      "peerUnknown": "Drone not identified",
       "keyShort": "key {{fp}}",
-      "unpairedState": "unpaired",
+      "unpairedState": "Unpaired",
       "windowOpen": "Pair window open",
       "rfLink": "Radio link",
       "pairedDrone": "Bound {{peer}}",
       "fingerprint": "Key fingerprint",
       "role": "Role",
       "autoPair": "Auto-pair",
-      "on": "on",
-      "off": "off",
+      "on": "On",
+      "off": "Off",
       "unpairDrone": "Unbind the {{peer}}",
       "rfUnpaired": "Unbound from the {{peer}}. The radio key is wiped.",
       "rfUnpairNote": "Wipes the radio key and disables auto-bind. Bind with the {{peer}} again to reconnect.",
@@ -2371,16 +2448,16 @@
       "health": "Mesh health",
       "carrierIface": "Carrier iface",
       "channel": "Channel",
-      "selected": "selected",
+      "selected": "Selected",
       "selectedGateway": "Selected gateway",
       "neighbours": "Neighbours ({{count}})",
-      "linkQuality": "link quality",
+      "linkQuality": "Link quality",
       "role": "Role",
       "current": "Current",
       "configured": "Configured",
       "capable": "Mesh-capable",
-      "yes": "yes",
-      "no": "no",
+      "yes": "Yes",
+      "no": "No",
       "supported": "Supported roles"
     },
     "extensions": {
@@ -2421,11 +2498,11 @@
       "residualAbsent": "This node's peripheral service is not running, so there is no peripheral list.",
       "unavailable": "Could not read the peripherals.",
       "state": {
-        "connected": "connected",
-        "disconnected": "disconnected",
-        "notDetected": "not detected",
-        "error": "error",
-        "unknown": "unknown"
+        "connected": "Connected",
+        "disconnected": "Disconnected",
+        "notDetected": "Not detected",
+        "error": "Error",
+        "unknown": "Unknown"
       }
     },
     "node": {
@@ -2451,7 +2528,6 @@
       "noSessions": "No perception offload session is live.",
       "sessionDetail": "camera {{camera}} · {{frames}} frames · {{reconnects}} reconnects",
       "back": "Back",
-      "stale": "stale",
       "jobState": {
         "queued": "Queued",
         "running": "Running",
@@ -2543,8 +2619,8 @@
       "macPin": {
         "title": "MAC pin",
         "summary": "Keep adapter MAC addresses stable",
-        "liveOnState": "allowed",
-        "liveOffState": "off",
+        "liveOnState": "Allowed",
+        "liveOffState": "Off",
         "liveOn": "Allow",
         "liveOff": "Turn off",
         "holdLive": "Hold to change",
@@ -2616,7 +2692,7 @@
       },
       "camera": {
         "title": "Camera",
-        "summary": "Orientation and flip",
+        "summary": "Source, size, orientation and flip",
         "sourceOther": "Other…",
         "sourcePick": "Detected cameras",
         "sourceNone": "No cameras detected. Enter a device path.",
@@ -2674,13 +2750,13 @@
         "notGroup": "This is not a settings group.",
         "noFields": "No fields here.",
         "readOnly": "Read-only",
-        "restart": "restart",
+        "restart": "Restart",
         "listHint": "List · edit in config.yaml",
         "items_one": "{{count}} item",
         "items_other": "{{count}} items",
         "fields_one": "{{count}} field",
         "fields_other": "{{count}} fields",
-        "autoDetect": "auto-detect"
+        "autoDetect": "Auto-detect"
       },
       "leaf": {
         "new": "New",
@@ -2702,7 +2778,7 @@
         "minimum": "Minimum is {{n}}",
         "maximum": "Maximum is {{n}}",
         "chooseValue": "Choose a value",
-        "unset": "unset",
+        "unset": "Unset",
         "empty": "(empty)"
       },
       "appearance": {
@@ -2737,7 +2813,6 @@
       "services": "Could not read the agent services.",
       "wfb": "Could not read the radio link.",
       "wfbPair": "Could not read the radio pairing state.",
-      "uplink": "Could not read the uplink state.",
       "node": "Could not read this node's jobs.",
       "logs": "Could not read the agent log.",
       "btPaired": "Could not read the paired devices.",
@@ -2745,7 +2820,9 @@
       "config": "Could not read the configuration.",
       "pairing": "Could not read the cloud pairing state.",
       "recording": "Could not read the recorder state.",
-      "clock": "Could not read the sensor clock."
+      "clock": "Could not read the sensor clock.",
+      "hardware": "Could not read the hardware check.",
+      "network": "Could not read the network state."
     },
     "stale": "Stale",
     "link": {
@@ -2869,12 +2946,12 @@
         "role": "Role",
         "uplink": "Uplink",
         "pair": "Pair",
-        "bound": "bound",
+        "bound": "Bound",
         "more": "More readings",
-        "none": "none",
+        "none": "None",
         "cpu": "CPU",
         "temp": "Temp",
-        "stale": "stale",
+        "stale": "Stale",
         "rec": "REC"
       },
       "reach": {
@@ -2889,7 +2966,6 @@
   },
   "remoteAccess": {
     "title": "Remote access",
-    "blurb": "Reach this node from anywhere over your own network. Tailscale is the simplest path; a Cloudflare tunnel is the alternative.",
     "cloudflare": "Cloudflare",
     "panel": {
       "notSetUp": "Not set up. This node is reachable on its own network only.",
@@ -2939,5 +3015,16 @@
       "failed": "Tailscale did not accept that.",
       "connected": "Connected to your tailnet."
     }
+  },
+  "computeHome": {
+    "nodeTitle": "Compute node",
+    "accelerator": "Accelerator",
+    "noAccelerator": "None",
+    "acceleratorPresent": "Present",
+    "tops": "{{tops}} TOPS",
+    "session": "Offload: {{camera}}",
+    "sessionFrames": "{{frames}} frames",
+    "cancelBody": "{{job}} stops now. Finished products stay on the node.",
+    "keepRunning": "Keep running"
   }
 }

@@ -1,8 +1,11 @@
 import { useTranslation } from "react-i18next";
 
+import { CameraStreamCard } from "@/components/settings/camera-stream-card";
 import { ConfigEnumField, ConfigToggle } from "@/components/settings/config-fields";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
+import { SettingHead } from "@/components/settings/setting-head";
 import { useConfig } from "@/hooks/use-config";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 // The legal rotation values the camera config key accepts (clockwise degrees).
 const ROTATION_OPTIONS = [
@@ -17,11 +20,11 @@ export function CameraSettings() {
   const config = useConfig();
 
   if (config.isLoading) {
-    return <p className="text-[11px] text-muted-foreground">{t("settings.shared.readingConfig")}</p>;
+    return <p className="text-xs text-muted-foreground">{t("settings.shared.readingConfig")}</p>;
   }
   if (config.isError) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
         {t("settings.camera.readFailed")}
       </div>
     );
@@ -31,7 +34,7 @@ export function CameraSettings() {
   if (!camera) {
     return (
       <Card>
-        <CardContent className="pt-5 pb-5 text-sm text-muted-foreground">
+        <CardContent className="pt-4 text-sm text-muted-foreground">
           {t("settings.camera.notExposed")}
         </CardContent>
       </Card>
@@ -39,15 +42,11 @@ export function CameraSettings() {
   }
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
+      <CameraStreamCard camera={camera} />
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-5">
-          <div>
-            <div className="text-sm font-semibold">{t("settings.camera.rotationTitle")}</div>
-            <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-              {t("settings.camera.rotationHint")}
-            </p>
-          </div>
+        <CardContent className="pt-4 space-y-5">
+          <SettingHead title={t("settings.camera.rotationTitle")} help={t("settings.camera.rotationHint")} />
           <ConfigEnumField
             configKey="video.camera.rotation"
             value={
@@ -80,6 +79,6 @@ export function CameraSettings() {
           </div>
         </CardContent>
       </Card>
-    </div>
+    </CardGrid>
   );
 }

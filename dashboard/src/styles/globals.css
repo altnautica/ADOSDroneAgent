@@ -1,5 +1,6 @@
 @import "@ados/web-shared/fonts.css";
 @import "@ados/web-shared/styles/tokens.generated.css";
+@import "@ados/web-shared/styles/ui.css";
 
 @tailwind base;
 @tailwind components;

@@ -4,8 +4,10 @@ import { useTranslation } from "react-i18next";
 
 import { ConfigToggle } from "@/components/settings/config-fields";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
+import { McpTokensCard } from "@/components/settings/mcp-tokens-card";
+import { SettingHead } from "@/components/settings/setting-head";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Switch } from "@/components/ui/switch";
 import { useConfig } from "@/hooks/use-config";
 import { usePairingInfo } from "@/hooks/use-pairing";
@@ -13,6 +15,7 @@ import { apiKeyView } from "@ados/web-shared/settings/security.ts";
 import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
 import { fetchPinStatus } from "@ados/web-shared/api/pin.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 /** Read-only state row with a coloured badge. */
 function StateCard({
@@ -28,7 +31,7 @@ function StateCard({
 }) {
   return (
     <Card>
-      <CardContent className="pt-5 pb-5 space-y-2">
+      <CardContent className="pt-4 space-y-2">
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm font-semibold">{title}</span>
           <Badge variant={badgeVariant}>
@@ -78,13 +81,8 @@ function WsEnforceToggle({ value }: { value: boolean | undefined }) {
 
   return (
     <>
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1 min-w-0">
-          <div className="text-sm font-medium">{t("settingsMore.security.wsEnforceLabel")}</div>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            {t("settingsMore.security.wsEnforceHint")}
-          </p>
-        </div>
+      <div className="flex min-h-9 items-center justify-between gap-4 max-md:min-h-11">
+        <SettingHead title={t("settingsMore.security.wsEnforceLabel")} help={t("settingsMore.security.wsEnforceHint")} />
         <Switch
           checked={checked}
           onCheckedChange={onToggle}
@@ -128,11 +126,11 @@ export function SecuritySettings() {
   });
 
   if (config.isLoading) {
-    return <p className="text-[11px] text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>;
+    return <p className="text-xs text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>;
   }
   if (config.isError) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
         {t("settingsMore.security.readError")}
       </div>
     );
@@ -146,7 +144,7 @@ export function SecuritySettings() {
   });
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       {/* API key — read-only state, never the value. A key is required
           exactly when the node is paired. */}
       <StateCard
@@ -211,8 +209,20 @@ export function SecuritySettings() {
       {/* Auth enforcement toggles. */}
       {security ? (
         <Card>
-          <CardContent className="pt-5 pb-5 space-y-5">
+          <CardContent className="pt-4 space-y-5">
             <WsEnforceToggle value={config.data?.mavlink?.ws_proxy_enforce_auth} />
+            <div className="border-t border-border pt-5">
+              <ConfigToggle
+                configKey="security.hmac_enabled"
+                label={t("settingsMore.security.hmacLabel")}
+                hint={t("settingsMore.security.hmacHint")}
+                value={security.hmac_enabled}
+                confirm={(next) => ({
+                  title: next ? t("settingsMore.security.hmacOnTitle") : t("settingsMore.security.hmacOffTitle"),
+                  description: next ? t("settingsMore.security.hmacOnBody") : t("settingsMore.security.hmacOffBody"),
+                })}
+              />
+            </div>
             <div className="border-t border-border pt-5">
               <ConfigToggle
                 configKey="security.setup_token_required"
@@ -229,11 +239,13 @@ export function SecuritySettings() {
         </Card>
       ) : (
         <Card>
-          <CardContent className="pt-5 pb-5 text-sm text-muted-foreground">
+          <CardContent className="pt-4 text-sm text-muted-foreground">
             {t("settingsMore.security.flagsUnavailable")}
           </CardContent>
         </Card>
       )}
-    </div>
+
+      <McpTokensCard />
+    </CardGrid>
   );
 }

@@ -3,18 +3,18 @@
 // a per-bit sheet for bitmask parameters, and the read-only field panel the
 // two Sensors tabs draw.
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ActionButton, SectionHeader } from "@/components/ui/data";
+import { ActionButton } from "@/components/ui/data";
 import { KeyboardPanel } from "@/components/ui/keyboard-panel";
 import { ListItem } from "@/components/ui/list-item";
 import { SwitchSettingRow } from "@/components/ui/setting-row";
 import { Sheet } from "@/components/ui/sheet";
 import { setDocumented, toggleBit, undocumentedBits } from "@/lib/fc-config";
 import { useWantsKeyboard } from "@/hooks/use-wants-keyboard";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import "@ados/web-shared/i18n.ts";
 
 /** A text entry holding its own text until Enter or blur, then handing the text
@@ -202,7 +202,7 @@ export function BitmaskSheet({
       <div className="flex items-center gap-[0.5rem] pb-[0.4rem]">
         <ActionButton label={t("fc.bitmask.selectAll")} onClick={() => setDraft((d) => setDocumented(d, bitmask, true))} />
         <ActionButton label={t("fc.bitmask.clearAll")} onClick={() => setDraft((d) => setDocumented(d, bitmask, false))} />
-        <span className="ml-auto font-mono text-[0.8rem] text-muted-foreground">
+        <span className="ml-auto font-mono text-[0.85rem] text-muted-foreground">
           {t("cockpit.fc.bitsRaw", { dec: draft, hex: draft.toString(16) })}
         </span>
       </div>
@@ -216,27 +216,8 @@ export function BitmaskSheet({
         />
       ))}
       {unknown !== 0 ? (
-        <p className="pt-[0.3rem] text-[0.75rem] text-warn">{t("fc.bitmask.preservingUnknown", { hex: unknown.toString(16) })}</p>
+        <p className="pt-[0.3rem] text-[0.85rem] text-warn">{t("fc.bitmask.preservingUnknown", { hex: unknown.toString(16) })}</p>
       ) : null}
     </Sheet>
-  );
-}
-
-/** A titled block of label/value rows for the read-only Sensors tabs. */
-export function FieldPanel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="rounded-md bg-input/40 px-[0.7rem] py-[0.5rem]">
-      <SectionHeader>{title}</SectionHeader>
-      {children}
-    </section>
-  );
-}
-
-export function Field({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-[0.5rem] border-b border-border/50 py-[0.3rem] last:border-b-0">
-      <span className="text-[0.8rem] text-muted-foreground">{label}</span>
-      <span className="truncate font-mono text-[0.9rem] text-surface-foreground">{value}</span>
-    </div>
   );
 }

@@ -88,7 +88,7 @@ describe("sensor, uplink and radio codes read as words", () => {
     expect(src("routes/diagnostics-route.tsx")).toContain("tempSensorLabel(firstTemp[0])");
     const tiles = src("../../web-shared/src/status-tiles.ts");
     expect(tiles).toContain("uplinkKindLabel(");
-    expect(src("components/panels/network-panel.tsx")).toContain("uplinkKindLabel(uplink)");
+    expect(src("components/panels/network-panel.tsx")).toContain("uplinkKindLabel(net.uplink_kind)");
     expect(src("components/panels/lora-panel.tsx")).toContain("loraTransportLabel(status.transport)");
   });
 });

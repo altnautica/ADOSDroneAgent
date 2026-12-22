@@ -36,7 +36,7 @@ export function ReachNotice() {
   return (
     <div
       role="status"
-      className="flex shrink-0 flex-col items-center gap-y-[0.35rem] border-b border-primary/40 bg-primary/10 px-[1rem] py-[0.5rem] text-center text-[0.8rem]"
+      className="flex shrink-0 flex-col items-center gap-y-[0.35rem] border-b border-primary/40 bg-primary/10 px-[1rem] py-[0.5rem] text-center text-[0.85rem]"
     >
       <div className="flex w-full flex-wrap items-center justify-center gap-x-[0.75rem] gap-y-[0.25rem]">
         <span className="font-semibold text-hud-primary">

@@ -50,7 +50,7 @@ export function SectionGroup({ title, children }: { title?: ReactNode; children:
   return (
     <section className="flex flex-col gap-[0.3rem]">
       {title != null ? (
-        <h2 className="px-[0.75rem] pt-[0.4rem] text-[0.75rem] font-semibold uppercase tracking-wide text-muted-foreground">
+        <h2 className="px-[0.75rem] pt-[0.4rem] text-[0.85rem] font-semibold text-muted-foreground">
           {title}
         </h2>
       ) : null}
@@ -78,7 +78,7 @@ export function ApplyBar({
   return (
     <div className="flex items-center justify-end gap-[0.5rem] px-[0.75rem] pt-[0.4rem]">
       {dirty ? (
-        <span className="mr-auto text-[0.75rem] text-muted-foreground">{t("settings.shared.unsavedChanges")}</span>
+        <span className="mr-auto text-[0.85rem] text-muted-foreground">{t("settings.shared.unsavedChanges")}</span>
       ) : null}
       <ActionButton label={t("cockpit.settingsSections.revert")} onClick={onRevert} disabled={!dirty || busy} />
       <ActionButton

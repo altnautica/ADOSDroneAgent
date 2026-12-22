@@ -37,7 +37,7 @@ export default defineConfig(({ mode }) => {
       // measures; the third-party libraries and the bundled text tables
       // (English locale, cockpit spec strings) every page loads at startup sit
       // in their own chunks beside it. Libraries only lazy pages use
-      // (hls.js, the chart library) are not `$initial` and stay lazy.
+      // (hls.js) are not `$initial` and stay lazy.
       rolldownOptions: {
         output: {
           codeSplitting: {

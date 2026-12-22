@@ -27,7 +27,6 @@
     "clsx": "^2.1.1",
     "hls.js": "^1.7.3",
     "i18next": "^26.4.3",
-    "lightweight-charts": "^5.2.1",
     "lucide-react": "^1.47.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

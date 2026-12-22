@@ -6,7 +6,7 @@ import { AlertTriangle, Check, Circle, ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { RiskLevel } from "@ados/web-shared/api/plugin-install.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 interface PluginRiskBadgeProps {
   level: RiskLevel;
@@ -52,7 +52,7 @@ export function PluginRiskBadge({
   const { labelKey, shortKey, tone, Icon } = META[level];
   const label = t(labelKey);
   const padding = size === "sm" ? "px-1.5 py-0.5" : "px-2 py-0.5";
-  const text = size === "sm" ? "text-[10px]" : "text-xs";
+  const text = size === "sm" ? "text-xs" : "text-xs";
   const icon = size === "sm" ? "h-3 w-3" : "h-3.5 w-3.5";
   return (
     <span
@@ -60,7 +60,7 @@ export function PluginRiskBadge({
       aria-label={label}
       title={label}
       className={cn(
-        "inline-flex items-center gap-1 rounded border font-medium uppercase tracking-wider",
+        "inline-flex items-center gap-1 rounded border font-medium",
         padding,
         text,
         tone,

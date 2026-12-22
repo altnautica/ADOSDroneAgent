@@ -7,21 +7,22 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-} from "@/components/ui/card";
+} from "@ados/web-shared/ui/card.tsx";
 import { useResource } from "@/hooks/use-resource";
 import { useNow } from "@/hooks/use-now";
 import { useWfb, WFB_POLL_MS } from "@/hooks/use-wfb";
-import { liveData } from "@/lib/freshness";
-import { cn } from "@/lib/utils";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { radioPathLabel } from "@ados/web-shared/radio-path.ts";
 import { wfbMeasured, wfbStale, wfbStateBadge } from "@/lib/wfb-state";
 import { linkKeyStatusView } from "@ados/web-shared/link-key-status.ts";
 import { fmtBitrate, fmtNum, fmtDbm } from "@ados/web-shared/format.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
 export function WfbRxPanel() {
   const { t } = useTranslation();
   const wfb = useWfb();
-  const now = useNow(1_000);
+  const now = useNow();
   // Agent down: the last read is not shown as current.
   const w = liveData(wfb, WFB_POLL_MS, now);
   const videoConfig = useResource<unknown>("video-config", "/api/video/config", 5_000);
@@ -46,8 +47,7 @@ export function WfbRxPanel() {
   const adapterMissing =
     state === "disabled" || (state === "error" && !iface);
 
-  const lossSeverity =
-    loss == null || stale ? null : loss < 1 ? "ok" : loss < 5 ? "warn" : "err";
+  const lossTone = loss == null || stale || loss < 1 ? undefined : loss < 5 ? "warn" : "err";
 
   const badge = wfbStateBadge(state);
 
@@ -70,81 +70,55 @@ export function WfbRxPanel() {
             <Trans i18nKey="wfb.rx.notRunning" components={{ code: <code /> }} />
           </p>
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.interface")}</div>
-            <div className="font-mono">{iface || "—"}</div>
+          <div>
+            <StatRow label={t("wfb.fields.interface")} value={iface || "—"} />
 
             {radioPath && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.radioPath")}</div>
-                <div className="font-mono">{radioPath}</div>
-              </>
+              <StatRow label={t("wfb.fields.radioPath")} value={radioPath} />
             )}
 
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.channel")}</div>
-            <div className="font-mono">
-              {channel != null
+            <StatRow label={t("wfb.fields.channel")} value={channel != null
                 ? `${channel}${freq != null ? ` (${fmtNum(freq, 0)} MHz)` : ""}`
-                : "—"}
-            </div>
+                : "—"} />
 
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.rssi")}</div>
-            <div className="font-mono">{fmtDbm(rssi)}</div>
+            <StatRow label={t("wfb.fields.rssi")} value={fmtDbm(rssi)} />
 
             {snr != null && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.snr")}</div>
-                <div className="font-mono">{`${fmtNum(snr, 1)} dB`}</div>
-              </>
+              <StatRow label={t("wfb.fields.snr")} value={`${fmtNum(snr, 1)} dB`} />
             )}
 
             {noise != null && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.noise")}</div>
-                <div className="font-mono">{fmtDbm(noise)}</div>
-              </>
+              <StatRow label={t("wfb.fields.noise")} value={fmtDbm(noise)} />
             )}
 
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.bitrate")}</div>
-            <div className="font-mono">{bitrate != null ? fmtBitrate(bitrate) : "—"}</div>
+            <StatRow label={t("wfb.fields.bitrate")} value={bitrate != null ? fmtBitrate(bitrate) : "—"} />
 
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.packetLoss")}</div>
-            <div
-              className={`font-mono ${
-                lossSeverity === "err"
-                  ? "text-destructive"
-                  : lossSeverity === "warn"
-                    ? "text-warn"
-                    : ""
-              }`}
-            >
-              {loss != null ? `${fmtNum(loss, 1)}%` : "—"}
-            </div>
+            <StatRow
+              label={t("wfb.fields.packetLoss")}
+              value={loss != null ? `${fmtNum(loss, 1)}%` : "—"}
+              tone={lossTone}
+            />
 
-            <div className="text-xs text-muted-foreground">{t("wfb.fields.fec")}</div>
-            <div className="font-mono text-xs">
-              {fecRecovered != null || fecFailed != null
-                ? t("wfb.rx.fecCounts", {
-                    recovered: fecRecovered ?? 0,
-                    failed: fecFailed ?? 0,
-                  })
-                : "—"}
-            </div>
+            <StatRow
+              label={t("wfb.fields.fec")}
+              value={
+                fecRecovered != null || fecFailed != null
+                  ? t("wfb.rx.fecCounts", { recovered: fecRecovered ?? 0, failed: fecFailed ?? 0 })
+                  : "—"
+              }
+            />
 
             {restarts > 0 && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.restarts")}</div>
-                <div className="font-mono">{restarts}</div>
-              </>
+              <StatRow label={t("wfb.fields.restarts")} value={restarts} />
             )}
 
             {keyStatus && (
-              <>
-                <div className="text-xs text-muted-foreground">{t("wfb.fields.linkKey")}</div>
-                <div className={`font-mono ${keyStatus.variant === "warn" ? "text-warn" : ""}`}>
-                  {t(keyStatus.labelKey)}
-                </div>
-              </>
+              <StatRow
+                label={t("wfb.fields.linkKey")}
+                value={t(keyStatus.labelKey)}
+                tone={keyStatus.variant === "warn" ? "warn" : undefined}
+                mono={false}
+              />
             )}
           </div>
         )}

@@ -7,9 +7,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "./api-fetch";
+import { pollLoop } from "./poll-loop";
 
 export interface Resource<T> {
   data: T | null;
+  /** Wall-clock ms of the last successful poll; 0 before the first. */
+  dataUpdatedAt: number;
   error: string | null;
   /** True once at least one poll has settled (success or failure). */
   ready: boolean;
@@ -47,6 +50,7 @@ export function useResource<T>(
 ): Resource<T> {
   const [state, setState] = useState<Omit<Resource<T>, "refresh">>({
     data: null,
+    dataUpdatedAt: 0,
     error: null,
     ready: false,
     stale: false,
@@ -59,60 +63,30 @@ export function useResource<T>(
 
   useEffect(() => {
     if (!enabled) return;
-    let cancelled = false;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const hidden = () =>
-      pauseWhenHidden && typeof document !== "undefined" && document.hidden;
-
-    const schedule = () => {
-      if (cancelled) return;
-      const wait = hooks.intervalFor ? hooks.intervalFor(intervalMs) : intervalMs;
-      timer = setTimeout(tick, wait);
-    };
-
-    const tick = async () => {
-      if (hidden()) return; // resumed by the visibility listener
-      try {
-        const data = await fetcherRef.current(controller.signal);
-        if (cancelled) return;
-        hooks.report?.(null, true);
-        setState({ data, error: null, ready: true, stale: false, status: null });
-      } catch (err) {
-        if (cancelled || controller.signal.aborted) return;
-        const status = err instanceof ApiError ? err.status : null;
-        hooks.report?.(status, false);
-        setState((prev) => ({
-          data: prev.data,
-          error: err instanceof Error ? err.message : String(err),
-          ready: true,
-          stale: true,
-          status,
-        }));
-      }
-      schedule();
-    };
-
-    const onVisibility = () => {
-      if (!document.hidden) {
-        clearTimeout(timer);
-        void tick();
-      }
-    };
-
-    void tick();
-    if (pauseWhenHidden && typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", onVisibility);
-    }
-    return () => {
-      cancelled = true;
-      controller.abort();
-      clearTimeout(timer);
-      if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", onVisibility);
-      }
-    };
+    return pollLoop(
+      async (signal) => {
+        try {
+          const data = await fetcherRef.current(signal);
+          if (signal.aborted) return;
+          hooks.report?.(null, true);
+          setState({ data, dataUpdatedAt: Date.now(), error: null, ready: true, stale: false, status: null });
+        } catch (err) {
+          if (signal.aborted) return;
+          const status = err instanceof ApiError ? err.status : null;
+          hooks.report?.(status, false);
+          setState((prev) => ({
+            data: prev.data,
+            dataUpdatedAt: prev.dataUpdatedAt,
+            error: err instanceof Error ? err.message : String(err),
+            ready: true,
+            stale: true,
+            status,
+          }));
+        }
+      },
+      () => (hooks.intervalFor ? hooks.intervalFor(intervalMs) : intervalMs),
+      { pauseWhenHidden },
+    );
   }, [intervalMs, nonce, enabled, pauseWhenHidden]);
 
   return { ...state, refresh };

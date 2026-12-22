@@ -23,7 +23,7 @@ import { LAUNCH, LAUNCH_STEPS, launchArgs, launchRunning, launchStepText, type L
 import { BUILTIN_BY_ID } from "@/lib/cockpit-spec";
 import { sendPilotAction } from "@/lib/pilot-link";
 import { skillVisibleFor } from "@/lib/skills";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { PLACE_CLASSES, type PlaceClass } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 import { launchLiftoffLine, liftoffLineText } from "@ados/web-shared/hud/liftoff.ts";
@@ -49,7 +49,7 @@ function LaunchSteps() {
             key={s}
             aria-current={i === at ? "step" : undefined}
             className={cn(
-              "flex-1 rounded border px-[0.3rem] py-[0.2rem] text-center text-[0.72rem] font-semibold",
+              "flex-1 rounded border px-[0.3rem] py-[0.2rem] text-center text-[0.85rem] font-semibold",
               seq.error && i === at
                 ? "border-err text-err"
                 : i < at || seq.step === "done"
@@ -64,11 +64,11 @@ function LaunchSteps() {
         ))}
       </ol>
       {seq.error ? (
-        <p className="text-[0.78rem] text-err" data-testid="launch-error">
+        <p className="text-[0.85rem] text-err" data-testid="launch-error">
           {liftoff ?? refusalText(seq.error)}
         </p>
       ) : liftoff ? (
-        <p className="text-[0.78rem]" data-testid="launch-liftoff-line">
+        <p className="text-[0.85rem]" data-testid="launch-liftoff-line">
           {liftoff}
         </p>
       ) : null}
@@ -88,7 +88,7 @@ function Stepper({ label, value, onChange, min, max, step = 1 }: {
   const set = (v: number) => onChange(Math.min(max, Math.max(min, v)));
   return (
     <div className="flex items-center gap-[0.4rem]">
-      <span className="min-w-[6rem] text-[0.82rem]">{label}</span>
+      <span className="min-w-[6rem] text-[0.85rem]">{label}</span>
       <button
         type="button"
         aria-label={specText("flow.stepper.down", { label })}
@@ -220,10 +220,10 @@ export function LaunchSheet() {
     >
       {!pilot ? <p className="text-[0.85rem] text-err">{specText("flow.launch.no_pilot")}</p> : null}
       <LaunchSteps />
-      {result ? <p role="status" className="text-[0.8rem] text-err">{result}</p> : null}
+      {result ? <p role="status" className="text-[0.85rem] text-err">{result}</p> : null}
       <div className="flex flex-col gap-[0.6rem] py-[0.4rem]">
         <div className="flex flex-col gap-[0.3rem]">
-          <span className="text-[0.72rem] font-semibold uppercase tracking-wide text-muted-foreground">{specText("flow.launch.place_class")}</span>
+          <span className="text-[0.85rem] font-semibold text-muted-foreground">{specText("flow.launch.place_class")}</span>
           <div className="flex gap-[0.3rem]" role="radiogroup" aria-label={specText("flow.launch.place_class")} data-testid="launch-place">
             {PLACE_CLASSES.map((c) => (
               <button
@@ -239,18 +239,18 @@ export function LaunchSheet() {
               </button>
             ))}
           </div>
-          <p className="text-[0.78rem] text-muted-foreground" data-testid="launch-place-explain">
+          <p className="text-[0.85rem] text-muted-foreground" data-testid="launch-place-explain">
             {placeExplainLine(place, pilot, margins)}
           </p>
           <RouteCheckCard check={pilot?.routeCheck ?? null} className="rounded-lg border border-border" />
         </div>
         {plane ? (
-          <p className="text-[0.82rem] text-muted-foreground">{specText("flow.launch.plane_alt")}</p>
+          <p className="text-[0.85rem] text-muted-foreground">{specText("flow.launch.plane_alt")}</p>
         ) : (
           <Stepper label={specText("flow.launch.alt_m")} value={altM} onChange={setAltM} min={LAUNCH.altMinM} max={LAUNCH.altMaxM} />
         )}
         <div className="flex flex-col gap-[0.3rem]">
-          <span className="text-[0.72rem] font-semibold uppercase tracking-wide text-muted-foreground">{specText("flow.launch.after")}</span>
+          <span className="text-[0.85rem] font-semibold text-muted-foreground">{specText("flow.launch.after")}</span>
           <div className="grid grid-cols-2 gap-[0.3rem]" role="radiogroup">
             {options.map((o) => (
               <button
@@ -267,7 +267,7 @@ export function LaunchSheet() {
                 )}
               >
                 {o.label}
-                {o.reason ? <span className="block text-[0.7rem] font-normal text-muted-foreground">{o.reason}</span> : null}
+                {o.reason ? <span className="block text-[0.85rem] font-normal text-muted-foreground">{o.reason}</span> : null}
               </button>
             ))}
           </div>
@@ -295,7 +295,7 @@ export function LaunchSheet() {
           </div>
         ) : null}
         <div className="flex flex-col gap-[0.3rem]">
-          <span className="text-[0.72rem] font-semibold uppercase tracking-wide text-muted-foreground">{specText("flow.launch.when_done")}</span>
+          <span className="text-[0.85rem] font-semibold text-muted-foreground">{specText("flow.launch.when_done")}</span>
           <div className="flex gap-[0.3rem]" role="radiogroup">
             {WHEN_DONE.map((w) => (
               <button

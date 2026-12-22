@@ -26,7 +26,7 @@ import { GuardedButton } from "@/components/ui/guarded-button";
 import { fmtCountdown } from "@/lib/format-status";
 import { useArmedConfirm } from "@/components/settings/sections/section-hooks";
 import { bindCancellable, PAIR_ACTION_GUARD, unpair } from "@/lib/pairing-api";
-import { getArmedReading } from "@/lib/radio-gate";
+import { getArmedReading } from "@ados/web-shared/api/radio-gate.ts";
 import type { Tone } from "@ados/web-shared/tone.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
@@ -34,7 +34,7 @@ import { DASH } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
-import { boundPeerId, shortFingerprint, type PairPeerWire } from "@ados/web-shared/api/pair-view.ts";
+import { boundPeerId, shortFingerprint, type WfbPair } from "@ados/web-shared/api/pair-view.ts";
 
 interface PairingInfo {
   device_id?: string | null;
@@ -44,14 +44,6 @@ interface PairingInfo {
   /** Unix seconds. */
   paired_at?: number | null;
   mdns_host?: string | null;
-}
-interface WfbPair extends PairPeerWire {
-  paired?: boolean;
-  paired_with_device_id?: string | null;
-  paired_at?: string | null;
-  fingerprint?: string | null;
-  auto_pair_enabled?: boolean;
-  role?: string | null;
 }
 interface PairPending {
   open?: boolean;
@@ -134,7 +126,7 @@ function PhoneReceivers() {
           </div>
         ))
       )}
-      <p className="mt-[0.3rem] px-[0.2rem] text-[0.75rem] text-muted-foreground">{t("pairing.phones.description")}</p>
+      <p className="mt-[0.3rem] px-[0.2rem] text-[0.85rem] text-muted-foreground">{t("pairing.phones.description")}</p>
     </>
   );
 }
@@ -202,7 +194,7 @@ function MissionControlOwner({
   return (
     <>
       <SectionHeader>{t("cockpit.pair.owner")}</SectionHeader>
-      <p className="mb-[0.2rem] px-[0.15rem] text-[0.75rem] text-muted-foreground">
+      <p className="mb-[0.2rem] px-[0.15rem] text-[0.85rem] text-muted-foreground">
         {t("pairing.page.blurb", { subject })}
       </p>
       {info == null ? (
@@ -237,17 +229,17 @@ function MissionControlOwner({
             onFired={unpairOwner}
             disabled={busy}
           />
-          <p className="mt-[0.3rem] px-[0.2rem] text-[0.75rem] text-muted-foreground">{t("pairing.confirm.description")}</p>
+          <p className="mt-[0.3rem] px-[0.2rem] text-[0.85rem] text-muted-foreground">{t("pairing.confirm.description")}</p>
         </div>
       ) : null}
 
       {info && !claimed ? (
         <div className="mt-[0.3rem] flex flex-col items-center rounded-md bg-input/40 px-[0.6rem] py-[0.6rem]">
-          <span className="text-[0.75rem] text-muted-foreground">{t("pairing.page.addInMissionControl")}</span>
+          <span className="text-[0.85rem] text-muted-foreground">{t("pairing.page.addInMissionControl")}</span>
           <span className="select-text font-mono text-[1.2rem] font-semibold text-hud-primary">
             {info.mdns_host || window.location.host}
           </span>
-          <span className="text-center text-[0.75rem] text-muted-foreground">{t("pairing.page.addHint")}</span>
+          <span className="text-center text-[0.85rem] text-muted-foreground">{t("pairing.page.addHint")}</span>
         </div>
       ) : null}
     </>
@@ -348,7 +340,7 @@ export function PairScreen() {
       actions={
         <span className="flex items-center gap-[0.5rem]">
           <Dot tone={rfTone} />
-          <span className="text-[0.8rem] text-surface-foreground">
+          <span className="text-[0.85rem] text-surface-foreground">
             {t("cockpit.pair.radioState", {
               state: !rfKnown ? DASH : rfPaired ? t("cockpit.pair.bound") : t("cockpit.pair.unpairedState"),
             })}
@@ -359,7 +351,7 @@ export function PairScreen() {
     >
       {windowOpen ? (
         <div className="mb-[0.3rem] flex items-center justify-between rounded-md bg-primary/15 px-[0.6rem] py-[0.4rem]">
-          <span className="text-[0.8rem] text-hud-primary">{t("cockpit.pair.windowOpen")}</span>
+          <span className="text-[0.85rem] text-hud-primary">{t("cockpit.pair.windowOpen")}</span>
           <span className="font-mono text-[0.85rem] text-hud-primary">{fmtCountdown(pending.data?.closes_at_ms)}</span>
         </div>
       ) : null}
@@ -396,7 +388,7 @@ export function PairScreen() {
                 onFired={() => void unpairRf()}
                 disabled={busy !== null}
               />
-              <p className="mt-[0.3rem] px-[0.2rem] text-[0.75rem] text-muted-foreground">{t("cockpit.pair.rfUnpairNote", { peer })}</p>
+              <p className="mt-[0.3rem] px-[0.2rem] text-[0.85rem] text-muted-foreground">{t("cockpit.pair.rfUnpairNote", { peer })}</p>
             </div>
           </>
         ) : (
@@ -426,7 +418,7 @@ export function PairScreen() {
                   <ActionButton label={t("cockpit.pair.bindCancel")} icon={X} onClick={() => void cancelBind()} full />
                 </div>
               ) : null}
-              <p className="mt-[0.3rem] px-[0.2rem] text-[0.75rem] text-muted-foreground">{t("cockpit.pair.bindNote", { peer })}</p>
+              <p className="mt-[0.3rem] px-[0.2rem] text-[0.85rem] text-muted-foreground">{t("cockpit.pair.bindNote", { peer })}</p>
             </div>
           </>
         )}
@@ -434,7 +426,7 @@ export function PairScreen() {
         {isGroundStation ? <PhoneReceivers /> : null}
 
         <SectionHeader>{t("cockpit.pair.browserAccess")}</SectionHeader>
-        <p className="mb-[0.2rem] px-[0.15rem] text-[0.75rem] text-muted-foreground">{t("cockpit.pair.browserAccessNote")}</p>
+        <p className="mb-[0.2rem] px-[0.15rem] text-[0.85rem] text-muted-foreground">{t("cockpit.pair.browserAccessNote")}</p>
         <SetUpAccess />
       </div>
       {armedConfirm.dialog}

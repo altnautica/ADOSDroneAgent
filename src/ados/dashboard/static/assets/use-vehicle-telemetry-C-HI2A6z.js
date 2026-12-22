@@ -1,0 +1,1 @@
+import{n as e}from"./use-resource-DGBK5H4D.js";var t=1e3;function n(){return e(`vehicle-telemetry`,`/api/telemetry`,t)}export{n,t};

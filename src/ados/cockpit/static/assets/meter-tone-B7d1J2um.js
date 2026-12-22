@@ -1,0 +1,1 @@
+function e(e,t=75,n=90){return e>=n?`err`:e>=t?`warn`:`ok`}function t(e){return e==null?`muted`:e<=15?`err`:e<=30?`warn`:`ok`}export{e as n,t};

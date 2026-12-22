@@ -14,7 +14,7 @@ import { followTheme, themeChangedEvent } from "@/lib/extension-theme";
 import type { InstalledExtension } from "@/lib/extensions";
 import { buildPluginFrameHtml } from "@/lib/plugin-frame";
 import { PROTOCOL_VERSION, createPluginHost, type RpcEnvelope } from "@/lib/plugin-host";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { apiFetch, credentialHeaders } from "@ados/web-shared/api-fetch.ts";
 import { useSettingsStore } from "@/stores/settings-store";
 
@@ -123,21 +123,21 @@ export function PluginFrameHost({
 
   if (!entrypoint || ext.isolation === "inline") {
     return (
-      <div className={cn("flex items-center justify-center p-4 text-center text-[0.8rem] text-muted-foreground", className)}>
+      <div className={cn("flex items-center justify-center p-4 text-center text-[0.85rem] text-muted-foreground", className)}>
         {title} runs in Mission Control; this cockpit hosts sandboxed extension frames only.
       </div>
     );
   }
   if (error) {
     return (
-      <div className={cn("flex items-center justify-center p-4 text-center text-[0.8rem] text-warn", className)}>
+      <div className={cn("flex items-center justify-center p-4 text-center text-[0.85rem] text-warn", className)}>
         {title} is unavailable: {error}
       </div>
     );
   }
   if (!srcDoc) {
     return (
-      <div className={cn("flex items-center justify-center text-[0.8rem] text-muted-foreground", className)}>
+      <div className={cn("flex items-center justify-center text-[0.85rem] text-muted-foreground", className)}>
         Loading {title}…
       </div>
     );

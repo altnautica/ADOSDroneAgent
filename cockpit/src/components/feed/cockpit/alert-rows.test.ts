@@ -107,7 +107,7 @@ describe("alert row", () => {
     const el = await render(createElement("ul", null, createElement(AlertRow, { alert: alert(), actions: actions(), skin: CHROME_ALERT_SKIN, snoozed: false })));
     const rows = qa(el, "alert-param-row");
     expect(rows).toHaveLength(6);
-    expect(rows[0].textContent).toBe("PARAM_0not reported→1");
+    expect(rows[0].textContent).toBe("PARAM_0Not reported→1");
     expect(rows[1].textContent).toBe("PARAM_11→2");
     expect(q(el, "alert-params-more")?.textContent).toBe("Show all 9");
     await click(q(el, "alert-params-more"));

@@ -1,0 +1,58 @@
+/* Layout the shared components need beyond Tailwind's utilities. Each rule
+ * reads the room its cards really have, not the window: a sidebar or a
+ * settings menu beside them takes its share first. */
+
+/* Two cards a row where there is room. The cards of a row share its height,
+ * and a card with no neighbour takes the whole row, so a row never ends in a
+ * hole. */
+.card-grid-host,
+.home-rows {
+  container-type: inline-size;
+}
+.card-grid,
+.home-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.card-grid > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+/* A percentage height would keep a card from stretching to its row. */
+.card-grid-host .card-grid > * {
+  height: auto;
+}
+@container (min-width: 50rem) {
+  .card-grid > :not(.card-grid-full) {
+    flex-basis: calc(50% - 0.5rem);
+  }
+}
+
+/* Home's rows: twelve columns split by each cell's `--span`, falling back to
+ * cells that wrap and fill. The cards stacked in a cell share its height. */
+.home-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.home-row > * {
+  display: flex;
+  flex: 1 1 min(100%, 21rem);
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+.home-rows .home-row > * > * {
+  flex: 1 1 auto;
+  height: auto;
+}
+@container (min-width: 60rem) {
+  .home-row {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .home-row > * {
+    grid-column: span var(--span);
+  }
+}

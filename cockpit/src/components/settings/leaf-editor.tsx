@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 
 import { ActionButton, ConfirmButton, EmptyNote } from "@/components/ui/data";
 import { CameraSourcePicker } from "@/components/settings/camera-source-picker";
-import { CAMERA_SOURCE_PATH } from "@/lib/camera-source";
+import { CAMERA_SOURCE_PATH } from "@ados/web-shared/settings/camera-source.ts";
 import { OnScreenKeyboard } from "@/components/settings/on-screen-keyboard";
 import { OnScreenNumpad } from "@/components/settings/on-screen-numpad";
 import { SegmentedPicker } from "@/components/settings/widgets";
@@ -30,7 +30,7 @@ import {
   type ConfigSchema,
   type NumberBound,
 } from "@ados/web-shared/config-schema.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 type EditorKind = "enum" | "toggle" | "number" | "text";
 
@@ -96,14 +96,14 @@ export function LeafEditor({
       {/* before → after */}
       <div className="flex items-center gap-[0.6rem] rounded-md bg-input/30 px-[0.7rem] py-[0.5rem]">
         <div className="min-w-0 flex-1">
-          <div className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">{t("settings.shared.current")}</div>
+          <div className="text-[0.85rem] text-muted-foreground">{t("settings.shared.current")}</div>
           <div className="truncate font-mono text-[0.9rem] text-surface-foreground">
             {displayLeaf(redacted, current, kind, words)}
           </div>
         </div>
         <div className="text-muted-foreground">→</div>
         <div className="min-w-0 flex-1">
-          <div className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">{t("cockpit.settingsSections.leaf.new")}</div>
+          <div className="text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.leaf.new")}</div>
           <div className={cn("truncate font-mono text-[0.9rem]", canSave ? "text-hud-primary" : "text-muted-foreground")}>
             {redacted
               ? pending
@@ -117,13 +117,13 @@ export function LeafEditor({
       </div>
 
       {reboot ? (
-        <div className="flex items-center gap-[0.4rem] rounded-md bg-warn/10 px-[0.6rem] py-[0.35rem] text-[0.75rem] text-warn">
+        <div className="flex items-center gap-[0.4rem] rounded-md bg-warn/10 px-[0.6rem] py-[0.35rem] text-[0.85rem] text-warn">
           <RotateCw className="h-[0.9rem] w-[0.9rem] shrink-0" aria-hidden />
           {t("cockpit.settingsSections.leaf.rebootNote")}
         </div>
       ) : null}
       {redacted ? (
-        <div className="rounded-md bg-input/30 px-[0.6rem] py-[0.35rem] text-[0.75rem] text-muted-foreground">
+        <div className="rounded-md bg-input/30 px-[0.6rem] py-[0.35rem] text-[0.85rem] text-muted-foreground">
           {t("cockpit.settingsSections.leaf.hiddenNote")}
         </div>
       ) : null}
@@ -153,10 +153,10 @@ export function LeafEditor({
       </div>
 
       {check.error && !unchanged ? (
-        <div className="text-[0.75rem] text-warn">{t(`cockpit.settingsSections.leaf.${check.error.key}`, { n: check.error.n })}</div>
+        <div className="text-[0.85rem] text-warn">{t(`cockpit.settingsSections.leaf.${check.error.key}`, { n: check.error.n })}</div>
       ) : null}
       {error ? (
-        <div className="flex items-start gap-[0.4rem] rounded-md bg-err/10 px-[0.6rem] py-[0.4rem] text-[0.75rem] text-err">
+        <div className="flex items-start gap-[0.4rem] rounded-md bg-err/10 px-[0.6rem] py-[0.4rem] text-[0.85rem] text-err">
           <TriangleAlert className="mt-[0.1rem] h-[0.9rem] w-[0.9rem] shrink-0" aria-hidden />
           <span className="min-w-0 break-words">{error}</span>
         </div>

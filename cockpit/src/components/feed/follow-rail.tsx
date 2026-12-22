@@ -14,13 +14,13 @@ import { Menu, type MenuItem } from "@/components/ui/menu";
 import type { FollowSkill } from "@/hooks/use-follow-skill";
 import { usePilot } from "@/hooks/use-pilot";
 import { useSkillParam } from "@/hooks/use-skill-setting";
-import { startNodeRecording, startRecording, stopNodeRecording, stopRecording } from "@/lib/api";
 import type { WidthClass } from "@/lib/cockpit-layout";
 import { avoidChip, followButton, predictiveShown, railButtonPx, railLayout, RAIL_GAP_PX, type RailButton } from "@/lib/follow-rail";
 import { FLIGHT_PX } from "@/lib/flight-layout";
 import { executeSkill, requestSkill, useSkillBusy } from "@/lib/skill-runner";
 import type { ParamValue, Skill } from "@/lib/skills";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
+import { startRecording, stopRecording } from "@ados/web-shared/api/recording.ts";
 import { toastFromError } from "@ados/web-shared/api/toast.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import type { FollowPhase } from "@ados/web-shared/hud/nav-types.ts";
@@ -55,9 +55,9 @@ function RailSlot({
       disabled={disabled}
       aria-label={label}
       aria-pressed={active}
-      style={{ width: size, height: size }}
+      style={{ minWidth: size, height: size }}
       className={cn(
-        "flex shrink-0 flex-col items-center justify-center gap-[2px] rounded-md border font-mono text-[9px] font-semibold leading-none tracking-[0.06em] disabled:opacity-45",
+        "flex shrink-0 flex-col items-center justify-center gap-[2px] whitespace-nowrap rounded-md px-[3px] border font-mono text-[length:var(--fs-type-label)] font-semibold leading-none tracking-[0.06em] disabled:opacity-45",
         danger
           ? "border-hud-crit/60 text-hud-crit"
           : active
@@ -86,7 +86,7 @@ function PredictiveToggle({ skill, fallback, modeFallback }: { skill: Skill; fal
       aria-checked={on}
       onClick={() => p.set(!on)}
       className={cn(
-        "h-[44px] shrink-0 rounded-md border border-hud-hair bg-white/5 px-[8px] font-mono text-[11px] font-semibold uppercase tracking-[0.06em]",
+        "h-[48px] shrink-0 rounded-md border border-hud-hair bg-white/5 px-[8px] font-mono text-[length:var(--fs-type-label)] font-semibold uppercase tracking-[0.06em]",
         on ? "bg-hud-track/25 text-hud-ink" : "text-hud-ink-2 hover:bg-hud-hair",
         p.pending && "outline-dashed outline-1 -outline-offset-2 outline-hud-ink",
       )}
@@ -142,10 +142,7 @@ export function FollowRail({
     if (recBusy) return;
     setRecBusy(true);
     try {
-      // A ground station records with its own recorder; every other node
-      // records its own video legs.
-      if (groundStation) await (recording ? stopRecording() : startRecording());
-      else await (recording ? stopNodeRecording() : startNodeRecording());
+      await (recording ? stopRecording(groundStation) : startRecording(groundStation));
     } catch (e) {
       toastFromError(e, specText(recording ? "follow.rec_stop_failed" : "follow.rec_start_failed"));
     } finally {
@@ -189,11 +186,11 @@ export function FollowRail({
       }
       case "mode":
         return follow && modeSetting ? (
-          <SettingToggle key={b} skill={follow.skill} setting={modeSetting} className="h-[44px] shrink-0 bg-white/5" />
+          <SettingToggle key={b} skill={follow.skill} setting={modeSetting} className="h-[48px] shrink-0 bg-white/5" />
         ) : null;
       case "uncertain":
         return follow && uncertainSetting ? (
-          <SettingToggle key={b} skill={follow.skill} setting={uncertainSetting} className="h-[44px] shrink-0 bg-white/5" />
+          <SettingToggle key={b} skill={follow.skill} setting={uncertainSetting} className="h-[48px] shrink-0 bg-white/5" />
         ) : null;
       case "predictive":
         return follow && predictiveParam ? (
@@ -207,12 +204,12 @@ export function FollowRail({
       case "pattern":
         return follow && patternSetting ? (
           <div key={b} className="flex shrink-0 items-center gap-[6px]">
-            <SettingToggle skill={follow.skill} setting={patternSetting} className="h-[44px] bg-white/5" />
+            <SettingToggle skill={follow.skill} setting={patternSetting} className="h-[48px] bg-white/5" />
             {avoid ? (
               <span
                 data-testid="avoid-chip"
                 className={cn(
-                  "rounded border px-[4px] text-center font-mono text-[11px]",
+                  "rounded border px-[4px] text-center font-mono text-[length:var(--fs-type-label)]",
                   avoid.tone === "ok" ? "border-ok/60 text-ok" : avoid.tone === "warn" ? "border-warn text-warn" : "border-err text-err",
                 )}
               >

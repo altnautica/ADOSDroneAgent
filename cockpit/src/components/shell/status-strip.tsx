@@ -33,7 +33,7 @@ import { fmtDb, fmtKbpsAsMbps, fmtLossPct } from "@/lib/format-status";
 import { uplinkView } from "@ados/web-shared/api/uplink-handover.ts";
 import { linkDiagView, type LinkDiagView } from "@/lib/link-diag";
 import type { GsStatus } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import "@ados/web-shared/i18n.ts";
 import { linkMeasured, stripPaired } from "./strip-view";
 import { usePanelDismiss } from "./use-panel-dismiss";
@@ -67,10 +67,10 @@ function Item({
 }) {
   return (
     <div className={cn("flex items-baseline gap-[0.3rem] whitespace-nowrap", className)}>
-      <span className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">
+      <span className="text-[0.85rem] text-muted-foreground">
         {label}
       </span>
-      <span className="text-[0.82rem] text-surface-foreground">{children}</span>
+      <span className="text-[0.85rem] text-surface-foreground">{children}</span>
     </div>
   );
 }
@@ -94,7 +94,7 @@ export function VerdictChip({ view }: { view: LinkDiagView }) {
       )}
     >
       <Icon className={cn("h-[0.85rem] w-[0.85rem]", toneClass(view.tone))} aria-hidden />
-      <span className={cn("text-[0.75rem] font-medium", toneClass(view.tone))}>{view.label}</span>
+      <span className={cn("text-[0.85rem] font-medium", toneClass(view.tone))}>{view.label}</span>
     </span>
   );
 }
@@ -113,7 +113,7 @@ function LinkZone({ link }: { link: GsStatus["link"] | undefined }) {
       {view ? <VerdictChip view={view} /> : null}
       <span className="inline-flex items-center gap-[0.32rem]">
         <SignalBars rssi={link?.rssi_dbm} tone={dotTone} />
-        <span className="font-mono text-[0.8rem] text-surface-foreground">{fmtDbm(link?.rssi_dbm)}</span>
+        <span className="font-mono text-[0.85rem] text-surface-foreground">{fmtDbm(link?.rssi_dbm)}</span>
       </span>
       <Item label={t("cockpit.shell.strip.loss")}>
         <span className={loss != null && loss > 5 ? "text-warn" : undefined}>{fmtLossPct(loss)}</span>
@@ -208,14 +208,14 @@ function BoxZone({ status, stale }: { status: GsStatus | null; stale: boolean })
       {recording ? (
         <span className="inline-flex items-center gap-[0.28rem] text-err">
           <span className="h-[0.5rem] w-[0.5rem] animate-pulse rounded-full bg-err" aria-hidden />
-          <span className="text-[0.75rem] font-medium">{t("cockpit.shell.strip.rec")}</span>
+          <span className="text-[0.85rem] font-medium">{t("cockpit.shell.strip.rec")}</span>
         </span>
       ) : null}
       {standby ? (
         // A phone holds the uplink: this box only receives, so the kiosk must
         // not read as the screen that flies the drone.
         <span className="inline-flex items-center gap-[0.28rem] rounded-full bg-warn/15 px-[0.42rem] py-[0.08rem] text-warn">
-          <span className="text-[0.75rem] font-medium">
+          <span className="text-[0.85rem] font-medium">
             {t("wfb.uplink.stripStandby", { holder: standby.holder ?? t("wfb.uplink.aPhone") })}
           </span>
         </span>
@@ -228,10 +228,10 @@ function BoxZone({ status, stale }: { status: GsStatus | null; stale: boolean })
       <Item label={t("cockpit.shell.strip.temp")}>
         <span className={tempClass}>{fmtTemp(temp)}</span>
       </Item>
-      <span className="text-[0.78rem] text-surface-foreground">
+      <span className="text-[0.85rem] text-surface-foreground">
         <WallClock />
       </span>
-      {stale ? <span className="text-[0.75rem] text-warn">{t("cockpit.shell.strip.stale")}</span> : null}
+      {stale ? <span className="text-[0.85rem] text-warn">{t("cockpit.shell.strip.stale")}</span> : null}
       <MoreZone status={status} />
     </div>
   );

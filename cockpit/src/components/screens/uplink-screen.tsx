@@ -9,17 +9,19 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
-import { Dot, EmptyNote, ErrorNote, MeterTile, Row, SectionHeader, StaleBadge } from "@/components/ui/data";
-import { readFailed } from "@/lib/read-failed";
+import { Dot, EmptyNote, ErrorNote, Row, SectionHeader, StaleBadge } from "@/components/ui/data";
 import { useStatusStore } from "@/stores/status-store";
 import type { Tone } from "@ados/web-shared/tone.ts";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { DASH } from "@ados/web-shared/format.ts";
 import { fmtMb } from "@/lib/format-status";
 import { activeUplinkToken, ethernetLaneView, laneForToken, laneTone, uplinkTokenLabel, type EthernetLane } from "@/lib/uplink-lanes";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import "@ados/web-shared/i18n.ts";
+import { meterTone } from "@ados/web-shared/ui/meter-tone.ts";
+import { Meter } from "@ados/web-shared/ui/meter.tsx";
 
 interface WifiClientLane {
   enabled_on_boot?: boolean;
@@ -99,18 +101,21 @@ function LaneDot({ tone, ring }: { tone: Tone; ring: boolean }) {
   );
 }
 
+const NETWORK_POLL_MS = 2000;
+const MODEM_POLL_MS = 2500;
+
 export function UplinkScreen() {
   const { t } = useTranslation();
   const net = useResource<GsNetwork>(
     useCallback((s) => apiFetch<GsNetwork>("/api/v1/ground-station/network", { signal: s }), []),
-    2000,
+    NETWORK_POLL_MS,
   );
   const modem = useResource<ModemLane>(
     useCallback((s) => apiFetch<ModemLane>("/api/v1/ground-station/network/modem", { signal: s }), []),
-    2500,
+    MODEM_POLL_MS,
   );
 
-  const n = net.data;
+  const n = useLive(net, NETWORK_POLL_MS);
   // The lane composite's selection, else the status payload's uplink kind.
   const uplinkType = useStatusStore((s) => s.status?.network?.uplink_type ?? null);
   const reachable = useStatusStore((s) => s.status?.network?.uplink_reachable ?? null);
@@ -118,7 +123,7 @@ export function UplinkScreen() {
   const activeLane = laneForToken(active);
   const wifi = n?.wifi_client;
   const eth = ethernetLaneView(n?.ethernet);
-  const m = modem.data;
+  const m = useLive(modem, MODEM_POLL_MS);
 
   const wifiDetail = [wifi?.ssid, wifi?.ip].filter(Boolean).join(" · ") || undefined;
   const modemDetail = [m?.operator, m?.technology, m?.apn].filter((v) => v && v !== "unknown").join(" · ") || undefined;
@@ -134,7 +139,7 @@ export function UplinkScreen() {
   let body;
   if (net.status === 404) {
     body = <EmptyNote>{t("cockpit.uplink.notAvailable")}</EmptyNote>;
-  } else if (readFailed(net)) {
+  } else if (net.ready && n == null) {
     body = <ErrorNote onRetry={net.refresh}>{t("uplink.matrix.loadFailed")}</ErrorNote>;
   } else if (n == null) {
     body = <EmptyNote>{t("common.loading")}</EmptyNote>;
@@ -184,12 +189,14 @@ export function UplinkScreen() {
           <>
             <SectionHeader>{t("cockpit.uplink.dataCap")}</SectionHeader>
             {capMb && capMb > 0 ? (
-              <MeterTile
+              <Meter
+                className="rounded-md bg-input/40 px-[0.6rem] py-[0.6rem]"
                 label={t("cockpit.uplink.thisPeriod")}
+                ariaLabel={t("cockpit.uplink.thisPeriod")}
                 value={usedMb}
                 max={capMb}
                 display={`${fmtMb(usedMb)} / ${fmtMb(capMb)}`}
-                tone={capPct != null && capPct >= 90 ? "err" : capPct != null && capPct >= 75 ? "warn" : "ok"}
+                tone={meterTone(capPct ?? 0)}
               />
             ) : (
               <Row label={t("cockpit.uplink.used")} value={fmtMb(usedMb)} hint={t("cockpit.uplink.noCap")} />
@@ -211,7 +218,7 @@ export function UplinkScreen() {
       actions={
         <div className="flex items-center gap-[0.5rem]">
           <Dot tone={headTone} />
-          <span className="text-[0.8rem] text-surface-foreground">{headline}</span>
+          <span className="text-[0.85rem] text-surface-foreground">{headline}</span>
           <StaleBadge stale={net.stale} />
         </div>
       }

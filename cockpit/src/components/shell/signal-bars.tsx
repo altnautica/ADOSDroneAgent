@@ -3,7 +3,7 @@
 // than a fabricated level. Purely presentational.
 
 import type { Tone } from "@ados/web-shared/tone.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const BAR_HEIGHTS = ["0.32rem", "0.46rem", "0.6rem", "0.74rem"];
 

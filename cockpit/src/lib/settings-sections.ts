@@ -51,7 +51,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionSpec[] = [
   { id: "wifi" },
   { id: "hotspot" },
   { id: "uplink", profiles: ["ground_station"] },
-  { id: "cellular" },
+  { id: "cellular", profiles: ["ground_station"] },
   { id: "macPin" },
   { id: "remoteAccess" },
   { id: "selfHeal" },

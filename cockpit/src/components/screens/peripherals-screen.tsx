@@ -34,7 +34,7 @@ export function PeripheralsScreen() {
   else {
     body = (
       <div className="flex flex-col gap-[0.2rem]">
-        <p className="mb-[0.3rem] text-[0.8rem] text-muted-foreground">{t("peripherals.page.blurb")}</p>
+        <p className="mb-[0.3rem] text-[0.85rem] text-muted-foreground">{t("peripherals.page.blurb")}</p>
         {items.map((p) => {
           const stateKey = peripheralStateKey(p);
           const stateText = t(stateKey);
@@ -57,7 +57,7 @@ export function PeripheralsScreen() {
               ]
                 .filter(Boolean)
                 .join(" · ")}
-              trailing={<span className={`text-[0.75rem] uppercase tracking-wider ${toneClass(p.tone)}`}>{stateText}</span>}
+              trailing={<span className={`text-[0.85rem] ${toneClass(p.tone)}`}>{stateText}</span>}
             />
           );
         })}

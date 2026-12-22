@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -6,11 +6,14 @@ import { describe, expect, it } from "vitest";
 import strings from "../cockpit-spec/setup-strings.json";
 
 const S: Record<string, string> = strings.strings;
-const SETUP_RS = path.resolve(__dirname, "../../../crates/ados-pilot/src/setup/mod.rs");
+const SETUP_DIR = path.resolve(__dirname, "../../../crates/ados-pilot/src/setup");
 
 /** Every literal error code the pilot's setup handler answers with. */
 function pilotSetupErrors(): string[] {
-  const src = readFileSync(SETUP_RS, "utf8");
+  const src = readdirSync(SETUP_DIR)
+    .filter((f) => f.endsWith(".rs") && !f.includes("test"))
+    .map((f) => readFileSync(path.join(SETUP_DIR, f), "utf8"))
+    .join("\n");
   return [...new Set([...src.matchAll(/reply_err\("([a-z_]+)"\)/g)].map((m) => m[1]))].sort();
 }
 

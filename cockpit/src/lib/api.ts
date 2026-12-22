@@ -261,26 +261,6 @@ export async function sendCommand(
   }
 }
 
-/** Start the ground-station video recorder. */
-export function startRecording(signal?: AbortSignal): Promise<unknown> {
-  return apiFetch("/api/v1/ground-station/recording/start", { method: "POST", body: {}, signal });
-}
-
-/** Stop the in-flight recording. */
-export function stopRecording(signal?: AbortSignal): Promise<unknown> {
-  return apiFetch("/api/v1/ground-station/recording/stop", { method: "POST", body: {}, signal });
-}
-
-/** Start this node's own recorder (`/api/video/record/*`, any profile). */
-export function startNodeRecording(signal?: AbortSignal): Promise<unknown> {
-  return apiFetch("/api/video/record/start", { method: "POST", body: {}, signal });
-}
-
-/** Stop this node's own recorder. */
-export function stopNodeRecording(signal?: AbortSignal): Promise<unknown> {
-  return apiFetch("/api/video/record/stop", { method: "POST", body: {}, signal });
-}
-
 /** The `POST /api/vision/designate` answer. */
 export interface DesignateResponse {
   designated: boolean;

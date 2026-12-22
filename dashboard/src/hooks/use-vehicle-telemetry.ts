@@ -13,6 +13,8 @@ export interface VehicleTelemetry {
   battery?: { voltage?: number | null; current?: number | null; remaining?: number | null };
   gps?: { fix_type?: number | null; satellites?: number | null; eph?: number | null };
   position?: { lat?: number | null; lon?: number | null; alt_rel?: number | null };
+  /** RC input pulse widths (µs), channel 1 first; 0 is an absent channel. */
+  rc?: { channels?: number[]; rssi?: number | null };
   /** VFR_HUD ground speed and climb rate (+ up), m/s. */
   velocity?: { groundspeed?: number | null; climb?: number | null };
   /** Distance to home (m), when the agent supplies it. */
@@ -33,11 +35,4 @@ export interface VehicleTelemetry {
 
 export function useVehicleTelemetry() {
   return useResource<VehicleTelemetry>("vehicle-telemetry", "/api/telemetry", VEHICLE_TELEMETRY_POLL_MS);
-}
-
-/** MAVLink GPS_RAW_INT reports an unknown HDOP as 65535 (655.35 after the
- *  router's /100); the snapshot path keeps only 0 < hdop < 655.35, so every
- *  path does. */
-export function hdopOrNull(eph: number | null | undefined): number | null {
-  return typeof eph === "number" && eph > 0 && eph < 655.35 ? eph : null;
 }

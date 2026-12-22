@@ -1,14 +1,16 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
+import { SettingHead } from "@/components/settings/setting-head";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Switch } from "@/components/ui/switch";
 import { COARSE_HIT_AREA } from "@/lib/hit-area";
 import { cellularCapDetail, ethernetLegView, legKey, legLabel, moveEntry } from "@/lib/uplink-view";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import {
   getGsNetwork,
@@ -19,6 +21,7 @@ import {
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 
 const POLL_MS = 5_000;
+const NETWORK_KEY = ["gs-network"] as const;
 
 // The order arrows grow to a 44 px square on a phone.
 const ARROW_CLASS =
@@ -45,7 +48,7 @@ function LegRow({
 }) {
   const { t } = useTranslation();
   return (
-    <li className="flex items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2">
+    <li className="flex items-center justify-between gap-3 border-b border-border/50 py-2 last:border-b-0">
       <div className="flex min-w-0 items-center gap-2">
         <span className="text-sm text-foreground">{label}</span>
         {active && !stale && (
@@ -56,7 +59,7 @@ function LegRow({
       </div>
       <div className={cn("flex shrink-0 items-baseline gap-2", stale && "opacity-50")}>
         {leg.detail && (
-          <span className="font-mono text-[11px] text-muted-foreground">
+          <span className="font-mono text-xs text-muted-foreground">
             {leg.detail}
           </span>
         )}
@@ -73,8 +76,10 @@ function joinDetail(parts: Array<string | null | undefined>): string | null {
 
 function GsUplinkMatrix() {
   const { t } = useTranslation();
-  const [net, setNet] = useState<GsNetworkView | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: NETWORK_KEY, queryFn: () => getGsNetwork(), refetchInterval: POLL_MS });
+  const net = query.data ?? null;
+  const loadFailed = query.isError;
   const [savingPriority, setSavingPriority] = useState(false);
   const [savingShare, setSavingShare] = useState(false);
   // A write that can move or cut this page's own link waits for a confirm.
@@ -83,28 +88,6 @@ function GsUplinkMatrix() {
     | { kind: "share"; enabled: boolean }
     | null
   >(null);
-
-  const refresh = useCallback(async () => {
-    try {
-      setNet(await getGsNetwork());
-      setLoadFailed(false);
-    } catch {
-      setLoadFailed(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    const tick = () => {
-      if (!cancelled) void refresh();
-    };
-    tick();
-    const timer = setInterval(tick, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [refresh]);
 
   const notReported = t("uplink.state.notReported");
   const carrying = t("uplink.state.carryingTraffic");
@@ -197,7 +180,7 @@ function GsUplinkMatrix() {
     setSavingPriority(true);
     try {
       const res = await setUplinkPriority(next);
-      setNet((n) => (n ? { ...n, priority: res.priority } : n));
+      qc.setQueryData<GsNetworkView>(NETWORK_KEY, (n) => (n ? { ...n, priority: res.priority } : n));
       toast.ok(t("uplink.toast.orderSaved"));
     } catch (err) {
       toastFromError(err, t("uplink.toast.orderFailed"));
@@ -212,7 +195,7 @@ function GsUplinkMatrix() {
     setSavingShare(true);
     try {
       const res = await setShareUplink(enabled);
-      setNet((n) => (n ? { ...n, share_uplink: res.enabled } : n));
+      qc.setQueryData<GsNetworkView>(NETWORK_KEY, (n) => (n ? { ...n, share_uplink: res.enabled } : n));
       if (res.applied === false) {
         toast.err(
           t("uplink.toast.notApplied", {
@@ -234,31 +217,20 @@ function GsUplinkMatrix() {
 
   return (
     <Card>
-      <CardContent className="pt-5 pb-5 space-y-5">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            {t("uplink.matrix.title")}
-            {stale && <Badge variant="warning">{t("cockpit.stale")}</Badge>}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {t("uplink.matrix.description")}
-          </p>
-        </div>
+      <CardContent className="space-y-4 pt-4">
+        <SettingHead title={t("uplink.matrix.title")} help={t("uplink.matrix.description")}>
+          {stale && <Badge variant="warning">{t("cockpit.stale")}</Badge>}
+        </SettingHead>
 
         {loadFailed && !net && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {t("uplink.matrix.loadFailed")}
           </div>
         )}
 
         {/* Active uplink — the agent's authoritative selection. */}
-        <div className="flex items-baseline justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-xs text-muted-foreground">{t("uplink.active.title")}</div>
-            <p className="mt-0.5 text-[11px] text-muted-foreground/80">
-              {t("uplink.active.description")}
-            </p>
-          </div>
+        <div className="flex items-center justify-between gap-3">
+          <SettingHead title={t("uplink.active.title")} help={t("uplink.active.description")} />
           <div className="shrink-0 font-mono text-sm">
             {activeToken ? (
               legLabel(activeToken, t)
@@ -269,7 +241,7 @@ function GsUplinkMatrix() {
         </div>
 
         {/* The matrix, one row per leg. */}
-        <ul className="flex flex-col gap-1">
+        <ul>
           <LegRow label={t("uplink.leg.ethernet")} leg={ethernetLeg} active={activeLeg === "ethernet"} stale={stale} />
           <LegRow label={t("uplink.leg.wifi")} leg={wifiLeg} active={activeLeg === "wifi"} stale={stale} />
           <LegRow label={t("uplink.leg.cellular")} leg={cellularLeg} active={activeLeg === "cellular"} stale={stale} />
@@ -279,22 +251,19 @@ function GsUplinkMatrix() {
 
         {/* Failover priority ladder. */}
         <div>
-          <div className="text-xs text-muted-foreground">{t("uplink.failover.title")}</div>
-          <p className="mb-2 mt-0.5 text-[11px] text-muted-foreground/80">
-            {t("uplink.failover.description")}
-          </p>
+          <SettingHead title={t("uplink.failover.title")} help={t("uplink.failover.description")} className="mb-2" />
           {priority && priority.length > 0 ? (
-            <ol className="flex flex-col gap-1">
+            <ol>
               {priority.map((token, idx) => (
                 <li
                   key={token}
-                  className="flex items-center gap-2 rounded-md border border-border bg-card px-3 py-1.5"
+                  className="flex items-center gap-2 border-b border-border/50 py-1.5 last:border-b-0"
                 >
-                  <span className="w-4 shrink-0 text-right font-mono text-[11px] text-muted-foreground/80">
+                  <span className="w-4 shrink-0 text-right font-mono text-xs text-muted-foreground/80">
                     {idx + 1}
                   </span>
                   <span className="flex-1 text-sm">{legLabel(token, t)}</span>
-                  <span className="font-mono text-[10px] text-muted-foreground">
+                  <span className="font-mono text-xs text-muted-foreground">
                     {token}
                   </span>
                   <button
@@ -319,7 +288,7 @@ function GsUplinkMatrix() {
               ))}
             </ol>
           ) : (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t("uplink.failover.empty")}
             </p>
           )}
@@ -327,13 +296,8 @@ function GsUplinkMatrix() {
 
         {/* Share uplink — rendered only once the live view reports a real value. */}
         {shareKnown && (
-          <div className="flex items-start justify-between gap-4 border-t border-border pt-4">
-            <div className="space-y-1 min-w-0">
-              <div className="text-sm font-medium">{t("uplink.share.title")}</div>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                {t("uplink.share.description")}
-              </p>
-            </div>
+          <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
+            <SettingHead title={t("uplink.share.title")} help={t("uplink.share.description")} />
             <Switch
               checked={net?.share_uplink === true}
               onCheckedChange={(v) => setPending({ kind: "share", enabled: v })}
@@ -372,29 +336,13 @@ function GsUplinkMatrix() {
   );
 }
 
-/** The uplink matrix, failover ladder and uplink-sharing toggle. These are the
- * ground-station uplink daemon's surface; other profiles have no such daemon,
- * so the panel says so honestly instead of showing an empty matrix. */
+/** The uplink matrix, failover ladder and uplink-sharing switch: the
+ *  ground-station uplink daemon's surface. No other profile has that daemon,
+ *  so the panel shows on a ground station only. */
 export function NetworkUplinkPanel() {
   // Gate on the resolved profile from the pairing-info probe, the same source
   // the sidebar and route gates use (never the raw config value, whose "auto"
   // default misreads an uncommitted ground station as a non-GS node).
   const { profile } = useNodeIdentity();
-
-  if (profile === "auto") return null;
-  if (profile !== "ground_station") {
-    return (
-      <Card>
-        <CardContent className="pt-5 pb-5 text-sm text-muted-foreground">
-          <Trans
-            i18nKey="uplink.notGroundStation"
-            values={{ profile }}
-            components={{ code: <span className="font-mono" /> }}
-          />
-        </CardContent>
-      </Card>
-    );
-  }
-
-  return <GsUplinkMatrix />;
+  return profile === "ground_station" ? <GsUplinkMatrix /> : null;
 }

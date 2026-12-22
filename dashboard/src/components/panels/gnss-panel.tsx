@@ -5,27 +5,33 @@ import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
+import { useNow } from "@/hooks/use-now";
 import { useResource } from "@/hooks/use-resource";
 import { GNSS_PATH, putGnssBase, type GnssStatus } from "@ados/web-shared/api/sensors.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { fmtNum } from "@ados/web-shared/format.ts";
 import { gnssBaseLabel, gnssFixLabel } from "@ados/web-shared/state-labels.ts";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
+
+const GNSS_POLL_MS = 2_000;
 
 /** Receivers, base mode (survey/off) and the RTCM output of the GS GNSS. */
 export function GnssPanel() {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const gnss = useResource<GnssStatus>("gnss", GNSS_PATH, 2_000);
+  const gnss = useResource<GnssStatus>("gnss", GNSS_PATH, GNSS_POLL_MS);
   const [minDur, setMinDur] = useState("300");
   const [accuracy, setAccuracy] = useState("2.0");
   const [busy, setBusy] = useState(false);
   // Survey restarts and base off both stop the RTCM corrections drones use.
   const [baseConfirm, setBaseConfirm] = useState<"survey" | "off" | null>(null);
-  const g = gnss.data;
+  // Agent down: an old fix or survey state is not shown as current.
+  const now = useNow();
+  const g = liveData(gnss, GNSS_POLL_MS, now);
 
   async function setBase(survey: boolean) {
     setBusy(true);
@@ -52,43 +58,50 @@ export function GnssPanel() {
         <CardTitle className="flex items-center gap-2">
           <Satellite className="h-3.5 w-3.5" />
           {t("gnss.title")}
+          {!g && gnss.data ? (
+            <Badge variant="warning" className="ml-auto">
+              {t("cockpit.stale")}
+            </Badge>
+          ) : null}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {!g ? (
-          <p className="text-muted-foreground">{gnss.isError ? t("gnss.loadFailed") : t("common.loading")}</p>
+          <p className="text-muted-foreground">{gnss.isLoading ? t("common.loading") : t("gnss.loadFailed")}</p>
         ) : !g.present ? (
           <p className="text-muted-foreground">{t("gnss.absent")}</p>
         ) : (
           <>
-            <table className="w-full text-left text-xs">
-              <thead className="text-muted-foreground">
-                <tr>
-                  <th className="py-1">{t("gnss.col.id")}</th>
-                  <th>{t("gnss.col.model")}</th>
-                  <th>{t("gnss.col.fix")}</th>
-                  <th>{t("gnss.col.sats")}</th>
-                  <th>{t("gnss.col.hdop")}</th>
-                  <th>{t("gnss.col.pps")}</th>
-                </tr>
-              </thead>
-              <tbody className="font-mono">
-                {g.receivers.map((r) => (
-                  <tr key={r.id}>
-                    <td className="py-1">{r.id}</td>
-                    <td>{r.model ?? t("common.dash")}</td>
-                    <td>{gnssFixLabel(r.fix)}</td>
-                    <td>{r.sats}</td>
-                    <td>{r.hdop == null ? t("common.dash") : fmtNum(r.hdop, 1)}</td>
-                    <td>
-                      <Badge variant={r.pps_locked ? "success" : "neutral"}>
-                        {r.pps_locked ? t("gnss.ppsLocked") : t("gnss.ppsFree")}
-                      </Badge>
-                    </td>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[26rem] text-left text-xs">
+                <thead className="text-muted-foreground">
+                  <tr>
+                    <th className="py-1">{t("gnss.col.id")}</th>
+                    <th>{t("gnss.col.model")}</th>
+                    <th>{t("gnss.col.fix")}</th>
+                    <th>{t("gnss.col.sats")}</th>
+                    <th>{t("gnss.col.hdop")}</th>
+                    <th>{t("gnss.col.pps")}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="font-mono">
+                  {g.receivers.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-1">{r.id}</td>
+                      <td>{r.model ?? t("common.dash")}</td>
+                      <td>{gnssFixLabel(r.fix)}</td>
+                      <td>{r.sats}</td>
+                      <td>{r.hdop == null ? t("common.dash") : fmtNum(r.hdop, 1)}</td>
+                      <td>
+                        <Badge variant={r.pps_locked ? "success" : "neutral"}>
+                          {r.pps_locked ? t("gnss.ppsLocked") : t("gnss.ppsFree")}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             {g.base && (
               <div className="space-y-2">
                 <div className="flex items-center gap-2">

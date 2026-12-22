@@ -6,7 +6,7 @@
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useSkillSetting } from "@/hooks/use-skill-setting";
 import type { Skill, SkillSetting } from "@/lib/skills";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 /** The spec label of the follow-me settings this control knows by key. */
 const LABEL_KEY: Readonly<Record<string, string>> = {
@@ -42,7 +42,7 @@ export function SettingToggle({
             aria-checked={on}
             onClick={() => s.set(v)}
             className={cn(
-              "min-h-[24px] flex-1 px-[6px] font-mono text-[11px] font-semibold uppercase tracking-[0.06em]",
+              "min-h-[24px] flex-1 px-[6px] font-mono text-[length:var(--fs-type-label)] font-semibold uppercase tracking-[0.06em]",
               on ? "bg-hud-track/25 text-hud-ink" : "text-hud-ink-2 hover:bg-hud-hair",
               on && s.pending && "outline-dashed outline-1 -outline-offset-2 outline-hud-ink",
             )}

@@ -8,7 +8,7 @@ import { X } from "lucide-react";
 import { HintBar, type Hint } from "@/components/ui/hint-bar";
 import { Overlay } from "@/components/ui/overlay";
 import { useWidthClass } from "@/hooks/use-width-class";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export interface SheetProps {
   title: ReactNode;

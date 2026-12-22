@@ -25,7 +25,8 @@ import { useNow } from "@/hooks/use-now";
 import { CHROME_TOKENS } from "@/lib/chrome-tokens";
 import { forcingView, layerFlag } from "@/lib/cockpit-view";
 import { layerFrames } from "@/lib/layer-frames";
-import { cn, isDemoMode } from "@/lib/utils";
+import { isDemoMode } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { fmtDistance } from "@ados/web-shared/hud/format.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
@@ -41,7 +42,7 @@ import { detectorCandidates, engineRunning, layerLiveState, runningDetector, sel
 /** The second tap that restarts the engine must come within this window. */
 const CONFIRM_WINDOW_MS = 3000;
 
-const SECTION_TITLE = "text-[0.85em] uppercase tracking-wider text-white/60";
+const SECTION_TITLE = "text-[0.85em] text-white/60";
 
 function ModelPicker() {
   const { t } = useTranslation();

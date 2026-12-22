@@ -23,7 +23,7 @@ import {
   type BatteryPackDetail,
 } from "@ados/web-shared/settings/battery.ts";
 import { toneClass } from "@/lib/tone";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { DASH, fmtNum, fmtRelativeTime, fmtVoltage } from "@ados/web-shared/format.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 import type { AgentConfig } from "@ados/web-shared/api/types.ts";
@@ -60,7 +60,7 @@ function LivePacks() {
   return (
     <div className="flex flex-col gap-[0.5rem]">
       {health.data?.stale || health.stale ? (
-        <div className="flex items-center justify-between rounded-md bg-warn/10 px-[0.75rem] py-[0.4rem] text-[0.8rem] text-warn">
+        <div className="flex items-center justify-between rounded-md bg-warn/10 px-[0.75rem] py-[0.4rem] text-[0.85rem] text-warn">
           <span>{t("settingsMore.battery.stale")}</span>
           <StaleBadge stale={health.stale} />
         </div>
@@ -77,7 +77,7 @@ function LivePacks() {
 function CellStrip({ pack }: { pack: BatteryPackDetail }) {
   const { t } = useTranslation();
   if (!pack.cells_plausible) {
-    return <p className="px-[0.15rem] text-[0.8rem] text-muted-foreground">{t("settingsMore.battery.noCellData")}</p>;
+    return <p className="px-[0.15rem] text-[0.85rem] text-muted-foreground">{t("settingsMore.battery.noCellData")}</p>;
   }
   return (
     <div className="flex flex-col gap-[0.3rem]">
@@ -90,12 +90,12 @@ function CellStrip({ pack }: { pack: BatteryPackDetail }) {
               i === pack.weakest_cell_index ? "border-warn/60 bg-warn/10 text-warn" : "border-border bg-input/40",
             )}
           >
-            <div className="text-[0.7rem] text-muted-foreground">{t("settingsMore.battery.cellLabel", { n: i + 1 })}</div>
-            <div className="font-mono text-[0.8rem]">{v.toFixed(3)}</div>
+            <div className="text-[0.85rem] text-muted-foreground">{t("settingsMore.battery.cellLabel", { n: i + 1 })}</div>
+            <div className="font-mono text-[0.85rem]">{v.toFixed(3)}</div>
           </div>
         ))}
       </div>
-      <p className="px-[0.15rem] text-[0.75rem] text-muted-foreground">
+      <p className="px-[0.15rem] text-[0.85rem] text-muted-foreground">
         {t("settingsMore.battery.cellSpread", {
           spread: pack.divergence_mv == null ? DASH : `${Math.round(pack.divergence_mv)} mV`,
           min: fmtVoltage(pack.min_cell_v),
@@ -109,7 +109,7 @@ function CellStrip({ pack }: { pack: BatteryPackDetail }) {
 function AnomalyLine({ a }: { a: BatteryAnomaly }) {
   const { t } = useTranslation();
   return (
-    <div className="flex items-center justify-between gap-[0.6rem] text-[0.8rem]">
+    <div className="flex items-center justify-between gap-[0.6rem] text-[0.85rem]">
       <div className="flex items-center gap-[0.5rem]">
         <span className={cn("font-semibold", toneClass(a.severity === "critical" ? "err" : "warn"))}>
           {t(SEVERITY_LABEL[a.severity])}
@@ -136,7 +136,7 @@ function PackCard({ pack }: { pack: BatteryPackDetail }) {
         <span className="text-[0.9rem] font-semibold text-surface-foreground">
           {t("settingsMore.battery.packTitle", { id: pack.id })}
         </span>
-        <div className="flex items-center gap-[0.6rem] text-[0.8rem]">
+        <div className="flex items-center gap-[0.6rem] text-[0.85rem]">
           <span className={toneClass(prediction.tone)}>{t(prediction.labelKey)}</span>
           {pack.anomalies.length === 0 ? <span className="text-ok">{t("settingsMore.battery.healthy")}</span> : null}
         </div>
@@ -153,7 +153,7 @@ function PackCard({ pack }: { pack: BatteryPackDetail }) {
         <Tile label={t("settingsMore.battery.statTemp")} value={pack.temperature_c == null ? DASH : `${fmtNum(pack.temperature_c)} °C`} />
       </TileGrid>
 
-      <div className="rounded-md border border-border px-[0.6rem] py-[0.4rem] text-[0.8rem] text-muted-foreground">
+      <div className="rounded-md border border-border px-[0.6rem] py-[0.4rem] text-[0.85rem] text-muted-foreground">
         <Trans
           i18nKey="settingsMore.battery.predictionLine"
           values={{
@@ -167,7 +167,7 @@ function PackCard({ pack }: { pack: BatteryPackDetail }) {
 
       {pack.anomalies.length > 0 ? (
         <div className="flex flex-col gap-[0.3rem] border-t border-border pt-[0.5rem]">
-          <span className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">
+          <span className="text-[0.85rem] text-muted-foreground">
             {t("settingsMore.battery.activeAnomalies")}
           </span>
           {pack.anomalies.map((a) => (
@@ -178,11 +178,11 @@ function PackCard({ pack }: { pack: BatteryPackDetail }) {
 
       {recent.length > 0 ? (
         <div className="flex flex-col gap-[0.25rem] border-t border-border pt-[0.5rem]">
-          <span className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">
+          <span className="text-[0.85rem] text-muted-foreground">
             {t("settingsMore.battery.recentEvents")}
           </span>
           {recent.map((e) => (
-            <div key={`${e.rule}:${e.state}:${e.at_ms}`} className="flex items-center justify-between text-[0.8rem] text-muted-foreground">
+            <div key={`${e.rule}:${e.state}:${e.at_ms}`} className="flex items-center justify-between text-[0.85rem] text-muted-foreground">
               <span>
                 <Trans
                   i18nKey="settingsMore.battery.eventLine"

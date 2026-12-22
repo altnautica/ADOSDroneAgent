@@ -1,26 +1,22 @@
 // Remote access on the System screen: Tailscale's state and published HTTPS
-// address, or the Cloudflare tunnel, from `/api/status.remote_access`.
-// Self-polling; setup lives in Settings → Remote access.
+// address, or the Cloudflare tunnel, from `/api/status.remote_access`. Setup
+// lives in Settings → Remote access.
 
-import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import { EmptyNote, Row, SectionHeader } from "@/components/ui/data";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
-import type { AgentHeartbeat } from "@ados/web-shared/api/types.ts";
+import type { RemoteAccessSummary } from "@ados/web-shared/agent-api.generated.ts";
+import { DASH } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
 import { remoteSummaryView } from "@ados/web-shared/settings/remote-access.ts";
-import { useResource } from "@ados/web-shared/use-resource.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
-export function RemoteAccessCard() {
+import { SystemCard } from "./system-card";
+
+export function RemoteAccessCard({ remote }: { remote: RemoteAccessSummary | undefined }) {
   const { t } = useTranslation();
-  const status = useResource(
-    useCallback((s: AbortSignal) => apiFetch<AgentHeartbeat>("/api/status", { signal: s }), []),
-    10_000,
-  );
-  const view = remoteSummaryView(status.data?.remote_access);
+  const view = remoteSummaryView(remote);
 
-  let rows = null;
+  let rows;
   if (view?.kind === "tailscale") {
     const value =
       view.state === "running"
@@ -30,28 +26,26 @@ export function RemoteAccessCard() {
           : t("remoteAccess.panel.needsLogin");
     rows = (
       <>
-        <Row
+        <StatRow
           label={t("remoteAccess.tailscale.title")}
           value={value}
-          tone={view.state === "running" ? "ok" : view.state === "waiting_approval" ? "warn" : "muted"}
+          tone={view.state === "waiting_approval" ? "warn" : undefined}
+          mono={false}
         />
         {view.url ? (
-          <Row label={t("remoteAccess.tailscale.url")} value={view.url} />
+          <StatRow label={t("remoteAccess.tailscale.url")} value={view.url} />
         ) : view.state === "running" ? (
-          <EmptyNote>{t("remoteAccess.panel.tailnetOnly")}</EmptyNote>
+          <p className="pt-[0.5rem] text-xs text-muted-foreground">{t("remoteAccess.panel.tailnetOnly")}</p>
         ) : null}
       </>
     );
   } else if (view?.kind === "cloudflare") {
-    rows = <EmptyNote>{t("remoteAccess.panel.cloudflareOn")}</EmptyNote>;
+    rows = <p className="text-xs text-muted-foreground">{t("remoteAccess.panel.cloudflareOn")}</p>;
   } else if (view?.kind === "off") {
-    rows = <EmptyNote>{t("remoteAccess.panel.notSetUp")}</EmptyNote>;
+    rows = <p className="text-xs text-muted-foreground">{t("remoteAccess.panel.notSetUp")}</p>;
+  } else {
+    rows = <p className="text-xs text-muted-foreground">{DASH}</p>;
   }
 
-  return (
-    <div className="flex flex-col gap-[0.15rem]">
-      <SectionHeader>{t("remoteAccess.title")}</SectionHeader>
-      {rows}
-    </div>
-  );
+  return <SystemCard title={t("remoteAccess.title")}>{rows}</SystemCard>;
 }

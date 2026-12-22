@@ -15,19 +15,22 @@ import {
   type VideoStatusWire,
 } from "@ados/web-shared/api/video-receive.ts";
 import "@ados/web-shared/i18n.ts";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
+
+const RECEIVE_POLL_MS = 2000;
 
 export function VideoReceiveSection() {
   const { t } = useTranslation();
   const video = useResource<VideoStatusWire>(
     useCallback((s) => apiFetch<VideoStatusWire>(VIDEO_STATUS_PATH, { signal: s }), []),
-    2000,
+    RECEIVE_POLL_MS,
   );
   const latency = useResource<VideoLatencyWire>(
     useCallback((s) => apiFetch<VideoLatencyWire>(VIDEO_LATENCY_PATH, { signal: s }), []),
-    2000,
+    RECEIVE_POLL_MS,
   );
-  const view = videoReceiveView(video.data, latency.data);
+  const view = videoReceiveView(useLive(video, RECEIVE_POLL_MS), useLive(latency, RECEIVE_POLL_MS));
 
   return (
     <>

@@ -3,7 +3,7 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { COARSE_HIT_AREA_SM } from "@/lib/hit-area";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 // Below md (a phone) the small and icon sizes grow to 44 px; on any touch
 // screen the tap box also reaches past the drawn edge.

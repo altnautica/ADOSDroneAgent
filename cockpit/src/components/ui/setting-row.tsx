@@ -13,7 +13,7 @@ import { OnScreenNumpad } from "@/components/settings/on-screen-numpad";
 import { Toggle } from "@/components/settings/widgets";
 import type { AnchorRect } from "@/lib/menu-placement";
 import { useWantsKeyboard } from "@/hooks/use-wants-keyboard";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import "@ados/web-shared/i18n.ts";
 
 export function SettingRow({
@@ -37,7 +37,7 @@ export function SettingRow({
     >
       <div className="min-w-0 flex-1">
         <div className="truncate text-[0.95rem] text-surface-foreground">{title}</div>
-        {summary != null ? <div className="truncate text-[0.75rem] text-muted-foreground">{summary}</div> : null}
+        {summary != null ? <div className="truncate text-[0.85rem] text-muted-foreground">{summary}</div> : null}
       </div>
       {children}
     </div>

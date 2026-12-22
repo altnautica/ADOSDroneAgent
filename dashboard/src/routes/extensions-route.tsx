@@ -9,14 +9,14 @@ import {
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
-import { PageShell } from "@/components/page-shell";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
 import { InstalledRow, type InstallEntry } from "@/components/plugins/installed-row";
 import { PluginInstallDialog } from "@/components/plugins/install-dialog";
 import { RegistryGrid } from "@/components/plugins/registry-grid";
 import { UrlInstall } from "@/components/plugins/url-install";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { usePluginCatalog } from "@/hooks/use-plugin-catalog";
@@ -30,7 +30,7 @@ import {
   type PluginSource,
 } from "@ados/web-shared/api/plugin-install.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 interface PluginsListResponse {
   installs: InstallEntry[];
@@ -161,9 +161,10 @@ export function ExtensionsRoute() {
 
   return (
     <PageShell
+      variant="wide"
       title={t("extensions.page.title")}
-      blurb={t("extensions.page.blurb")}
-      rightAction={
+      help={t("extensions.page.blurb")}
+      actions={
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => list.refetch()}>
             {t("extensions.page.refresh")}

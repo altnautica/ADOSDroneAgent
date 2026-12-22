@@ -1,6 +1,6 @@
-// The cellular section's logic. A ground station writes its live modem through
-// the ground-station modem routes (each answer is the persisted read-back);
-// every other profile writes the `network.cellular.*` config leaves. Turning the
+// The cellular page's logic, on a ground station: it writes its live modem
+// through the ground-station modem routes (each answer is the persisted
+// read-back). No other profile runs a modem manager. Turning the
 // uplink off and changing the APN can drop a link the operator may be riding,
 // so `submitCellular` stages those for a slide and writes the rest at once.
 
@@ -94,46 +94,30 @@ export function submitCellular(
   else sinks.write(change);
 }
 
-/** The config leaf a non-ground-station write lands on. The data cap is a
- *  live-modem setting with no config leaf. */
-export function configLeaf(change: CellularChange): { key: string; value: string | boolean } | null {
-  if ("enabled" in change) return { key: "network.cellular.enabled", value: change.enabled };
-  if ("apn" in change) return { key: "network.cellular.apn", value: change.apn };
-  return null;
-}
-
-/** The success toast's locale key for a change on either branch. */
+/** The success toast's locale key for a change. */
 export function changeSavedKey(
   change: CellularChange,
-  groundStation: boolean,
 ):
   | "settings.cellular.modemEnabled"
   | "settings.cellular.modemDisabled"
-  | "settings.cellular.cellularEnabled"
-  | "settings.cellular.cellularDisabled"
   | "settings.cellular.apnSaved"
   | "settings.cellular.capSaved"
   | "settings.cellular.capCleared" {
   if ("enabled" in change) {
-    if (groundStation) return change.enabled ? "settings.cellular.modemEnabled" : "settings.cellular.modemDisabled";
-    return change.enabled ? "settings.cellular.cellularEnabled" : "settings.cellular.cellularDisabled";
+    return change.enabled ? "settings.cellular.modemEnabled" : "settings.cellular.modemDisabled";
   }
   if ("apn" in change) return "settings.cellular.apnSaved";
   return change.cap_gb > 0 ? "settings.cellular.capSaved" : "settings.cellular.capCleared";
 }
 
-/** The failure toast's locale key for a change on either branch. */
+/** The failure toast's locale key for a change. */
 export function changeFailedKey(
   change: CellularChange,
-  groundStation: boolean,
 ):
   | "settings.cellular.modemUpdateFailed"
-  | "settings.cellular.cellularUpdateFailed"
   | "settings.cellular.apnFailed"
   | "settings.cellular.capFailed" {
-  if ("enabled" in change) {
-    return groundStation ? "settings.cellular.modemUpdateFailed" : "settings.cellular.cellularUpdateFailed";
-  }
+  if ("enabled" in change) return "settings.cellular.modemUpdateFailed";
   if ("apn" in change) return "settings.cellular.apnFailed";
   return "settings.cellular.capFailed";
 }

@@ -12,34 +12,16 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { RadioCardGroup } from "@/components/ui/radio-card-group";
 import { Switch } from "@/components/ui/switch";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
+import { SettingHead } from "@/components/settings/setting-head";
 import { toggleView } from "@/lib/config-toggle";
 import { useConfig } from "@/hooks/use-config";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
 import { numberBound, useConfigSchema } from "@ados/web-shared/config-schema.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
-
-/** A read-only label/value row for facts the operator cannot change. */
-export function ReadRow({
-  label,
-  value,
-  mono = true,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <span className="text-[11px] text-muted-foreground">{label}</span>
-      <span className={`shrink-0 text-xs ${mono ? "font-mono" : ""}`}>{value}</span>
-    </div>
-  );
-}
 
 /** A boolean config key rendered as a switch. Optimistic with rollback. */
 export function ConfigToggle({
@@ -91,13 +73,8 @@ export function ConfigToggle({
   }
 
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="space-y-1 min-w-0">
-        <div className="text-sm font-medium">{label}</div>
-        {hint && (
-          <p className="text-xs text-muted-foreground leading-relaxed">{hint}</p>
-        )}
-      </div>
+    <div className="flex min-h-9 items-center justify-between gap-4 max-md:min-h-11">
+      <SettingHead title={label} help={hint} />
       <div className="flex shrink-0 items-center gap-2">
         {view.unknown ? <span className="text-xs text-muted-foreground">{t("common.dash")}</span> : null}
         <Switch
@@ -212,7 +189,7 @@ export function ConfigNumberField({
 
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <SettingHead title={label} help={hint} htmlFor={id} />
       <div className="flex items-center gap-3">
         <Input
           id={id}
@@ -231,7 +208,6 @@ export function ConfigNumberField({
         </Button>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
       {confirm ? (
         <ConfirmDialog
           open={asking}
@@ -256,6 +232,7 @@ export function ConfigTextField({
   value,
   placeholder,
   disabled = false,
+  required = false,
 }: {
   configKey: string;
   id: string;
@@ -264,6 +241,8 @@ export function ConfigTextField({
   value: string | undefined;
   placeholder?: string;
   disabled?: boolean;
+  /** An empty value is refused. */
+  required?: boolean;
 }) {
   const { t } = useTranslation();
   const config = useConfig();
@@ -292,7 +271,7 @@ export function ConfigTextField({
 
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <SettingHead title={label} help={hint} htmlFor={id} />
       <div className="flex items-center gap-3">
         <Input
           id={id}
@@ -304,13 +283,81 @@ export function ConfigTextField({
         />
         <Button
           variant="default"
-          disabled={disabled || saving || !dirty}
+          disabled={disabled || saving || !dirty || (required && shown.trim() === "")}
           onClick={() => void save()}
         >
           {saving ? t("settings.shared.saving") : t("settings.shared.save")}
         </Button>
       </div>
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
+  );
+}
+
+/** An enum config key as a drop-down. Writes on selection, with rollback on
+ *  failure. A stored value outside the options is listed as it is. */
+export function ConfigSelectField({
+  configKey,
+  id,
+  label,
+  hint,
+  value,
+  options,
+  write,
+}: {
+  configKey: string;
+  id: string;
+  label: string;
+  hint?: string;
+  value: string | undefined;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  /** Replaces the plain write of `configKey`. Answers whether it stored
+   *  anything; false is a choice with nothing to store yet. */
+  write?: (next: string) => Promise<boolean>;
+}) {
+  const { t } = useTranslation();
+  const config = useConfig();
+  // The value being written; null shows the stored one.
+  const [pending, setPending] = useState<string | null>(null);
+  const shown = pending ?? value ?? "";
+
+  async function apply(next: string) {
+    setPending(next);
+    try {
+      if (write) {
+        if (!(await write(next))) return;
+      } else {
+        await putConfigChecked(configKey, next);
+      }
+      toast.ok(t("settings.shared.saved"));
+    } catch (err) {
+      toastFromError(err, t("settings.shared.saveFailed"));
+    } finally {
+      await config.refetch();
+      setPending(null);
+    }
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <SettingHead title={label} help={hint} htmlFor={id} />
+      <select
+        id={id}
+        value={shown}
+        disabled={pending !== null}
+        onChange={(e) => void apply(e.target.value)}
+        className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50 max-md:h-11"
+      >
+        {options.some((o) => o.value === shown) ? null : (
+          <option value={shown} disabled>
+            {shown === "" ? t("settings.shared.unknown") : shown}
+          </option>
+        )}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

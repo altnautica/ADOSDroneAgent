@@ -11,7 +11,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { sendCommand } from "@/lib/api";
 import { EKF_AXES, EKF_SETS, ekfFlagWords, extNavLine, sourceWord } from "@/lib/ekf-sources";
 import { ackText } from "@/lib/mav-result";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { navSourceTextEn, type NavSourceResult } from "@ados/web-shared/hud/nav-source.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
@@ -65,7 +65,7 @@ export default function NavSourcePopover({
           {text.label}
           {text.word ? ` · ${text.word}` : ""}
         </div>
-        <table className="w-full border-collapse font-mono text-[0.8rem]">
+        <table className="w-full border-collapse font-mono text-[0.85rem]">
           <thead>
             <tr className="text-left text-muted-foreground">
               <th className="py-[0.2rem] font-medium">{specText("nav_source.set")}</th>
@@ -91,7 +91,7 @@ export default function NavSourcePopover({
             ))}
           </tbody>
         </table>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-[0.8rem] gap-y-[0.2rem] font-mono text-[0.8rem]">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-[0.8rem] gap-y-[0.2rem] font-mono text-[0.85rem]">
           <dt className="text-muted-foreground">{specText("nav_source.ext_nav")}</dt>
           <dd data-testid="nav-source-extnav">{extNavLine(nav)}</dd>
           <dt className="text-muted-foreground">{specText("nav_source.gps")}</dt>

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { sidebarAsideClass } from "@/components/layout/sidebar-layout";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { ErrorBoundary } from "@ados/web-shared/error-boundary.tsx";
 import { useUiStore } from "@/stores/ui-store";
 

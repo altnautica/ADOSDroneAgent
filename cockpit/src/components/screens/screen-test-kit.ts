@@ -28,7 +28,8 @@ export function answerReads(answers: Partial<Resource<unknown>>[], rest: Partial
 export function fakeUseResource<T>(): Resource<T> {
   const r = queue[calls] ?? fallback;
   calls += 1;
-  return { data: null, error: null, ready: true, stale: false, status: null, refresh: () => {}, ...r } as Resource<T>;
+  const dataUpdatedAt = r.data == null ? 0 : Date.now();
+  return { data: null, dataUpdatedAt, error: null, ready: true, stale: false, status: null, refresh: () => {}, ...r } as Resource<T>;
 }
 
 /** Server-render `component` with `props` to its markup. */

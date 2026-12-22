@@ -1,11 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 
-import { PageShell } from "@/components/page-shell";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
 import { ParametersTab } from "@/components/telemetry/parameters-tab";
 import { SensorsTab } from "@/components/telemetry/sensors-tab";
 import { telemetryTab, type TelemetryTab } from "@/lib/telemetry-tab";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export function TelemetryRoute() {
   const { t } = useTranslation();
@@ -17,9 +17,9 @@ export function TelemetryRoute() {
   return (
     <PageShell
       title={t("telemetry.page.title")}
-      blurb={t("telemetry.page.blurb")}
-      maxWidth="max-w-6xl"
-      rightAction={
+      help={t("telemetry.page.blurb")}
+      variant="wide"
+      actions={
         <div role="tablist" className="flex items-center gap-1 rounded-md border border-border p-0.5 text-xs">
           <button
             type="button"

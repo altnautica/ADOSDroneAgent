@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export interface ListItemProps {
   headline: ReactNode;
@@ -37,7 +37,7 @@ export function ListItem({
           {headline}
         </span>
         {supporting != null ? (
-          <span className="block truncate text-[0.75rem] text-muted-foreground">{supporting}</span>
+          <span className="block truncate text-[0.85rem] text-muted-foreground">{supporting}</span>
         ) : null}
       </span>
       {trailing}

@@ -5,7 +5,7 @@ import { videoReceiveView } from "@ados/web-shared/api/video-receive.ts";
 
 describe("link state mapping", () => {
   it("renders the receiver's active state as connected", () => {
-    expect(linkTone("active", true)).toBe("ok");
+    expect(linkTone("active")).toBe("ok");
     expect(linkStateKey("active")).toBe("cockpit.link.state.connected");
   });
 
@@ -13,7 +13,7 @@ describe("link state mapping", () => {
     for (const s of ["searching", "binding", "auto_pairing", "unpaired", "connecting", "disconnected"]) {
       expect(linkStateKey(s)).not.toBe("cockpit.link.state.unknown");
     }
-    expect(linkTone("searching", false)).toBe("muted");
+    expect(linkTone("searching")).toBe("muted");
     expect(linkStateKey("bogus")).toBe("cockpit.link.state.unknown");
   });
 

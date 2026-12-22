@@ -9,7 +9,9 @@ import { useNow } from "@/hooks/use-now";
 import { useSkillContext } from "@/hooks/use-skill-context";
 import { releaseTarget } from "@/lib/target-actions";
 import { isDesignated, isVideoLost } from "@/lib/target-overlay";
-import { cn, isDemoMode } from "@/lib/utils";
+import { HIT_AREA } from "@/lib/flight-layout";
+import { isDemoMode } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { whatsLocked, type ChipTone } from "@/lib/whats-locked";
 import { DETECTION_STALE_MS, useDetectionsStore } from "@/stores/detections-store";
 import { useFeedStore } from "@/stores/feed-store";
@@ -71,7 +73,7 @@ export function WhatsLockedChip({ multiStream, mainCameraId }: { multiStream: bo
         type="button"
         onClick={() => void releaseTarget(ctx)}
         aria-label={specText("target.release_target")}
-        className="flex h-[32px] w-[32px] items-center justify-center rounded-md text-hud-ink hover:bg-hud-hair"
+        className={cn(HIT_AREA, "flex h-[32px] w-[32px] items-center justify-center rounded-md text-hud-ink hover:bg-hud-hair")}
       >
         <X className="h-[16px] w-[16px]" aria-hidden />
       </button>

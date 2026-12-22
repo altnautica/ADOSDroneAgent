@@ -3,7 +3,7 @@
 
 import { memo } from "react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import type { GlyphLayout } from "@ados/web-shared/hud/target-layout.ts";
 import type { TagTone, TargetKind } from "@ados/web-shared/hud/target-state.ts";
 

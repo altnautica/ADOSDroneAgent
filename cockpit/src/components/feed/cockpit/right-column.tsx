@@ -8,7 +8,7 @@ import { cameraRoute, endZoomPresses, recordRoute, runCameraAction, useMavCamera
 import { runCockpitAction } from "@/lib/cockpit-actions";
 import { FLIGHT_PX, type RightItem } from "@/lib/flight-layout";
 import type { RosterCamera } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { pressOrExplain } from "@/lib/zone-press";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";

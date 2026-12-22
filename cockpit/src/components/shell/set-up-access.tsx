@@ -162,13 +162,13 @@ export function SetUpAccess() {
   };
 
   if (mode === "loading") {
-    return <span className="text-[0.78rem] text-muted-foreground">{t("cockpit.access.reading")}</span>;
+    return <span className="text-[0.85rem] text-muted-foreground">{t("cockpit.access.reading")}</span>;
   }
 
   if (formMode === "unknown") {
     return (
       <div className="flex flex-col items-center gap-[0.3rem]">
-        <span className="text-[0.78rem] text-muted-foreground">{t("access.splash.unknownState")}</span>
+        <span className="text-[0.85rem] text-muted-foreground">{t("access.splash.unknownState")}</span>
         <ActionButton label={t("cockpit.access.retry")} icon={RotateCw} onClick={() => {
             setMode("loading");
             setError(null);
@@ -182,7 +182,7 @@ export function SetUpAccess() {
     const lockText =
       lockScope === "node" ? lockMessage("node", remaining) : `${lockMessage("peer", remaining)} ${fmtMMSS(remaining)}`;
     return (
-      <div role="status" className="flex flex-col items-center gap-[0.2rem] text-[0.8rem]">
+      <div role="status" className="flex flex-col items-center gap-[0.2rem] text-[0.85rem]">
         <span className="font-semibold text-err">{t("cockpit.access.locked")}</span>
         <span className="text-muted-foreground">
           {lockText}
@@ -194,7 +194,7 @@ export function SetUpAccess() {
   const setting = formMode === "set";
   return (
     <div className="flex w-full flex-col items-center gap-[0.4rem]">
-      <span className="text-[0.78rem] text-muted-foreground">
+      <span className="text-[0.85rem] text-muted-foreground">
         {setting ? t("access.splash.setPrompt") : t("access.splash.enterPrompt")}
       </span>
       <div className="flex w-full max-w-[22rem] flex-col items-stretch gap-[0.35rem]">
@@ -230,10 +230,10 @@ export function SetUpAccess() {
           full
         />
       </div>
-      <span className="text-[0.72rem] text-muted-foreground">
+      <span className="text-[0.85rem] text-muted-foreground">
         {setting ? t("access.splash.setFooter") : t("access.splash.enterFooter")}
       </span>
-      {error ? <span className="text-[0.75rem] text-err">{error}</span> : null}
+      {error ? <span className="text-[0.85rem] text-err">{error}</span> : null}
     </div>
   );
 }

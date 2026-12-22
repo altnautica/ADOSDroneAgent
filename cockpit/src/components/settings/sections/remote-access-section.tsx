@@ -51,17 +51,17 @@ export function RemoteAccessSection() {
 }
 
 function Mono({ children }: { children: string }) {
-  return <p className="px-[0.75rem] font-mono text-[0.8rem] break-all text-surface-foreground select-all">{children}</p>;
+  return <p className="px-[0.75rem] font-mono text-[0.85rem] break-all text-surface-foreground select-all">{children}</p>;
 }
 
 function Note({ children }: { children: string }) {
-  return <p className="px-[0.75rem] text-[0.8rem] text-muted-foreground">{children}</p>;
+  return <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">{children}</p>;
 }
 
 function LogTail({ lines }: { lines: string[] }) {
   if (lines.length === 0) return null;
   return (
-    <pre className="mx-[0.75rem] max-h-[10rem] overflow-auto rounded-md border border-border bg-input p-[0.5rem] text-[0.7rem] leading-snug">
+    <pre className="mx-[0.75rem] max-h-[10rem] overflow-auto rounded-md border border-border bg-input p-[0.5rem] text-[0.85rem] leading-snug">
       {lines.join("\n")}
     </pre>
   );
@@ -311,7 +311,7 @@ function TunnelTokenGroup() {
 
   return (
     <SectionGroup title={t("settings.shared.cfTitle")}>
-      <p className="px-[0.75rem] text-[0.8rem] text-muted-foreground">
+      <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">
         <Trans i18nKey="settings.shared.cfDescription" components={{ code: <code className="font-mono" /> }} />
       </p>
       <SettingRow title={t("settings.shared.cfTokenLabel")}>

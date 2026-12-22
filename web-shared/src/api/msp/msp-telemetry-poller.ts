@@ -26,8 +26,8 @@ import {
   decodeAnalog,
   decodeAttitude,
   decodeInavStatus,
+  decodePulseWidths,
   decodeRawGps,
-  decodeRc,
   decodeSensorFlags,
   decodeStatusEx,
   type MspAltitude,
@@ -63,7 +63,7 @@ function pollGroups(firmware: MspVariant): PollGroup[] {
     firmware === "inav" ? MSP_CMD.MSP2_INAV_STATUS : MSP_CMD.MSP_STATUS_EX;
   return [
     { name: "fast", commands: [MSP_CMD.MSP_ATTITUDE, MSP_CMD.MSP_RC], intervalMs: 100 },
-    { name: "medium", commands: [MSP_CMD.MSP_ANALOG, statusCmd], intervalMs: 250 },
+    { name: "medium", commands: [MSP_CMD.MSP_ANALOG, MSP_CMD.MSP_MOTOR, statusCmd], intervalMs: 250 },
     {
       name: "slow",
       commands: [MSP_CMD.MSP_RAW_GPS, MSP_CMD.MSP_ALTITUDE],
@@ -131,6 +131,8 @@ export interface MspTelemetrySnapshot {
   gps: MspRawGps | null;
   altitude: MspAltitude | null;
   rc: number[] | null;
+  /** Motor outputs, motor 1 first; 0 is a motor the frame does not have. */
+  motors: number[] | null;
   status: MspStatus | null;
   sensors: SensorFlag[] | null;
 }
@@ -145,6 +147,7 @@ function emptySnapshot(): MspTelemetrySnapshot {
     gps: null,
     altitude: null,
     rc: null,
+    motors: null,
     status: null,
     sensors: null,
   };
@@ -196,8 +199,13 @@ export class MspTelemetryClient {
         break;
       }
       case MSP_CMD.MSP_RC: {
-        const rc = decodeRc(payload);
+        const rc = decodePulseWidths(payload);
         if (rc) this.snap.rc = rc;
+        break;
+      }
+      case MSP_CMD.MSP_MOTOR: {
+        const motors = decodePulseWidths(payload);
+        if (motors) this.snap.motors = motors;
         break;
       }
       case MSP_CMD.MSP_STATUS_EX: {

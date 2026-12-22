@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { choosePlace, type PlaceCardModel } from "@/lib/place-card";
 import type { ActionResult } from "@/lib/pilot-action";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const REPORT_TONE = {
   ok: "border-border",
@@ -26,7 +26,7 @@ export function PlaceCard({ card, send }: PlaceCardProps) {
   return (
     <div className="flex flex-col gap-1.5" data-testid="place-card">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{card.title}</span>
+        <span className="text-xs font-medium text-muted-foreground">{card.title}</span>
         <div className="flex gap-1" role="radiogroup" aria-label={card.title}>
           {card.options.map((o) => (
             <Button
@@ -73,7 +73,7 @@ export function PlaceCard({ card, send }: PlaceCardProps) {
           data-state={report.state}
           className={cn("flex flex-col gap-0.5 rounded-md border px-3 py-1.5", REPORT_TONE[report.severity])}
         >
-          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{report.title}</span>
+          <span className="text-xs font-medium text-muted-foreground">{report.title}</span>
           <span className="font-semibold" data-testid="route-check-line">
             {report.line}
           </span>

@@ -10,80 +10,23 @@ import { useCallback } from "react";
 import { VerdictChip } from "@/components/shell/status-strip";
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
 import { Dot, EmptyNote, ErrorNote, Row, SectionHeader, StaleBadge, Tile, TileGrid } from "@/components/ui/data";
-import { readFailed } from "@/lib/read-failed";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { radioPathLabel } from "@ados/web-shared/radio-path.ts";
 import { DASH, fmtChannel, fmtDbm, fmtInt, fmtMbps } from "@ados/web-shared/format.ts";
 import { fmtDb, fmtKbpsAsMbps, fmtLossPct, fmtMhz } from "@/lib/format-status";
 import { adapterDetail, linkDiagView } from "@/lib/link-diag";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { useTranslation } from "react-i18next";
 import "@ados/web-shared/i18n.ts";
+import type { WfbPair } from "@ados/web-shared/api/pair-view.ts";
+import type { WfbStatus } from "@ados/web-shared/api/types.ts";
 import { linkKeyStatusView } from "@ados/web-shared/link-key-status.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { UplinkHandoverSection } from "./uplink-handover-section";
 import { linkStateKey, linkTone, regionLabelKey } from "./link-state";
 import { VideoReceiveSection } from "./video-receive-section";
-
-interface WfbStatus {
-  state?: string;
-  active?: boolean;
-  rssi_dbm?: number | null;
-  snr_db?: number | null;
-  noise_dbm?: number | null;
-  loss_percent?: number | null;
-  bitrate_mbps?: number | null;
-  bitrate_kbps?: number | null;
-  fec_recovered?: number | null;
-  fec_failed?: number | null;
-  channel?: number | null;
-  frequency_mhz?: number | null;
-  bandwidth_mhz?: number | null;
-  tx_power_dbm?: number | null;
-  tx_power_max_dbm?: number | null;
-  mcs_index?: number | null;
-  packets_received?: number | null;
-  packets_lost?: number | null;
-  rx_silent_seconds?: number | null;
-  restart_count?: number | null;
-  // The one-glance diagnosis + the RX counters that separate the failure modes
-  // a bare "0 received" hides. `fanout_forwarded` is ground-station-only (the
-  // receiver relaying decoded packets into the video pipeline).
-  link_diag?: string | null;
-  packets_all?: number | null;
-  decrypt_errors?: number | null;
-  packets_bad?: number | null;
-  session_packets?: number | null;
-  fanout_forwarded?: number | null;
-  fanout_drops?: number | null;
-  /** The agent sends an OBJECT here (`{chipset, driver, supports_monitor}`),
-   *  not a string. It was typed as a string and rendered directly, which threw
-   *  "objects are not valid as a React child" and took the whole Link screen
-   *  down on visit — a hand-written type that disagreed with the wire, with
-   *  nothing to catch the disagreement. Typed as it actually is, and read
-   *  through [`adapterDetail`]. */
-  adapter?: { chipset?: string | null; driver?: string | null } | string | null;
-  adapter_chipset?: string | null;
-  chipset?: string | null;
-  interface?: string | null;
-  regulatory_domain?: string | null;
-  reg_domain?: string | null;
-  adapter_injection_ok?: boolean | null;
-  supports_monitor?: boolean | null;
-  backend?: string | null;
-  radiod_version?: string | null;
-  hop_us_last?: number | null;
-}
-
-interface WfbPair {
-  paired?: boolean;
-  paired_with_device_id?: string | null;
-  paired_at?: string | null;
-  fingerprint?: string | null;
-  auto_pair_enabled?: boolean;
-  role?: string | null;
-}
 
 interface HistorySample {
   timestamp?: number;
@@ -125,34 +68,41 @@ function RssiSparkline({ samples }: { samples: HistorySample[] }) {
   );
 }
 
+const WFB_POLL_MS = 700;
+const PAIR_POLL_MS = 2000;
+const HISTORY_POLL_MS = 2000;
+const VIDEO_CONFIG_POLL_MS = 5000;
+
 export function LinkScreen() {
-  const wfb = useResource<WfbStatus>(useCallback((s) => apiFetch<WfbStatus>("/api/wfb", { signal: s }), []), 700);
+  const wfb = useResource<WfbStatus>(useCallback((s) => apiFetch<WfbStatus>("/api/wfb", { signal: s }), []), WFB_POLL_MS);
   const pair = useResource<WfbPair>(
     useCallback((s) => apiFetch<WfbPair>("/api/wfb/pair", { signal: s }), []),
-    2000,
+    PAIR_POLL_MS,
   );
   const history = useResource<WfbHistory>(
     useCallback((s) => apiFetch<WfbHistory>("/api/wfb/history?seconds=60", { signal: s }), []),
-    2000,
+    HISTORY_POLL_MS,
   );
   // Ground side only: which key the presence/hop control plane authenticates under.
   const isGroundStation = useProfile() === "ground_station";
   const videoConfig = useResource<unknown>(
     useCallback((s) => apiFetch<unknown>("/api/video/config", { signal: s }), []),
-    5000,
+    VIDEO_CONFIG_POLL_MS,
     { enabled: isGroundStation },
   );
-  const keyStatus = isGroundStation ? linkKeyStatusView(videoConfig.data) : null;
+  const liveVideoConfig = useLive(videoConfig, VIDEO_CONFIG_POLL_MS);
+  const keyStatus = isGroundStation ? linkKeyStatusView(liveVideoConfig) : null;
   const { t } = useTranslation();
 
-  const w = wfb.data;
+  const w = useLive(wfb, Math.max(WFB_POLL_MS, 1000));
+  const p = useLive(pair, PAIR_POLL_MS);
   const adapterHint = adapterDetail(w?.adapter);
-  const tone = linkTone(w?.state, w?.active ?? undefined);
+  const tone = linkTone(w?.state);
   const diag = linkDiagView(w?.link_diag);
-  const chipset = w?.adapter_chipset ?? w?.chipset ?? null;
+  const chipset = w?.adapter_chipset ?? null;
   const bitrate =
     w?.bitrate_mbps != null ? fmtMbps(w.bitrate_mbps) : fmtKbpsAsMbps(w?.bitrate_kbps);
-  const samples = history.data?.samples ?? [];
+  const samples = useLive(history, HISTORY_POLL_MS)?.samples ?? [];
 
   return (
     <ConsoleScaffold stale={wfb.stale}
@@ -166,7 +116,7 @@ export function LinkScreen() {
             {diag ? (
               <VerdictChip view={diag} />
             ) : (
-              <span className={cn("text-[0.8rem]", tone === "ok" ? "text-ok" : tone === "err" ? "text-err" : "text-warn")}>
+              <span className={cn("text-[0.85rem]", tone === "ok" ? "text-ok" : tone === "err" ? "text-err" : "text-warn")}>
                 {w?.state ? t(linkStateKey(w.state)) : DASH}
               </span>
             )}
@@ -176,9 +126,9 @@ export function LinkScreen() {
     >
       {wfb.status === 404 ? (
         <EmptyNote>{t("cockpit.link.notAvailable")}</EmptyNote>
-      ) : readFailed(wfb) ? (
+      ) : wfb.ready && w == null ? (
         <ErrorNote onRetry={wfb.refresh}>{t("cockpit.readFailed.wfb")}</ErrorNote>
-      ) : wfb.data == null ? (
+      ) : w == null ? (
         <EmptyNote>{t("common.loading")}</EmptyNote>
       ) : (
         <div className="flex flex-col gap-[0.15rem]">
@@ -237,7 +187,7 @@ export function LinkScreen() {
           <Row
             label={t("cockpit.link.regDomain")}
             value={(() => {
-              const domain = w?.regulatory_domain ?? w?.reg_domain ?? null;
+              const domain = w?.regulatory_domain || null;
               const key = regionLabelKey(domain);
               return key ? t(key) : (domain ?? DASH);
             })()}
@@ -276,15 +226,15 @@ export function LinkScreen() {
           <SectionHeader>{t("cockpit.link.pair")}</SectionHeader>
           <Row
             label={t("cockpit.link.paired")}
-            left={<Dot tone={pair.data == null ? "warn" : pair.data.paired ? "ok" : "muted"} />}
-            value={pair.data == null ? DASH : pair.data.paired ? t("cockpit.pair.bound") : t("cockpit.link.notPaired")}
-            tone={pair.data?.paired ? "ok" : "muted"}
+            left={<Dot tone={p == null ? "warn" : p.paired ? "ok" : "muted"} />}
+            value={p == null ? DASH : p.paired ? t("cockpit.pair.bound") : t("cockpit.link.notPaired")}
+            tone={p?.paired ? "ok" : "muted"}
           />
-          {pair.data?.paired_with_device_id ? (
-            <Row label={t("cockpit.link.peer")} value={pair.data.paired_with_device_id} />
+          {p?.paired_with_device_id ? (
+            <Row label={t("cockpit.link.peer")} value={p.paired_with_device_id} />
           ) : null}
-          {pair.data?.fingerprint ? (
-            <Row label={t("cockpit.link.fingerprint")} value={pair.data.fingerprint} />
+          {p?.fingerprint ? (
+            <Row label={t("cockpit.link.fingerprint")} value={p.fingerprint} />
           ) : null}
           {keyStatus ? (
             <Row
@@ -295,7 +245,7 @@ export function LinkScreen() {
           ) : null}
           <Row
             label={t("cockpit.link.autoPair")}
-            value={pair.data?.auto_pair_enabled == null ? DASH : pair.data.auto_pair_enabled ? t("video.fields.on") : t("video.fields.off")}
+            value={p?.auto_pair_enabled == null ? DASH : p.auto_pair_enabled ? t("video.fields.on") : t("video.fields.off")}
           />
         </div>
       )}

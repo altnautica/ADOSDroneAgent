@@ -145,7 +145,6 @@ export const CURATED_GROUPS: CuratedGroup[] = [
     paths: [
       "agent.name",
       "agent.profile",
-      "agent.tier",
       "agent.board_override",
       "ground_station.role",
       "ground_station.cloud_uplink",
@@ -159,7 +158,6 @@ export const CURATED_GROUPS: CuratedGroup[] = [
     paths: [
       "network.regulatory.mode",
       "network.regulatory.region",
-      "network.wifi_client",
       "network.hotspot",
       "network.cellular",
       "ground_station.share_uplink",
@@ -272,7 +270,6 @@ export const CURATED_GROUPS: CuratedGroup[] = [
     paths: [
       "logging.level",
       "logging.max_size_mb",
-      "api.rest.port",
       "api.mission_control_url",
       "mavlink.source",
       "mavlink.baud_rate",

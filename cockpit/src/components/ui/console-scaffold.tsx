@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { HintBar, type Hint } from "@/components/ui/hint-bar";
 import { pushCommandHandler } from "@/lib/command-stack";
 import { activateFocused, firstFocusable, holdsFocus, moveFocus, trackFocusRing } from "@/lib/focus-nav";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import "@ados/web-shared/i18n.ts";
 import { useNavStore } from "@/stores/nav-store";
 

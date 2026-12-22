@@ -3,10 +3,10 @@ import { Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { PageShell } from "@/components/page-shell";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
 import { ReadErrorCard } from "@/components/read-error-card";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useResource } from "@/hooks/use-resource";
@@ -108,9 +108,9 @@ export function LogsRoute() {
   return (
     <PageShell
       title={t("logs.page.title")}
-      blurb={t("logs.page.blurb")}
-      maxWidth="max-w-6xl"
-      rightAction={
+      help={t("logs.page.blurb")}
+      variant="wide"
+      actions={
         <Button
           variant="outline"
           size="sm"

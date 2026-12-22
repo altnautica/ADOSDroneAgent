@@ -5,7 +5,7 @@
 
 import { Check } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 /** A large on/off switch. Tapping the whole control flips it. */
 export function Toggle({

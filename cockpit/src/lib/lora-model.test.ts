@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { FOLLOW_COUNTRY, regionApplyBlock, regionBody } from "@/lib/lora-model";
-import { radioWriteBlock } from "@/lib/radio-gate";
+import { radioWriteBlock } from "@ados/web-shared/api/radio-gate.ts";
 
 describe("LoRa region body", () => {
   it("sends null to follow the country setting, else the code", () => {

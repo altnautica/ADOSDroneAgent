@@ -1,6 +1,6 @@
 // Shared presentational primitives for the status screens (Link / Mesh / Pair /
-// Uplink / System). Glanceable 48px rows and tiles, a semantic status dot, a
-// percent bar, and touch action buttons — the amber-on-charcoal house grammar.
+// Uplink / System). Glanceable 48px rows and tiles, a semantic status dot
+// and touch action buttons — the amber-on-charcoal house grammar.
 // Every interactive element floors its hit target at 48px (the resistive-panel
 // rule) and is a real <button> so touch and the shared focus ring both drive it.
 
@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { toneClass, toneDotClass } from "@/lib/tone";
 import type { Tone } from "@ados/web-shared/tone.ts";
 import "@ados/web-shared/i18n.ts";
@@ -23,10 +23,10 @@ export function Dot({ tone }: { tone: Tone }) {
   );
 }
 
-/** A dim uppercase section label separating groups of rows/tiles. */
+/** A dim section label separating groups of rows/tiles. */
 export function SectionHeader({ children }: { children: ReactNode }) {
   return (
-    <h2 className="mb-[0.3rem] mt-[0.7rem] px-[0.15rem] text-[0.75rem] font-medium uppercase tracking-wider text-muted-foreground first:mt-0">
+    <h2 className="mb-[0.3rem] mt-[0.7rem] px-[0.15rem] text-[0.85rem] font-medium text-muted-foreground first:mt-0">
       {children}
     </h2>
   );
@@ -59,7 +59,7 @@ export function Row({
         <div className="min-w-0">
           <div className="truncate text-[0.85rem] text-surface-foreground">{label}</div>
           {hint != null ? (
-            <div className="truncate text-[0.75rem] text-muted-foreground">{hint}</div>
+            <div className="truncate text-[0.85rem] text-muted-foreground">{hint}</div>
           ) : null}
         </div>
       </div>
@@ -104,7 +104,7 @@ export function Tile({
 }) {
   return (
     <div className="flex min-h-[3.4rem] flex-col justify-center rounded-md bg-input/40 px-[0.6rem] py-[0.4rem]">
-      <span className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">{label}</span>
+      <span className="text-[0.85rem] text-muted-foreground">{label}</span>
       <span
         className={cn(
           "font-mono text-[1.05rem] font-semibold leading-tight",
@@ -114,7 +114,7 @@ export function Tile({
         {value}
       </span>
       {hint != null ? (
-        <span className="text-[0.75rem] text-muted-foreground">{hint}</span>
+        <span className="text-[0.85rem] text-muted-foreground">{hint}</span>
       ) : null}
     </div>
   );
@@ -124,59 +124,6 @@ export function Tile({
 export function TileGrid({ children }: { children: ReactNode }) {
   return (
     <div className="grid grid-cols-2 gap-[0.4rem] landscape:grid-cols-3">{children}</div>
-  );
-}
-
-/** A thin percent bar (cpu / ram / disk / data-cap). `value`/`max` are absolute;
- *  the fill colour steps ok → warn → err as it fills. */
-export function ProgressBar({
-  value,
-  max = 100,
-  tone,
-}: {
-  value: number | null | undefined;
-  max?: number;
-  tone?: Tone;
-}) {
-  const pct =
-    value == null || !Number.isFinite(value) || max <= 0
-      ? null
-      : Math.max(0, Math.min(100, (value / max) * 100));
-  const autoTone: Tone = pct == null ? "muted" : pct >= 90 ? "err" : pct >= 75 ? "warn" : "ok";
-  const fill = toneDotClass(tone ?? autoTone);
-  return (
-    <div className="h-[0.4rem] w-full overflow-hidden rounded-full bg-input">
-      {pct != null ? (
-        <div className={cn("h-full rounded-full transition-[width]", fill)} style={{ width: `${pct}%` }} />
-      ) : null}
-    </div>
-  );
-}
-
-/** A metered tile: a label, a value, and a fill bar under it. */
-export function MeterTile({
-  label,
-  value,
-  max,
-  display,
-  tone,
-}: {
-  label: string;
-  value: number | null | undefined;
-  max?: number;
-  display: ReactNode;
-  tone?: Tone;
-}) {
-  return (
-    <div className="flex min-h-[3.4rem] flex-col justify-center gap-[0.3rem] rounded-md bg-input/40 px-[0.6rem] py-[0.4rem]">
-      <div className="flex items-baseline justify-between">
-        <span className="text-[0.75rem] uppercase tracking-wide text-muted-foreground">{label}</span>
-        <span className={cn("font-mono text-[0.8rem]", tone ? toneClass(tone) : "text-surface-foreground")}>
-          {display}
-        </span>
-      </div>
-      <ProgressBar value={value} max={max} tone={tone} />
-    </div>
   );
 }
 
@@ -305,7 +252,7 @@ export function ConfirmButton({
  *  (the honest-surface signal — the data may be old). */
 export function StaleBadge({ stale }: { stale?: boolean }) {
   const { t } = useTranslation();
-  if (stale) return <span className="text-[0.75rem] text-warn">{t("cockpit.stale")}</span>;
+  if (stale) return <span className="text-[0.85rem] text-warn">{t("cockpit.stale")}</span>;
   return null;
 }
 
@@ -313,7 +260,7 @@ export function StaleBadge({ stale }: { stale?: boolean }) {
  *  that is not available on this profile. */
 export function EmptyNote({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-[1rem] text-center text-[0.82rem] text-muted-foreground">
+    <div className="flex flex-1 flex-col items-center justify-center px-[1rem] text-center text-[0.85rem] text-muted-foreground">
       {children}
     </div>
   );
@@ -326,7 +273,7 @@ export function ErrorNote({ children, onRetry }: { children: ReactNode; onRetry:
   return (
     <div
       role="alert"
-      className="flex flex-col items-center justify-center gap-[0.5rem] px-[1rem] py-[0.6rem] text-center text-[0.82rem] text-warn"
+      className="flex flex-col items-center justify-center gap-[0.5rem] px-[1rem] py-[0.6rem] text-center text-[0.85rem] text-warn"
     >
       <span>{children}</span>
       <ActionButton label={t("common.retry")} onClick={onRetry} />

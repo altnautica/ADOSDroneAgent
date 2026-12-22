@@ -14,7 +14,7 @@ import { useEffect } from "react";
 import { getTelemetry } from "@/lib/api";
 import { pollIntervalMs, renderProfile } from "@/lib/render-profile";
 import type { VehicleState } from "@/lib/types";
-import { pollLoop } from "@/hooks/use-status-poll";
+import { pollLoop } from "@ados/web-shared/poll-loop.ts";
 import { nextNoFixSince } from "@ados/web-shared/hud/minimap-mode.ts";
 import { INITIAL_FLIGHT_STATE, useFlightStore, type HomePoint } from "@/stores/flight-store";
 

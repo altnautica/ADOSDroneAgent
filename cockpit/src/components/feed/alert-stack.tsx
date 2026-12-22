@@ -12,7 +12,7 @@ import { useWidthClass } from "@/hooks/use-width-class";
 import { CHROME_TOKENS } from "@/lib/chrome-tokens";
 import { ALERT_TINT_PCT, labelPx } from "@/lib/flight-layout";
 import { useChromeScale } from "@/lib/ui-scale";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { severityTextColor, type AlertLevel } from "@ados/web-shared/hud/status-pill.ts";
 
@@ -69,7 +69,7 @@ export function AlertStack() {
         <div className="min-w-0">
           <div className="font-semibold leading-tight" style={{ fontSize: px(14) }}>
             <span
-              className="uppercase tracking-wide"
+              className=""
               style={{ fontSize: `${labelPx(11, k, widthClass)}px`, marginRight: px(6), color: levelTextColor(a.level) }}
               data-testid="alert-level"
             >

@@ -13,6 +13,7 @@ import { parseReceiverCombined, parseReceiverRelays, relayShares } from "@/lib/g
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { DASH, fmtBitrate, fmtInt, fmtRelativeTime } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const POLL_MS = 2000;
@@ -36,13 +37,14 @@ export function SourcesScreen() {
     POLL_MS,
   );
 
-  const c = combined.data;
-  const perSource = relays.data?.relays ?? null;
+  const c = useLive(combined, POLL_MS);
+  const liveRelays = useLive(relays, POLL_MS);
+  const perSource = liveRelays?.relays ?? null;
   const notReporting = c?.stale === true;
 
   let list;
   if (perSource == null) {
-    list = relays.ready ? <EmptyNote>{t("panels.sources.notReporting")}</EmptyNote> : null;
+    list = relays.ready ? <EmptyNote>{t(relays.error ? "panels.sources.readError" : "panels.sources.notReporting")}</EmptyNote> : null;
   } else if (perSource.length === 0) {
     list = <EmptyNote>{t("panels.sources.noRelayContributing")}</EmptyNote>;
   } else {
@@ -67,7 +69,7 @@ export function SourcesScreen() {
       actions={
         <span className="flex items-center gap-[0.5rem]">
           {notReporting ? (
-            <span className="text-[0.75rem] uppercase text-warn">{t("panels.sources.stale")}</span>
+            <span className="text-[0.85rem] text-warn">{t("panels.sources.stale")}</span>
           ) : null}
           <StaleBadge stale={combined.stale || relays.stale} />
         </span>

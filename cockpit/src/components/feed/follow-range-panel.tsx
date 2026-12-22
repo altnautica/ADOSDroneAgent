@@ -11,7 +11,7 @@
 
 import type { WidthClass } from "@/lib/cockpit-layout";
 import { compactFollowLine, followPanelModel } from "@/lib/follow-panel";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import type { PhaseTone } from "@ados/web-shared/hud/follow-chrome.ts";
 import type { FollowState } from "@ados/web-shared/hud/nav-types.ts";
 import type { OverheadAhead } from "@ados/web-shared/hud/pilot-fields.ts";
@@ -65,7 +65,7 @@ export function FollowRangePanel({
         <span className="font-semibold leading-none" style={{ fontSize: bigPx }}>
           {m.range}
         </span>
-        <span className={cn("text-[11px] font-semibold tracking-hud-tag", PHASE_CLASS[m.phaseTone])}>{m.phase}</span>
+        <span className={cn("text-[length:var(--fs-type-label)] font-semibold tracking-hud-tag", PHASE_CLASS[m.phaseTone])}>{m.phase}</span>
       </div>
       {m.recovery ? <div className="text-[12px] text-hud-coast">{m.recovery}</div> : null}
       {m.source ? (
@@ -93,7 +93,7 @@ export function FollowRangePanel({
       {full ? (
         <>
           <div className="text-[12px] text-hud-ink-2">{m.geometry}</div>
-          <div className="flex flex-wrap items-center gap-[6px] text-[11px]">
+          <div className="flex flex-wrap items-center gap-[6px] text-[length:var(--fs-type-label)]">
             {m.cues.map((c) => (
               <span
                 key={c.label}

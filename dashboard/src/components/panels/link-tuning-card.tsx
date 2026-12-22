@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import { Switch } from "@/components/ui/switch";
 import { setVideoConfig, type VideoConfigPatch } from "@ados/web-shared/api/wfb.ts";
 
@@ -155,7 +155,7 @@ export function LinkTuningCard({
 
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-xs text-muted-foreground">
-              {t("wfb.tuning.adaptive")}
+              {t("video.fields.adaptiveBitrate")}
             </span>
             <Switch
               checked={adaptiveEnabled ?? false}

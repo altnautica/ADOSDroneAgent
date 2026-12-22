@@ -7,7 +7,7 @@
 import { useNow } from "@/hooks/use-now";
 import { usePilot } from "@/hooks/use-pilot";
 import { radarLidarWord } from "@/lib/sensor-words";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export function RadarLidarHeader({ className }: { className?: string }) {
   const pilot = usePilot();
@@ -16,7 +16,7 @@ export function RadarLidarHeader({ className }: { className?: string }) {
   if (!word) return null;
   return (
     <span
-      className={cn("pointer-events-none absolute z-10 whitespace-nowrap font-mono text-[11px] leading-none", className)}
+      className={cn("pointer-events-none absolute z-10 whitespace-nowrap font-mono text-[length:var(--fs-type-label)] leading-none", className)}
       style={{ color: word.hex }}
       data-testid="radar-lidar"
       data-state={word.state}

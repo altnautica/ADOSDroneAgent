@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 /** A raised charcoal surface panel — the default container for a framed screen
  *  body. Scrolls its own overflow (the document never scrolls; kiosk rule). */

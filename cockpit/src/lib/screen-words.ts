@@ -1,14 +1,12 @@
 // Wire enums the status screens show, as locale keys: sensor kinds and
-// sources, the sensor-hub link, peripheral states, compute-node job and
-// offload-session states, the LoRa region source, radio transport and rules,
-// systemd service states and the capture session state. A word outside the
-// agent's closed set reads "Unrecognised", never as sent; a missing word
-// returns null and the caller shows a dash.
+// sources, the sensor-hub link, peripheral states, the LoRa
+// region source, radio transport and rules, systemd service states and the
+// capture session state. A word outside the agent's closed set reads
+// "Unrecognised", never as sent; a missing word returns null and the caller
+// shows a dash.
 
 const SENSOR_KINDS = ["imu", "camera", "thermal", "lidar", "gnss", "baro", "mag"] as const;
 const SENSOR_SOURCES = ["hub", "fc", "vision", "lidar", "gnss", "sim", "host"] as const;
-const JOB_STATES = ["queued", "running", "done", "failed", "cancelled", "interrupted"] as const;
-const SESSION_STATES = ["opening", "live", "stalled"] as const;
 const LORA_TRANSPORTS = ["e22", "meshtastic", "loopback"] as const;
 const LORA_RULES = ["duty_cycle", "dwell_time", "lbt", "max_power"] as const;
 const CAPTURE_STATES = ["idle", "recording", "paused", "closing"] as const;
@@ -44,14 +42,6 @@ export function sensorKindKey(v: string | null | undefined) {
 export function sensorSourceKey(v: string | null | undefined) {
   const w = pick(v, SENSOR_SOURCES);
   return w === "unrecognised" ? UNRECOGNISED : w && (`cockpit.sensors.source.${w}` as const);
-}
-export function jobStateKey(v: string | null | undefined) {
-  const w = pick(v, JOB_STATES);
-  return w === "unrecognised" ? UNRECOGNISED : w && (`cockpit.node.jobState.${w}` as const);
-}
-export function sessionStateKey(v: string | null | undefined) {
-  const w = pick(v, SESSION_STATES);
-  return w === "unrecognised" ? UNRECOGNISED : w && (`cockpit.node.sessionState.${w}` as const);
 }
 export function loraRuleKey(v: string | null | undefined) {
   const w = pick(v, LORA_RULES);

@@ -37,15 +37,13 @@ export function AircraftSetupSettings() {
     setOpen({ key: location.key, seq, request: step ? { step, seq } : null });
   }
   return (
-    <div className="px-4 py-4 lg:px-6">
-      <WizardView
-        setup={setup}
-        layout={wide ? "split" : "stacked"}
-        readiness={readiness}
-        openRequest={open.request}
-        // Drop the handled `?step=` so a reload does not open it again.
-        onOpenHandled={() => void navigate(location.pathname, { replace: true })}
-      />
-    </div>
+    <WizardView
+      setup={setup}
+      layout={wide ? "split" : "stacked"}
+      readiness={readiness}
+      openRequest={open.request}
+      // Drop the handled `?step=` so a reload does not open it again.
+      onOpenHandled={() => void navigate(location.pathname, { replace: true })}
+    />
   );
 }

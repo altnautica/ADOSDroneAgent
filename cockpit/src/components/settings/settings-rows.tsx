@@ -13,14 +13,14 @@ import { markRebootPending, type WriteResult } from "@/stores/config-store";
 import type { AgentConfig, ConfigValue } from "@/lib/types";
 import { formatDisplayValue, getAtPath, isGroup, isReadOnly, prettify, widgetKind } from "@/lib/settings-schema";
 import { isSecret, needsReboot, type ConfigSchema } from "@ados/web-shared/config-schema.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { Toggle } from "@/components/settings/widgets";
 
 /** A small accent "restart" chip flagging a reboot-gated path. */
 function RestartChip() {
   const { t } = useTranslation();
   return (
-    <span className="rounded-full bg-warn/20 px-[0.4rem] py-[0.05rem] text-[0.75rem] font-medium uppercase tracking-wide text-warn">
+    <span className="rounded-full bg-warn/20 px-[0.4rem] py-[0.05rem] text-[0.85rem] font-medium text-warn">
       {t("cockpit.settingsSections.tree.restart")}
     </span>
   );
@@ -67,7 +67,7 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
           {reboot ? <RestartChip /> : null}
         </div>
         <div className="flex shrink-0 items-center gap-[0.4rem] text-muted-foreground">
-          <span className="text-[0.75rem]">{t("cockpit.settingsSections.tree.fields", { count })}</span>
+          <span className="text-[0.85rem]">{t("cockpit.settingsSections.tree.fields", { count })}</span>
           <ChevronRight className="h-[1.2rem] w-[1.2rem]" aria-hidden />
         </div>
       </button>
@@ -83,10 +83,10 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
           <List className="h-[1rem] w-[1rem] shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0">
             <div className="truncate text-[0.9rem] text-surface-foreground">{name}</div>
-            <div className="truncate text-[0.75rem] text-muted-foreground">{t("cockpit.settingsSections.tree.listHint")}</div>
+            <div className="truncate text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.tree.listHint")}</div>
           </div>
         </div>
-        <span className="shrink-0 font-mono text-[0.78rem] text-muted-foreground">
+        <span className="shrink-0 font-mono text-[0.85rem] text-muted-foreground">
           {t("cockpit.settingsSections.tree.items", { count: arr.length })}
         </span>
       </div>
@@ -99,9 +99,9 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
       <div className="flex items-center justify-between gap-[0.6rem] rounded-md bg-input/20 px-[0.7rem] py-[0.4rem]">
         <div className="min-w-0">
           <div className="truncate text-[0.9rem] text-surface-foreground">{name}</div>
-          <div className="truncate text-[0.75rem] text-muted-foreground">{t("cockpit.settingsSections.tree.readOnly")}</div>
+          <div className="truncate text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.tree.readOnly")}</div>
         </div>
-        <span className="shrink-0 font-mono text-[0.82rem] text-muted-foreground">
+        <span className="shrink-0 font-mono text-[0.85rem] text-muted-foreground">
           {value === "" ? t("cockpit.settingsSections.tree.autoDetect") : formatDisplayValue(secret, value)}
         </span>
       </div>
@@ -135,7 +135,7 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
             <span className="truncate text-[0.9rem] text-surface-foreground">{name}</span>
             {reboot ? <RestartChip /> : null}
           </div>
-          {flash ? <div className="truncate text-[0.75rem] text-err">{flash}</div> : null}
+          {flash ? <div className="truncate text-[0.85rem] text-err">{flash}</div> : null}
         </div>
         <Toggle on={shownOn} onChange={flip} label={name} disabled={busy} />
       </div>
@@ -156,7 +156,7 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
       <div className="flex min-w-0 shrink items-center gap-[0.4rem]">
         <span
           className={cn(
-            "truncate text-right font-mono text-[0.82rem]",
+            "truncate text-right font-mono text-[0.85rem]",
             value === null || value === "" ? "text-muted-foreground" : "text-hud-primary",
           )}
         >

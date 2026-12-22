@@ -25,7 +25,7 @@ import { drawCentreMarks, drawReticle, type Palette } from "@/components/feed/hu
 import { ALT_REF_BUTTON_H, HUD_UNIT_PX, altRefButtonPos, hudTapes } from "@/lib/hud-chrome";
 import { HIT_AREA } from "@/lib/flight-layout";
 import { subscribeBeat } from "@/lib/redraw-beat";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 import {
   ROLL_TICKS,

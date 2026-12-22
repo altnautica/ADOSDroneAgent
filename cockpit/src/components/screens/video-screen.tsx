@@ -14,7 +14,7 @@ import { ListItem } from "@/components/ui/list-item";
 import { SelectSettingRow, SwitchSettingRow } from "@/components/ui/setting-row";
 import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
-import { armedRefusalText, getArmedReading, radioWriteBlock } from "@/lib/radio-gate";
+import { armedRefusalText, getArmedReading, radioWriteBlock } from "@ados/web-shared/api/radio-gate.ts";
 import {
   FEC_RATIOS,
   LINK_PRESETS,
@@ -47,13 +47,13 @@ const PRESET_KEYS = {
 
 /** The row labels of the fields a tuning patch changes (FEC k and n are one
  *  field), so the staged line names what the operator sees, not wire keys. */
-function changedFieldNames(patch: object | null): ("wfb.tuning.preset" | "wfb.tuning.fec" | "wfb.tuning.mcsRate" | "wfb.tuning.adaptive")[] {
+function changedFieldNames(patch: object | null): ("wfb.tuning.preset" | "wfb.tuning.fec" | "wfb.tuning.mcsRate" | "video.fields.adaptiveBitrate")[] {
   const keys = Object.keys(patch ?? {});
-  const out: ("wfb.tuning.preset" | "wfb.tuning.fec" | "wfb.tuning.mcsRate" | "wfb.tuning.adaptive")[] = [];
+  const out: ("wfb.tuning.preset" | "wfb.tuning.fec" | "wfb.tuning.mcsRate" | "video.fields.adaptiveBitrate")[] = [];
   if (keys.some((k) => k.includes("preset"))) out.push("wfb.tuning.preset");
   if (keys.some((k) => k.startsWith("fec"))) out.push("wfb.tuning.fec");
   if (keys.some((k) => k.includes("mcs"))) out.push("wfb.tuning.mcsRate");
-  if (keys.some((k) => k.includes("auto") || k.includes("adaptive"))) out.push("wfb.tuning.adaptive");
+  if (keys.some((k) => k.includes("auto") || k.includes("adaptive"))) out.push("video.fields.adaptiveBitrate");
   return out;
 }
 
@@ -259,7 +259,7 @@ export function VideoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
         />
         {adaptiveValue == null ? (
           <SelectSettingRow
-            title={t("wfb.tuning.adaptive")}
+            title={t("video.fields.adaptiveBitrate")}
             options={[NOT_REPORTED, "on", "off"] as const}
             value={NOT_REPORTED}
             optionLabel={(o) => (o === NOT_REPORTED ? notReported : t(`video.fields.${o}`))}
@@ -270,13 +270,13 @@ export function VideoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
           />
         ) : (
           <SwitchSettingRow
-            title={t("wfb.tuning.adaptive")}
+            title={t("video.fields.adaptiveBitrate")}
             checked={adaptiveValue}
             onChange={(auto) => setDraft((d) => ({ ...d, auto }))}
             enabled={!busy}
           />
         )}
-        <div className="text-[0.8rem] text-muted-foreground">
+        <div className="text-[0.85rem] text-muted-foreground">
           {block === "noChange"
             ? t("cockpit.video.noChange")
             : block
@@ -299,7 +299,7 @@ export function VideoScreen({ initialTab = 0 }: { initialTab?: number } = {}) {
       onSelectTab={setTab}
       actions={
         <div className="flex items-center gap-[0.4rem]">
-          {snapshotAt ? <span className="font-mono text-[0.75rem] text-muted-foreground">{capturedLabel(snapshotAt)}</span> : null}
+          {snapshotAt ? <span className="font-mono text-[0.85rem] text-muted-foreground">{capturedLabel(snapshotAt)}</span> : null}
           <StaleBadge stale={config.stale || latency.stale} />
           <ActionButton
             label={t("video.route.rescan")}

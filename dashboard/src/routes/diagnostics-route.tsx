@@ -9,14 +9,14 @@ import {
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
-import { PageShell } from "@/components/page-shell";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useNow } from "@/hooks/use-now";
 import { useResource } from "@/hooks/use-resource";
-import { liveData } from "@/lib/freshness";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
 import { serviceStateLabel, serviceStateTone, tempSensorLabel } from "@ados/web-shared/state-labels.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { fmtNum } from "@ados/web-shared/format.ts";
@@ -28,7 +28,7 @@ const SYSTEM_POLL_MS = 5_000;
 const SERVICES_POLL_MS = 8_000;
 
 const SERVICE_TONE = {
-  ok: "border-ok/40 text-ok",
+  ok: "border-border text-foreground",
   warn: "border-warn/40 text-warn",
   err: "border-destructive/40 text-destructive",
   idle: "border-border text-muted-foreground",
@@ -83,7 +83,7 @@ export function DiagnosticsRoute() {
     SERVICES_POLL_MS,
   );
   // Agent down: the last read is not shown as current (values dash out).
-  const now = useNow(1_000);
+  const now = useNow();
   const sysData = liveData(sys, SYSTEM_POLL_MS, now);
   const heartbeat = useHeartbeat();
   const beginRestart = useUiStore((s) => s.beginRestart);
@@ -167,8 +167,9 @@ export function DiagnosticsRoute() {
   return (
     <PageShell
       title={t("diagnostics.page.title")}
-      blurb={t("diagnostics.page.blurb")}
-      rightAction={
+      help={t("diagnostics.page.blurb")}
+      variant="wide"
+      actions={
         <Button
           variant="destructive"
           size="sm"
@@ -290,17 +291,17 @@ export function DiagnosticsRoute() {
             )}
 
           {items.length > 0 && (
-            <ul className="space-y-1">
+            <ul className="grid gap-x-6 lg:grid-cols-2">
               {items.map((svc) => (
                 <li
                   key={svc.name}
-                  className="flex items-center justify-between gap-3 px-2 py-1.5 rounded-md border border-border/50"
+                  className="flex items-center justify-between gap-3 border-b border-border/50 py-1"
                 >
                   <span className="font-mono text-xs flex-1 truncate">
                     {svc.name}
                   </span>
                   <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded border ${SERVICE_TONE[serviceStateTone(svc.state)]}`}
+                    className={`text-xs px-1.5 py-0.5 rounded border ${SERVICE_TONE[serviceStateTone(svc.state)]}`}
                   >
                     {serviceStateLabel(svc.state)}
                   </span>
@@ -368,7 +369,7 @@ function MetricTile({ icon: Icon, label, value, sub, tone }: TileProps) {
   return (
     <Card>
       <CardContent className="pt-4 pb-4 space-y-1">
-        <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Icon className="h-3 w-3" />
           {label}
         </div>
@@ -384,7 +385,7 @@ function MetricTile({ icon: Icon, label, value, sub, tone }: TileProps) {
           {value}
         </div>
         {sub && (
-          <div className="text-[11px] text-muted-foreground font-mono">
+          <div className="text-xs text-muted-foreground font-mono">
             {sub}
           </div>
         )}

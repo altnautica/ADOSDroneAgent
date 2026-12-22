@@ -4,14 +4,14 @@
 
 import { useTranslation } from "react-i18next";
 
-import { PageShell } from "@/components/page-shell";
+import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
 import { CapturePanel } from "@/components/panels/capture-panel";
 import { SensorsPanel } from "@/components/panels/sensors-panel";
 
 export function CaptureRoute() {
   const { t } = useTranslation();
   return (
-    <PageShell title={t("nav.capture")} blurb={t("app.pages.captureBlurb")} maxWidth="max-w-3xl">
+    <PageShell title={t("nav.capture")} help={t("app.pages.captureBlurb")}>
       <CapturePanel />
     </PageShell>
   );
@@ -20,7 +20,7 @@ export function CaptureRoute() {
 export function SensorsRoute() {
   const { t } = useTranslation();
   return (
-    <PageShell title={t("nav.sensors")} blurb={t("app.pages.sensorsBlurb")}>
+    <PageShell title={t("nav.sensors")} help={t("app.pages.sensorsBlurb")} variant="wide">
       <SensorsPanel />
     </PageShell>
   );

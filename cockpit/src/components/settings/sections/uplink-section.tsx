@@ -109,7 +109,7 @@ export function UplinkSection() {
       {res.ready && !res.data ? <EmptyNote>{t("uplink.matrix.loadFailed")}</EmptyNote> : null}
 
       <SectionGroup title={t("uplink.matrix.title")}>
-        <p className="px-[0.75rem] text-[0.75rem] text-muted-foreground">{t("uplink.matrix.description")}</p>
+        <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">{t("uplink.matrix.description")}</p>
         <Row
           label={t("uplink.active.title")}
           hint={t("uplink.active.description")}
@@ -123,7 +123,7 @@ export function UplinkSection() {
             label={
               <span className="flex items-center gap-[0.4rem]">
                 {t(`uplink.leg.${leg.leg}`)}
-                {leg.active ? <span className="text-[0.75rem] text-ok">{t("uplink.state.active")}</span> : null}
+                {leg.active ? <span className="text-[0.85rem] text-ok">{t("uplink.state.active")}</span> : null}
               </span>
             }
             hint={leg.detail}
@@ -135,7 +135,7 @@ export function UplinkSection() {
       </SectionGroup>
 
       <SectionGroup title={t("uplink.failover.title")}>
-        <p className="px-[0.75rem] text-[0.75rem] text-muted-foreground">{t("uplink.failover.description")}</p>
+        <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">{t("uplink.failover.description")}</p>
         {shown && shown.length > 0 ? (
           <>
             {shown.map((token, idx) => (

@@ -6,7 +6,7 @@
 import type { RouteCheck } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { routeCheckReport } from "@ados/web-shared/hud/route-check.ts";
 import { severityTextColor } from "@ados/web-shared/hud/status-pill.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const SEVERITY = { ok: "ok", warn: "warning", critical: "critical" } as const;
 
@@ -22,7 +22,7 @@ export function RouteCheckCard({ check, className }: { check: RouteCheck | null;
       data-severity={severity}
       className={cn("flex flex-col gap-[2px] px-[12px] py-[6px] text-left", className)}
     >
-      <span className="text-[12px] font-semibold uppercase tracking-wide opacity-80">{report.title}</span>
+      <span className="text-[12px] font-semibold opacity-80">{report.title}</span>
       <span className="text-[15px] font-semibold" style={{ color: severityTextColor(severity) }} data-testid="route-check-line">
         {report.line}
       </span>

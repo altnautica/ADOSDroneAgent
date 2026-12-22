@@ -16,7 +16,7 @@ import { Overlay } from "@/components/ui/overlay";
 import type { CockpitView } from "@/lib/cockpit-view";
 import { MENU_MAX_WIDTH_PX, MENU_MIN_WIDTH_PX, placeMenu, type AnchorRect } from "@/lib/menu-placement";
 import { useChromeScale } from "@/lib/ui-scale";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { ALERT_TEXT } from "@ados/web-shared/hud/alert-centre.ts";
 import { layerChips, UNAVAILABLE_CHIP, VISION_CHIP_MASK, type LayerChip } from "@ados/web-shared/hud/layer-engine.ts";
 import { useNodeIdentity } from "@ados/web-shared/use-profile.ts";
@@ -140,7 +140,7 @@ export function LayerChips() {
             const r = refs.current.get(chip.id)?.getBoundingClientRect();
             setOpen({ chip, anchor: r ? { left: r.left, top: r.top, bottom: r.bottom } : { left: 8, top: 8, bottom: 8 } });
           }}
-          className="pointer-events-auto min-h-[48px] rounded-[6px] bg-hud-glass-strong px-[0.8rem] text-[0.8rem] font-semibold backdrop-blur-hud"
+          className="pointer-events-auto min-h-[48px] rounded-[6px] bg-hud-glass-strong px-[0.8rem] text-[0.85rem] font-semibold backdrop-blur-hud"
           style={{ color: UNAVAILABLE_CHIP }}
           data-testid="layer-chip"
           data-reason={chip.reason}

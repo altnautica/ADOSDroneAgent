@@ -242,7 +242,7 @@ function SummaryStage({ manifest, onCancel, onContinue }: SummaryStageProps) {
 
         {manifest.description && (
           <div>
-            <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">
+            <div className="text-xs text-muted-foreground mb-1">
               {t("extensions.install.whatItDoes")}
             </div>
             <p className="text-sm">{manifest.description}</p>
@@ -319,7 +319,7 @@ function PermissionsStage({
 
         {groups.map((g) => (
           <div key={g.group}>
-            <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1.5">
+            <div className="text-xs text-muted-foreground mb-1.5">
               {g.group}
             </div>
             <ul className="space-y-1.5">
@@ -335,11 +335,11 @@ function PermissionsStage({
                         {row.id}
                       </span>
                       {row.required ? (
-                        <span className="text-[10px] uppercase tracking-wider px-1 rounded bg-muted text-muted-foreground">
+                        <span className="text-xs px-1 rounded bg-muted text-muted-foreground">
                           {t("extensions.install.required")}
                         </span>
                       ) : (
-                        <span className="text-[10px] uppercase tracking-wider px-1 rounded bg-muted text-muted-foreground">
+                        <span className="text-xs px-1 rounded bg-muted text-muted-foreground">
                           {t("extensions.install.optional")}
                         </span>
                       )}
@@ -351,7 +351,7 @@ function PermissionsStage({
                       </p>
                     )}
                     {row.risk_reason && (
-                      <p className="text-[11px] text-muted-foreground/80 mt-0.5">
+                      <p className="text-xs text-muted-foreground/80 mt-0.5">
                         {row.risk_reason}
                       </p>
                     )}

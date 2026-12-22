@@ -3,10 +3,13 @@ import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
+import { ConfigTextField } from "@/components/settings/config-fields";
 import { RiskBadge } from "@/components/settings/risk-badge";
+import { SettingHead } from "@/components/settings/setting-head";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { RadioCardGroup } from "@/components/ui/radio-card-group";
+import { useConfig } from "@/hooks/use-config";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
@@ -26,6 +29,7 @@ import { invalidateProfile } from "@ados/web-shared/use-profile.ts";
 import { profileLabel, roleLabel } from "@ados/web-shared/enum-labels.ts";
 import { type ProfileSuggestion, suggestionDraft, suggestionIsCurrent, suggestionLabel } from "@/lib/profile-suggestion";
 import { useUiStore } from "@/stores/ui-store";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 const SOURCE_KEYS = {
   detected: "settings.profile.source.detected",
@@ -76,6 +80,7 @@ export function ProfileSettings() {
   const { t } = useTranslation();
   const status = useStatus();
   const identity = useNodeIdentity();
+  const config = useConfig();
   const qc = useQueryClient();
   const heartbeat = useHeartbeat();
   const beginRestart = useUiStore((s) => s.beginRestart);
@@ -162,13 +167,10 @@ export function ProfileSettings() {
   }
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-1">
-          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {t("settings.shared.current")}
-            <RiskBadge tone="manual" />
-          </div>
+        <CardContent className="pt-4 space-y-1">
+          <SettingHead title={t("settings.shared.current")} />
           <div className="text-sm">
             <span>{profileLabel(initialProfile)}</span>
             {initialProfile === "ground_station" && (
@@ -222,11 +224,25 @@ export function ProfileSettings() {
         </CardContent>
       </Card>
 
-      <div>
-        <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground mb-2">
-          {t("settings.profile.profileHeading")}
+      <Card>
+        <CardContent className="pt-4">
+          <ConfigTextField
+            configKey="agent.name"
+            id="node-name"
+            label={t("settings.profile.nodeName")}
+            hint={t("settings.profile.nodeNameHint")}
+            value={config.data?.agent?.name}
+            disabled={!config.data}
+            required
+          />
+        </CardContent>
+      </Card>
+
+      <Card className="card-grid-full">
+        <CardContent className="space-y-2 pt-4">
+        <SettingHead title={t("settings.profile.profileHeading")}>
           <RiskBadge tone="manual" />
-        </div>
+        </SettingHead>
         <RadioCardGroup
           value={profile}
           onChange={(v) => setProfile(v as ApplyProfile)}
@@ -237,14 +253,15 @@ export function ProfileSettings() {
           }))}
           columns={2}
         />
-      </div>
+        </CardContent>
+      </Card>
 
       {profile === "ground_station" && (
-        <div>
-          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground mb-2">
-            {t("settings.profile.roleHeading")}
+        <Card className="card-grid-full">
+          <CardContent className="space-y-2 pt-4">
+          <SettingHead title={t("settings.profile.roleHeading")}>
             <RiskBadge tone="manual" />
-          </div>
+          </SettingHead>
           <RadioCardGroup
             value={role}
             onChange={(v) => setRole(v as GroundRole)}
@@ -255,10 +272,11 @@ export function ProfileSettings() {
             }))}
             columns={3}
           />
-        </div>
+          </CardContent>
+        </Card>
       )}
 
-      <div className="flex items-center justify-end gap-3">
+      <div className="card-grid-full flex items-center justify-end gap-3">
         {dirty && (
           <span className="text-xs text-muted-foreground">{t("settings.shared.unsavedChanges")}</span>
         )}
@@ -316,6 +334,6 @@ export function ProfileSettings() {
         destructive
         onConfirm={() => armedPrompt?.resolve(true)}
       />
-    </div>
+    </CardGrid>
   );
 }

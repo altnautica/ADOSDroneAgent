@@ -1,17 +1,20 @@
 import { Trans, useTranslation } from "react-i18next";
 
-import { ConfigToggle, ReadRow } from "@/components/settings/config-fields";
+import { ConfigToggle } from "@/components/settings/config-fields";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
+import { SettingHead } from "@/components/settings/setting-head";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 import { useConfig } from "@/hooks/use-config";
 import { useStatus } from "@/hooks/use-status";
 import type { SetupAccessUrl } from "@ados/web-shared/agent-api.generated.ts";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 /** A single advertised reach entry: its label, source, and clickable URL. */
 function ReachRow({ entry }: { entry: SetupAccessUrl }) {
   return (
     <div className="flex items-baseline justify-between gap-3 py-0.5">
-      <span className="text-[11px] text-muted-foreground shrink-0">
+      <span className="text-xs text-muted-foreground shrink-0">
         {entry.label}
       </span>
       <a
@@ -41,17 +44,17 @@ export function DiscoverySettings() {
   const reach = status.data?.access_urls ?? [];
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       {/* mDNS toggle + read-only service type. */}
       {config.isLoading ? (
-        <p className="text-[11px] text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>
+        <p className="text-xs text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>
       ) : config.isError ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {t("settingsMore.discovery.readError")}
         </div>
       ) : discovery ? (
         <Card>
-          <CardContent className="pt-5 pb-5 space-y-4">
+          <CardContent className="pt-4 space-y-4">
             <ConfigToggle
               configKey="discovery.mdns_enabled"
               label={t("settingsMore.discovery.mdnsLabel")}
@@ -60,7 +63,7 @@ export function DiscoverySettings() {
             />
             {discovery.service_type && (
               <div className="border-t border-border pt-4">
-                <ReadRow
+                <StatRow
                   label={t("settingsMore.discovery.serviceType")}
                   value={discovery.service_type}
                 />
@@ -70,7 +73,7 @@ export function DiscoverySettings() {
         </Card>
       ) : (
         <Card>
-          <CardContent className="pt-5 pb-5 text-sm text-muted-foreground">
+          <CardContent className="pt-4 text-sm text-muted-foreground">
             {t("settingsMore.discovery.unavailable")}
           </CardContent>
         </Card>
@@ -78,18 +81,18 @@ export function DiscoverySettings() {
 
       {/* Reach names — only what the agent advertises. */}
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-3">
-          <div className="text-sm font-semibold">{t("settingsMore.discovery.reachTitle")}</div>
+        <CardContent className="pt-4 space-y-3">
+          <SettingHead title={t("settingsMore.discovery.reachTitle")} />
 
           {status.isError ? (
-            <p className="text-[11px] text-destructive">
+            <p className="text-xs text-destructive">
               {t("settingsMore.discovery.reachReadError")}
             </p>
           ) : (
             <div className="space-y-2">
               {/* mDNS name — the avahi-published hostname, or an honest absence. */}
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {t("settingsMore.discovery.mdnsName")}
                 </span>
                 {mdnsHost ? (
@@ -101,19 +104,19 @@ export function DiscoverySettings() {
                 )}
               </div>
               {!mdnsHost && (
-                <p className="text-[11px] text-muted-foreground/80">
+                <p className="text-xs text-muted-foreground/80">
                   {t("settingsMore.discovery.noMdnsHint")}
                 </p>
               )}
 
               {hostname && hostname !== mdnsHost && (
-                <ReadRow label={t("settingsMore.discovery.hostname")} value={hostname} />
+                <StatRow label={t("settingsMore.discovery.hostname")} value={hostname} />
               )}
               {lanHost && lanHost !== mdnsHost && (
-                <ReadRow label={t("settingsMore.discovery.lanHost")} value={lanHost} />
+                <StatRow label={t("settingsMore.discovery.lanHost")} value={lanHost} />
               )}
               {localIps.length > 0 && (
-                <ReadRow label={t("settingsMore.discovery.lanIps")} value={localIps.join(", ")} />
+                <StatRow label={t("settingsMore.discovery.lanIps")} value={localIps.join(", ")} />
               )}
             </div>
           )}
@@ -123,8 +126,8 @@ export function DiscoverySettings() {
       {/* Advertised URLs — verbatim, since the agent only lists reachable ones. */}
       {reach.length > 0 && (
         <Card>
-          <CardContent className="pt-5 pb-5 space-y-2">
-            <div className="text-sm font-semibold mb-1">{t("settingsMore.discovery.advertisedLinks")}</div>
+          <CardContent className="pt-4 space-y-2">
+            <SettingHead title={t("settingsMore.discovery.advertisedLinks")} />
             <div className="divide-y divide-border/60">
               {reach.map((entry, idx) => (
                 <ReachRow
@@ -133,7 +136,7 @@ export function DiscoverySettings() {
                 />
               ))}
             </div>
-            <p className="text-[11px] text-muted-foreground pt-1">
+            <p className="text-xs text-muted-foreground pt-1">
               <Trans
                 i18nKey="settingsMore.discovery.advertisedHint"
                 components={{ code: <span className="font-mono" /> }}
@@ -142,6 +145,6 @@ export function DiscoverySettings() {
           </CardContent>
         </Card>
       )}
-    </div>
+    </CardGrid>
   );
 }

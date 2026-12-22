@@ -7,7 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
-import { useNavStatus, type NavStatusBody } from "@/hooks/use-nav-status";
+import { useNavStatusEverySecond, type NavStatusBody } from "@/hooks/use-nav-status";
 import { useNow } from "@/hooks/use-now";
 import { useVehicleTelemetry, type VehicleTelemetry } from "@/hooks/use-vehicle-telemetry";
 import { skillDetailFromState, skillStateTopic } from "@ados/web-shared/hud/skill-detail.ts";
@@ -79,9 +79,9 @@ function useSkillDetail(pilot: PilotState | null): string | null {
 }
 
 export function useFlightChip(): ChipView | null {
-  const nav = useNavStatus();
+  const nav = useNavStatusEverySecond();
   const tel = useVehicleTelemetry();
-  const now = useNow(500);
+  const now = useNow();
   const pilot = useMemo(() => navPilot(nav.data), [nav.data]);
   const modeDetail = useSkillDetail(pilot);
   const [completeAt, setCompleteAt] = useState<number | null>(null);

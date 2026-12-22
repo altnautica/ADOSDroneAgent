@@ -4,7 +4,6 @@ import {
   capMbToGb,
   cellularGuard,
   changeSavedKey,
-  configLeaf,
   modemFacts,
   parseCapGb,
   presenceKey,
@@ -62,13 +61,9 @@ describe("cellular gate", () => {
   });
 });
 
-describe("config branch", () => {
-  it("maps changes to the cellular config leaves; the cap has none", () => {
-    expect(configLeaf({ enabled: false })).toEqual({ key: "network.cellular.enabled", value: false });
-    expect(configLeaf({ apn: "iot" })).toEqual({ key: "network.cellular.apn", value: "iot" });
-    expect(configLeaf({ cap_gb: 1 })).toBeNull();
-    expect(changeSavedKey({ enabled: true }, false)).toBe("settings.cellular.cellularEnabled");
-    expect(changeSavedKey({ enabled: true }, true)).toBe("settings.cellular.modemEnabled");
-    expect(changeSavedKey({ cap_gb: 0 }, true)).toBe("settings.cellular.capCleared");
+describe("saved toasts", () => {
+  it("names what each change did", () => {
+    expect(changeSavedKey({ enabled: true })).toBe("settings.cellular.modemEnabled");
+    expect(changeSavedKey({ cap_gb: 0 })).toBe("settings.cellular.capCleared");
   });
 });

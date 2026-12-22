@@ -18,9 +18,8 @@ const LINK_TONES: Record<string, Tone> = {
   unpaired: "muted",
 };
 
-export function linkTone(state: string | undefined, active: boolean | undefined): Tone {
-  if (state && state in LINK_TONES) return LINK_TONES[state];
-  return active ? "warn" : "err";
+export function linkTone(state: string | undefined): Tone {
+  return (state && LINK_TONES[state]) || "err";
 }
 
 /** The link state's label key; an unlisted state reads as unknown. */

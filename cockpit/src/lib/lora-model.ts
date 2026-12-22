@@ -3,7 +3,7 @@
 // armed (the agent refuses it then too, `E_ARMED`). The picker's empty choice
 // means "follow the country setting", sent as `null`.
 
-import type { RadioWriteBlock } from "./radio-gate";
+import type { RadioWriteBlock } from "@ados/web-shared/api/radio-gate.ts";
 
 /** The picker value that follows the country setting. */
 export const FOLLOW_COUNTRY = "";

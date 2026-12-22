@@ -135,7 +135,7 @@ export function WifiPasswordModal({ target, onClose, onJoined }: Props) {
                 if (e.key === "Enter") void attemptJoin();
               }}
             />
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t("wifi.join.writeOnly")}
             </p>
           </div>

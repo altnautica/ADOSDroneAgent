@@ -6,16 +6,17 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-} from "@/components/ui/card";
+} from "@ados/web-shared/ui/card.tsx";
 import { useNow } from "@/hooks/use-now";
 import { useQuery } from "@tanstack/react-query";
 import { resourceQueryOptions } from "@/hooks/use-resource";
 import { roleLabel } from "@ados/web-shared/enum-labels.ts";
 import { meshReadEnabled } from "@/lib/node-identity";
-import { liveData } from "@/lib/freshness";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { ApiError } from "@ados/web-shared/api-fetch.ts";
-import { fmtPct } from "@ados/web-shared/format.ts";
+import { fmtTq } from "@ados/web-shared/format.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
 // GET /api/v1/ground-station/mesh — the relay/receiver poll loop's mesh-state
 // snapshot (crates/ados-groundlink mesh/state.rs), served only while fresh; the
@@ -51,7 +52,7 @@ export function MeshPanel() {
     ...resourceQueryOptions<MeshState>("gs-mesh", "/api/v1/ground-station/mesh", MESH_POLL_MS),
     enabled: meshRead,
   });
-  const now = useNow(1_000);
+  const now = useNow();
 
   const m = liveData(mesh, MESH_POLL_MS, now);
   // `{}` means the agent holds no current snapshot: the poll loop is not
@@ -83,25 +84,25 @@ export function MeshPanel() {
           </p>
         ) : (
           <>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-              <div className="text-xs text-muted-foreground">{t("panels.mesh.carrier")}</div>
-              <div className={`font-mono text-xs ${m.up ? "text-ok" : "text-destructive"}`}>
-                {m.up ? t("panels.mesh.up") : t("panels.mesh.down")}
-              </div>
+            <div>
+              <StatRow
+                label={t("panels.mesh.carrier")}
+                value={m.up ? t("panels.mesh.up") : t("panels.mesh.down")}
+                tone={m.up ? undefined : "err"}
+                mono={false}
+              />
+              <StatRow
+                label={t("panels.mesh.partition")}
+                value={m.partition ? t("panels.mesh.partitioned") : t("panels.mesh.joined")}
+                tone={m.partition ? "warn" : undefined}
+                mono={false}
+              />
 
-              <div className="text-xs text-muted-foreground">{t("panels.mesh.partition")}</div>
-              <div className={`font-mono text-xs ${m.partition ? "text-warn" : "text-ok"}`}>
-                {m.partition ? t("panels.mesh.partitioned") : t("panels.mesh.joined")}
-              </div>
+              <StatRow label={t("panels.mesh.gateway")} value={m.selected_gateway ?? t("panels.mesh.noneElected")} />
 
-              <div className="text-xs text-muted-foreground">{t("panels.mesh.gateway")}</div>
-              <div className="font-mono text-xs">{m.selected_gateway ?? t("panels.mesh.noneElected")}</div>
+              <StatRow label={t("panels.mesh.meshId")} value={m.mesh_id || "—"} />
 
-              <div className="text-xs text-muted-foreground">{t("panels.mesh.meshId")}</div>
-              <div className="font-mono text-xs">{m.mesh_id || "—"}</div>
-
-              <div className="text-xs text-muted-foreground">{t("panels.mesh.peers")}</div>
-              <div className="font-mono">{neighbors.length}</div>
+              <StatRow label={t("panels.mesh.peers")} value={neighbors.length} />
             </div>
 
             {neighbors.length > 0 ? (
@@ -109,7 +110,7 @@ export function MeshPanel() {
                 {neighbors.map((n) => (
                   <li key={n.mac} className="flex justify-between gap-2 text-muted-foreground">
                     <span className="truncate">{n.mac}</span>
-                    <span>{fmtPct((n.tq / 255) * 100)}</span>
+                    <span>{fmtTq(n.tq)}</span>
                   </li>
                 ))}
               </ul>

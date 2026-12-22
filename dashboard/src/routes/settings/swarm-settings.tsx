@@ -7,7 +7,8 @@ import {
   ConfigTextField,
   ConfigToggle,
 } from "@/components/settings/config-fields";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
+import { SettingHead } from "@/components/settings/setting-head";
 import { useConfig } from "@/hooks/use-config";
 import {
   FORMATIONS,
@@ -17,6 +18,7 @@ import {
   separationOrderOk,
   type SwarmBlock,
 } from "@ados/web-shared/settings/swarm.ts";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 function SwarmSection() {
   const { t } = useTranslation();
@@ -44,7 +46,7 @@ function SwarmSection() {
   if (!swarm) {
     return (
       <Card>
-        <CardContent className="pt-5 pb-5 text-sm text-muted-foreground">
+        <CardContent className="pt-4 text-sm text-muted-foreground">
           {t("settingsMore.swarm.unavailable")}
         </CardContent>
       </Card>
@@ -52,16 +54,16 @@ function SwarmSection() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-md border border-info/40 bg-info/5 px-4 py-3 text-xs text-muted-foreground leading-relaxed">
+    <CardGrid>
+      <p className="card-grid-full text-xs text-muted-foreground">
         <Trans
           i18nKey="settingsMore.swarm.configOnlyBanner"
           components={{ strong: <span className="font-medium text-foreground" /> }}
         />
-      </div>
+      </p>
 
       <Card>
-        <CardContent className="pt-5 pb-5">
+        <CardContent className="pt-4">
           <ConfigToggle
             configKey="swarm.enabled"
             label={t("settingsMore.swarm.participationLabel")}
@@ -75,7 +77,7 @@ function SwarmSection() {
       </Card>
 
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-5">
+        <CardContent className="pt-4 space-y-5">
           <ConfigTextField
             configKey="swarm.role"
             id="swarm-role"
@@ -85,15 +87,11 @@ function SwarmSection() {
             value={swarm.role}
           />
           <div className="border-t border-border pt-5 space-y-2">
-            <div className="text-sm font-medium">{t("settingsMore.swarm.mode.title")}</div>
-            <p className="text-xs text-muted-foreground">{t("settingsMore.swarm.mode.hint")}</p>
+            <SettingHead title={t("settingsMore.swarm.mode.title")} help={t("settingsMore.swarm.mode.hint")} />
             <ConfigEnumField configKey="swarm.mode" value={swarm.mode} options={modeOptions} columns={3} />
           </div>
           <div className="border-t border-border pt-5 space-y-2">
-            <div className="text-sm font-medium">{t("settingsMore.swarm.formationTitle")}</div>
-            <p className="text-xs text-muted-foreground">
-              {t("settingsMore.swarm.formationHint")}
-            </p>
+            <SettingHead title={t("settingsMore.swarm.formationTitle")} help={t("settingsMore.swarm.formationHint")} />
             <ConfigEnumField
               configKey="swarm.default_formation"
               value={swarm.default_formation}
@@ -114,7 +112,7 @@ function SwarmSection() {
 
       <SeparationCard swarm={swarm} />
       <FlockCard swarm={swarm} />
-    </div>
+    </CardGrid>
   );
 }
 
@@ -132,8 +130,8 @@ function SeparationCard({ swarm }: { swarm: SwarmBlock }) {
   const orderError = t("settingsMore.swarm.separation.order");
   return (
     <Card>
-      <CardContent className="pt-5 pb-5 space-y-5">
-        <div className="text-sm font-medium">{t("settingsMore.swarm.separation.title")}</div>
+      <CardContent className="pt-4 space-y-5">
+        <SettingHead title={t("settingsMore.swarm.separation.title")} />
         <ConfigNumberField
           configKey="swarm.separation.radius_m"
           id="swarm-sep-radius"
@@ -168,7 +166,7 @@ function FlockCard({ swarm }: { swarm: SwarmBlock }) {
   ] as const;
   return (
     <Card>
-      <CardContent className="pt-5 pb-5">
+      <CardContent className="pt-4">
         <details>
           <summary className="cursor-pointer text-sm font-medium min-h-11 md:min-h-0">
             {t("settingsMore.swarm.flock.title")}
@@ -210,22 +208,17 @@ export function SwarmSettings() {
   const config = useConfig();
 
   if (config.isLoading) {
-    return <p className="text-[11px] text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>;
+    return <p className="text-xs text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>;
   }
   if (config.isError) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
         {t("settingsMore.swarm.readError")}
       </div>
     );
   }
 
   return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-        {t("settingsMore.swarm.title")}
-      </div>
-      <SwarmSection />
-    </section>
+    <SwarmSection />
   );
 }

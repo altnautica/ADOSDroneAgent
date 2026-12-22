@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { useRef, type KeyboardEvent } from "react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 interface RadioCardOption<T extends string> {
   value: T;
@@ -106,7 +106,7 @@ export function RadioCardGroup<T extends string>({
               <span className="font-medium text-sm">{opt.label}</span>
               <div className="flex items-center gap-2">
                 {opt.badge && (
-                  <span className="text-[10px] font-medium uppercase tracking-wider text-info">
+                  <span className="text-xs font-medium text-info">
                     {opt.badge}
                   </span>
                 )}

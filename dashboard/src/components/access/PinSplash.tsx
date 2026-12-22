@@ -177,7 +177,7 @@ export function PinSplash({
             <img src="/brand.svg" alt="" className="h-8 w-8 rounded-md" />
             <span className="text-lg font-semibold tracking-tight">{t("layout.header.brand")}</span>
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-widest text-warn">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-warn">
             <Lock className="h-3.5 w-3.5" />
             {t("access.splash.heading")}
           </div>

@@ -6,14 +6,13 @@ import i18n from "@ados/web-shared/i18n.ts";
 import {
   captureStateKey,
   hubTransportWord,
-  jobStateKey,
   loraRuleKey,
   loraSourceKey,
   peripheralStateKey,
   sensorKindKey,
   serviceStateKey,
-  sessionStateKey,
 } from "@/lib/screen-words";
+import { jobStateKey, sessionStateKey } from "@ados/web-shared/api/node.ts";
 import { profileWordKey, roleWordKey } from "@/lib/profile-words";
 
 const en = (key: string) => i18n.t(key as never) as unknown as string;

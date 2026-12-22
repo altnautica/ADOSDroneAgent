@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export interface CardProps {
   title: ReactNode;
@@ -58,7 +58,7 @@ export function Card({
         {title}
       </span>
       {secondary != null ? (
-        <span className={cn("line-clamp-2 text-[0.75rem]", !enabled ? "text-warn" : current ? "opacity-80" : "text-muted-foreground")}>
+        <span className={cn("line-clamp-2 text-[0.85rem]", !enabled ? "text-warn" : current ? "opacity-80" : "text-muted-foreground")}>
           {secondary}
         </span>
       ) : null}

@@ -2,7 +2,7 @@ import { Check, Lock, LockOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { isSecured, securityLabel, signalToBars } from "@ados/web-shared/api/wifi.ts";
 import type { WifiNetwork } from "@ados/web-shared/api/types.ts";
 

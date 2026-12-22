@@ -99,7 +99,6 @@ describe("map, instrument, target and vision text", () => {
     "whats-locked-chip.tsx",
     "../../lib/detection-lease.ts",
     "layers/vision-panel.tsx",
-    "proximity-radar.tsx",
     "reacquire-toggle.tsx",
     "pip-inset.tsx",
     "follow-rail.tsx",

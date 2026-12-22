@@ -19,7 +19,7 @@ import { LAUNCH } from "@/lib/cockpit-flow";
 import { executeSkill } from "@/lib/skill-runner";
 import { resolveSkillState } from "@/lib/skills";
 import { stopHoldText, stopSheetBody, stopSheetTitle } from "@/lib/stop-sheet";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { hasSpecText, specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
 
@@ -165,14 +165,14 @@ function ConfirmSheet() {
       footer={
         <>
           <div ref={confirmRef}>{confirmControl}</div>
-          <p className="mt-[0.4rem] text-center text-[0.75rem] text-muted-foreground">
+          <p className="mt-[0.4rem] text-center text-[0.85rem] text-muted-foreground">
             {specText(danger ? "stop.input_hint" : "confirm.input_hint_panel")}
           </p>
         </>
       }
     >
       {danger ? (
-        <p className="mb-[0.6rem] text-[0.8rem] text-err" data-testid="stop-sheet-body">
+        <p className="mb-[0.6rem] text-[0.85rem] text-err" data-testid="stop-sheet-body">
           {stopSheetBody()}
         </p>
       ) : null}

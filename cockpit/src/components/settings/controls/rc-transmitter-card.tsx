@@ -22,7 +22,7 @@ const MONITORED = 8;
 function ChannelBar({ n, v }: { n: number; v: number }) {
   const pct = Math.round(((Math.max(-1, Math.min(1, v)) + 1) / 2) * 100);
   return (
-    <div className="flex items-center gap-[0.4rem] text-[0.75rem]">
+    <div className="flex items-center gap-[0.4rem] text-[0.85rem]">
       <span className="w-[3rem] text-muted-foreground">{specText("controls.rc.channel", { n })}</span>
       <div className="relative h-[0.5rem] flex-1 rounded bg-border" role="meter" aria-valuemin={-100} aria-valuemax={100} aria-valuenow={pct * 2 - 100}>
         <div className="absolute inset-y-0 left-0 rounded bg-primary" style={{ width: `${pct}%` }} />
@@ -50,13 +50,13 @@ export function RcTransmitterCard() {
   return (
     <section className="flex flex-col gap-[0.6rem] rounded-xl border border-border p-[0.6rem]" data-testid="rc-transmitter-card">
       <h3 className="text-[0.85rem] font-semibold">{specText("controls.rc.title")}</h3>
-      <p className="text-[0.8rem] text-muted-foreground">{specText("controls.rc.hint")}</p>
+      <p className="text-[0.85rem] text-muted-foreground">{specText("controls.rc.hint")}</p>
       <label className="flex items-center gap-[0.6rem] text-[0.85rem]">
         {specText("controls.rc.channel_order")}
         <select
           value={rc.channel_order}
           onChange={(e) => apply({ ...rc, channel_order: e.target.value })}
-          className="min-h-[44px] rounded-lg border border-border bg-surface px-[0.4rem]"
+          className="min-h-[48px] rounded-lg border border-border bg-surface px-[0.4rem]"
         >
           {RC_CHANNEL_ORDERS.map((o) => (
             <option key={o} value={o}>
@@ -68,7 +68,7 @@ export function RcTransmitterCard() {
       <fieldset className="flex flex-wrap gap-[0.8rem] text-[0.85rem]">
         <legend className="pb-[0.2rem] text-muted-foreground">{specText("controls.rc.reverse")}</legend>
         {FUNCTIONS.map((f) => (
-          <label key={f} className="flex min-h-[44px] items-center gap-[0.3rem]">
+          <label key={f} className="flex min-h-[48px] items-center gap-[0.3rem]">
             <input type="checkbox" checked={rc.reverse.includes(f)} onChange={(e) => toggleReverse(f, e.target.checked)} />
             {specText(`controls.rc.fn.${f}`)}
           </label>
@@ -85,7 +85,7 @@ export function RcTransmitterCard() {
               aria-label={specText(`controls.rc.${key}`)}
               value={rc[key] ?? ""}
               onChange={(e) => setSwitch(key, e.target.value)}
-              className="min-h-[44px] rounded-lg border border-border bg-surface px-[0.4rem]"
+              className="min-h-[48px] rounded-lg border border-border bg-surface px-[0.4rem]"
             >
               <option value="">{specText("controls.rc.channel_off")}</option>
               {SWITCH_CHANNELS.map((n) => (
@@ -99,7 +99,7 @@ export function RcTransmitterCard() {
       </div>
       {channels ? (
         <div className="flex flex-col gap-[0.2rem]" data-testid="rc-monitor">
-          <h4 className="text-[0.75rem] font-semibold uppercase tracking-wide text-muted-foreground">{specText("controls.rc.monitor")}</h4>
+          <h4 className="text-[0.85rem] font-semibold text-muted-foreground">{specText("controls.rc.monitor")}</h4>
           {channels.slice(0, MONITORED).map((v, i) => (
             <ChannelBar key={i} n={i + 1} v={v} />
           ))}

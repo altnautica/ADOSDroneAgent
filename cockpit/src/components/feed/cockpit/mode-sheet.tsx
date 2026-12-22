@@ -19,7 +19,7 @@ import { avoidOffWarning, holdMs, modeHoldLabel, modeResultText } from "@/lib/co
 import { MODE_SHEET } from "@/lib/cockpit-spec";
 import { fcFamily, fcModesFor } from "@/lib/fc-modes";
 import { sendPilotAction } from "@/lib/pilot-link";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
@@ -31,7 +31,7 @@ import { modeChange, pickDisabled, sendFcMode, type Outcome, type PendingRows } 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-[0.4rem] py-[0.5rem]">
-      <h3 className="text-[0.72rem] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+      <h3 className="text-[0.85rem] font-semibold text-muted-foreground">{title}</h3>
       {children}
     </section>
   );
@@ -161,7 +161,7 @@ export function ModeSheet() {
         </p>
       ) : null}
       {result ? (
-        <p role="status" data-testid="mode-result" className={cn("text-[0.8rem]", result.ok ? "text-ok" : "text-err")}>
+        <p role="status" data-testid="mode-result" className={cn("text-[0.85rem]", result.ok ? "text-ok" : "text-err")}>
           {result.text}
         </p>
       ) : null}
@@ -190,7 +190,7 @@ export function ModeSheet() {
               hold={cm.confirm.ms}
               onPick={(v) => pilotAction(specText("flow.mode.section.control_mode"), "control_mode", v, `control_mode:${v}`)}
             />
-            <ul className="flex flex-col gap-[0.2rem] text-[0.78rem] text-muted-foreground">
+            <ul className="flex flex-col gap-[0.2rem] text-[0.85rem] text-muted-foreground">
               {controlValues.map((v) => (
                 <li key={v} className={cn(pilot?.controlMode === v && "text-surface-foreground")}>
                   <span className="font-semibold">{cm.labels[cm.values.indexOf(v)]}:</span>{" "}
@@ -212,7 +212,7 @@ export function ModeSheet() {
               onPick={(v) => pilotAction(specText("flow.mode.section.avoidance"), "avoid", v, `avoid:${v}`)}
             />
             {last.vehicleClass !== "fixedwing" ? (
-              <ul className="flex flex-col gap-[0.2rem] text-[0.78rem] text-muted-foreground" data-testid="avoid-explain">
+              <ul className="flex flex-col gap-[0.2rem] text-[0.85rem] text-muted-foreground" data-testid="avoid-explain">
                 {MODE_SHEET.avoidance.values.map((v, i) => (
                   <li key={v} className={cn(pilot?.avoid === v && "text-surface-foreground")}>
                     <span className="font-semibold">{MODE_SHEET.avoidance.labels[i]}:</span>{" "}
@@ -222,12 +222,12 @@ export function ModeSheet() {
               </ul>
             ) : null}
             {avoidWarning ? (
-              <p role="alert" className="text-[0.75rem] font-semibold text-warn" data-testid="avoid-off-warning">
+              <p role="alert" className="text-[0.85rem] font-semibold text-warn" data-testid="avoid-off-warning">
                 {avoidWarning}
               </p>
             ) : null}
             {last.vehicleClass === "fixedwing" ? (
-              <p className="text-[0.75rem] text-muted-foreground" data-testid="fixedwing-note">
+              <p className="text-[0.85rem] text-muted-foreground" data-testid="fixedwing-note">
                 {specText("pilot.avoid.fixedwing_note")}
               </p>
             ) : null}
@@ -286,7 +286,7 @@ export function ModeSheet() {
       <Section title={specText("flow.mode.section.fc_modes")}>
         {!advanced ? (
           <>
-            <p className="text-[0.75rem] text-muted-foreground" data-testid="fc-hidden-note">
+            <p className="text-[0.85rem] text-muted-foreground" data-testid="fc-hidden-note">
               {specText("flow.mode.fc.hidden_note")}
             </p>
             <button
@@ -305,7 +305,7 @@ export function ModeSheet() {
                 <span
                   key={m.name}
                   aria-current="true"
-                  className="flex min-h-[48px] items-center justify-center rounded-lg border border-primary bg-primary/25 text-[0.82rem] font-semibold"
+                  className="flex min-h-[48px] items-center justify-center rounded-lg border border-primary bg-primary/25 text-[0.85rem] font-semibold"
                 >
                   {specText("flow.mode.fc.current", { mode: m.label })}
                 </span>

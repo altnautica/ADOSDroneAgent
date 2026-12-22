@@ -3,9 +3,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ReadErrorCard } from "@/components/read-error-card";
+import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useResource } from "@/hooks/use-resource";
@@ -21,6 +22,8 @@ import {
 import { toast } from "@ados/web-shared/api/toast.ts";
 import { ApiError, errorDetail } from "@ados/web-shared/api-fetch.ts";
 import { fmtNum } from "@ados/web-shared/format.ts";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 function HubCard({ sensors }: { sensors: SensorsStatus | undefined }) {
   const { t } = useTranslation();
@@ -34,23 +37,20 @@ function HubCard({ sensors }: { sensors: SensorsStatus | undefined }) {
         {!hub ? (
           <p className="text-muted-foreground">{t("sensors.notConfigured")}</p>
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-            <div className="text-xs text-muted-foreground">{t("settings.sensors.transport")}</div>
-            <div className="font-mono text-xs">{hub.transport}</div>
-            <div className="text-xs text-muted-foreground">{t("settings.sensors.status")}</div>
-            <div>
-              <Badge variant={hub.connected ? "success" : "error"}>
-                {hub.connected ? t("sensors.connected") : t("sensors.disconnected")}
-              </Badge>
-            </div>
-            <div className="text-xs text-muted-foreground">{t("settings.sensors.firmware")}</div>
-            <div className="font-mono text-xs">{hub.fw ?? t("common.dash")}</div>
-            <div className="text-xs text-muted-foreground">{t("settings.sensors.board")}</div>
-            <div className="font-mono text-xs">{hub.board ?? t("common.dash")}</div>
-            <div className="text-xs text-muted-foreground">{t("settings.sensors.errors")}</div>
-            <div className="font-mono text-xs">
-              {t("settings.sensors.errorsValue", { crc: hub.crc_errors, dropped: hub.dropped })}
-            </div>
+          <div>
+            <StatRow label={t("settings.sensors.transport")} value={hub.transport} />
+            <StatRow
+              label={t("settings.sensors.status")}
+              value={
+                <Badge variant={hub.connected ? "success" : "error"}>
+                  {hub.connected ? t("sensors.connected") : t("sensors.disconnected")}
+                </Badge>
+              }
+              mono={false}
+            />
+            <StatRow label={t("settings.sensors.firmware")} value={hub.fw ?? t("common.dash")} />
+            <StatRow label={t("settings.sensors.board")} value={hub.board ?? t("common.dash")} />
+            <StatRow label={t("settings.sensors.errors")} value={t("settings.sensors.errorsValue", { crc: hub.crc_errors, dropped: hub.dropped })} />
           </div>
         )}
       </CardContent>
@@ -64,6 +64,7 @@ function RigCard({ sensors }: { sensors: SensorsStatus | undefined }) {
   const [rig, setRig] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   async function pick(file: File | undefined) {
     setRig(null);
@@ -111,7 +112,7 @@ function RigCard({ sensors }: { sensors: SensorsStatus | undefined }) {
             <Label htmlFor="rig-file">{t("settings.sensors.rigFile")}</Label>
             <Input id="rig-file" type="file" accept="application/json,.json" onChange={(e) => pick(e.target.files?.[0])} />
           </div>
-          <Button size="sm" disabled={busy || !rig} onClick={upload}>
+          <Button size="sm" disabled={busy || !rig} onClick={() => setAsking(true)}>
             {t("settings.sensors.rigUpload")}
           </Button>
         </div>
@@ -120,6 +121,15 @@ function RigCard({ sensors }: { sensors: SensorsStatus | undefined }) {
             {error}
           </p>
         )}
+        <ConfirmDialog
+          open={asking}
+          onOpenChange={setAsking}
+          title={t("settings.sensors.rigConfirmTitle")}
+          description={t("settings.sensors.rigConfirmBody")}
+          confirmLabel={t("settings.sensors.rigUpload")}
+          destructive
+          onConfirm={upload}
+        />
       </CardContent>
     </Card>
   );
@@ -142,7 +152,8 @@ function ClockCard() {
         ) : !c?.present ? (
           <p className="text-muted-foreground">{t("sensors.notConfigured")}</p>
         ) : (
-          <table className="w-full text-left text-xs">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[26rem] text-left text-xs">
             <thead className="text-muted-foreground">
               <tr>
                 <th className="py-1">{t("settings.sensors.col.id")}</th>
@@ -170,6 +181,7 @@ function ClockCard() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </CardContent>
     </Card>
@@ -180,19 +192,18 @@ export function SensorsSettings() {
   const { t } = useTranslation();
   const sensors = useResource<SensorsStatus>("sensors", SENSORS_PATH, 5_000);
   return (
-    <div className="space-y-6">
+    <CardGrid>
       {/* A failed or pending read is never "not configured". */}
       {sensors.isError ? (
         <ReadErrorCard message={t("sensors.loadFailed")} onRetry={() => void sensors.refetch()} />
       ) : sensors.isLoading ? (
         <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
       ) : (
-        <>
-          <HubCard sensors={sensors.data} />
-          <RigCard sensors={sensors.data} />
-        </>
+        <HubCard sensors={sensors.data} />
       )}
+      {/* Mounted whatever the poll says, so a chosen file survives a failed read. */}
+      <RigCard sensors={sensors.isError ? undefined : sensors.data} />
       <ClockCard />
-    </div>
+    </CardGrid>
   );
 }

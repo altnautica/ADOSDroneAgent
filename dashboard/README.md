@@ -26,7 +26,7 @@ dashboard/
 │   │   ├── ui/               # shadcn/ui primitives
 │   │   ├── layout/           # header, sidebar, dock, banner host
 │   │   ├── panels/           # one file per dashboard panel
-│   │   └── chart/            # sparkline, timeseries
+│   │   └── settings/         # config-backed fields and cards
 │   ├── hooks/                # use-status, use-snapshot, use-sse, ...
 │   ├── lib/                  # api, sse, format, profile helpers
 │   ├── stores/               # zustand slices

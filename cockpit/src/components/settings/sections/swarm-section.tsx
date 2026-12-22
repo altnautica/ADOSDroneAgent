@@ -35,7 +35,7 @@ export function SwarmSection() {
 
   return (
     <div className="flex flex-col gap-[0.8rem]">
-      <div className="rounded-md bg-input/40 px-[0.75rem] py-[0.5rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+      <div className="rounded-md bg-input/40 px-[0.75rem] py-[0.5rem] text-[0.85rem] leading-relaxed text-muted-foreground">
         <Trans
           i18nKey="settingsMore.swarm.configOnlyBanner"
           components={{ strong: <span className="font-medium text-surface-foreground" /> }}

@@ -74,7 +74,6 @@ describe("config schema flattening", () => {
     const secrets = [...s.leaves.values()].filter((l) => l.secret).map((l) => l.key).sort();
     expect(secrets).toEqual([
       "network.hotspot.password",
-      "network.wifi_client.password",
       "security.api.api_key",
       "security.hmac_secret",
     ]);

@@ -127,7 +127,7 @@ export function RegionSection() {
             selected={draft.mode === o.value}
             trailing={
               o.badgeKey ? (
-                <span className="text-[0.7rem] uppercase tracking-wide text-muted-foreground">{t(o.badgeKey)}</span>
+                <span className="text-[0.85rem] text-muted-foreground">{t(o.badgeKey)}</span>
               ) : undefined
             }
             onClick={() => setDraft((d) => ({ ...d, mode: o.value }))}

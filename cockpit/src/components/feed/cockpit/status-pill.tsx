@@ -16,7 +16,7 @@ import { useChromeScale } from "@/lib/ui-scale";
 import { CHROME_ALERT_SKIN, useAlertSnooze, type AlertActions } from "@ados/web-shared/hud/alert-centre.ts";
 import { AlertCentre } from "@ados/web-shared/hud/alert-rows.tsx";
 import { preflightChecks } from "@ados/web-shared/hud/preflight.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { pillAlerts, pillSummary, severityTextColor, unsnoozedAlerts, type PillAlert } from "@ados/web-shared/hud/status-pill.ts";
 import { simClockLabel } from "@ados/web-shared/hud/sim-clock.ts";
@@ -115,7 +115,7 @@ export function StatusPill({ compact, fit }: { compact: boolean; fit: boolean })
         // A run on a simulator's clock never reads as real time.
         <span
           data-zone="sim_clock"
-          className="shrink-0 rounded-[var(--fs-radius-sm)] border px-[6px] text-[11px] font-semibold tabular-nums"
+          className="shrink-0 rounded-[var(--fs-radius-sm)] border px-[6px] text-[length:var(--fs-type-label)] font-semibold tabular-nums"
           style={{ color: severityColor("warning"), borderColor: severityColor("warning") }}
         >
           {simClockLabel(pilot.simClock)}

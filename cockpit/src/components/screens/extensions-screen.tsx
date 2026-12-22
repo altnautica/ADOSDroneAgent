@@ -32,7 +32,7 @@ import {
   installStatusTone,
   type InstallRow,
 } from "@ados/web-shared/plugin-catalog.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import {
   disablePlugin,
@@ -219,7 +219,7 @@ function RunningTab() {
           </button>
         ))}
       </div>
-      <div className="text-[0.8rem] text-muted-foreground">
+      <div className="text-[0.85rem] text-muted-foreground">
         {t("cockpit.extensions.surfaces", { skills: active.skills.length, panels: active.panels.length })}
       </div>
       {frame ? (
@@ -294,17 +294,17 @@ function InstallDetail({
   return (
     <div className="flex flex-col gap-[0.5rem] pl-[0.6rem]">
       <div className="font-mono text-[0.85rem]">{row.pluginId}</div>
-      <div className={cn("text-[0.8rem]", toneClass(installStatusTone(row.status)))}>
+      <div className={cn("text-[0.85rem]", toneClass(installStatusTone(row.status)))}>
         {[row.version ? `v${row.version}` : null, t(installStatusKey(row.status)), row.signed ? t("extensions.status.signed") : t("extensions.status.unsigned")]
           .filter(Boolean)
           .join(" · ")}
       </div>
-      {row.failureReason ? <div className="text-[0.8rem] text-err">{row.failureReason}</div> : null}
+      {row.failureReason ? <div className="text-[0.85rem] text-err">{row.failureReason}</div> : null}
       {row.status === "incompatible" ? (
-        <div className="text-[0.8rem] text-warn">{t("cockpit.extensions.incompatible")}</div>
+        <div className="text-[0.85rem] text-warn">{t("cockpit.extensions.incompatible")}</div>
       ) : null}
       {row.declared > 0 ? (
-        <div className="text-[0.8rem] text-muted-foreground">
+        <div className="text-[0.85rem] text-muted-foreground">
           {t("extensions.status.permissionsGranted", { granted: row.granted, total: row.declared })}
         </div>
       ) : null}
@@ -385,9 +385,9 @@ function CatalogTab({
   if (view.kind === "empty") return <EmptyNote>{t("cockpit.extensions.catalogEmpty")}</EmptyNote>;
   return (
     <div className="flex flex-col gap-[0.4rem]">
-      <p className="text-[0.8rem] text-muted-foreground">{t("extensions.catalog.subtitle")}</p>
+      <p className="text-[0.85rem] text-muted-foreground">{t("extensions.catalog.subtitle")}</p>
       {view.parseError ? (
-        <p className="text-[0.8rem] text-warn">{t("extensions.catalog.parseFailed", { message: view.parseError })}</p>
+        <p className="text-[0.85rem] text-warn">{t("extensions.catalog.parseFailed", { message: view.parseError })}</p>
       ) : null}
       {view.entries.map((e) => {
         const st = installState(e, installed);
@@ -400,7 +400,7 @@ function CatalogTab({
               <div className="flex items-center gap-[0.4rem]">
                 {e.risk ? <RiskBadge level={e.risk} /> : null}
                 {st === "installed" ? (
-                  <span className="text-[0.75rem] text-ok">{t("extensions.catalog.installed")}</span>
+                  <span className="text-[0.85rem] text-ok">{t("extensions.catalog.installed")}</span>
                 ) : (
                   <ActionButton
                     label={st === "update" ? t("extensions.catalog.updateTo", { version: e.version }) : t("extensions.page.install")}

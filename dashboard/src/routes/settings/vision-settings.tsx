@@ -4,12 +4,14 @@ import {
   ConfigEnumField,
   ConfigNumberField,
   ConfigToggle,
-  ReadRow,
 } from "@/components/settings/config-fields";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
+import { SettingHead } from "@/components/settings/setting-head";
+import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 import { useConfig } from "@/hooks/use-config";
 import { visionBackendOptions } from "@/lib/vision-backends";
 import { detectionDemandOptions } from "@/lib/vision-demand";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 /** The detector's per-camera rate when `detector.rate_hz` is absent. */
 const DEFAULT_DETECTOR_RATE_HZ = 10;
@@ -30,11 +32,11 @@ export function VisionSettings() {
   const config = useConfig();
 
   if (config.isLoading) {
-    return <p className="text-[11px] text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>;
+    return <p className="text-xs text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>;
   }
   if (config.isError) {
     return (
-      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
+      <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
         {t("settingsMore.vision.readError")}
       </div>
     );
@@ -44,7 +46,7 @@ export function VisionSettings() {
   if (!vision) {
     return (
       <Card>
-        <CardContent className="pt-5 pb-5 text-sm text-muted-foreground">
+        <CardContent className="pt-4 text-sm text-muted-foreground">
           {t("settingsMore.vision.unavailable")}
         </CardContent>
       </Card>
@@ -54,9 +56,9 @@ export function VisionSettings() {
   const enabled = vision.enabled === true;
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-5">
+        <CardContent className="pt-4 space-y-5">
           <ConfigToggle
             configKey="vision.enabled"
             label={t("settingsMore.vision.engineLabel")}
@@ -69,13 +71,8 @@ export function VisionSettings() {
       {enabled && (
         <>
           <Card>
-            <CardContent className="pt-5 pb-5 space-y-4">
-              <div>
-                <div className="text-sm font-semibold">{t("settingsMore.vision.backendTitle")}</div>
-                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                  {t("settingsMore.vision.backendHint")}
-                </p>
-              </div>
+            <CardContent className="pt-4 space-y-4">
+              <SettingHead title={t("settingsMore.vision.backendTitle")} help={t("settingsMore.vision.backendHint")} />
               <ConfigEnumField
                 configKey="vision.backend"
                 value={vision.backend}
@@ -86,7 +83,7 @@ export function VisionSettings() {
           </Card>
 
           <Card>
-            <CardContent className="pt-5 pb-5 space-y-5">
+            <CardContent className="pt-4 space-y-5">
               <ConfigNumberField
                 configKey="vision.confidence_threshold"
                 id="vision-confidence"
@@ -112,21 +109,16 @@ export function VisionSettings() {
               </div>
               {vision.models_dir && (
                 <div className="border-t border-border pt-5">
-                  <ReadRow label={t("settingsMore.vision.modelsDir")} value={vision.models_dir} />
+                  <StatRow label={t("settingsMore.vision.modelsDir")} value={vision.models_dir} />
                 </div>
               )}
             </CardContent>
           </Card>
 
           <Card>
-            <CardContent className="pt-5 pb-5 space-y-5">
+            <CardContent className="pt-4 space-y-5">
               <div className="space-y-4">
-                <div>
-                  <div className="text-sm font-semibold">{t("settingsMore.vision.demandTitle")}</div>
-                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                    {t("settingsMore.vision.demandHint")}
-                  </p>
-                </div>
+                <SettingHead title={t("settingsMore.vision.demandTitle")} help={t("settingsMore.vision.demandHint")} />
                 <ConfigEnumField
                   configKey="vision.detection_demand"
                   value={vision.detection_demand}
@@ -165,8 +157,8 @@ export function VisionSettings() {
           </Card>
 
           <Card>
-            <CardContent className="pt-5 pb-5 space-y-5">
-              <div className="text-sm font-semibold">{t("settingsMore.vision.detectorTitle")}</div>
+            <CardContent className="pt-4 space-y-5">
+              <SettingHead title={t("settingsMore.vision.detectorTitle")} />
               {vision.detector ? (
                 <>
                   <ConfigNumberField
@@ -195,7 +187,7 @@ export function VisionSettings() {
           </Card>
 
           <Card>
-            <CardContent className="pt-5 pb-5 space-y-5">
+            <CardContent className="pt-4 space-y-5">
               <ConfigToggle
                 configKey="vision.depth.enabled"
                 label={t("settingsMore.vision.depthLabel")}
@@ -233,16 +225,7 @@ export function VisionSettings() {
       )}
 
       {/* Honest boundary: model selection is managed elsewhere. */}
-      <Card>
-        <CardContent className="pt-5 pb-5 space-y-1.5">
-          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {t("settingsMore.vision.managedElsewhere")}
-          </div>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            {t("settingsMore.vision.managedElsewhereBody")}
-          </p>
-        </CardContent>
-      </Card>
-    </div>
+      <p className="card-grid-full text-xs text-muted-foreground">{t("settingsMore.vision.managedElsewhereBody")}</p>
+    </CardGrid>
   );
 }

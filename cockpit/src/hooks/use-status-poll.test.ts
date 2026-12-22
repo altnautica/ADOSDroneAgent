@@ -67,12 +67,15 @@ describe("statusReader on a ground station", () => {
   });
 });
 
-describe("statusReader on a drone", () => {
-  it("takes the FC link from the consolidated body and makes no extra read", async () => {
-    api.getStatusFull.mockResolvedValue({ fc_connected: true });
-    const status = await statusReader("drone")(signal);
-    expect(status.fc_connected).toBe(true);
-    expect(api.getFcConnected).not.toHaveBeenCalled();
-    expect(api.getGsStatus).not.toHaveBeenCalled();
-  });
+describe("statusReader off a ground station", () => {
+  it.each(["drone", "visor", "workstation", "compute", "unknown"] as const)(
+    "takes the %s's FC link from the consolidated body and makes no extra read",
+    async (profile) => {
+      api.getStatusFull.mockResolvedValue({ fc_connected: true });
+      const status = await statusReader(profile)(signal);
+      expect(status.fc_connected).toBe(true);
+      expect(api.getFcConnected).not.toHaveBeenCalled();
+      expect(api.getGsStatus).not.toHaveBeenCalled();
+    },
+  );
 });

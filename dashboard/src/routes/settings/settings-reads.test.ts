@@ -27,15 +27,10 @@ describe("cellular writes", () => {
   const src = read("routes/settings/cellular-settings.tsx");
 
   it("enable/disable and the APN wait for a confirm", () => {
-    expect(src.match(/<ConfirmSwitch/g)).toHaveLength(2);
+    expect(src).toMatch(/<ConfirmSwitch/);
     expect(src).not.toMatch(/<Switch\b/);
     expect(src).toMatch(/confirm=\{\{ title: t\("settings\.cellular\.apnConfirmTitle"\)/);
-    expect(src).toMatch(/onClick=\{\(\) => setAskApn\(true\)\}/);
-  });
-
-  it("re-seeds per value, so a refetch never wipes a typed APN", () => {
-    expect(src).not.toMatch(/\}, \[config\.data\]\);/);
-    expect(src).toMatch(/\}, \[read, initialApn\]\);/);
+    expect(src).toMatch(/confirm \? setAsking\(true\) : void apply\(\)/);
   });
 });
 

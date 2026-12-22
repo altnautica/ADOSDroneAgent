@@ -1,7 +1,7 @@
 import { Trans, useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import type {
   BatteryAnomaly,
   BatteryHistoryEvent,
@@ -11,7 +11,7 @@ import type {
   BatterySeverity,
 } from "@/hooks/use-battery-health";
 import { fmtNum, fmtRelativeTime, fmtVoltage } from "@ados/web-shared/format.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const RULE_LABEL = {
   cell_critical: "settingsMore.battery.ruleCellCritical",
@@ -71,7 +71,7 @@ const PREDICTION = {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="space-y-0.5">
-      <div className="text-[11px] uppercase tracking-wider text-muted-foreground">
+      <div className="text-xs text-muted-foreground">
         {label}
       </div>
       <div className="font-mono text-sm">{value}</div>
@@ -101,12 +101,12 @@ function CellBar({ pack }: { pack: BatteryPack }) {
                 : "border-border bg-muted/30",
             )}
           >
-            <div className="text-[10px] text-muted-foreground">{t("settingsMore.battery.cellLabel", { n: i + 1 })}</div>
+            <div className="text-xs text-muted-foreground">{t("settingsMore.battery.cellLabel", { n: i + 1 })}</div>
             <div className="font-mono text-xs">{v.toFixed(3)}</div>
           </div>
         ))}
       </div>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {t("settingsMore.battery.cellSpread", {
           spread: pack.divergence_mv == null ? "—" : `${Math.round(pack.divergence_mv)} mV`,
           min: fmtVoltage(pack.min_cell_v),
@@ -201,7 +201,7 @@ export function BatteryPackCard({ pack }: { pack: BatteryPack }) {
 
         {pack.anomalies.length > 0 && (
           <div className="space-y-2 border-t border-border pt-4">
-            <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            <div className="text-xs font-medium text-muted-foreground">
               {t("settingsMore.battery.activeAnomalies")}
             </div>
             {pack.anomalies.map((a) => (
@@ -212,7 +212,7 @@ export function BatteryPackCard({ pack }: { pack: BatteryPack }) {
 
         {recent.length > 0 && (
           <div className="space-y-1.5 border-t border-border pt-4">
-            <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            <div className="text-xs font-medium text-muted-foreground">
               {t("settingsMore.battery.recentEvents")}
             </div>
             {recent.map((e) => (

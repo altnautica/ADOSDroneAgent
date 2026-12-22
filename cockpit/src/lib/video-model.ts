@@ -7,7 +7,7 @@
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import type { VideoConfigPatch } from "@ados/web-shared/api/wfb.ts";
 
-import type { RadioWriteBlock } from "./radio-gate";
+import type { RadioWriteBlock } from "@ados/web-shared/api/radio-gate.ts";
 
 export const VIDEO_CAMERAS_PATH = "/api/video/cameras";
 export const VIDEO_CONFIG_PATH = "/api/video/config";

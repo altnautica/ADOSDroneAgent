@@ -712,6 +712,7 @@
     "refusal.confined": "Not in a confined place",
     "refusal.firmware": "Needs ArduCopter",
     "refusal.link_loss_unrecovered": "A phone or browser lost its link: reconnect it or land first",
+    "refusal.no_mission": "Upload a mission first",
     "refusal.rc_receiver_absent": "Not while flying with no controller",
     "refusal.beyond_no_rc_caps": "A waypoint is past the distance or height limit for flying with no controller",
     "refusal.detecting": "Still detecting the flight controller",

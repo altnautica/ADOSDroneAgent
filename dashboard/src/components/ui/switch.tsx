@@ -2,7 +2,7 @@ import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { forwardRef, type ComponentPropsWithoutRef, type ElementRef } from "react";
 
 import { COARSE_HIT_AREA } from "@/lib/hit-area";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export const Switch = forwardRef<
   ElementRef<typeof SwitchPrimitive.Root>,

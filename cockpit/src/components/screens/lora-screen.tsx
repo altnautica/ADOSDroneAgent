@@ -8,12 +8,12 @@ import { useTranslation } from "react-i18next";
 import type { ParseKeys, TFunction } from "i18next";
 
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
-import { EmptyNote, ErrorNote, ProgressBar, Row, SectionHeader, StaleBadge } from "@/components/ui/data";
+import { EmptyNote, ErrorNote, Row, SectionHeader, StaleBadge } from "@/components/ui/data";
 import { SelectSettingRow } from "@/components/ui/setting-row";
 import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import { useNow } from "@/hooks/use-now";
 import { FOLLOW_COUNTRY, regionApplyBlock, regionBody } from "@/lib/lora-model";
-import { getArmedReading, isArmedRefusal, radioWriteBlock } from "@/lib/radio-gate";
+import { getArmedReading, isArmedRefusal, radioWriteBlock } from "@ados/web-shared/api/radio-gate.ts";
 import { loraRuleKey, loraSourceKey, loraTransportKey } from "@/lib/screen-words";
 import type { Tone } from "@ados/web-shared/tone.ts";
 import type { AgentConfig } from "@ados/web-shared/api/types.ts";
@@ -43,8 +43,13 @@ import { regionFromConfig } from "@ados/web-shared/api/region.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { DASH } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
+import { Meter } from "@ados/web-shared/ui/meter.tsx";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
+
+const LORA_POLL_MS = 2_000;
+const BEACONS_POLL_MS = 5_000;
 
 const METER_TONE: Record<MeterTone, Tone> = { neutral: "ok", warn: "warn", error: "err" };
 
@@ -95,7 +100,7 @@ function RuleRow({ rule }: { rule: LoraRule }) {
     const tone = METER_TONE[rule.exhausted ? "error" : meterTone(fraction)];
     return (
       <div className="flex flex-col gap-[0.2rem] px-[0.6rem]">
-        <div className="flex justify-between text-[0.8rem]">
+        <div className="flex justify-between text-[0.85rem]">
           <span className="text-muted-foreground">{t("cockpit.lora.dutyBand", { band: rule.sub_band })}</span>
           <span className="font-mono">
             {t("lora.rule.dutyValue", {
@@ -104,7 +109,7 @@ function RuleRow({ rule }: { rule: LoraRule }) {
             })}
           </span>
         </div>
-        <ProgressBar value={fraction} max={1} tone={tone} />
+        <Meter ariaLabel={t("cockpit.lora.dutyBand", { band: rule.sub_band })} value={fraction} max={1} tone={tone} />
       </div>
     );
   }
@@ -129,7 +134,7 @@ export function LoraScreen() {
       (s: AbortSignal) => apiFetch<LoraStatus>(LORA_PATH, { signal: s }).then((status) => ({ status, at: Date.now() })),
       [],
     ),
-    2_000,
+    LORA_POLL_MS,
   );
   const regions = useResource(
     useCallback((s: AbortSignal) => apiFetch<{ regions?: LoraRegionRow[] }>(LORA_REGIONS_PATH, { signal: s }), []),
@@ -137,7 +142,7 @@ export function LoraScreen() {
   );
   const beacons = useResource(
     useCallback((s: AbortSignal) => apiFetch<{ beacons?: LoraBeacon[] }>(LORA_BEACONS_PATH, { signal: s }), []),
-    5_000,
+    BEACONS_POLL_MS,
   );
   const config = useResource(
     useCallback((s: AbortSignal) => apiFetch<AgentConfig>("/api/config", { signal: s }), []),
@@ -155,8 +160,10 @@ export function LoraScreen() {
   // The governor's countdowns run down from the moment the status arrived.
   const nowMs = useNow(1_000);
 
-  const status = lora.data?.status ?? null;
-  const fetchedAt = lora.data?.at ?? nowMs;
+  const liveLora = useLive(lora, LORA_POLL_MS);
+  const liveBeacons = useLive(beacons, BEACONS_POLL_MS);
+  const status = liveLora?.status ?? null;
+  const fetchedAt = liveLora?.at ?? nowMs;
   const current = status?.region?.code ?? FOLLOW_COUNTRY;
   // The operator's pick; null shows the live region.
   const [choiceEdit, setChoice] = useState<string | null>(null);
@@ -193,7 +200,7 @@ export function LoraScreen() {
     const row = regionRows.find((r) => r.code === status.region?.code) ?? null;
     const chips = loraChips(status, country, row, crsf.data?.modules ?? []);
     const refused = status.tx?.refused_by_rule ?? {};
-    const list = beacons.data?.beacons ?? [];
+    const list = liveBeacons?.beacons ?? [];
     body = (
       <div className="flex flex-col gap-[0.4rem]">
         <Row
@@ -220,7 +227,7 @@ export function LoraScreen() {
         {(status.governor?.rules ?? []).map((r, i) => (
           <RuleRow key={`${r.kind}-${i}`} rule={r} />
         ))}
-        <div className="px-[0.6rem] font-mono text-[0.75rem] text-muted-foreground">
+        <div className="px-[0.6rem] font-mono text-[0.85rem] text-muted-foreground">
           {t("lora.refused", {
             duty: refused.duty_cycle ?? 0,
             dwell: refused.dwell_time ?? 0,
@@ -249,7 +256,7 @@ export function LoraScreen() {
           onSelect={setChoice}
           enabled={!busy}
         />
-        <div className="px-[0.6rem] text-[0.8rem] text-muted-foreground">
+        <div className="px-[0.6rem] text-[0.85rem] text-muted-foreground">
           {block === "unchanged"
             ? t("lora.adminNote")
             : block

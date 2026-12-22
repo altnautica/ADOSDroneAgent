@@ -13,6 +13,16 @@ export interface PairPeerWire {
   slots?: PairSlotWire[] | null;
 }
 
+/** `GET /api/wfb/pair`. */
+export interface WfbPair extends PairPeerWire {
+  paired?: boolean;
+  /** ISO stamp. */
+  paired_at?: string | null;
+  fingerprint?: string | null;
+  auto_pair_enabled?: boolean;
+  role?: string | null;
+}
+
 /** The bound drone's device id: the config peer, else the fleet slot whose
  *  video this station serves, else the lowest slot. Null when none names it. */
 export function boundPeerId(pair: PairPeerWire | null | undefined): string | null {

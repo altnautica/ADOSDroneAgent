@@ -19,6 +19,7 @@ import type { MspVariant } from "../fc-firmware";
 
 /** MSP telemetry request codes polled by the live Sensors view. */
 export const MSP_CMD = {
+  MSP_MOTOR: 104,
   MSP_RC: 105,
   MSP_RAW_GPS: 106,
   MSP_ATTITUDE: 108,
@@ -165,8 +166,9 @@ export function decodeAltitude(payload: Uint8Array): MspAltitude | null {
   };
 }
 
-/** MSP_RC (105): variable-length U16 channels (µs). */
-export function decodeRc(payload: Uint8Array): number[] | null {
+/** MSP_RC (105) and MSP_MOTOR (104): U16 pulse widths (µs), one per channel;
+ *  a motor the frame does not have reads 0. */
+export function decodePulseWidths(payload: Uint8Array): number[] | null {
   if (payload.length < 2) return null;
   const dv = view(payload);
   const channels: number[] = [];

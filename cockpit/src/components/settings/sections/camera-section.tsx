@@ -1,32 +1,98 @@
-// Camera: the image orientation the encoder applies before compression
+// Camera: what the encoder opens and sends (the camera, the picture size and
+// the codec), and the image orientation it applies before compression
 // (clockwise rotation, horizontal and vertical flip). Plain config-leaf writes.
 
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { EmptyNote } from "@/components/ui/data";
+import { CameraSourcePicker } from "@/components/settings/camera-source-picker";
+import { ActionButton, EmptyNote, Row } from "@/components/ui/data";
 import { SelectSettingRow, SwitchSettingRow } from "@/components/ui/setting-row";
-import { CAMERA_KEYS, ROTATIONS, ROTATION_HINT, rotationLabel, toRotation } from "@ados/web-shared/settings/camera.ts";
-import type { AgentConfig } from "@ados/web-shared/api/types.ts";
+import { useDirtyGuard } from "@/hooks/use-dirty-guard";
+import { DASH } from "@ados/web-shared/format.ts";
+import { CAMERA_SOURCE_PATH } from "@ados/web-shared/settings/camera-source.ts";
+import {
+  CAMERA_KEYS,
+  ENCODER_CODEC,
+  frameSize,
+  frameSizeOptions,
+  parseFrameSize,
+  ROTATIONS,
+  ROTATION_HINT,
+  rotationLabel,
+  toRotation,
+  type CameraBlock,
+} from "@ados/web-shared/settings/camera.ts";
 
-import { SectionGroup } from "./section-kit";
+import { ApplyBar, SectionGroup } from "./section-kit";
 import { useAgentConfig, useLeafWriter } from "./section-hooks";
 
 export function CameraSection() {
   const { t } = useTranslation();
   const { config, ready, get } = useAgentConfig();
-  const { save } = useLeafWriter();
+  const { save, busy } = useLeafWriter();
+  // The picked or typed camera; null shows the stored one.
+  const [sourceDraft, setSourceDraft] = useState<string | null>(null);
+
+  const camera = config == null ? null : get<CameraBlock | null>("video.camera", null);
+  const source = camera?.source ?? "";
+  const sourceDirty = sourceDraft !== null && sourceDraft.trim() !== source;
+  useDirtyGuard(sourceDirty, "settings-camera-source");
 
   if (!ready) return <EmptyNote>{t("settings.shared.readingConfig")}</EmptyNote>;
   if (config == null) return <EmptyNote>{t("settings.camera.readFailed")}</EmptyNote>;
-  const camera = get<NonNullable<AgentConfig["video"]>["camera"] | null>("video.camera", null);
   if (!camera) return <EmptyNote>{t("settings.camera.notExposed")}</EmptyNote>;
 
   const rotation = toRotation(camera.rotation);
+  const size = frameSize(camera);
+  const unsupported = camera.codec != null && camera.codec !== ENCODER_CODEC;
+
+  const saveSize = async (next: string) => {
+    const s = parseFrameSize(next);
+    if (!s || next === size) return;
+    if (await save(CAMERA_KEYS.width, s.width, { quiet: true })) await save(CAMERA_KEYS.height, s.height);
+  };
 
   return (
     <div className="flex flex-col gap-[0.8rem]">
+      <SectionGroup title={t("settings.camera.source")}>
+        <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">{t("settings.camera.sourceHint")}</p>
+        <CameraSourcePicker value={sourceDraft ?? source} onChange={setSourceDraft} />
+        <ApplyBar
+          dirty={sourceDirty}
+          canApply={sourceDraft !== null && sourceDraft.trim() !== ""}
+          busy={busy}
+          onApply={() => {
+            if (sourceDraft === null) return;
+            void save(CAMERA_SOURCE_PATH, sourceDraft.trim()).then((ok) => {
+              if (ok) setSourceDraft(null);
+            });
+          }}
+          onRevert={() => setSourceDraft(null)}
+        />
+      </SectionGroup>
+      <SectionGroup>
+        <SelectSettingRow<string>
+          title={t("settings.camera.size")}
+          summary={t("settings.camera.sizeHint")}
+          options={frameSizeOptions(camera)}
+          value={size ?? ""}
+          optionLabel={(o) => (o === "" ? t("settings.shared.unknown") : o.replace("x", " × "))}
+          enabled={!busy}
+          onSelect={(o) => void saveSize(o)}
+        />
+        <Row
+          label={t("settings.camera.codec")}
+          hint={unsupported ? t("settings.camera.codecUnsupported", { codec: camera.codec }) : t("settings.camera.codecHint")}
+          value={camera.codec ?? DASH}
+          tone={unsupported ? "err" : undefined}
+        />
+        {unsupported ? (
+          <ActionButton label={t("settings.camera.codecReset")} busy={busy} onClick={() => void save(CAMERA_KEYS.codec, ENCODER_CODEC)} />
+        ) : null}
+      </SectionGroup>
       <SectionGroup title={t("settings.camera.rotationTitle")}>
-        <p className="px-[0.75rem] text-[0.8rem] leading-relaxed text-muted-foreground">
+        <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
           {t("settings.camera.rotationHint")}
         </p>
         <SelectSettingRow<string>

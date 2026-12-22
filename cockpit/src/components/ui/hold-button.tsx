@@ -8,7 +8,7 @@ import { useRef, type ReactNode } from "react";
 
 import { keepHoldingText, useHold } from "@/hooks/use-hold";
 import { HOLD_MS } from "@/lib/skills";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export function HoldButton({
   children,

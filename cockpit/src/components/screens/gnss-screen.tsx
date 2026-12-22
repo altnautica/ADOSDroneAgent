@@ -7,7 +7,7 @@ import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
-import { EmptyNote, ErrorNote, ProgressBar, Row, SectionHeader, StaleBadge } from "@/components/ui/data";
+import { EmptyNote, ErrorNote, Row, SectionHeader, StaleBadge } from "@/components/ui/data";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { ListItem } from "@/components/ui/list-item";
 import { TextSettingRow } from "@/components/ui/setting-row";
@@ -15,9 +15,11 @@ import { canTurnBaseOff, fixedRequest, surveyFraction, surveyRequest, type BaseR
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { GNSS_PATH, putGnssBase, type GnssStatus } from "@ados/web-shared/api/sensors.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
-import { BASE_STATE_WORDS, FIX_WORDS, knownWord, RTK_WORDS } from "@/lib/mav-gps";
+import { BASE_STATE_WORDS, FIX_WORDS, knownWord, RTK_WORDS } from "@ados/web-shared/api/mav-gps.ts";
 import { DASH, fmtNum } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
+import { Meter } from "@ados/web-shared/ui/meter.tsx";
+import { useLive } from "@/hooks/use-live";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const GNSS_POLL_MS = 2_000;
@@ -32,7 +34,7 @@ export function GnssScreen() {
     useCallback((s: AbortSignal) => apiFetch<GnssStatus>(GNSS_PATH, { signal: s }), []),
     GNSS_POLL_MS,
   );
-  const g = gnss.data;
+  const g = useLive(gnss, GNSS_POLL_MS);
 
   const setBase = (req: BaseRequest) => {
     setBusy(true);
@@ -86,7 +88,7 @@ export function GnssScreen() {
                 rtk: rtkText(r.rtk),
               })}
               trailing={
-                <span className={r.pps_locked ? "text-[0.8rem] text-ok" : "text-[0.8rem] text-muted-foreground"}>
+                <span className={r.pps_locked ? "text-[0.85rem] text-ok" : "text-[0.85rem] text-muted-foreground"}>
                   {r.pps_locked ? t("gnss.ppsLocked") : t("gnss.ppsFree")}
                 </span>
               }
@@ -110,8 +112,8 @@ export function GnssScreen() {
             {base.fixed ? <Row label={t("cockpit.gnss.fixedAt")} value={fmtPos(base.fixed)} mono={false} /> : null}
             {fraction != null ? (
               <>
-                <ProgressBar value={fraction} max={1} tone="ok" />
-                <div className="font-mono text-[0.8rem]">
+                <Meter ariaLabel={t("gnss.base")} value={fraction} max={1} tone="ok" />
+                <div className="font-mono text-[0.85rem]">
                   {t("gnss.surveyProgress", {
                     elapsed: base.elapsed_s,
                     min: base.min_dur_s,

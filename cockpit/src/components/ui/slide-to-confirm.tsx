@@ -10,7 +10,7 @@ import { ArrowRight } from "lucide-react";
 import { useHold } from "@/hooks/use-hold";
 import { SLIDE_HOLD_MS } from "@/lib/skills";
 import { SLIDE_START_MAX, slideCompletes } from "@/lib/slide";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export interface SlideToConfirmProps {
   label: string;

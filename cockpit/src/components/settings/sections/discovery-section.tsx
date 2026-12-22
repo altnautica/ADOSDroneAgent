@@ -97,7 +97,7 @@ export function DiscoverySection() {
           {reach.urls.map((entry, idx) => (
             <Row key={reachKey(entry, idx)} label={entry.label} value={entry.url} />
           ))}
-          <p className="px-[0.75rem] text-[0.75rem] text-muted-foreground">
+          <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">
             <Trans i18nKey="settingsMore.discovery.advertisedHint" components={{ code: <span className="font-mono" /> }} />
           </p>
         </SectionGroup>

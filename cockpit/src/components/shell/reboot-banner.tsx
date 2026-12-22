@@ -19,7 +19,7 @@ import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import "@ados/web-shared/i18n.ts";
 import { prettify } from "@/lib/settings-schema";
 import { videoRestartApplies } from "@/lib/reboot-scope";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export function RebootBanner({ floating = false }: { floating?: boolean }) {
   const { t } = useTranslation();
@@ -82,12 +82,12 @@ export function RebootBanner({ floating = false }: { floating?: boolean }) {
         aria-hidden
       />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[0.8rem] font-medium">
+        <div className="truncate text-[0.85rem] font-medium">
           {rebooting
             ? t(videoOnly ? "cockpit.shell.videoRestarting" : "diagnostics.reboot.rebooting")
             : t(videoOnly ? "cockpit.shell.videoRestartPending" : "cockpit.shell.rebootPending")}
         </div>
-        <div className="truncate text-[0.75rem] opacity-80">{summary}</div>
+        <div className="truncate text-[0.85rem] opacity-80">{summary}</div>
       </div>
       {rebooting ? null : videoOnly ? (
         <GuardedButton

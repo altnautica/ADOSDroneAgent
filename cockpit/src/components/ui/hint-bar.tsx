@@ -4,7 +4,7 @@
 // touch, so it is hidden from assistive technology.
 
 import { glyphFor } from "@/lib/controller-glyphs";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import type { NavCommand } from "@/nav/navigator";
 import { isControllerSource, useInputStore } from "@/stores/input-store";
 
@@ -20,7 +20,7 @@ export function HintBar({ hints, className }: { hints: Hint[]; className?: strin
     <div
       aria-hidden
       className={cn(
-        "flex h-[2rem] shrink-0 items-center justify-end gap-[1rem] bg-hud-glass px-[1rem] text-[0.75rem] text-muted-foreground",
+        "flex h-[2rem] shrink-0 items-center justify-end gap-[1rem] bg-hud-glass px-[1rem] text-[0.85rem] text-muted-foreground",
         className,
       )}
     >

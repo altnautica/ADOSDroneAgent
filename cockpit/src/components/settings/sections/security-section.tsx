@@ -29,7 +29,7 @@ import {
   type WsEnforceStep,
 } from "@ados/web-shared/settings/security.ts";
 import { CLOSED_GATE, type ConfirmGate } from "@ados/web-shared/settings/apply-form.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { getApiKey } from "@ados/web-shared/api-key.ts";
 import { fetchPinStatus, lockMessage, setDashboardPin, PIN_MAX_LENGTH, type PinSubmitResult } from "@ados/web-shared/api/pin.ts";
@@ -58,7 +58,7 @@ function StateBlock({ title, badge, tone, children }: { title: string; badge: st
         <span className="text-[0.95rem] text-surface-foreground">{title}</span>
         <span
           className={cn(
-            "rounded-full border px-[0.5rem] text-[0.75rem]",
+            "rounded-full border px-[0.5rem] text-[0.85rem]",
             tone === "ok" && "border-ok/50 text-ok",
             tone === "warn" && "border-warn/50 text-warn",
             tone === "muted" && "border-border text-muted-foreground",
@@ -67,13 +67,13 @@ function StateBlock({ title, badge, tone, children }: { title: string; badge: st
           {badge}
         </span>
       </div>
-      <p className="text-[0.8rem] leading-relaxed text-muted-foreground">{children}</p>
+      <p className="text-[0.85rem] leading-relaxed text-muted-foreground">{children}</p>
     </div>
   );
 }
 
 function Hint({ children }: { children: ReactNode }) {
-  return <p className="px-[0.75rem] pb-[0.3rem] text-[0.75rem] leading-relaxed text-muted-foreground">{children}</p>;
+  return <p className="px-[0.75rem] pb-[0.3rem] text-[0.85rem] leading-relaxed text-muted-foreground">{children}</p>;
 }
 
 function ApiKeyGroup({ configuredApiKey }: { configuredApiKey: unknown }) {
@@ -208,7 +208,7 @@ function ApiKeyGroup({ configuredApiKey }: { configuredApiKey: unknown }) {
               {revealed.api_key}
             </code>
             {revealed.rotated_at ? (
-              <span className="text-[0.75rem]">
+              <span className="text-[0.85rem]">
                 {t("cockpit.settingsSections.security.rotatedAt", { at: new Date(revealed.rotated_at).toLocaleString() })}
               </span>
             ) : null}

@@ -1,10 +1,10 @@
 // The shell's status poll, mounted once. Request budget per second:
-//   drone          1 × /api/status/full (+ /api/wfb every 10 s for the link
-//                  diagnosis the consolidated body does not carry)
 //   ground station 1 × /api/v1/ground-station/status (+ /api/status every 5 s
 //                  for the node's own FC link, which the composite does not
 //                  carry and the skill gate reads)
-//   both           /api/v1/battery every 5 s when the agent advertises
+//   any other      1 × /api/status/full (+ /api/wfb every 10 s for the link
+//                  diagnosis the consolidated body does not carry)
+//   every profile  /api/v1/battery every 5 s when the agent advertises
 //                  `battery.health`
 // Polls pause while the page is hidden and back off while the node refuses
 // requests. A failed poll keeps the last snapshot and flips `stale`.
@@ -24,6 +24,7 @@ import {
 import type { GsStatus } from "@/lib/types";
 import { pollIntervalMs, renderProfile } from "@/lib/render-profile";
 import { ApiError } from "@ados/web-shared/api-fetch.ts";
+import { pollLoop } from "@ados/web-shared/poll-loop.ts";
 import { useProfile, type AgentProfile } from "@ados/web-shared/use-profile.ts";
 import { pollIntervalFor, useReachStore } from "@/stores/reach-store";
 import { useStatusStore } from "@/stores/status-store";
@@ -32,52 +33,6 @@ export const STATUS_POLL_MS = 1000;
 export const LINK_DIAG_POLL_MS = 10_000;
 export const BATTERY_POLL_MS = 5000;
 export const FC_LINK_POLL_MS = 5000;
-
-/** A self-scheduling loop that pauses while the page is hidden. Returns stop. */
-export function pollLoop(
-  run: (signal: AbortSignal) => Promise<void>,
-  intervalMs: () => number,
-): () => void {
-  let cancelled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const controller = new AbortController();
-  const hidden = () => typeof document !== "undefined" && document.hidden;
-
-  let inFlight = false;
-  let pending = false;
-
-  const tick = async () => {
-    pending = false;
-    if (cancelled || hidden()) return;
-    inFlight = true;
-    try {
-      await run(controller.signal);
-    } catch {
-      // `run` records its own failure; the loop keeps its cadence.
-    }
-    inFlight = false;
-    if (!cancelled) {
-      pending = true;
-      timer = setTimeout(tick, intervalMs());
-    }
-  };
-  // Resume a loop the hidden page paused. A request in flight or a tick
-  // already scheduled keeps the one chain; a quick hide/show never forks it.
-  const onVisibility = () => {
-    if (!hidden() && !inFlight && !pending) void tick();
-  };
-
-  void tick();
-  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
-  return () => {
-    cancelled = true;
-    controller.abort();
-    clearTimeout(timer);
-    if (typeof document !== "undefined") {
-      document.removeEventListener("visibilitychange", onVisibility);
-    }
-  };
-}
 
 /** The status read for one tick of `profile`'s poll. The returned reader holds
  *  the slower secondary reads between ticks; it throws when the primary read
@@ -89,9 +44,9 @@ export function statusReader(profile: AgentProfile): (signal: AbortSignal) => Pr
   let fcAt = -Infinity;
 
   return async (signal) => {
-    // A visor carries its own cameras and sensor hub, so it reports the same
-    // consolidated body a drone does; it has no ground-station composite.
-    if (profile === "drone" || profile === "visor") {
+    // Only a ground station has the ground-station composite; every other
+    // profile reports the consolidated body.
+    if (profile !== "ground_station") {
       if (performance.now() - diagAt >= LINK_DIAG_POLL_MS) {
         diagAt = performance.now();
         diag = await getLinkDiagnosis(signal).catch(() => diag);

@@ -192,6 +192,9 @@ export const SCREEN_TABLE: readonly ScreenMeta[] = [
     profiles: ["drone", "visor"],
     fcFamily: "msp",
   },
+  // Settings carries every node setting but MCP tokens: a new token is shown
+  // once to be copied, and a kiosk has no clipboard to copy it to. They are
+  // managed on the dashboard and in the terminal.
   {
     id: "settings",
     labelKey: "nav.settings",

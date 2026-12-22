@@ -11,7 +11,7 @@ import { BATTERY_POLL_MS, useBatteryHealth } from "@/hooks/use-battery-health";
 import { useConfig } from "@/hooks/use-config";
 import { navPilot, useFlightChip } from "@/hooks/use-flight-chip";
 import { HEARTBEAT_POLL_MS, useHeartbeat } from "@/hooks/use-heartbeat";
-import { useNavStatus } from "@/hooks/use-nav-status";
+import { useNavStatusEverySecond } from "@/hooks/use-nav-status";
 import { useNow } from "@/hooks/use-now";
 import { PAIRING_POLL_MS, usePairingInfo } from "@/hooks/use-pairing";
 import { useResource } from "@/hooks/use-resource";
@@ -19,7 +19,7 @@ import { SNAPSHOT_POLL_MS, useSnapshot } from "@/hooks/use-snapshot";
 import { STATUS_POLL_MS, useStatus } from "@/hooks/use-status";
 import { useVehicleLiveness } from "@/hooks/use-vehicle-liveness";
 import { useVehicleTelemetry, VEHICLE_TELEMETRY_POLL_MS } from "@/hooks/use-vehicle-telemetry";
-import { liveData } from "@/lib/freshness";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
 import { chipTextColor } from "@/lib/chip-color";
 import { countdownCard } from "@/lib/countdown-card";
 import {
@@ -38,8 +38,8 @@ import {
 } from "@/lib/home-status";
 import { sendPilotAction } from "@/lib/pilot-action";
 import { placeCard } from "@/lib/place-card";
-import { buildTiles, type Tile } from "@ados/web-shared/status-tiles.ts";
-import { cn } from "@/lib/utils";
+import { buildTiles, type Tile, type TileId } from "@ados/web-shared/status-tiles.ts";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { toastFromError } from "@ados/web-shared/api/toast.ts";
 import { severityClasses } from "@ados/web-shared/format.ts";
 import { useAlertSnooze, type AlertActions } from "@ados/web-shared/hud/alert-centre.ts";
@@ -70,10 +70,11 @@ function StatusTile({ tile, isLoading }: { tile: Tile; isLoading: boolean }) {
 
   return (
     <div
-      className="rounded-lg border border-border bg-card p-3 flex flex-col gap-1"
+      data-card=""
+      className="flex flex-col gap-1 rounded-lg border border-border bg-card p-3"
       title={tile.title}
     >
-      <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+      <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <Icon className={cn("h-3 w-3", sev.text)} />
           {tile.label}
@@ -154,7 +155,7 @@ function FlightChip({
       </div>
       {open && blocking.length > 0 ? (
         <div id={detailId} className="rounded-lg border border-border bg-card p-2 text-sm" data-testid="flight-chip-detail">
-          <div className="px-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">{t("alerts.chip.blocking")}</div>
+          <div className="px-1 text-xs font-medium text-muted-foreground">{t("alerts.chip.blocking")}</div>
           <ErrorBoundary>
             <Suspense fallback={null}>
               <BlockingRows alerts={blocking} actions={actions} />
@@ -244,14 +245,14 @@ export function FollowStatus({ follow }: { follow: HomeFollow }) {
  *  Confined badge and the route check), the cockpit's status pill and its
  *  alert list, plus the link-loss, AGL, sticks, time-to-reserve and follow
  *  lines, with the follow prompt's resume and stop. */
-function VehicleStatus() {
-  const nav = useNavStatus();
+export function VehicleStatus() {
+  const nav = useNavStatusEverySecond();
   const heartbeat = useHeartbeat();
   const tel = useVehicleTelemetry();
   const config = useConfig();
   const battery = useBatteryHealth();
   const statusFull = useResource<StatusFull>("status-full", "/api/status/full", STATUS_FULL_POLL_MS);
-  const now = useNow(1_000);
+  const now = useNow();
   const liveness = useVehicleLiveness(tel, VEHICLE_TELEMETRY_POLL_MS, now);
   // The pill reads the kept pilot frame: its age turns it into one
   // "not answering" item.
@@ -421,12 +422,14 @@ function VehicleStatus() {
   );
 }
 
-export function StatusTiles() {
+/** The node's one-glance status row; `hide` drops the tiles that name parts
+ *  this profile does not have. */
+export function StatusTiles({ hide = [] }: { hide?: readonly TileId[] }) {
   const snap = useSnapshot();
   const status = useStatus();
   const heartbeat = useHeartbeat();
   const pairing = usePairingInfo();
-  const now = useNow(1_000);
+  const now = useNow();
   const isLoading = snap.isLoading && !snap.data;
   // Each tile's source shows only while live; a failed or late read dashes it.
   const hb = liveData(heartbeat, HEARTBEAT_POLL_MS, now);
@@ -437,16 +440,13 @@ export function StatusTiles() {
     fcReachable: hb?.fcReachable,
     remote: hb?.remote_access,
     pairing: liveData(pairing, PAIRING_POLL_MS, now),
-  });
+  }).filter((tile) => !hide.includes(tile.id));
 
   return (
-    <div className="flex flex-col gap-3">
-      <VehicleStatus />
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {ts.map((t) => (
-          <StatusTile key={t.label} tile={t} isLoading={isLoading} />
-        ))}
-      </div>
+    <div className="flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_9rem]">
+      {ts.map((t) => (
+        <StatusTile key={t.id} tile={t} isLoading={isLoading} />
+      ))}
     </div>
   );
 }

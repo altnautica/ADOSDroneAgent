@@ -8,7 +8,7 @@ import {
 } from "react";
 
 import i18n from "@ados/web-shared/i18n.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;

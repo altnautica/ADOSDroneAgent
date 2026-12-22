@@ -5,7 +5,7 @@
 import type { LucideIcon } from "lucide-react";
 
 import { FLIGHT_PX } from "@/lib/flight-layout";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { pressOrExplain } from "@/lib/zone-press";
 
 export function ZoneButton({
@@ -69,7 +69,7 @@ export function ZoneButton({
           <span
             // A panel plate under the caption, so it reads over a bright picture.
             className="chrome-panel !rounded-[var(--fs-radius-sm)] whitespace-nowrap px-[6px] text-center font-medium"
-            style={{ height: FLIGHT_PX.leftLabelH, fontSize: 11, lineHeight: `${FLIGHT_PX.leftLabelH - 2}px`, color: "var(--fs-text)" }}
+            style={{ height: FLIGHT_PX.leftLabelH, fontSize: "var(--fs-type-label)", lineHeight: `${FLIGHT_PX.leftLabelH - 2}px`, color: "var(--fs-text)" }}
             data-testid="zone-caption"
             aria-hidden
           >

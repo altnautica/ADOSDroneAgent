@@ -67,12 +67,12 @@ import { registerCameraActions } from "@/lib/camera-actions";
 import { pushCommandHandler } from "@/lib/command-stack";
 import { trackFocusRing } from "@/lib/focus-nav";
 import { feedNavCommand, registerFeedActions } from "@/lib/feed-actions";
-import { chromeStyle } from "@/lib/chrome-tokens";
+import { CHROME_TOKENS, chromeStyle } from "@/lib/chrome-tokens";
 import { gridMeasures } from "@/lib/cockpit-layout";
 import { effectiveLayers, pluginLayerId } from "@/lib/cockpit-view";
 import { mountablePanels } from "@/lib/extensions";
 import { cameraLabel, feedCameras, pickPipCamera, resolveLegVideoUrls } from "@/lib/feed-legs";
-import { videoHasSource } from "@/lib/flight-layout";
+import { labelPx, videoHasSource } from "@/lib/flight-layout";
 import { isKiosk } from "@/lib/kiosk";
 import { resolveActiveCameraId } from "@/lib/overlay-geometry";
 import { connectPilotLink, pilotLinkSource } from "@/lib/pilot-link";
@@ -281,6 +281,8 @@ export function FeedScreen() {
 
   const style = {
     ...chromeStyle(),
+    // Labels inside a zone are drawn at the zone's scale; a television floors them.
+    "--fs-type-label": `${labelPx(CHROME_TOKENS.type.label_px, 1, widthClass)}px`,
     "--cockpit-col": `${m.colPx}px`,
     "--cockpit-shutter": `${m.shutterPx}px`,
   } as CSSProperties;

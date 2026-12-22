@@ -3,7 +3,7 @@ import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router-dom";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const SLOTS: { to: string; labelKey: ParseKeys; icon: typeof Home }[] = [
   { to: "/", labelKey: "nav.home", icon: Home },
@@ -30,7 +30,7 @@ export function BottomDock() {
           }
         >
           <Icon className="h-4 w-4" />
-          <span className="text-[10px]">{t(labelKey)}</span>
+          <span className="text-xs">{t(labelKey)}</span>
         </NavLink>
       ))}
     </nav>

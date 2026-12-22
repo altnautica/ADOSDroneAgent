@@ -31,11 +31,11 @@ describe("PAIR tile", () => {
 
   it.each([
     // paired, finalized → shows paired regardless of the wizard flag
-    [true, false, "paired", "linked"],
-    [true, true, "paired", "linked"],
+    [true, false, "Paired", "Linked"],
+    [true, true, "Paired", "Linked"],
     // unpaired, finalized → never claims paired
-    [false, true, "—", "unpaired"],
-    [false, false, "—", "unpaired"],
+    [false, true, "—", "Unpaired"],
+    [false, false, "—", "Unpaired"],
   ])("paired=%s finalized=%s reads %s / %s", (paired, fin, value, sub) => {
     const t = tile(
       { snapshot: snapshot(false), status: finalized(fin), pairing: { paired } },
@@ -69,7 +69,7 @@ describe("REM tile", () => {
   });
 
   it("reads off with neither Tailscale nor a tunnel, and claims nothing before the read", () => {
-    expect(tile({ remote: { tailscale: { state: "absent", url: null }, cloudflare: off } }, "REM").value).toBe("off");
+    expect(tile({ remote: { tailscale: { state: "absent", url: null }, cloudflare: off } }, "REM").value).toBe("Off");
     expect(tile({}, "REM").value).toBe("—");
   });
 });
@@ -77,14 +77,14 @@ describe("REM tile", () => {
 describe("FC tile (MSP)", () => {
   it("reads off when the variant persists but the FC is not reachable", () => {
     const t = tile({ snapshot: snapshot(false), fcVariant: "betaflight", fcReachable: false }, "FC");
-    expect(t.value).toBe("off");
+    expect(t.value).toBe("Off");
     expect(t.severity).toBe("idle");
     expect(t.sub).toBe("betaflight · msp");
   });
 
   it("reads linked only when the FC is reachable", () => {
     const t = tile({ snapshot: snapshot(false), fcVariant: "inav", fcReachable: true }, "FC");
-    expect(t.value).toBe("linked");
+    expect(t.value).toBe("Linked");
     expect(t.severity).toBe("ok");
   });
 });

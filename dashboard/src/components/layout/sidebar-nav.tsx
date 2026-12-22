@@ -5,7 +5,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
 import { navGroups, type NavItem } from "@/lib/nav-items";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 interface SidebarLinkProps {
   item: NavItem;

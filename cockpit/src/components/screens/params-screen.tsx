@@ -8,14 +8,14 @@
 // (`GET /api/telemetry`). A Betaflight/iNav FC has no parameter cache: it is
 // configured on the MSP screen.
 
-import { nonDefault, outOfRange, paramMatches } from "@/lib/params-entry";
+import { nonDefault, outOfRange, paramMatches } from "@ados/web-shared/api/params-entry.ts";
 import { filterByNames, useParamFilterStore } from "@/lib/param-filter";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { BitmaskSheet, Field, FieldPanel, OptionSheet, PickerChip, ValueEntry } from "@/components/fc/fc-editors";
+import { BitmaskSheet, OptionSheet, PickerChip, ValueEntry } from "@/components/fc/fc-editors";
 import { ConsoleScaffold } from "@/components/ui/console-scaffold";
-import { ActionButton, EmptyNote, ProgressBar, StaleBadge } from "@/components/ui/data";
+import { ActionButton, EmptyNote, StaleBadge } from "@/components/ui/data";
 import { SearchField } from "@/components/ui/search-field";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { ListItem } from "@/components/ui/list-item";
@@ -37,9 +37,10 @@ import {
 import { loadParamMetadata, type ParamMetadata } from "@ados/web-shared/api/param-metadata/index.ts";
 import { buildRows, categoryCounts, filterRows, formatParamValue, paramWriteBlock, type ParamRow } from "@ados/web-shared/api/params.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
-import { DASH, fmtNum, fmtPct, fmtVoltage } from "@ados/web-shared/format.ts";
-import { mavFixWord, mavHdop } from "@/lib/mav-gps";
 import "@ados/web-shared/i18n.ts";
+import { Meter } from "@ados/web-shared/ui/meter.tsx";
+import { useLive } from "@/hooks/use-live";
+import { MavlinkReadings } from "@ados/web-shared/telemetry/mavlink-readings.tsx";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 
 const PARAMS_POLL_MS = 10_000;
@@ -162,10 +163,10 @@ function ParametersTab({ identity }: { identity: FcIdentity | null }) {
       return (
         <div className="flex flex-col gap-[0.4rem]">
           <EmptyNote>{t("telemetry.params.priming")}</EmptyNote>
-          <div className="text-[0.8rem] text-muted-foreground">
+          <div className="text-[0.85rem] text-muted-foreground">
             {t("telemetry.params.primingProgress", { got, expected: expected || "?" })}
           </div>
-          {expected > 0 ? <ProgressBar value={got} max={expected} /> : null}
+          {expected > 0 ? <Meter ariaLabel={t("telemetry.params.priming")} value={got} max={expected} tone="ok" /> : null}
         </div>
       );
     }
@@ -173,7 +174,7 @@ function ParametersTab({ identity }: { identity: FcIdentity | null }) {
       return (
         <div className="flex flex-col gap-[0.4rem]">
           <EmptyNote>{t("telemetry.params.fcUnreachable")}</EmptyNote>
-          <div className="text-[0.8rem] text-muted-foreground">
+          <div className="text-[0.85rem] text-muted-foreground">
             {data.priming_send_failed ? t("telemetry.params.primingSendFailed") : t("telemetry.params.primingTimeout")}
           </div>
         </div>
@@ -182,7 +183,7 @@ function ParametersTab({ identity }: { identity: FcIdentity | null }) {
     return (
       <div className="flex flex-col gap-[0.4rem]">
         <EmptyNote>{t("telemetry.params.emptyTitle")}</EmptyNote>
-        <div className="text-[0.8rem] text-muted-foreground">{t("telemetry.params.emptyBody")}</div>
+        <div className="text-[0.85rem] text-muted-foreground">{t("telemetry.params.emptyBody")}</div>
       </div>
     );
   }
@@ -191,7 +192,7 @@ function ParametersTab({ identity }: { identity: FcIdentity | null }) {
     <div className="flex flex-col gap-[0.15rem] pr-[0.4rem]">
       <ListItem
         headline={t("telemetry.params.all")}
-        trailing={<span className="font-mono text-[0.8rem]">{rows.length}</span>}
+        trailing={<span className="font-mono text-[0.85rem]">{rows.length}</span>}
         selected={category === null}
         onClick={() => {
           setCategory(null);
@@ -204,7 +205,7 @@ function ParametersTab({ identity }: { identity: FcIdentity | null }) {
           <ListItem
             key={cat}
             headline={<span className="font-mono">{cat}</span>}
-            trailing={<span className="font-mono text-[0.8rem]">{n}</span>}
+            trailing={<span className="font-mono text-[0.85rem]">{n}</span>}
             selected={category === cat}
             onClick={() => {
               setCategory(cat);
@@ -224,7 +225,7 @@ function ParametersTab({ identity }: { identity: FcIdentity | null }) {
         const current = draft ? draft.draft : row.value;
         const hint = paramHint(m);
         const def = nonDefault(current, m);
-        const summary = [displayValue(current, m), def == null ? null : t("cockpit.params.nonDefault", { value: formatParamValue(def) }), hint]
+        const summary = [m?.humanName, displayValue(current, m), def == null ? null : t("cockpit.params.nonDefault", { value: formatParamValue(def) }), hint]
           .filter(Boolean)
           .join(" · ");
         const readOnly = m?.readOnly === true;
@@ -305,9 +306,9 @@ function ParametersTab({ identity }: { identity: FcIdentity | null }) {
           onFired={() => void save()}
         />
       </div>
-      {writeBlock && dirtyCount > 0 ? <p className="text-[0.8rem] text-warn">{writeBlock}</p> : null}
+      {writeBlock && dirtyCount > 0 ? <p className="text-[0.85rem] text-warn">{writeBlock}</p> : null}
       {dirtyCount > 0 && !writeBlock ? (
-        <p className="text-[0.75rem] text-muted-foreground">{t("telemetry.params.confirmWarning")}</p>
+        <p className="text-[0.85rem] text-muted-foreground">{t("telemetry.params.confirmWarning")}</p>
       ) : null}
       {nameFilter ? (
         <div className="flex flex-wrap items-center gap-[0.5rem]" data-testid="params-name-filter">
@@ -347,50 +348,7 @@ function ParametersTab({ identity }: { identity: FcIdentity | null }) {
 function SensorsTab() {
   const { t } = useTranslation();
   const tel = useResource(useCallback((s: AbortSignal) => getTelemetry(s), []), TELEMETRY_POLL_MS);
-  const v = tel.data;
-  if (!v && tel.error) return <EmptyNote>{t("telemetry.sensors.readFailed")}</EmptyNote>;
-  const deg = (rad: number | null | undefined) => (rad == null ? DASH : `${fmtNum((rad * 180) / Math.PI, 1)}°`);
-  const lat = v?.position?.lat;
-  const lon = v?.position?.lon;
-  const fixWord = mavFixWord(v?.gps?.fix_type);
-  return (
-    <div className="grid grid-cols-1 gap-[0.5rem] landscape:grid-cols-3">
-      <FieldPanel title={t("telemetry.sensors.attitude")}>
-        <Field label={t("telemetry.sensors.roll")} value={deg(v?.attitude?.roll)} />
-        <Field label={t("telemetry.sensors.pitch")} value={deg(v?.attitude?.pitch)} />
-        <Field label={t("telemetry.sensors.yaw")} value={deg(v?.attitude?.yaw)} />
-      </FieldPanel>
-      <FieldPanel title={t("telemetry.sensors.battery")}>
-        <Field label={t("telemetry.sensors.voltage")} value={fmtVoltage(v?.battery?.voltage ?? null)} />
-        <Field
-          label={t("telemetry.sensors.current")}
-          value={v?.battery?.current != null ? t("cockpit.fc.amps", { v: fmtNum(v.battery.current, 2) }) : DASH}
-        />
-        <Field label={t("telemetry.sensors.remaining")} value={fmtPct(v?.battery?.remaining ?? null)} />
-      </FieldPanel>
-      <FieldPanel title={t("telemetry.sensors.gps")}>
-        <Field label={t("telemetry.sensors.fixType")} value={fixWord ? t(`cockpit.gnss.fixLabel.${fixWord}`) : DASH} />
-        <Field label={t("telemetry.sensors.sats")} value={v?.gps?.satellites != null ? String(v.gps.satellites) : DASH} />
-        <Field label={t("telemetry.sensors.hdop")} value={fmtNum(mavHdop(v?.gps?.eph), 2)} />
-        <Field label={t("telemetry.sensors.position")} value={lat != null && lon != null ? `${fmtNum(lat, 5)}, ${fmtNum(lon, 5)}` : DASH} />
-        <Field
-          label={t("telemetry.sensors.altRel")}
-          value={v?.position?.alt_rel != null ? t("cockpit.fc.meters", { v: fmtNum(v.position.alt_rel, 1) }) : DASH}
-        />
-      </FieldPanel>
-      <FieldPanel title={t("cockpit.params.vehicle")}>
-        <Field label={t("telemetry.sensors.mode")} value={v?.mode ?? DASH} />
-        <Field
-          label={t("telemetry.sensors.armed")}
-          value={
-            v?.armed === true
-              ? t("telemetry.sensors.armedValue")
-              : v?.armed === false
-                ? t("telemetry.sensors.disarmedValue")
-                : DASH
-          }
-        />
-      </FieldPanel>
-    </div>
-  );
+  const v = useLive(tel, TELEMETRY_POLL_MS);
+  if (tel.ready && !v) return <EmptyNote>{t("telemetry.sensors.readFailed")}</EmptyNote>;
+  return <MavlinkReadings reading={v} />;
 }

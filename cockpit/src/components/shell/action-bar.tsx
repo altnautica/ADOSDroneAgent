@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import { useNavStore } from "@/stores/nav-store";
 import { useSettingsStore, UI_SCALE_STEP } from "@/stores/settings-store";
 import { CHROME } from "@/lib/cockpit-layout";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import "@ados/web-shared/i18n.ts";
 
 export interface InputStatus {
@@ -82,7 +82,7 @@ export function ActionBar({ input }: { input: InputStatus }) {
         <BarButton onClick={() => nudgeUiScale(-UI_SCALE_STEP)} label={t("cockpit.shell.smallerUi")}>
           <Minus className="h-[1.1rem] w-[1.1rem]" />
         </BarButton>
-        <span className="w-[2.4rem] text-center font-mono text-[0.75rem] text-muted-foreground">
+        <span className="w-[2.4rem] text-center font-mono text-[0.85rem] text-muted-foreground">
           {Math.round(uiScale * 100)}%
         </span>
         <BarButton onClick={() => nudgeUiScale(UI_SCALE_STEP)} label={t("cockpit.shell.largerUi")}>
@@ -90,7 +90,7 @@ export function ActionBar({ input }: { input: InputStatus }) {
         </BarButton>
       </div>
 
-      <div className="hidden flex-1 items-center justify-center gap-[0.6rem] font-mono text-[0.75rem] text-muted-foreground landscape:flex">
+      <div className="hidden flex-1 items-center justify-center gap-[0.6rem] font-mono text-[0.85rem] text-muted-foreground landscape:flex">
         <span>{t("cockpit.shell.hint.move")}</span>
         <span>{t("cockpit.shell.hint.select")}</span>
         <span>{t("cockpit.shell.hint.back")}</span>

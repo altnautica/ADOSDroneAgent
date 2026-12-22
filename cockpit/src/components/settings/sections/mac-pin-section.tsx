@@ -70,7 +70,7 @@ export function MacPinSection() {
           title={
             <span className="flex items-center gap-[0.4rem]">
               {t("settingsMore.macPin.liveRetagLabel")}
-              <span className={liveAllowed ? "text-[0.75rem] text-warn" : "text-[0.75rem] text-muted-foreground"}>
+              <span className={liveAllowed ? "text-[0.85rem] text-warn" : "text-[0.85rem] text-muted-foreground"}>
                 {liveAllowed ? t("cockpit.settingsSections.macPin.liveOnState") : t("cockpit.settingsSections.macPin.liveOffState")}
               </span>
             </span>
@@ -105,7 +105,7 @@ export function MacPinSection() {
               />
             ))}
             {list.some((a) => a.pinnedMac) ? (
-              <p className="px-[0.75rem] text-[0.75rem] text-muted-foreground">
+              <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">
                 {t("settingsMore.macPin.pinnedFooter")}
               </p>
             ) : null}
@@ -136,7 +136,7 @@ function AdapterRows({
         title={
           <span className="flex items-center gap-[0.5rem]">
             <span className="font-mono">{title}</span>
-            <span className={`text-[0.75rem] ${toneClass(adapterTone(state))}`}>{state}</span>
+            <span className={`text-[0.85rem] ${toneClass(adapterTone(state))}`}>{state}</span>
           </span>
         }
         summary={
@@ -172,7 +172,7 @@ function AdapterRows({
         {adapter.source ? <Row label={t("settingsMore.macPin.source")} value={adapter.source} mono={false} /> : null}
       </div>
       {adapter.deferredReason ? (
-        <p className="px-[0.75rem] text-[0.75rem] text-warn">
+        <p className="px-[0.75rem] text-[0.85rem] text-warn">
           {t("settingsMore.macPin.deferred", { reason: adapter.deferredReason })}
         </p>
       ) : null}

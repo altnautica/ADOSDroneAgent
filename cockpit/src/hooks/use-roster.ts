@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 
 import { getRoster } from "@/lib/api";
 import type { RosterCamera } from "@/lib/types";
-import { pollLoop } from "@/hooks/use-status-poll";
+import { pollLoop } from "@ados/web-shared/poll-loop.ts";
 
 export const ROSTER_POLL_MS = 30_000;
 

@@ -121,12 +121,12 @@ function RigGroup({ sensors, onSaved }: { sensors: SensorsStatus | null; onSaved
         />
       </div>
       {pick.state === "ready" && !rejected ? (
-        <p className="px-[0.75rem] text-[0.75rem] text-muted-foreground">
+        <p className="px-[0.75rem] text-[0.85rem] text-muted-foreground">
           {t("cockpit.settingsSections.sensors.rigReady", { name: pick.name })}
         </p>
       ) : null}
       {problem ? (
-        <p className="px-[0.75rem] text-[0.75rem] text-err" role="alert">
+        <p className="px-[0.75rem] text-[0.85rem] text-err" role="alert">
           {problem}
         </p>
       ) : null}
@@ -147,7 +147,7 @@ function ClockGroup() {
         <EmptyNote>{t("sensors.notConfigured")}</EmptyNote>
       ) : (
         <div className="overflow-x-auto px-[0.75rem]">
-          <table className="w-full text-left text-[0.8rem]">
+          <table className="w-full text-left text-[0.85rem]">
             <thead className="text-muted-foreground">
               <tr>
                 <th className="py-[0.3rem] font-normal">{t("settings.sensors.col.id")}</th>

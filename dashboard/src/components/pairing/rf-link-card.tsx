@@ -6,21 +6,13 @@ import { ReadErrorCard } from "@/components/read-error-card";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import { useResource } from "@/hooks/use-resource";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
-import { boundPeerId, shortFingerprint, type PairPeerWire } from "@ados/web-shared/api/pair-view.ts";
+import { boundPeerId, shortFingerprint, type WfbPair } from "@ados/web-shared/api/pair-view.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
-
-interface WfbPair extends PairPeerWire {
-  paired?: boolean;
-  paired_with_device_id?: string | null;
-  fingerprint?: string | null;
-  auto_pair_enabled?: boolean;
-  role?: string | null;
-}
 
 /** The radio (RF) link binding, from the same endpoints the cockpit's Pair
  *  screen reads. Unbinding wipes the radio key; the agent refuses it while

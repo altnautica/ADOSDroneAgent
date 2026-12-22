@@ -44,7 +44,7 @@ import { useChromeScale } from "@/lib/ui-scale";
 import { fmtClock } from "@/lib/safety-band";
 import { requestSkill } from "@/lib/skill-runner";
 import { BUILTIN_SKILL_BY_ID } from "@/lib/skills";
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 import { BATTERY_LOW_PCT, batteryReading } from "@ados/web-shared/hud/battery.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { severityTextColor, type PillSeverity } from "@ados/web-shared/hud/status-pill.ts";

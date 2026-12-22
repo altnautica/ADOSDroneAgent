@@ -6,7 +6,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { ReadErrorCard } from "@/components/read-error-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import {
@@ -226,7 +226,7 @@ export function WifiPanel() {
           {/* Saved networks */}
           {savedNetworks.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs uppercase tracking-wider text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 {t("wifi.panel.savedNetworks")}
               </div>
               <div className="rounded-md border border-border divide-y divide-border">
@@ -249,11 +249,11 @@ export function WifiPanel() {
           {/* Nearby networks */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-xs uppercase tracking-wider text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 {t("wifi.panel.nearbyNetworks")}
               </div>
               {networks.length > 0 && (
-                <div className="text-[11px] text-muted-foreground font-mono">
+                <div className="text-xs text-muted-foreground font-mono">
                   {t("wifi.panel.found", { count: networks.length })}
                 </div>
               )}

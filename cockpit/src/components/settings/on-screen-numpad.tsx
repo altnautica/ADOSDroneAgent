@@ -7,7 +7,7 @@
 
 import { Delete, X } from "lucide-react";
 
-import { cn } from "@/lib/utils";
+import { cn } from "@ados/web-shared/ui/cn.ts";
 
 /** The legal window the pad shows; an integer field hides the decimal point. */
 export interface PadBound {
@@ -83,7 +83,7 @@ export function OnScreenNumpad({
         {value || <span className="text-muted-foreground">0</span>}
       </div>
       {rangeHint ? (
-        <div className="text-center text-[0.75rem] text-muted-foreground">{rangeHint}</div>
+        <div className="text-center text-[0.85rem] text-muted-foreground">{rangeHint}</div>
       ) : null}
 
       <div className="grid grid-cols-3 gap-[0.4rem]">

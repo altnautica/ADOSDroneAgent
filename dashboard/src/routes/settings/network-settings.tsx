@@ -5,7 +5,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { NetworkUplinkPanel } from "@/components/network/network-uplink-panel";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { RiskBadge } from "@/components/settings/risk-badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Switch } from "@/components/ui/switch";
 import { WifiPanel } from "@/components/wifi/wifi-panel";
 import { useNodeIdentity } from "@/hooks/use-node-identity";
@@ -15,6 +15,7 @@ import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { getWifiStatus } from "@ados/web-shared/api/wifi.ts";
 import { hotspotSharesRadio, resolveHotspotSsid } from "@ados/web-shared/api/hotspot.ts";
 import { getGsNetwork } from "@ados/web-shared/api/uplink.ts";
+import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 export function NetworkSettings() {
   const { t } = useTranslation();
@@ -43,7 +44,7 @@ export function NetworkSettings() {
   const profile = useNodeIdentity().profile;
   const isGround = profile === "ground_station";
   const gsNet = useQuery({
-    queryKey: ["gs-network", "ap"],
+    queryKey: ["gs-network"],
     queryFn: () => getGsNetwork(),
     refetchInterval: 10_000,
     enabled: isGround,
@@ -99,11 +100,11 @@ export function NetworkSettings() {
   }
 
   return (
-    <div className="space-y-6">
+    <CardGrid>
       <NetworkUplinkPanel />
 
       <Card>
-        <CardContent className="pt-5 pb-5 space-y-3">
+        <CardContent className="pt-4 space-y-3">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-2 min-w-0">
               <div className="flex items-center gap-2 text-sm font-medium">
@@ -188,6 +189,6 @@ export function NetworkSettings() {
         destructive
         onConfirm={confirmEnable}
       />
-    </div>
+    </CardGrid>
   );
 }

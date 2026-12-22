@@ -1,13 +1,16 @@
-import { Trans, useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 
-import { MspSensorsView } from "@/components/fc/msp-sensors-view";
-import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { useHeartbeat } from "@/hooks/use-heartbeat";
+import { useMspTelemetry } from "@/hooks/use-msp-telemetry";
+import { useNow } from "@/hooks/use-now";
 import { useSnapshot } from "@/hooks/use-snapshot";
-import { hdopOrNull, useVehicleTelemetry } from "@/hooks/use-vehicle-telemetry";
-import { resolveFirmwareType } from "@ados/web-shared/api/fc-firmware.ts";
-import { fmtNum, fmtPct, fmtVoltage } from "@ados/web-shared/format.ts";
+import { useVehicleTelemetry, VEHICLE_TELEMETRY_POLL_MS } from "@/hooks/use-vehicle-telemetry";
+import { resolveFirmwareType, type MspVariant } from "@ados/web-shared/api/fc-firmware.ts";
+import { MavlinkReadings } from "@ados/web-shared/telemetry/mavlink-readings.tsx";
+import { MspReadings } from "@ados/web-shared/telemetry/msp-readings.tsx";
+import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
+import { liveData } from "@ados/web-shared/ui/freshness.ts";
 
 export function SensorsTab() {
   // Route by FC family. A Betaflight/iNav FC speaks MSP: the agent decodes no
@@ -18,29 +21,30 @@ export function SensorsTab() {
   const snap = useSnapshot();
   const firmwareType = resolveFirmwareType(hb.data?.fcFirmware, snap.data?.fc?.vehicle);
   if (firmwareType === "betaflight" || firmwareType === "inav") {
-    return <MspSensorsView firmware={firmwareType} />;
+    return <MspSensors firmware={firmwareType} />;
   }
   return <MavlinkSensors />;
 }
 
-function SensorField({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-baseline justify-between border-b border-border/50 py-1.5 last:border-b-0">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="font-mono text-sm">{value}</span>
-    </div>
-  );
+/** An MSP frame older than this is not a current reading. */
+const MSP_STALE_MS = 3000;
+
+function MspSensors({ firmware }: { firmware: MspVariant }) {
+  const snap = useMspTelemetry(firmware);
+  const now = useNow();
+  return <MspReadings snap={snap} firmware={firmware} stale={snap?.lastFrameAt != null && now - snap.lastFrameAt > MSP_STALE_MS} />;
 }
 
 export function MavlinkSensors() {
   const { t } = useTranslation();
   const tel = useVehicleTelemetry();
-  const v = tel.data;
-  const deg = (rad: number | null | undefined) =>
-    rad == null ? "—" : `${fmtNum((rad * 180) / Math.PI, 1)}°`;
-  const hasPosition = v?.position?.lat != null && v?.position?.lon != null;
+  const now = useNow();
+  // An agent that stopped answering has no current arm state, battery or
+  // attitude: every field dashes and the page says the reading is stale.
+  const v = liveData(tel, VEHICLE_TELEMETRY_POLL_MS, now);
+  const stale = v === undefined && tel.data !== undefined;
 
-  if (tel.isError && !v) {
+  if (tel.isError && !tel.data) {
     return (
       <Card>
         <CardContent className="pt-5 pb-5 text-sm text-destructive">
@@ -51,57 +55,14 @@ export function MavlinkSensors() {
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-      <Card>
-        <CardContent className="pt-4 pb-4">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-1.5">{t("telemetry.sensors.attitude")}</div>
-          <SensorField label={t("telemetry.sensors.roll")} value={deg(v?.attitude?.roll)} />
-          <SensorField label={t("telemetry.sensors.pitch")} value={deg(v?.attitude?.pitch)} />
-          <SensorField label={t("telemetry.sensors.yaw")} value={deg(v?.attitude?.yaw)} />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="pt-4 pb-4">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-1.5">{t("telemetry.sensors.battery")}</div>
-          <SensorField label={t("telemetry.sensors.voltage")} value={fmtVoltage(v?.battery?.voltage ?? null)} />
-          <SensorField
-            label={t("telemetry.sensors.current")}
-            value={v?.battery?.current != null ? `${fmtNum(v.battery.current, 2)} A` : "—"}
-          />
-          <SensorField label={t("telemetry.sensors.remaining")} value={fmtPct(v?.battery?.remaining ?? null)} />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="pt-4 pb-4">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-1.5">{t("telemetry.sensors.gps")}</div>
-          <SensorField label={t("telemetry.sensors.fixType")} value={v?.gps?.fix_type != null ? String(v.gps.fix_type) : "—"} />
-          <SensorField label={t("telemetry.sensors.sats")} value={v?.gps?.satellites != null ? String(v.gps.satellites) : "—"} />
-          <SensorField label={t("telemetry.sensors.hdop")} value={fmtNum(hdopOrNull(v?.gps?.eph), 2)} />
-          <SensorField
-            label={t("telemetry.sensors.position")}
-            value={hasPosition ? `${fmtNum(v!.position!.lat!, 5)}, ${fmtNum(v!.position!.lon!, 5)}` : "—"}
-          />
-          <SensorField
-            label={t("telemetry.sensors.altRel")}
-            value={v?.position?.alt_rel != null ? `${fmtNum(v.position.alt_rel, 1)} m` : "—"}
-          />
-        </CardContent>
-      </Card>
-      <Card className="md:col-span-2 lg:col-span-3">
-        <CardContent className="pt-4 pb-4 grid grid-cols-2 gap-x-6">
-          <SensorField label={t("telemetry.sensors.mode")} value={v?.mode ?? "—"} />
-          <SensorField
-            label={t("telemetry.sensors.armed")}
-            value={v?.armed === true ? t("telemetry.sensors.armedValue") : v?.armed === false ? t("telemetry.sensors.disarmedValue") : "—"}
-          />
-        </CardContent>
-      </Card>
-      <p className="md:col-span-2 lg:col-span-3 text-[11px] text-muted-foreground">
-        <Trans
-          i18nKey="telemetry.sensors.editHint"
-          components={{ link: <Link to="/telemetry" className="text-primary hover:underline" /> }}
-        />
-      </p>
+    <div className="space-y-3" data-live={v !== undefined}>
+      {stale ? (
+        <div className="flex items-center gap-2 text-xs text-warn" role="status">
+          <Badge variant="warning">{t("cockpit.stale")}</Badge>
+          {t("telemetry.sensors.readFailed")}
+        </div>
+      ) : null}
+      <MavlinkReadings reading={v} />
     </div>
   );
 }
