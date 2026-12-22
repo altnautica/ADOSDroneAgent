@@ -9,7 +9,7 @@ use ados_protocol::shutdown::Shutdown;
 use ados_radio_wire::{FwKind, Msg, RegMode, SurveyMsg};
 use serde_json::{json, Value};
 
-use super::client::RadiodClient;
+use super::client::{ClientError, RadiodClient};
 
 /// Dwell per channel, milliseconds.
 pub const SURVEY_DWELL_MS: u16 = 200;
@@ -165,27 +165,10 @@ async fn survey_session(
     tracing::info!(adapter = %bus_path, ?channels, "radio.survey.started");
     let path = ados_protocol::paths::channel_survey_json();
     loop {
-        let mut pass = BTreeMap::new();
-        for &number in channels {
-            let req = Msg::Survey {
-                id,
-                number,
-                width_mhz: 20,
-                dwell_ms: SURVEY_DWELL_MS,
-            };
-            match client.request(req).await {
-                Ok(Msg::SurveyResult(r)) => {
-                    if let Some(a) = ChannelActivity::from_dwell(&r) {
-                        pass.insert(number, a);
-                    }
-                }
-                Ok(Msg::Error { message, .. }) => {
-                    tracing::debug!(channel = number, %message, "radio.survey.channel_refused");
-                }
-                Ok(other) => return format!("unexpected reply {:#04x}", other.type_byte()),
-                Err(e) => return format!("survey: {e}"),
-            }
-        }
+        let pass = match survey_pass(&client, id, channels).await {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
         if pass.is_empty() {
             return "no channel could be surveyed".into();
         }
@@ -200,6 +183,36 @@ async fn survey_session(
             "radio.survey.pass"
         );
     }
+}
+
+/// Dwell once on every channel; one the driver refuses is left out.
+async fn survey_pass(
+    client: &RadiodClient,
+    id: u32,
+    channels: &[u8],
+) -> Result<BTreeMap<u8, ChannelActivity>, String> {
+    let mut pass = BTreeMap::new();
+    for &number in channels {
+        let req = Msg::Survey {
+            id,
+            number,
+            width_mhz: 20,
+            dwell_ms: SURVEY_DWELL_MS,
+        };
+        match client.request(req).await {
+            Ok(Msg::SurveyResult(r)) => {
+                if let Some(a) = ChannelActivity::from_dwell(&r) {
+                    pass.insert(number, a);
+                }
+            }
+            Err(ClientError::Refused { message, .. }) => {
+                tracing::debug!(channel = number, %message, "radio.survey.channel_refused");
+            }
+            Ok(other) => return Err(format!("unexpected reply {:#04x}", other.type_byte())),
+            Err(e) => return Err(format!("survey: {e}")),
+        }
+    }
+    Ok(pass)
 }
 
 /// Open the adapter as its controller (a survey retunes it) and apply the
@@ -242,7 +255,9 @@ async fn open(
 
 #[cfg(test)]
 mod tests {
+    use super::super::client::tests as peer;
     use super::*;
+    use ados_radio_wire::{msg_type, ErrorCode};
 
     fn dwell(cca: u32, fa: u32, rx: u32) -> SurveyMsg {
         SurveyMsg {
@@ -268,6 +283,25 @@ mod tests {
             ..dwell(1, 1, 1)
         })
         .is_none());
+    }
+
+    #[tokio::test]
+    async fn a_refused_channel_is_left_out_and_the_pass_goes_on() {
+        let (client, _pushes, far) = peer::client(1 << 16);
+        tokio::spawn(peer::serve(far, |m| match m {
+            Msg::Survey { number: 153, .. } => vec![Msg::Error {
+                request_type: msg_type::SURVEY,
+                code: ErrorCode::RegulatoryRefused,
+                message: "not permitted".into(),
+            }],
+            Msg::Survey { number, .. } => vec![Msg::SurveyResult(SurveyMsg {
+                number,
+                ..dwell(1, 0, 0)
+            })],
+            _ => vec![],
+        }));
+        let pass = survey_pass(&client, 1, &[149, 153, 157]).await.unwrap();
+        assert_eq!(pass.keys().copied().collect::<Vec<_>>(), [149, 157]);
     }
 
     #[test]
