@@ -298,6 +298,7 @@ fn modem_body_reports_config_legs_and_nulls_every_unreported_leg() {
 
 /// The view over the net daemon's own reply line, read off a socket: the live
 /// legs, the usage, and the just-written cap over the tracker's stale one.
+#[cfg(unix)]
 #[tokio::test]
 async fn modem_view_carries_the_daemons_live_report() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
