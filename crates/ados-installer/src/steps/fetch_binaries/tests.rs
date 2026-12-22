@@ -3,6 +3,35 @@ use crate::binaries::PREBUILT;
 use crate::checkpoint::Checkpoint;
 
 #[test]
+fn an_unusable_binary_is_taken_back_before_the_next_one_is_placed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (dest, src) = (dir.path().join("ados-vision"), dir.path().join("new"));
+    let place = |body: &str| {
+        std::fs::write(&src, body).unwrap();
+        place_binary(&src, &dest).unwrap()
+    };
+    std::fs::write(&dest, "running").unwrap();
+    // The variant lands, turns out unusable, and the default build follows.
+    let replaced = place("unusable variant");
+    undo_placement(&dest, replaced);
+    assert!(place("default build"));
+    assert_eq!(std::fs::read(&dest).unwrap(), b"default build");
+    assert_eq!(
+        std::fs::read(prev_sibling(&dest)).unwrap(),
+        b"running",
+        "a rollback must return to the binary that was running"
+    );
+
+    // On a fresh node there is nothing to return to, so nothing is kept.
+    std::fs::remove_file(&dest).unwrap();
+    std::fs::remove_file(prev_sibling(&dest)).unwrap();
+    let replaced = place("unusable variant");
+    undo_placement(&dest, replaced);
+    assert!(!place("default build"));
+    assert!(!prev_sibling(&dest).exists());
+}
+
+#[test]
 fn each_hard_gate_failing_means_fail_required() {
     // The MAVLink router is the sole C2 path with no Python fallback, so it
     // is a Hard gate alongside the orchestrator/video/vision set.

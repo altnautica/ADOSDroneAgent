@@ -14,6 +14,8 @@ echo "  - Dashboard PIN             ($CONFIG_DIR/dashboard-pin.json)"
 echo "  - MCP token                 ($CONFIG_DIR/mcp-token.json)"
 echo "  - Setup / tunnel secrets    ($CONFIG_DIR/secrets/)"
 echo "  - Access point passphrase   ($CONFIG_DIR/ap-passphrase)"
+echo "  - MAVLink signing key       ($CONFIG_DIR/mavlink-signing.key)"
+echo "  - Mesh key and identity     ($CONFIG_DIR/mesh/)"
 echo "  - Radio keypair             ($CONFIG_DIR/wfb/, /etc/drone.key, /etc/gs.key)"
 echo "  - TLS certificates          ($CONFIG_DIR/certs/)"
 echo "  - Configuration             ($CONFIG_DIR/config.yaml)"
@@ -48,8 +50,11 @@ rm -f "$CONFIG_DIR/pairing.json"
 rm -f "$CONFIG_DIR/dashboard-pin.json"
 rm -f "$CONFIG_DIR/mcp-token.json"
 rm -f "$CONFIG_DIR/ap-passphrase"
+rm -f "$CONFIG_DIR/mavlink-signing.key"
 rm -rf "$CONFIG_DIR/secrets/"
 rm -rf "$CONFIG_DIR/wfb/"
+# The ground-station mesh key, identity, role and revocations.
+rm -rf "$CONFIG_DIR/mesh/"
 # The bind's shared radio keys, which also seed the swarm-bus fleet key and the
 # presence-beacon key.
 rm -f /etc/drone.key

@@ -620,16 +620,41 @@ async fn a_crop_model_runs_the_crop_at_its_own_input() {
     let (state, b) = frames[2];
     assert_eq!(state, Some(LockState::Locked), "track {id}");
     assert!(iou(&b, &bbox(WALK_AWAY[3])) > 0.5);
-    // The crop model reports its own latency, and the detector's is the
-    // batch's inference time: a crop-only batch counts its crop, not 0.
-    let models = e.list_models().await;
-    let latency = |id: &str| models.iter().find(|m| m.id == id).unwrap().latency_ms;
-    assert!(latency("det.crop") > 0.0);
+}
+
+/// The crop model reports its own latency, and the detector's is the batch's
+/// inference time: a crop-only batch counts its crop, not 0.
+#[tokio::test]
+async fn a_crop_only_batch_counts_its_crop_in_the_detector_latency() {
+    let (e, _) = follow_engine().await;
+    e.register_model(model("det.crop", ModelKind::Detection, 320, 320))
+        .await
+        .unwrap();
+    e.configure_crop_primary("det", Some("det.crop".into()), 500_000_000);
+    let at = |i: u64| desc_at(i, 1_000_000_000 + i * 100_000_000);
+    let first = e
+        .infer_and_publish("det", &at(0), &frame_with(&bbox(WALK_AWAY[0])))
+        .await
+        .unwrap();
+    let latency = async |id: &str| {
+        let models = e.list_models().await;
+        models.iter().find(|m| m.id == id).unwrap().latency_ms
+    };
+    let whole = latency("det").await;
+    e.designate("main", &first.detections[0]).await.unwrap();
+    e.infer_and_publish("det", &at(1), &frame_with(&bbox(WALK_AWAY[1])))
+        .await
+        .unwrap();
+    let status = e.detection_status(&["main".to_string()], 0);
+    assert_eq!(status.cameras["main"].batches.full_frame_runs, 1);
+    // The second batch ran only the crop, so it is the detector's new sample.
+    let crop = latency("det.crop").await;
+    assert!(crop > 0.0);
+    let expected = 0.2 * crop + 0.8 * whole;
+    let detector = latency("det").await;
     assert!(
-        latency("det") >= 0.9 * latency("det.crop"),
-        "detector {} ms, crop {} ms",
-        latency("det"),
-        latency("det.crop")
+        (detector - expected).abs() < 0.001 * expected,
+        "detector {detector} ms, expected {expected} ms"
     );
 }
 

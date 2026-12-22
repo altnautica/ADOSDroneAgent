@@ -336,6 +336,8 @@ INSTALL_CHECKPOINT_DIR = (
 
 DASHBOARD_PIN_PATH = ADOS_ETC_DIR / "dashboard-pin.json"
 MCP_TOKEN_PATH = ADOS_ETC_DIR / "mcp-token.json"
+# The signing key the agent holds for its own MAVLink frames (router: `signing.rs`).
+MAVLINK_SIGNING_KEY_PATH = ADOS_ETC_DIR / "mavlink-signing.key"
 WFB_KEY_DIR = ADOS_ETC_DIR / "wfb"
 CERTS_DIR = ADOS_ETC_DIR / "certs"
 SETUP_COMPLETE_PATH = _lib_base() / "setup-complete"
@@ -354,6 +356,7 @@ FACTORY_RESET_FILES: tuple[Path, ...] = (
     PAIRING_JSON,
     DASHBOARD_PIN_PATH,
     MCP_TOKEN_PATH,
+    MAVLINK_SIGNING_KEY_PATH,
     AP_PASSPHRASE_PATH,
     WFB_BIND_DRONE_KEY_PATH,
     WFB_BIND_GS_KEY_PATH,
@@ -366,6 +369,7 @@ FACTORY_RESET_FILES: tuple[Path, ...] = (
 #: Directories a factory reset empties.
 FACTORY_RESET_DIRS: tuple[Path, ...] = (
     SECRETS_DIR,
+    MESH_DIR,
     WFB_KEY_DIR,
     CERTS_DIR,
     ADOS_LOG_DIR,

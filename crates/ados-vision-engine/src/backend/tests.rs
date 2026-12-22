@@ -250,7 +250,11 @@ fn a_sidecar_that_refuses_every_inference_is_not_capable() {
         rmpv::encode::write_value(&mut body, &rmpv::Value::Map(map)).unwrap();
         body
     };
-    let replies = [answers(Some("runtime not installed")), answers(None), answers(None)];
+    let replies = [
+        answers(Some("runtime not installed")),
+        answers(None),
+        answers(None),
+    ];
     let server = std::thread::spawn(move || {
         for body in replies {
             let (mut conn, _) = listener.accept().unwrap();

@@ -17,6 +17,10 @@ const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 /// socket per request.
 const SIDECAR_LIVENESS_TTL: Duration = Duration::from_secs(3);
 
+/// How long a refused inference counts against a sidecar. It expires so a caller
+/// that infers only on a capable model tries a recovered sidecar again.
+const SIDECAR_REFUSAL_HOLD: Duration = Duration::from_secs(60);
+
 /// An IPC client to the Python accelerator sidecar. The sidecar owns the vendor
 /// NPU runtime (RKNN on Rockchip, HailoRT on a Pi AI HAT); this backend forwards
 /// `load_model` and `infer` requests to it and decodes the detection reply.
@@ -47,8 +51,9 @@ struct SidecarHealth {
     /// The most recent observation: when it was taken, and whether the sidecar
     /// answered. `None` until the first attempt.
     last: Mutex<Option<(Instant, bool)>>,
-    /// The sidecar answered the latest inference with an error.
-    refused: AtomicBool,
+    /// When the sidecar last answered an inference with an error; cleared by
+    /// the next one that succeeds.
+    refused_at: Mutex<Option<Instant>>,
 }
 
 impl SidecarHealth {
@@ -63,6 +68,19 @@ impl SidecarHealth {
             Some((at, reachable)) if at.elapsed() < SIDECAR_LIVENESS_TTL => Some(reachable),
             _ => None,
         }
+    }
+
+    /// Record what the sidecar answered an inference with.
+    fn record_answer(&self, ok: bool) {
+        *self.refused_at.lock().expect("sidecar health lock") = (!ok).then(Instant::now);
+    }
+
+    /// Whether the sidecar recently refused to infer and has not since run one.
+    fn refusing(&self) -> bool {
+        self.refused_at
+            .lock()
+            .expect("sidecar health lock")
+            .is_some_and(|at| at.elapsed() < SIDECAR_REFUSAL_HOLD)
     }
 }
 
@@ -156,15 +174,14 @@ impl VisionBackend for SidecarBackend {
     /// turns into a connect per request.
     ///
     /// A sidecar that answers inference with an error is not capable either:
-    /// its process is up, but the runtime or the device behind it is not. That
-    /// verdict holds until an inference succeeds.
+    /// its process is up, but the runtime or the device behind it is not.
     fn is_inference_capable(&self) -> bool {
         let reachable = self.health.fresh().unwrap_or_else(|| {
             let reachable = probe_sidecar(&self.socket_path);
             self.health.record(reachable);
             reachable
         });
-        reachable && !self.health.refused.load(Ordering::Relaxed)
+        reachable && !self.health.refusing()
     }
 }
 
@@ -243,7 +260,7 @@ impl LoadedModel for SidecarModel {
         // An error while the sidecar is up is its own answer: it cannot run
         // this model (no vendor runtime, no device, a model it refused).
         if self.health.fresh() == Some(true) {
-            self.health.refused.store(ran.is_err(), Ordering::Relaxed);
+            self.health.record_answer(ran.is_ok());
         }
         ran
     }
