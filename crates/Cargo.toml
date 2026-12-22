@@ -66,7 +66,7 @@ sha2 = "0.11"
 base64 = "0.23"
 # Ed25519 verify over the canonical payload hash. The `pem` feature reads the
 # same PEM/SPKI public-key files the agent ships under /etc/ados/plugin-keys.
-ed25519-dalek = { version = "2", features = ["pem"] }
+ed25519-dalek = { version = "3", features = ["pem"] }
 # .adosplug archive reader. Stored/deflate zip; the reader walks the central
 # directory, rejects traversal/symlink entries, and bounds per-entry + total
 # size before reading any payload.
@@ -77,7 +77,7 @@ ed25519-dalek = { version = "2", features = ["pem"] }
 # entries itself), so the vulnerable path is not reachable today, but this crate
 # parses operator-supplied plugin archives and a floor of "2" still permits a
 # vulnerable resolve on any host with a cold or pinned registry cache.
-zip = { version = "2.3", default-features = false, features = ["deflate"] }
+zip = { version = "9.4", default-features = false, features = ["deflate"] }
 # blake2b-8 → the 16-hex WFB key fingerprint (peer-public-half digest).
 blake2 = "0.11"
 hex = "0.4"
@@ -87,10 +87,10 @@ toml = "1.1"
 # Non-poisoning sync primitives. `lock()` yields the guard directly, so a call
 # site reads as locking rather than as error handling; already in the tree
 # transitively. Async coordination stays on `tokio::sync`.
-parking_lot = "0.12"
+parking_lot = "0.13"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process", "signal", "fs"] }
 # HTTP-only (no TLS): the REST client targets the agent on localhost:8080.
-ureq = { version = "2", default-features = false, features = ["json"] }
+ureq = { version = "3", default-features = false, features = ["json"] }
 # TUI. ratatui re-exports a matching crossterm, so the binary uses
 # `ratatui::crossterm` rather than a separately versioned crossterm dependency.
 ratatui = "0.30"
@@ -124,7 +124,7 @@ tracing-journald = "0.3"
 # the orphaned-wfb_tx bug class. Linux-only; consuming crates target-gate it.
 # `term` adds sys::termios so the installer's onboarding wizard can put the
 # controlling terminal (/dev/tty) into raw mode and restore it on exit.
-nix = { version = "0.29", default-features = false, features = ["process", "signal", "fs", "user", "term", "poll"] }
+nix = { version = "0.31", default-features = false, features = ["process", "signal", "fs", "user", "term", "poll"] }
 # /dev/shm frame-ring mapping for the vision engine. Operates on the byte
 # region the framebus contract defines; the contract itself stays OS-free.
 memmap2 = "0.9"
@@ -141,20 +141,20 @@ memmap2 = "0.9"
 embedded-graphics = "0.8"
 ab_glyph = "0.2"
 image = { version = "0.25", default-features = false, features = ["png"] }
-qrcode = "0.14"
-png = "0.17"
+qrcode = "0.15"
+png = "0.18"
 # Embedded single-writer SQLite for the durable local log/telemetry store. The
 # `bundled` feature compiles SQLite from source (no system libsqlite3), so the
 # binary cross-builds for the musl SBC target as a self-contained file. This is
 # the first database dependency in the workspace; only the logging daemon opens
 # it read-write, every other reader connects read-only.
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 # Native HTTP framework for the local query API. Pure Rust over tokio/hyper;
 # the same listener Router is served on a unix socket and a TCP port.
 axum = "0.8"
-matchit = "0.8"
-tower = "0.4"
-tower-http = { version = "0.6", features = ["trace", "cors"] }
+matchit = "0.9"
+tower = "0.5"
+tower-http = { version = "0.7", features = ["trace", "cors"] }
 # hyper 1 + the tokio glue serve the same axum Router on the trusted unix
 # socket (a per-connection accept loop) and the LAN TCP port. The http /
 # http-body-util / bytes crates carry the request/response and streaming-body
@@ -170,16 +170,16 @@ futures = { version = "0.3", default-features = false, features = ["std"] }
 # writer broadcast); keeps the live-tail handler readable.
 async-stream = "0.3"
 # Streaming compression for the export endpoint and explicit cloud-push windows.
-zstd = "0.13"
+zstd = "0.14"
 # Cross-platform host hardware read (CPU%, memory, disk, cores). The non-SBC
 # (workstation / macOS) path where `ados-logd` is not the running collector falls
 # back to this so the status surfaces report real numbers instead of zeros. Lean
 # feature set: `system` (CPU + memory) + `disk` (filesystem capacity); the
 # component/network/user collectors are unused. Already in the tree transitively.
-sysinfo = { version = "0.38", default-features = false, features = ["system", "disk"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 # PMTiles v3 archive reader for the ground station's field tile packs. Only the
 # async mmap backend: no HTTP backend, so no second reqwest enters the tree.
-pmtiles = { version = "0.25", default-features = false, features = ["mmap-async-tokio"] }
+pmtiles = { version = "0.28", default-features = false, features = ["mmap-async-tokio"] }
 
 # Dependencies build optimised in dev and test builds: tests that crunch
 # numbers run several times faster; workspace crates stay unoptimised.

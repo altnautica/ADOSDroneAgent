@@ -39,7 +39,7 @@ tokio-serial = "5.4"
 # input daemons use). The tokio feature drives the async event stream; only
 # the node-open + read loop is target-gated â€” the axis/switch â†’ channel maths
 # stays host-portable.
-evdev = { version = "0.12", features = ["tokio"] }
+evdev = { version = "0.13", features = ["tokio"] }
 
 [dev-dependencies]
 tempfile = "3"

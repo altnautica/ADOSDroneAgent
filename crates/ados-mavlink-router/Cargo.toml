@@ -41,13 +41,13 @@ tracing-subscriber = { workspace = true }
 time = { version = "0.3", features = ["std", "formatting"] }
 # SHA-256 for the MAVLink 2 signature on agent-originated frames.
 sha2 = { workspace = true }
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 # Explicit SO_RCVBUF on the aux-uplink socket, so the relay-proxy Request lane's
 # burst tolerance is this crate's own contract rather than a side effect of the
 # installer's video sysctl. socket2 is pure Rust (libc only, no C build), so it
 # cross-compiles to the musl SBC target cleanly.
-socket2 = { version = "0.5", features = ["all"] }
+socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
 tempfile = "3"
