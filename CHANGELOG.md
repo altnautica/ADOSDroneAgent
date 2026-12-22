@@ -8,13 +8,35 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [0.127.0] - 2026-12-22
 
+The userspace radio changes in this version were tested without radios. They
+have not been tried over the air.
+
+### Added
+- The dashboard and the cockpit share one set of cards, rows, meters and bars, with a home page for every profile: drone, ground station, compute node, workstation and visor. Pages use the full width.
+- Dashboard settings for the radio, the camera, the video recorder, the kiosk and MCP tokens. The terminal UI gains recording, kiosk and log store pages.
+- `servo_outputs` in the vehicle state: what the flight controller drives on each output port. Both web apps show it as bars and mark an output nobody drives.
+- Extensions can add a tab to a node's home page (`contributes.node_home_tabs`, slot `node.home`, capability `ui.slot.node-home`). An extension that uses it needs this version.
+- Services report their liveness to systemd, so a stuck control front, pilot link, input or display service is restarted.
+
 ### Changed
 - `video.wfb.hop_set` defaults to channels 149, 157 and 165 (was 149, 153, 157, 161, 165). Keyed hopping is refused when the set lacks the rendezvous channel.
 - Keyed hopping starts on both ends in the same slot, once each has told the other that it hears it; both ends need this version. The ground follows the drone's slot clock by the largest of its last eight clock samples.
 - On the userspace radio path adaptive MCS moves the video only: control and aux frames keep the configured MCS and go ahead of queued video.
 - The installer fetches the userspace radio driver only where `video.wfb.backend` is `userspace` or `--artifacts` carries it, so other long-range installs no longer end degraded. The driver's unit has a CPU weight in place of the 40 % quota.
+- The mission route is served once per revision instead of in every state snapshot, so telemetry stays small on a full mission.
+- Enabling the swarm is refused while the vehicle is armed. A mission launch is refused when the vehicle holds no mission (`no_mission`).
+- Cellular data is off until it is switched on; saving only the APN or the data cap no longer turns it on.
+- Joining Wi-Fi reports its result, and leaving a network answers 500 `E_WIFI_LEAVE_FAILED` when the disconnect fails.
+- Factory reset also clears the MAVLink signing key, the mesh key and the mesh identity.
 
 ### Fixed
+- A position older than 5 s is no longer shown as live in the web apps, the terminal UI or the LoRa beacon.
+- Values the agent has not read show as not reported instead of 0, and readings go dark when the agent stops answering.
+- Command sockets, the event hub, the LoRa bridge, the GNSS pulse and profile detection keep retrying after a failure instead of stopping.
+- A locked log database or a full disk no longer sets the history aside, and an interrupted migration leaves the old database usable.
+- The installer reports an error when it cannot write the config, the profile or the host identity, and keeps the last working vision build when a new one does not run.
+- An accelerator that refuses every inference is no longer listed as capable; it is tried again after a minute.
+- MSP settings: a cleared or out-of-range number is refused, and a link failure during the read shows an error instead of a shorter list.
 - Userspace radio path: a request to a radio driver that went away fails at once instead of waiting forever, and a client that ends frees its adapter.
 - Userspace radio path: the injected bytes and drops of a transmit plane follow the radio's own counters, so a dead transmitter no longer looks healthy. Unplugging another adapter no longer takes the video link down.
 - Ground station: when the radio driver refuses the region, the adapter is neither tuned nor powered. A replugged adapter or a restarted driver is picked up on the next tune, and the receive status reports `radiod_version`.
