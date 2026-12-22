@@ -33,6 +33,7 @@ seam crates/ados-swarmbus/src/bus.rs
 seam crates/ados-swarmbus/src/schedule.rs
 
 allow crates/ados-pilot/src/runtime/mav_link.rs tokio::time::sleep( -- the MAVLink socket reconnect backoff is real time
+allow crates/ados-pilot/src/events.rs Instant::now() -- the retry test measures its fixed pace on tokio's paused clock
 allow crates/ados-plugin-host/src/pilot_client.rs Instant::now() -- pilot link liveness (ALIVE) is real time
 allow crates/ados-plugin-host/src/pilot_client.rs tokio::time::sleep( -- pilot socket reconnect backoff is real time
 allow crates/ados-mavlink-router/src/connection/swarm_setpoint/control.rs tokio::time::sleep( -- swarm socket reconnect backoff is real time
