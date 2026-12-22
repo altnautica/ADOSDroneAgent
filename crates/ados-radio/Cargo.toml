@@ -56,9 +56,9 @@ bytes = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 # The ground bind without a TUN device: a userspace IPv4/TCP endpoint over the
 # bind tunnel, and the gzip/tar/base64 bundle the bind hands the drone.
-smoltcp = { version = "0.12", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp"], optional = true }
+smoltcp = { version = "0.14", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp"], optional = true }
 flate2 = { workspace = true, optional = true }
-sha1 = { version = "0.10", optional = true }
+sha1 = { version = "0.11", optional = true }
 base64 = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
