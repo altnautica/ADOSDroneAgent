@@ -4,11 +4,14 @@
 //! kept for rollback). `--artifacts <dir>` supplies a locally built
 //! `ados-radiod` with its `.sha256` instead, as for every other binary.
 //!
-//! Optional, on the profiles with a long-range radio: the driver's unit is
-//! masked unless `video.wfb.backend` is `userspace` (the systemd step's
-//! reconcile), so a node that cannot fetch it keeps its kernel link and
-//! reports the install degraded rather than failed. The unit file and the
-//! adapter's udev rule ship in `data/` and are deployed with the rest.
+//! Only a node that runs the driver gets it: one on a profile with a
+//! long-range radio whose `video.wfb.backend` is `userspace` (the choice the
+//! systemd step's reconcile unmasks the unit on), or one handed a local build.
+//! Every other node skips the step, and a node switched to `userspace` later
+//! takes the binary on its next installer run. Optional: a node that wants the
+//! driver and cannot fetch it reports the install degraded rather than failed.
+//! The unit file and the adapter's udev rule ship in `data/` and are deployed
+//! with the rest.
 
 use std::path::{Path, PathBuf};
 
@@ -59,21 +62,25 @@ pub fn sums_line<'a>(sums: &'a str, asset: &str) -> Option<&'a str> {
     })
 }
 
+/// The locally built driver in an `--artifacts` directory, if it carries one.
+fn local_build(artifacts: Option<&Path>) -> Option<PathBuf> {
+    artifacts
+        .map(|dir| dir.join("ados-radiod"))
+        .filter(|p| p.is_file())
+}
+
 /// Fetch (or take from `--artifacts`) and verify the binary into `staged`,
 /// with its sidecar beside it. `Ok(false)` when the installed binary already
 /// matches, so nothing needs placing.
 fn stage(ctx: &Ctx, version: &str, target: &str, staged: &Path) -> anyhow::Result<bool> {
     let sidecar = PathBuf::from(format!("{}.sha256", staged.display()));
-    if let Some(dir) = ctx.artifacts.as_deref() {
-        let local = dir.join("ados-radiod");
-        if local.is_file() {
-            std::fs::copy(&local, staged)?;
-            std::fs::copy(dir.join("ados-radiod.sha256"), &sidecar).map_err(|_| {
-                anyhow::anyhow!("--artifacts carries ados-radiod without ados-radiod.sha256")
-            })?;
-            verify::verify_sha256(staged, &sidecar)?;
-            return Ok(true);
-        }
+    if let Some(local) = local_build(ctx.artifacts.as_deref()) {
+        std::fs::copy(&local, staged)?;
+        std::fs::copy(local.with_extension("sha256"), &sidecar).map_err(|_| {
+            anyhow::anyhow!("--artifacts carries ados-radiod without ados-radiod.sha256")
+        })?;
+        verify::verify_sha256(staged, &sidecar)?;
+        return Ok(true);
     }
     let base = format!("{RELEASE_BASE}/v{version}");
     let name = asset(target);
@@ -95,25 +102,19 @@ fn stage(ctx: &Ctx, version: &str, target: &str, staged: &Path) -> anyhow::Resul
 /// The userspace radio driver's binary.
 pub struct Radiod;
 
-impl Step for Radiod {
-    fn id(&self) -> &str {
-        "radiod"
-    }
-    fn requires(&self) -> &[&str] {
-        // `venv_agent` resolves the source tree that holds the version pin.
-        &["venv_agent"]
-    }
-    fn checkpoint(&self) -> Option<&str> {
-        // Every install and upgrade re-checks the pin: a new agent release
-        // that moves the pin must land the matching driver.
-        None
-    }
-    fn kind(&self) -> StepKind {
-        StepKind::Optional
-    }
-    fn run(&self, ctx: &mut Ctx) -> StepOutcome {
+impl Radiod {
+    /// The step against the node config at `config`.
+    fn install(&self, ctx: &Ctx, config: &Path) -> StepOutcome {
         if !ctx.has_long_range_radio() {
             tracing::info!(profile = %ctx.profile, "radio driver skipped (no long-range radio for this device)");
+            return StepOutcome::Skipped;
+        }
+        let backend = ados_config::radio_backend::choice(config);
+        if !backend.runs_radio_driver() && local_build(ctx.artifacts.as_deref()).is_none() {
+            tracing::info!(
+                backend = backend.as_wire(),
+                "radio driver skipped (video.wfb.backend does not run it)"
+            );
             return StepOutcome::Skipped;
         }
         let Some(target) = target(env::arch()) else {
@@ -154,9 +155,67 @@ impl Step for Radiod {
     }
 }
 
+impl Step for Radiod {
+    fn id(&self) -> &str {
+        "radiod"
+    }
+    fn requires(&self) -> &[&str] {
+        // `venv_agent` resolves the source tree that holds the version pin.
+        &["venv_agent"]
+    }
+    fn checkpoint(&self) -> Option<&str> {
+        // Every install and upgrade re-checks the pin: a new agent release
+        // that moves the pin must land the matching driver.
+        None
+    }
+    fn kind(&self) -> StepKind {
+        StepKind::Optional
+    }
+    fn run(&self, ctx: &mut Ctx) -> StepOutcome {
+        self.install(ctx, Path::new(env::CONFIG_YAML))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::checkpoint::Checkpoint;
+
+    /// The step on a drone with `backend` configured, a source tree without a
+    /// driver pin (so a run that is not skipped stops before the network), and
+    /// optionally a local build of the driver.
+    fn outcome(backend: &str, local_build: bool) -> StepOutcome {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.yaml");
+        std::fs::write(&config, format!("video:\n  wfb:\n    backend: {backend}\n")).unwrap();
+        let artifacts = dir.path().join("artifacts");
+        std::fs::create_dir(&artifacts).unwrap();
+        if local_build {
+            std::fs::write(artifacts.join("ados-radiod"), b"driver").unwrap();
+        }
+        let mut ctx = Ctx::for_test(Checkpoint::with_root(dir.path()));
+        ctx.profile = "drone".into();
+        ctx.install_rtl8812eu = true;
+        ctx.source_dir = Some(dir.path().to_path_buf());
+        ctx.artifacts = Some(artifacts);
+        Radiod.install(&ctx, &config)
+    }
+
+    #[test]
+    fn a_node_that_does_not_run_the_driver_skips_it() {
+        for backend in ["kernel", "auto"] {
+            let got = outcome(backend, false);
+            assert!(matches!(got, StepOutcome::Skipped), "{backend}: {got:?}");
+        }
+    }
+
+    #[test]
+    fn the_userspace_backend_or_a_local_build_installs_it() {
+        for (backend, local_build) in [("userspace", false), ("kernel", true)] {
+            let got = outcome(backend, local_build);
+            assert!(matches!(got, StepOutcome::Failed(_)), "{backend}: {got:?}");
+        }
+    }
 
     #[test]
     fn release_targets_cover_the_supported_arches() {

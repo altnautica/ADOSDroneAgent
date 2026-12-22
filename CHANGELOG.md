@@ -6,6 +6,21 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.127.0] - 2026-12-22
+
+### Changed
+- `video.wfb.hop_set` defaults to channels 149, 157 and 165 (was 149, 153, 157, 161, 165). Keyed hopping is refused when the set lacks the rendezvous channel.
+- Keyed hopping starts on both ends in the same slot, once each has told the other that it hears it; both ends need this version. The ground follows the drone's slot clock by the largest of its last eight clock samples.
+- On the userspace radio path adaptive MCS moves the video only: control and aux frames keep the configured MCS and go ahead of queued video.
+- The installer fetches the userspace radio driver only where `video.wfb.backend` is `userspace` or `--artifacts` carries it, so other long-range installs no longer end degraded. The driver's unit has a CPU weight in place of the 40 % quota.
+
+### Fixed
+- Userspace radio path: a request to a radio driver that went away fails at once instead of waiting forever, and a client that ends frees its adapter.
+- Userspace radio path: the injected bytes and drops of a transmit plane follow the radio's own counters, so a dead transmitter no longer looks healthy. Unplugging another adapter no longer takes the video link down.
+- Ground station: when the radio driver refuses the region, the adapter is neither tuned nor powered. A replugged adapter or a restarted driver is picked up on the next tune, and the receive status reports `radiod_version`.
+- A channel the survey adapter may not tune no longer ends the survey.
+- The mesh share of a shared adapter sends at the start of its window and stays inside it, so a 5 % share no longer starves.
+
 ## [0.126.4] - 2026-12-17
 
 ### Added
