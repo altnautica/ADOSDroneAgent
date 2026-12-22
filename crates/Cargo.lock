@@ -26,7 +26,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "ados-capabilities-codegen"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "hex",
  "quick-xml",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "ados-clock-service"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-clock",
  "ados-config",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "ados-config"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-macpin",
  "ados-protocol",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "ados-config-tunnel"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-mavlink-tunnel",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-control-core",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-core"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-flight"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-control-core",
  "ados-protocol",
@@ -219,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-gs"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-control-core",
@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "ados-control-plugins"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-control-core",
@@ -286,7 +286,7 @@ dependencies = [
 
 [[package]]
 name = "ados-crsf"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-crsf-codec",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "ados-display"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ab_glyph",
  "ados-config",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "ados-gnss"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-positioning",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "ados-gpio"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-protocol",
  "anyhow",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "ados-groundlink"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-plugin-host",
@@ -427,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "ados-hal-probe"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-protocol",
  "base64 0.23.1",
@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "ados-hid"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-hmi",
@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "ados-installer"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "ados-linkd"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-groundlink",
  "ados-mavlink-router",
@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "ados-logd"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "ados-lora-service"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-gpio",
@@ -607,7 +607,7 @@ dependencies = [
 
 [[package]]
 name = "ados-mavlink-router"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-clock",
  "ados-config",
@@ -644,7 +644,7 @@ dependencies = [
 
 [[package]]
 name = "ados-net"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -675,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "ados-pilot"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-pilot",
@@ -697,14 +697,14 @@ dependencies = [
 
 [[package]]
 name = "ados-planning"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "ados-plugin-host"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
@@ -754,7 +754,7 @@ dependencies = [
 
 [[package]]
 name = "ados-proc"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "nix 0.29.0",
  "tempfile",
@@ -765,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "ados-protocol"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-swarm",
  "base64 0.23.1",
@@ -794,7 +794,7 @@ dependencies = [
 
 [[package]]
 name = "ados-radio"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sdk"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-plugin-host",
  "ados-protocol",
@@ -866,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sensorbus"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-protocol",
  "bytes",
@@ -898,7 +898,7 @@ dependencies = [
 
 [[package]]
 name = "ados-sensorhub-service"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-clock",
  "ados-config",
@@ -918,7 +918,7 @@ dependencies = [
 
 [[package]]
 name = "ados-supervisor"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
@@ -955,7 +955,7 @@ dependencies = [
 
 [[package]]
 name = "ados-swarmbus"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-protocol",
@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "ados-tailscale"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-proc",
  "ados-protocol",
@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "ados-time"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-protocol",
@@ -1017,7 +1017,7 @@ dependencies = [
 
 [[package]]
 name = "ados-tui"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-proc",
  "ados-protocol",
@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "ados-video"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-hal-probe",
@@ -1062,14 +1062,14 @@ dependencies = [
 
 [[package]]
 name = "ados-vision"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-protocol",
 ]
 
 [[package]]
 name = "ados-vision-engine"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "ados-config",
  "ados-proc",
@@ -1098,7 +1098,7 @@ dependencies = [
 
 [[package]]
 name = "ados-wfb-engine"
-version = "0.127.0"
+version = "0.127.2"
 dependencies = [
  "argon2",
  "chacha20",

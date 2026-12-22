@@ -14,7 +14,9 @@ mod route;
 mod topic_glob;
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+#[cfg(unix)]
+use std::sync::OnceLock;
 
 use rmpv::Value;
 use tokio::sync::broadcast;
@@ -51,14 +53,16 @@ pub struct Event {
     pub payload: Value,
 }
 
-/// An event as the bus carries it: with the line the export socket writes for
-/// it, encoded once by the first subscriber that forwards it.
+/// An event as the bus carries it: with the line the export socket (Unix only)
+/// writes for it, encoded once by the first subscriber that forwards it.
 #[derive(Debug)]
 pub struct BusEvent {
     event: Event,
+    #[cfg(unix)]
     export_line: OnceLock<Vec<u8>>,
 }
 
+#[cfg(unix)]
 impl BusEvent {
     /// The export line, from `encode` on the first call.
     pub(crate) fn export_line(&self, encode: impl FnOnce(&Event) -> Vec<u8>) -> &[u8] {
@@ -106,6 +110,7 @@ impl EventBus {
     pub fn publish(&self, event: Event) -> usize {
         let event = BusEvent {
             event,
+            #[cfg(unix)]
             export_line: OnceLock::new(),
         };
         self.tx.send(Arc::new(event)).unwrap_or(0)

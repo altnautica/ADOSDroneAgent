@@ -6,7 +6,7 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.127.1] - 2026-12-22
+## [0.127.2] - 2026-12-22
 
 The userspace radio changes in this version were tested without radios. They
 have not been tried over the air.
