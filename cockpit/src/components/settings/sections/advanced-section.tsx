@@ -1,6 +1,6 @@
-// Advanced: the structured logger's level, applied on selection, and the HAL
-// board override, applied behind a guard because a wrong slug can disable
-// peripherals. Both go through the batch apply endpoint (residual Python).
+// Advanced: the log level, applied on selection, and the board override,
+// applied behind a guard because a wrong board name can disable peripherals.
+// Both go through the batch apply endpoint (residual Python).
 
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import { SelectSettingRow, TextSettingRow } from "@/components/ui/setting-row";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import {
   LOG_LEVELS,
+  LOG_LEVEL_LABEL,
   boardOverrideFrom,
   canApplyOverride,
   logLevelChange,
@@ -19,7 +20,7 @@ import {
   type LogLevel,
 } from "@ados/web-shared/settings/advanced.ts";
 import { sectionVerdict } from "@ados/web-shared/settings/apply-form.ts";
-import { useConfigStore } from "@/stores/config-store";
+import { noteSaved, useConfigStore } from "@/stores/config-store";
 import { postApply } from "@ados/web-shared/api/apply-actions.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
 import "@ados/web-shared/i18n.ts";
@@ -62,7 +63,8 @@ export function AdvancedSection() {
       const res = await postApply({ advanced: change });
       const verdict = sectionVerdict(res, "advanced");
       if (verdict.ok) {
-        toast.ok(verdict.message ?? t("settingsMore.advanced.logLevelSet", { level: next }));
+        noteSaved("logging.level");
+        toast.ok(verdict.message ?? t("settingsMore.advanced.logLevelSet", { level: t(LOG_LEVEL_LABEL[next]) }));
       } else {
         setLevel(previous);
         toast.err(verdict.message ?? t("settingsMore.advanced.logLevelFailed"));
@@ -96,19 +98,22 @@ export function AdvancedSection() {
   };
 
   if (!ready) return <EmptyNote>{t("cockpit.settingsSections.loading")}</EmptyNote>;
+  if (config == null) return <EmptyNote>{t("settingsMore.advanced.readFailed")}</EmptyNote>;
 
   const draftCheck = overrideRequest(override);
   const shownError = validationError ?? (draftCheck.ok ? null : draftCheck.error);
 
   return (
     <div className="flex flex-col gap-[0.6rem]">
-      <SectionGroup title={t("settingsMore.advanced.logLevel")}>
+      <SectionGroup>
         <SelectSettingRow
           title={t("settingsMore.advanced.logLevel")}
           summary={t("settingsMore.advanced.logLevelHint")}
           options={LOG_LEVELS}
           value={level}
+          optionLabel={(l) => t(LOG_LEVEL_LABEL[l])}
           onSelect={(v) => void applyLevel(v)}
+          configKey="logging.level"
         />
       </SectionGroup>
 

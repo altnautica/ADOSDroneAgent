@@ -147,7 +147,7 @@ export function ActionButton({
 }) {
   const style =
     variant === "danger"
-      ? "bg-err/20 text-err hover:bg-err/30 active:bg-err/40"
+      ? "bg-err/15 text-err hover:bg-err/25 active:bg-err/40"
       : variant === "primary"
         ? "bg-primary text-primary-foreground hover:brightness-95 active:brightness-90"
         : "bg-input text-surface-foreground hover:bg-muted active:bg-muted";

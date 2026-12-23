@@ -23,11 +23,10 @@ describe("swarm settings fields", () => {
     expect([...SWARM_MODES]).toEqual(swarm.mode.enum);
   });
 
-  it("keeps the repulsion radius above the hard floor and confirms separation writes", () => {
+  it("keeps the repulsion radius above the hard floor", () => {
     expect(separationOrderOk(8, 4)).toBe(true);
     expect(separationOrderOk(4, 4)).toBe(false);
     expect(separationOrderOk(undefined, 4)).toBe(true);
     expect(page).toContain("check={(n) => (separationOrderOk(n, hard) ? null : orderError)}");
-    expect(page.match(/confirm=\{confirm\}/g)).toHaveLength(2);
   });
 });

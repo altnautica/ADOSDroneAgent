@@ -6,7 +6,7 @@
 import { useCallback } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
-import { EmptyNote, Row, StaleBadge } from "@/components/ui/data";
+import { EmptyNote, ErrorNote, Row, StaleBadge } from "@/components/ui/data";
 import { ListItem } from "@/components/ui/list-item";
 import {
   DISPLAY_OPTIONS_PATH,
@@ -43,7 +43,7 @@ function DisplayOverlays() {
 
   if (!opts.ready) return <EmptyNote>{t("settings.display.loading")}</EmptyNote>;
   if (opts.status === 501 && opts.data == null) return <ResidualMissingNote />;
-  if (opts.data == null) return <EmptyNote>{opts.error}</EmptyNote>;
+  if (opts.data == null) return <ErrorNote onRetry={opts.refresh}>{t("io.display.readFailed")}</ErrorNote>;
 
   const rows = displayRows(opts.data);
   const active = activeDisplayId(opts.data);

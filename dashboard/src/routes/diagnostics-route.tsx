@@ -18,10 +18,11 @@ import { useNow } from "@/hooks/use-now";
 import { useResource } from "@/hooks/use-resource";
 import { liveData } from "@ados/web-shared/ui/freshness.ts";
 import { serviceStateLabel, serviceStateTone, tempSensorLabel } from "@ados/web-shared/state-labels.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { fmtNum } from "@ados/web-shared/format.ts";
+import { restartService } from "@ados/web-shared/api/services.ts";
 import { rebootAgent } from "@ados/web-shared/api/setup-actions.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { useRestartStore } from "@/stores/restart-store";
 import { useUiStore } from "@/stores/ui-store";
 
 const SYSTEM_POLL_MS = 5_000;
@@ -47,14 +48,6 @@ interface SystemSnapshot {
   disk_percent: number | null;
   temperatures: Record<string, number>;
   available?: boolean;
-}
-
-// The restart route answers HTTP 200 for every outcome; the body's `status`
-// carries the verdict (an unknown unit, a systemctl failure, a timeout and an
-// unconfirmed restart are all `status: "error"`).
-interface RestartResult {
-  status: string;
-  message?: string;
 }
 
 function pct(v: number | null | undefined): string {
@@ -87,6 +80,7 @@ export function DiagnosticsRoute() {
   const sysData = liveData(sys, SYSTEM_POLL_MS, now);
   const heartbeat = useHeartbeat();
   const beginRestart = useUiStore((s) => s.beginRestart);
+  const noteRestarted = useRestartStore((s) => s.restarted);
   const svcData = liveData(services, SERVICES_POLL_MS, now);
 
   const items: ServiceEntry[] = Array.isArray(svcData)
@@ -103,17 +97,15 @@ export function DiagnosticsRoute() {
     | null
   >(null);
 
-  async function restartService(name: string) {
+  async function restart(name: string) {
     setBusy(`restart:${name}`);
     try {
-      const res = await apiFetch<RestartResult>(
-        `/api/services/${encodeURIComponent(name)}/restart`,
-        { method: "POST" },
-      );
-      if (res.status === "ok") {
-        toast.ok(res.message || t("diagnostics.services.restarted", { name }));
+      const verdict = await restartService(name);
+      if (verdict.ok) {
+        noteRestarted(name);
+        toast.ok(verdict.message ?? t("diagnostics.services.restarted", { name }));
       } else {
-        toast.err(t("diagnostics.services.notRestarted", { name }), res.message);
+        toast.err(t("diagnostics.services.notRestarted", { name }), verdict.message ?? undefined);
       }
       services.refetch();
     } catch (err) {
@@ -337,7 +329,7 @@ export function DiagnosticsRoute() {
         destructive
         onConfirm={async () => {
           if (confirm?.kind === "restart-service") {
-            await restartService(confirm.name);
+            await restart(confirm.name);
           }
         }}
       />

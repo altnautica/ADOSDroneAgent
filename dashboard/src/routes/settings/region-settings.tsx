@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
-import { RiskBadge } from "@/components/settings/risk-badge";
 import { SettingHead } from "@/components/settings/setting-head";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
@@ -12,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { RadioCardGroup } from "@/components/ui/radio-card-group";
 import { useConfig } from "@/hooks/use-config";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
+import { noteSaved } from "@/stores/restart-store";
 import {
   COMMON_REGIONS,
   modeFromConfig,
@@ -98,6 +98,7 @@ export function RegionSettings() {
             ? t("settings.region.restartNote")
             : undefined,
         );
+        if (restart) noteSaved("network.regulatory.mode");
         await Promise.all([
           qc.invalidateQueries({ queryKey: ["setup-status"] }),
           qc.invalidateQueries({ queryKey: ["config"] }),
@@ -154,7 +155,7 @@ export function RegionSettings() {
       </Card>
 
       {mode === "unrestricted" && (
-        <div className="card-grid-full rounded-lg bg-warn/10 px-4 py-3 text-sm">
+        <div className="card-grid-full rounded-lg border border-warn/40 bg-warn/5 px-4 py-3 text-sm">
           <span className="font-medium text-warn">{t("settings.region.unrestrictedBannerTitle")}</span>{" "}
           <span className="text-muted-foreground">
             {t("settings.region.unrestrictedBannerBody")}
@@ -164,9 +165,7 @@ export function RegionSettings() {
 
       <Card className="card-grid-full">
         <CardContent className="space-y-2 pt-4">
-        <SettingHead title={t("settings.region.operatingRegion")}>
-          <RiskBadge tone="manual" />
-        </SettingHead>
+        <SettingHead title={t("settings.region.operatingRegion")} />
         <RadioCardGroup
           value={mode}
           onChange={(v) => setMode(v)}

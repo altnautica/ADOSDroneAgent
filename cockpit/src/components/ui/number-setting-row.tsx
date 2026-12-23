@@ -27,6 +27,7 @@ export interface NumberSettingRowProps {
   max: number;
   step?: number;
   summary?: ReactNode;
+  configKey?: string;
   enabled?: boolean;
   format?: (value: number) => string;
   decrementLabel?: string;
@@ -41,6 +42,7 @@ export function NumberSettingRow({
   max,
   step = 1,
   summary,
+  configKey,
   enabled = true,
   format = String,
   decrementLabel,
@@ -115,7 +117,7 @@ export function NumberSettingRow({
   );
 
   return (
-    <SettingRow title={title} summary={summary} enabled={enabled}>
+    <SettingRow title={title} summary={summary} configKey={configKey} enabled={enabled}>
       <div
         className="flex items-center gap-[0.3rem]"
         onKeyDown={(e) => {

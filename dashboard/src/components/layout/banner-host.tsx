@@ -10,6 +10,7 @@ import { useWfb } from "@/hooks/use-wfb";
 import { buildBanners } from "@ados/web-shared/api/banners.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 import { radioFleetApplyOf } from "@ados/web-shared/hud/status-pill.ts";
+import { PendingRestartBanner } from "@/components/layout/pending-restart-banner";
 import { RestartBanner } from "@/components/layout/restart-banner";
 import { SetupNeededBanner } from "@/components/layout/setup-needed-banner";
 import { useUiStore } from "@/stores/ui-store";
@@ -50,6 +51,7 @@ export function BannerHost() {
     <div className="px-4 lg:px-6 pt-3 space-y-2 empty:hidden">
       <SetupNeededBanner />
       <RestartBanner />
+      <PendingRestartBanner />
       {banners.map((b) => {
         const Icon = b.severity === "err" ? AlertCircle : AlertTriangle;
         return (

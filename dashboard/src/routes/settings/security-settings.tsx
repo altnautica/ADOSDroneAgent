@@ -141,10 +141,6 @@ export function SecuritySettings() {
               label={t("settingsMore.security.wsEnforceLabel")}
               hint={t("settingsMore.security.wsEnforceHint")}
               value={config.data?.mavlink?.ws_proxy_enforce_auth}
-              confirm={(next) => ({
-                title: next ? t("settingsMore.security.wsEnforceConfirmTitle") : t("settingsMore.security.wsDisableTitle"),
-                description: next ? t("settingsMore.security.wsEnforceConfirmBody") : t("settingsMore.security.wsDisableBody"),
-              })}
             />
             <div className="border-t border-border pt-5">
               <ConfigToggle
@@ -152,10 +148,6 @@ export function SecuritySettings() {
                 label={t("settingsMore.security.hmacLabel")}
                 hint={t("settingsMore.security.hmacHint")}
                 value={security.hmac_enabled}
-                confirm={(next) => ({
-                  title: next ? t("settingsMore.security.hmacOnTitle") : t("settingsMore.security.hmacOffTitle"),
-                  description: next ? t("settingsMore.security.hmacOnBody") : t("settingsMore.security.hmacOffBody"),
-                })}
               />
             </div>
             <div className="border-t border-border pt-5">
@@ -164,10 +156,6 @@ export function SecuritySettings() {
                 label={t("settingsMore.security.setupTokenLabel")}
                 hint={t("settingsMore.security.setupTokenHint")}
                 value={security.setup_token_required}
-                confirm={(next) => ({
-                  title: next ? t("settingsMore.security.setupTokenOnTitle") : t("settingsMore.security.setupTokenOffTitle"),
-                  description: next ? t("settingsMore.security.setupTokenOnBody") : t("settingsMore.security.setupTokenOffBody"),
-                })}
               />
             </div>
           </CardContent>

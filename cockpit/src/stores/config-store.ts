@@ -5,16 +5,19 @@
 // poll keeps it honest against a change made elsewhere (GCS / CLI); every write
 // refreshes it so a saved leaf reflects the persisted value on the next read.
 //
-// The reboot-pending set lives here too (persisted to localStorage so it
-// survives a kiosk reload) and auto-clears once the box's uptime shows it has
-// actually rebooted — the honest surface: the banner never lies about a
-// reboot-gated change being live, and never lingers after the reboot happened.
+// The set of paths that wait for a restart lives here too (persisted to
+// localStorage so it survives a kiosk reload). It clears once the services
+// that read them restarted, or the box's uptime shows it has rebooted: the
+// banner never says a held change is live, and never lingers after it is.
 
 import { useEffect } from "react";
 import { create } from "zustand";
 
 import { getConfig } from "@/lib/api";
 import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { loadConfigSchema } from "@ados/web-shared/config-schema.ts";
+import i18n from "@ados/web-shared/i18n.ts";
+import { restartPlan } from "@ados/web-shared/settings/restart.ts";
 import type { AgentConfig } from "@/lib/types";
 import { useReachStore } from "@/stores/reach-store";
 
@@ -83,13 +86,17 @@ interface ConfigState {
   ready: boolean;
   stale: boolean;
   error: string | null;
-  /** Dot-paths written this session that need a reboot to take effect. */
+  /** Dot-paths written this session that wait for a restart. */
   pendingRebootPaths: string[];
   /** Epoch ms the first pending path was recorded (for the uptime auto-clear). */
   pendingRebootSince: number | null;
+  /** Services restarted since the last of them was written. */
+  restartedUnits: string[];
 
   refresh: () => Promise<void>;
   write: (key: string, value: string) => Promise<WriteResult>;
+  /** Record that one service restarted, so what waited for it alone is done. */
+  serviceRestarted: (name: string) => void;
   clearReboot: () => void;
   /** Clear the banner once the agent's uptime proves it rebooted after we
    *  flagged the change. `uptimeSeconds` comes from the GS status composite. */
@@ -103,6 +110,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   error: null,
   pendingRebootPaths: loadPaths(),
   pendingRebootSince: loadSince(),
+  restartedUnits: [],
 
   refresh: async () => {
     try {
@@ -150,9 +158,12 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
     }
   },
 
+  serviceRestarted: (name) =>
+    set((s) => (s.pendingRebootPaths.length === 0 ? s : { restartedUnits: [...s.restartedUnits, name] })),
+
   clearReboot: () => {
     persistReboot([], null);
-    set({ pendingRebootPaths: [], pendingRebootSince: null });
+    set({ pendingRebootPaths: [], pendingRebootSince: null, restartedUnits: [] });
   },
 
   maybeAutoClearReboot: (uptimeSeconds) => {
@@ -166,16 +177,34 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   },
 }));
 
-/** Record that `dotpath` was written and needs a reboot to take effect. Kept
- *  outside the store object so a caller (the editor) can flag without threading
- *  the setter through props. */
+/** Record that `dotpath` was written and waits for a restart. Kept outside the
+ *  store object so a caller (the editor) can flag without threading the setter
+ *  through props. */
 export function markRebootPending(dotpath: string): void {
   const { pendingRebootPaths, pendingRebootSince } = useConfigStore.getState();
-  if (pendingRebootPaths.includes(dotpath)) return;
-  const paths = [...pendingRebootPaths, dotpath];
+  const paths = pendingRebootPaths.includes(dotpath) ? pendingRebootPaths : [...pendingRebootPaths, dotpath];
   const since = pendingRebootSince ?? Date.now();
   persistReboot(paths, since);
-  useConfigStore.setState({ pendingRebootPaths: paths, pendingRebootSince: since });
+  // A service restarted before this write has not read it.
+  useConfigStore.setState({ pendingRebootPaths: paths, pendingRebootSince: since, restartedUnits: [] });
+}
+
+/** Remember a saved key when the agent says a restart applies it. Without the
+ *  schema nothing is known to wait, so nothing is claimed. */
+export function noteSaved(dotpath: string): void {
+  loadConfigSchema()
+    .then((schema) => {
+      const plan = restartPlan(schema, [dotpath], null);
+      if (plan.node || plan.units.length > 0) markRebootPending(dotpath);
+    })
+    .catch(() => undefined);
+}
+
+/** Why a write did not land, in words. */
+export function saveError(result: WriteResult): string {
+  return result.error
+    ? i18n.t("cockpit.settingsSections.saveFailed", { error: result.error })
+    : i18n.t("cockpit.settingsSections.leaf.writeFailed");
 }
 
 // ── ref-counted background poll ──────────────────────────────────────────────

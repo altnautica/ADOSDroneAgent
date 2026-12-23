@@ -44,11 +44,6 @@ export function RadioSettingsCard() {
               hint={t("settings.radio.fleetIdHint")}
               value={wfb.fleet_id}
               min={1}
-              confirm={{
-                title: t("settings.radio.fleetIdConfirmTitle"),
-                description: t("settings.radio.fleetIdConfirmBody"),
-                confirmLabel: t("settings.radio.fleetIdConfirm"),
-              }}
             />
             <StatRow
               label={t("settings.radio.slot")}
@@ -63,11 +58,6 @@ export function RadioSettingsCard() {
               hint={t("settings.radio.bandHint")}
               value={wfb.band}
               options={BANDS.map(([value, key]) => ({ value, label: t(key) }))}
-              confirm={{
-                title: t("settings.radio.bandConfirmTitle"),
-                description: t("settings.radio.bandConfirmBody"),
-                confirmLabel: t("settings.radio.bandConfirm"),
-              }}
             />
             <ConfigToggle
               configKey="video.wfb.auto_hop_enabled"

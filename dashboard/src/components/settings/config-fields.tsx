@@ -6,6 +6,10 @@
 // rendered value is the read-back, not the optimistic guess; on failure it
 // rolls back to the previous value. Unknown reads unknown — a control seeds its
 // draft from the live value and shows nothing it did not read.
+//
+// What a key needs besides its value comes from the key itself: the question
+// asked before a risky write (`askFirst`) and the mark naming the service that
+// has to restart before the change applies (`restartNote`).
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -19,9 +23,44 @@ import { SettingHead } from "@/components/settings/setting-head";
 import { toggleView } from "@/lib/config-toggle";
 import { useConfig } from "@/hooks/use-config";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
+import { noteSaved } from "@/stores/restart-store";
 import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
 import { numberBound, useConfigSchema } from "@ados/web-shared/config-schema.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { askFirst, type Question } from "@ados/web-shared/settings/ask-first.ts";
+import { restartNote } from "@ados/web-shared/settings/restart.ts";
+
+/** Under a setting: which restart applies a change to it. */
+export function RestartMark({ configKey }: { configKey: string }) {
+  const { schema } = useConfigSchema();
+  const note = restartNote(schema, configKey);
+  return note ? <p className="text-xs text-muted-foreground">{note}</p> : null;
+}
+
+/** Hold a write until the operator answers its question; one with no question
+ *  runs at once. `run` throws to keep the dialog open. */
+function useAskedWrite<T extends string | number | boolean>(configKey: string, run: (next: T) => Promise<void>) {
+  const [asking, setAsking] = useState<{ next: T; question: Question } | null>(null);
+  return {
+    request: (next: T) => {
+      const question = askFirst(configKey, next);
+      if (question) setAsking({ next, question });
+      else void run(next).catch(() => undefined);
+    },
+    dialog: (
+      <ConfirmDialog
+        open={asking !== null}
+        onOpenChange={(open) => {
+          if (!open) setAsking(null);
+        }}
+        title={asking?.question.title ?? ""}
+        description={asking?.question.body ?? ""}
+        confirmLabel={asking?.question.action}
+        onConfirm={() => (asking ? run(asking.next) : undefined)}
+      />
+    ),
+  };
+}
 
 /** A boolean config key rendered as a switch. Optimistic with rollback. */
 export function ConfigToggle({
@@ -31,7 +70,6 @@ export function ConfigToggle({
   value,
   disabled = false,
   onCommitted,
-  confirm,
 }: {
   configKey: string;
   label: string;
@@ -39,66 +77,48 @@ export function ConfigToggle({
   value: boolean | undefined;
   disabled?: boolean;
   onCommitted?: (next: boolean) => void;
-  /** The question to ask before writing `next`, or null to write at once. */
-  confirm?: (next: boolean) => { title: string; description: string } | null;
 }) {
   const { t } = useTranslation();
   const config = useConfig();
   // `checked` holds the optimistic value; undefined until the key is read.
   const [checked, setChecked] = useState(value);
   const [writing, setWriting] = useState(false);
-  const [asking, setAsking] = useState<{ next: boolean; title: string; description: string } | null>(null);
 
   useEffect(() => {
     setChecked(value);
   }, [value]);
 
   const view = toggleView(checked, writing, disabled);
-
-  async function apply(next: boolean) {
+  const write = useAskedWrite<boolean>(configKey, async (next) => {
     const previous = checked;
     setChecked(next);
     setWriting(true);
     try {
       await putConfigChecked(configKey, String(next));
       toast.ok(t("settings.shared.saved"));
-      config.refetch();
+      noteSaved(configKey);
+      void config.refetch();
       onCommitted?.(next);
     } catch (err) {
       setChecked(previous);
       toastFromError(err, t("settings.shared.saveFailed"));
+      throw err;
     } finally {
       setWriting(false);
     }
-  }
+  });
 
   return (
     <div className="flex min-h-9 items-center justify-between gap-4 max-md:min-h-11">
-      <SettingHead title={label} help={hint} />
+      <div className="min-w-0 space-y-0.5">
+        <SettingHead title={label} help={hint} />
+        <RestartMark configKey={configKey} />
+      </div>
       <div className="flex shrink-0 items-center gap-2">
         {view.unknown ? <span className="text-xs text-muted-foreground">{t("common.dash")}</span> : null}
-        <Switch
-          checked={view.checked}
-          onCheckedChange={(v) => {
-            const q = confirm?.(v) ?? null;
-            if (q) setAsking({ next: v, ...q });
-            else void apply(v);
-          }}
-          disabled={view.disabled}
-          aria-label={label}
-        />
+        <Switch checked={view.checked} onCheckedChange={write.request} disabled={view.disabled} aria-label={label} />
       </div>
-      {confirm ? (
-        <ConfirmDialog
-          open={asking !== null}
-          onOpenChange={(open) => {
-            if (!open) setAsking(null);
-          }}
-          title={asking?.title ?? ""}
-          description={asking?.description ?? ""}
-          onConfirm={() => (asking ? apply(asking.next) : undefined)}
-        />
-      ) : null}
+      {write.dialog}
     </div>
   );
 }
@@ -114,7 +134,7 @@ function tighter(a: number | undefined, b: number | undefined, pick: (x: number,
  * integer rule come from the config schema at `configKey`; `min`/`max` only
  * narrow them (a cross-field rule such as critical below low). Keeps the
  * draft on failure so the operator can retry. `check` adds a cross-field rule
- * (its message blocks Save); with `confirm`, Save waits for a yes. */
+ * (its message blocks Save). */
 export function ConfigNumberField({
   configKey,
   id,
@@ -126,7 +146,6 @@ export function ConfigNumberField({
   max: narrowMax,
   disabled = false,
   check,
-  confirm,
 }: {
   configKey: string;
   id: string;
@@ -139,7 +158,6 @@ export function ConfigNumberField({
   max?: number;
   disabled?: boolean;
   check?: (n: number) => string | null;
-  confirm?: { title: string; description: string; confirmLabel?: string };
 }) {
   const { t } = useTranslation();
   const config = useConfig();
@@ -151,7 +169,6 @@ export function ConfigNumberField({
   const current = value === undefined ? "" : String(value);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [asking, setAsking] = useState(false);
 
   const shown = draft ?? current;
   const dirty = draft !== null && draft !== current;
@@ -169,23 +186,23 @@ export function ConfigNumberField({
   }
 
   const error = dirty ? validate(shown) : null;
-
-  async function save() {
-    if (!dirty || error || saving) return;
+  // A number, not the text: an optional key that is still null has no live
+  // type for the agent to coerce a string to.
+  const write = useAskedWrite<number>(configKey, async (next) => {
     setSaving(true);
     try {
-      // A number, not the text: an optional key that is still null has no
-      // live type for the agent to coerce a string to.
-      await putConfigChecked(configKey, Number(shown.trim()));
+      await putConfigChecked(configKey, next);
       toast.ok(t("settings.shared.saved"));
-      config.refetch();
+      noteSaved(configKey);
+      void config.refetch();
       setDraft(null);
     } catch (err) {
       toastFromError(err, t("settings.shared.saveFailed"));
+      throw err;
     } finally {
       setSaving(false);
     }
-  }
+  });
 
   return (
     <div className="space-y-1.5">
@@ -197,28 +214,20 @@ export function ConfigNumberField({
           value={shown}
           onChange={(e) => setDraft(e.target.value)}
           disabled={disabled || saving}
+          aria-invalid={error !== null}
           className="font-mono max-w-[10rem]"
         />
         <Button
           variant="default"
           disabled={disabled || saving || !dirty || error !== null}
-          onClick={() => (confirm ? setAsking(true) : void save())}
+          onClick={() => write.request(Number(shown.trim()))}
         >
           {saving ? t("settings.shared.saving") : t("settings.shared.save")}
         </Button>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
-      {confirm ? (
-        <ConfirmDialog
-          open={asking}
-          onOpenChange={setAsking}
-          title={confirm.title}
-          description={confirm.description}
-          confirmLabel={confirm.confirmLabel}
-          destructive
-          onConfirm={save}
-        />
-      ) : null}
+      <RestartMark configKey={configKey} />
+      {write.dialog}
     </div>
   );
 }
@@ -260,7 +269,8 @@ export function ConfigTextField({
     try {
       await putConfigChecked(configKey, shown.trim());
       toast.ok(t("settings.shared.saved"));
-      config.refetch();
+      noteSaved(configKey);
+      void config.refetch();
       setDraft(null);
     } catch (err) {
       toastFromError(err, t("settings.shared.saveFailed"));
@@ -289,13 +299,13 @@ export function ConfigTextField({
           {saving ? t("settings.shared.saving") : t("settings.shared.save")}
         </Button>
       </div>
+      <RestartMark configKey={configKey} />
     </div>
   );
 }
 
 /** An enum config key as a drop-down. Writes on selection, with rollback on
- *  failure; with `confirm`, a selection waits for a yes. A stored value outside
- *  the options is listed as it is. */
+ *  failure. A stored value outside the options is listed as it is. */
 export function ConfigSelectField({
   configKey,
   id,
@@ -303,8 +313,7 @@ export function ConfigSelectField({
   hint,
   value,
   options,
-  write,
-  confirm,
+  write: ownWrite,
 }: {
   configKey: string;
   id: string;
@@ -315,31 +324,31 @@ export function ConfigSelectField({
   /** Replaces the plain write of `configKey`. Answers whether it stored
    *  anything; false is a choice with nothing to store yet. */
   write?: (next: string) => Promise<boolean>;
-  confirm?: { title: string; description: string; confirmLabel?: string };
 }) {
   const { t } = useTranslation();
   const config = useConfig();
   // The value being written; null shows the stored one.
   const [pending, setPending] = useState<string | null>(null);
-  const [asking, setAsking] = useState<string | null>(null);
   const shown = pending ?? value ?? "";
 
-  async function apply(next: string) {
+  const write = useAskedWrite<string>(configKey, async (next) => {
     setPending(next);
     try {
-      if (write) {
-        if (!(await write(next))) return;
+      if (ownWrite) {
+        if (!(await ownWrite(next))) return;
       } else {
         await putConfigChecked(configKey, next);
       }
       toast.ok(t("settings.shared.saved"));
+      noteSaved(configKey);
     } catch (err) {
       toastFromError(err, t("settings.shared.saveFailed"));
+      throw err;
     } finally {
       await config.refetch();
       setPending(null);
     }
-  }
+  });
 
   return (
     <div className="space-y-1.5">
@@ -348,7 +357,7 @@ export function ConfigSelectField({
         id={id}
         value={shown}
         disabled={pending !== null}
-        onChange={(e) => (confirm ? setAsking(e.target.value) : void apply(e.target.value))}
+        onChange={(e) => write.request(e.target.value)}
         className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50 max-md:h-11"
       >
         {options.some((o) => o.value === shown) ? null : (
@@ -362,89 +371,62 @@ export function ConfigSelectField({
           </option>
         ))}
       </select>
-      {confirm ? (
-        <ConfirmDialog
-          open={asking !== null}
-          onOpenChange={(open) => {
-            if (!open) setAsking(null);
-          }}
-          title={confirm.title}
-          description={confirm.description}
-          confirmLabel={confirm.confirmLabel}
-          onConfirm={() => (asking === null ? undefined : apply(asking))}
-        />
-      ) : null}
+      <RestartMark configKey={configKey} />
+      {write.dialog}
     </div>
   );
 }
 
 /** An enum config key rendered as a radio-card group. Writes on selection,
- * with rollback on failure; with `confirm`, a selection waits for a yes. */
+ * with rollback on failure. */
 export function ConfigEnumField<T extends string>({
   configKey,
   value,
   options,
   columns = 2,
   disabled = false,
-  confirm,
 }: {
   configKey: string;
   value: T | undefined;
   options: ReadonlyArray<{ value: T; label: string; description?: string }>;
   columns?: 1 | 2 | 3;
   disabled?: boolean;
-  confirm?: (next: T) => { title: string; description: string };
 }) {
   const { t } = useTranslation();
   const config = useConfig();
   const [selected, setSelected] = useState<T | null>(value ?? null);
-  const [asking, setAsking] = useState<T | null>(null);
 
   useEffect(() => {
     setSelected(value ?? null);
   }, [value]);
 
-  async function apply(next: T) {
-    if (disabled) return;
+  const write = useAskedWrite<T>(configKey, async (next) => {
     const previous = selected;
     setSelected(next);
     try {
       await putConfigChecked(configKey, next);
       toast.ok(t("settings.shared.saved"));
-      config.refetch();
+      noteSaved(configKey);
+      void config.refetch();
     } catch (err) {
       setSelected(previous);
       toastFromError(err, t("settings.shared.saveFailed"));
       throw err;
     }
-  }
+  });
 
-  const words = asking !== null && confirm ? confirm(asking) : null;
   return (
-    <>
+    <div className="space-y-2">
       <RadioCardGroup
         value={selected}
         onChange={(v) => {
-          if (v === selected) return;
-          if (confirm) setAsking(v);
-          else void apply(v).catch(() => undefined);
+          if (v !== selected && !disabled) write.request(v);
         }}
         options={options}
         columns={columns}
       />
-      {confirm && (
-        <ConfirmDialog
-          open={asking !== null}
-          onOpenChange={(open) => {
-            if (!open) setAsking(null);
-          }}
-          title={words?.title ?? ""}
-          description={words?.description ?? ""}
-          onConfirm={async () => {
-            if (asking !== null) await apply(asking);
-          }}
-        />
-      )}
-    </>
+      <RestartMark configKey={configKey} />
+      {write.dialog}
+    </div>
   );
 }

@@ -16,6 +16,7 @@ import { isKiosk } from "@/lib/kiosk";
 import { CLOSED_GATE, openGate, sectionVerdict, settleGate, type ConfirmGate } from "@ados/web-shared/settings/apply-form.ts";
 import {
   PROFILE_OPTIONS,
+  PROFILE_SOURCE_KEY,
   ROLE_OPTIONS,
   profileDirty,
   profilePayload,
@@ -98,8 +99,6 @@ export function ProfileSection() {
 
   if (!known) return <EmptyNote>{t("cockpit.settingsSections.loading")}</EmptyNote>;
 
-  const source = setup.data?.profile_source ?? t("settings.shared.unknown");
-
   return (
     <div className="flex flex-col gap-[0.6rem]">
       <SectionGroup title={t("settings.shared.current")}>
@@ -110,7 +109,7 @@ export function ProfileSection() {
               ? `${t(profileWordKey(initialProfile))}${t("access.profileGate.roleSuffix", { role: t(roleWordKey(initialRole)) })}`
               : t(profileWordKey(identity.profile))
           }
-          hint={`${t("settings.profile.sourceSeparator")}${source}`}
+          hint={setup.data ? t(PROFILE_SOURCE_KEY[setup.data.profile_source]) : undefined}
         />
         {setup.status === 501 ? <ResidualMissingNote /> : null}
         <div className="px-[0.75rem]">
@@ -177,7 +176,7 @@ export function ProfileSection() {
                     ? "settings.profile.confirmReconfigureRole"
                     : "settings.profile.confirmReconfigure"
                 }
-                values={{ profile: gate.payload.profile, role: gate.payload.role }}
+                values={{ profile: t(profileWordKey(gate.payload.profile)), role: t(roleWordKey(gate.payload.role)) }}
                 components={{ code: <span className="font-mono font-medium" /> }}
               />
             </div>

@@ -40,16 +40,14 @@ export function VisionSection() {
       <SwitchSettingRow
         title={t("settingsMore.vision.engineLabel")}
         summary={t("settingsMore.vision.engineHint")}
-        checked={enabled}
+        configKey={VISION_KEYS.enabled}
+        checked={vision.enabled}
         onChange={(next) => void save(VISION_KEYS.enabled, next)}
       />
 
       {enabled ? (
         <>
-          <SectionGroup title={t("settingsMore.vision.backendTitle")}>
-            <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
-              {t("settingsMore.vision.backendHint")}
-            </p>
+          <SectionGroup>
             <SelectSettingRow<VisionBackend>
               title={t("settingsMore.vision.backendTitle")}
               summary={t(`settingsMore.vision.backends.${backend}.description` as const)}
@@ -59,10 +57,8 @@ export function VisionSection() {
               onSelect={(o) => {
                 if (o !== vision.backend) void save(VISION_KEYS.backend, o);
               }}
+              configKey={VISION_KEYS.backend}
             />
-          </SectionGroup>
-
-          <SectionGroup>
             <LeafNumberRow
               title={t("settingsMore.vision.confidenceLabel")}
               summary={t("settingsMore.vision.confidenceHint")}

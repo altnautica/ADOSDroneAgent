@@ -1,35 +1,31 @@
 // The touch editor for a single config leaf. Reached by drilling to `@<dotpath>`.
 // It infers the widget from the JSON value + the config schema (an enum →
 // picker, a bool → On/Off, a number → numpad bounded by the schema, a string → keyboard), shows the
-// before → after, and writes through `PUT /api/config` on Save. A reboot-gated
-// or secret path takes a two-tap confirm; a reboot-gated path also raises the
-// pending-reboot banner (the honest surface — the change is never shown
+// before → after, and writes through `PUT /api/config` on Save. A secret takes a
+// two-tap confirm, a risky change is asked about first, and a path a restart
+// applies says so and raises the pending banner (the change is never shown
 // as already live). A redacted secret starts empty and never writes the `***`
 // sentinel back.
 
 import { useState } from "react";
-import { RotateCw, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ActionButton, ConfirmButton, EmptyNote } from "@/components/ui/data";
 import { CameraSourcePicker } from "@/components/settings/camera-source-picker";
 import { CAMERA_SOURCE_PATH } from "@ados/web-shared/settings/camera-source.ts";
+import { RestartMark } from "@/components/settings/restart-mark";
+import { useQuestion } from "@/components/settings/sections/section-hooks";
 import { OnScreenKeyboard } from "@/components/settings/on-screen-keyboard";
 import { OnScreenNumpad } from "@/components/settings/on-screen-numpad";
 import { SegmentedPicker } from "@/components/settings/widgets";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
-import { markRebootPending, type WriteResult } from "@/stores/config-store";
+import { noteSaved, saveError, type WriteResult } from "@/stores/config-store";
 import { useDirtyStore } from "@/stores/dirty-store";
 import type { AgentConfig, ConfigValue } from "@/lib/types";
-import { getAtPath, widgetKind, type WidgetKind } from "@/lib/settings-schema";
-import {
-  enumOptions,
-  isSecret,
-  needsReboot,
-  numberBound,
-  type ConfigSchema,
-  type NumberBound,
-} from "@ados/web-shared/config-schema.ts";
+import { formatDisplayValue, getAtPath, widgetKind, type WidgetKind } from "@/lib/settings-schema";
+import { enumOptions, isSecret, numberBound, type ConfigSchema, type NumberBound } from "@ados/web-shared/config-schema.ts";
+import { askFirst } from "@ados/web-shared/settings/ask-first.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 
 type EditorKind = "enum" | "toggle" | "number" | "text";
@@ -50,14 +46,11 @@ export function LeafEditor({
   const current = getAtPath(config, path);
   const { t } = useTranslation();
   const words: LeafWords = {
-    hidden: t("cockpit.settingsSections.leaf.hidden"),
-    unset: t("cockpit.settingsSections.leaf.unset"),
     empty: t("cockpit.settingsSections.leaf.empty"),
     on: t("cockpit.settingsSections.leaf.on"),
     off: t("cockpit.settingsSections.leaf.off"),
   };
   const redacted = isSecret(schema, path);
-  const reboot = needsReboot(schema, path);
   const kind = editorKind(widgetKind(schema, path, current));
   const bound = numberBound(schema, path);
 
@@ -70,18 +63,20 @@ export function LeafEditor({
   const canSave = check.value != null && !unchanged;
   const owner = `settings-leaf:${path}`;
   useDirtyGuard(redacted ? pending !== "" : !unchanged, owner);
+  const { ask, dialog } = useQuestion();
 
   const doSave = async () => {
     if (check.value == null || busy) return;
+    if (!(await ask(askFirst(path, kind === "toggle" ? check.value === "true" : check.value)))) return;
     setBusy(true);
     setError(null);
     const r = await write(path, check.value);
     setBusy(false);
     if (!r.ok) {
-      setError(t("cockpit.settingsSections.leaf.writeFailed"));
+      setError(saveError(r));
       return;
     }
-    if (reboot) markRebootPending(path);
+    noteSaved(path);
     if (r.persisted === false) {
       setError(t("cockpit.settingsSections.leaf.notPersisted"));
       return;
@@ -98,13 +93,13 @@ export function LeafEditor({
         <div className="min-w-0 flex-1">
           <div className="text-[0.85rem] text-muted-foreground">{t("settings.shared.current")}</div>
           <div className="truncate font-mono text-[0.9rem] text-surface-foreground">
-            {displayLeaf(redacted, current, kind, words)}
+            {formatDisplayValue(redacted, current)}
           </div>
         </div>
         <div className="text-muted-foreground">→</div>
         <div className="min-w-0 flex-1">
           <div className="text-[0.85rem] text-muted-foreground">{t("cockpit.settingsSections.leaf.new")}</div>
-          <div className={cn("truncate font-mono text-[0.9rem]", canSave ? "text-hud-primary" : "text-muted-foreground")}>
+          <div className={cn("truncate font-mono text-[0.9rem]", canSave ? "text-primary" : "text-muted-foreground")}>
             {redacted
               ? pending
                 ? t("cockpit.settingsSections.leaf.hiddenNew")
@@ -116,12 +111,7 @@ export function LeafEditor({
         </div>
       </div>
 
-      {reboot ? (
-        <div className="flex items-center gap-[0.4rem] rounded-md bg-warn/10 px-[0.6rem] py-[0.35rem] text-[0.85rem] text-warn">
-          <RotateCw className="h-[0.9rem] w-[0.9rem] shrink-0" aria-hidden />
-          {t("cockpit.settingsSections.leaf.rebootNote")}
-        </div>
-      ) : null}
+      <RestartMark configKey={path} />
       {redacted ? (
         <div className="rounded-md bg-input/30 px-[0.6rem] py-[0.35rem] text-[0.85rem] text-muted-foreground">
           {t("cockpit.settingsSections.leaf.hiddenNote")}
@@ -162,10 +152,11 @@ export function LeafEditor({
         </div>
       ) : null}
       {unchanged ? <EmptyNote>{t("cockpit.settingsSections.leaf.noChange")}</EmptyNote> : null}
+      {dialog}
 
       {/* save */}
       <div className="pt-[0.2rem]">
-        {reboot || redacted ? (
+        {redacted ? (
           <ConfirmButton
             label={t("settings.shared.save")}
             confirmLabel={t("cockpit.settingsSections.leaf.tapConfirm")}
@@ -231,21 +222,9 @@ function computeSaveValue(
 }
 
 interface LeafWords {
-  hidden: string;
-  unset: string;
   empty: string;
   on: string;
   off: string;
-}
-
-/** Display a stored leaf value (current) by kind. */
-function displayLeaf(redacted: boolean, value: ConfigValue | undefined, kind: EditorKind, w: LeafWords): string {
-  if (redacted) return w.hidden;
-  if (value === undefined) return "—";
-  if (value === null) return w.unset;
-  if (kind === "toggle") return value ? w.on : w.off;
-  if (typeof value === "string") return value === "" ? w.empty : value;
-  return String(value);
 }
 
 /** Display the pending (new) value by kind. */

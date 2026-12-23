@@ -19,6 +19,7 @@ import {
   SOURCE_LABEL,
   armedFrom,
   baudOptions,
+  endpointType,
   endpointValue,
   mavlinkBanner,
   toSource,
@@ -96,7 +97,7 @@ export function MavlinkSection() {
         />
       ) : null}
 
-      <SectionGroup title={t("settings.mavlink.transportTitle")}>
+      <SectionGroup>
         <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
           {t("settings.mavlink.transportHint")}
         </p>
@@ -110,10 +111,12 @@ export function MavlinkSection() {
             if (o !== source) void write(MAVLINK_KEYS.source, o);
           }}
           enabled={editable}
+          configKey={MAVLINK_KEYS.source}
         />
         <LeafTextRow
           title={targetLabel}
           summary={fields.isNetwork ? t("settings.mavlink.networkTargetHint") : t("settings.mavlink.serialPortHint")}
+          path={MAVLINK_KEYS.serialPort}
           value={mav.serial_port ?? ""}
           placeholder={fields.isNetwork ? NETWORK_TARGET_EXAMPLE : SERIAL_PORT_EXAMPLE}
           enabled={editable && fields.targetEnabled}
@@ -128,6 +131,7 @@ export function MavlinkSection() {
             if (Number(o) !== baud) void write(MAVLINK_KEYS.baudRate, Number(o));
           }}
           enabled={editable && fields.baudEnabled}
+          configKey={MAVLINK_KEYS.baudRate}
         />
       </SectionGroup>
 
@@ -158,7 +162,7 @@ export function MavlinkSection() {
           endpoints.map((ep, idx) => (
             <Row
               key={`${ep.type ?? "endpoint"}-${ep.port ?? idx}`}
-              label={ep.type ?? t("settings.mavlink.endpointFallback")}
+              label={endpointType(ep) ?? t("settings.mavlink.endpointFallback")}
               value={endpointValue(ep, t("settings.mavlink.disabledSuffix"))}
             />
           ))

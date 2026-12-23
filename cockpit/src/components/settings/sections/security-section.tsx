@@ -1,8 +1,7 @@
 // Security: whether the node requires a key and the operator key's rotate and
 // clear, the dashboard PIN's state with change and clear, and the auth
-// enforcement flags. Enabling MAVLink WebSocket auth can lock out an un-keyed
-// ground station, so it waits behind a slide; the PIN and key actions are
-// guarded.
+// enforcement flags. Each flag can lock somebody out, so it asks first; the PIN
+// and key actions are guarded.
 
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
 import { useCallback, useState, type ReactNode } from "react";
@@ -13,7 +12,7 @@ import { Copy, KeyRound, RotateCcw, Trash2 } from "lucide-react";
 import { ActionButton, EmptyNote } from "@/components/ui/data";
 import { Dialog } from "@/components/ui/dialog";
 import { GuardedButton } from "@/components/ui/guarded-button";
-import { SettingRow, SwitchSettingRow } from "@/components/ui/setting-row";
+import { SwitchSettingRow, TextSettingRow } from "@/components/ui/setting-row";
 import {
   PAIRING_POLL_MS,
   PIN_POLL_MS,
@@ -22,13 +21,9 @@ import {
   pinFormProblem,
   pinFormRequest,
   pinState,
-  requestWsEnforce,
-  settleWsEnforce,
   type PinFormProblem,
   type PinState,
-  type WsEnforceStep,
 } from "@ados/web-shared/settings/security.ts";
-import { CLOSED_GATE, type ConfirmGate } from "@ados/web-shared/settings/apply-form.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { getApiKey } from "@ados/web-shared/api-key.ts";
@@ -45,8 +40,8 @@ import type { PairingInfoLite } from "@ados/web-shared/use-profile.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 import "@ados/web-shared/i18n.ts";
 
-import { SectionGroup, SlideConfirmDialog } from "./section-kit";
-import { useAgentConfig, useLeafWriter } from "./section-hooks";
+import { SectionGroup } from "./section-kit";
+import { useAgentConfig, useAskedLeaf } from "./section-hooks";
 
 const WS_ENFORCE_KEY = "mavlink.ws_proxy_enforce_auth";
 
@@ -236,18 +231,15 @@ function pinBadge(state: PinState, t: TFunction): string {
 
 function PinInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
   return (
-    <SettingRow title={label}>
-      <input
-        type="password"
-        inputMode="numeric"
-        autoComplete="off"
-        maxLength={PIN_MAX_LENGTH}
-        value={value}
-        onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))}
-        aria-label={label}
-        className="touch-target w-[clamp(7.5rem,40%,14rem)] rounded-md border border-border bg-input px-[0.6rem] font-mono text-[0.9rem] text-surface-foreground focus:border-primary focus:outline-none"
-      />
-    </SettingRow>
+    <TextSettingRow
+      title={label}
+      value={value}
+      onChange={(v) => onChange(v.replace(/\D/g, ""))}
+      inputMode="numeric"
+      maxLength={PIN_MAX_LENGTH}
+      secret
+      mono
+    />
   );
 }
 
@@ -334,7 +326,7 @@ function PinGroup() {
   };
 
   return (
-    <SectionGroup title={t("cockpit.settingsSections.security.groupPin")}>
+    <SectionGroup>
       <StateBlock
         title={t("settingsMore.security.pinTitle")}
         badge={pinBadge(state, t)}
@@ -382,52 +374,39 @@ function PinGroup() {
   );
 }
 
-function AuthGroup({ wsEnforce, hmac, setupToken }: { wsEnforce: boolean; hmac: boolean; setupToken: boolean }) {
-  const { t } = useTranslation();
-  const { save, busy } = useLeafWriter();
-  const [gate, setGate] = useState<ConfirmGate<true>>(CLOSED_GATE);
+type Flag = boolean | null;
 
-  const run = async (step: WsEnforceStep) => {
-    setGate(step.gate);
-    if (step.write === null) return;
-    if (await save(WS_ENFORCE_KEY, step.write, { quiet: true })) {
-      toast.ok(t(step.write ? "settingsMore.security.wsEnforceOn" : "settingsMore.security.wsEnforceOff"));
-    }
-  };
+function AuthGroup({ wsEnforce, hmac, setupToken }: { wsEnforce: Flag; hmac: Flag; setupToken: Flag }) {
+  const { t } = useTranslation();
+  const { save, busy, dialog } = useAskedLeaf();
 
   return (
     <SectionGroup title={t("cockpit.settingsSections.security.groupAuth")}>
       <SwitchSettingRow
         title={t("settingsMore.security.wsEnforceLabel")}
+        summary={t("settingsMore.security.wsEnforceHint")}
+        configKey={WS_ENFORCE_KEY}
         checked={wsEnforce}
         enabled={!busy}
-        onChange={(next) => void run(requestWsEnforce(next))}
+        onChange={(next) => void save(WS_ENFORCE_KEY, next)}
       />
-      <Hint>{t("settingsMore.security.wsEnforceHint")}</Hint>
       <SwitchSettingRow
         title={t("settingsMore.security.hmacLabel")}
+        summary={t("settingsMore.security.hmacHint")}
+        configKey="security.hmac_enabled"
         checked={hmac}
         enabled={!busy}
         onChange={(next) => void save("security.hmac_enabled", next)}
       />
-      <Hint>{t("settingsMore.security.hmacHint")}</Hint>
       <SwitchSettingRow
         title={t("settingsMore.security.setupTokenLabel")}
+        summary={t("settingsMore.security.setupTokenHint")}
+        configKey="security.setup_token_required"
         checked={setupToken}
         enabled={!busy}
         onChange={(next) => void save("security.setup_token_required", next)}
       />
-      <Hint>{t("settingsMore.security.setupTokenHint")}</Hint>
-      {gate.open ? (
-        <SlideConfirmDialog
-          title={t("settingsMore.security.wsEnforceConfirmTitle")}
-          slideLabel={t("cockpit.settingsSections.security.wsEnforceSlide")}
-          onConfirmed={() => void run(settleWsEnforce(gate, true))}
-          onDismiss={() => void run(settleWsEnforce(gate, false))}
-        >
-          {t("settingsMore.security.wsEnforceConfirmBody")}
-        </SlideConfirmDialog>
-      ) : null}
+      {dialog}
     </SectionGroup>
   );
 }
@@ -445,9 +424,9 @@ export function SecuritySection() {
       <PinGroup />
       {config.security ? (
         <AuthGroup
-          wsEnforce={get<boolean>(WS_ENFORCE_KEY, false)}
-          hmac={get<boolean>("security.hmac_enabled", false)}
-          setupToken={get<boolean>("security.setup_token_required", false)}
+          wsEnforce={get<boolean | null>(WS_ENFORCE_KEY, null)}
+          hmac={get<boolean | null>("security.hmac_enabled", null)}
+          setupToken={get<boolean | null>("security.setup_token_required", null)}
         />
       ) : (
         <EmptyNote>{t("settingsMore.security.flagsUnavailable")}</EmptyNote>

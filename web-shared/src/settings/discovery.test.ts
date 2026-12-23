@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { settleGate } from "./apply-form";
-import { MDNS_KEY, mdnsNeedsGuard, reachFacts } from "./discovery";
-import { stepLeafChange } from "./guarded-leaf";
+import { reachFacts } from "./discovery";
 import type { SetupStatus } from "../agent-api.generated";
 
 function status(over: { mdns_host?: string; hostname?: string; lan_host?: string; local_ips?: string[] }): SetupStatus {
@@ -16,26 +14,6 @@ function status(over: { mdns_host?: string; hostname?: string; lan_host?: string
     },
   } as unknown as SetupStatus;
 }
-
-describe("discovery mDNS guard", () => {
-  it("guards disabling only", () => {
-    expect(mdnsNeedsGuard(false)).toBe(true);
-    expect(mdnsNeedsGuard(true)).toBe(false);
-  });
-
-  it("does not write the disable until the guard fires", () => {
-    const change = { key: MDNS_KEY, value: false };
-    const step = stepLeafChange(change, mdnsNeedsGuard(false));
-    expect(step.kind).toBe("hold");
-    if (step.kind !== "hold") return;
-    expect(settleGate(step.gate, false)).toBeNull();
-    expect(settleGate(step.gate, true)).toEqual(change);
-  });
-
-  it("writes the enable at once", () => {
-    expect(stepLeafChange({ key: MDNS_KEY, value: true }, mdnsNeedsGuard(true)).kind).toBe("write");
-  });
-});
 
 describe("discovery reach facts", () => {
   it("shows the hostname and LAN host only when they differ from the mDNS name", () => {

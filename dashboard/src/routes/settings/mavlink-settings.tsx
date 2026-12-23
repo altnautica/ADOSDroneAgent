@@ -10,6 +10,8 @@ import {
 } from "@/components/settings/config-fields";
 import { useConfig } from "@/hooks/use-config";
 import {
+  endpointType,
+  endpointValue,
   MAVLINK_SOURCES,
   NETWORK_TARGET_EXAMPLE,
   SERIAL_PORT_EXAMPLE,
@@ -63,12 +65,6 @@ export function MavlinkSettings() {
               description: t(SOURCE_LABEL[value].descriptionKey),
             }))}
             columns={2}
-            confirm={(next) => ({
-              title: t("settings.mavlink.sourceConfirmTitle"),
-              description: t("settings.mavlink.sourceConfirmBody", {
-                source: t(SOURCE_LABEL[next].labelKey),
-              }),
-            })}
           />
         </CardContent>
       </Card>
@@ -132,10 +128,8 @@ export function MavlinkSettings() {
               {endpoints.map((ep, idx) => (
                 <StatRow
                   key={`${ep.type ?? "endpoint"}-${ep.port ?? idx}`}
-                  label={ep.type ?? t("settings.mavlink.endpointFallback")}
-                  value={`${ep.host ?? "0.0.0.0"}:${ep.port ?? "?"}${
-                    ep.enabled === false ? t("settings.mavlink.disabledSuffix") : ""
-                  }`}
+                  label={endpointType(ep) ?? t("settings.mavlink.endpointFallback")}
+                  value={endpointValue(ep, t("settings.mavlink.disabledSuffix"))}
                 />
               ))}
             </div>

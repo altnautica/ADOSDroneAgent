@@ -1,19 +1,20 @@
 // Settings → MAC pin: the auto-pin and live re-tag config leaves, and the
-// tracked adapters (polled every 15 s) with their pin / unpin actions. Pin,
-// unpin and allowing a live re-tag (which drops connections over that
-// interface) are hold-guarded; auto-pin is a plain switch.
+// tracked adapters (polled every 15 s) with their pin / unpin actions. Pin and
+// unpin are hold-guarded; allowing a live re-tag (which drops connections over
+// that interface) asks first.
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pin, PinOff, ShieldAlert } from "lucide-react";
+import { Pin, PinOff } from "lucide-react";
 
-import { Toggle } from "@/components/settings/widgets";
 import { EmptyNote, Row } from "@/components/ui/data";
 import { GuardedButton } from "@/components/ui/guarded-button";
-import { SettingRow } from "@/components/ui/setting-row";
+import { SettingRow, SwitchSettingRow } from "@/components/ui/setting-row";
 import {
   MAC_ADAPTERS_POLL_MS,
   adapterAction,
+  adapterSourceKey,
+  adapterStateKey,
   adapterTone,
   runMacPinAction,
   type MacPinAction,
@@ -24,17 +25,17 @@ import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 
 import { SectionGroup } from "./section-kit";
-import { useAgentConfig, useLeafWriter } from "./section-hooks";
+import { useAgentConfig, useAskedLeaf } from "./section-hooks";
+
+const AUTO_PIN_KEY = "network.mac_pin.enabled";
+const LIVE_KEY = "network.mac_pin.apply_live_allowed";
 
 export function MacPinSection() {
   const { t } = useTranslation();
   const { get } = useAgentConfig();
-  const { save, busy: saving } = useLeafWriter();
+  const { save, busy: saving, dialog } = useAskedLeaf();
   const adapters = useResource(() => getMacAdapters(), MAC_ADAPTERS_POLL_MS);
   const [busyIface, setBusyIface] = useState<string | null>(null);
-
-  const autoPin = get<boolean>("network.mac_pin.enabled", false);
-  const liveAllowed = get<boolean>("network.mac_pin.apply_live_allowed", false);
 
   const fire = async (action: MacPinAction) => {
     setBusyIface(action.iface);
@@ -58,33 +59,23 @@ export function MacPinSection() {
   return (
     <div className="flex flex-col gap-[0.6rem]">
       <SectionGroup>
-        <SettingRow title={t("settingsMore.macPin.autoPinLabel")} summary={t("settingsMore.macPin.autoPinHint")}>
-          <Toggle
-            on={autoPin}
-            disabled={saving}
-            label={t("settingsMore.macPin.autoPinLabel")}
-            onChange={(next) => void save("network.mac_pin.enabled", next)}
-          />
-        </SettingRow>
-        <SettingRow
-          title={
-            <span className="flex items-center gap-[0.4rem]">
-              {t("settingsMore.macPin.liveRetagLabel")}
-              <span className={liveAllowed ? "text-[0.85rem] text-warn" : "text-[0.85rem] text-muted-foreground"}>
-                {liveAllowed ? t("cockpit.settingsSections.macPin.liveOnState") : t("cockpit.settingsSections.macPin.liveOffState")}
-              </span>
-            </span>
-          }
+        <SwitchSettingRow
+          title={t("settingsMore.macPin.autoPinLabel")}
+          summary={t("settingsMore.macPin.autoPinHint")}
+          configKey={AUTO_PIN_KEY}
+          checked={get<boolean | null>(AUTO_PIN_KEY, null)}
+          enabled={!saving}
+          onChange={(next) => void save(AUTO_PIN_KEY, next)}
+        />
+        <SwitchSettingRow
+          title={t("settingsMore.macPin.liveRetagLabel")}
           summary={t("settingsMore.macPin.liveRetagHint")}
-        >
-          <GuardedButton
-            label={liveAllowed ? t("cockpit.settingsSections.macPin.liveOff") : t("cockpit.settingsSections.macPin.liveOn")}
-            guardLabel={t("cockpit.settingsSections.macPin.holdLive")}
-            icon={ShieldAlert}
-            disabled={saving}
-            onFired={() => void save("network.mac_pin.apply_live_allowed", !liveAllowed)}
-          />
-        </SettingRow>
+          configKey={LIVE_KEY}
+          checked={get<boolean | null>(LIVE_KEY, null)}
+          enabled={!saving}
+          onChange={(next) => void save(LIVE_KEY, next)}
+        />
+        {dialog}
       </SectionGroup>
 
       <SectionGroup title={t("settingsMore.macPin.trackedAdapters")}>
@@ -136,7 +127,7 @@ function AdapterRows({
         title={
           <span className="flex items-center gap-[0.5rem]">
             <span className="font-mono">{title}</span>
-            <span className={`text-[0.85rem] ${toneClass(adapterTone(state))}`}>{state}</span>
+            <span className={`text-[0.85rem] ${toneClass(adapterTone(state))}`}>{t(adapterStateKey(state))}</span>
           </span>
         }
         summary={
@@ -169,7 +160,9 @@ function AdapterRows({
         {adapter.lastSeenMac && adapter.lastSeenMac !== adapter.pinnedMac ? (
           <Row label={t("settingsMore.macPin.currentMac")} value={adapter.lastSeenMac} />
         ) : null}
-        {adapter.source ? <Row label={t("settingsMore.macPin.source")} value={adapter.source} mono={false} /> : null}
+        {adapter.source ? (
+          <Row label={t("settingsMore.macPin.source")} value={t(adapterSourceKey(adapter.source))} mono={false} />
+        ) : null}
       </div>
       {adapter.deferredReason ? (
         <p className="px-[0.75rem] text-[0.85rem] text-warn">

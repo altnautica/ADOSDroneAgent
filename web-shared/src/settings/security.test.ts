@@ -6,8 +6,6 @@ import {
   pinFormProblem,
   pinFormRequest,
   pinState,
-  requestWsEnforce,
-  settleWsEnforce,
 } from "./security";
 
 describe("apiKeyView", () => {
@@ -64,30 +62,6 @@ describe("pinState", () => {
     expect(pinState({ pin_set: true, locked: true, locked_until: 5 }, false)).toBe("locked");
     expect(pinState({ pin_set: true, locked: false, locked_until: null }, false)).toBe("set");
     expect(pinState({ pin_set: false, locked: false, locked_until: null }, false)).toBe("notSet");
-  });
-});
-
-describe("WS auth enforcement gate", () => {
-  it("does not write on enable until the slide confirms", () => {
-    const asked = requestWsEnforce(true);
-    expect(asked.write).toBeNull();
-    expect(asked.gate.open).toBe(true);
-
-    const dismissed = settleWsEnforce(asked.gate, false);
-    expect(dismissed.write).toBeNull();
-    expect(dismissed.gate.open).toBe(false);
-
-    const slid = settleWsEnforce(asked.gate, true);
-    expect(slid.write).toBe(true);
-    expect(slid.gate.open).toBe(false);
-  });
-
-  it("a confirm with no pending request writes nothing", () => {
-    expect(settleWsEnforce(requestWsEnforce(false).gate, true).write).toBeNull();
-  });
-
-  it("writes a disable at once, with no slide", () => {
-    expect(requestWsEnforce(false)).toEqual({ write: false, gate: { open: false } });
   });
 });
 

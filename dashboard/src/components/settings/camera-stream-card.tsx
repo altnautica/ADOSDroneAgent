@@ -9,6 +9,7 @@ import { ConfigSelectField, ConfigTextField } from "@/components/settings/config
 import { SettingHead } from "@/components/settings/setting-head";
 import { Button } from "@/components/ui/button";
 import { useConfig } from "@/hooks/use-config";
+import { noteSaved } from "@/stores/restart-store";
 import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
@@ -21,6 +22,7 @@ import {
 } from "@ados/web-shared/settings/camera-source.ts";
 import {
   CAMERA_KEYS,
+  codecLabel,
   ENCODER_CODEC,
   frameSize,
   frameSizeOptions,
@@ -58,6 +60,7 @@ export function CameraStreamCard({ camera }: { camera: CameraBlock }) {
     try {
       await putConfigChecked(CAMERA_KEYS.codec, ENCODER_CODEC);
       toast.ok(t("settings.shared.saved"));
+      noteSaved(CAMERA_KEYS.codec);
       void config.refetch();
     } catch (err) {
       toastFromError(err, t("settings.shared.saveFailed"));
@@ -114,12 +117,12 @@ export function CameraStreamCard({ camera }: { camera: CameraBlock }) {
         <StatRow
           label={t("settings.camera.codec")}
           hint={t("settings.camera.codecHint")}
-          value={codec ?? DASH}
+          value={codec == null ? DASH : codecLabel(codec)}
           tone={unsupported ? "err" : undefined}
         />
         {unsupported ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 flex-1 text-xs text-destructive">{t("settings.camera.codecUnsupported", { codec })}</p>
+            <p className="min-w-0 flex-1 text-xs text-destructive">{t("settings.camera.codecUnsupported", { codec: codecLabel(codec) })}</p>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void resetCodec()}>
               {t("settings.camera.codecReset")}
             </Button>

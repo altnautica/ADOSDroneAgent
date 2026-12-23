@@ -93,7 +93,8 @@ export function PadDrawingView({
     { x: vx, y: vy, w: vw, h: vh },
   );
   return (
-    <div ref={boxRef} className="w-full max-w-[960px]">
+    // Drawn in the flight screen's light-on-dark colours, so it keeps a dark ground in every theme.
+    <div ref={boxRef} className="w-full max-w-[960px] rounded-lg bg-black">
     <svg viewBox={`${vx - CALLOUT_COLUMN} ${vy} ${viewW} ${vh}`} className="w-full" role="img" aria-label={specText("controls.drawing")} data-testid="pad-drawing">
       {d.art.paths.map((p) => {
         const on = p.control ? pressedControl(pad, p.control) : false;

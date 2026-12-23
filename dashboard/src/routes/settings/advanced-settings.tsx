@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { ReadErrorCard } from "@/components/read-error-card";
-import { ConfigToggle } from "@/components/settings/config-fields";
+import { ConfigToggle, RestartMark } from "@/components/settings/config-fields";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
-import { RiskBadge } from "@/components/settings/risk-badge";
 import { SettingHead } from "@/components/settings/setting-head";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
@@ -12,13 +11,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useConfig } from "@/hooks/use-config";
 import { useDirtyGuard } from "@/hooks/use-dirty-guard";
+import { noteSaved } from "@/stores/restart-store";
 import { advancedSectionSchema, postApply } from "@ados/web-shared/api/apply-actions.ts";
 import { issueMessage } from "@/lib/validation-message";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { LOG_LEVEL_LABEL, LOG_LEVELS, type LogLevel } from "@ados/web-shared/settings/advanced.ts";
 import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
-
-const LOG_LEVELS = ["debug", "info", "warning", "error", "critical"] as const;
-type LogLevel = (typeof LOG_LEVELS)[number];
 
 export function AdvancedSettings() {
   const { t } = useTranslation();
@@ -54,7 +52,8 @@ export function AdvancedSettings() {
         setLogLevel(previous);
         toast.err(section?.message ?? t("settingsMore.advanced.logLevelFailed"));
       } else {
-        toast.ok(section.message || t("settingsMore.advanced.logLevelSet", { level: next }));
+        toast.ok(section.message || t("settingsMore.advanced.logLevelSet", { level: t(LOG_LEVEL_LABEL[next]) }));
+        noteSaved("logging.level");
         void config.refetch();
       }
     } catch (err) {
@@ -118,9 +117,7 @@ export function AdvancedSettings() {
 
       <Card>
         <CardContent className="pt-4 space-y-3">
-          <SettingHead title={t("settingsMore.advanced.logLevel")} help={t("settingsMore.advanced.logLevelHint")}>
-            <RiskBadge tone="auto" />
-          </SettingHead>
+          <SettingHead title={t("settingsMore.advanced.logLevel")} help={t("settingsMore.advanced.logLevelHint")} />
           <div className="flex flex-wrap gap-2">
             {LOG_LEVELS.map((lvl) => {
               const active = lvl === logLevel;
@@ -131,25 +128,25 @@ export function AdvancedSettings() {
                   onClick={() => {
                     if (lvl !== logLevel) applyLogLevel(lvl);
                   }}
-                  className={`px-3 py-1 rounded-md border text-xs font-mono transition-colors ${
+                  aria-pressed={active}
+                  className={`rounded-md border px-3 py-1 text-xs transition-colors max-md:min-h-11 ${
                     active
-                      ? "border-primary bg-primary/15 text-primary"
+                      ? "border-primary bg-primary/15 text-foreground"
                       : "border-border bg-background text-muted-foreground hover:bg-accent/40"
                   }`}
                 >
-                  {lvl}
+                  {t(LOG_LEVEL_LABEL[lvl])}
                 </button>
               );
             })}
           </div>
+          <RestartMark configKey="logging.level" />
         </CardContent>
       </Card>
 
       <Card>
         <CardContent className="pt-4 space-y-3">
-          <SettingHead title={t("settingsMore.advanced.boardOverride")} help={t("settingsMore.advanced.boardOverrideHint")}>
-            <RiskBadge tone="manual" />
-          </SettingHead>
+          <SettingHead title={t("settingsMore.advanced.boardOverride")} help={t("settingsMore.advanced.boardOverrideHint")} />
           <div className="space-y-2">
             <Label htmlFor="board-override">{t("settingsMore.advanced.slug")}</Label>
             <Input

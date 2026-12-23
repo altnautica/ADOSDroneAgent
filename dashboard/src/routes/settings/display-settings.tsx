@@ -4,7 +4,6 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { ReadErrorCard } from "@/components/read-error-card";
 import { KioskCard } from "@/components/settings/kiosk-card";
-import { RiskBadge } from "@/components/settings/risk-badge";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import {
   activeDisplayId,
@@ -40,7 +39,6 @@ export function DisplaySettings() {
             <HelpTip label={t("common.about", { topic: t("settings.display.title") })}>
               <Trans i18nKey="settings.display.description" components={{ code: <code className="text-xs" /> }} />
             </HelpTip>
-            <RiskBadge tone="manual" />
           </CardTitle>
         </CardHeader>
         <CardContent>

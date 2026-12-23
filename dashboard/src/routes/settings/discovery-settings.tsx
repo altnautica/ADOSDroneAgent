@@ -80,6 +80,8 @@ export function DiscoverySettings() {
             <p className="text-xs text-destructive">
               {t("settingsMore.discovery.reachReadError")}
             </p>
+          ) : !status.data ? (
+            <p className="text-xs text-muted-foreground">{t("common.loading")}</p>
           ) : (
             <div className="space-y-2">
               {/* mDNS name — the avahi-published hostname, or an honest absence. */}

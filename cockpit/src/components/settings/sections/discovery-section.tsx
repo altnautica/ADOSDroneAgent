@@ -1,33 +1,32 @@
 // Discovery: the mDNS advertisement switch and how this node can be reached,
 // read from `GET /api/v1/setup/status` and shown only as the agent advertises
-// it. Turning mDNS off can withdraw the name the operator is using, so it
-// waits behind a guarded button; turning it on writes at once.
+// it. Turning mDNS off can withdraw the name the operator is using, so it asks
+// first; turning it on writes at once.
 
 import { useCallback } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { EmptyNote, Row, StaleBadge } from "@/components/ui/data";
 import { SwitchSettingRow } from "@/components/ui/setting-row";
-import { MDNS_KEY, SETUP_STATUS_POLL_MS, mdnsNeedsGuard, reachFacts, reachKey } from "@ados/web-shared/settings/discovery.ts";
+import { MDNS_KEY, SETUP_STATUS_POLL_MS, reachFacts, reachKey } from "@ados/web-shared/settings/discovery.ts";
 import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
-import { PendingLeafBar, SectionGroup } from "./section-kit";
-import { useAgentConfig, useGuardedLeaf } from "./section-hooks";
+import { SectionGroup } from "./section-kit";
+import { useAgentConfig, useAskedLeaf } from "./section-hooks";
 
 export function DiscoverySection() {
   const { t } = useTranslation();
   const { config, ready, get } = useAgentConfig();
-  const leaf = useGuardedLeaf();
+  const { save, dialog } = useAskedLeaf();
   const status = useResource(
     useCallback((s: AbortSignal) => apiFetch<SetupStatus>("/api/v1/setup/status", { signal: s }), []),
     SETUP_STATUS_POLL_MS,
   );
   const reach = reachFacts(status.data);
   const discovery = get<AgentConfig["discovery"] | null>("discovery", null);
-  const pending = leaf.pending?.key === MDNS_KEY;
 
   let mdnsBlock;
   if (!ready) mdnsBlock = <EmptyNote>{t("settingsMore.security.readingConfig")}</EmptyNote>;
@@ -39,20 +38,11 @@ export function DiscoverySection() {
         <SwitchSettingRow
           title={t("settingsMore.discovery.mdnsLabel")}
           summary={t("settingsMore.discovery.mdnsHint")}
-          checked={pending ? false : discovery.mdns_enabled === true}
-          enabled={!pending}
-          onChange={(next) => void leaf.request({ key: MDNS_KEY, value: next }, mdnsNeedsGuard(next))}
+          configKey={MDNS_KEY}
+          checked={discovery.mdns_enabled}
+          onChange={(next) => void save(MDNS_KEY, next)}
         />
-        {pending ? (
-          <PendingLeafBar
-            prompt={t("cockpit.settingsSections.discovery.mdnsPrompt")}
-            fireLabel={t("cockpit.settingsSections.discovery.mdnsFire")}
-            holdLabel={t("cockpit.settingsSections.discovery.mdnsHold")}
-            onFire={leaf.fire}
-            onCancel={leaf.cancel}
-            disabled={leaf.busy}
-          />
-        ) : null}
+        {dialog}
       </>
     );
 

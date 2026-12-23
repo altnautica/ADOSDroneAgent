@@ -29,6 +29,30 @@ export function adapterTone(state: string): "ok" | "warn" | "muted" {
   return "muted";
 }
 
+const STATE_KEY = {
+  stable: "settingsMore.macPin.state.stable",
+  pinned: "settingsMore.macPin.state.pinned",
+  candidate: "settingsMore.macPin.state.candidate",
+  deferred: "settingsMore.macPin.state.deferred",
+  disabled: "settingsMore.macPin.state.disabled",
+} as const;
+
+const SOURCE_KEY = {
+  quirk: "settingsMore.macPin.sources.quirk",
+  learned: "settingsMore.macPin.sources.learned",
+  override: "settingsMore.macPin.sources.override",
+} as const;
+
+/** The word for an adapter's state; an unrecognised one says so. */
+export function adapterStateKey(state: string) {
+  return Object.hasOwn(STATE_KEY, state) ? STATE_KEY[state as keyof typeof STATE_KEY] : "panels.state.unrecognised";
+}
+
+/** The word for how the agent knows the adapter. */
+export function adapterSourceKey(source: string) {
+  return Object.hasOwn(SOURCE_KEY, source) ? SOURCE_KEY[source as keyof typeof SOURCE_KEY] : "panels.state.unrecognised";
+}
+
 export type MacPinOutcome =
   | { ok: true; note: string | null; key: "settingsMore.macPin.unpinned" | "settingsMore.macPin.pinned" }
   | { ok: false; key: "settingsMore.macPin.stillPinned"; detail: string };

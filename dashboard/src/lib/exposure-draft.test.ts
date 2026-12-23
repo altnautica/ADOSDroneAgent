@@ -39,8 +39,7 @@ describe("settings validation", () => {
     expect(read("routes/settings/mavlink-settings.tsx")).not.toMatch(/\b(min|max)=\{/);
   });
 
-  it("a FC transport change waits for a confirm, and arrows never select", () => {
-    expect(read("routes/settings/mavlink-settings.tsx")).toMatch(/sourceConfirmTitle/);
+  it("arrow keys move between radio cards without choosing one", () => {
     const group = read("components/ui/radio-card-group.tsx");
     expect(group).toMatch(/function focusIndex\(i: number\) \{\s*buttonsRef\.current\[i\]\?\.focus\(\);\s*\}/);
   });

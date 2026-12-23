@@ -41,6 +41,15 @@
      * 1200 px, times the UI-scale knob. */
     font-size: calc(clamp(16px, 10px + 1vmin, 22px) * var(--ui-scale));
     height: 100%;
+    /* What the browser draws itself: a slider, a checkbox, a scrollbar. */
+    color-scheme: dark;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-muted-foreground opacity-100;
   }
 
   * {

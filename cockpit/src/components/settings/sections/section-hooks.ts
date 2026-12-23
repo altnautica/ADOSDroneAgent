@@ -1,17 +1,19 @@
 // Hooks and helpers shared by the agent settings sections: a config leaf
 // reader and a checked single-leaf writer (toasts the outcome, refreshes the
-// shared config snapshot), guarded single-leaf writes, the armed-override
+// shared config snapshot), guarded single-leaf writes, the question asked
+// before a risky change, the armed-override
 // confirm fed to `withArmedRetry`, and the residual-route error helpers. The
 // components they pair with live in `section-kit.tsx`.
 
 import { createElement, useCallback, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ArmedConfirmDialog } from "@/components/settings/sections/section-kit";
+import { ArmedConfirmDialog, SlideConfirmDialog } from "@/components/settings/sections/section-kit";
 import { CLOSED_GATE, settleGate, type ConfirmGate } from "@ados/web-shared/settings/apply-form.ts";
+import { askFirst, type Question } from "@ados/web-shared/settings/ask-first.ts";
 import { stepLeafChange, type LeafChange } from "@ados/web-shared/settings/guarded-leaf.ts";
 import { getAtPath } from "@/lib/settings-schema";
-import { useConfigStore, useConfigSubscription } from "@/stores/config-store";
+import { noteSaved, useConfigStore, useConfigSubscription } from "@/stores/config-store";
 import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
 import { ApiError } from "@ados/web-shared/api-fetch.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
@@ -50,6 +52,7 @@ export function useLeafWriter(write: LeafWrite = plainWrite) {
       setBusy(true);
       try {
         await write(key, String(value));
+        noteSaved(key);
         if (!opts.quiet) toast.ok(t("cockpit.settingsSections.saved"));
         return true;
       } catch (err) {
@@ -90,6 +93,53 @@ export function useArmedConfirm(): { confirm: () => Promise<boolean>; dialog: Re
     : null;
 
   return { confirm, dialog };
+}
+
+/** Ask before a risky change: `ask(question)` opens a slide and resolves true
+ *  only when the operator slides it; no question resolves true at once.
+ *  Render `dialog`. */
+export function useQuestion(): { ask: (question: Question | null) => Promise<boolean>; dialog: ReactNode } {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState<{ question: Question; answer: (ok: boolean) => void } | null>(null);
+
+  const ask = useCallback(
+    (question: Question | null) =>
+      question === null
+        ? Promise.resolve(true)
+        : new Promise<boolean>((resolve) => {
+            setOpen({ question, answer: resolve });
+          }),
+    [],
+  );
+  const settle = (ok: boolean) => {
+    open?.answer(ok);
+    setOpen(null);
+  };
+
+  const dialog = open
+    ? createElement(SlideConfirmDialog, {
+        title: open.question.title,
+        slideLabel: t("cockpit.settingsSections.slideConfirm"),
+        onConfirmed: () => settle(true),
+        onDismiss: () => settle(false),
+        children: open.question.body,
+      })
+    : null;
+
+  return { ask, dialog };
+}
+
+/** A leaf writer that asks first where the change is risky; resolves false
+ *  when the operator says no. Render `dialog`. */
+export function useAskedLeaf() {
+  const { save: write, busy } = useLeafWriter();
+  const { ask, dialog } = useQuestion();
+  const save = useCallback(
+    async (key: string, value: string | number | boolean): Promise<boolean> =>
+      (await ask(askFirst(key, value))) && write(key, value),
+    [ask, write],
+  );
+  return { save, busy, dialog };
 }
 
 /** True for the answer a residual (py) route gives when the setup service is absent. */

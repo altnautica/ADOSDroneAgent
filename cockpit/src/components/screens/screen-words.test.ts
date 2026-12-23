@@ -198,12 +198,12 @@ describe("System", () => {
     expect(html).not.toMatch(/\b(warp|running|dead|active)\b/);
   });
 
-  it("carries a pending reboot as a Reboot to apply row", () => {
+  it("names the settings that wait for a restart", () => {
     reboot.paths = ["video.camera.source"];
     answerReads([ok(null), ok(null), ok(null), ok(null)]);
     const html = text(renderScreen(SystemScreen, { dispatch: () => {} }));
     expect(html).toContain(en("cockpit.system.rebootToApply"));
-    expect(html).toContain(en("cockpit.system.rebootPending", { paths: "Source" }));
+    expect(html).toContain(en("cockpit.system.rebootPending", { paths: "Camera source" }));
   });
 });
 

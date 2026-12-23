@@ -1,22 +1,22 @@
 // Self-heal: the auto-recovery reconcilers the operator can tune (onboard
 // Wi-Fi re-association, camera USB recovery), plus a note about the always-on
-// guardians that carry no knob. Enabling the USB power-cycle waits behind a
-// guarded button; every other change is a direct config-leaf write.
+// guardians that carry no knob. Enabling the USB power-cycle asks first; every
+// other change is a direct config-leaf write.
 
 import { useTranslation } from "react-i18next";
 
 import { EmptyNote } from "@/components/ui/data";
 import { SwitchSettingRow } from "@/components/ui/setting-row";
-import { SELF_HEAL_KEYS, selfHealNeedsGuard } from "@ados/web-shared/settings/self-heal.ts";
+import { SELF_HEAL_KEYS } from "@ados/web-shared/settings/self-heal.ts";
 import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
-import { LeafNumberRow, PendingLeafBar, SectionGroup } from "./section-kit";
-import { useAgentConfig, useGuardedLeaf } from "./section-hooks";
+import { LeafNumberRow, SectionGroup } from "./section-kit";
+import { useAgentConfig, useAskedLeaf } from "./section-hooks";
 
 export function SelfHealSection() {
   const { t } = useTranslation();
   const { config, ready, get } = useAgentConfig();
-  const leaf = useGuardedLeaf();
+  const { save, dialog } = useAskedLeaf();
 
   if (!ready) return <EmptyNote>{t("settingsMore.security.readingConfig")}</EmptyNote>;
   if (config == null) return <EmptyNote>{t("settingsMore.selfHeal.readError")}</EmptyNote>;
@@ -25,9 +25,6 @@ export function SelfHealSection() {
   type Video = NonNullable<AgentConfig["video"]>;
   const selfheal = get<Net["wifi_selfheal"] | null>("network.wifi_selfheal", null);
   const usb = get<Video["usb_recovery"] | null>("video.usb_recovery", null);
-  const write = (key: string, value: boolean | number) =>
-    leaf.request({ key, value }, selfHealNeedsGuard(key, value));
-  const pppsPending = leaf.pending?.key === SELF_HEAL_KEYS.powerCycle;
 
   return (
     <div className="flex flex-col gap-[0.8rem]">
@@ -40,15 +37,16 @@ export function SelfHealSection() {
             <SwitchSettingRow
               title={t("settingsMore.selfHeal.wifiEnabledLabel")}
               summary={t("settingsMore.selfHeal.wifiEnabledHint")}
-              checked={selfheal.enabled === true}
-              onChange={(next) => void write(SELF_HEAL_KEYS.wifiEnabled, next)}
+              configKey={SELF_HEAL_KEYS.wifiEnabled}
+              checked={selfheal.enabled}
+              onChange={(next) => void save(SELF_HEAL_KEYS.wifiEnabled, next)}
             />
             <LeafNumberRow
               title={t("settingsMore.selfHeal.failThresholdLabel")}
               summary={t("settingsMore.selfHeal.failThresholdHint")}
               path={SELF_HEAL_KEYS.failThreshold}
               value={selfheal.fail_threshold}
-              onCommit={(next) => write(SELF_HEAL_KEYS.failThreshold, next)}
+              onCommit={(next) => save(SELF_HEAL_KEYS.failThreshold, next)}
             />
             <LeafNumberRow
               title={t("settingsMore.selfHeal.cooldownLabel")}
@@ -56,7 +54,7 @@ export function SelfHealSection() {
               path={SELF_HEAL_KEYS.cooldown}
               value={selfheal.cooldown_s}
               step={5}
-              onCommit={(next) => write(SELF_HEAL_KEYS.cooldown, next)}
+              onCommit={(next) => save(SELF_HEAL_KEYS.cooldown, next)}
             />
           </>
         ) : (
@@ -72,26 +70,18 @@ export function SelfHealSection() {
           <SwitchSettingRow
             title={t("settingsMore.selfHeal.usbEnabledLabel")}
             summary={t("settingsMore.selfHeal.usbEnabledHint")}
-            checked={usb.enabled === true}
-            onChange={(next) => void write(SELF_HEAL_KEYS.usbEnabled, next)}
+            configKey={SELF_HEAL_KEYS.usbEnabled}
+            checked={usb.enabled}
+            onChange={(next) => void save(SELF_HEAL_KEYS.usbEnabled, next)}
           />
           <SwitchSettingRow
             title={t("settingsMore.selfHeal.pppsLabel")}
             summary={t("settingsMore.selfHeal.pppsHint")}
-            checked={pppsPending ? true : usb.allow_ppps === true}
-            enabled={!pppsPending}
-            onChange={(next) => void write(SELF_HEAL_KEYS.powerCycle, next)}
+            configKey={SELF_HEAL_KEYS.powerCycle}
+            checked={usb.allow_ppps}
+            onChange={(next) => void save(SELF_HEAL_KEYS.powerCycle, next)}
           />
-          {pppsPending ? (
-            <PendingLeafBar
-              prompt={t("cockpit.settingsSections.selfHeal.pppsPrompt")}
-              fireLabel={t("cockpit.settingsSections.selfHeal.pppsFire")}
-              holdLabel={t("cockpit.settingsSections.selfHeal.pppsHold")}
-              onFire={leaf.fire}
-              onCancel={leaf.cancel}
-              disabled={leaf.busy}
-            />
-          ) : null}
+          {dialog}
         </SectionGroup>
       ) : null}
 

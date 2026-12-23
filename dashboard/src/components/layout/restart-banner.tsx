@@ -6,6 +6,7 @@ import { useHeartbeat } from "@/hooks/use-heartbeat";
 import { useNow } from "@/hooks/use-now";
 import { restartElapsedS, restartPhase } from "@/lib/restart-pending";
 import { toast } from "@ados/web-shared/api/toast.ts";
+import { useRestartStore } from "@/stores/restart-store";
 import { useUiStore } from "@/stores/ui-store";
 
 /** Whether the tab is hidden now, and how long it was hidden since `since`
@@ -36,6 +37,7 @@ export function RestartBanner() {
   const pending = useUiStore((s) => s.restartPending);
   const markDown = useUiStore((s) => s.markRestartDown);
   const clear = useUiStore((s) => s.clearRestart);
+  const settle = useRestartStore((s) => s.clear);
   const heartbeat = useHeartbeat();
   const now = useNow();
   const visibility = useHiddenTime(pending?.since ?? null);
@@ -51,16 +53,19 @@ export function RestartBanner() {
         dataUpdatedAt: heartbeat.dataUpdatedAt,
       }, visibility)
     : null;
+  const kind = pending?.kind;
 
   useEffect(() => {
     if (phase === "back") {
       toast.ok(t("layout.restart.back"));
+      // A reboot restarted every service, so nothing saved before it waits.
+      if (kind === "reboot") settle();
       clear();
     } else if (phase === "timedOut") {
       toast.err(t("layout.restart.timedOut"));
       clear();
     }
-  }, [phase, clear, t]);
+  }, [phase, kind, settle, clear, t]);
 
   if (!pending || phase !== "waiting") return null;
   const seconds = restartElapsedS(pending, now);

@@ -9,7 +9,7 @@
 // controls, select clicks the focused one, and back leaves for the menu again
 // (or runs `onBack` on a drilled screen).
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -33,6 +33,8 @@ export interface ConsoleScaffoldProps {
   /** The screen's reads have gone stale: the body dims so last-known values
    *  never read as live. */
   stale?: boolean;
+  /** Which page of a drill the body shows, so each keeps its own scroll. */
+  page?: string;
   children: ReactNode;
 }
 
@@ -46,6 +48,7 @@ export function ConsoleScaffold({
   actions,
   hints = [],
   stale = false,
+  page = "",
   children,
 }: ConsoleScaffoldProps) {
   const { t } = useTranslation();
@@ -55,6 +58,17 @@ export function ConsoleScaffold({
   useEffect(() => {
     latest.current = { onBack, tabs, selectedTab, onSelectTab };
   });
+
+  // Each page of a drill keeps its own place: one opened starts at its top,
+  // and going back returns to where that page was left.
+  const trailRef = useRef([{ page, top: 0 }]);
+  useLayoutEffect(() => {
+    const trail = trailRef.current;
+    const at = trail.findIndex((p) => p.page === page);
+    if (at === -1) trail.push({ page, top: 0 });
+    else trail.length = at + 1;
+    if (bodyRef.current) bodyRef.current.scrollTop = trail[trail.length - 1].top;
+  }, [page]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -145,6 +159,10 @@ export function ConsoleScaffold({
       </div>
       {tabPills ? <div className="shrink-0 px-[0.5rem] pb-[0.3rem] landscape:hidden">{tabPills}</div> : null}
       <div
+        onScroll={(e) => {
+          const trail = trailRef.current;
+          trail[trail.length - 1].top = e.currentTarget.scrollTop;
+        }}
         ref={bodyRef}
         data-stale={stale || undefined}
         className={cn("min-h-0 flex-1 overflow-y-auto p-[0.6rem] transition-opacity", stale && "opacity-60 saturate-50")}

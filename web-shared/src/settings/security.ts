@@ -1,13 +1,11 @@
 // The Security settings page's logic: whether the agent requires a key, the
-// dashboard PIN's state, the WebSocket auth enforcement confirm, and the PIN
-// change form check.
+// dashboard PIN's state and the PIN change form check.
 //
 // The agent's edge requires a key exactly when the node is paired: the pairing
 // key is the credential, and `security.api.api_key` (when set) is a second key
 // accepted wherever the pairing key is. An unpaired node enforces neither, so a
 // configured key alone does not make one required.
 
-import { CLOSED_GATE, openGate, settleGate, type ConfirmGate } from "./apply-form";
 import { isValidPin, type PinStatus } from "../api/pin";
 
 export const PIN_POLL_MS = 15_000;
@@ -72,24 +70,6 @@ export function pinState(status: PinStatus | null, failed: boolean): PinState {
   if (!status) return "loading";
   if (status.locked) return "locked";
   return status.pin_set ? "set" : "notSet";
-}
-
-/** One step of the WS auth enforcement toggle: the write to send now (null for
- *  none) and the confirm gate to show. */
-export interface WsEnforceStep {
-  write: boolean | null;
-  gate: ConfirmGate<true>;
-}
-
-/** Turning enforcement on can lock out a ground station that holds no pairing
- *  key, so that direction waits behind a slide. Turning it off writes at once. */
-export function requestWsEnforce(next: boolean): WsEnforceStep {
-  return next ? { write: null, gate: openGate(true as const) } : { write: false, gate: CLOSED_GATE };
-}
-
-/** Settle the slide: only a confirmed open gate writes `true`. */
-export function settleWsEnforce(gate: ConfirmGate<true>, confirmed: boolean): WsEnforceStep {
-  return { write: settleGate(gate, confirmed), gate: CLOSED_GATE };
 }
 
 export type PinFormProblem = "current" | "pin" | "mismatch" | "same";

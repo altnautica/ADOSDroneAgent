@@ -4,7 +4,6 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
 import { ConfigTextField } from "@/components/settings/config-fields";
-import { RiskBadge } from "@/components/settings/risk-badge";
 import { SettingHead } from "@/components/settings/setting-head";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
@@ -26,56 +25,11 @@ import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 import type { GroundRole } from "@ados/web-shared/api/types.ts";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { invalidateProfile } from "@ados/web-shared/use-profile.ts";
-import { profileDirty } from "@ados/web-shared/settings/profile.ts";
+import { PROFILE_OPTIONS, PROFILE_SOURCE_KEY, profileDirty, ROLE_OPTIONS } from "@ados/web-shared/settings/profile.ts";
 import { profileLabel, roleLabel } from "@ados/web-shared/enum-labels.ts";
 import { type ProfileSuggestion, suggestionDraft, suggestionIsCurrent, suggestionLabel } from "@/lib/profile-suggestion";
 import { useUiStore } from "@/stores/ui-store";
 import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
-
-const SOURCE_KEYS = {
-  detected: "settings.profile.source.detected",
-  tiebreaker: "settings.profile.source.tiebreaker",
-  override: "settings.profile.source.override",
-  default: "settings.profile.source.default",
-  user: "settings.profile.source.user",
-} as const;
-
-// Workstation and compute are detected, never chosen here.
-const PROFILE_OPTIONS = [
-  {
-    value: "drone" as const,
-    labelKey: "settings.profile.droneLabel",
-    descriptionKey: "settings.profile.droneDescription",
-  },
-  {
-    value: "ground_station" as const,
-    labelKey: "settings.profile.groundStationLabel",
-    descriptionKey: "settings.profile.groundStationDescription",
-  },
-  {
-    value: "visor" as const,
-    labelKey: "settings.profile.visorLabel",
-    descriptionKey: "settings.profile.visorDescription",
-  },
-] as const;
-
-const ROLE_OPTIONS = [
-  {
-    value: "direct" as const,
-    labelKey: "settings.profile.directLabel",
-    descriptionKey: "settings.profile.directDescription",
-  },
-  {
-    value: "relay" as const,
-    labelKey: "settings.profile.relayLabel",
-    descriptionKey: "settings.profile.relayDescription",
-  },
-  {
-    value: "receiver" as const,
-    labelKey: "settings.profile.receiverLabel",
-    descriptionKey: "settings.profile.receiverDescription",
-  },
-] as const;
 
 export function ProfileSettings() {
   const { t } = useTranslation();
@@ -181,17 +135,12 @@ export function ProfileSettings() {
                 <span>{roleLabel(initialRole)}</span>
               </>
             )}
-            <span className="text-muted-foreground">
-              {t("settings.profile.sourceSeparator")}
-            </span>
-            <span>
-              {(() => {
-                const src = status.data?.profile_source;
-                return src && src in SOURCE_KEYS
-                  ? t(SOURCE_KEYS[src as keyof typeof SOURCE_KEYS])
-                  : t("settings.shared.unknown");
-              })()}
-            </span>
+            {status.data ? (
+              <>
+                <span className="text-muted-foreground">{t("settings.profile.sourceSeparator")}</span>
+                <span>{t(PROFILE_SOURCE_KEY[status.data.profile_source])}</span>
+              </>
+            ) : null}
           </div>
           <div className="pt-2">
             <Button
@@ -242,9 +191,7 @@ export function ProfileSettings() {
 
       <Card className="card-grid-full">
         <CardContent className="space-y-2 pt-4">
-        <SettingHead title={t("settings.profile.profileHeading")}>
-          <RiskBadge tone="manual" />
-        </SettingHead>
+        <SettingHead title={t("settings.profile.profileHeading")} />
         <RadioCardGroup
           value={profile}
           onChange={(v) => setProfile(v as ApplyProfile)}
@@ -261,9 +208,7 @@ export function ProfileSettings() {
       {profile === "ground_station" && (
         <Card className="card-grid-full">
           <CardContent className="space-y-2 pt-4">
-          <SettingHead title={t("settings.profile.roleHeading")}>
-            <RiskBadge tone="manual" />
-          </SettingHead>
+          <SettingHead title={t("settings.profile.roleHeading")} />
           <RadioCardGroup
             value={role}
             onChange={(v) => setRole(v as GroundRole)}

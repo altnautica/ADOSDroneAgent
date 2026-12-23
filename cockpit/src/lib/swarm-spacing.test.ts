@@ -13,10 +13,4 @@ describe("swarm settings", () => {
     );
     expect(stepperRange(schema, SWARM_KEYS.spacing)?.min).toBeGreaterThan(0);
   });
-
-  it("asks before turning the swarm runtime on and drops the config-only claim", () => {
-    const src = readFileSync(path.resolve(__dirname, "../components/settings/sections/swarm-section.tsx"), "utf8");
-    expect(src).toContain("SlideConfirmDialog");
-    expect(src).not.toContain("configOnlyBadge");
-  });
 });

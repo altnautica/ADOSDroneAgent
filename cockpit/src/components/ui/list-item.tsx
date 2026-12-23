@@ -33,7 +33,7 @@ export function ListItem({
       {selected ? <span className="absolute inset-y-0 left-0 w-[3px] rounded-l-md bg-primary" aria-hidden /> : null}
       {Icon ? <Icon className="h-[1.3rem] w-[1.3rem] shrink-0 text-muted-foreground" aria-hidden /> : null}
       <span className="min-w-0 flex-1">
-        <span className={cn("block truncate text-[0.95rem]", selected ? "text-primary" : "text-surface-foreground")}>
+        <span className={cn("block truncate text-[0.95rem] text-surface-foreground", selected && "font-medium")}>
           {headline}
         </span>
         {supporting != null ? (

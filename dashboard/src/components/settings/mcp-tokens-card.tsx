@@ -19,6 +19,7 @@ import {
   getMcpStatus,
   MCP_SCOPES,
   MCP_TTL_DAYS,
+  mcpScopeKey,
   mcpTokenState,
   mintMcpToken,
   revokeMcpToken,
@@ -168,9 +169,6 @@ export function McpTokensCard() {
               hint={t("settingsMore.mcp.acceptHint")}
               value={status.data.accept_enabled}
               onCommitted={() => void status.refetch()}
-              confirm={(next) =>
-                next ? { title: t("settingsMore.mcp.acceptOnTitle"), description: t("settingsMore.mcp.acceptOnBody") } : null
-              }
             />
             {tokens.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("settingsMore.mcp.empty")}</p>
@@ -184,7 +182,7 @@ export function McpTokensCard() {
                         <div className="truncate text-sm">{tok.label || tok.token_id}</div>
                         <div className="truncate text-xs text-muted-foreground">
                           {t("settingsMore.mcp.expires", {
-                            scopes: tok.scopes.join(", "),
+                            scopes: tok.scopes.map((s) => t(mcpScopeKey(s))).join(", "),
                             date: new Date(tok.expires_at).toLocaleDateString(),
                           })}
                         </div>

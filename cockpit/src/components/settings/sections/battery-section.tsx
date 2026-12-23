@@ -214,7 +214,8 @@ function Thresholds() {
       <SwitchSettingRow
         title={t("settingsMore.battery.monitoringLabel")}
         summary={t("settingsMore.battery.monitoringHint")}
-        checked={battery.enabled === true}
+        configKey="battery.enabled"
+        checked={battery.enabled}
         onChange={(next) => void save("battery.enabled", next)}
       />
       {THRESHOLD_FIELDS.map((f) => {
@@ -227,6 +228,9 @@ function Thresholds() {
             path={`battery.${f.key}`}
             value={typeof value === "number" ? value : null}
             step={f.step}
+            // The low mark stays above the critical one.
+            min={f.key === "low_cell_mv" && battery.critical_cell_mv != null ? battery.critical_cell_mv + 1 : undefined}
+            max={f.key === "critical_cell_mv" && battery.low_cell_mv != null ? battery.low_cell_mv - 1 : undefined}
             onCommit={(next) => save(`battery.${f.key}`, next)}
           />
         );

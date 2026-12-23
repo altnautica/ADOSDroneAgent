@@ -21,7 +21,7 @@ import {
   regionValid,
   type RegionDraft,
 } from "@ados/web-shared/settings/region.ts";
-import { useConfigStore } from "@/stores/config-store";
+import { noteSaved, useConfigStore } from "@/stores/config-store";
 import { COMMON_REGIONS, regionLabel } from "@ados/web-shared/api/region.ts";
 import { postRegion } from "@ados/web-shared/api/setup-actions.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
@@ -52,7 +52,7 @@ const MODE_OPTIONS = [
 
 export function RegionSection() {
   const { t } = useTranslation();
-  const { ready, get } = useAgentConfig();
+  const { config, ready, get } = useAgentConfig();
   const current = regionCurrent(get<RegulatoryInfo | null>("network.regulatory", null));
 
   const [draft, setDraft] = useState<RegionDraft>(() => regionSeed(current));
@@ -77,6 +77,7 @@ export function RegionSection() {
       const res = await postRegion(regionPayload(snapshot));
       const verdict = sectionVerdict(res, "regulatory");
       if (verdict.ok) {
+        if (verdict.restartRequired) noteSaved("network.regulatory.mode");
         toast.ok(
           verdict.message ?? t("settings.region.saved"),
           verdict.restartRequired ? t("settings.region.restartNote") : undefined,
@@ -93,6 +94,7 @@ export function RegionSection() {
   };
 
   if (!ready) return <EmptyNote>{t("cockpit.settingsSections.loading")}</EmptyNote>;
+  if (config == null) return <EmptyNote>{t("cockpit.readFailed.config")}</EmptyNote>;
 
   const otherInvalid = draft.choice === OTHER_REGION && draft.otherCode.length > 0 && draftRegion(draft) === null;
   const confirmRegion = gate.open ? draftRegion(gate.payload) : null;

@@ -228,7 +228,16 @@ function CalibrationCard() {
       </div>
       <label className="flex items-center gap-[0.5rem] text-[0.85rem]">
         {specText("controls.deadzone")}
-        <input type="range" min={DEADZONE_MIN} max={DEADZONE_MAX} step={0.01} value={deadzone} onChange={(e) => setDeadzone(Number(e.target.value))} aria-label={specText("controls.deadzone")} />
+        <input
+          type="range"
+          min={DEADZONE_MIN}
+          max={DEADZONE_MAX}
+          step={0.01}
+          value={deadzone}
+          onChange={(e) => setDeadzone(Number(e.target.value))}
+          aria-label={specText("controls.deadzone")}
+          className="touch-target max-w-[20rem] flex-1"
+        />
         <span className="font-mono">{deadzone.toFixed(2)}</span>
       </label>
     </Section>

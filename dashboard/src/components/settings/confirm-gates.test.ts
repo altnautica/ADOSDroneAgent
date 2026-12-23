@@ -50,15 +50,6 @@ describe("confirm before a write that cuts a link", () => {
     }
   });
 
-  it("a band change and live re-tagging ask first", () => {
-    expect(read("components/settings/radio-settings-card.tsx")).toMatch(/configKey="video\.wfb\.band"[\s\S]*?confirm=\{\{/);
-    expect(read("routes/settings/mac-pin-settings.tsx")).toMatch(/apply_live_allowed"[\s\S]*?confirm=\{\(next\) =>/);
-    // With a confirm, the drop-down stages the choice instead of writing it.
-    expect(read("components/settings/config-fields.tsx")).toContain(
-      "onChange={(e) => (confirm ? setAsking(e.target.value) : void apply(e.target.value))}",
-    );
-  });
-
   it("a failing confirm action never escapes as an unhandled rejection", () => {
     expect(read("components/settings/confirm-dialog.tsx")).toMatch(/await onConfirm\(\);[\s\S]*\} catch \{/);
   });

@@ -4,7 +4,6 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { NetworkUplinkPanel } from "@/components/network/network-uplink-panel";
 import { ConfirmDialog } from "@/components/settings/confirm-dialog";
-import { RiskBadge } from "@/components/settings/risk-badge";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Switch } from "@/components/ui/switch";
 import { WifiPanel } from "@/components/wifi/wifi-panel";
@@ -27,17 +26,16 @@ export function NetworkSettings() {
     refetchInterval: 5_000,
   });
 
-  const initialHotspot = status.data?.network?.hotspot_enabled ?? false;
-  const [hotspot, setHotspot] = useState(initialHotspot);
+  // Undefined until the node reports it: an unread hotspot is not an off one.
+  const reported = status.data?.network?.hotspot_enabled;
+  const [hotspot, setHotspot] = useState(reported);
   const [busy, setBusy] = useState(false);
   const [pendingEnable, setPendingEnable] = useState(false);
   const [pendingDisable, setPendingDisable] = useState(false);
 
   useEffect(() => {
-    if (status.data) {
-      setHotspot(status.data.network?.hotspot_enabled ?? false);
-    }
-  }, [status.data]);
+    if (reported !== undefined) setHotspot(reported);
+  }, [reported]);
 
   // A ground station runs its AP on its own interface (never the WFB radio)
   // under its own name; its live AP leg names both. While the profile is
@@ -107,10 +105,7 @@ export function NetworkSettings() {
         <CardContent className="pt-4 space-y-3">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-2 min-w-0">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                {t("settings.network.hotspotTitle")}
-                <RiskBadge tone="auto" />
-              </div>
+              <div className="text-sm font-medium">{t("settings.network.hotspotTitle")}</div>
               <div className="text-xs text-muted-foreground leading-relaxed">
                 {hotspotSsid.known ? (
                   <Trans
@@ -132,19 +127,23 @@ export function NetworkSettings() {
                   </>
                 ) : null}
               </div>
-              {hotspotSharesRadio(gsAp) ? (
+              {hotspot === false && hotspotSharesRadio(gsAp) ? (
                 <div className="text-xs text-warn">
                   {t("settings.network.hotspotWarning")}
                 </div>
               ) : null}
             </div>
-            <Switch
-              checked={hotspot}
-              onCheckedChange={onToggle}
-              disabled={busy || !status.data}
-              aria-label={t("settings.network.hotspotTitle")}
-            />
+            <div className="flex shrink-0 items-center gap-2">
+              {hotspot === undefined ? <span className="text-xs text-muted-foreground">{t("common.dash")}</span> : null}
+              <Switch
+                checked={hotspot === true}
+                onCheckedChange={onToggle}
+                disabled={busy || hotspot === undefined}
+                aria-label={t("settings.network.hotspotTitle")}
+              />
+            </div>
           </div>
+          {status.isError ? <p className="text-xs text-destructive">{t("settings.network.hotspotUnread")}</p> : null}
         </CardContent>
       </Card>
 

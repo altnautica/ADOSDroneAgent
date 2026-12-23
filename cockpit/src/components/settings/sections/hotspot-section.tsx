@@ -1,8 +1,8 @@
-// Hotspot: the node's own setup access point. Turning it off commits at once.
-// Turning it on takes over the Wi-Fi radio, so while a Wi-Fi client link is
-// up, or not read yet, it waits behind a slide; with no client link it
-// commits at once. Writes go through the batch apply endpoint (residual
-// Python); a refused or failed write puts the switch back.
+// Hotspot: the node's own setup access point. Turning it off drops whoever
+// joined it, so it waits behind a slide. Turning it on takes over the Wi-Fi
+// radio, so while a Wi-Fi client link is up, or not read yet, it waits too;
+// with no client link it commits at once. Writes go through the batch apply
+// endpoint (residual Python); a refused or failed write puts the switch back.
 
 import { useCallback, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -35,10 +35,12 @@ export function HotspotSection() {
     5_000,
   );
 
-  const agentEnabled = setup.data?.network?.hotspot_enabled ?? false;
+  // Null until the node reports it: an unread hotspot is not an off one.
+  const agentEnabled = setup.data?.network?.hotspot_enabled ?? null;
   const [enabled, setEnabled] = useState(agentEnabled);
   const [busy, setBusy] = useState(false);
   const [pendingEnable, setPendingEnable] = useState(false);
+  const [pendingDisable, setPendingDisable] = useState(false);
 
   // Follow the agent's value whenever it changes.
   const [seededFrom, setSeededFrom] = useState(agentEnabled);
@@ -82,9 +84,9 @@ export function HotspotSection() {
   };
 
   const onToggle = (next: boolean) => {
-    const step = hotspotToggle(next, wifi.data);
-    if (step.kind === "confirm") setPendingEnable(true);
-    else void commit(step.enabled);
+    if (!next) setPendingDisable(true);
+    else if (hotspotToggle(next, wifi.data).kind === "confirm") setPendingEnable(true);
+    else void commit(true);
   };
 
   if (!setup.ready) return <EmptyNote>{t("cockpit.settingsSections.loading")}</EmptyNote>;
@@ -97,8 +99,9 @@ export function HotspotSection() {
           title={t("settings.network.hotspotTitle")}
           checked={enabled}
           onChange={onToggle}
-          enabled={!busy && setup.data != null}
+          enabled={!busy}
         />
+        {setup.data == null ? <EmptyNote>{t("settings.network.hotspotUnread")}</EmptyNote> : null}
         <p className="px-[0.75rem] text-[0.85rem] leading-relaxed text-muted-foreground">
           {ssid.known ? (
             <Trans
@@ -120,7 +123,7 @@ export function HotspotSection() {
             </>
           ) : null}
         </p>
-        {hotspotSharesRadio(gsAp) ? (
+        {enabled === false && hotspotSharesRadio(gsAp) ? (
           <p className="px-[0.75rem] text-[0.85rem] text-warn">{t("settings.network.hotspotWarning")}</p>
         ) : null}
       </SectionGroup>
@@ -146,6 +149,19 @@ export function HotspotSection() {
               code: <span className="font-mono" />,
             }}
           />
+        </SlideConfirmDialog>
+      ) : null}
+      {pendingDisable ? (
+        <SlideConfirmDialog
+          title={t("settings.network.disableTitle")}
+          slideLabel={t("cockpit.settingsSections.hotspot.disableSlide")}
+          onDismiss={() => setPendingDisable(false)}
+          onConfirmed={() => {
+            setPendingDisable(false);
+            void commit(false);
+          }}
+        >
+          {t("settings.network.disableBody")}
         </SlideConfirmDialog>
       ) : null}
     </div>

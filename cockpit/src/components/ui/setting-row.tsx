@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Menu } from "@/components/ui/menu";
 import { OnScreenKeyboard } from "@/components/settings/on-screen-keyboard";
 import { OnScreenNumpad } from "@/components/settings/on-screen-numpad";
+import { RestartMark } from "@/components/settings/restart-mark";
 import { Toggle } from "@/components/settings/widgets";
 import type { AnchorRect } from "@/lib/menu-placement";
 import { useWantsKeyboard } from "@/hooks/use-wants-keyboard";
@@ -19,11 +20,14 @@ import "@ados/web-shared/i18n.ts";
 export function SettingRow({
   title,
   summary,
+  configKey,
   enabled = true,
   children,
 }: {
   title: ReactNode;
   summary?: ReactNode;
+  /** The config key this row writes: marks one that waits for a restart. */
+  configKey?: string;
   enabled?: boolean;
   /** The control. */
   children: ReactNode;
@@ -38,28 +42,36 @@ export function SettingRow({
       <div className="min-w-0 flex-1">
         <div className="truncate text-[0.95rem] text-surface-foreground">{title}</div>
         {summary != null ? <div className="break-words text-[0.85rem] text-muted-foreground">{summary}</div> : null}
+        {configKey ? <RestartMark configKey={configKey} /> : null}
       </div>
       {children}
     </div>
   );
 }
 
+/** A switch row. A value that was never read is unknown: a dash beside a
+ *  switch that takes no press, never Off. */
 export function SwitchSettingRow({
   title,
   summary,
+  configKey,
   checked,
   onChange,
   enabled = true,
 }: {
   title: string;
   summary?: ReactNode;
-  checked: boolean;
+  configKey?: string;
+  checked: boolean | null | undefined;
   onChange: (next: boolean) => void;
   enabled?: boolean;
 }) {
+  const { t } = useTranslation();
+  const unknown = checked == null;
   return (
-    <SettingRow title={title} summary={summary} enabled={enabled}>
-      <Toggle on={checked} onChange={onChange} label={title} disabled={!enabled} />
+    <SettingRow title={title} summary={summary} configKey={configKey} enabled={enabled}>
+      {unknown ? <span className="text-[0.9rem] text-muted-foreground">{t("common.dash")}</span> : null}
+      <Toggle on={checked === true} onChange={onChange} label={title} disabled={!enabled || unknown} />
     </SettingRow>
   );
 }
@@ -72,6 +84,7 @@ export function SelectSettingRow<T extends string>({
   optionLabel = (o) => o,
   onSelect,
   enabled = true,
+  configKey,
 }: {
   title: string;
   summary?: ReactNode;
@@ -80,12 +93,13 @@ export function SelectSettingRow<T extends string>({
   optionLabel?: (option: T) => string;
   onSelect: (option: T) => void;
   enabled?: boolean;
+  configKey?: string;
 }) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<AnchorRect | null>(null);
   const [open, setOpen] = useState(false);
   return (
-    <SettingRow title={title} summary={summary} enabled={enabled}>
+    <SettingRow title={title} summary={summary} configKey={configKey} enabled={enabled}>
       <button
         ref={anchorRef}
         type="button"
@@ -121,23 +135,35 @@ export function SelectSettingRow<T extends string>({
 export function TextSettingRow({
   title,
   summary,
+  configKey,
   value,
   onChange,
+  onEnter,
   placeholder,
   enabled = true,
   inputMode,
   maxLength,
   autoCapitalize,
+  secret = false,
+  mono = false,
+  children,
 }: {
   title: string;
   summary?: ReactNode;
+  configKey?: string;
   value: string;
   onChange: (value: string) => void;
+  onEnter?: () => void;
   placeholder?: string;
   enabled?: boolean;
   inputMode?: "text" | "numeric" | "decimal" | "url";
   maxLength?: number;
   autoCapitalize?: "off" | "characters" | "words" | "sentences";
+  /** The value is drawn as dots, in the field and on the pad. */
+  secret?: boolean;
+  mono?: boolean;
+  /** Beside the field: its Save button, say. */
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   // On the kiosk panel, or driven by a pad or the panel's buttons, there is
@@ -148,11 +174,15 @@ export function TextSettingRow({
   const set = (next: string) => onChange(maxLength != null ? next.slice(0, maxLength) : next);
   return (
     <>
-      <SettingRow title={title} summary={summary} enabled={enabled}>
+      <SettingRow title={title} summary={summary} configKey={configKey} enabled={enabled}>
         <input
-          type="text"
+          type={secret ? "password" : "text"}
+          autoComplete="off"
           value={value}
           onChange={(e) => set(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onEnter?.();
+          }}
           onFocus={() => {
             if (wantsKeyboard) setKeyboard(true);
           }}
@@ -162,13 +192,17 @@ export function TextSettingRow({
           maxLength={maxLength}
           autoCapitalize={autoCapitalize}
           aria-label={title}
-          className="touch-target w-[clamp(7.5rem,40%,14rem)] rounded-md border border-border bg-input px-[0.6rem] text-[0.9rem] text-surface-foreground focus:border-primary focus:outline-none"
+          className={cn(
+            "touch-target w-[clamp(7.5rem,40%,14rem)] rounded-md border border-border bg-input px-[0.6rem] text-[0.9rem] text-surface-foreground focus:border-primary focus:outline-none",
+            mono && "font-mono",
+          )}
         />
+        {children}
       </SettingRow>
       {keyboard && enabled ? (
         <div className="flex flex-col gap-[0.3rem]" data-testid="text-row-keyboard">
           {numeric ? (
-            <OnScreenNumpad value={value} onChange={set} bound={{ int: inputMode === "numeric" }} />
+            <OnScreenNumpad value={value} onChange={set} bound={{ int: inputMode === "numeric" }} masked={secret} />
           ) : (
             <OnScreenKeyboard value={value} onChange={set} placeholder={placeholder} />
           )}

@@ -29,11 +29,12 @@ import { readFailed } from "@/lib/read-failed";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { ListItem } from "@/components/ui/list-item";
 import { fmtClock, fmtGb, fmtMb } from "@/lib/format-status";
-import { maxTemp, parseServices, restartVerdict, serviceTone, shortServiceName } from "@/lib/system-ops";
+import { maxTemp, serviceTone, shortServiceName } from "@/lib/system-ops";
 import { profileWordKey, roleWordKey } from "@/lib/profile-words";
 import { serviceStateKey } from "@/lib/screen-words";
-import { prettify } from "@/lib/settings-schema";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { getServices, restartService } from "@ados/web-shared/api/services.ts";
+import { configKeyLabel } from "@ados/web-shared/settings/config-words.ts";
 import { rebootAgent } from "@ados/web-shared/api/setup-actions.ts";
 import { getRecorder, startRecording, stopRecording } from "@ados/web-shared/api/recording.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
@@ -126,10 +127,7 @@ export function SystemScreen({ dispatch }: { dispatch: (action: ScreenAction) =>
     useCallback((s) => apiFetch<Diagnostics>("/api/v1/diagnostics", { signal: s }), []),
     10_000,
   );
-  const services = useResource(
-    useCallback(async (s: AbortSignal) => parseServices(await apiFetch<unknown>("/api/services", { signal: s })), []),
-    8000,
-  );
+  const services = useResource(useCallback((s: AbortSignal) => getServices(s), []), 8000);
   const recording = useResource(useCallback((s: AbortSignal) => getRecorder(true, s), []), 3000, { enabled: hasRecorder });
   // The three reads the cards share, polled once here and handed down.
   const now = useNow(1000);
@@ -161,16 +159,17 @@ export function SystemScreen({ dispatch }: { dispatch: (action: ScreenAction) =>
   // Null while neither the recorder nor the status has said: never "idle".
   const isRecording = recording.data?.recording ?? status?.recording ?? null;
 
-  const restartService = async (name: string) => {
+  const restart = async (name: string) => {
     if (restarting) return;
     const short = shortServiceName(name);
     setRestarting(name);
     try {
-      const verdict = restartVerdict(
-        await apiFetch<unknown>(`/api/services/${encodeURIComponent(name)}/restart`, { method: "POST", body: {} }),
-      );
-      if (verdict.ok) toast.ok(verdict.message ?? t("diagnostics.services.restarted", { name: short }));
-      else toast.err(t("diagnostics.services.notRestarted", { name: short }), verdict.message ?? undefined);
+      const verdict = await restartService(name);
+      if (verdict.ok) {
+        // A saved setting that waited for this service is in use now.
+        useConfigStore.getState().serviceRestarted(name);
+        toast.ok(verdict.message ?? t("diagnostics.services.restarted", { name: short }));
+      } else toast.err(t("diagnostics.services.notRestarted", { name: short }), verdict.message ?? undefined);
     } catch (err) {
       toastFromError(err, t("diagnostics.services.restartFailed"));
     } finally {
@@ -260,7 +259,7 @@ export function SystemScreen({ dispatch }: { dispatch: (action: ScreenAction) =>
               <StatRow
                 label={t("cockpit.system.rebootToApply")}
                 value={t("cockpit.system.rebootPending", {
-                  paths: pendingReboot.map((p) => prettify(p.split(".").pop() ?? p)).join(", "),
+                  paths: pendingReboot.map(configKeyLabel).join(", "),
                 })}
                 tone="warn"
                 mono={false}
@@ -382,7 +381,7 @@ export function SystemScreen({ dispatch }: { dispatch: (action: ScreenAction) =>
                         guardLabel={t("cockpit.system.restartGuard")}
                         icon={RotateCw}
                         disabled={restarting !== null}
-                        onFired={() => void restartService(s.name)}
+                        onFired={() => void restart(s.name)}
                       />
                     </div>
                   ))}

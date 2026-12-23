@@ -27,17 +27,21 @@ export function Toggle({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      className={cn(
-        "touch-target relative inline-flex w-[3.6rem] shrink-0 items-center rounded-full px-[0.2rem] transition-colors disabled:opacity-50",
-        on ? "bg-primary" : "bg-input",
-      )}
+      className="touch-target inline-flex w-[3.4rem] shrink-0 items-center rounded-full disabled:opacity-50"
     >
       <span
         className={cn(
-          "h-[1.5rem] w-[1.5rem] rounded-full bg-background shadow transition-transform",
-          on ? "translate-x-[2rem]" : "translate-x-0",
+          "flex h-[1.9rem] w-[3.4rem] items-center rounded-full px-[0.2rem] transition-colors",
+          on ? "bg-primary" : "bg-input",
         )}
-      />
+      >
+        <span
+          className={cn(
+            "h-[1.5rem] w-[1.5rem] rounded-full shadow transition-transform",
+            on ? "translate-x-[1.5rem] bg-background" : "translate-x-0 bg-muted-foreground",
+          )}
+        />
+      </span>
     </button>
   );
 }

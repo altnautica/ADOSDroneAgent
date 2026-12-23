@@ -3,7 +3,6 @@ import { KeyRound } from "lucide-react";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
-import { RiskBadge } from "@/components/settings/risk-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
@@ -52,7 +51,6 @@ export function CloudflareTokenCard() {
         <div className="flex items-center gap-2 text-sm font-semibold">
           <KeyRound className="h-4 w-4" />
           {t("settings.shared.cfTitle")}
-          <RiskBadge tone="manual" />
         </div>
         <p className="text-xs text-muted-foreground">
           <Trans

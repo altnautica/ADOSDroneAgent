@@ -2,6 +2,7 @@
 // dirty rule and the apply payload. Workstation and compute are detected,
 // never chosen here.
 
+import type { SetupStatus } from "../agent-api.generated";
 import type { ApplyPayload, ApplyProfile } from "../api/apply-actions";
 import type { GroundRole } from "../api/types";
 
@@ -24,6 +25,15 @@ export const ROLE_OPTIONS = [
     descriptionKey: "settings.profile.receiverDescription",
   },
 ] as const satisfies readonly { value: GroundRole; labelKey: string; descriptionKey: string }[];
+
+/** How the node came to its profile, as the setup status reports it. */
+export const PROFILE_SOURCE_KEY = {
+  detected: "settings.profile.source.detected",
+  tiebreaker: "settings.profile.source.tiebreaker",
+  override: "settings.profile.source.override",
+  default: "settings.profile.source.default",
+  user: "settings.profile.source.user",
+} as const satisfies Record<SetupStatus["profile_source"], string>;
 
 export interface ProfileDraft {
   profile: ApplyProfile;

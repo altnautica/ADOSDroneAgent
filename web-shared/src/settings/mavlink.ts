@@ -90,6 +90,14 @@ export interface MavlinkEndpoint {
   enabled?: boolean;
 }
 
+const ENDPOINT_WORD: Readonly<Record<string, string>> = { websocket: "WebSocket", tcp: "TCP", udp: "UDP" };
+
+/** An endpoint's protocol as it is written, or null when it names none. */
+export function endpointType(ep: MavlinkEndpoint): string | null {
+  if (!ep.type) return null;
+  return Object.hasOwn(ENDPOINT_WORD, ep.type) ? ENDPOINT_WORD[ep.type] : ep.type;
+}
+
 /** One advertised endpoint as `host:port`, with the disabled suffix. */
 export function endpointValue(ep: MavlinkEndpoint, disabledSuffix: string): string {
   return `${ep.host ?? "0.0.0.0"}:${ep.port ?? "?"}${ep.enabled === false ? disabledSuffix : ""}`;

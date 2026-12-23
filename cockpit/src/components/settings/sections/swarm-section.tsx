@@ -3,8 +3,7 @@
 // controller while enabled, so turning it on asks first. Plain config-leaf
 // writes.
 
-import { useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 
 import { EmptyNote } from "@/components/ui/data";
 import { SelectSettingRow, SwitchSettingRow } from "@/components/ui/setting-row";
@@ -18,14 +17,13 @@ import {
 } from "@ados/web-shared/settings/swarm.ts";
 import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
-import { LeafNumberRow, SectionGroup, SlideConfirmDialog } from "./section-kit";
-import { useAgentConfig, useLeafWriter } from "./section-hooks";
+import { LeafNumberRow, SectionGroup } from "./section-kit";
+import { useAgentConfig, useAskedLeaf } from "./section-hooks";
 
 export function SwarmSection() {
   const { t } = useTranslation();
   const { config, ready, get } = useAgentConfig();
-  const { save } = useLeafWriter();
-  const [confirmEnable, setConfirmEnable] = useState(false);
+  const { save, dialog } = useAskedLeaf();
 
   if (!ready) return <EmptyNote>{t("settingsMore.security.readingConfig")}</EmptyNote>;
   if (config == null) return <EmptyNote>{t("settingsMore.swarm.readError")}</EmptyNote>;
@@ -38,32 +36,17 @@ export function SwarmSection() {
   return (
     <div className="flex flex-col gap-[0.8rem]">
       <div className="rounded-md bg-input/40 px-[0.75rem] py-[0.5rem] text-[0.85rem] leading-relaxed text-muted-foreground">
-        <Trans
-          i18nKey="settingsMore.swarm.configOnlyBanner"
-          components={{ strong: <span className="font-medium text-surface-foreground" /> }}
-        />
+        {t("settingsMore.swarm.configOnlyBanner")}
       </div>
 
       <SwitchSettingRow
         title={t("settingsMore.swarm.participationLabel")}
         summary={t("settingsMore.swarm.participationHint")}
-        checked={swarm.enabled === true}
-        // Turning off is always safe; turning on hands the runtime the FC.
-        onChange={(next) => (next ? setConfirmEnable(true) : void save(SWARM_KEYS.enabled, false))}
+        configKey={SWARM_KEYS.enabled}
+        checked={swarm.enabled}
+        onChange={(next) => void save(SWARM_KEYS.enabled, next)}
       />
-      {confirmEnable ? (
-        <SlideConfirmDialog
-          title={t("settingsMore.swarm.enableTitle")}
-          slideLabel={t("cockpit.settingsSections.swarm.enableSlide")}
-          onConfirmed={() => {
-            setConfirmEnable(false);
-            void save(SWARM_KEYS.enabled, true);
-          }}
-          onDismiss={() => setConfirmEnable(false)}
-        >
-          {t("settingsMore.swarm.enableBody")}
-        </SlideConfirmDialog>
-      ) : null}
+      {dialog}
 
       <SectionGroup>
         <SelectSettingRow<string>

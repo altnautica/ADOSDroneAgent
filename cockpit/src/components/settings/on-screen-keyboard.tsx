@@ -80,7 +80,7 @@ export function OnScreenKeyboard({
         {value ? (
           <span>
             {value}
-            <span className="ml-[1px] inline-block animate-pulse text-hud-primary">|</span>
+            <span className="ml-[1px] inline-block animate-pulse text-primary">|</span>
           </span>
         ) : (
           <span className="text-muted-foreground">{placeholder ?? "Enter a value…"}</span>

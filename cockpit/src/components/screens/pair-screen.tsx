@@ -102,7 +102,7 @@ function PhoneReceivers() {
               <Smartphone className="h-[1rem] w-[1rem] text-muted-foreground" aria-hidden />
               <span className="text-[0.85rem] text-surface-foreground">{p.label}</span>
             </div>
-            <span className="select-text font-mono text-[1rem] tracking-[0.08em] text-hud-primary">
+            <span className="select-text font-mono text-[1rem] tracking-[0.08em] text-primary">
               {p.phone_fingerprint}
             </span>
             <div className="flex gap-[0.4rem]">
@@ -236,7 +236,7 @@ function MissionControlOwner({
       {info && !claimed ? (
         <div className="mt-[0.3rem] flex flex-col items-center rounded-md bg-input/40 px-[0.6rem] py-[0.6rem]">
           <span className="text-[0.85rem] text-muted-foreground">{t("pairing.page.addInMissionControl")}</span>
-          <span className="select-text font-mono text-[1.2rem] font-semibold text-hud-primary">
+          <span className="select-text font-mono text-[1.2rem] font-semibold text-primary">
             {info.mdns_host || window.location.host}
           </span>
           <span className="text-center text-[0.85rem] text-muted-foreground">{t("pairing.page.addHint")}</span>
@@ -351,8 +351,8 @@ export function PairScreen() {
     >
       {windowOpen ? (
         <div className="mb-[0.3rem] flex items-center justify-between rounded-md bg-primary/15 px-[0.6rem] py-[0.4rem]">
-          <span className="text-[0.85rem] text-hud-primary">{t("cockpit.pair.windowOpen")}</span>
-          <span className="font-mono text-[0.85rem] text-hud-primary">{fmtCountdown(pending.data?.closes_at_ms)}</span>
+          <span className="text-[0.85rem] text-primary">{t("cockpit.pair.windowOpen")}</span>
+          <span className="font-mono text-[0.85rem] text-primary">{fmtCountdown(pending.data?.closes_at_ms)}</span>
         </div>
       ) : null}
 

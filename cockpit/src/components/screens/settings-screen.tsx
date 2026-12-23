@@ -17,6 +17,7 @@
 //                section (lib/settings-sections.ts)
 
 import { Suspense, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, Gamepad2, Layers, Lightbulb, Palette, Wrench } from "lucide-react";
 
@@ -40,17 +41,12 @@ import { PathRow } from "@/components/settings/settings-rows";
 import { LeafEditor } from "@/components/settings/leaf-editor";
 import { useConfigStore, useConfigSubscription, type WriteResult } from "@/stores/config-store";
 import { useConfigSchema, type ConfigSchema } from "@ados/web-shared/config-schema.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
+import { configKeyLabel, configLabel, configPath } from "@ados/web-shared/settings/config-words.ts";
 import { useTipsStore } from "@/stores/tips-store";
 import type { ScreenAction } from "@/nav/navigator";
 import type { AgentConfig, ConfigValue } from "@/lib/types";
-import {
-  CURATED_GROUPS,
-  curatedGroupById,
-  getAtPath,
-  isGroup,
-  prettify,
-  prettyTrail,
-} from "@/lib/settings-schema";
+import { curatedGroupById, curatedGroups, getAtPath, groupPaths, isGroup } from "@/lib/settings-schema";
 
 export function SettingsScreen({
   path,
@@ -79,10 +75,7 @@ export function SettingsScreen({
 
   const { t } = useTranslation();
   const identity = useNodeIdentity();
-  const { title, hint } = headerFor(mode, rest, (id) => ({
-    title: t(`cockpit.settingsSections.${id}.title`),
-    hint: t(`cockpit.settingsSections.${id}.summary`),
-  }));
+  const { title, hint } = headerFor(mode, rest, t);
   const isRoot = mode === "~" && rest === "";
 
   let body: ReactNode;
@@ -129,7 +122,15 @@ export function SettingsScreen({
     body = <LeafEditor path={rest} config={config} schema={schema} write={write} onDone={back} />;
   } else if (mode === "~") {
     body = (
-      <CuratedGroupView groupId={rest} config={config} schema={schema} onDrill={drill} onEdit={edit} write={write} />
+      <CuratedGroupView
+        groupId={rest}
+        profile={identity.profile}
+        config={config}
+        schema={schema}
+        onDrill={drill}
+        onEdit={edit}
+        write={write}
+      />
     );
   } else {
     // raw: "#" (root) or "#<dotpath>". The root leads with the curated groups,
@@ -137,7 +138,7 @@ export function SettingsScreen({
     const onGroup = (id: string) => dispatch({ kind: "open-detail", id: `settings:~${id}` });
     body = (
       <>
-        {rest === "" ? <CuratedGroups config={config} onGroup={onGroup} /> : null}
+        {rest === "" ? <CuratedGroups config={config} profile={identity.profile} onGroup={onGroup} /> : null}
         <RawView dotpath={rest} config={config} schema={schema} onDrill={drill} onEdit={edit} write={write} />
       </>
     );
@@ -149,8 +150,9 @@ export function SettingsScreen({
       // Every drill level steps back one level; the root has no back.
       onBack={isRoot ? undefined : back}
       actions={<StaleBadge stale={stale} />}
+      page={path}
     >
-      {hint ? <div className="mb-[0.4rem] truncate px-[0.2rem] text-[0.85rem] text-muted-foreground">{hint}</div> : null}
+      {hint ? <div className="mb-[0.4rem] px-[0.2rem] text-[0.85rem] text-muted-foreground">{hint}</div> : null}
       {body}
     </ConsoleScaffold>
   );
@@ -158,14 +160,20 @@ export function SettingsScreen({
 
 // ── the curated root menu ────────────────────────────────────────────────────
 
-/** The curated setting groups present in this node's config. */
-function CuratedGroups({ config, onGroup }: { config: AgentConfig; onGroup: (id: string) => void }) {
+/** The curated setting groups with a field on this node. */
+function CuratedGroups({
+  config,
+  profile,
+  onGroup,
+}: {
+  config: AgentConfig;
+  profile: string | null;
+  onGroup: (id: string) => void;
+}) {
+  const { t } = useTranslation();
   return (
     <div className="mb-[0.4rem] flex flex-col gap-[0.3rem]">
-      {CURATED_GROUPS.map((g) => {
-        // Skip a curated group whose every field is absent on this profile.
-        const present = g.paths.some((p) => getAtPath(config, p) !== undefined);
-        if (!present) return null;
+      {curatedGroups(config, profile).map((g) => {
         const Icon = g.icon;
         return (
           <button
@@ -174,10 +182,10 @@ function CuratedGroups({ config, onGroup }: { config: AgentConfig; onGroup: (id:
             onClick={() => onGroup(g.id)}
             className="touch-target flex w-full items-center gap-[0.6rem] rounded-md bg-input/30 px-[0.7rem] py-[0.45rem] text-left hover:bg-muted active:bg-muted"
           >
-            <Icon className="h-[1.4rem] w-[1.4rem] shrink-0 text-hud-primary" aria-hidden />
+            <Icon className="h-[1.4rem] w-[1.4rem] shrink-0 text-primary" aria-hidden />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[0.95rem] text-surface-foreground">{g.label}</div>
-              <div className="break-words text-[0.85rem] text-muted-foreground">{g.description}</div>
+              <div className="truncate text-[0.95rem] text-surface-foreground">{t(`cockpit.settingsSections.group.${g.id}.title`)}</div>
+              <div className="break-words text-[0.85rem] text-muted-foreground">{t(`cockpit.settingsSections.group.${g.id}.summary`)}</div>
             </div>
             <ChevronRight className="h-[1.2rem] w-[1.2rem] shrink-0 text-muted-foreground" aria-hidden />
           </button>
@@ -258,7 +266,10 @@ function CuratedRoot({
       <button
         type="button"
         data-testid="settings-reset-tips"
-        onClick={() => useTipsStore.getState().reset()}
+        onClick={() => {
+          useTipsStore.getState().reset();
+          toast.ok(t("cockpit.settingsSections.root.tipsReset"));
+        }}
         className="touch-target flex w-full items-center gap-[0.6rem] rounded-md bg-input/30 px-[0.7rem] py-[0.45rem] text-left hover:bg-muted active:bg-muted"
       >
         <Lightbulb className="h-[1.4rem] w-[1.4rem] shrink-0 text-muted-foreground" aria-hidden />
@@ -294,7 +305,7 @@ function CuratedRoot({
             onClick={() => onSection(id)}
             className="touch-target flex w-full items-center gap-[0.6rem] rounded-md bg-input/30 px-[0.7rem] py-[0.45rem] text-left hover:bg-muted active:bg-muted"
           >
-            <Icon className="h-[1.4rem] w-[1.4rem] shrink-0 text-hud-primary" aria-hidden />
+            <Icon className="h-[1.4rem] w-[1.4rem] shrink-0 text-primary" aria-hidden />
             <div className="min-w-0 flex-1">
               <div className="truncate text-[0.95rem] text-surface-foreground">{label.title}</div>
               <div className="break-words text-[0.85rem] text-muted-foreground">{label.summary}</div>
@@ -338,6 +349,7 @@ function SectionBody({
 
 function CuratedGroupView({
   groupId,
+  profile,
   config,
   schema,
   onDrill,
@@ -345,6 +357,7 @@ function CuratedGroupView({
   write,
 }: {
   groupId: string;
+  profile: string | null;
   config: AgentConfig;
   schema: ConfigSchema;
   onDrill: (p: string) => void;
@@ -363,7 +376,7 @@ function CuratedGroupView({
   // was never zero, and a group whose every field is absent drew a header over
   // an empty box with no explanation. On a drone that is every group of
   // ground-station settings, which reads as a screen that failed to load.
-  const present = group.paths.filter((p) => getAtPath(config, p) !== undefined);
+  const present = groupPaths(group, config, profile);
   if (present.length === 0) {
     return <EmptyNote>{t("cockpit.settingsSections.tree.noneOnNode")}</EmptyNote>;
   }
@@ -411,7 +424,7 @@ function RawView({
             onDrill={onDrill}
             onEdit={onEdit}
             write={write}
-            label={prettify(k)}
+            label={configLabel(k)}
           />
         );
       })}
@@ -421,21 +434,23 @@ function RawView({
 
 // ── header title + hint ──────────────────────────────────────────────────────
 
-function headerFor(
-  mode: string,
-  rest: string,
-  sectionHeader: (id: SettingsSectionId) => { title: string; hint?: string },
-): { title: string; hint?: string } {
-  if (mode === "~" && rest === "") return { title: "Settings" };
-  if (mode === "!" && isSettingsSectionId(rest)) return sectionHeader(rest);
-  if (mode === "!" && rest === "appearance") return { title: "Appearance", hint: "Settings" };
-  if (mode === "!") return { title: "Controls", hint: "Settings" };
-  if (mode === "~") {
-    const g = curatedGroupById(rest);
-    return { title: g?.label ?? "Settings", hint: g?.description };
+function headerFor(mode: string, rest: string, t: TFunction): { title: string; hint?: string } {
+  if (mode === "~" && rest === "") return { title: t("nav.settings") };
+  if (mode === "!" && isSettingsSectionId(rest)) {
+    return { title: t(`cockpit.settingsSections.${rest}.title`), hint: t(`cockpit.settingsSections.${rest}.summary`) };
   }
-  if (mode === "#" && rest === "") return { title: "All settings", hint: "Full config tree" };
-  if (mode === "#") return { title: prettify(rest.split(".").pop() ?? rest), hint: prettyTrail(rest) };
-  // "@" leaf editor
-  return { title: prettify(rest.split(".").pop() ?? rest), hint: prettyTrail(rest) };
+  if (mode === "!" && rest === "appearance") {
+    return { title: t("cockpit.settingsSections.root.appearance"), hint: t("cockpit.settingsSections.root.appearanceSummary") };
+  }
+  if (mode === "!") return { title: specText("controls.title"), hint: t("cockpit.settingsSections.root.controlsSummary") };
+  if (mode === "~") {
+    const group = curatedGroupById(rest);
+    return group
+      ? { title: t(`cockpit.settingsSections.group.${group.id}.title`), hint: t(`cockpit.settingsSections.group.${group.id}.summary`) }
+      : { title: t("nav.settings") };
+  }
+  if (rest === "") {
+    return { title: t("cockpit.settingsSections.root.allSettings"), hint: t("cockpit.settingsSections.root.allSettingsTrail") };
+  }
+  return { title: configKeyLabel(rest), hint: rest.includes(".") ? configPath(rest) : undefined };
 }

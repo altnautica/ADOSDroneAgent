@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 
 import {
   ConfigEnumField,
@@ -54,10 +54,7 @@ function SwarmSection() {
   return (
     <CardGrid>
       <p className="card-grid-full text-xs text-muted-foreground">
-        <Trans
-          i18nKey="settingsMore.swarm.configOnlyBanner"
-          components={{ strong: <span className="font-medium text-foreground" /> }}
-        />
+        {t("settingsMore.swarm.configOnlyBanner")}
       </p>
 
       <Card>
@@ -67,9 +64,6 @@ function SwarmSection() {
             label={t("settingsMore.swarm.participationLabel")}
             hint={t("settingsMore.swarm.participationHint")}
             value={swarm.enabled}
-            confirm={(next) =>
-              next ? { title: t("settingsMore.swarm.enableTitle"), description: t("settingsMore.swarm.enableBody") } : null
-            }
           />
         </CardContent>
       </Card>
@@ -106,17 +100,12 @@ function SwarmSection() {
   );
 }
 
-/** The safety layer: both writes pass a danger confirm, and the repulsion
- *  radius stays above the hard floor. */
+/** The safety layer: the distance to move away stays above the distance to
+ *  climb. */
 function SeparationCard({ swarm }: { swarm: SwarmBlock }) {
   const { t } = useTranslation();
   const radius = swarm.separation?.radius_m;
   const hard = swarm.separation?.hard_m;
-  const confirm = {
-    title: t("settingsMore.swarm.separation.confirmTitle"),
-    description: t("settingsMore.swarm.separation.confirmBody"),
-    confirmLabel: t("settingsMore.swarm.separation.confirmAction"),
-  };
   const orderError = t("settingsMore.swarm.separation.order");
   return (
     <Card>
@@ -129,7 +118,6 @@ function SeparationCard({ swarm }: { swarm: SwarmBlock }) {
           hint={t("settingsMore.swarm.separation.radiusHint")}
           value={radius}
           check={(n) => (separationOrderOk(n, hard) ? null : orderError)}
-          confirm={confirm}
         />
         <ConfigNumberField
           configKey="swarm.separation.hard_m"
@@ -138,7 +126,6 @@ function SeparationCard({ swarm }: { swarm: SwarmBlock }) {
           hint={t("settingsMore.swarm.separation.hardHint")}
           value={hard}
           check={(n) => (separationOrderOk(radius, n) ? null : orderError)}
-          confirm={confirm}
         />
       </CardContent>
     </Card>

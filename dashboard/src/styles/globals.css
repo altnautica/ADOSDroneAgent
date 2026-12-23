@@ -7,6 +7,13 @@
 @tailwind utilities;
 
 @layer base {
+  /* What the browser draws itself: a drop-down, a checkbox, a scrollbar. */
+  html {
+    color-scheme: dark;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
   * {
     @apply border-border;
   }

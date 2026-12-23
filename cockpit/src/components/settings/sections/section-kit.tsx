@@ -9,7 +9,7 @@ import { ActionButton, EmptyNote } from "@/components/ui/data";
 import { Dialog } from "@/components/ui/dialog";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { NumberSettingRow } from "@/components/ui/number-setting-row";
-import { SettingRow } from "@/components/ui/setting-row";
+import { TextSettingRow } from "@/components/ui/setting-row";
 import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import { stepperRange, useConfigSchema } from "@ados/web-shared/config-schema.ts";
 import { idleCommit, type IdleCommit } from "@ados/web-shared/settings/guarded-leaf.ts";
@@ -38,7 +38,6 @@ export function ArmedConfirmDialog({ onResult }: { onResult: (ok: boolean) => vo
     </Dialog>
   );
 }
-
 
 export function ResidualMissingNote() {
   const { t } = useTranslation();
@@ -127,8 +126,8 @@ export function SlideConfirmDialog({
   );
 }
 
-
-/** The bar a held change waits in: what it will do, a cancel, and the guard. */
+/** The bar a held change waits in: what it will do, a cancel, and the guard.
+ *  It stays in view, because the changed row can be far down the page. */
 export function PendingLeafBar({
   prompt,
   fireLabel,
@@ -146,10 +145,12 @@ export function PendingLeafBar({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center gap-[0.5rem] rounded-md border border-warn/50 bg-warn/10 px-[0.75rem] py-[0.4rem]">
-      <span className="min-w-0 flex-1 text-[0.85rem] text-surface-foreground">{prompt}</span>
-      <ActionButton label={t("cockpit.settingsSections.cancel")} onClick={onCancel} />
-      <GuardedButton label={fireLabel} guardLabel={holdLabel} onFired={onFire} disabled={disabled} />
+    <div className="sticky top-0 z-10 rounded-md bg-surface">
+      <div className="flex flex-wrap items-center gap-[0.5rem] rounded-md border border-warn/50 bg-warn/10 px-[0.75rem] py-[0.4rem]">
+        <span className="min-w-0 flex-1 text-[0.85rem] text-surface-foreground">{prompt}</span>
+        <ActionButton label={t("cockpit.settingsSections.cancel")} onClick={onCancel} />
+        <GuardedButton label={fireLabel} guardLabel={holdLabel} onFired={onFire} disabled={disabled} />
+      </div>
     </div>
   );
 }
@@ -169,6 +170,8 @@ export function LeafNumberRow({
   scale = 1,
   step = 1,
   enabled = true,
+  min,
+  max,
   format,
   onCommit,
 }: {
@@ -180,11 +183,14 @@ export function LeafNumberRow({
   scale?: number;
   step?: number;
   enabled?: boolean;
+  /** Narrow the schema's range, for a value that must stay beside another. */
+  min?: number;
+  max?: number;
   format?: (value: number) => string;
   onCommit: (next: number) => Promise<boolean>;
 }) {
   const { schema } = useConfigSchema();
-  const range = stepperRange(schema, path, scale);
+  const range = stepperRange(schema, path, scale, { min, max });
   const [draft, setDraft] = useState<number | null>(null);
   const latest = useRef({ value, onCommit });
   useEffect(() => {
@@ -217,6 +223,7 @@ export function LeafNumberRow({
     <NumberSettingRow
       title={title}
       summary={summary}
+      configKey={path}
       value={draft ?? known ?? range?.min ?? 0}
       onChange={change}
       min={range?.min ?? 0}
@@ -233,6 +240,7 @@ export function LeafNumberRow({
 export function LeafTextRow({
   title,
   summary,
+  path,
   value,
   placeholder,
   enabled = true,
@@ -240,6 +248,7 @@ export function LeafTextRow({
 }: {
   title: string;
   summary?: ReactNode;
+  path: string;
   value: string;
   placeholder?: string;
   enabled?: boolean;
@@ -262,19 +271,17 @@ export function LeafTextRow({
   };
 
   return (
-    <SettingRow title={title} summary={summary} enabled={enabled}>
-      <input
-        type="text"
-        value={draft ?? value}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") void commit();
-        }}
-        disabled={!enabled || saving}
-        placeholder={placeholder}
-        aria-label={title}
-        className="touch-target w-[clamp(7.5rem,40%,14rem)] rounded-md border border-border bg-input px-[0.6rem] font-mono text-[0.9rem] text-surface-foreground focus:border-primary focus:outline-none"
-      />
+    <TextSettingRow
+      title={title}
+      summary={summary}
+      configKey={path}
+      value={draft ?? value}
+      onChange={setDraft}
+      onEnter={() => void commit()}
+      enabled={enabled && !saving}
+      placeholder={placeholder}
+      mono
+    >
       {dirty ? (
         <ActionButton
           label={t("settings.shared.save")}
@@ -284,6 +291,6 @@ export function LeafTextRow({
           disabled={!enabled}
         />
       ) : null}
-    </SettingRow>
+    </TextSettingRow>
   );
 }

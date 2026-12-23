@@ -25,6 +25,13 @@ export interface CameraBlock {
 /** The one codec the encoder can send. */
 export const ENCODER_CODEC = "h264";
 
+const CODEC_WORD: Readonly<Record<string, string>> = { h264: "H.264", h265: "H.265", mjpeg: "MJPEG" };
+
+/** A stored codec as it is written. */
+export function codecLabel(codec: string): string {
+  return Object.hasOwn(CODEC_WORD, codec) ? CODEC_WORD[codec] : codec;
+}
+
 const FRAME_SIZES = ["640x480", "1280x720", "1920x1080", "2560x1440", "3840x2160"] as const;
 
 /** The stored picture size as `WxH`, or null while either side is unknown. */

@@ -52,14 +52,17 @@ export function OnScreenNumpad({
   value,
   onChange,
   bound,
+  masked = false,
 }: {
   value: string;
   onChange: (next: string) => void;
   bound?: PadBound;
+  /** Draw the digits as dots, for a PIN. */
+  masked?: boolean;
 }) {
   const { t } = useTranslation();
   const isInt = bound?.int ?? false;
-  const allowSign = bound?.min == null || bound.min < 0;
+  const allowSign = !masked && (bound?.min == null || bound.min < 0);
 
   const append = (ch: string) => {
     if (ch === "." && (isInt || value.includes("."))) return;
@@ -73,8 +76,9 @@ export function OnScreenNumpad({
   const backspace = () => onChange(value.slice(0, -1));
   const clear = () => onChange("");
 
-  const rangeHint =
-    bound && (bound.min != null || bound.max != null)
+  const rangeHint = masked
+    ? null
+    : bound && (bound.min != null || bound.max != null)
       ? t(isInt ? "cockpit.entry.rangeWhole" : "cockpit.entry.range", { min: bound.min ?? "−∞", max: bound.max ?? "∞" })
       : isInt
         ? t("cockpit.entry.whole")
@@ -83,7 +87,7 @@ export function OnScreenNumpad({
   return (
     <div className="mx-auto flex w-full max-w-[22rem] flex-col gap-[0.4rem]">
       <div className="flex min-h-[2.8rem] items-center justify-end rounded-md bg-input/40 px-[0.8rem] py-[0.5rem] font-mono text-[1.5rem] text-surface-foreground">
-        {value || <span className="text-muted-foreground">0</span>}
+        {value ? masked ? "•".repeat(value.length) : value : <span className="text-muted-foreground">{masked ? "" : "0"}</span>}
       </div>
       {rangeHint ? (
         <div className="text-center text-[0.85rem] text-muted-foreground">{rangeHint}</div>

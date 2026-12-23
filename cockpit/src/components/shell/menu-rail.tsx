@@ -131,7 +131,7 @@ export function MenuRail() {
         <nav
           ref={navRef}
           onScroll={measure}
-          className="flex min-h-0 min-w-0 flex-1 gap-[0.125rem] overflow-auto p-[0.25rem] [scrollbar-width:none] landscape:flex-col portrait:flex-row"
+          className="flex min-h-0 min-w-0 flex-1 gap-[0.125rem] overflow-auto px-[0.1rem] py-[0.25rem] [scrollbar-width:none] landscape:flex-col portrait:flex-row"
           aria-label={t("cockpit.shell.menu")}
         >
           {tabs.map((tab, index) => {
@@ -151,7 +151,7 @@ export function MenuRail() {
                   goTab(tab.id);
                 }}
                 className={cn(
-                  "flex shrink-0 flex-col items-center justify-center gap-[0.2rem] rounded-md px-[0.125rem] py-[0.3rem] transition-colors portrait:flex-[1_0_auto] portrait:px-[0.4rem]",
+                  "flex shrink-0 flex-col items-center justify-center gap-[0.2rem] rounded-md py-[0.3rem] transition-colors portrait:flex-[1_0_auto] portrait:px-[0.4rem]",
                   "min-h-[calc(48px*var(--touch-scale))] min-w-[calc(48px*var(--touch-scale))]",
                   active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-surface-foreground",
                 )}

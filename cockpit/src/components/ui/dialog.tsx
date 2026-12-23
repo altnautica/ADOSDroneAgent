@@ -40,7 +40,11 @@ export function Dialog({ title, onDismiss, confirm, dismiss, children, initialFo
         <div ref={dismissRef} className="flex items-center">
           {dismiss}
         </div>
-        <div ref={confirmRef} className="flex items-center gap-[0.5rem]">
+        {/* A slide has no width of its own: give it the rest of the row. */}
+        <div
+          ref={confirmRef}
+          className="flex items-center gap-[0.5rem] has-[[role=slider]]:min-w-[14rem] has-[[role=slider]]:flex-1"
+        >
           {confirm}
         </div>
       </div>

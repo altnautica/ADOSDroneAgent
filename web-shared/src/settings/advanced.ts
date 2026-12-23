@@ -7,6 +7,14 @@ import type { AgentConfig } from "../api/types";
 export const LOG_LEVELS = ["debug", "info", "warning", "error", "critical"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
+export const LOG_LEVEL_LABEL = {
+  debug: "settingsMore.advanced.levels.debug",
+  info: "settingsMore.advanced.levels.info",
+  warning: "settingsMore.advanced.levels.warning",
+  error: "settingsMore.advanced.levels.error",
+  critical: "settingsMore.advanced.levels.critical",
+} as const satisfies Record<LogLevel, string>;
+
 /** The configured level, lower-cased; anything unrecognised reads `info`. */
 export function logLevelFrom(config: AgentConfig | null | undefined): LogLevel {
   const raw = config?.logging?.level?.toLowerCase();

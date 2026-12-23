@@ -9,8 +9,8 @@
 //
 //   - the widget a leaf gets, from its JSON value plus its schema kind;
 //   - READ_ONLY_PATHS  paths the config GET surfaces but the PUT cannot write;
-//   - CURATED_GROUPS   the field grouping that leads the tree (the common set),
-//                      with an "All settings" node exposing the whole raw dump.
+//   - the curated groups that lead the tree (the common set), with an "All
+//     settings" node exposing the whole raw dump.
 //
 // Anything not covered falls back to the JSON-type-inferred widget, so every
 // field stays reachable and editable.
@@ -30,6 +30,7 @@ import {
 
 import type { AgentConfig, ConfigValue } from "@/lib/types";
 import { leafAt, type ConfigSchema } from "@ados/web-shared/config-schema.ts";
+import i18n from "@ados/web-shared/i18n.ts";
 
 // ── path utilities ──────────────────────────────────────────────────────────
 
@@ -70,35 +71,6 @@ export function widgetKind(schema: ConfigSchema | null, dotpath: string, value: 
   return "text"; // string | null (optional) | anything else
 }
 
-// ── acronyms + label prettifier ─────────────────────────────────────────────
-
-const ACRONYMS: Record<string, string> = {
-  wfb: "WFB", rssi: "RSSI", snr: "SNR", ip: "IP", ssid: "SSID", mcs: "MCS",
-  fec: "FEC", api: "API", url: "URL", id: "ID", cpu: "CPU", ram: "RAM",
-  ui: "UI", tls: "TLS", cors: "CORS", apn: "APN", mdns: "mDNS", dbm: "dBm",
-  ghz: "GHz", mhz: "MHz", iso: "ISO", gcs: "GCS", npu: "NPU", fps: "FPS",
-  kbps: "kbps", hmac: "HMAC", usb: "USB", os: "OS", lcd: "LCD",
-  hdmi: "HDMI", oled: "OLED", dns: "DNS", dhcp: "DHCP", nat: "NAT", sei: "SEI",
-  vbus: "VBUS", gs: "GS", fc: "FC", rtp: "RTP", rest: "REST", ados: "ADOS",
-  wifi: "WiFi", mavlink: "MAVLink", ttl: "TTL", ipc: "IPC", ttyl: "TTL",
-  bat: "bat", psk: "PSK",
-};
-
-/** A config key segment → a human label ("wfb" → "WFB", "reg_domain" →
- *  "Reg Domain", "ground_station" → "Ground Station"). */
-export function prettify(segment: string): string {
-  return segment
-    .split(/[_-]/)
-    .filter(Boolean)
-    .map((w) => ACRONYMS[w.toLowerCase()] ?? w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
-}
-
-/** A dot-path → a readable trail ("network.regulatory" → "Network › Regulatory"). */
-export function prettyTrail(dotpath: string): string {
-  return dotpath.split(".").map(prettify).join(" › ");
-}
-
 // ── read-only paths (surfaced by the config GET but not writable via PUT) ─────
 //
 // `agent.board_override` is injected into the GET response from the
@@ -112,38 +84,36 @@ export function isReadOnly(dotpath: string): boolean {
   return READ_ONLY_PATHS.has(dotpath);
 }
 
-/** A short right-hand display of a leaf value for a settings row; a secret
- *  never shows its value (the read returns the redaction sentinel). */
+/** A leaf value in words; a secret never shows its value (the read returns the
+ *  redaction sentinel). */
 export function formatDisplayValue(secret: boolean, value: ConfigValue | undefined): string {
-  if (secret) return "•••• hidden";
-  if (value === undefined) return "—";
-  if (value === null) return "unset";
-  if (typeof value === "boolean") return value ? "on" : "off";
-  if (typeof value === "number") return String(value);
-  if (Array.isArray(value)) return `${value.length} item${value.length === 1 ? "" : "s"}`;
-  if (typeof value === "string") return value === "" ? "—" : value;
-  return String(value);
+  if (secret) return i18n.t("cockpit.settingsSections.leaf.hidden");
+  if (value === undefined) return i18n.t("common.dash");
+  if (value === null) return i18n.t("cockpit.settingsSections.leaf.unset");
+  if (typeof value === "boolean") return i18n.t(`cockpit.settingsSections.leaf.${value ? "on" : "off"}`);
+  return value === "" ? i18n.t("cockpit.settingsSections.leaf.empty") : String(value);
 }
 
 // ── curated groups (the common set leads; "All settings" holds the long tail) ─
 
+export type CuratedGroupId = "profile" | "network" | "wfb" | "mesh" | "display" | "remoteAccess" | "vision" | "camera" | "system";
+
 export interface CuratedGroup {
-  /** Group id, addressed as `~<id>`. */
-  id: string;
-  label: string;
+  /** Group id, addressed as `~<id>`; its words are
+   *  `cockpit.settingsSections.group.<id>`. */
+  id: CuratedGroupId;
   icon: LucideIcon;
-  description: string;
   /** Ordered dot-paths — each a scalar leaf (editor) or a nested object (drill).
    *  A path absent on the current profile's config is skipped at render time. */
-  paths: string[];
+  paths: readonly string[];
+  /** Only a ground station runs what these settings configure. */
+  groundOnly?: true;
 }
 
-export const CURATED_GROUPS: CuratedGroup[] = [
+const CURATED_GROUPS: readonly CuratedGroup[] = [
   {
     id: "profile",
-    label: "Profile & Role",
     icon: UserCog,
-    description: "Identity, profile, distributed-RX role",
     paths: [
       "agent.name",
       "agent.profile",
@@ -154,9 +124,7 @@ export const CURATED_GROUPS: CuratedGroup[] = [
   },
   {
     id: "network",
-    label: "Network & Uplink",
     icon: Network,
-    description: "Regulatory posture, WiFi, sharing",
     paths: [
       "network.regulatory.mode",
       "network.regulatory.region",
@@ -168,9 +136,7 @@ export const CURATED_GROUPS: CuratedGroup[] = [
   },
   {
     id: "wfb",
-    label: "Radio (WFB)",
     icon: Radio,
-    description: "Channel, region, power, FEC, hopping",
     paths: [
       "video.wfb.channel",
       "video.wfb.band",
@@ -190,9 +156,8 @@ export const CURATED_GROUPS: CuratedGroup[] = [
   },
   {
     id: "mesh",
-    label: "Mesh",
     icon: Share2,
-    description: "batman-adv carrier, relay + receiver roles",
+    groundOnly: true,
     paths: [
       "ground_station.mesh.carrier",
       "ground_station.mesh.channel",
@@ -206,9 +171,8 @@ export const CURATED_GROUPS: CuratedGroup[] = [
   },
   {
     id: "display",
-    label: "Display & Kiosk",
     icon: MonitorSmartphone,
-    description: "Display path, HDMI kiosk, theme, buttons",
+    groundOnly: true,
     paths: [
       "ground_station.display.type",
       "ground_station.kiosk.enabled",
@@ -221,31 +185,17 @@ export const CURATED_GROUPS: CuratedGroup[] = [
   },
   {
     id: "remoteAccess",
-    label: "Remote access",
     icon: Waypoints,
-    description: "Tailscale and Cloudflare tunnel",
-    paths: [
-      "remote_access.provider",
-      "remote_access.cloudflare",
-    ],
+    paths: ["remote_access.provider", "remote_access.cloudflare"],
   },
   {
     id: "vision",
-    label: "Vision",
     icon: Cpu,
-    description: "Detection engine, backend, confidence",
-    paths: [
-      "vision.enabled",
-      "vision.backend",
-      "vision.confidence_threshold",
-      "vision.whole_frame_conf",
-    ],
+    paths: ["vision.enabled", "vision.backend", "vision.confidence_threshold", "vision.whole_frame_conf"],
   },
   {
     id: "camera",
-    label: "Camera & Recording",
     icon: Camera,
-    description: "Encode format, resolution, recording",
     paths: [
       "video.camera.source",
       "video.camera.codec",
@@ -258,13 +208,11 @@ export const CURATED_GROUPS: CuratedGroup[] = [
       "video.camera.vflip",
       "video.recording.enabled",
       "video.recording.max_duration_minutes",
-      ],
+    ],
   },
   {
     id: "system",
-    label: "System & Advanced",
     icon: SlidersHorizontal,
-    description: "Logging, MAVLink, API, discovery",
     paths: [
       "logging.level",
       "api.mission_control_url",
@@ -276,6 +224,19 @@ export const CURATED_GROUPS: CuratedGroup[] = [
     ],
   },
 ];
+
+/** The fields of a group this node has and uses: a drone's config carries the
+ *  ground station's block too, and nothing on a drone reads it. */
+export function groupPaths(group: CuratedGroup, config: AgentConfig, profile: string | null): string[] {
+  const drone = profile === "drone";
+  if (drone && group.groundOnly) return [];
+  return group.paths.filter((p) => !(drone && p.startsWith("ground_station.")) && getAtPath(config, p) !== undefined);
+}
+
+/** The groups with a field to show on this node. */
+export function curatedGroups(config: AgentConfig, profile: string | null): CuratedGroup[] {
+  return CURATED_GROUPS.filter((g) => groupPaths(g, config, profile).length > 0);
+}
 
 export function curatedGroupById(id: string): CuratedGroup | undefined {
   return CURATED_GROUPS.find((g) => g.id === id);

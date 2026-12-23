@@ -11,22 +11,16 @@ import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 import { useConfig } from "@/hooks/use-config";
 import { getMacAdapters, pinMac, unpinMac, type MacAdapter } from "@ados/web-shared/api/mac-pin.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { adapterSourceKey, adapterStateKey, adapterTone } from "@ados/web-shared/settings/mac-pin.ts";
 import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 const ADAPTERS_KEY = ["mac-adapters"] as const;
 
+const STATE_VARIANT = { ok: "success", warn: "warning", muted: "neutral" } as const;
+
 function StateBadge({ state }: { state: string }) {
-  const variant =
-    state === "pinned"
-      ? "success"
-      : state === "candidate" || state === "deferred"
-        ? "warning"
-        : "neutral";
-  return (
-    <Badge variant={variant}>
-      {state}
-    </Badge>
-  );
+  const { t } = useTranslation();
+  return <Badge variant={STATE_VARIANT[adapterTone(state)]}>{t(adapterStateKey(state))}</Badge>;
 }
 
 function AdapterCard({
@@ -59,7 +53,7 @@ function AdapterCard({
           {adapter.lastSeenMac && adapter.lastSeenMac !== adapter.pinnedMac && (
             <StatRow label={t("settingsMore.macPin.currentMac")} value={adapter.lastSeenMac} />
           )}
-          {adapter.source && <StatRow label={t("settingsMore.macPin.source")} value={adapter.source} mono={false} />}
+          {adapter.source && <StatRow label={t("settingsMore.macPin.source")} value={t(adapterSourceKey(adapter.source))} mono={false} />}
         </div>
         {adapter.deferredReason && (
           <p className="text-xs text-warn">{t("settingsMore.macPin.deferred", { reason: adapter.deferredReason })}</p>
@@ -166,11 +160,6 @@ export function MacPinSettings() {
               label={t("settingsMore.macPin.liveRetagLabel")}
               hint={t("settingsMore.macPin.liveRetagHint")}
               value={macPin?.apply_live_allowed}
-              confirm={(next) =>
-                next
-                  ? { title: t("settingsMore.macPin.liveRetagConfirmTitle"), description: t("settingsMore.macPin.liveRetagConfirmBody") }
-                  : null
-              }
             />
           </div>
         </CardContent>
