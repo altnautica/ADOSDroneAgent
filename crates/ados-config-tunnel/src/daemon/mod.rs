@@ -46,8 +46,7 @@ async fn serve() {
     {
         use ados_protocol::logd::layer::LogdLayer;
         use tracing_subscriber::prelude::*;
-        let filter =
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+        let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
         let _ = tracing_subscriber::registry()
             .with(filter)
             .with(tracing_subscriber::fmt::layer())

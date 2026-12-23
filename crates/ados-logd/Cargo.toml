@@ -33,7 +33,7 @@ ados-time = { workspace = true }
 mimalloc = "0.1"
 # Shared wire contracts: the versioned ingest frames, the read-API envelope,
 # and the secret-field redaction applied at ingest.
-ados-protocol = { workspace = true }
+ados-protocol = { workspace = true, features = ["log-filter"] }
 # Embedded single-writer SQLite. Only this daemon opens the store read-write.
 rusqlite = { workspace = true }
 serde = { workspace = true }

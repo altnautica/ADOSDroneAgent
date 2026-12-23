@@ -25,7 +25,7 @@ name = "ados-camera-probe"
 path = "src/bin/ados-camera-probe.rs"
 
 [dependencies]
-ados-protocol = { workspace = true }
+ados-protocol = { workspace = true, features = ["log-filter"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # The board-profile YAMLs are embedded and parsed here so a zero-Python node can

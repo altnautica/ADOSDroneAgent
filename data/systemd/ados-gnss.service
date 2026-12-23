@@ -23,7 +23,6 @@ RestartSec=3
 # READY at start, WATCHDOG every second.
 WatchdogSec=30
 Environment=ADOS_CONFIG=/etc/ados/config.yaml
-Environment=RUST_LOG=info
 EnvironmentFile=-/etc/ados/env
 
 # Receivers are serial devices (USB CDC-ACM, USB-serial, header UART) or a

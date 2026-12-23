@@ -65,8 +65,7 @@ pub async fn run() -> ExitCode {
         // the logd layer is best-effort and never blocks the service. This runs
         // only on the service path, after the one-shot adapter-list mode has
         // already returned (that mode must keep stdout pure JSON).
-        let filter =
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+        let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
         let _ = tracing_subscriber::registry()
             .with(filter)
             .with(tracing_subscriber::fmt::layer())

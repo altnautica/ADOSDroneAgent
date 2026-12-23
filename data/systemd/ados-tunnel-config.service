@@ -28,7 +28,6 @@ Restart=always
 RestartPreventExitStatus=0
 RestartSec=3
 Environment=ADOS_CONFIG=/etc/ados/config.yaml
-Environment=RUST_LOG=info
 EnvironmentFile=-/etc/ados/env
 
 # The channel binds loopback UDP ports and calls the local config surface on

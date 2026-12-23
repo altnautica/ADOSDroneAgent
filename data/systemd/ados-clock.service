@@ -22,7 +22,6 @@ RestartPreventExitStatus=0
 RestartSec=3
 # Pinged every second from the publish loop.
 WatchdogSec=30
-Environment=RUST_LOG=info
 EnvironmentFile=-/etc/ados/env
 
 # Binds /run/ados/sensing/sensors.sock and writes /run/ados/sensing/clock.json

@@ -26,7 +26,6 @@ RuntimeDirectory=ados/radiod
 RuntimeDirectoryPreserve=no
 Restart=always
 RestartSec=3
-Environment=RUST_LOG=info
 EnvironmentFile=-/etc/ados/env
 
 NoNewPrivileges=yes

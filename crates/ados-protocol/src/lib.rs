@@ -31,6 +31,8 @@ pub mod ipc;
 pub mod launchd;
 pub mod link_feedback;
 pub mod local_socket;
+#[cfg(feature = "log-filter")]
+pub mod log_filter;
 pub mod logd;
 pub mod loopback_http;
 pub mod mavlink;

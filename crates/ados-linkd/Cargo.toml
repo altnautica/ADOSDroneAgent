@@ -15,7 +15,7 @@ path = "src/main.rs"
 [dependencies]
 ados-groundlink = { path = "../ados-groundlink" }
 ados-mavlink-router = { path = "../ados-mavlink-router" }
-ados-protocol = { workspace = true }
+ados-protocol = { workspace = true, features = ["log-filter"] }
 ados-radio = { path = "../ados-radio" }
 anyhow = { workspace = true }
 serde_json = { workspace = true }

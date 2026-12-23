@@ -48,8 +48,7 @@ fn main() -> ExitCode {
 /// Logging to standard error and the runtime; `None` when the runtime
 /// cannot start.
 fn runtime() -> Option<tokio::runtime::Runtime> {
-    let filter =
-        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)

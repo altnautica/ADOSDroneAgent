@@ -77,8 +77,7 @@ async fn serve() {
         // fmt as the primary sink plus the logd layer that ships records to
         // the logging daemon's ingest socket; the logd layer is best-effort
         // and never blocks the service.
-        let filter =
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+        let filter = tracing_subscriber::EnvFilter::new(ados_protocol::log_filter::directives());
         let _ = tracing_subscriber::registry()
             .with(filter)
             .with(tracing_subscriber::fmt::layer())

@@ -387,7 +387,7 @@ pub fn run() -> std::process::ExitCode {
 }
 
 fn init_logging() {
-    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string());
+    let filter = ados_protocol::log_filter::directives();
 
     #[cfg(target_os = "linux")]
     {

@@ -22,7 +22,6 @@ Restart=always
 RestartPreventExitStatus=0
 RestartSec=3
 Environment=ADOS_CONFIG=/etc/ados/config.yaml
-Environment=RUST_LOG=info
 EnvironmentFile=-/etc/ados/env
 
 # The LoRa radio is a UART module (ttyUSB/ttyACM/ttyS/ttyAMA) or a Meshtastic

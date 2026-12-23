@@ -30,7 +30,7 @@ fn init_logging() {
     use tracing_subscriber::prelude::*;
     use tracing_subscriber::EnvFilter;
 
-    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string());
+    let filter = ados_protocol::log_filter::directives();
 
     // The logd layer ships records to the logging daemon's ingest socket
     // alongside the primary sink; it is best-effort and never blocks the service.

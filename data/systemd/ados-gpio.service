@@ -22,7 +22,6 @@ Restart=always
 # other exit, signal or watchdog timeout restarts forever (no start limit).
 RestartPreventExitStatus=0
 RestartSec=3
-Environment=RUST_LOG=info
 EnvironmentFile=-/etc/ados/env
 
 # Drives output lines via /dev/gpiochip*, serves /run/ados/gpio-cmd.sock, and

@@ -36,7 +36,6 @@ TimeoutStartSec=300s
 # default so a wedged component can never sit in `deactivating` that long before
 # systemd SIGKILLs it.
 TimeoutStopSec=30s
-Environment=RUST_LOG=info
 EnvironmentFile=-/etc/ados/env
 
 # The store reads sysfs/proc for the hardware collector and writes only its

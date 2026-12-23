@@ -25,7 +25,6 @@ WatchdogSec=30
 ExecStart=/opt/ados/bin/ados-control
 Restart=always
 RestartSec=3
-Environment=RUST_LOG=info
 EnvironmentFile=-/etc/ados/env
 
 # The control surface reads the vehicle-state + MAVLink + logging sockets and the
