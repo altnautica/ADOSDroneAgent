@@ -62,7 +62,7 @@ impl PluginConfigPane {
     /// The declared parameters (empty until the detail arrives).
     pub fn defs(&self, core: &Core) -> Vec<ParamDef> {
         core.value(&ResourceId::PluginDetail(self.plugin_id.clone()))
-            .map(params::defs)
+            .map(|detail| params::defs(detail, core.profile()))
             .unwrap_or_default()
     }
 
@@ -187,7 +187,7 @@ pub fn configurable(core: &Core) -> Vec<(String, String)> {
         .filter(|i| i.enabled())
         .filter_map(|i| {
             let detail = core.value(&ResourceId::PluginDetail(i.id.clone()))?;
-            if params::defs(detail).is_empty() {
+            if params::defs(detail, core.profile()).is_empty() {
                 return None;
             }
             let name = crate::app::at(detail, "manifest.name")
@@ -282,7 +282,7 @@ impl Bespoke for PluginConfigPane {
         let Some(def) = defs.iter().find(|d| d.key == key) else {
             return;
         };
-        let row = params::row(def, &self.values(core), self.locale(core));
+        let row = params::row(def, &defs, &self.values(core), self.locale(core));
         match value_from_result(&row.kind, &result) {
             Some(Ok(v)) => self.write(core, &row, v),
             Some(Err(msg)) => core.toast(ToastKind::Error, format!("{}: {msg}", row.label)),

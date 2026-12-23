@@ -70,6 +70,7 @@ pub fn row(key: &str, label: &str, help: &str, kind: Kind, value: Option<Value>)
         secret: false,
         nullable: false,
         read_only: false,
+        words: Default::default(),
     }
 }
 

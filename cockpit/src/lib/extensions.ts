@@ -11,6 +11,7 @@ import {
   VEHICLE_CLASSES,
   displayLabel,
   type ArmRequirement,
+  type ParamCondition,
   type ParamValue,
   type PluginSkillCategory,
   type ReportedSkillState,
@@ -241,6 +242,34 @@ function scalar(v: unknown): ParamValue | null {
   return typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) ? v : null;
 }
 
+/** A `visible_if` block; null when it is not one, so its control shows. */
+function parseCondition(raw: unknown): ParamCondition | null {
+  if (!isObj(raw)) return null;
+  for (const group of ["all", "any"] as const) {
+    if (raw[group] === undefined) continue;
+    const parts = list(raw[group]).map(parseCondition);
+    const known = parts.filter((c): c is ParamCondition => c !== null);
+    if (known.length < parts.length || known.length === 0) return null;
+    return group === "all" ? { all: known } : { any: known };
+  }
+  const key = str(raw.key);
+  if (!key) return null;
+  const equals = scalar(raw.equals);
+  const not = scalar(raw.not);
+  const min = num(raw.min);
+  const max = num(raw.max);
+  return {
+    key,
+    ...(equals !== null ? { equals } : {}),
+    ...(Array.isArray(raw.in) ? { in: raw.in.map(scalar).filter((v): v is ParamValue => v !== null) } : {}),
+    ...(not !== null ? { not } : {}),
+    ...(min !== null ? { min } : {}),
+    ...(max !== null ? { max } : {}),
+  };
+}
+
+const SHOWN_UNIT: Readonly<Record<string, string>> = { deg: "°", "deg/s": "°/s", degC: " °C" };
+
 /** The plugin's `gcs.contributes.parameters` written through the plugin
  *  config (`binding: plugin.config`) that a Tweak panel can drive: numbers
  *  (stepper and slider), string enums (segmented) and booleans. */
@@ -255,33 +284,28 @@ export function parseSkillParams(
     const schema = isObj(p.schema) ? p.schema : null;
     if (!key || !schema) continue;
     const ui = isObj(p.ui) ? p.ui : {};
-    const vi = isObj(ui.visible_if) ? ui.visible_if : null;
-    const viKey = vi ? str(vi.key) : null;
-    const viEq = vi ? scalar(vi.equals) : null;
     const base = {
       key,
       label: displayLabel(str(ui.label) ?? key, strings),
-      visibleIf: viKey && viEq !== null ? { key: viKey, equals: viEq } : null,
+      visibleIf: parseCondition(ui.visible_if),
     };
     const values = list(schema.enum).filter((v): v is string => typeof v === "string");
     if (values.length > 0) {
-      out.set(key, { ...base, kind: "enum", values, defaultValue: str(schema.default) });
+      const options = list(ui.options).filter(isObj);
+      const labels = values.map((v) => displayLabel(str(options.find((o) => o.value === v)?.label) ?? strings?.[`${key}.${v}`] ?? v, strings));
+      out.set(key, { ...base, kind: "enum", values, labels, defaultValue: str(schema.default) });
     } else if (schema.type === "number" || schema.type === "integer") {
       const min = num(schema.minimum);
       const max = num(schema.maximum);
       if (min === null || max === null || max <= min) continue;
       const step = num(schema.step) ?? (schema.type === "integer" ? 1 : (max - min) / 100);
-      out.set(key, { ...base, kind: "number", min, max, step, defaultValue: num(schema.default) });
+      const unit = str(ui.unit);
+      out.set(key, { ...base, kind: "number", min, max, step, unit: unit ? (SHOWN_UNIT[unit] ?? ` ${unit}`) : "", defaultValue: num(schema.default) });
     } else if (schema.type === "boolean") {
       out.set(key, { ...base, kind: "boolean", defaultValue: typeof schema.default === "boolean" ? schema.default : null });
     }
   }
   return out;
-}
-
-/** Whether a parameter shows under the current values (`visible_if`). */
-export function paramVisible(param: SkillParam, valueOf: (key: string) => ParamValue | null): boolean {
-  return param.visibleIf === null || valueOf(param.visibleIf.key) === param.visibleIf.equals;
 }
 
 /** The plugin's two-value enum parameters, offered as a segmented quick

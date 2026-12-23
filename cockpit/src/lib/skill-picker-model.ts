@@ -1,7 +1,7 @@
 // The skill picker's pure model: its tabs, the per-plugin grouping, the
 // Tweak panel's visible parameters and the D-pad step of one parameter.
 
-import type { ParamValue, PluginSkillCategory, Skill, SkillParam } from "@/lib/skills";
+import type { ParamCondition, ParamValue, PluginSkillCategory, Skill, SkillParam } from "@/lib/skills";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const TAB_IDS: readonly PluginSkillCategory[] = ["behavior", "camera", "navigation", "utility"];
@@ -23,9 +23,23 @@ export function groupByPlugin(skills: readonly Skill[]): { plugin: string; skill
   return out;
 }
 
+type ParamValues = Readonly<Record<string, ParamValue | null>>;
+
+/** Whether a condition holds. A parameter without a value passes only `not`. */
+function holds(c: ParamCondition, values: ParamValues): boolean {
+  if ("all" in c) return c.all.every((x) => holds(x, values));
+  if ("any" in c) return c.any.some((x) => holds(x, values));
+  const v = values[c.key] ?? null;
+  if (c.equals !== undefined && v !== c.equals) return false;
+  if (c.in !== undefined && !c.in.some((x) => x === v)) return false;
+  if (c.not !== undefined && v === c.not) return false;
+  if (c.min === undefined && c.max === undefined) return true;
+  return typeof v === "number" && v >= (c.min ?? -Infinity) && v <= (c.max ?? Infinity);
+}
+
 /** The parameters of a skill visible for the current values (`visible_if`). */
-export function visibleParams(params: readonly SkillParam[], values: Readonly<Record<string, ParamValue | null>>): SkillParam[] {
-  return params.filter((p) => !p.visibleIf || values[p.visibleIf.key] === p.visibleIf.equals);
+export function visibleParams(params: readonly SkillParam[], values: ParamValues): SkillParam[] {
+  return params.filter((p) => !p.visibleIf || holds(p.visibleIf, values));
 }
 
 /** One step of a parameter: a number moves by its step within its range, an

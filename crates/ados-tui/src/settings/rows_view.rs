@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
-use super::row::{display, EditRow};
+use super::row::EditRow;
 use crate::app::{Core, FrameOut, Hit};
 use crate::ui::widgets::{scroll_offset, truncate, truncate_line};
 
@@ -223,7 +223,7 @@ pub fn render(
                     out.focus_value = Some(Rect::new(area.x + offset, y, area.width - offset, 1));
                 }
                 let revealed = state.is_revealed(&row.key, core.now);
-                let value = display(&row.kind, row.value.as_ref(), row.secret, revealed);
+                let value = row.shown(row.value.as_ref(), revealed);
                 let label = truncate(&row.label, label_w);
                 let (label_style, value_style) = if row.read_only {
                     (t.dim(), t.dim())

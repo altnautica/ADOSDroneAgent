@@ -120,6 +120,7 @@ pub fn rows(page: PrefsPage, prefs: &Prefs) -> Vec<EditRow> {
                 secret: false,
                 nullable: false,
                 read_only: false,
+                words: Default::default(),
             })
         })
         .collect()

@@ -34,6 +34,7 @@ pub struct Page {
 fn row(key: &str, label: &str, help: &str, kind: Kind, value: Option<Value>) -> EditRow {
     EditRow {
         read_only: true,
+        words: Default::default(),
         ..kit::row(key, label, help, kind, value)
     }
 }

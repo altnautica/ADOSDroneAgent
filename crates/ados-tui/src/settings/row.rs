@@ -27,6 +27,14 @@ pub struct EditRow {
     pub nullable: bool,
     /// Shown dim with the read-only glyph; never edited.
     pub read_only: bool,
+    pub words: Words,
+}
+
+/// How a row's value is worded: a unit after the number, a label per choice.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Words {
+    pub unit: Option<String>,
+    pub options: Vec<(Value, String)>,
 }
 
 impl EditRow {

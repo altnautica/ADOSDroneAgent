@@ -112,6 +112,7 @@ pub fn leaf_row(core: &Core, leaf: &Leaf, label: String, help: String) -> EditRo
         label,
         help,
         read_only: leaf.kind == Kind::Opaque,
+        words: Default::default(),
         kind: leaf.kind.clone(),
         value,
         default: leaf.default.clone(),
@@ -153,6 +154,7 @@ pub fn config_row(core: &Core, key: &str, label: &str, help: &str) -> EditRow {
                 secret: false,
                 nullable: false,
                 read_only: true,
+                words: Default::default(),
             }
         }
     }

@@ -55,16 +55,25 @@ export interface BuiltinBinding {
 /** A plugin parameter shown in a skill's Tweak panel, from the plugin's
  *  `gcs.contributes.parameters` schema. */
 export type SkillParam =
-  | ({ kind: "number"; min: number; max: number; step: number; defaultValue: number | null } & ParamBase)
-  | ({ kind: "enum"; values: string[]; defaultValue: string | null } & ParamBase)
+  /** `unit` as shown after the value, with its space. */
+  | ({ kind: "number"; min: number; max: number; step: number; unit: string; defaultValue: number | null } & ParamBase)
+  /** `labels` words the values, one for one. */
+  | ({ kind: "enum"; values: string[]; labels: string[]; defaultValue: string | null } & ParamBase)
   | ({ kind: "boolean"; defaultValue: boolean | null } & ParamBase);
 
 interface ParamBase {
   key: string;
   label: string;
-  /** Shown only while another parameter has this value. */
-  visibleIf: { key: string; equals: ParamValue } | null;
+  /** Shown only while this holds for the other parameters. */
+  visibleIf: ParamCondition | null;
 }
+
+/** A manifest condition: one parameter compared (every test given must hold),
+ *  or a group of conditions. */
+export type ParamCondition =
+  | { key: string; equals?: ParamValue; in?: ParamValue[]; not?: ParamValue; min?: number; max?: number }
+  | { all: ParamCondition[] }
+  | { any: ParamCondition[] };
 
 export type ParamValue = string | number | boolean;
 

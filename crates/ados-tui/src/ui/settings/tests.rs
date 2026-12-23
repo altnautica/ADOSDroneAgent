@@ -168,6 +168,7 @@ fn bool_row(value: bool) -> EditRow {
         secret: false,
         nullable: false,
         read_only: false,
+        words: Default::default(),
     }
 }
 

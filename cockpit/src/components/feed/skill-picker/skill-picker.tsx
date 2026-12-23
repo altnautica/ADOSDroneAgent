@@ -82,14 +82,14 @@ function ParamRow({ skill, param, focused }: { skill: Skill; param: SkillParam; 
             onChange={(e) => c.set(Number(e.target.value))}
             className="min-w-[4rem] flex-1"
           />
-          <span className="min-w-[3rem] text-center font-mono text-[0.85rem]">{typeof c.value === "number" ? c.value : "—"}</span>
+          <span className="min-w-[3rem] text-center font-mono text-[0.85rem]">{typeof c.value === "number" ? `${c.value}${param.unit}` : "—"}</span>
           <button type="button" aria-label={specText("flow.stepper.up", { label: param.label })} onClick={() => c.set(stepParam(param, c.value, 1))} className="flex h-[48px] w-[48px] items-center justify-center rounded-lg border border-border">
             <Plus className="h-[1rem] w-[1rem]" aria-hidden />
           </button>
         </>
       ) : param.kind === "enum" ? (
         <div className="flex gap-[0.2rem]" role="radiogroup" aria-label={param.label}>
-          {param.values.map((v) => (
+          {param.values.map((v, i) => (
             <button
               key={v}
               type="button"
@@ -98,7 +98,7 @@ function ParamRow({ skill, param, focused }: { skill: Skill; param: SkillParam; 
               onClick={() => c.set(v)}
               className={cn("min-h-[48px] rounded-lg border px-[0.5rem] text-[0.85rem]", c.value === v ? "border-primary bg-primary/25" : "border-border")}
             >
-              {v}
+              {param.labels[i]}
             </button>
           ))}
         </div>
