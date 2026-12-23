@@ -13,7 +13,7 @@ pub(super) struct ParamSchemas {
 }
 
 impl ParamSchemas {
-    /// Compile every `gcs.contributes.parameters[].schema` in `manifest_text`.
+    /// Compile every parameter schema `manifest_text` declares.
     /// The first declaration of a key decides it.
     pub(super) fn compile(
         plugin_id: &str,
@@ -43,26 +43,27 @@ impl ParamSchemas {
     }
 }
 
-/// Every `(key, schema)` a manifest declares under
-/// `gcs.contributes.parameters`, each schema in its Draft-07 validation form. An
-/// unparseable manifest declares nothing.
+/// Every `(key, schema)` a manifest declares, under `gcs.contributes.parameters`
+/// and then inside each `gcs.contributes.settings[]` section, each schema in its
+/// Draft-07 validation form. An unparseable manifest declares nothing.
 pub(super) fn declared_parameter_schemas(
     manifest_text: &str,
 ) -> Vec<(String, Option<serde_json::Value>)> {
     let Ok(manifest) = crate::manifest::PluginManifest::from_yaml_text(manifest_text) else {
         return Vec::new();
     };
-    let Some(params) = manifest
+    let Some(contributes) = manifest
         .gcs
         .as_ref()
         .and_then(|g| g.extra.get("contributes"))
-        .and_then(|c| c.get("parameters"))
-        .and_then(|p| p.as_sequence())
     else {
         return Vec::new();
     };
-    params
-        .iter()
+    let sections = contributes.get("settings").and_then(|s| s.as_sequence());
+    std::iter::once(contributes)
+        .chain(sections.into_iter().flatten())
+        .filter_map(|holder| holder.get("parameters")?.as_sequence())
+        .flatten()
         .filter_map(|p| {
             let key = p.get("key")?.as_str()?.to_string();
             let schema = p
@@ -187,12 +188,28 @@ impl RealHost {
         if let Some(snapshot) = snapshot {
             self.persist_config(snapshot).await;
         }
-        let effective = if scope == "drone" && agent_id.is_empty() {
-            "global"
-        } else {
-            scope
+        Ok(effective_scope(scope, &agent_id).to_string())
+    }
+
+    /// Forget one stored key, so the plugin reads its own default again, and
+    /// persist the store. Returns the effective scope.
+    async fn clear_config(&self, plugin_id: &str, key: &str, scope: &str) -> String {
+        let agent_id = self.agent_id_for(plugin_id);
+        let effective = effective_scope(scope, &agent_id);
+        let snapshot = {
+            let mut store = self.config.lock().expect("config mutex poisoned");
+            let (plugin, key) = (plugin_id.to_string(), key.to_string());
+            let removed = if effective == "drone" {
+                store.drone.remove(&(plugin, agent_id.clone(), key))
+            } else {
+                store.global.remove(&(plugin, key))
+            };
+            removed.and_then(|_| store.snapshot())
         };
-        Ok(effective.to_string())
+        if let Some(snapshot) = snapshot {
+            self.persist_config(snapshot).await;
+        }
+        effective.to_string()
     }
 
     /// Write a config snapshot on the blocking pool. Writers are serialized and a
@@ -230,8 +247,9 @@ impl RealHost {
     /// `agent_id_for` lookup `config.set` uses, so an operator's `active` flip
     /// lands in the exact per-drone namespace the plugin reads, and the store
     /// flushes its 0600 JSON on the set. The trust boundary is the control socket
-    /// itself (on-box, owner+group); there is no capability token here. Returns
-    /// the effective scope.
+    /// itself (on-box, owner+group); there is no capability token here. A nil
+    /// value clears the key instead of storing a nil that would hide the
+    /// plugin's default. Returns the effective scope.
     pub async fn apply_config_set(
         &self,
         plugin_id: &str,
@@ -251,7 +269,19 @@ impl RealHost {
                 py_repr(scope)
             ));
         }
+        if value.is_nil() {
+            return Ok(self.clear_config(plugin_id, key, scope).await);
+        }
         self.store_config(plugin_id, key, value, scope).await
+    }
+}
+
+/// `drone` collapses to `global` when no device id is bound.
+fn effective_scope<'a>(scope: &'a str, agent_id: &str) -> &'a str {
+    if scope == "drone" && agent_id.is_empty() {
+        "global"
+    } else {
+        scope
     }
 }
 
@@ -282,5 +312,71 @@ impl crate::control::ConfigControl for RealHost {
                 .map(|(k, v)| (Value::from(k), v))
                 .collect(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `speed_mps` lives only in a section; `distance_m` is declared twice, the
+    /// flat list first.
+    const MANIFEST: &str = r#"
+id: com.example.sections
+version: 0.1.0
+compatibility:
+  ados_version: ">=0.9.0"
+gcs:
+  entrypoint: index.html
+  contributes:
+    parameters:
+      - key: distance_m
+        schema: { type: number, minimum: 2, maximum: 50 }
+    settings:
+      - id: empty
+        title: Nothing here
+      - id: motion
+        title: Motion
+        parameters:
+          - key: speed_mps
+            schema: { type: number, minimum: 0, maximum: 10 }
+          - key: distance_m
+            schema: { type: number, minimum: 0, maximum: 5 }
+"#;
+
+    #[tokio::test]
+    async fn a_value_declared_only_in_a_section_is_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("manifest.yaml"), MANIFEST).unwrap();
+        let install = dir.path().to_path_buf();
+        let host = RealHost::new().with_runtime_lookup(Box::new(move |_| {
+            Some((install.clone(), std::collections::BTreeSet::new()))
+        }));
+        let set = |key: &'static str, value: f64| {
+            host.apply_config_set("com.example.sections", key, Value::from(value), "drone")
+        };
+
+        let err = set("speed_mps", 11.0).await.unwrap_err();
+        assert!(err.contains("speed_mps"), "{err}");
+        assert!(set("speed_mps", 9.0).await.is_ok());
+        // The flat list decides a key both places declare.
+        assert!(set("distance_m", 30.0).await.is_ok());
+        assert!(set("distance_m", 1.0).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_nil_from_the_operator_forgets_the_setting() {
+        let host = RealHost::new();
+        host.apply_config_set("p", "fov_deg", Value::from(70), "drone")
+            .await
+            .unwrap();
+        assert_eq!(
+            host.apply_config_set("p", "fov_deg", Value::Nil, "drone")
+                .await
+                .as_deref(),
+            Ok("global")
+        );
+        let snapshot = crate::control::ConfigControl::config_snapshot(&host, "p").unwrap();
+        assert_eq!(snapshot, Value::Map(vec![]));
     }
 }
