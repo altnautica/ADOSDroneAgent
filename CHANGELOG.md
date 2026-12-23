@@ -6,6 +6,8 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.128.0] - 2026-12-23
+
 Every setting was checked on a running agent, as a drone and as a ground
 station: it reads what the node holds, saves what was typed, and says what has
 to restart. The access point, joining Wi-Fi, the modem, the kiosk and the
