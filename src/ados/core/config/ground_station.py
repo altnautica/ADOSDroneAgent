@@ -52,7 +52,7 @@ class KioskConfig(BaseModel):
     """
 
     enabled: bool = True
-    resolution: str = "auto"
+    resolution: str = Field(default="auto", json_schema_extra={"enum": ["auto", "720p", "1080p"]})
     target_url: str | None = None
     minimal_layer: bool = False
 

@@ -6,6 +6,34 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Every setting was checked on a running agent, as a drone and as a ground
+station: it reads what the node holds, saves what was typed, and says what has
+to restart. The access point, joining Wi-Fi, the modem, the kiosk and the
+factory reset were not tried on hardware.
+
+### Added
+- Several settings can be written in one request (`PUT /api/config` with `changes`). All of them are checked before the first is written.
+- Each setting names the services that must restart for it, or says that it applies at the next install or upgrade. The settings pages of the dashboard, the cockpit and the terminal UI use the same marks.
+- Extension settings show their words, units, sections and conditions in the terminal UI and the cockpit, the same as in Mission Control.
+
+### Changed
+- **A factory reset also clears the flight log database, the saved Wi-Fi networks and the Tailscale login**, and says so before it runs. A node reached only over Tailscale or a saved Wi-Fi network has to be joined again afterwards.
+- A ground station refuses risky changes while the drone it carries is armed, and also while that drone's state is missing or stale. Answering the hotspot question no longer answers the armed one.
+- Every service follows the configured log level. The level is no longer fixed in the service files; the environment still overrides it.
+- Discovery follows its switch while the agent runs.
+- The terminal UI asks before the MAVLink socket's sign-in is turned on or off.
+
+### Fixed
+- An optional number that is not set can be given a value, and an empty one unsets it. An empty APN clears it.
+- The access point keeps its name, channel and switch, and a failed start is reported.
+- A modem setting that could not be saved is an error.
+- A changed fleet id restarts the swarm bus together with the radio.
+- Sharing settings on a Mac workstation restart the services they belong to.
+- Values of extension settings declared inside a section are checked before they are stored, and null clears a stored value.
+
+### Removed
+- Settings that nothing read, two of them under discovery. A configuration file that still holds them loads as before.
+
 ## [0.127.2] - 2026-12-22
 
 The userspace radio changes in this version were tested without radios. They

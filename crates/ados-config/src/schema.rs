@@ -322,6 +322,13 @@ pub fn validate(node: &Value, value: &Value) -> Result<Value, Vec<String>> {
             )]);
         }
     }
+    if let (Some(text), Some(pattern)) =
+        (typed.as_str(), node.get("pattern").and_then(Value::as_str))
+    {
+        if regex::Regex::new(pattern).is_ok_and(|form| !form.is_match(text)) {
+            return Err(vec![format!("must have the form {pattern}")]);
+        }
+    }
     if let Some(n) = typed.as_f64() {
         if let Some(min) = node.get("minimum").and_then(Value::as_f64) {
             if n < min {
@@ -419,6 +426,19 @@ mod tests {
         let node = field(["pilot", "prop_tip_radius_m"]).unwrap();
         assert!(validate(node, &json!(0)).is_err());
         assert_eq!(validate(node, &json!(0.4)), Ok(json!(0.4)));
+    }
+
+    #[test]
+    fn a_text_outside_its_form_or_choices_is_refused() {
+        let region = field(["video", "wfb", "reg_domain"]).unwrap();
+        assert!(validate(region, &json!("USx")).is_err());
+        assert_eq!(validate(region, &json!("DE")), Ok(json!("DE")));
+        assert_eq!(validate(region, &Value::Null), Ok(Value::Null));
+        let transport = field(["sensors", "hub", "transport"]).unwrap();
+        assert!(validate(transport, &json!("serial")).is_err());
+        assert!(validate(transport, &json!("serial:/dev/ttyACM0")).is_ok());
+        let resolution = field(["ground_station", "kiosk", "resolution"]).unwrap();
+        assert!(validate(resolution, &json!("autox")).is_err());
     }
 
     #[test]

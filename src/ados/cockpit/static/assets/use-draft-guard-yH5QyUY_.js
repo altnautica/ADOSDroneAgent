@@ -1,0 +1,1 @@
+import{cs as e,ss as t,yo as n}from"./index-BEC8sIQA.js";import{t as r}from"./use-dirty-guard-I8frVmJM.js";var i=e(t(),1);function a(e,t,a){r(e,t);let o=(0,i.useRef)(a);(0,i.useEffect)(()=>{o.current=a}),(0,i.useEffect)(()=>n.subscribe((e,n)=>{n.pending&&!e.pending&&n.owners.includes(t)&&!e.owners.includes(t)&&o.current()}),[t])}export{a as t};

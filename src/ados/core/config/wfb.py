@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -71,7 +71,7 @@ class WfbConfig(BaseModel):
     # this channel needs a different code set their own (e.g.
     # ``video.wfb.reg_domain: 'DE'``); the kernel then maps whatever that
     # domain allows. A None/empty value falls back to the same default.
-    reg_domain: str | None = "US"
+    reg_domain: Annotated[str, Field(json_schema_extra={"pattern": "^([A-Za-z0-9]{2})?$"})] | None = "US"
     # TX power in dBm. RTL8812EU + USB host VBUS topology browns out
     # the dongle above ~18 dBm sustained. Default is the floor for
     # bench bring-up; raise via PUT /api/wfb/tx-power once the link is

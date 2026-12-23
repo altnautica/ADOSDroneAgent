@@ -753,7 +753,11 @@
     {
       "default": "auto",
       "description": "Resolution",
-      "enum": null,
+      "enum": [
+        "auto",
+        "720p",
+        "1080p"
+      ],
       "key": "ground_station.kiosk.resolution",
       "maximum": null,
       "minimum": null,

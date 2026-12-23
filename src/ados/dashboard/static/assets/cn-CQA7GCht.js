@@ -1,0 +1,1 @@
+import{S as e,w as t}from"./vendor-lHeYUiMY.js";function n(...n){return e(t(n))}export{n as t};
