@@ -32,6 +32,7 @@ use self::lock::Wlan0Lock;
 
 mod join;
 mod profiles;
+pub use profiles::forget_all_networks;
 
 const HOSTAPD_UNIT: &str = "ados-hostapd.service";
 const LOCK_DIR: &str = "/var/lock";

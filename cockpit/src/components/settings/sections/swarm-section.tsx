@@ -1,4 +1,4 @@
-// Swarm: the node's swarm participation, role, default formation and spacing.
+// Swarm: the node's swarm participation, mode, default formation and spacing.
 // The onboard swarm runtime reads these live and commands the flight
 // controller while enabled, so turning it on asks first. Plain config-leaf
 // writes.
@@ -11,13 +11,14 @@ import { SelectSettingRow, SwitchSettingRow } from "@/components/ui/setting-row"
 import {
   FORMATIONS,
   FORMATION_LABEL,
-  ROLE_PLACEHOLDER,
   SWARM_KEYS,
+  SWARM_MODES,
   toFormation,
+  toSwarmMode,
 } from "@ados/web-shared/settings/swarm.ts";
 import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
-import { LeafNumberRow, LeafTextRow, SectionGroup, SlideConfirmDialog } from "./section-kit";
+import { LeafNumberRow, SectionGroup, SlideConfirmDialog } from "./section-kit";
 import { useAgentConfig, useLeafWriter } from "./section-hooks";
 
 export function SwarmSection() {
@@ -32,6 +33,7 @@ export function SwarmSection() {
   if (!swarm) return <EmptyNote>{t("settingsMore.swarm.unavailable")}</EmptyNote>;
 
   const formation = toFormation(swarm.default_formation);
+  const mode = toSwarmMode(swarm.mode);
 
   return (
     <div className="flex flex-col gap-[0.8rem]">
@@ -64,12 +66,18 @@ export function SwarmSection() {
       ) : null}
 
       <SectionGroup>
-        <LeafTextRow
-          title={t("settingsMore.swarm.roleLabel")}
-          summary={t("settingsMore.swarm.roleHint")}
-          value={swarm.role ?? ""}
-          placeholder={ROLE_PLACEHOLDER}
-          onCommit={(next) => save(SWARM_KEYS.role, next)}
+        <SelectSettingRow<string>
+          title={t("settingsMore.swarm.mode.title")}
+          summary={mode ? t(`settingsMore.swarm.mode.${mode}Desc`) : t("settingsMore.swarm.mode.hint")}
+          options={SWARM_MODES}
+          value={mode ?? ""}
+          optionLabel={(o) => {
+            const m = toSwarmMode(o);
+            return m ? t(`settingsMore.swarm.mode.${m}`) : t("settings.shared.unknown");
+          }}
+          onSelect={(o) => {
+            if (o !== mode) void save(SWARM_KEYS.mode, o);
+          }}
         />
         <SelectSettingRow<string>
           title={t("settingsMore.swarm.formationTitle")}

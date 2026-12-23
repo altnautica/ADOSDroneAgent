@@ -29,6 +29,8 @@ ados-groundlink = { path = "../ados-groundlink" }
 ados-hid = { path = "../ados-hid" }
 # The uplink manager's shapes the network reads project.
 ados-net = { path = "../ados-net" }
+# The tailnet logout of a factory reset.
+ados-tailscale = { path = "../ados-tailscale" }
 # The radio's fleet and link-id tables.
 ados-radio = { path = "../ados-radio" }
 # The ground-station role table and the bind keys.
@@ -64,6 +66,7 @@ bytes = { workspace = true }
 pmtiles = { workspace = true }
 
 [dev-dependencies]
+async-trait = { workspace = true }
 ados-control-core = { path = "../ados-control-core", features = ["test-util"] }
 ados-mavlink-router = { path = "../ados-mavlink-router" }
 tempfile = "3"

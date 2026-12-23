@@ -565,16 +565,6 @@
       "type": "boolean"
     },
     {
-      "default": "_ados._tcp.local.",
-      "description": "Service Type",
-      "enum": null,
-      "key": "discovery.service_type",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
       "default": 2.0,
       "description": "Accuracy M",
       "enum": null,
@@ -3202,16 +3192,6 @@
         "formation"
       ],
       "key": "swarm.mode",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": "auto",
-      "description": "Role",
-      "enum": null,
-      "key": "swarm.role",
       "maximum": null,
       "minimum": null,
       "secret": false,

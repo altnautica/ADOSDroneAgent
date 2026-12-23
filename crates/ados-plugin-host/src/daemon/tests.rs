@@ -346,3 +346,39 @@ fn injector_arbitration_defaults_off_and_arms_only_when_set() {
     // Garbage YAML → off (never accidentally arms).
     assert!(!parse_injector_arbitration("::: not yaml :::"));
 }
+
+/// A ground station that hears no drone may update; one relaying an armed drone may
+/// not, though its own flight controller state always reads disarmed.
+#[tokio::test]
+async fn a_ground_station_is_judged_by_the_drone_it_relays() {
+    let relaying = serde_json::json!({"armed": false, "relayed_vehicle": {
+        "fresh": true,
+        "vehicle": {"armed": true, "last_heartbeat": "2026-11-20T00:00:00Z"},
+    }});
+    for (state, armed) in [
+        (serde_json::json!({"armed": false}), false),
+        (relaying, true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = dir.path().join("state.sock");
+        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        // No heartbeat has arrived: only the router's state can answer.
+        let heartbeats = Arc::new(VehicleArmedProbe::new(true));
+        let probe = armed_probe("ground_station", dir.path(), &heartbeats);
+        assert!(probe.treated_as_armed(), "no state yet");
+        let (mut stream, _) = listener.accept().await.unwrap();
+        for _ in 0..40 {
+            let frame = ados_protocol::state::encode_v2(&state).unwrap();
+            stream.write_all(&frame).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            if probe.treated_as_armed() == armed {
+                break;
+            }
+        }
+        assert_eq!(probe.treated_as_armed(), armed);
+        // A drone keeps reading its own autopilot.
+        assert!(armed_probe("drone", dir.path(), &heartbeats).treated_as_armed());
+        heartbeats.observe(false);
+        assert!(!armed_probe("drone", dir.path(), &heartbeats).treated_as_armed());
+    }
+}

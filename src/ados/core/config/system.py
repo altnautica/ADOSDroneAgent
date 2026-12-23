@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field, model_validator
 from ados.core.paths import FLIGHT_LOGS_DIR, PAIRING_JSON
 
 from ._bounds import I64_MAX, I64_MIN, U8_MAX, U32_MAX
-from ._hints import REBOOT_MODEL
 
 # The inference backends the native vision engine selects between. A closed
 # set: any other name used to fall through to the mock engine silently.
@@ -96,9 +95,6 @@ class VisionSubjectConfig(BaseModel):
 
 
 class VisionConfig(BaseModel):
-    # The vision engine reads its config when it starts.
-    model_config = REBOOT_MODEL
-
     enabled: bool = False
     backend: VisionBackend = "auto"
     # Bench aid for the mock backend: emit one synthetic moving `person`
@@ -187,8 +183,6 @@ class SimulationConfig(BaseModel):
 
 
 class LoggingConfig(BaseModel):
-    model_config = REBOOT_MODEL
-
     level: Literal["debug", "info", "warning", "error", "critical"] = "info"
     max_size_mb: int = Field(default=50, ge=1, le=4096)
     keep_count: int = Field(default=5, ge=1, le=100)
@@ -197,16 +191,11 @@ class LoggingConfig(BaseModel):
 
 
 class PairingConfig(BaseModel):
-    model_config = REBOOT_MODEL
-
     state_path: str = PAIRING_JSON.as_posix()
 
 
 class DiscoveryConfig(BaseModel):
-    model_config = REBOOT_MODEL
-
     mdns_enabled: bool = True
-    service_type: str = "_ados._tcp.local."
 
 
 class WifiDirectConfig(BaseModel):
@@ -273,12 +262,8 @@ class SwarmTasksConfig(BaseModel):
 
 
 class SwarmConfig(BaseModel):
-    # The swarm bus reads its config when it starts.
-    model_config = REBOOT_MODEL
-
     enabled: bool = False
     wifi_direct: WifiDirectConfig = WifiDirectConfig()
-    role: str = "auto"
     # Closed set, matching the built-in formation generators. A free
     # string here was typo-prone and silently produced no formation at
     # all, so the model rejects an unknown name at load time.

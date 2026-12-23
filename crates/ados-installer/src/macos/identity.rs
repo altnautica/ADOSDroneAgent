@@ -87,7 +87,6 @@ pub(super) fn build_env(
     vec![
         ("HOME".into(), paths.home.to_string_lossy().to_string()),
         ("PATH".into(), launchd_path()),
-        ("RUST_LOG".into(), "info".into()),
         (
             "ADOS_HOME".into(),
             paths.ados_home.to_string_lossy().to_string(),

@@ -55,6 +55,8 @@ The ground station WiFi AP supports 5-10 simultaneous browser clients. Each view
 
 Hold user button for 10+ seconds. The ground station:
 - Wipes all config (WiFi password, pairing keys, custom settings)
+- Deletes the flight log database and every saved WiFi network
+- Signs the node out of Tailscale
 - Reboots into setup wizard mode
 - LED blinks fast yellow during reset
 

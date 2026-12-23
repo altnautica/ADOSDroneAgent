@@ -14,13 +14,10 @@ export const FORMATION_LABEL = {
 
 export const SWARM_KEYS = {
   enabled: "swarm.enabled",
-  role: "swarm.role",
+  mode: "swarm.mode",
   formation: "swarm.default_formation",
   spacing: "swarm.default_spacing",
 } as const;
-
-/** The role placeholder is the config value itself, not copy. */
-export const ROLE_PLACEHOLDER = "auto";
 
 /** The swarm modes the config model accepts (`swarm.mode`). */
 export type SwarmMode = "hold" | "flocking" | "formation";
@@ -31,7 +28,6 @@ export const SWARM_MODES: readonly SwarmMode[] = ["hold", "flocking", "formation
  *  bound comes from the config schema. */
 export interface SwarmBlock {
   enabled?: boolean;
-  role?: string;
   mode?: SwarmMode;
   default_formation?: Formation;
   default_spacing?: number;
@@ -53,4 +49,8 @@ export function separationOrderOk(radiusM: number | undefined, hardM: number | u
 
 export function toFormation(v: unknown): Formation | null {
   return (FORMATIONS as readonly unknown[]).includes(v) ? (v as Formation) : null;
+}
+
+export function toSwarmMode(v: unknown): SwarmMode | null {
+  return (SWARM_MODES as readonly unknown[]).includes(v) ? (v as SwarmMode) : null;
 }

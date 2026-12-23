@@ -9,7 +9,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from ados.core.paths import RECORDINGS_DIR
 
 from ._bounds import U32_MAX
-from ._hints import REBOOT_MODEL
 from .wfb import WfbConfig
 
 
@@ -245,9 +244,6 @@ class VisionTapConfig(BaseModel):
 
 
 class VideoConfig(BaseModel):
-    # The video service reads the whole tree (encoder, radio) at startup.
-    model_config = REBOOT_MODEL
-
     mode: str = "wfb"
     wfb: WfbConfig = WfbConfig()
     camera: CameraConfig = CameraConfig()

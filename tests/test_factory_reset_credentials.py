@@ -13,7 +13,11 @@ what let a credential survive.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from ados.core import paths
 
@@ -96,3 +100,56 @@ class TestShellScriptAgrees:
 
     def test_the_script_does_not_remove_the_profile_marker(self):
         assert "profile.conf" not in self._removed_paths()
+
+
+class TestShellScriptClearsThePreviousOwner:
+    """The script run for real, with every command it calls replaced: its PATH
+    holds only the stand-ins, so nothing on this machine is touched."""
+
+    NETWORKS = "aaa-1:802-11-wireless\\nbbb-2:802-3-ethernet\\nccc-3:802-11-wireless\\n"
+
+    def _run(self, tmp_path: Path, **bodies: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+        bash = shutil.which("bash")
+        if bash is None:
+            pytest.skip("needs bash")
+        log = tmp_path / "calls"
+        stubs = tmp_path / "bin"
+        stubs.mkdir()
+        commands = {
+            "id": "echo 0",
+            "rm": "",
+            "systemctl": "",
+            "timeout": 'shift; "$@"',
+            "tailscale": "",
+            "nmcli": f'[ "$1" = "-t" ] && printf \'{self.NETWORKS}\'; true',
+            **bodies,
+        }
+        for name, body in commands.items():
+            stub = stubs / name
+            stub.write_text(f'#!/bin/sh\necho "{name} $*" >> "{log}"\n{body}\n')
+            stub.chmod(0o755)
+        proc = subprocess.run(
+            [bash, str(RESET_SCRIPT), "--force"],
+            env={"PATH": str(stubs)},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        return proc, log.read_text().splitlines()
+
+    def test_it_says_so_first_and_clears_the_log_the_login_and_the_networks(self, tmp_path):
+        proc, calls = self._run(tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        for named in ("Flight log database", "Tailscale login", "Saved Wi-Fi networks"):
+            assert named in proc.stdout
+        assert "rm -rf /var/ados/logd/*" in calls
+        assert "tailscale logout" in calls
+        # By UUID, Wi-Fi only, and last: it can end the operator's session.
+        assert calls[-1] == "nmcli connection delete uuid aaa-1 uuid ccc-3"
+
+    def test_a_step_that_fails_is_named_and_the_rest_still_run(self, tmp_path):
+        proc, calls = self._run(tmp_path, tailscale="exit 1")
+        assert proc.returncode == 1
+        assert "Tailscale login" in proc.stderr
+        assert "Wi-Fi" not in proc.stderr
+        assert any(c.startswith("nmcli connection delete") for c in calls)

@@ -53,9 +53,6 @@ export function DiscoverySection() {
             disabled={leaf.busy}
           />
         ) : null}
-        {discovery.service_type ? (
-          <Row label={t("settingsMore.discovery.serviceType")} value={discovery.service_type} />
-        ) : null}
       </>
     );
 

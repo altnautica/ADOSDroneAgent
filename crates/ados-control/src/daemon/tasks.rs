@@ -208,7 +208,7 @@ where
     // config write, performed only while no armed aircraft rides the link (the
     // drone judges its own FC, a ground station the drone it relays). Drone and
     // ground station alike, each restarting its own radio unit.
-    let vehicle_armed = crate::armed_judgement::VehicleArmed::default();
+    let vehicle_armed = ados_protocol::armed::judgement::VehicleArmed::default();
     if matches!(profile.as_str(), "drone" | "ground-station") {
         crate::routes::radio_fleet_apply::spawn_applier(
             state.clone(),

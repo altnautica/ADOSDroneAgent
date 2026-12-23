@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use ados_proc::RunOutcome;
-use ados_protocol::launchd::{current_uid, unit_to_label};
+use ados_protocol::launchd::current_uid;
 use async_trait::async_trait;
 
 use super::ProcessManager;
@@ -21,9 +21,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Drives service jobs via the `launchctl` binary on macOS.
 pub struct LaunchdManager;
 
-/// The `gui/<uid>/<label>` service target the modern `launchctl` verbs address.
+/// The `gui/<uid>/<label>` target of `unit`'s job for the running user.
 fn service_target(unit: &str) -> String {
-    format!("gui/{}/{}", current_uid(), unit_to_label(unit))
+    ados_protocol::launchd::service_target(current_uid(), unit)
 }
 
 /// `launchctl args`, or `None` when it could not be run or did not exit in

@@ -166,6 +166,11 @@ export function MacPinSettings() {
               label={t("settingsMore.macPin.liveRetagLabel")}
               hint={t("settingsMore.macPin.liveRetagHint")}
               value={macPin?.apply_live_allowed}
+              confirm={(next) =>
+                next
+                  ? { title: t("settingsMore.macPin.liveRetagConfirmTitle"), description: t("settingsMore.macPin.liveRetagConfirmBody") }
+                  : null
+              }
             />
           </div>
         </CardContent>

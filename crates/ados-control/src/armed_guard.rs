@@ -43,7 +43,7 @@
 //! the query carries no override, and it is forwarded unchanged.
 //!
 //! The armed source is the router's vehicle-state snapshot, judged by
-//! [`crate::armed_judgement::VehicleArmed`]: on a ground station the drone it
+//! [`ados_protocol::armed::judgement::VehicleArmed`]: on a ground station the drone it
 //! relays, elsewhere the node's own flight controller. A snapshot older than
 //! [`ados_protocol::armed::ARMED_STATE_MAX_AGE`],
 //! or none at all, proves nothing about the vehicle, so the node is then
@@ -60,7 +60,7 @@ use serde_json::{json, Value};
 
 use ados_control_core::state::AppState;
 
-use crate::armed_judgement::VehicleArmed;
+use ados_protocol::armed::judgement::VehicleArmed;
 
 /// What the layer reads: the node's state, and the armed judgement it shares
 /// with the radio applier.
@@ -419,4 +419,4 @@ pub async fn armed_guard(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

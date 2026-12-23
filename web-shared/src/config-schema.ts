@@ -1,10 +1,11 @@
 // The agent config schema (`GET /api/config/schema`, the JSON Schema emitted
 // from the config model) flattened to one leaf per scalar key: the widget kind,
-// bounds, enum values, default, and the two settings hints the model declares
+// bounds, enum values, default, and the settings hints the agent declares
 // (`x-secret`: the value is a credential the config read redacts; `x-reboot`:
-// the owning service reads it only at startup). Every settings surface reads
-// its field metadata from here, so a bound or a secret is declared once, on the
-// model. Same walk as the TUI's `ados-tui/src/settings/schema.rs`.
+// the owning service reads it only at startup; `x-restart`: the units whose
+// restart applies it). Every settings surface reads its field metadata from
+// here, so a bound or a secret is declared once, on the model. Same walk as the
+// TUI's `ados-tui/src/settings/schema.rs`.
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -39,6 +40,9 @@ export interface ConfigLeaf {
   secret: boolean;
   /** `x-reboot: true` on the leaf or a model above it. */
   reboot: boolean;
+  /** `x-restart`: restarting these units applies a change. Empty on a `reboot`
+   *  leaf means no single unit does and the node has to restart. */
+  restart: readonly string[];
   /** An `anyOf`/`oneOf` with `null`: the value can be cleared to null. */
   nullable: boolean;
 }
@@ -133,6 +137,9 @@ function walk(root: Node, props: Node, prefix: string, reboot: boolean, out: Map
       title: text("title"),
       secret: flag("x-secret"),
       reboot: leafReboot,
+      restart: Array.isArray(node["x-restart"] ?? raw["x-restart"])
+        ? ((node["x-restart"] ?? raw["x-restart"]) as string[])
+        : [],
       nullable,
     });
   }

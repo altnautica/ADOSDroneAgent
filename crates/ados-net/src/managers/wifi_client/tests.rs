@@ -687,3 +687,41 @@ async fn set_autoconnect_falls_back_to_nmcli_failed_on_empty_streams() {
     let res = m.set_autoconnect("Net", false).await;
     assert_eq!(res["error"], json!("nmcli_failed"));
 }
+
+#[tokio::test]
+async fn forgetting_every_network_deletes_the_wifi_profiles_by_uuid() {
+    let runner = ScriptedRunner::new();
+    runner.push(CmdOut {
+        rc: 0,
+        stdout: "aaa-1:802-11-wireless:Home\nbbb-2:802-3-ethernet:Wired connection 1\nccc-3:802-11-wireless:Home\nddd-4:loopback:lo\n".to_string(),
+        stderr: String::new(),
+    });
+    assert_eq!(forget_all_networks(&runner).await, Ok(2));
+    let deleted: Vec<String> = runner.recorded()[1..].iter().map(|c| c.join(" ")).collect();
+    assert_eq!(
+        deleted,
+        [
+            "nmcli connection delete uuid aaa-1",
+            "nmcli connection delete uuid ccc-3",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_network_that_will_not_go_is_named_after_the_rest_are_deleted() {
+    let runner = ScriptedRunner::new();
+    runner.push(CmdOut {
+        rc: 0,
+        stdout: "aaa-1:802-11-wireless:Home\nccc-3:802-11-wireless:Field\n".to_string(),
+        stderr: String::new(),
+    });
+    runner.push(CmdOut::failed(4, "not authorized"));
+    let err = forget_all_networks(&runner).await.unwrap_err();
+    assert!(err.contains("Home") && !err.contains("Field"), "{err}");
+    assert_eq!(runner.recorded().len(), 3);
+
+    // No NetworkManager: nothing is saved, so nothing failed.
+    let runner = ScriptedRunner::new();
+    runner.push(CmdOut::failed(1, "No such file or directory (os error 2)"));
+    assert_eq!(forget_all_networks(&runner).await, Ok(0));
+}

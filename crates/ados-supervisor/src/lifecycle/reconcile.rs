@@ -107,6 +107,18 @@ impl Supervisor {
     pub async fn start(&mut self) {
         tracing::info!("supervisor starting");
 
+        // The installer masks these two while their setting is off. A setting
+        // turned on since then takes effect here, on this restart, instead of
+        // at the next install.
+        for (unit, wanted) in [
+            (super::LOG_STORE_UNIT, self.config.log_store_enabled),
+            (super::RADIO_DRIVER_UNIT, self.config.radio_driver_wanted),
+        ] {
+            if wanted {
+                self.pm.unmask(unit).await;
+            }
+        }
+
         // On a ground station, apply the configured mesh role so the sentinel,
         // systemd masks, and role-gate checks all agree before the hardware
         // pass tries to start role-gated units. No-op on a drone. Gated on the

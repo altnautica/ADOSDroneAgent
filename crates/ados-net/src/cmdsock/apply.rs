@@ -71,7 +71,7 @@ pub(super) async fn apply(cmd: Command, state: &CmdState) -> Value {
             enabled,
         } => match state.modem.configure(apn.as_deref(), cap_gb, enabled).await {
             Ok(res) => with_ok(res),
-            Err(error) => json!({"ok": false, "error": format!("E_INVALID_APN: {error}")}),
+            Err(error) => json!({"ok": false, "error": error.to_string()}),
         },
         Command::ModemStatus => json!({
             "ok": true,

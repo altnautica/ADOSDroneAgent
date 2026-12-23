@@ -3,13 +3,26 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::armed_judgement::tests::gs_state;
 use ados_protocol::armed::ARMED_STATE_MAX_AGE;
 use axum::body::Body;
 use axum::http::Request as HttpRequest;
 use axum::routing::post;
 use axum::Router;
 use tower::util::ServiceExt;
+
+/// A ground station's state snapshot: its own (absent) FC disarmed at the top
+/// level, and the relayed drone as `(fresh, armed)`.
+pub(crate) fn gs_state(relayed: Option<(bool, bool)>) -> serde_json::Value {
+    let mut s = serde_json::json!({ "armed": false, "mavlink_alive": false });
+    if let Some((fresh, armed)) = relayed {
+        s["relayed_vehicle"] = serde_json::json!({
+            "source": "relayed",
+            "fresh": fresh,
+            "vehicle": { "armed": armed, "last_heartbeat": "2026-11-20T00:00:00Z" },
+        });
+    }
+    s
+}
 
 fn state_for_profile(profile: &str) -> (tempfile::TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();

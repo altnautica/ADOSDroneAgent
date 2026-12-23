@@ -71,6 +71,8 @@ rust_mavlink = { package = "mavlink", version = "0.18", default-features = false
 # build tools stay lean without them.
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, optional = true }
+# Reads `logging.level` from the agent config (`log_filter`).
+serde_norway = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # Group ownership for the shared command sockets. Binding a socket 0o660 grants
@@ -97,7 +99,10 @@ mavlink = ["dep:rust_mavlink"]
 # Enable the producer-side `tracing` layer that ships log events to the logging
 # daemon's ingest socket. Pulls in tracing + tracing-subscriber; the socket I/O
 # and bounded channel reuse the tokio dependency already present.
-tracing-layer = ["dep:tracing-subscriber"]
+tracing-layer = ["dep:tracing-subscriber", "log-filter"]
+# The filter every service starts its logging with (`log_filter`): `RUST_LOG`,
+# else the agent config's `logging.level`.
+log-filter = ["dep:serde_norway"]
 # The process-default rustls crypto provider (`crypto::ensure_crypto_provider`)
 # for the crates that make TLS connections.
 tls = ["dep:rustls"]

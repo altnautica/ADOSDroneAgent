@@ -606,3 +606,17 @@ async fn a_fleet_address_among_several_changes_owes_the_radio_restart() {
         (&json!(2), &json!(3))
     );
 }
+
+#[test]
+fn only_a_restart_of_this_front_waits_for_the_answer_to_leave() {
+    let own = |line: &str| {
+        let cmd: Vec<String> = line.split(' ').map(str::to_string).collect();
+        write::restarts_this_process(&cmd)
+    };
+    assert!(own("systemctl --no-block try-restart ados-control.service"));
+    assert!(own("launchctl kickstart -k gui/501/co.ados.control"));
+    assert!(!own(
+        "systemctl --no-block try-restart ados-mediamtx-gs.service"
+    ));
+    assert!(!own("launchctl kickstart -k gui/501/co.ados.supervisor"));
+}

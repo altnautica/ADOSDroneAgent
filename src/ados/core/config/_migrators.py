@@ -249,13 +249,16 @@ def apply_drop_retired_cloud_blocks(raw: dict[str, Any]) -> bool:
 
 
 # Settings that were writable but that no service ever read, by section: the
-# compute tier, the HTTP listener address (the native front binds its own port)
-# and the WiFi client block, which kept a network password on disk while the
-# node's connections live in NetworkManager.
+# compute tier, the HTTP listener address (the native front binds its own port),
+# the advert's service type (it is fixed), the swarm role, and the WiFi client
+# block, which kept a network password on disk while the node's connections live
+# in NetworkManager.
 _UNREAD_KEYS: tuple[tuple[str, str], ...] = (
     ("agent", "tier"),
     ("api", "rest"),
     ("network", "wifi_client"),
+    ("discovery", "service_type"),
+    ("swarm", "role"),
 )
 
 

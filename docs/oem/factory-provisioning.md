@@ -247,6 +247,8 @@ Hold user button > 10 seconds:
 - Deletes `/etc/ados/certs/`
 - Deletes `/etc/ados/config.yaml`
 - Clears MQTT credentials
+- Deletes the flight log database (`/var/ados/logd/`) and every saved WiFi network
+- Signs the node out of Tailscale
 - New identity generated on next boot
 - Old device record in cloud becomes orphaned (marked inactive after 30 days)
 
@@ -262,7 +264,6 @@ ssh root@192.168.4.1
 ados deprovision --confirm
 
 # This does everything factory reset does, PLUS:
-# - Clears flight logs
 # - Resets boot count
 # - Removes any user-installed scripts
 # - Notifies cloud to delete device record immediately

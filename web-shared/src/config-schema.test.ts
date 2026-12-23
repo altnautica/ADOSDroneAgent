@@ -13,6 +13,7 @@ import {
   stepperRange,
   withinBound,
 } from "./config-schema";
+import en from "./locales/en.json";
 
 // The committed schema the agent serves at /api/config/schema.
 const committed = JSON.parse(
@@ -81,9 +82,18 @@ describe("config schema flattening", () => {
     expect(numberBound(s, "video.wfb.mcs_index")).toEqual({ min: 0, max: 11, int: true });
     expect(enumOptions(s, "video.camera.rotation")).toEqual(["0", "90", "180", "270"]);
     expect(needsReboot(s, "video.wfb.channel")).toBe(true);
+    expect(leafAt(s, "video.wfb.channel")?.restart).toEqual(["ados-wfb", "ados-wfb-rx"]);
+    // A nullable setting carries its mark on the union, not on a branch.
+    expect(leafAt(s, "video.profile")?.restart).toEqual(["ados-video"]);
+    expect(leafAt(s, "agent.profile")?.restart).toEqual([]);
     expect(needsReboot(s, "agent.profile")).toBe(true);
     expect(needsReboot(s, "agent.name")).toBe(false);
     expect(needsReboot(s, "ui.theme")).toBe(false);
+  });
+
+  it("says what the WebSocket auth default really is", () => {
+    const on = leafAt(flattenConfigSchema(committed), "mavlink.ws_proxy_enforce_auth")?.default === true;
+    expect(en.settingsMore.security.wsEnforceHint).toContain(on ? "On by default" : "Off by default");
   });
 
   it("gives steppers and checks the schema's own range", () => {

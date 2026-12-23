@@ -77,7 +77,7 @@ fn run_command(program: &str, args: &[&str]) -> bool {
 }
 
 fn init_logging() {
-    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string());
+    let filter = ados_protocol::log_filter::directives();
 
     #[cfg(target_os = "linux")]
     {
@@ -135,8 +135,8 @@ async fn serve() -> Result<()> {
     }
 }
 
-/// Run the daemon to completion: publish the node's `_ados._tcp` record, bind
-/// both listeners, serve the shared Router on each, wait for `SIGTERM`/
+/// Run the daemon to completion: publish the node's `_ados._tcp` record while
+/// `discovery.mdns_enabled` is on, bind both listeners, serve the shared Router on each, wait for `SIGTERM`/
 /// `SIGINT`, shut down cleanly. The production entry.
 ///
 /// The mDNS advert lives here rather than inside [`run_with_paths`] because it
@@ -161,20 +161,25 @@ pub async fn run_daemon() -> Result<()> {
         ados_protocol::host_kind::read_host_kind(),
         ados_control_core::config::host_section(&paths.config_path).share_on_lan,
     ) == ados_control_core::serve::BindScope::All;
+    let stop = ados_protocol::shutdown::Shutdown::new();
     let advert = if advertise {
-        crate::mdns::advertise(
-            &ados_control_core::state::PairingPaths {
-                config: paths.config_path.clone(),
-                pairing_json: paths.pairing_path.clone(),
-                wfb_key_dir: paths.wfb_key_dir.clone(),
-                bind_state: paths.bind_state_path.clone(),
-                profile_conf: paths.profile_conf_path.clone(),
-                mesh_role: paths.mesh_role_path.clone(),
-                relay_secret: paths.relay_secret_path.clone(),
-            },
-            paths.board_path.clone(),
-            paths.control_tcp_port,
-        )
+        let config = paths.config_path.clone();
+        let pairing = ados_control_core::state::PairingPaths {
+            config: paths.config_path.clone(),
+            pairing_json: paths.pairing_path.clone(),
+            wfb_key_dir: paths.wfb_key_dir.clone(),
+            bind_state: paths.bind_state_path.clone(),
+            profile_conf: paths.profile_conf_path.clone(),
+            mesh_role: paths.mesh_role_path.clone(),
+            relay_secret: paths.relay_secret_path.clone(),
+        };
+        let board = paths.board_path.clone();
+        let port = paths.control_tcp_port;
+        Some(tokio::spawn(crate::mdns::switch::follow(
+            move || ados_control_core::config::mdns_enabled(&config),
+            move || crate::mdns::advertise(&pairing, board.clone(), port),
+            stop.clone(),
+        )))
     } else {
         tracing::info!("loopback-only front: not advertising on the network");
         None
@@ -182,8 +187,9 @@ pub async fn run_daemon() -> Result<()> {
     let result = run_with_paths(paths, shutdown_signal()).await;
     // Withdraw before exiting, so a GCS browsing mid-shutdown does not list a
     // node whose pairing front has already stopped answering.
+    stop.trigger();
     if let Some(advert) = advert {
-        advert.shutdown();
+        let _ = advert.await;
     }
     result
 }

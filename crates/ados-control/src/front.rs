@@ -10,7 +10,7 @@ use axum::extract::FromRef;
 
 use ados_control_core::state::AppState;
 
-use crate::armed_judgement::VehicleArmed;
+use ados_protocol::armed::judgement::VehicleArmed;
 
 use ados_control_flight::routes::camera_mavlink::{CameraState, MavlinkCameras};
 use ados_control_flight::routes::vision_models::VisionModelsState;

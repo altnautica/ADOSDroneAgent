@@ -18,9 +18,6 @@ use crate::flocking::FlockTuning;
 use crate::formation::{FormationName, DEFAULT_SPACING_M};
 use crate::separation::SeparationTuning;
 
-fn default_role() -> String {
-    "auto".to_string()
-}
 fn default_mode() -> String {
     "hold".to_string()
 }
@@ -141,9 +138,6 @@ pub struct SwarmControlConfig {
     #[serde(default)]
     /// Master switch: nothing is commanded while false.
     pub enabled: bool,
-    #[serde(default = "default_role")]
-    /// Node role hint (`auto` by default).
-    pub role: String,
     /// The operator-commandable behaviour mode. `hard-separation` and `operator`
     /// are NOT values here: they are precedence levels the arbitration derives,
     /// not modes anybody can ask for.
@@ -179,7 +173,6 @@ impl Default for SwarmControlConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            role: default_role(),
             mode: default_mode(),
             default_formation: default_formation(),
             default_spacing: default_spacing(),
@@ -260,7 +253,6 @@ mod tests {
     fn defaults_are_the_documented_values() {
         let c = SwarmControlConfig::default();
         assert!(!c.enabled);
-        assert_eq!(c.role, "auto");
         assert_eq!(c.mode, "hold");
         assert_eq!(c.default_formation, "line");
         assert_eq!(c.default_spacing, 10);

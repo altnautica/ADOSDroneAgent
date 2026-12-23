@@ -2,8 +2,8 @@
 // reads only at startup, that path is recorded in the config store and this
 // amber bar appears across the top of every screen — the honest surface:
 // the panel never shows a reboot-gated change as already live. It offers a
-// guarded reboot (tap arms, hold fires), or a video-service restart when every
-// pending change is a video setting, and says when the request fails. It stays
+// guarded reboot (tap arms, hold fires), or a video-service restart when that
+// alone applies every pending change, and says when the request fails. It stays
 // until the box has actually rebooted, detected from the agent's uptime.
 
 import { useEffect, useState } from "react";
@@ -16,9 +16,11 @@ import { useStatusStore } from "@/stores/status-store";
 import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import { rebootAgent } from "@ados/web-shared/api/setup-actions.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { useConfigSchema } from "@ados/web-shared/config-schema.ts";
 import "@ados/web-shared/i18n.ts";
 import { prettify } from "@/lib/settings-schema";
 import { videoRestartApplies } from "@/lib/reboot-scope";
+import { restartVerdict } from "@/lib/system-ops";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 
 export function RebootBanner({ floating = false }: { floating?: boolean }) {
@@ -29,6 +31,7 @@ export function RebootBanner({ floating = false }: { floating?: boolean }) {
   const status = useStatusStore((s) => s.status);
   const uptime = status?.system?.uptime_seconds ?? null;
   const [rebooting, setRebooting] = useState(false);
+  const { schema } = useConfigSchema();
 
   // Clear the banner once the box's uptime proves it rebooted after the change.
   useEffect(() => {
@@ -36,7 +39,7 @@ export function RebootBanner({ floating = false }: { floating?: boolean }) {
   }, [uptime, maybeAutoClear]);
 
   if (paths.length === 0) return null;
-  const videoOnly = videoRestartApplies(paths);
+  const videoOnly = videoRestartApplies(schema, paths);
 
   const reboot = async () => {
     if (rebooting) return;
@@ -57,10 +60,17 @@ export function RebootBanner({ floating = false }: { floating?: boolean }) {
     if (rebooting) return;
     setRebooting(true);
     try {
-      await apiFetch("/api/services/ados-video/restart", { method: "POST", body: {} });
-      // The video service read the new values on start: nothing is pending.
-      clearReboot();
-      toast.ok(t("cockpit.shell.videoRestarted"));
+      // The route answers 200 for every outcome; the body says which.
+      const verdict = restartVerdict(
+        await apiFetch<unknown>("/api/services/ados-video/restart", { method: "POST", body: {} }),
+      );
+      if (verdict.ok) {
+        // The video service read the new values on start: nothing is pending.
+        clearReboot();
+        toast.ok(t("cockpit.shell.videoRestarted"));
+      } else {
+        toast.err(t("cockpit.shell.videoRestartFailed"), verdict.message ?? undefined);
+      }
     } catch (err) {
       toastFromError(err, t("cockpit.shell.videoRestartFailed"));
     } finally {

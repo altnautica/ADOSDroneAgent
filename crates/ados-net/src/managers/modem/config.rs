@@ -60,6 +60,16 @@ pub fn validate_apn(apn: &str) -> Result<(), String> {
     }
 }
 
+/// Why a modem setting was not saved. The text opens with the code the command
+/// socket and the REST route carry.
+#[derive(Debug, thiserror::Error)]
+pub enum ModemConfigError {
+    #[error("E_INVALID_APN: {0}")]
+    Apn(String),
+    #[error("E_CONFIG_WRITE_FAILED: the modem settings could not be saved: {0}")]
+    Write(String),
+}
+
 /// The cellular session the daemon should drive given the persisted config.
 /// The daemon owns the modem (the REST modem write path only persists the
 /// config file), so it re-reads the file each poll and reconciles the live

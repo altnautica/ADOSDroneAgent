@@ -213,12 +213,6 @@ const SWARM_ROWS: &[Row] = &[
     ),
     row(
         "",
-        "swarm.role",
-        "Role",
-        "The node's intended swarm role (e.g. auto).",
-    ),
-    row(
-        "",
         "swarm.default_formation",
         "Default formation",
         "The formation preset the node starts with.",

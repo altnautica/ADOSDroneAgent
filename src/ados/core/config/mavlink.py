@@ -7,7 +7,6 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from ._bounds import U8_MAX, U16_MAX
-from ._hints import REBOOT_MODEL
 
 
 class EndpointConfig(BaseModel):
@@ -25,9 +24,6 @@ class EndpointConfig(BaseModel):
 
 
 class MavlinkConfig(BaseModel):
-    # The router reads its FC transport when it starts.
-    model_config = REBOOT_MODEL
-
     # FC transport class the operator picked, surfaced as `fc_source` on the
     # status snapshot so the GCS/setup picker reflects the live choice:
     #   - `auto`   — discover + baud-probe any candidate serial port (the default)

@@ -36,7 +36,8 @@ mod session;
 mod status;
 
 pub use config::{
-    apn_for_imsi, desired_modem_session, validate_apn, ModemConfig, ModemSession, IMSI_APN_MAP,
+    apn_for_imsi, desired_modem_session, validate_apn, ModemConfig, ModemConfigError, ModemSession,
+    IMSI_APN_MAP,
 };
 
 const USB_IFACE: &str = "usb0";

@@ -81,7 +81,6 @@ plugins:
 
 discovery:
   mdns_enabled: true
-  service_type: "_ados._tcp.local."
 
 swarm:
   enabled: false

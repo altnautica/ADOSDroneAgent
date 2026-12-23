@@ -334,3 +334,24 @@ async fn startup_starts_the_installer_enabled_rows_its_gate_allows() {
     sup.start().await;
     assert!(pm.calls().contains(&"start:ados-crsf".to_string()));
 }
+
+#[tokio::test]
+async fn startup_unmasks_the_units_their_setting_now_wants() {
+    // The installer masks both while their setting is off, and a masked unit
+    // refuses every start, so turning one on has to unmask it here.
+    let tmp = tempfile::tempdir().unwrap();
+    let pm = Arc::new(MockProcessManager::new());
+    let (mut sup, _) = drone_with_capture_fixture(tmp.path(), pm.clone());
+    sup.config.log_store_enabled = true;
+
+    sup.start().await;
+
+    let calls = pm.calls();
+    let at = |call: &str| calls.iter().position(|c| c == call);
+    assert!(at("unmask:ados-logd").is_some(), "calls={calls:?}");
+    assert!(at("unmask:ados-logd") < at("start:ados-logd"));
+    assert!(
+        at("unmask:ados-radiod").is_none(),
+        "a unit nobody turned on stays masked; calls={calls:?}"
+    );
+}

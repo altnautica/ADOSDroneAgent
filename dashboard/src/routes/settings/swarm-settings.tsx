@@ -4,7 +4,6 @@ import { Trans, useTranslation } from "react-i18next";
 import {
   ConfigEnumField,
   ConfigNumberField,
-  ConfigTextField,
   ConfigToggle,
 } from "@/components/settings/config-fields";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
@@ -13,7 +12,6 @@ import { useConfig } from "@/hooks/use-config";
 import {
   FORMATIONS,
   FORMATION_LABEL,
-  ROLE_PLACEHOLDER,
   SWARM_MODES,
   separationOrderOk,
   type SwarmBlock,
@@ -78,15 +76,7 @@ function SwarmSection() {
 
       <Card>
         <CardContent className="pt-4 space-y-5">
-          <ConfigTextField
-            configKey="swarm.role"
-            id="swarm-role"
-            label={t("settingsMore.swarm.roleLabel")}
-            hint={t("settingsMore.swarm.roleHint")}
-            placeholder={ROLE_PLACEHOLDER}
-            value={swarm.role}
-          />
-          <div className="border-t border-border pt-5 space-y-2">
+          <div className="space-y-2">
             <SettingHead title={t("settingsMore.swarm.mode.title")} help={t("settingsMore.swarm.mode.hint")} />
             <ConfigEnumField configKey="swarm.mode" value={swarm.mode} options={modeOptions} columns={3} />
           </div>

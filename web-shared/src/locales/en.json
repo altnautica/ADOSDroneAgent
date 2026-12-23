@@ -1071,7 +1071,7 @@
       "fleetId": "Fleet ID",
       "fleetIdHint": "Every node that must hear every other node shares this number. Two fleets can share a channel without hearing each other.",
       "fleetIdConfirmTitle": "Change the fleet ID?",
-      "fleetIdConfirmBody": "After its next radio start this node hears only nodes with the same fleet ID. Change every node in the fleet to match, the ground station included.",
+      "fleetIdConfirmBody": "The radio restarts onto it within a few seconds, or once the aircraft is disarmed. From then on this node hears only nodes with the same fleet ID. Change every node in the fleet to match, the ground station included.",
       "fleetIdConfirm": "Change fleet ID",
       "slot": "Fleet slot",
       "slotHint": "Issued by the ground station when a node pairs.",
@@ -1082,6 +1082,9 @@
       "bandLow": "5170 to 5250 MHz",
       "bandHigh": "5745 to 5825 MHz",
       "bandAll": "All standard channels",
+      "bandConfirmTitle": "Change the band?",
+      "bandConfirmBody": "The new band takes effect after the radio restarts. Set the same band on the ground station and on every drone it links, or they can stop hearing each other.",
+      "bandConfirm": "Change band",
       "autoHop": "Automatic channel hopping",
       "autoHopHint": "Moves the link to the quietest channel in the band, together with its radio peer."
     }
@@ -1089,7 +1092,7 @@
   "settingsMore": {
     "security": {
       "wsEnforceLabel": "Enforce raw MAVLink WebSocket auth",
-      "wsEnforceHint": "When on, the raw MAVLink WebSocket proxy rejects an off-box connection from a paired agent that presents no valid pairing key. On-box and unpaired connections stay open. Off by default: enabling it can lock out a ground station that has not been keyed.",
+      "wsEnforceHint": "When on, the raw MAVLink WebSocket proxy rejects an off-box connection from a paired agent that presents no valid pairing key. On-box and unpaired connections stay open. On by default. Turn it off only for a ground station that cannot present a key.",
       "wsEnforceConfirmTitle": "Enforce MAVLink WS authentication?",
       "wsEnforceConfirmBody": "A paired agent will refuse an off-box MAVLink WebSocket connection that carries no valid pairing key. Make sure any ground station that talks to this node over the WebSocket bridge is paired first, or it will lose the link.",
       "readingConfig": "Reading config…",
@@ -1148,6 +1151,8 @@
       "autoPinHint": "Detect an onboard adapter with no hardware MAC (it randomizes each boot, churning this node's IP) and pin a stable address. The pin is written for the next boot and never touches the live link.",
       "liveRetagLabel": "Allow live re-tag",
       "liveRetagHint": "Let the agent re-tag the live interface to fix the IP this session without a reboot. Off by default because re-tagging drops any connection over that interface.",
+      "liveRetagConfirmTitle": "Allow live re-tag?",
+      "liveRetagConfirmBody": "The agent may then change the address of an interface that is in use, which drops every connection over it, this one included.",
       "trackedAdapters": "Tracked adapters",
       "readError": "Could not read adapter stability from this node.",
       "reading": "Reading adapters…",
@@ -1158,7 +1163,6 @@
       "readError": "Could not read the discovery config from this node.",
       "mdnsLabel": "Advertise over mDNS",
       "mdnsHint": "Publish this node as a discoverable service on the LAN so Mission Control can find it by name. When off, reach it by IP.",
-      "serviceType": "Service type",
       "unavailable": "Discovery is not exposed by this agent version.",
       "reachTitle": "How to reach this node",
       "reachReadError": "Could not read reach names from this node.",
@@ -1224,8 +1228,6 @@
       "configOnlyBanner": "These values drive the onboard swarm runtime. It picks up a saved change within seconds and commands the flight controller while Enabled is on and the aircraft is in GUIDED.",
       "participationLabel": "Swarm participation",
       "participationHint": "Persist this node's intent to join a swarm.",
-      "roleLabel": "Role",
-      "roleHint": "The node's intended swarm role (e.g. auto).",
       "formationTitle": "Default formation",
       "formationHint": "The formation preset the node starts with.",
       "spacingLabel": "Default spacing (metres)",

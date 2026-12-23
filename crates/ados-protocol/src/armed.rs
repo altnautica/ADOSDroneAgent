@@ -6,10 +6,13 @@
 //! vehicle-state snapshot says `armed: false` and is younger than
 //! [`ARMED_STATE_MAX_AGE`], or the vehicle is treated as armed. No state, a
 //! stale state, or a state without an `armed` field proves nothing, so each of
-//! those fails closed.
+//! those fails closed. On a ground station the vehicle is the drone it relays:
+//! see [`judgement`].
 //!
 //! [`StateSocketProbe`] keeps a live snapshot for a long-running service;
 //! [`read_state_snapshot`] reads one snapshot for a one-shot caller.
+
+pub mod judgement;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -48,23 +51,23 @@ pub trait ArmedProbe: Send + Sync {
 /// An [`ArmedProbe`] fed by a background reader of the router state socket.
 pub struct StateSocketProbe {
     latest: Mutex<Option<(Instant, Value)>>,
-    vehicle_profile: bool,
+    ground_station: bool,
+    judgement: judgement::VehicleArmed,
 }
 
 impl StateSocketProbe {
     /// Start the reader task on the current tokio runtime and return the probe.
-    /// A node whose profile carries no vehicle never counts as armed; the task
-    /// is not started for it. The task reconnects every 2 s, with no cap, after
-    /// a connect or read failure, and ends when the last probe handle drops.
-    pub fn spawn(state_socket: PathBuf, vehicle_profile: bool) -> Arc<Self> {
+    /// `ground_station` judges the relayed drone instead of this node's own
+    /// flight controller. The task reconnects every 2 s, with no cap, after a
+    /// connect or read failure, and ends when the last probe handle drops.
+    pub fn spawn(state_socket: PathBuf, ground_station: bool) -> Arc<Self> {
         let probe = Arc::new(Self {
             latest: Mutex::new(None),
-            vehicle_profile,
+            ground_station,
+            judgement: judgement::VehicleArmed::default(),
         });
-        if vehicle_profile {
-            let weak = Arc::downgrade(&probe);
-            tokio::spawn(async move { read_loop(state_socket, weak).await });
-        }
+        let weak = Arc::downgrade(&probe);
+        tokio::spawn(async move { read_loop(state_socket, weak).await });
         probe
     }
 
@@ -81,7 +84,7 @@ impl StateSocketProbe {
 
 impl ArmedProbe for StateSocketProbe {
     fn treated_as_armed(&self) -> bool {
-        self.vehicle_profile && vehicle_treated_as_armed(self.latest())
+        self.judgement.refuses(self.ground_station, self.latest())
     }
 }
 
@@ -121,7 +124,7 @@ async fn read_loop(state_socket: PathBuf, probe: std::sync::Weak<StateSocketProb
 
 /// Read one vehicle-state snapshot from `state_socket`, giving up after
 /// `timeout`. `None` when the socket is absent, the stream ends, or no frame
-/// arrives in time; pass the result to [`vehicle_treated_as_armed`].
+/// arrives in time; pass the result to [`judgement::VehicleArmed::refuses`].
 pub async fn read_state_snapshot(
     state_socket: &Path,
     timeout: Duration,
@@ -161,19 +164,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_probe_without_a_vehicle_never_counts_as_armed() {
+    async fn a_probe_counts_as_armed_until_a_state_says_otherwise() {
         let dir = tempfile::tempdir().unwrap();
         let probe = StateSocketProbe::spawn(dir.path().join("state.sock"), false);
+        assert!(probe.treated_as_armed());
+        probe.store(json!({"armed": false}));
         assert!(!probe.treated_as_armed());
     }
 
     #[tokio::test]
-    async fn a_vehicle_probe_with_no_state_counts_as_armed() {
+    async fn a_ground_station_probe_judges_the_relayed_drone() {
         let dir = tempfile::tempdir().unwrap();
         let probe = StateSocketProbe::spawn(dir.path().join("state.sock"), true);
-        assert!(probe.treated_as_armed());
+        assert!(probe.treated_as_armed(), "no state proves nothing");
         probe.store(json!({"armed": false}));
-        assert!(!probe.treated_as_armed());
+        assert!(!probe.treated_as_armed(), "no drone heard");
+        probe.store(json!({"armed": false, "relayed_vehicle": {
+            "fresh": true,
+            "vehicle": {"armed": true, "last_heartbeat": "2026-11-20T00:00:00Z"},
+        }}));
+        assert!(probe.treated_as_armed());
     }
 
     #[tokio::test]

@@ -238,6 +238,8 @@ ADOS_VAR_DIR = _var_base()
 
 # Recordings + media
 RECORDINGS_DIR = ADOS_VAR_DIR / "recordings"
+# The flight log database and its write-ahead files (native `ados-logd`).
+LOG_STORE_DIR = ADOS_VAR_DIR / "logd"
 
 # Flight logs
 FLIGHT_LOGS_DIR = ADOS_VAR_DIR / "logs/flights"
@@ -320,6 +322,10 @@ INSTALL_CHECKPOINT_DIR = (
 #                  hardware to somebody else.
 #   config.yaml    operator configuration; regenerates from defaults.
 #   /var/log/ados  operational history from the previous holder.
+#   /var/ados/logd the flight log database, the same history in full.
+#
+# A reset also deletes every saved Wi-Fi network and logs the node out of its
+# tailnet. Those live in NetworkManager and Tailscale, not in a file here.
 #
 # Deliberately NOT reset:
 #
@@ -373,4 +379,5 @@ FACTORY_RESET_DIRS: tuple[Path, ...] = (
     WFB_KEY_DIR,
     CERTS_DIR,
     ADOS_LOG_DIR,
+    LOG_STORE_DIR,
 )

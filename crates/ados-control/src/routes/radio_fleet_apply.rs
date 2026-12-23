@@ -18,12 +18,12 @@
 //! vehicle state counts as armed. A ground station has no flight controller of
 //! its own (the top-level `armed` of its state snapshot is its own empty
 //! vehicle, always false), so it judges the drone it relays instead, from the
-//! snapshot's `relayed_vehicle` block ([`crate::armed_judgement`]). Its own radio
+//! snapshot's `relayed_vehicle` block ([`ados_protocol::armed::judgement`]). Its own radio
 //! restart drops only a link it is hearing, and the natural order of an address
 //! change (the drone moves first, on the ground) leaves it hearing nothing, so
 //! a ground station that hears no drone restarts. It waits while it hears an
 //! armed drone (or one whose arm state it has not read), and for
-//! [`crate::armed_judgement::LOST_ARMED_HOLD`] after it last heard one armed, so a fade in flight does
+//! [`ados_protocol::armed::judgement::LOST_ARMED_HOLD`] after it last heard one armed, so a fade in flight does
 //! not move it off the address the aircraft is still on.
 //!
 //! The sidecar is the pending record as well as the status: it survives this
@@ -39,7 +39,7 @@ use serde_json::{json, Value};
 
 use ados_control_core::state::AppState;
 
-use crate::armed_judgement::VehicleArmed;
+use ados_protocol::armed::judgement::VehicleArmed;
 
 /// The sidecar file name under the run directory, named once with the view the
 /// cloud heartbeat reads (`ados_protocol::fleet_identity`).
@@ -294,7 +294,7 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
 
-    use crate::armed_judgement::tests::gs_state;
+    use crate::armed_guard::tests::gs_state;
 
     fn counting() -> (Arc<AtomicU32>, impl Fn(String) -> std::future::Ready<bool>) {
         let calls = Arc::new(AtomicU32::new(0));

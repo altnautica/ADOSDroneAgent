@@ -22,7 +22,8 @@
 //!      drone or ground-station node restarts the MAVLink, radio and video
 //!      services, so it is refused while the vehicle is, or may be, armed,
 //!      unless `--force-armed`. The verdict is the shared
-//!      `ados_protocol::armed` rule: no fresh `armed: false` state fails closed.
+//!      `ados_protocol::armed` rule: no fresh `armed: false` state fails closed,
+//!      and a ground station is judged by the drone it relays.
 //!   7. a best-effort connectivity note (logged, never fatal — `fetch_binaries`
 //!      is the real network gate).
 
@@ -32,6 +33,7 @@ use std::time::Duration;
 use crate::ctx::Ctx;
 use crate::env::{self, PROFILE_CONF};
 use crate::graph::{Step, StepKind, StepOutcome};
+use ados_protocol::armed::judgement::VehicleArmed;
 use ados_term::exec;
 
 /// Parse a `profile.conf` body into a normalized profile, accepting both the
@@ -217,7 +219,7 @@ pub fn profile_carries_vehicle(profile: &str) -> bool {
 /// thread, where a nested `block_on` panics, so the read runs on a thread of
 /// its own with its own runtime. A runtime that cannot be built, or a read
 /// thread that dies, proves nothing, so it fails closed like an absent socket.
-fn vehicle_armed(state_socket: &Path) -> bool {
+fn vehicle_armed(state_socket: &Path, ground_station: bool) -> bool {
     let path = state_socket.to_path_buf();
     let read = std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -230,7 +232,7 @@ fn vehicle_armed(state_socket: &Path) -> bool {
         )))
     });
     match read.join() {
-        Ok(Some(snapshot)) => ados_protocol::armed::vehicle_treated_as_armed(snapshot),
+        Ok(Some(snapshot)) => VehicleArmed::default().refuses(ground_station, snapshot),
         _ => true,
     }
 }
@@ -247,7 +249,7 @@ pub fn armed_refusal(
     if !upgrading || !profile_carries_vehicle(profile) {
         return None;
     }
-    if !vehicle_armed(state_socket) {
+    if !vehicle_armed(state_socket, profile == "ground_station") {
         return None;
     }
     if force_armed {
@@ -355,6 +357,37 @@ mod tests {
         assert_eq!(armed_refusal(true, false, "workstation", &sock), None);
         assert_eq!(armed_refusal(true, false, "compute", &sock), None);
         assert_eq!(armed_refusal(true, false, "visor", &sock), None);
+    }
+
+    /// Answers each connection on `sock` with one `state` frame.
+    #[cfg(unix)]
+    fn serve_state(sock: &Path, state: serde_json::Value) {
+        let listener = std::os::unix::net::UnixListener::bind(sock).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let frame = ados_protocol::state::encode_v2(&state).unwrap();
+                let _ = std::io::Write::write_all(&mut stream.unwrap(), &frame);
+            }
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_ground_station_is_judged_by_the_drone_it_relays() {
+        let dir = tempfile::tempdir().unwrap();
+        // Its own flight controller always reads disarmed.
+        let relaying = |armed: bool| {
+            serde_json::json!({"armed": false, "relayed_vehicle": {
+                "fresh": true,
+                "vehicle": {"armed": armed, "last_heartbeat": "2026-11-20T00:00:00Z"},
+            }})
+        };
+        let flying = dir.path().join("flying.sock");
+        serve_state(&flying, relaying(true));
+        assert!(armed_refusal(true, false, "ground_station", &flying).is_some());
+        let landed = dir.path().join("landed.sock");
+        serve_state(&landed, relaying(false));
+        assert_eq!(armed_refusal(true, false, "ground_station", &landed), None);
     }
 
     #[test]

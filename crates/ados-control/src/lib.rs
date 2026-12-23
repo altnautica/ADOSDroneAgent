@@ -18,7 +18,6 @@
 //! systemd unit.
 
 pub mod armed_guard;
-pub mod armed_judgement;
 #[cfg(unix)]
 pub mod daemon;
 pub mod front;

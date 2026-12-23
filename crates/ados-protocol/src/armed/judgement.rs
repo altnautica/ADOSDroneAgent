@@ -1,5 +1,6 @@
 //! Whether an armed aircraft depends on this node right now, one judgement for
-//! the armed interlock and for the radio applier.
+//! the armed interlock, the radio applier, unattended plugin updates and the
+//! installer.
 //!
 //! A drone judges its own flight controller. A ground station has none (the
 //! top-level `armed` of its state snapshot is its own empty vehicle, always
@@ -9,7 +10,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ados_protocol::armed::{vehicle_treated_as_armed, ARMED_STATE_MAX_AGE};
+use super::{vehicle_treated_as_armed, ARMED_STATE_MAX_AGE};
 use serde_json::Value;
 
 /// How long a ground station that stops hearing its drone keeps treating it
@@ -22,7 +23,8 @@ pub const LOST_ARMED_HOLD: Duration = Duration::from_secs(60);
 /// snapshot younger than [`ARMED_STATE_MAX_AGE`] whose `relayed_vehicle` block
 /// is `fresh`. A heard drone is armed unless its relayed state says `armed:
 /// false` after a heartbeat; an unheard drone is armed only within
-/// [`LOST_ARMED_HOLD`] of the last time it was heard armed.
+/// [`LOST_ARMED_HOLD`] of the last time it was heard armed, which the quiet block
+/// itself also tells (`age_s`), so a reader that has only one snapshot knows it too.
 #[derive(Debug, Default)]
 struct RelayedArmed {
     last_armed_at: Option<Instant>,
@@ -30,6 +32,7 @@ struct RelayedArmed {
 
 impl RelayedArmed {
     fn armed(&mut self, snapshot: Option<(Instant, Value)>, now: Instant) -> bool {
+        let quiet_since = snapshot.as_ref().and_then(quiet_and_armed_since);
         let heard = snapshot
             .filter(|(at, _)| now.saturating_duration_since(*at) <= ARMED_STATE_MAX_AGE)
             .and_then(|(at, state)| {
@@ -54,11 +57,23 @@ impl RelayedArmed {
                 self.last_armed_at = armed.then_some(at);
                 armed
             }
-            None => self
-                .last_armed_at
-                .is_some_and(|at| now.saturating_duration_since(at) < LOST_ARMED_HOLD),
+            None => {
+                self.last_armed_at = self.last_armed_at.max(quiet_since);
+                self.last_armed_at
+                    .is_some_and(|at| now.saturating_duration_since(at) < LOST_ARMED_HOLD)
+            }
         }
     }
+}
+
+/// When a drone that has gone quiet was last heard, when its last state said armed.
+fn quiet_and_armed_since((at, state): &(Instant, Value)) -> Option<Instant> {
+    let relayed = state.get("relayed_vehicle")?;
+    if relayed.pointer("/vehicle/armed").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let age = Duration::try_from_secs_f64(relayed.get("age_s")?.as_f64()?).ok()?;
+    at.checked_sub(age)
 }
 
 /// The shared judgement. Clones share what was last heard, so the interlock and
@@ -99,13 +114,13 @@ impl VehicleArmed {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
     use serde_json::json;
 
     /// A ground station's state snapshot: its own (absent) FC disarmed at the
     /// top level, and the relayed drone as the router stamps it.
-    pub(crate) fn gs_state(relayed: Option<(bool, bool)>) -> Value {
+    fn gs_state(relayed: Option<(bool, bool)>) -> Value {
         let mut s = json!({ "armed": false, "mavlink_alive": false });
         if let Some((fresh, armed)) = relayed {
             s["relayed_vehicle"] = json!({
@@ -155,5 +170,19 @@ pub(crate) mod tests {
         assert!(v.link_carries_armed(true, None, quiet));
         let past = t0 + LOST_ARMED_HOLD;
         assert!(!v.link_carries_armed(true, Some((past, gs_state(Some((false, true))))), past));
+    }
+
+    #[test]
+    fn one_snapshot_tells_a_first_time_reader_how_long_an_armed_drone_is_quiet() {
+        let now = Instant::now();
+        let quiet = |armed: bool, age_s: u64| {
+            let mut s = gs_state(Some((false, armed)));
+            s["relayed_vehicle"]["age_s"] = json!(age_s as f64);
+            Some((now, s))
+        };
+        let armed = |snap| VehicleArmed::default().link_carries_armed(true, snap, now);
+        assert!(armed(quiet(true, 10)));
+        assert!(!armed(quiet(false, 10)));
+        assert!(!armed(quiet(true, LOST_ARMED_HOLD.as_secs())));
     }
 }

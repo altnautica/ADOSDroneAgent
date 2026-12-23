@@ -199,12 +199,14 @@ If no one connects to the AP within 30 minutes, the device reboots and tries aga
 3. Deletes TLS certificates from `/etc/ados/certs/`
 4. Clears WiFi saved networks
 5. Clears MQTT credentials
-6. Reboots into setup mode (WiFi AP + captive portal)
+6. Deletes the flight log database (`/var/ados/logd/`)
+7. Signs the node out of Tailscale
+8. Reboots into setup mode (WiFi AP + captive portal)
 
 **What it does NOT do:**
 - Does not reflash the OS or agent software
 - Does not change the firmware version
-- Does not wipe flight logs (stored on SD card partition if available)
+- Does not delete recorded video
 
 For a full reflash (OS + agent), use the flash process from Section 2.
 

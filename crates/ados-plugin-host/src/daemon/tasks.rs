@@ -1,6 +1,7 @@
 //! The revocation watch loop.
 
 use super::*;
+use ados_protocol::armed::{ArmedProbe, StateSocketProbe};
 
 /// How often the revocation list is checked for a change, and how often a
 /// deferred revocation re-checks the arm state.
@@ -10,6 +11,22 @@ pub(super) const REVOCATION_POLL: std::time::Duration = std::time::Duration::fro
 /// station relaying its drone's state. Elsewhere nothing flies.
 pub(super) fn is_vehicle_profile(profile: &str) -> bool {
     matches!(profile, "drone" | "ground_station" | "ground-station")
+}
+
+/// What decides whether an armed aircraft depends on this node. A drone reads its
+/// own autopilot's heartbeats, and counts as armed until one arrives. A ground
+/// station reads the router's judgement of the drone it relays, so a station that
+/// hears no drone is free to update and one whose armed drone fades is not.
+pub(super) fn armed_probe(
+    profile: &str,
+    run_dir: &Path,
+    heartbeats: &Arc<VehicleArmedProbe>,
+) -> Arc<dyn ArmedProbe> {
+    if matches!(profile, "ground_station" | "ground-station") {
+        StateSocketProbe::spawn(run_dir.join(ados_protocol::paths::STATE_SOCK), true)
+    } else {
+        Arc::clone(heartbeats) as Arc<dyn ArmedProbe>
+    }
 }
 
 /// Apply `revocations` with the current arm verdict. Logged, never fatal:
@@ -48,7 +65,7 @@ pub(super) fn refresh_revocations(path: &Path, last_good: &mut Revocations) {
 /// per plugin, so every 5 s) and applied on the first pass after disarm.
 pub(super) fn spawn_revocation_watch(
     paths: Paths,
-    vehicle_armed: Arc<VehicleArmedProbe>,
+    vehicle_armed: Arc<dyn ArmedProbe>,
     mut last_good: Revocations,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {

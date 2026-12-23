@@ -232,7 +232,9 @@ dependencies = [
  "ados-radio",
  "ados-supervisor",
  "ados-swarm",
+ "ados-tailscale",
  "ados-video",
+ "async-trait",
  "axum",
  "base64 0.23.1",
  "bytes",
@@ -658,6 +660,7 @@ dependencies = [
  "serde_json",
  "socket2 0.5.10",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tokio-serial",
  "tracing",
@@ -784,6 +787,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "serde_norway",
  "sha2 0.11.1",
  "tempfile",
  "thiserror 2.0.21",
@@ -948,7 +952,7 @@ dependencies = [
 
 [[package]]
 name = "ados-swarm"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]

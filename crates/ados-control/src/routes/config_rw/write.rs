@@ -1,6 +1,7 @@
 //! `PUT /api/config`: one key, or several judged together and written once.
 
 use std::path::Path;
+use std::time::Duration;
 
 use ados_config::schema::{self, coerce, validate};
 use ados_config::side_effects;
@@ -86,21 +87,47 @@ pub async fn put_config(
     };
     let commands = std::mem::take(&mut *issued.lock().unwrap_or_else(|p| p.into_inner()));
     for cmd in commands {
-        let Some((program, args)) = cmd.split_first() else {
-            continue;
-        };
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        if !ados_control_core::probe::status_only(
-            program,
-            &args,
-            ados_control_core::probe::PROBE_TIMEOUT,
-        )
-        .await
-        {
-            tracing::warn!(command = %cmd.join(" "), "config side-effect command failed");
+        if restarts_this_process(&cmd) {
+            tokio::spawn(async move {
+                tokio::time::sleep(REPLY_GRACE).await;
+                issue(&cmd).await;
+            });
+        } else {
+            issue(&cmd).await;
         }
     }
     resp
+}
+
+/// How long a restart of this process waits, so the answer to the write that
+/// asked for it reaches the caller first.
+const REPLY_GRACE: Duration = Duration::from_millis(200);
+
+const THIS_UNIT: &str = "ados-control.service";
+
+/// Whether a side-effect command restarts the control front itself.
+pub(super) fn restarts_this_process(cmd: &[String]) -> bool {
+    let label = ados_protocol::launchd::unit_to_label(THIS_UNIT);
+    cmd.last().is_some_and(|target| {
+        target == THIS_UNIT || target.rsplit_once('/').is_some_and(|(_, job)| job == label)
+    })
+}
+
+/// Run one side-effect command as a bounded probe.
+async fn issue(cmd: &[String]) {
+    let Some((program, args)) = cmd.split_first() else {
+        return;
+    };
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if !ados_control_core::probe::status_only(
+        program,
+        &args,
+        ados_control_core::probe::PROBE_TIMEOUT,
+    )
+    .await
+    {
+        tracing::warn!(command = %cmd.join(" "), "config side-effect command failed");
+    }
 }
 
 /// Why a change is refused, before anything is written.

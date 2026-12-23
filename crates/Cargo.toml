@@ -42,7 +42,7 @@ ados-crsf-codec = { path = "ados-crsf-codec", version = "0.1.4" }
 ados-positioning = { path = "ados-positioning", version = "0.2.1" }
 ados-rtcm = { path = "ados-rtcm", version = "0.2.1" }
 ados-clock = { path = "ados-clock", version = "0.1.4" }
-ados-swarm = { path = "ados-swarm", version = "0.1.4" }
+ados-swarm = { path = "ados-swarm", version = "0.2.0" }
 ados-mavlink-tunnel = { path = "ados-mavlink-tunnel", version = "0.1.3" }
 ados-display-driver = { path = "ados-display-driver", version = "0.1.5" }
 ados-hmi = { path = "ados-hmi", version = "0.1.2" }

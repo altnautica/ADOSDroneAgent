@@ -45,6 +45,23 @@ impl EditRow {
             _ => false,
         }
     }
+
+    /// The display text of `value` in this row's words.
+    pub fn shown(&self, value: Option<&Value>, revealed: bool) -> String {
+        let text = display(&self.kind, value, self.secret, revealed);
+        let Some(v) = value else { return text };
+        match (
+            self.words.options.iter().find(|(o, _)| same(o, v)),
+            &self.words.unit,
+        ) {
+            (Some((_, label)), _) => label.clone(),
+            (None, Some(unit)) if v.is_number() && unit.starts_with('°') => {
+                format!("{text}{unit}")
+            }
+            (None, Some(unit)) if v.is_number() => format!("{text} {unit}"),
+            _ => text,
+        }
+    }
 }
 
 /// JSON equality that treats `1` and `1.0` as equal.
@@ -166,10 +183,7 @@ pub fn edit_overlay(row: &EditRow, ret: Ret) -> Option<Overlay> {
         return None;
     }
     if let Kind::Enum(values) = &row.kind {
-        let items: Vec<String> = values
-            .iter()
-            .map(|v| display(&row.kind, Some(v), false, true))
-            .collect();
+        let items: Vec<String> = values.iter().map(|v| row.shown(Some(v), true)).collect();
         let sel = row
             .value
             .as_ref()

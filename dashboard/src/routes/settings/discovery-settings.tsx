@@ -45,7 +45,7 @@ export function DiscoverySettings() {
 
   return (
     <CardGrid>
-      {/* mDNS toggle + read-only service type. */}
+      {/* mDNS toggle. */}
       {config.isLoading ? (
         <p className="text-xs text-muted-foreground">{t("settingsMore.security.readingConfig")}</p>
       ) : config.isError ? (
@@ -61,14 +61,6 @@ export function DiscoverySettings() {
               hint={t("settingsMore.discovery.mdnsHint")}
               value={discovery.mdns_enabled}
             />
-            {discovery.service_type && (
-              <div className="border-t border-border pt-4">
-                <StatRow
-                  label={t("settingsMore.discovery.serviceType")}
-                  value={discovery.service_type}
-                />
-              </div>
-            )}
           </CardContent>
         </Card>
       ) : (

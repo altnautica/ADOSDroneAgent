@@ -35,6 +35,11 @@ Two augmentations over the raw model emit:
   that stops resolving on the model fails the emit loudly rather than
   silently dropping a marker.
 
+* **Restart marks.** Every setting its service reads only at its start gets
+  ``"x-reboot": true`` on its own node, and ``"x-restart": [units]`` when
+  restarting those units applies it. The table is ``ados.core.config._restarts``
+  and fails the emit the same way when a path stops resolving.
+
 Known divergence: the values-read (``GET /api/config``) injects
 ``agent.board_override`` from a file on disk; it is not a model field, so the
 schema deliberately does not describe it.
@@ -64,6 +69,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ados.core.config import SECRET_PATHS, ADOSConfig  # noqa: E402
+from ados.core.config._restarts import LIVE, RESTARTS  # noqa: E402
 
 # The committed schema file the native control surface embeds and serves.
 SCHEMA_PATH = ROOT / "schemas" / "agent-config.schema.json"
@@ -120,11 +126,67 @@ def _mark_secret(schema: dict[str, Any], dotted: str) -> None:
             node = props[part]
 
 
+def _leaves(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every setting of the schema: dotted path to its own property node."""
+    out: dict[str, dict[str, Any]] = {}
+
+    def walk(node: dict[str, Any], prefix: str) -> None:
+        for name, prop in _deref(schema, node).get("properties", {}).items():
+            path = f"{prefix}{name}"
+            # An optional block is an `anyOf` of the block and null.
+            branches = [_deref(schema, b) for b in prop.get("anyOf", [prop])]
+            block = next((b for b in branches if "properties" in b), None)
+            if block is None:
+                out[path] = prop
+            else:
+                walk(block, f"{path}.")
+
+    walk(schema, "")
+    return out
+
+
+def restart_units(paths: list[str]) -> dict[str, tuple[str, ...]]:
+    """The settings of ``paths`` that wait for a restart, with the units whose
+    restart applies each. Fails when a table row names no setting."""
+    out: dict[str, tuple[str, ...]] = {}
+    rows = [(target, units) for units, targets in RESTARTS for target in targets]
+    # Blocks first, so a path listed on its own wins over its block.
+    for target, units in sorted(rows, key=lambda row: row[0].count(".")):
+        under = [p for p in paths if p == target or p.startswith(f"{target}.")]
+        if not under:
+            raise SystemExit(f"restart path {target!r} does not resolve on the model")
+        out.update(dict.fromkeys(under, units))
+    for path in LIVE:
+        if path not in out:
+            raise SystemExit(f"live path {path!r} is under no restart block")
+        del out[path]
+    return out
+
+
+def _mark_restarts(schema: dict[str, Any]) -> None:
+    """Set the restart marks on the settings the table names."""
+    leaves = _leaves(schema)
+    wanted = restart_units(list(leaves))
+    # Two settings of one shared model are one node, so they cannot differ.
+    seen: dict[int, tuple[str, tuple[str, ...] | None]] = {}
+    for path, node in leaves.items():
+        units = wanted.get(path)
+        other, previous = seen.setdefault(id(node), (path, units))
+        if previous != units:
+            raise SystemExit(f"{path!r} and {other!r} share a model but not a restart mark")
+        if units is None:
+            continue
+        node["x-reboot"] = True
+        if units:
+            node["x-restart"] = list(units)
+
+
 def schema_dict() -> dict[str, Any]:
-    """The model's JSON Schema with the secret markers applied."""
+    """The model's JSON Schema with the secret and restart marks applied."""
     schema = ADOSConfig.model_json_schema()
     for dotted in SECRET_PATHS:
         _mark_secret(schema, dotted)
+    _mark_restarts(schema)
     return schema
 
 

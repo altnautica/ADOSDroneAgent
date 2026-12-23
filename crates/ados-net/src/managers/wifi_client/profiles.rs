@@ -4,6 +4,54 @@ use super::*;
 use crate::nmcli;
 use serde_json::{json, Value};
 
+/// NetworkManager's type of a Wi-Fi connection.
+const WIFI_CONNECTION: &str = "802-11-wireless";
+
+/// Delete every saved Wi-Fi connection, passwords included, and return how many
+/// there were. By UUID: two profiles may share a name. A connection that will
+/// not go is named in the error after the rest were deleted. A host without
+/// NetworkManager has none saved.
+pub async fn forget_all_networks(runner: &dyn CmdRunner) -> Result<usize, String> {
+    let list = runner
+        .run(
+            &["nmcli", "-t", "-f", "UUID,TYPE,NAME", "connection", "show"],
+            STATUS_TIMEOUT,
+        )
+        .await;
+    if !list.ok() {
+        let reason = list.stderr.trim();
+        // The spawn failure of a program that is not installed.
+        if reason.contains("os error 2") {
+            return Ok(0);
+        }
+        return Err(format!("could not list the saved networks: {reason}"));
+    }
+    let mut forgotten = 0;
+    let mut kept = Vec::new();
+    for row in nmcli::parse_terse(&list.stdout, 3) {
+        if row[1] != WIFI_CONNECTION {
+            continue;
+        }
+        let gone = runner
+            .run(
+                &["nmcli", "connection", "delete", "uuid", &row[0]],
+                SYSTEMCTL_TIMEOUT,
+            )
+            .await
+            .ok();
+        if gone {
+            forgotten += 1;
+        } else {
+            kept.push(row[2].clone());
+        }
+    }
+    if kept.is_empty() {
+        Ok(forgotten)
+    } else {
+        Err(format!("could not delete {}", kept.join(", ")))
+    }
+}
+
 impl WifiClientManager {
     /// Scan for nearby networks on the station interface. When hostapd holds
     /// the radio the scan runs in `ap-force` mode so the AP stays up.

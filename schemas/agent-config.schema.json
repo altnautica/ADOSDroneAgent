@@ -10,7 +10,8 @@
         "headless": {
           "default": false,
           "title": "Headless",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true
         },
         "name": {
           "default": "my-drone",
@@ -197,12 +198,20 @@
           "maximum": 50000,
           "minimum": 250,
           "title": "Bitrate Kbps",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "codec": {
           "default": "h264",
           "title": "Codec",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "encoder": {
           "default": "auto",
@@ -213,7 +222,11 @@
             "software"
           ],
           "title": "Encoder",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "expected": {
           "default": "auto",
@@ -230,31 +243,51 @@
           "maximum": 120,
           "minimum": 1,
           "title": "Fps",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "height": {
           "default": 720,
           "maximum": 2160,
           "minimum": 120,
           "title": "Height",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "hflip": {
           "default": false,
           "title": "Hflip",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "keyframe_interval": {
           "default": 0,
           "maximum": 30,
           "minimum": 0,
           "title": "Keyframe Interval",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "passthrough": {
           "default": false,
           "title": "Passthrough",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "rotation": {
           "default": 0,
@@ -265,12 +298,20 @@
             270
           ],
           "title": "Rotation",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "source": {
           "default": "csi",
           "title": "Source",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "thumbnail": {
           "$ref": "#/$defs/CameraThumbnailProfile",
@@ -284,14 +325,22 @@
         "vflip": {
           "default": false,
           "title": "Vflip",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "width": {
           "default": 1280,
           "maximum": 3840,
           "minimum": 160,
           "title": "Width",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         }
       },
       "title": "CameraConfig",
@@ -616,28 +665,44 @@
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Bitrate Kbps",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "fps": {
           "default": 1,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Fps",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "height": {
           "default": 180,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Height",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "width": {
           "default": 320,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Width",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         }
       },
       "title": "CameraThumbnailProfile",
@@ -683,7 +748,11 @@
             }
           ],
           "default": null,
-          "title": "Latency Floor Ns"
+          "title": "Latency Floor Ns",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-clock"
+          ]
         }
       },
       "title": "ClockSimConfig",
@@ -741,14 +810,23 @@
             "elrs"
           ],
           "title": "Mode",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink",
+            "ados-pilot"
+          ]
         },
         "rc_ados_position": {
           "default": 0,
           "maximum": 6,
           "minimum": 0,
           "title": "Rc Ados Position",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         }
       },
       "title": "ControlConfig",
@@ -907,16 +985,10 @@
           "default": true,
           "title": "Mdns Enabled",
           "type": "boolean"
-        },
-        "service_type": {
-          "default": "_ados._tcp.local.",
-          "title": "Service Type",
-          "type": "string"
         }
       },
       "title": "DiscoveryConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "DisplayConfig": {
       "description": "Effective local-display primary path for the ground-station profile.\n\n``type`` is the operator-set selection. ``auto`` lets the agent pick\nthe strongest local renderer at runtime (HDMI > SPI LCD > none).\nExplicit values short-circuit detection: ``hdmi`` keeps the OLED /\nSPI LCD services from grabbing the panel on boards where the\noperator wants the Chromium kiosk to own the screen, ``lcd`` keeps\nthe kiosk off boards that boot with both an HDMI sink and an SPI\nLCD wired, ``none`` disables all local-display services entirely\n(headless deployment).\n\nThere is deliberately no ``detected_type`` field. One existed, documented\nas \"populated by the heartbeat enrichment helper\" \u2014 but no such helper was\never written, nothing assigned it, and it read ``null`` on every node\nforever while three places described it as live. A read-only field that is\nalways null is a lying surface; what the agent actually detected belongs in\nruntime status, not in the config file the operator edits.",
@@ -931,7 +1003,10 @@
           ],
           "title": "Type",
           "type": "string",
-          "x-reboot": true
+          "x-reboot": true,
+          "x-restart": [
+            "ados-kiosk"
+          ]
         }
       },
       "title": "DisplayConfig",
@@ -1009,7 +1084,11 @@
             }
           ],
           "default": null,
-          "title": "Orient Yaw Cdeg"
+          "title": "Orient Yaw Cdeg",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "pos_m": {
           "anyOf": [
@@ -1026,7 +1105,11 @@
             }
           ],
           "default": null,
-          "title": "Pos M"
+          "title": "Pos M",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         }
       },
       "title": "FlowMountConfig",
@@ -1039,7 +1122,11 @@
           "default": 2.0,
           "exclusiveMinimum": 0,
           "title": "Accuracy M",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-gnss"
+          ]
         },
         "h_ellipsoid_m": {
           "anyOf": [
@@ -1051,7 +1138,11 @@
             }
           ],
           "default": null,
-          "title": "H Ellipsoid M"
+          "title": "H Ellipsoid M",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-gnss"
+          ]
         },
         "lat_deg": {
           "anyOf": [
@@ -1065,7 +1156,11 @@
             }
           ],
           "default": null,
-          "title": "Lat Deg"
+          "title": "Lat Deg",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-gnss"
+          ]
         },
         "lon_deg": {
           "anyOf": [
@@ -1079,13 +1174,21 @@
             }
           ],
           "default": null,
-          "title": "Lon Deg"
+          "title": "Lon Deg",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-gnss"
+          ]
         },
         "min_dur_s": {
           "default": 300,
           "minimum": 1,
           "title": "Min Dur S",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-gnss"
+          ]
         },
         "mode": {
           "default": "off",
@@ -1095,7 +1198,11 @@
             "fixed"
           ],
           "title": "Mode",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-gnss"
+          ]
         }
       },
       "title": "GnssBaseConfig",
@@ -1119,7 +1226,11 @@
             }
           ],
           "default": null,
-          "title": "Pps Device"
+          "title": "Pps Device",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-gnss"
+          ]
         },
         "receivers": {
           "default": [],
@@ -1127,7 +1238,11 @@
             "$ref": "#/$defs/GnssReceiverConfig"
           },
           "title": "Receivers",
-          "type": "array"
+          "type": "array",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-gnss"
+          ]
         }
       },
       "title": "GnssConfig",
@@ -1139,7 +1254,11 @@
         "enabled": {
           "default": false,
           "title": "Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-gnss"
+          ]
         }
       },
       "title": "GnssHeadingConfig",
@@ -1195,7 +1314,12 @@
           ],
           "title": "Cloud Uplink",
           "type": "string",
-          "x-reboot": true
+          "x-reboot": true,
+          "x-restart": [
+            "ados-batman",
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         },
         "display": {
           "$ref": "#/$defs/DisplayConfig"
@@ -1254,8 +1378,7 @@
         "share_uplink": {
           "default": false,
           "title": "Share Uplink",
-          "type": "boolean",
-          "x-reboot": true
+          "type": "boolean"
         },
         "ui": {
           "$ref": "#/$defs/GroundStationUiConfig"
@@ -1298,8 +1421,7 @@
         }
       },
       "title": "GroundStationUiConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "HardwareConfig": {
       "properties": {
@@ -1332,7 +1454,11 @@
           "maximum": 196,
           "minimum": 1,
           "title": "Channel",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-uplink-router"
+          ]
         },
         "enabled": {
           "default": false,
@@ -1342,18 +1468,30 @@
         "interface": {
           "default": "",
           "title": "Interface",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-uplink-router"
+          ]
         },
         "password": {
           "default": "",
           "title": "Password",
           "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-uplink-router"
+          ],
           "x-secret": true
         },
         "ssid": {
           "default": "ADOS-{device_id}",
           "title": "Ssid",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-uplink-router"
+          ]
         }
       },
       "title": "HotspotConfig",
@@ -1544,7 +1682,11 @@
         "minimal_layer": {
           "default": false,
           "title": "Minimal Layer",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-kiosk"
+          ]
         },
         "resolution": {
           "default": "auto",
@@ -1561,12 +1703,15 @@
             }
           ],
           "default": null,
-          "title": "Target Url"
+          "title": "Target Url",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-kiosk"
+          ]
         }
       },
       "title": "KioskConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "LogStoreConfig": {
       "description": "The durable local logging and telemetry store \u2014 the black box.\n\n**Off by default, deliberately.** Measured on a drone, the node wrote\n904 KB/s with the store running and 49 KB/s with it stopped: the store is\nroughly 96% of everything reaching the card, and the largest single lump of\nspace it occupies. Cards were filling and corrupting, and nodes were being\nreflashed, largely because of it.\n\nTurning it off is a real capability regression and is not dressed up as\nanything else: while it is off the node has no durable flight recorder, and\n``journalctl`` is the log of record. That is why the persistent journal is\nkept \u2014 with the store gone it is the only thing that survives a reboot.\n\nTurning it back on is this one key plus a restart, never a reinstall: the\nbinary is installed either way and the installer reconciles the unit to\nmatch on the next run.",
@@ -1574,7 +1719,8 @@
         "enabled": {
           "default": false,
           "title": "Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true
         }
       },
       "title": "LogStoreConfig",
@@ -1604,7 +1750,8 @@
             "critical"
           ],
           "title": "Level",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true
         },
         "max_size_mb": {
           "default": 50,
@@ -1621,8 +1768,7 @@
         }
       },
       "title": "LoggingConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "LoraConfig": {
       "properties": {
@@ -1979,26 +2125,42 @@
         "agent_signing": {
           "default": false,
           "title": "Agent Signing",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "aux_uplink_enforce_origin": {
           "default": false,
           "title": "Aux Uplink Enforce Origin",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "baud_rate": {
           "default": 57600,
           "maximum": 3000000,
           "minimum": 1200,
           "title": "Baud Rate",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "component_id": {
           "default": 191,
           "maximum": 255,
           "minimum": 1,
           "title": "Component Id",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "endpoints": {
           "default": [
@@ -2013,42 +2175,75 @@
             "$ref": "#/$defs/EndpointConfig"
           },
           "title": "Endpoints",
-          "type": "array"
+          "type": "array",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "follow_target_to_fc": {
           "default": false,
           "title": "Follow Target To Fc",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "injector_arbitration": {
           "default": false,
           "title": "Injector Arbitration",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink",
+            "ados-plugin-host"
+          ]
         },
         "legacy_stream_request": {
           "default": false,
           "title": "Legacy Stream Request",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "raw_proxy_enforce_auth": {
           "default": true,
           "title": "Raw Proxy Enforce Auth",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "raw_proxy_lan_access": {
           "default": false,
           "title": "Raw Proxy Lan Access",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "route_aware": {
           "default": false,
           "title": "Route Aware",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "serial_port": {
           "default": "",
           "title": "Serial Port",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "source": {
           "default": "auto",
@@ -2059,24 +2254,35 @@
             "tcp"
           ],
           "title": "Source",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "system_id": {
           "default": 1,
           "maximum": 255,
           "minimum": 1,
           "title": "System Id",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         },
         "ws_proxy_enforce_auth": {
           "default": true,
           "title": "Ws Proxy Enforce Auth",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-mavlink"
+          ]
         }
       },
       "title": "MavlinkConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "McpConfig": {
       "description": "The AI control surface's posture, read by the LAN auth edge.\n\nOff by default, so the MCP token path stays inert until an operator opts\nin.",
@@ -2096,7 +2302,13 @@
         "bat_iface": {
           "default": "bat0",
           "title": "Bat Iface",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-batman",
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         },
         "carrier": {
           "default": "802.11s",
@@ -2106,14 +2318,26 @@
             "raw"
           ],
           "title": "Carrier",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-batman",
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         },
         "channel": {
           "default": 1,
           "maximum": 13,
           "minimum": 1,
           "title": "Channel",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-batman",
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         },
         "interface_override": {
           "anyOf": [
@@ -2125,7 +2349,13 @@
             }
           ],
           "default": null,
-          "title": "Interface Override"
+          "title": "Interface Override",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-batman",
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         },
         "mesh_id": {
           "anyOf": [
@@ -2137,31 +2367,54 @@
             }
           ],
           "default": null,
-          "title": "Mesh Id"
+          "title": "Mesh Id",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-batman",
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         },
         "raw_channel": {
           "default": 36,
           "maximum": 177,
           "minimum": 36,
           "title": "Raw Channel",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-batman",
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         },
         "share_pct": {
           "default": 20,
           "maximum": 50,
           "minimum": 5,
           "title": "Share Pct",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-batman",
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         },
         "shared_key_path": {
           "default": "/etc/ados/mesh/psk.key",
           "title": "Shared Key Path",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-batman",
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         }
       },
       "title": "MeshConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "MgmtFailoverConfig": {
       "description": "Onboard-WiFi reach-back when the wired management link goes down.",
@@ -2298,8 +2551,7 @@
         }
       },
       "title": "NetworkConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "PairRearmConfig": {
       "description": "Re-arm of the auto-pair window when a paired link stays dead.\n\nRead by the supervisor's pair-proof machine and the pair write route.",
@@ -2339,12 +2591,15 @@
         "state_path": {
           "default": "/etc/ados/pairing.json",
           "title": "State Path",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-api"
+          ]
         }
       },
       "title": "PairingConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "PilotConfig": {
       "description": "Stick profile, height reference, obstacle handling and limits.",
@@ -2357,7 +2612,11 @@
             "off"
           ],
           "title": "Avoid",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "fc_sensors": {
           "$ref": "#/$defs/FcSensorsConfig"
@@ -2367,14 +2626,22 @@
           "maximum": 6.0,
           "minimum": 0.5,
           "title": "Gnss Denied Max Accel Mps2",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "gnss_denied_max_speed_mps": {
           "default": 2.0,
           "maximum": 15.0,
           "minimum": 0.5,
           "title": "Gnss Denied Max Speed Mps",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "height_ref": {
           "default": "agl",
@@ -2383,7 +2650,11 @@
             "ekf"
           ],
           "title": "Height Ref",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "link_loss_action": {
           "default": "rth",
@@ -2393,56 +2664,88 @@
             "land"
           ],
           "title": "Link Loss Action",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "link_loss_s": {
           "default": 10,
           "maximum": 120,
           "minimum": 3,
           "title": "Link Loss S",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "low_battery_countdown_s": {
           "default": 10,
           "maximum": 30,
           "minimum": 5,
           "title": "Low Battery Countdown S",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "max_alt_agl_m": {
           "default": 120.0,
           "maximum": 500.0,
           "minimum": 5.0,
           "title": "Max Alt Agl M",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "max_dist_m": {
           "default": 500.0,
           "maximum": 10000.0,
           "minimum": 20.0,
           "title": "Max Dist M",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "max_pose_sigma_m": {
           "default": 5.0,
           "maximum": 50.0,
           "minimum": 1.5,
           "title": "Max Pose Sigma M",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "min_agl_fw_m": {
           "default": 30.0,
           "maximum": 300.0,
           "minimum": 10.0,
           "title": "Min Agl Fw M",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "obstacle_margin_m": {
           "default": 1.5,
           "maximum": 5.0,
           "minimum": 0.5,
           "title": "Obstacle Margin M",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "place_class": {
           "default": "open",
@@ -2451,7 +2754,11 @@
             "confined"
           ],
           "title": "Place Class",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "planner": {
           "default": "reactive",
@@ -2460,12 +2767,20 @@
             "trajectory"
           ],
           "title": "Planner",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "planner_shadow": {
           "default": false,
           "title": "Planner Shadow",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "profile": {
           "default": "normal",
@@ -2475,7 +2790,11 @@
             "sport"
           ],
           "title": "Profile",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "prop_tip_radius_m": {
           "anyOf": [
@@ -2490,7 +2809,11 @@
           ],
           "default": null,
           "description": "Outermost rigid extent from the CG in the body x-y plane, metres: the largest of the propeller tips, guards or cage, and rigid mounts (a guarded or caged frame enters the guard radius). The obstacle brake keeps it clear (0.4 m when unset); a confined place requires it and keeps it plus 0.1 m.",
-          "title": "Prop Tip Radius M"
+          "title": "Prop Tip Radius M",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "rc_receiver": {
           "default": "present",
@@ -2499,54 +2822,86 @@
             "absent"
           ],
           "title": "Rc Receiver",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "return_blocked_land_after_s": {
           "default": 45,
           "maximum": 300,
           "minimum": 15,
           "title": "Return Blocked Land After S",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "stall_max_auto_skips": {
           "default": 2,
           "maximum": 5,
           "minimum": 1,
           "title": "Stall Max Auto Skips",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "stall_min_progress_m": {
           "default": 1.0,
           "maximum": 5.0,
           "minimum": 0.5,
           "title": "Stall Min Progress M",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "stall_return_after_s": {
           "default": 45,
           "maximum": 300,
           "minimum": 15,
           "title": "Stall Return After S",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "stall_skip_after_s": {
           "default": 45,
           "maximum": 300,
           "minimum": 15,
           "title": "Stall Skip After S",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "stall_window_s": {
           "default": 15,
           "maximum": 60,
           "minimum": 10,
           "title": "Stall Window S",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         },
         "supervised_liftoff": {
           "default": false,
           "title": "Supervised Liftoff",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         }
       },
       "title": "PilotConfig",
@@ -2643,7 +2998,12 @@
             "$ref": "#/$defs/RadioAdapterEntry"
           },
           "title": "Adapters",
-          "type": "array"
+          "type": "array",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "crsf": {
           "$ref": "#/$defs/CrsfConfig",
@@ -2691,7 +3051,11 @@
             }
           ],
           "default": null,
-          "title": "Pos M"
+          "title": "Pos M",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-pilot"
+          ]
         }
       },
       "title": "RangefinderMountConfig",
@@ -2702,24 +3066,40 @@
         "enabled": {
           "default": false,
           "title": "Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "max_duration_minutes": {
           "default": 30,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Max Duration Minutes",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "path": {
           "default": "/var/ados/recordings",
           "title": "Path",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "retention": {
           "default": "24h",
           "title": "Retention",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         }
       },
       "title": "RecordingConfig",
@@ -2803,7 +3183,12 @@
             "region"
           ],
           "title": "Mode",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "region": {
           "anyOf": [
@@ -2815,14 +3200,20 @@
             }
           ],
           "default": null,
-          "title": "Region"
+          "title": "Region",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "tx_pwr_by_rate": {
           "default": 0,
           "maximum": 255,
           "minimum": 0,
           "title": "Tx Pwr By Rate",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true
         }
       },
       "title": "RegulatoryConfig",
@@ -2861,8 +3252,7 @@
         }
       },
       "title": "RemoteAccessConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "SecurityConfig": {
       "properties": {
@@ -2992,7 +3382,8 @@
             "sim"
           ],
           "title": "Clock",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true
         },
         "clock_feed": {
           "anyOf": [
@@ -3004,7 +3395,8 @@
             }
           ],
           "default": null,
-          "title": "Clock Feed"
+          "title": "Clock Feed",
+          "x-reboot": true
         },
         "clock_mode": {
           "default": "follow",
@@ -3013,12 +3405,14 @@
             "lockstep"
           ],
           "title": "Clock Mode",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true
         },
         "enabled": {
           "default": false,
           "title": "Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true
         }
       },
       "title": "SimulationConfig",
@@ -3129,11 +3523,6 @@
           "title": "Mode",
           "type": "string"
         },
-        "role": {
-          "default": "auto",
-          "title": "Role",
-          "type": "string"
-        },
         "separation": {
           "$ref": "#/$defs/SwarmSeparationConfig",
           "default": {
@@ -3158,8 +3547,7 @@
         }
       },
       "title": "SwarmConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "SwarmFlockConfig": {
       "description": "Olfati-Saber alpha-lattice flocking weights.\n\nThe three gains are integer PERCENTAGES of the underlying float\nweight (``cohesion = 40`` means 0.40): the GCS config primitives\ncarry no float field, so expressing them as bounded integers keeps\none validation path on both sides. A consumer divides by 100.",
@@ -3438,7 +3826,11 @@
         "mode": {
           "default": "wfb",
           "title": "Mode",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "prefer_hw_encoder": {
           "default": true,
@@ -3455,7 +3847,11 @@
             }
           ],
           "default": null,
-          "title": "Profile"
+          "title": "Profile",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "recording": {
           "$ref": "#/$defs/RecordingConfig",
@@ -3562,8 +3958,7 @@
         }
       },
       "title": "VideoConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "VisionConfig": {
       "properties": {
@@ -3578,21 +3973,34 @@
             "mock"
           ],
           "title": "Backend",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision",
+            "ados-vision-rknn"
+          ]
         },
         "confidence_threshold": {
           "default": 0.25,
           "maximum": 1.0,
           "minimum": 0.05,
           "title": "Confidence Threshold",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "decode_threads": {
           "default": 1,
           "maximum": 4294967295,
           "minimum": 1,
           "title": "Decode Threads",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "depth": {
           "$ref": "#/$defs/VisionDepthConfig",
@@ -3616,13 +4024,21 @@
             }
           ],
           "default": null,
-          "title": "Designate Camera"
+          "title": "Designate Camera",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "designate_hold_s": {
           "default": 30.0,
           "minimum": 0,
           "title": "Designate Hold S",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "detection_demand": {
           "default": "on_demand",
@@ -3631,7 +4047,11 @@
             "always"
           ],
           "title": "Detection Demand",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "detector": {
           "anyOf": [
@@ -3649,31 +4069,51 @@
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Downscale Height",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "downscale_width": {
           "default": 640,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Downscale Width",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "enabled": {
           "default": false,
           "title": "Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "max_box_area_frac": {
           "default": 0.5,
           "exclusiveMinimum": 0,
           "maximum": 1,
           "title": "Max Box Area Frac",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "mock_target": {
           "default": false,
           "title": "Mock Target",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "models_cache_max_mb": {
           "default": 500,
@@ -3685,7 +4125,11 @@
         "models_dir": {
           "default": "/opt/ados/models/vision",
           "title": "Models Dir",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "profile": {
           "anyOf": [
@@ -3697,7 +4141,11 @@
             }
           ],
           "default": null,
-          "title": "Profile"
+          "title": "Profile",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "registry_url": {
           "default": "https://raw.githubusercontent.com/altnautica/ADOSMissionControlGCS/main/public/models/registry.json",
@@ -3718,7 +4166,11 @@
         "reid_enabled": {
           "default": false,
           "title": "Reid Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "reid_model_id": {
           "anyOf": [
@@ -3730,14 +4182,22 @@
             }
           ],
           "default": null,
-          "title": "Reid Model Id"
+          "title": "Reid Model Id",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "shm_budget_mb": {
           "default": 64,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Shm Budget Mb",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "sim_latency_ms": {
           "anyOf": [
@@ -3751,19 +4211,31 @@
             }
           ],
           "default": null,
-          "title": "Sim Latency Ms"
+          "title": "Sim Latency Ms",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "slot_count": {
           "default": 4,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Slot Count",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "socket_dir": {
           "default": "/run/ados",
           "title": "Socket Dir",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "subject": {
           "$ref": "#/$defs/VisionSubjectConfig",
@@ -3774,19 +4246,26 @@
         "tracker_enabled": {
           "default": false,
           "title": "Tracker Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "whole_frame_conf": {
           "default": 0.45,
           "maximum": 1.0,
           "minimum": 0.05,
           "title": "Whole Frame Conf",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         }
       },
       "title": "VisionConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "VisionDepthConfig": {
       "description": "The monocular depth model behind the depth and surfaces layers. It runs\non a camera only while a depth or surfaces lease is held there. With no\nblock the engine looks for the default model in ``models_dir``.",
@@ -3794,26 +4273,42 @@
         "enabled": {
           "default": true,
           "title": "Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "input_height": {
           "default": 196,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Input Height",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "input_width": {
           "default": 252,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Input Width",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "model_id": {
           "default": "depth_anything_v2_small",
           "title": "Model Id",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "model_path": {
           "anyOf": [
@@ -3825,7 +4320,11 @@
             }
           ],
           "default": null,
-          "title": "Model Path"
+          "title": "Model Path",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "rate_hz": {
           "anyOf": [
@@ -3838,14 +4337,22 @@
             }
           ],
           "default": null,
-          "title": "Rate Hz"
+          "title": "Rate Hz",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "threads": {
           "default": 2,
           "maximum": 4294967295,
           "minimum": 1,
           "title": "Threads",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         }
       },
       "title": "VisionDepthConfig",
@@ -3859,7 +4366,11 @@
             "type": "string"
           },
           "title": "Class Labels",
-          "type": "array"
+          "type": "array",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "crop_input_size": {
           "anyOf": [
@@ -3873,7 +4384,11 @@
             }
           ],
           "default": null,
-          "title": "Crop Input Size"
+          "title": "Crop Input Size",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "crop_model_path": {
           "anyOf": [
@@ -3885,42 +4400,70 @@
             }
           ],
           "default": null,
-          "title": "Crop Model Path"
+          "title": "Crop Model Path",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "full_frame_hz": {
           "default": 2.0,
           "minimum": 0,
           "title": "Full Frame Hz",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "head": {
           "default": "",
           "title": "Head",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "input_height": {
           "default": 640,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Input Height",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "input_width": {
           "default": 640,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Input Width",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "model_id": {
           "default": "",
           "title": "Model Id",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "model_path": {
           "default": "",
           "title": "Model Path",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "priority": {
           "anyOf": [
@@ -3934,20 +4477,32 @@
             }
           ],
           "default": null,
-          "title": "Priority"
+          "title": "Priority",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "rate_hz": {
           "default": 10.0,
           "minimum": 0,
           "title": "Rate Hz",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "threads": {
           "default": 2,
           "maximum": 4294967295,
           "minimum": 1,
           "title": "Threads",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         }
       },
       "title": "VisionDetectorConfig",
@@ -3961,24 +4516,40 @@
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Input Height",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "input_width": {
           "default": 128,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Input Width",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "model_id": {
           "default": "",
           "title": "Model Id",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         },
         "model_path": {
           "default": "",
           "title": "Model Path",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         }
       },
       "title": "VisionReidConfig",
@@ -3992,7 +4563,11 @@
           "maximum": 3600,
           "minimum": 0,
           "title": "Beacon Only Max S",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-vision"
+          ]
         }
       },
       "title": "VisionSubjectConfig",
@@ -4004,38 +4579,68 @@
         "enabled": {
           "default": false,
           "title": "Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video",
+            "ados-vision"
+          ]
         },
         "format": {
           "default": "rgb24",
           "title": "Format",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video",
+            "ados-vision"
+          ]
         },
         "fps": {
           "default": 10,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Fps",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video",
+            "ados-vision"
+          ]
         },
         "height": {
           "default": 480,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Height",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video",
+            "ados-vision"
+          ]
         },
         "sink": {
           "default": "/run/ados/vision-tap-main.sock",
           "title": "Sink",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video",
+            "ados-vision"
+          ]
         },
         "width": {
           "default": 640,
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Width",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video",
+            "ados-vision"
+          ]
         }
       },
       "title": "VisionTapConfig",
@@ -4058,40 +4663,70 @@
         "downstream_adapter": {
           "default": "auto",
           "title": "Downstream Adapter",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "downstream_channel": {
           "default": 161,
           "maximum": 255,
           "minimum": 0,
           "title": "Downstream Channel",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "mcs": {
           "default": 1,
           "maximum": 9,
           "minimum": 0,
           "title": "Mcs",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "upstream_adapter": {
           "default": "auto",
           "title": "Upstream Adapter",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "upstream_channel": {
           "default": 149,
           "maximum": 255,
           "minimum": 0,
           "title": "Upstream Channel",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "upstream_slot": {
           "default": 1,
           "maximum": 255,
           "minimum": 1,
           "title": "Upstream Slot",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         }
       },
       "title": "WfbAirRelayConfig",
@@ -4102,19 +4737,34 @@
         "adapter": {
           "default": "auto",
           "title": "Adapter",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "adaptive_bitrate_enabled": {
           "default": true,
           "title": "Adaptive Bitrate Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "adaptive_mcs_max": {
           "default": 3,
           "maximum": 255,
           "minimum": 0,
           "title": "Adaptive Mcs Max",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "auto_channel_enabled": {
           "default": false,
@@ -4124,7 +4774,12 @@
         "auto_hop_enabled": {
           "default": true,
           "title": "Auto Hop Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "auto_pair_enabled": {
           "default": true,
@@ -4134,26 +4789,42 @@
         "aux_enable": {
           "default": true,
           "title": "Aux Enable",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "aux_fec_k": {
           "default": 1,
           "maximum": 255,
           "minimum": 0,
           "title": "Aux Fec K",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "aux_fec_n": {
           "default": 2,
           "maximum": 255,
           "minimum": 0,
           "title": "Aux Fec N",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "aux_identity_interval_s": {
           "default": 10.0,
           "title": "Aux Identity Interval S",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true
         },
         "aux_mcs_index": {
           "anyOf": [
@@ -4167,36 +4838,46 @@
             }
           ],
           "default": null,
-          "title": "Aux Mcs Index"
+          "title": "Aux Mcs Index",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "aux_rx_port": {
           "default": 5603,
           "maximum": 65535,
           "minimum": 0,
           "title": "Aux Rx Port",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true
         },
         "aux_status_enabled": {
           "default": true,
           "title": "Aux Status Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true
         },
         "aux_status_interval_s": {
           "default": 1.0,
           "title": "Aux Status Interval S",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true
         },
         "aux_tx_port": {
           "default": 5602,
           "maximum": 65535,
           "minimum": 0,
           "title": "Aux Tx Port",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true
         },
         "backend": {
           "default": "auto",
           "title": "Backend",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true
         },
         "band": {
           "default": "u-nii-3",
@@ -4206,38 +4887,68 @@
             "all"
           ],
           "title": "Band",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "cca_disabled": {
           "default": true,
           "title": "Cca Disabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "channel": {
           "default": 149,
           "maximum": 196,
           "minimum": 1,
           "title": "Channel",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "dfs_allowed": {
           "default": false,
           "title": "Dfs Allowed",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "fec_k": {
           "default": 8,
           "maximum": 32,
           "minimum": 1,
           "title": "Fec K",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "fec_n": {
           "default": 12,
           "maximum": 32,
           "minimum": 1,
           "title": "Fec N",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "fleet_id": {
           "default": 1,
@@ -4258,26 +4969,46 @@
           "maximum": 100,
           "minimum": 0,
           "title": "Hop Loss Threshold Percent",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "hop_mode": {
           "default": "coordinated",
           "title": "Hop Mode",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "hop_period_seconds": {
           "default": 60,
           "maximum": 3600,
           "minimum": 5,
           "title": "Hop Period Seconds",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "hop_rssi_threshold_dbm": {
           "default": -75.0,
           "maximum": 0,
           "minimum": -100,
           "title": "Hop Rssi Threshold Dbm",
-          "type": "number"
+          "type": "number",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "hop_set": {
           "default": [
@@ -4289,26 +5020,46 @@
             "type": "integer"
           },
           "title": "Hop Set",
-          "type": "array"
+          "type": "array",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "hop_slot_ms": {
           "default": 20,
           "maximum": 65535,
           "minimum": 0,
           "title": "Hop Slot Ms",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "interface": {
           "default": "",
           "title": "Interface",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "mcs_index": {
           "default": 1,
           "maximum": 11,
           "minimum": 0,
           "title": "Mcs Index",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "pair_rearm": {
           "$ref": "#/$defs/PairRearmConfig",
@@ -4346,7 +5097,12 @@
         "periodic_hop_enabled": {
           "default": false,
           "title": "Periodic Hop Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "reg_domain": {
           "anyOf": [
@@ -4358,12 +5114,22 @@
             }
           ],
           "default": "US",
-          "title": "Reg Domain"
+          "title": "Reg Domain",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "reg_gate_strict": {
           "default": true,
           "title": "Reg Gate Strict",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "relay": {
           "$ref": "#/$defs/WfbAirRelayConfig"
@@ -4380,7 +5146,12 @@
             }
           ],
           "default": null,
-          "title": "Rendezvous Channel"
+          "title": "Rendezvous Channel",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "role": {
           "default": "endpoint",
@@ -4389,12 +5160,21 @@
             "relay"
           ],
           "title": "Role",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "sei_latency": {
           "default": false,
           "title": "Sei Latency",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-video"
+          ]
         },
         "topology": {
           "default": "host_vbus",
@@ -4404,21 +5184,36 @@
             "external_5v"
           ],
           "title": "Topology",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "tx_power_dbm": {
           "default": 5,
           "maximum": 30,
           "minimum": 1,
           "title": "Tx Power Dbm",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "tx_power_max_dbm": {
           "default": 15,
           "maximum": 30,
           "minimum": 1,
           "title": "Tx Power Max Dbm",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "wfb_link_preset": {
           "default": "conservative",
@@ -4428,14 +5223,24 @@
             "aggressive"
           ],
           "title": "Wfb Link Preset",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         },
         "width_mhz": {
           "default": 20,
           "maximum": 255,
           "minimum": 0,
           "title": "Width Mhz",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb",
+            "ados-wfb-rx"
+          ]
         }
       },
       "title": "WfbConfig",
@@ -4447,19 +5252,26 @@
         "accept_local_nic": {
           "default": true,
           "title": "Accept Local Nic",
-          "type": "boolean"
+          "type": "boolean",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb-receiver"
+          ]
         },
         "listen_port": {
           "default": 5800,
           "maximum": 65535,
           "minimum": 1,
           "title": "Listen Port",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb-receiver"
+          ]
         }
       },
       "title": "WfbReceiverConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "WfbRelayConfig": {
       "description": "Relay-role WFB forwarder settings.\n\nOn `relay` nodes, `wfb_rx -f` resolves the receiver via mDNS on the\nbatman-adv interface and forwards fragments to its UDP listen port.",
@@ -4467,19 +5279,27 @@
         "receiver_mdns_service": {
           "default": "_ados-receiver._tcp",
           "title": "Receiver Mdns Service",
-          "type": "string"
+          "type": "string",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb-relay",
+            "ados-wfb-receiver"
+          ]
         },
         "receiver_port": {
           "default": 5800,
           "maximum": 65535,
           "minimum": 1,
           "title": "Receiver Port",
-          "type": "integer"
+          "type": "integer",
+          "x-reboot": true,
+          "x-restart": [
+            "ados-wfb-relay"
+          ]
         }
       },
       "title": "WfbRelayConfig",
-      "type": "object",
-      "x-reboot": true
+      "type": "object"
     },
     "WifiDirectConfig": {
       "properties": {
@@ -4602,8 +5422,7 @@
     "discovery": {
       "$ref": "#/$defs/DiscoveryConfig",
       "default": {
-        "mdns_enabled": true,
-        "service_type": "_ados._tcp.local."
+        "mdns_enabled": true
       }
     },
     "gnss": {
@@ -4946,7 +5765,6 @@
           "separation_gain": 150
         },
         "mode": "hold",
-        "role": "auto",
         "separation": {
           "hard_m": 4,
           "radius_m": 8

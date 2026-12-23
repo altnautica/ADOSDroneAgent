@@ -280,7 +280,6 @@ export interface AgentConfig {
   };
   discovery?: {
     mdns_enabled?: boolean;
-    service_type?: string;
   };
   vision?: {
     enabled?: boolean;
@@ -315,7 +314,7 @@ export interface AgentConfig {
   };
   swarm?: {
     enabled?: boolean;
-    role?: string;
+    mode?: "hold" | "flocking" | "formation";
     default_formation?: "line" | "column" | "wedge" | "grid" | "circle";
     default_spacing?: number;
   };

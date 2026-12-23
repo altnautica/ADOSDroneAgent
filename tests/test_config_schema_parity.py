@@ -106,6 +106,50 @@ def test_committed_schema_shape_and_secret_markers() -> None:
         )
 
 
+def test_restart_marks_sit_on_the_settings_that_wait_for_a_restart() -> None:
+    """A mark on a setting that applies live makes the label false, and so does
+    a missing one: the settings surfaces show exactly what the schema says."""
+    defs = json.loads(_SCHEMA.read_text(encoding="utf-8"))["$defs"]
+
+    def mark(def_name: str, prop: str) -> tuple[bool, list[str] | None]:
+        node = defs[def_name]["properties"][prop]
+        return node.get("x-reboot", False), node.get("x-restart")
+
+    live = (False, None)
+    for def_name, prop in (
+        ("SwarmConfig", "mode"),
+        ("SwarmSeparationConfig", "hard_m"),
+        ("WifiSelfHealConfig", "enabled"),
+        ("MacPinConfig", "apply_live_allowed"),
+        ("RegReconcilerConfig", "enabled"),
+        ("UsbRecoveryConfig", "enabled"),
+        ("PairRearmConfig", "enabled"),
+        ("DiscoveryConfig", "mdns_enabled"),
+        ("KioskConfig", "resolution"),
+        ("GroundStationConfig", "share_uplink"),
+        ("RemoteAccessConfig", "provider"),
+        # The agent restarts the radio for a fleet address on its own.
+        ("WfbConfig", "fleet_id"),
+        ("MavlinkConfig", "adopt_slot_system_id"),
+        ("CameraConfig", "expected"),
+    ):
+        assert mark(def_name, prop) == live, f"{def_name}.{prop}"
+
+    radio = ["ados-wfb", "ados-wfb-rx"]
+    for def_name, prop, units in (
+        ("MavlinkConfig", "ws_proxy_enforce_auth", ["ados-mavlink"]),
+        ("WfbConfig", "band", radio),
+        ("RegulatoryConfig", "region", radio),
+        ("CameraConfig", "bitrate_kbps", ["ados-video"]),
+        ("KioskConfig", "target_url", ["ados-kiosk"]),
+        ("PilotConfig", "profile", ["ados-pilot"]),
+        # No single unit applies these: the node restarts.
+        ("LoggingConfig", "level", None),
+        ("AgentConfig", "profile", None),
+    ):
+        assert mark(def_name, prop) == (True, units), f"{def_name}.{prop}"
+
+
 def test_committed_schema_carries_the_closed_sets_and_native_keys() -> None:
     """Closed sets are enums, so the native write refuses anything else, and
     the keys only native services read are described with their defaults."""

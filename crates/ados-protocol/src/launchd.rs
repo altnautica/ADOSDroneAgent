@@ -25,6 +25,12 @@ pub fn current_uid() -> u32 {
     nix::unistd::geteuid().as_raw()
 }
 
+/// The `gui/<uid>/<label>` service target the `launchctl` verbs address for the
+/// job of `unit` in the GUI domain of the user `uid`.
+pub fn service_target(uid: u32, unit: &str) -> String {
+    format!("gui/{uid}/{}", unit_to_label(unit))
+}
+
 /// XML-escape a string for inclusion in a plist `<string>` / `<key>` element.
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;")

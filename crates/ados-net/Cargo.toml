@@ -34,6 +34,7 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 # Async methods on the UplinkManager / Prober traits, kept object-safe behind
 # Arc<dyn ...> so the router FSM is generic over real and stub managers.

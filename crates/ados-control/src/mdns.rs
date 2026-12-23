@@ -1,4 +1,5 @@
-//! Always-on `_ados._tcp` advertisement for this node.
+//! The `_ados._tcp` advertisement for this node, published while
+//! `discovery.mdns_enabled` is on (see [`switch`]).
 //!
 //! # Why the control front owns it
 //!
@@ -46,6 +47,8 @@ use ados_control_core::config::PairingConfig;
 use ados_control_core::pairing_store::PairingDoc;
 use ados_control_core::state::PairingPaths;
 
+pub mod switch;
+
 /// The service type the GCS Add-a-Node card browses.
 const PAIRING_SERVICE: &str = "_ados._tcp.local.";
 
@@ -60,16 +63,6 @@ pub struct NodeAdvert {
     daemon: ServiceDaemon,
     fullname: String,
     refresh_cancel: ados_protocol::shutdown::Shutdown,
-}
-
-impl NodeAdvert {
-    /// Unregister and shut down. Also runs on `Drop`, so a panicking daemon
-    /// still withdraws the record.
-    pub fn shutdown(&self) {
-        self.refresh_cancel.trigger();
-        let _ = self.daemon.unregister(&self.fullname);
-        let _ = self.daemon.shutdown();
-    }
 }
 
 impl Drop for NodeAdvert {
@@ -179,69 +172,52 @@ fn build_info(
     id: &AdvertIdentity,
     pairing: &AdvertPairing,
     port: u16,
-) -> Option<ServiceInfo> {
+) -> Result<ServiceInfo, String> {
     let txt = advert_txt(id, pairing);
     let txt_refs: Vec<(&str, &str)> = txt.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     // Empty address + `enable_addr_auto` ⇒ advertise on every interface's
     // address, which is what makes the A-record half of the answer usable on a
     // node with an AP, an Ethernet lease and a USB gadget at once.
-    match ServiceInfo::new(
+    ServiceInfo::new(
         PAIRING_SERVICE,
         &instance_name(&id.device_id),
         server,
         "",
         port,
         &txt_refs[..],
-    ) {
-        Ok(info) => Some(info.enable_addr_auto()),
-        Err(e) => {
-            tracing::warn!(error = %e, "mdns_service_info_failed");
-            None
-        }
-    }
+    )
+    .map(ServiceInfo::enable_addr_auto)
+    .map_err(|e| format!("the service record is not valid: {e}"))
 }
 
 /// Publish this node on `_ados._tcp` and keep the pairing half of its TXT
-/// current for the life of the process.
+/// current until the advert is dropped.
 ///
-/// Returns `None` — no advert — when the host has no resolvable hostname to
-/// name as the SRV target, or when the mDNS daemon cannot start. Neither is
-/// fatal: Add-a-Node by IP always works, and advertising a name that resolves
-/// nowhere is worse than advertising nothing.
-pub fn advertise(paths: &PairingPaths, board_path: PathBuf, port: u16) -> Option<NodeAdvert> {
-    let Some(hostname) = ados_protocol::reach::mdns_hostname() else {
-        tracing::warn!(
-            "mdns_advert_skipped_no_resolvable_hostname: this host has no hostname a \
-             GCS could dial, so no `_ados._tcp` record is published. Set a hostname \
-             to appear in Add-a-Node discovery; pairing by IP is unaffected."
-        );
-        return None;
-    };
+/// `Err` says why there is no advert: the host has no resolvable hostname to
+/// name as the SRV target, or the mDNS daemon cannot start. Neither is fatal:
+/// Add-a-Node by IP always works, and advertising a name that resolves nowhere
+/// is worse than advertising nothing. The caller logs it.
+pub fn advertise(
+    paths: &PairingPaths,
+    board_path: PathBuf,
+    port: u16,
+) -> Result<NodeAdvert, String> {
+    let hostname = ados_protocol::reach::mdns_hostname().ok_or(
+        "this host has no hostname a GCS could dial; set one to appear in Add-a-Node \
+         discovery (pairing by IP is unaffected)",
+    )?;
     // mDNS wants the SRV target fully qualified.
     let server = format!("{}.", hostname.trim_end_matches('.'));
 
-    let daemon = match ServiceDaemon::new() {
-        Ok(d) => d,
-        Err(e) => {
-            tracing::warn!(error = %e, "mdns_daemon_failed");
-            return None;
-        }
-    };
-
     let id = read_identity(paths, &board_path);
     let pairing = read_pairing(&paths.pairing_json);
-    let info = match build_info(&server, &id, &pairing, port) {
-        Some(i) => i,
-        None => {
-            let _ = daemon.shutdown();
-            return None;
-        }
-    };
+    let info = build_info(&server, &id, &pairing, port)?;
     let fullname = info.get_fullname().to_string();
+
+    let daemon = ServiceDaemon::new().map_err(|e| format!("the mDNS daemon did not start: {e}"))?;
     if let Err(e) = daemon.register(info) {
-        tracing::warn!(error = %e, "mdns_register_failed");
         let _ = daemon.shutdown();
-        return None;
+        return Err(format!("the mDNS record was not registered: {e}"));
     }
     tracing::info!(
         service = PAIRING_SERVICE,
@@ -303,11 +279,9 @@ pub fn advertise(paths: &PairingPaths, board_path: PathBuf, port: u16) -> Option
                 // The published state only advances once the record is actually
                 // re-registered, so a failed refresh is retried next tick rather
                 // than leaving a stale name, role or paired flag on the LAN.
-                let Some(info) = build_info(&next.server, &next.identity, &next.pairing, port)
-                else {
-                    continue;
-                };
-                match daemon.register(info) {
+                let registered = build_info(&next.server, &next.identity, &next.pairing, port)
+                    .and_then(|info| daemon.register(info).map_err(|e| e.to_string()));
+                match registered {
                     Ok(()) => {
                         published = next;
                         tracing::info!(
@@ -323,7 +297,7 @@ pub fn advertise(paths: &PairingPaths, board_path: PathBuf, port: u16) -> Option
         });
     }
 
-    Some(NodeAdvert {
+    Ok(NodeAdvert {
         daemon,
         fullname,
         refresh_cancel,

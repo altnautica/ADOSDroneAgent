@@ -301,6 +301,21 @@ async fn configure_clears_the_apn_when_it_is_empty() {
     assert_eq!(body, r#"{"enabled": true}"#);
 }
 
+/// A save that did not reach the disk is an error, and the settings in use stay.
+#[tokio::test]
+async fn configure_reports_a_failed_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocked = dir.path().join("not-a-dir");
+    std::fs::write(&blocked, "").unwrap();
+    let m = mgr(Arc::new(DisabledDbus), &blocked);
+    let err = m.configure(Some("jionet"), None, None).await.unwrap_err();
+    assert!(
+        err.to_string().starts_with("E_CONFIG_WRITE_FAILED"),
+        "{err}"
+    );
+    assert_eq!(m.configured_apn().await, "auto");
+}
+
 #[tokio::test]
 async fn configure_refuses_an_apn_that_could_splice_at_commands() {
     let dir = tempfile::tempdir().unwrap();

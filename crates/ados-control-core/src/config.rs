@@ -308,6 +308,12 @@ pub fn cloudflare_tunnel_enabled(path: &Path) -> bool {
     config_snapshot(path, CONFIG_CACHE_TTL).cloudflare_tunnel
 }
 
+/// Whether the node advertises itself over mDNS, from the shared snapshot;
+/// `None` while the file cannot be read or parsed.
+pub fn mdns_enabled(path: &Path) -> Option<bool> {
+    config_snapshot(path, CONFIG_CACHE_TTL).mdns_enabled
+}
+
 /// The config document as the control plane types it: the pairing slice and the
 /// security slice, parsed together in one pass.
 #[derive(Debug, Default, Deserialize)]
@@ -324,6 +330,15 @@ struct ConfigDoc {
     host: ados_config::HostConfig,
     #[serde(default)]
     remote_access: RemoteAccessSection,
+    #[serde(default)]
+    discovery: DiscoverySection,
+}
+
+/// The `discovery:` section: whether the node advertises itself (absent is on).
+#[derive(Debug, Default, Deserialize)]
+struct DiscoverySection {
+    #[serde(default)]
+    mdns_enabled: Option<bool>,
 }
 
 /// The `remote_access:` keys the status reads: whether the Cloudflare tunnel is
@@ -354,6 +369,8 @@ pub struct ConfigSnapshot {
     pub host: Arc<ados_config::HostConfig>,
     /// Whether the Cloudflare tunnel is configured on.
     pub cloudflare_tunnel: bool,
+    /// Whether the node advertises itself over mDNS, `None` when malformed.
+    pub mdns_enabled: Option<bool>,
 }
 
 /// Size and modification time of a file, `None` when it cannot be stat-ed.
@@ -432,12 +449,14 @@ fn parse_snapshot(path: &Path) -> ConfigSnapshot {
         mcp,
         host,
         remote_access,
+        discovery,
     } = doc;
     let mut pairing = PairingConfig { agent, video };
     pairing.agent.device_id = ados_protocol::identity::device_id_at(
         &device_id_file_for(path),
         Some(&pairing.agent.device_id),
     );
+    let readable = error.is_none();
     let security = match error {
         None => Ok(Arc::new(ControlSecurityConfig { security, mcp })),
         Some(e) => Err(Arc::from(e)),
@@ -448,6 +467,7 @@ fn parse_snapshot(path: &Path) -> ConfigSnapshot {
         host: Arc::new(host),
         cloudflare_tunnel: remote_access.provider == "cloudflare"
             && remote_access.cloudflare.enabled,
+        mdns_enabled: readable.then(|| discovery.mdns_enabled.unwrap_or(true)),
     }
 }
 

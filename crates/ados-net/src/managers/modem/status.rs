@@ -106,8 +106,8 @@ impl ModemManager {
     }
 
     /// Update the persisted config sidecar (atomic, byte-parity write). Returns
-    /// the new config as a dict, or an error when the APN is not a valid APN
-    /// (nothing is written then). An empty APN clears the setting, so the
+    /// the new config as a dict, or an error when the APN is not a valid APN or the
+    /// file could not be written (the settings in use then stay as they were). An empty APN clears the setting, so the
     /// carrier's APN is detected again. The written file always carries `enabled`, so
     /// saving only an APN or a cap records the switch as the off it reads as.
     /// The bring-up/down side effect is driven by the daemon, not here, to keep
@@ -117,11 +117,11 @@ impl ModemManager {
         apn: Option<&str>,
         cap_gb: Option<f64>,
         enabled: Option<bool>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, ModemConfigError> {
         // `Some(None)` clears the APN.
         let apn = apn.map(|a| (!a.is_empty()).then_some(a));
         if let Some(Some(a)) = apn {
-            validate_apn(a)?;
+            validate_apn(a).map_err(ModemConfigError::Apn)?;
         }
         let mut st = self.state.lock().await;
         let mut cfg = st.config.clone();
@@ -149,13 +149,14 @@ impl ModemManager {
             changed |= self.config_path.is_file();
         }
         if changed {
-            if let Err(exc) = sidecar::write_atomic(&self.config_path, cfg.render_json().as_bytes())
-            {
-                warn!(error = %exc, "modem.config_write_failed");
-            } else {
-                info!("modem.config_updated");
-                st.config = cfg.clone();
-            }
+            sidecar::write_atomic(&self.config_path, cfg.render_json().as_bytes()).map_err(
+                |exc| {
+                    warn!(error = %exc, "modem.config_write_failed");
+                    ModemConfigError::Write(exc.to_string())
+                },
+            )?;
+            info!("modem.config_updated");
+            st.config = cfg;
         }
         Ok(config_to_json(&st.config))
     }

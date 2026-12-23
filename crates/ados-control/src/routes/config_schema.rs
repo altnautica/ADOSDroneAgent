@@ -68,4 +68,36 @@ mod tests {
             serde_json::json!(true)
         );
     }
+
+    #[test]
+    fn every_unit_a_restart_mark_names_can_be_restarted_over_the_api() {
+        // The settings surfaces post each named unit to the restart route as
+        // it stands, so a renamed or refused unit would be a dead button.
+        fn units(v: &serde_json::Value, out: &mut Vec<String>) {
+            match v {
+                serde_json::Value::Object(map) => {
+                    for unit in map
+                        .get("x-restart")
+                        .and_then(serde_json::Value::as_array)
+                        .into_iter()
+                        .flatten()
+                    {
+                        out.push(unit.as_str().expect("a unit name").to_string());
+                    }
+                    map.values().for_each(|v| units(v, out));
+                }
+                serde_json::Value::Array(items) => items.iter().for_each(|v| units(v, out)),
+                _ => {}
+            }
+        }
+        let mut named = Vec::new();
+        units(ados_config::schema::parsed(), &mut named);
+        assert!(named.contains(&"ados-mavlink".to_string()));
+        for unit in named {
+            assert!(
+                ados_control_core::service_control::restart_allowed(&unit),
+                "{unit} is not a unit the restart route takes"
+            );
+        }
+    }
 }

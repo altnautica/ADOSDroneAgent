@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
-
-from ._hints import REBOOT
+from pydantic import BaseModel
 
 # profile drives air vs ground-station behavior. "auto" triggers the
 # boot-time hardware fingerprint in ados.bootstrap.profile_detect. A closed
@@ -18,7 +16,7 @@ AgentProfile = Literal["auto", "drone", "ground_station", "workstation", "comput
 class AgentConfig(BaseModel):
     device_id: str = ""
     name: str = "my-drone"
-    profile: AgentProfile = Field(default="auto", json_schema_extra=REBOOT)
+    profile: AgentProfile = "auto"
     # Run with no Python services at all (native daemons only). Read by the
     # supervisor when it resolves which units the profile starts.
     headless: bool = False

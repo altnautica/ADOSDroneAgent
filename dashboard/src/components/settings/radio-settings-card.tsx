@@ -63,6 +63,11 @@ export function RadioSettingsCard() {
               hint={t("settings.radio.bandHint")}
               value={wfb.band}
               options={BANDS.map(([value, key]) => ({ value, label: t(key) }))}
+              confirm={{
+                title: t("settings.radio.bandConfirmTitle"),
+                description: t("settings.radio.bandConfirmBody"),
+                confirmLabel: t("settings.radio.bandConfirm"),
+              }}
             />
             <ConfigToggle
               configKey="video.wfb.auto_hop_enabled"

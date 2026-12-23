@@ -22,6 +22,11 @@
 //!    the same set `scripts/factory-reset.sh` removes. `profile.conf` stays: it
 //!    records what the hardware is, not who owns it.
 //! 4. The mesh identity, revocations, role sentinel and gateway pin go.
+//! 5. What the previous owner leaves outside `/etc/ados` goes too: the flight
+//!    log database, every saved Wi-Fi network and the Tailscale login
+//!    ([`previous_owner`]). This comes last because it can end the connection
+//!    the caller is watching through. A step that fails is named in the reply
+//!    and does not stop the others.
 //!
 //! The configuration file is deleted outright, so the auto-pair and hotspot
 //! settings fall back to their defaults (auto-pair armed, a freshly generated
@@ -37,11 +42,13 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use ados_protocol::pair_proof::key_fingerprint;
 use ados_protocol::pairing_posture::CallerClass;
 
 use crate::routes::gs_cmd::groundlink_cmd_roundtrip;
 use ados_control_core::state::{AppState, PairingPaths};
-use ados_protocol::pair_proof::key_fingerprint;
+
+mod previous_owner;
 
 /// The confirmation token on a station that holds no fleet key.
 const UNPAIRED_CONFIRM_TOKEN: &str = "factory-reset-unpaired";
@@ -70,6 +77,8 @@ pub(crate) struct ResetTargets {
     mesh_files: Vec<PathBuf>,
     mesh_id: PathBuf,
     mesh_psk: PathBuf,
+    /// The flight log database's folder.
+    log_store: PathBuf,
     rx_key: PathBuf,
 }
 
@@ -97,6 +106,8 @@ impl ResetTargets {
             Path::new("/etc"),
             Path::new("/var/lib/ados"),
             Path::new("/var/log/ados"),
+            &std::env::var_os("ADOS_LOGD_DIR")
+                .map_or_else(|| PathBuf::from("/var/ados/logd"), PathBuf::from),
         )
     }
 
@@ -111,6 +122,7 @@ impl ResetTargets {
         system_etc: &Path,
         var_lib: &Path,
         log_dir: &Path,
+        log_store: &Path,
     ) -> Self {
         Self {
             files: vec![
@@ -143,6 +155,7 @@ impl ResetTargets {
             ],
             mesh_id: mesh.join("id"),
             mesh_psk: mesh.join("psk.key"),
+            log_store: log_store.to_path_buf(),
             rx_key: wfb_key_dir.join("rx.key"),
         }
     }
@@ -211,7 +224,11 @@ fn wipe_mesh(targets: &ResetTargets) -> Vec<String> {
     failures
 }
 
-/// `POST .../factory-reset` → `{reset, timestamp, auto_pair_enabled, mesh}`.
+/// `POST .../factory-reset` → `{reset, timestamp, auto_pair_enabled, mesh,
+/// cleared[, not_removed]}`. Erases the pairing, every credential, the identity
+/// and the configuration, and also the flight log database, the saved Wi-Fi
+/// networks and the Tailscale login: `cleared` lists those three, and
+/// `not_removed` names whatever could not be erased.
 pub async fn post_factory_reset(
     State(state): State<AppState>,
     caller: Option<Extension<CallerClass>>,
@@ -272,7 +289,7 @@ pub async fn post_factory_reset(
     // 3 + 4. Credentials, identity, configuration; then the mesh state. The
     // pairing document is removed under the pairing writer lock so a claim in
     // flight cannot rewrite it afterwards.
-    let (failures, mesh_failures) = {
+    let (mut failures, mesh_failures) = {
         let _writers =
             ados_control_core::pairing_store::lock_writers(&state.pairing_paths.pairing_json).await;
         let t = targets.clone();
@@ -286,6 +303,15 @@ pub async fn post_factory_reset(
             }
         }
     };
+
+    // 5. The log database, the saved networks and the tailnet login.
+    let cleared = previous_owner::clear(
+        &targets.log_store,
+        &ados_net::cmd::TokioCmdRunner,
+        ados_tailscale::logout(),
+    )
+    .await;
+    failures.extend(cleared.failed);
 
     let timestamp = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
@@ -309,6 +335,7 @@ pub async fn post_factory_reset(
         "timestamp": timestamp,
         "auto_pair_enabled": true,
         "mesh": Value::Object(mesh),
+        "cleared": cleared.done,
     });
     if !failures.is_empty() {
         body["not_removed"] = json!(failures);
@@ -336,7 +363,13 @@ fn admit(caller: CallerClass, confirm: &str, targets: &ResetTargets) -> Result<(
     ) {
         return Err(ados_control_core::routes::error::nested(
             StatusCode::BAD_REQUEST,
-            json!({"code": "E_CONFIRM_MISMATCH"}),
+            json!({
+                "code": "E_CONFIRM_MISMATCH",
+                "message": "This erases the pairing, every credential, the device identity and \
+                            the configuration, and also the flight log database, the saved \
+                            Wi-Fi networks and the Tailscale login. Send this station's \
+                            confirmation token to go on.",
+            }),
         ));
     }
     Ok(())
@@ -360,6 +393,7 @@ mod tests {
             &root.join("etc"),
             &root.join("var/lib/ados"),
             &root.join("var/log/ados"),
+            &root.join("var/ados/logd"),
         )
     }
 

@@ -8,8 +8,6 @@ from pydantic import BaseModel, Field
 
 from ados.core.paths import CLOUDFLARE_TUNNEL_TOKEN_PATH
 
-from ._hints import REBOOT_MODEL
-
 
 class CloudflareTunnelConfig(BaseModel):
     enabled: bool = False
@@ -22,8 +20,6 @@ class CloudflareTunnelConfig(BaseModel):
 
 
 class RemoteAccessConfig(BaseModel):
-    model_config = REBOOT_MODEL
-
     provider: Literal["none", "tailscale", "cloudflare"] = "none"
     public_urls: list[str] = Field(default_factory=list)
     cloudflare: CloudflareTunnelConfig = CloudflareTunnelConfig()

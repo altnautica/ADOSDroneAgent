@@ -294,7 +294,8 @@ export function ConfigTextField({
 }
 
 /** An enum config key as a drop-down. Writes on selection, with rollback on
- *  failure. A stored value outside the options is listed as it is. */
+ *  failure; with `confirm`, a selection waits for a yes. A stored value outside
+ *  the options is listed as it is. */
 export function ConfigSelectField({
   configKey,
   id,
@@ -303,6 +304,7 @@ export function ConfigSelectField({
   value,
   options,
   write,
+  confirm,
 }: {
   configKey: string;
   id: string;
@@ -313,11 +315,13 @@ export function ConfigSelectField({
   /** Replaces the plain write of `configKey`. Answers whether it stored
    *  anything; false is a choice with nothing to store yet. */
   write?: (next: string) => Promise<boolean>;
+  confirm?: { title: string; description: string; confirmLabel?: string };
 }) {
   const { t } = useTranslation();
   const config = useConfig();
   // The value being written; null shows the stored one.
   const [pending, setPending] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
   const shown = pending ?? value ?? "";
 
   async function apply(next: string) {
@@ -344,7 +348,7 @@ export function ConfigSelectField({
         id={id}
         value={shown}
         disabled={pending !== null}
-        onChange={(e) => void apply(e.target.value)}
+        onChange={(e) => (confirm ? setAsking(e.target.value) : void apply(e.target.value))}
         className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm disabled:opacity-50 max-md:h-11"
       >
         {options.some((o) => o.value === shown) ? null : (
@@ -358,6 +362,18 @@ export function ConfigSelectField({
           </option>
         ))}
       </select>
+      {confirm ? (
+        <ConfirmDialog
+          open={asking !== null}
+          onOpenChange={(open) => {
+            if (!open) setAsking(null);
+          }}
+          title={confirm.title}
+          description={confirm.description}
+          confirmLabel={confirm.confirmLabel}
+          onConfirm={() => (asking === null ? undefined : apply(asking))}
+        />
+      ) : null}
     </div>
   );
 }

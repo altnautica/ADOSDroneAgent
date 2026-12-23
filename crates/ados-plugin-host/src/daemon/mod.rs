@@ -49,7 +49,6 @@ use crate::token_secret::TokenMint;
 use crate::vehicle_events::VehicleArmedProbe;
 use crate::vision_client::VisionClient;
 use crate::{EventBus, PluginIpcServer, PluginSupervisor};
-use ados_protocol::armed::ArmedProbe;
 use ados_protocol::frame_link::{Declarations, FrameLink, Wire};
 use ados_protocol::plugin::TokenIssuer;
 
@@ -71,7 +70,7 @@ fn init_logging() {
     use tracing_subscriber::prelude::*;
     use tracing_subscriber::EnvFilter;
 
-    let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string());
+    let filter = ados_protocol::log_filter::directives();
 
     // The logd layer ships records to the logging daemon's ingest socket
     // alongside the primary sink; it is best-effort and never blocks the service.
@@ -165,9 +164,8 @@ async fn serve() -> Result<()> {
     // install path. The board id and tier come from the HAL sidecar so the
     // cloud-relay install path applies the same `supported_boards` and
     // `min_tier` gates the LAN path does.
-    // The armed verdict from the autopilot heartbeats the host reads. Until
-    // one arrives a vehicle node counts as armed.
-    let vehicle_armed = Arc::new(VehicleArmedProbe::new(is_vehicle_profile(&profile)));
+    let heartbeats = Arc::new(VehicleArmedProbe::new(is_vehicle_profile(&profile)));
+    let vehicle_armed = armed_probe(&profile, &run, &heartbeats);
     let mut supervisor =
         PluginSupervisor::production(paths.clone(), board_id.clone(), version.clone())
             .with_profile(profile.clone())
@@ -229,7 +227,7 @@ async fn serve() -> Result<()> {
             Arc::new(std::sync::Mutex::new(update_supervisor)),
             Arc::new(crate::registry::RegistryUpdateSource::new(registry.clone())),
             board_id,
-            Arc::clone(&vehicle_armed) as Arc<dyn ArmedProbe>,
+            Arc::clone(&vehicle_armed),
             registry_stop_rx.clone(),
         )),
         tokio::spawn(crate::registry::revocations::run_daily_loop(
@@ -239,7 +237,7 @@ async fn serve() -> Result<()> {
         )),
     ];
 
-    let daemon = wire(&paths, vehicle_armed).await;
+    let daemon = wire(&paths, heartbeats).await;
     // The shared-secret issuer is owned by the daemon for the session lifetime;
     // it both verifies the runner's `hello` token and backs the mint that
     // writes each served plugin's token credential.

@@ -45,6 +45,8 @@ _LEGACY_CONFIG = {
         "mission_control_url": "https://gcs.example.com",
     },
     "server": {"mode": "cloud", "mqtt_username": "ados"},
+    "discovery": {"mdns_enabled": False, "service_type": "_ados._tcp.local."},
+    "swarm": {"role": "leader", "default_spacing": 12},
     "pairing": {"convex_url": "https://backend.example.com", "beacon_interval": 30},
     "security": {
         "tls": {"enabled": False},
@@ -255,6 +257,8 @@ def test_migrate_config_file_persists_every_migration(monkeypatch, tmp_path):
     on_disk = yaml.safe_load(cfg.read_text())
     assert on_disk["api"] == {"mission_control_url": "https://gcs.example.com"}
     assert "tier" not in on_disk["agent"]
+    assert on_disk["discovery"] == {"mdns_enabled": False}
+    assert on_disk["swarm"] == {"default_spacing": 12}
     # The stored WiFi password is gone from the file, not just unread.
     assert on_disk["network"] == {}
     assert "hunter22" not in cfg.read_text()
