@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -102,6 +103,7 @@ class TestShellScriptAgrees:
         assert "profile.conf" not in self._removed_paths()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the reset script runs on Linux nodes only")
 class TestShellScriptClearsThePreviousOwner:
     """The script run for real, with every command it calls replaced: its PATH
     holds only the stand-ins, so nothing on this machine is touched."""
