@@ -257,6 +257,39 @@ fn ap_view_reshapes_status_into_the_view_body() {
     assert_eq!(v["connected_clients"], json!([]));
 }
 
+/// An access point asked to start that does not come up is an error, never a
+/// view that quietly reads off.
+#[tokio::test]
+async fn an_ap_that_does_not_start_is_an_error() {
+    use crate::cmd::{testing::ScriptedRunner, CmdOut};
+    use crate::managers::HostapdManager;
+    let dir = tempfile::tempdir().unwrap();
+    let runner = std::sync::Arc::new(ScriptedRunner::new());
+    let mut mgr = HostapdManager::with_paths(
+        "58c27faf",
+        None,
+        6,
+        String::new(),
+        runner.clone(),
+        dir.path().join("hostapd-gs.conf"),
+        dir.path().join("dnsmasq-gs.conf"),
+        dir.path().join("ap-passphrase"),
+    );
+    mgr.set_interface("wlan0");
+    // Not active, the address calls, then a start systemd refuses.
+    for out in [
+        CmdOut::failed(3, "inactive"),
+        CmdOut::failed(0, ""),
+        CmdOut::failed(0, ""),
+        CmdOut::failed(1, "failed"),
+    ] {
+        runner.push(out);
+    }
+    let mgr = tokio::sync::Mutex::new(mgr);
+    let reply = apply::apply_ap_config(&mgr, None, None, None, Some(true)).await;
+    assert_eq!(reply, json!({"ok": false, "error": "E_AP_START_FAILED"}));
+}
+
 #[test]
 fn with_ok_marks_a_processed_result_ok_and_preserves_fields() {
     // A processed command is ok:true regardless of the join outcome — the

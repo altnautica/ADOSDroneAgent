@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::armed_judgement::tests::gs_state;
 use ados_protocol::armed::ARMED_STATE_MAX_AGE;
 use axum::body::Body;
 use axum::http::Request as HttpRequest;
@@ -74,7 +75,10 @@ fn guarded_router(state: AppState, hits: Arc<AtomicUsize>) -> Router {
             }
         })
         .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
+            ArmedGuardState {
+                app: state.clone(),
+                vehicle: VehicleArmed::default(),
+            },
             armed_guard,
         ))
         .with_state(state)
@@ -183,6 +187,72 @@ async fn a_stale_or_missing_state_counts_as_armed() {
     let (status, _) = send(router, "POST", "/api/v1/setup/reboot", "").await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(hits.load(Ordering::SeqCst), 0);
+}
+
+/// A ground station's own snapshot never says armed; the drone it relays does.
+#[tokio::test]
+async fn a_ground_station_refuses_while_the_drone_it_relays_is_armed() {
+    let role = |state: AppState| {
+        let router = crate::routes::build_router(crate::front::FrontState::new(state), false);
+        send(
+            router,
+            "PUT",
+            "/api/v1/ground-station/role",
+            r#"{"role":"relay"}"#,
+        )
+    };
+    let (_dir, state) = state_for_profile("ground_station");
+    state
+        .state
+        .set_snapshot_for_test(gs_state(Some((true, true))));
+    let (status, body) = role(state).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["error"], "E_ARMED");
+
+    // Disarmed, or no drone heard: the same route is not refused.
+    for relayed in [Some((true, false)), None] {
+        let (_dir, state) = state_for_profile("ground_station");
+        state.state.set_snapshot_for_test(gs_state(relayed));
+        let hits = Arc::new(AtomicUsize::new(0));
+        let router = guarded_router(state, Arc::clone(&hits));
+        let (status, _) = send(router, "PUT", "/api/v1/ground-station/role", "{}").await;
+        assert_eq!((status, hits.load(Ordering::SeqCst)), (StatusCode::OK, 1));
+    }
+}
+
+/// A join's body `force` takes the radio from the access point; only the query
+/// form overrides the interlock.
+#[tokio::test]
+async fn a_joins_hotspot_force_is_not_the_armed_override() {
+    let body = r#"{"ssid":"Field","force":true}"#;
+    for uri in [
+        "/api/v1/network/client/join",
+        "/api/v1/ground-station/network/client/join",
+        "/api/v1/network/client/join/",
+    ] {
+        let (status, hits) = send_armed("PUT", uri, body).await;
+        assert_eq!((status, hits), (StatusCode::CONFLICT, 0), "{uri}");
+        let (status, hits) = send_armed("PUT", &format!("{uri}?force=1"), body).await;
+        assert_eq!((status, hits), (StatusCode::OK, 1), "{uri}");
+    }
+}
+
+/// A guarded key is refused wherever it sits among the changes.
+#[tokio::test]
+async fn a_guarded_key_among_several_changes_is_refused_while_armed() {
+    for body in [
+        r#"{"changes":[{"key":"ui.theme","value":"dark"},{"key":"mavlink.system_id","value":7}]}"#,
+        r#"{"changes":[{"key":"swarm.enabled","value":true}]}"#,
+        r#"{"key":"mavlink.system_id","value":7,"changes":[{"key":"ui.theme","value":"dark"}]}"#,
+        r#"{"key":"ui.theme","value":"dark","changes":[{"key":"mavlink.system_id","value":7}]}"#,
+    ] {
+        let (status, hits) = send_armed("PUT", "/api/config", body).await;
+        assert_eq!((status, hits), (StatusCode::CONFLICT, 0), "{body}");
+    }
+    let harmless =
+        r#"{"changes":[{"key":"ui.theme","value":"dark"},{"key":"swarm.enabled","value":false}]}"#;
+    let (status, hits) = send_armed("PUT", "/api/config", harmless).await;
+    assert_eq!((status, hits), (StatusCode::OK, 1));
 }
 
 #[tokio::test]

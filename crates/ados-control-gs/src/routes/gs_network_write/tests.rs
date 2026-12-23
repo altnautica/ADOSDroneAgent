@@ -166,55 +166,100 @@ fn classify_treats_garbage_as_unavailable() {
 
 // ── persist_hotspot ──────────────────────────────────────────────────────
 
+fn ap(enabled: Option<bool>, ssid: Option<&str>, channel: Option<i64>) -> ApUpdate {
+    ApUpdate {
+        enabled,
+        ssid: ssid.map(str::to_string),
+        passphrase: None,
+        channel,
+    }
+}
+
 #[test]
-fn persist_hotspot_merges_channel_and_ssid_preserving_other_keys() {
+fn persist_hotspot_saves_every_setting_and_mirrors_the_switch_onto_its_marker() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("config.yaml");
+    let marker = dir.path().join("hotspot-enabled");
     std::fs::write(
         &cfg,
         "agent:\n  name: gs-1\nnetwork:\n  hotspot:\n    channel: 6\n    ssid: ADOS-GS-OLD\n",
     )
     .unwrap();
-    persist_hotspot(&cfg, Some(11), Some("ADOS-GS-NEW")).unwrap();
+    let on = persist_hotspot(&cfg, &ap(Some(true), Some("ADOS-GS-NEW"), Some(11))).unwrap();
+    assert!(on);
+    assert!(
+        marker.exists(),
+        "both access-point units start only with it"
+    );
+    let saved = ados_config::hotspot::hotspot_settings_from(&cfg).unwrap();
+    assert_eq!((saved.ssid.as_str(), saved.channel), ("ADOS-GS-NEW", 11));
 
+    // A change that leaves the switch alone keeps it, and reports it.
+    assert!(persist_hotspot(&cfg, &ap(None, None, Some(1))).unwrap());
+    assert!(marker.exists());
+    // Off removes the marker.
+    assert!(!persist_hotspot(&cfg, &ap(Some(false), None, None)).unwrap());
+    assert!(!marker.exists());
+
+    // Other keys survive.
     let parsed: serde_norway::Value =
         serde_norway::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
-    let hotspot = parsed
-        .get("network")
-        .and_then(|v| v.get("hotspot"))
-        .unwrap();
+    assert_eq!(parsed["agent"]["name"].as_str(), Some("gs-1"));
     assert_eq!(
-        hotspot.get("channel").and_then(serde_norway::Value::as_i64),
-        Some(11)
-    );
-    assert_eq!(
-        hotspot.get("ssid").and_then(serde_norway::Value::as_str),
-        Some("ADOS-GS-NEW")
-    );
-    // The unrelated agent.name survived.
-    assert_eq!(
-        parsed
-            .get("agent")
-            .and_then(|a| a.get("name"))
-            .and_then(serde_norway::Value::as_str),
-        Some("gs-1")
+        parsed["network"]["hotspot"]["enabled"].as_bool(),
+        Some(false)
     );
 }
 
-#[test]
-fn persist_hotspot_creates_the_section_from_an_empty_file() {
+/// The units need the marker to start, so it exists before the daemon is asked.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_switch_is_saved_before_the_daemon_is_asked_and_a_failed_start_is_an_error() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("wifi-cmd.sock");
+    let marker = dir.path().join("hotspot-enabled");
+    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let seen = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 4096];
+        let _ = stream.read(&mut buf).await;
+        let ready = marker.exists();
+        let _ = stream
+            .write_all(b"{\"ok\":false,\"error\":\"E_AP_START_FAILED\"}\n")
+            .await;
+        ready
+    });
     let cfg = dir.path().join("config.yaml");
-    persist_hotspot(&cfg, Some(9), None).unwrap();
-    let parsed: serde_norway::Value =
-        serde_norway::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
+    let resp = put_network_ap_at(&sock, cfg.clone(), ap(Some(true), None, None)).await;
+    assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(
-        parsed
-            .get("network")
-            .and_then(|v| v.get("hotspot"))
-            .and_then(|h| h.get("channel"))
-            .and_then(serde_norway::Value::as_i64),
-        Some(9)
+        body_json(resp).await["detail"]["error"]["code"],
+        json!("E_AP_START_FAILED")
+    );
+    assert!(
+        seen.await.unwrap(),
+        "the marker was there when it was asked"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_ap_answer_carries_the_saved_switch_beside_the_running_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = canned_socket(
+        dir.path(),
+        r#"{"ok":true,"enabled":false,"running":false,"ssid":"ADOS-GS-ABCD","channel":6}"#,
+    )
+    .await;
+    let cfg = dir.path().join("config.yaml");
+    std::fs::write(&cfg, "network:\n  hotspot:\n    enabled: true\n").unwrap();
+    let resp = put_network_ap_at(&sock, cfg, ap(None, None, Some(6))).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_json(resp).await;
+    assert_eq!(
+        (&body["enabled"], &body["running"]),
+        (&json!(true), &json!(false))
     );
 }
 
@@ -506,8 +551,9 @@ async fn a_leave_returns_the_daemon_reply_with_the_transport_flag_stripped() {
     );
 }
 
-/// A newline in the SSID or passphrase would inject a hostapd directive, and
-/// a short passphrase or an off-band channel would stop the AP on restart.
+/// A newline in the SSID or passphrase would inject a hostapd directive, a
+/// short passphrase or an off-band channel would stop the AP on restart, and a
+/// name without the prefix would be saved and then replaced.
 #[test]
 fn ap_settings_hostapd_cannot_take_are_refused_before_the_daemon() {
     let ap = |ssid: Option<&str>, passphrase: Option<&str>, channel: Option<i64>| ApUpdate {
@@ -516,12 +562,14 @@ fn ap_settings_hostapd_cannot_take_are_refused_before_the_daemon() {
         passphrase: passphrase.map(str::to_string),
         channel,
     };
-    assert!(validate_ap_update(&ap(Some("ADOS-GS"), Some("correct-horse"), Some(6))).is_ok());
-    // Empty strings mean "unchanged", as they do to the daemon.
-    assert!(validate_ap_update(&ap(Some(""), Some(""), None)).is_ok());
+    assert!(validate_ap_update(&ap(Some("ADOS-GS-7"), Some("correct-horse"), Some(6))).is_ok());
+    assert!(validate_ap_update(&ap(None, None, None)).is_ok());
+    let reason = validate_ap_update(&ap(Some("Field"), None, None)).unwrap_err();
+    assert!(reason.contains("ADOS-GS-"), "{reason}");
     for bad in [
-        ap(Some("ap\nctrl_interface=/tmp"), None, None),
-        ap(Some(&"x".repeat(33)), None, None),
+        ap(Some("ADOS-GS-\nctrl_interface=/tmp"), None, None),
+        ap(Some("ADOS-GS-{device_id}"), None, None),
+        ap(Some(&format!("ADOS-GS-{}", "x".repeat(25))), None, None),
         ap(None, Some("x\nwpa=0xxxxx"), None),
         ap(None, Some("short"), None),
         ap(None, None, Some(14)),

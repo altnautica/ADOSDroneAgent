@@ -9,8 +9,10 @@ import { apiFetch } from "../api-fetch";
 // /api/v1/ground-station/network — the aggregate uplink matrix. Each leg is the
 // agent's own report; `active_uplink` is the daemon's authoritative selection.
 export interface GsApLeg {
-  enabled?: boolean;
-  running?: boolean;
+  /** The saved on/off switch. */
+  enabled?: boolean | null;
+  /** Whether the access point is up; null when the node could not tell. */
+  running?: boolean | null;
   ssid?: string | null;
   channel?: number | null;
   interface?: string | null;

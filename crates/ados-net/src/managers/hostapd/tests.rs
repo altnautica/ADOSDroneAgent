@@ -35,6 +35,27 @@ fn short_id_takes_four_hex_uppercased_and_pads() {
     assert_eq!(short_id("ggggde12"), "DE12");
 }
 
+/// The daemon starts on the saved name and channel, so a change made before a
+/// restart is still on the air after it.
+#[test]
+fn a_manager_starts_on_the_saved_settings() {
+    let settings = |ssid: &str, channel| ados_config::hotspot::HotspotSettings {
+        ssid: ssid.to_string(),
+        channel,
+        ..Default::default()
+    };
+    let runner = Arc::new(ScriptedRunner::new());
+    let m = HostapdManager::new("58c27faf", &settings("ADOS-GS-FIELD", 11), runner.clone());
+    assert_eq!((m.ssid(), m.channel()), ("ADOS-GS-FIELD", 11));
+    // A template, a foreign name, an over-long one or an unusable channel falls
+    // back to what the access point can run.
+    let long = format!("ADOS-GS-{}", "x".repeat(25));
+    for (ssid, channel) in [("ADOS-{device_id}", 36), ("Home", 0), (&long, -1), ("", 14)] {
+        let m = HostapdManager::new("58c27faf", &settings(ssid, channel), runner.clone());
+        assert_eq!((m.ssid(), m.channel()), ("ADOS-GS-58C2", 6), "{ssid:?}");
+    }
+}
+
 #[test]
 fn concurrent_first_boot_generation_converges_on_one_value() {
     // Several processes resolve this on a fresh boot — the native AP
@@ -283,6 +304,7 @@ async fn apply_ap_config_writes_passphrase_0600_with_trailing_newline() {
     // write_config writes the two confs; restart is one systemctl call.
     let mut m = mgr(dir.path(), "58c27faf", runner.clone());
     m.ensure_passphrase();
+    runner.push(active());
     let ok = m.apply_ap_config(None, Some("new-secret"), None).await;
     assert!(ok);
     let pw = std::fs::read_to_string(dir.path().join("ap-passphrase")).unwrap();
@@ -300,16 +322,39 @@ async fn apply_ap_config_writes_passphrase_0600_with_trailing_newline() {
         .any(|c| c.contains(&"restart".to_string())));
 }
 
+/// `systemctl is-active` on a running unit.
+fn active() -> CmdOut {
+    CmdOut {
+        rc: 0,
+        stdout: "active\n".to_string(),
+        stderr: String::new(),
+    }
+}
+
 #[tokio::test]
 async fn apply_ap_config_reports_a_failed_hostapd_restart() {
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
     let mut m = mgr(dir.path(), "58c27faf", runner.clone());
     m.ensure_passphrase();
-    // The restart is the first command the apply runs.
+    runner.push(active());
     runner.push(CmdOut::failed(1, "Job for hostapd.service failed"));
     assert!(!m.apply_ap_config(None, Some("new-secret"), None).await);
-    assert_eq!(runner.recorded().len(), 1);
+    assert_eq!(runner.recorded().len(), 2);
+}
+
+/// A restart starts a stopped unit, so an access point that is switched off or
+/// stood down for a client uplink must not be restarted onto new settings.
+#[tokio::test]
+async fn apply_ap_config_leaves_a_stopped_ap_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let runner = Arc::new(ScriptedRunner::new());
+    let mut m = mgr(dir.path(), "58c27faf", runner.clone());
+    m.ensure_passphrase();
+    runner.push(CmdOut::failed(3, "inactive"));
+    assert!(m.apply_ap_config(Some("ADOS-GS-NEW"), None, Some(11)).await);
+    assert_eq!(runner.recorded().len(), 1, "only the state was asked");
+    assert_eq!((m.ssid(), m.channel()), ("ADOS-GS-NEW", 11));
 }
 
 #[tokio::test]

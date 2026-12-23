@@ -125,7 +125,10 @@ pub fn build_router(state: FrontState, hid_native: bool) -> Router {
     router
         .fallback(non_native_fallback)
         .layer(axum::middleware::from_fn_with_state(
-            state.app.clone(),
+            crate::armed_guard::ArmedGuardState {
+                app: state.app.clone(),
+                vehicle: state.vehicle_armed.clone(),
+            },
             crate::armed_guard::armed_guard,
         ))
         .layer(axum::middleware::from_fn_with_state(

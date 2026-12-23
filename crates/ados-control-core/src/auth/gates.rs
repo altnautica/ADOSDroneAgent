@@ -132,6 +132,27 @@ pub const RELAY_CONFIG_WRITE_PATH: &str = "/api/config";
 /// trust-root keys.
 pub use ados_protocol::pairing_posture::relay_config_key_forbidden;
 
+/// Whether a relayed `PUT /api/config` body writes only keys the relay may
+/// write: the single `{key, value}` form, or every entry of `{changes: [...]}`.
+/// A body naming no key, or an entry without one, is refused.
+pub fn relay_config_write_allowed(body: &serde_json::Value) -> bool {
+    let allowed = |write: &serde_json::Value| {
+        write
+            .get("key")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|key| !relay_config_key_forbidden(key))
+    };
+    match body.get("changes") {
+        None => allowed(body),
+        Some(changes) => {
+            (body.get("key").is_none() || allowed(body))
+                && changes
+                    .as_array()
+                    .is_some_and(|c| !c.is_empty() && c.iter().all(allowed))
+        }
+    }
+}
+
 /// The PIN login paths: public, but charged to the caller's request budget at
 /// the edge, since they are the public paths a guesser loops on.
 pub fn is_pin_login(path: &str) -> bool {

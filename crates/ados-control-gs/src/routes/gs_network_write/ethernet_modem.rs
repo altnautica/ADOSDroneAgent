@@ -111,6 +111,7 @@ pub async fn put_network_ethernet(
 /// manager (which persists in GB).
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ModemConfigUpdate {
+    /// An empty string clears the APN, so the carrier's is detected again.
     #[serde(default)]
     pub apn: Option<String>,
     #[serde(default)]
@@ -135,8 +136,8 @@ pub async fn put_network_modem(
     Json(update): Json<ModemConfigUpdate>,
 ) -> crate::routes::wire::Reply<crate::routes::gs_network::ModemView> {
     // The APN is spliced into an AT command line on the modem's fallback path,
-    // so only the APN charset is ever forwarded.
-    if let Some(apn) = update.apn.as_deref() {
+    // so only the APN charset is ever forwarded. An empty one clears it.
+    if let Some(apn) = update.apn.as_deref().filter(|a| !a.is_empty()) {
         if let Err(msg) = ados_net::managers::validate_apn(apn) {
             return Err(ados_control_core::routes::error::coded(
                 StatusCode::BAD_REQUEST,

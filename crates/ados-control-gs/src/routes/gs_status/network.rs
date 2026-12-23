@@ -119,11 +119,9 @@ pub(super) fn network_view_compose(
     }
 }
 
-/// The resolved AP SSID from config, the way `ados-net`'s `build_ssid`
-/// resolves it: honour a configured `network.hotspot.ssid` only when it is
-/// non-empty, carries no `{device_id}` placeholder, and already starts with
-/// `ADOS-GS-`; otherwise build `ADOS-GS-<first 4 hex of device_id, uppercased,
-/// zero-padded>`. The device id resolves against the identity file `identity`.
+/// The resolved AP SSID from config, by the rule the AP owner broadcasts under
+/// ([`ados_net::managers::resolve_ssid`]). The device id resolves against the
+/// identity file `identity`.
 pub(super) fn ap_ssid_from_config(cfg: &Value, identity: &std::path::Path) -> String {
     let configured = cfg
         .get("network")
@@ -138,34 +136,8 @@ pub(super) fn ap_ssid_from_config(cfg: &Value, identity: &std::path::Path) -> St
         .filter(|v| v.is_object())
         .and_then(|v| v.get("device_id"))
         .and_then(Value::as_str);
-    resolve_ap_ssid(
+    ados_net::managers::resolve_ssid(
         configured,
         &ados_protocol::identity::device_id_at(identity, configured_id),
     )
-}
-
-/// Resolve the AP SSID exactly as the live AP owner does (`ados-net`'s
-/// configured-SSID gate + `build_ssid`): a configured SSID is
-/// honoured only when it is non-empty, has no `{device_id}` placeholder, and
-/// already starts with `ADOS-GS-`; otherwise build `ADOS-GS-<short_id>`.
-pub(super) fn resolve_ap_ssid(configured: &str, device_id: &str) -> String {
-    if !configured.is_empty()
-        && !configured.contains("{device_id}")
-        && configured.starts_with("ADOS-GS-")
-    {
-        return configured.to_string();
-    }
-    format!("ADOS-GS-{}", short_id(device_id))
-}
-
-/// The first 4 hex chars of the device id, uppercased, zero-padded to 4 when the
-/// id has fewer than 4 hex chars after stripping non-hex characters.
-pub(super) fn short_id(device_id: &str) -> String {
-    let hex_only: String = device_id.chars().filter(char::is_ascii_hexdigit).collect();
-    let padded = if hex_only.len() >= 4 {
-        hex_only
-    } else {
-        format!("{hex_only}0000")
-    };
-    padded.chars().take(4).collect::<String>().to_uppercase()
 }

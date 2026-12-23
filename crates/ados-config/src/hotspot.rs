@@ -1,5 +1,5 @@
-//! The access point's operator settings: the country it advertises, the
-//! configured passphrase and the configured interface.
+//! The access point's operator settings: the country it advertises, and the
+//! saved name, channel, passphrase and interface.
 //!
 //! hostapd's `country_code` was a hardcoded `IN` on every unit, while the
 //! radio's own regulatory reconciler defaults to `US` when no region is pinned.
@@ -26,10 +26,20 @@ struct Regulatory {
     region: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Hotspot {
-    password: String,
-    interface: String,
+/// The access point settings the operator saved (`network.hotspot`), as
+/// written: the AP manager decides which of them it can run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct HotspotSettings {
+    /// The network name; the default carries a `{device_id}` placeholder.
+    pub ssid: String,
+    pub channel: i64,
+    /// The passphrase; empty means "not set", which lets the AP manager
+    /// generate a per-unit value.
+    pub password: String,
+    /// The interface pin; empty means "not set", which lets the AP manager
+    /// resolve the interface by driver instead of by a name that is not stable
+    /// across boots.
+    pub interface: String,
 }
 
 /// Whether a string is a usable ISO country code for hostapd: exactly two
@@ -71,30 +81,22 @@ pub fn ap_country() -> Result<String, String> {
     ap_country_from(&ados_protocol::paths::config_path())
 }
 
-/// The operator's configured hotspot passphrase (`network.hotspot.password`),
-/// trimmed. Empty means "not set", which lets the AP manager fall through to
-/// generating a per-unit value.
-pub fn hotspot_password_from(path: &Path) -> Result<String, String> {
-    let hotspot: Hotspot = crate::schema::load_slice(path, "/network/hotspot")?;
-    Ok(hotspot.password.trim().to_string())
+/// The operator's saved access point settings, their text trimmed.
+pub fn hotspot_settings_from(path: &Path) -> Result<HotspotSettings, String> {
+    let mut hotspot: HotspotSettings = crate::schema::load_slice(path, "/network/hotspot")?;
+    for text in [
+        &mut hotspot.ssid,
+        &mut hotspot.password,
+        &mut hotspot.interface,
+    ] {
+        *text = text.trim().to_string();
+    }
+    Ok(hotspot)
 }
 
-/// [`hotspot_password_from`] on the agent's config file.
-pub fn hotspot_password() -> Result<String, String> {
-    hotspot_password_from(&ados_protocol::paths::config_path())
-}
-
-/// The operator's configured AP interface (`network.hotspot.interface`),
-/// trimmed. Empty means "not set", which lets the AP manager resolve the
-/// interface by driver instead of by a name that is not stable across boots.
-pub fn ap_interface_from(path: &Path) -> Result<String, String> {
-    let hotspot: Hotspot = crate::schema::load_slice(path, "/network/hotspot")?;
-    Ok(hotspot.interface.trim().to_string())
-}
-
-/// [`ap_interface_from`] on the agent's config file.
-pub fn ap_interface() -> Result<String, String> {
-    ap_interface_from(&ados_protocol::paths::config_path())
+/// [`hotspot_settings_from`] on the agent's config file.
+pub fn hotspot_settings() -> Result<HotspotSettings, String> {
+    hotspot_settings_from(&ados_protocol::paths::config_path())
 }
 
 #[cfg(test)]
@@ -160,13 +162,21 @@ mod tests {
 
     #[test]
     fn hotspot_settings_are_read_trimmed_and_empty_when_unset() {
-        let text = "network:\n  hotspot:\n    password: ' secret '\n    interface: wlan1\n";
+        let text = "network:\n  hotspot:\n    password: ' secret '\n    interface: wlan1\n    \
+                    ssid: ADOS-GS-FIELD\n    channel: 11\n";
         assert_eq!(
-            with_config(text, hotspot_password_from).as_deref(),
-            Ok("secret")
+            with_config(text, hotspot_settings_from),
+            Ok(HotspotSettings {
+                ssid: "ADOS-GS-FIELD".to_string(),
+                channel: 11,
+                password: "secret".to_string(),
+                interface: "wlan1".to_string(),
+            })
         );
-        assert_eq!(with_config(text, ap_interface_from).as_deref(), Ok("wlan1"));
-        assert_eq!(with_config("", hotspot_password_from).as_deref(), Ok(""));
-        assert_eq!(with_config("", ap_interface_from).as_deref(), Ok(""));
+        let unset = with_config("", hotspot_settings_from).unwrap();
+        assert_eq!(
+            (unset.password.as_str(), unset.interface.as_str()),
+            ("", "")
+        );
     }
 }

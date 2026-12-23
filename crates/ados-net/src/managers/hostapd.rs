@@ -40,7 +40,9 @@ const AP_CHANNELS_G: std::ops::RangeInclusive<u32> = 1..=13;
 /// config is logged by the reader and reads as "not pinned", so the interface
 /// resolves by driver as it does on an unconfigured box.
 pub fn configured_ap_interface() -> String {
-    ados_config::hotspot::ap_interface().unwrap_or_default()
+    ados_config::hotspot::hotspot_settings()
+        .unwrap_or_default()
+        .interface
 }
 
 /// The country hostapd advertises. A malformed `network.regulatory` or an
@@ -196,9 +198,39 @@ pub fn short_id(device_id: &str) -> String {
     padded[..4].to_uppercase()
 }
 
+/// What every ground-station access point's name starts with.
+pub const AP_SSID_PREFIX: &str = "ADOS-GS-";
+
+/// The AP channel when none usable is configured.
+pub const DEFAULT_AP_CHANNEL: u32 = 6;
+
 /// The AP SSID for a device id (`ADOS-GS-<short_id>`).
 pub fn build_ssid(device_id: &str) -> String {
-    format!("ADOS-GS-{}", short_id(device_id))
+    format!("{AP_SSID_PREFIX}{}", short_id(device_id))
+}
+
+/// `configured` when the access point broadcasts it as written: a valid SSID
+/// with the ground-station prefix and no `{device_id}` placeholder.
+pub fn honoured_ssid(configured: &str) -> Option<&str> {
+    let usable = configured.starts_with(AP_SSID_PREFIX)
+        && !configured.contains("{device_id}")
+        && validate_ap_settings(Some(configured), None, None).is_ok();
+    usable.then_some(configured)
+}
+
+/// The SSID the access point runs under: the configured one when it is honoured,
+/// else the built one.
+pub fn resolve_ssid(configured: &str, device_id: &str) -> String {
+    honoured_ssid(configured).map_or_else(|| build_ssid(device_id), str::to_string)
+}
+
+/// The channel the access point runs on: the configured one when `hw_mode=g`
+/// allows it, else the default.
+pub fn resolve_channel(configured: i64) -> u32 {
+    u32::try_from(configured)
+        .ok()
+        .filter(|c| AP_CHANNELS_G.contains(c))
+        .unwrap_or(DEFAULT_AP_CHANNEL)
 }
 
 /// Manages hostapd + dnsmasq for the ground-station AP. One per agent;
@@ -231,26 +263,23 @@ pub struct HostapdManager {
 }
 
 impl HostapdManager {
-    /// Manager with canonical paths. `ssid` defaults to `ADOS-GS-<short_id>`
-    /// when `None`; channel defaults to 6 elsewhere (pass it explicitly).
+    /// Manager with canonical paths, starting on the operator's saved settings.
     pub fn new(
         device_id: &str,
-        ssid: Option<String>,
-        channel: u32,
-        configured_passphrase: String,
+        settings: &ados_config::hotspot::HotspotSettings,
         runner: Arc<dyn CmdRunner>,
     ) -> Self {
         let mut m = Self::with_paths(
             device_id,
-            ssid,
-            channel,
-            configured_passphrase,
+            Some(resolve_ssid(&settings.ssid, device_id)),
+            resolve_channel(settings.channel),
+            settings.password.clone(),
             runner,
             PathBuf::from(crate::paths::HOSTAPD_CONF_PATH),
             PathBuf::from(crate::paths::DNSMASQ_CONF_PATH),
             PathBuf::from(crate::paths::AP_PASSPHRASE_PATH),
         );
-        m.resolve_interface(&configured_ap_interface());
+        m.resolve_interface(&settings.interface);
         m
     }
 

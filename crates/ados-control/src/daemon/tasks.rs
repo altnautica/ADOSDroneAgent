@@ -208,8 +208,13 @@ where
     // config write, performed only while no armed aircraft rides the link (the
     // drone judges its own FC, a ground station the drone it relays). Drone and
     // ground station alike, each restarting its own radio unit.
+    let vehicle_armed = crate::armed_judgement::VehicleArmed::default();
     if matches!(profile.as_str(), "drone" | "ground-station") {
-        crate::routes::radio_fleet_apply::spawn_applier(state.clone(), is_ground_station);
+        crate::routes::radio_fleet_apply::spawn_applier(
+            state.clone(),
+            vehicle_armed.clone(),
+            is_ground_station,
+        );
     }
 
     // Build the relay-proxy caller on ground-station-profile nodes only. The
@@ -295,7 +300,7 @@ where
     // The Unix edge: the bare Router, no auth. The LAN edge: the same Router
     // wrapped with the rate-limit + auth layer keyed on the shared pairing
     // reader (so a route and the gate read one short-TTL-cached posture).
-    let front = crate::front::FrontState::new(state);
+    let front = crate::front::FrontState::new(state).with_vehicle_armed(vehicle_armed);
     let unix_router = unix_app(build_router(front.clone(), hid_native));
     let tcp_router = tcp_app(
         build_router(front, hid_native),

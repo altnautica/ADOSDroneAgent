@@ -289,16 +289,23 @@ async fn configure_always_writes_the_enabled_flag() {
     assert_eq!(out["enabled"], true);
 }
 
+/// Emptying the field goes back to detecting the carrier's APN.
+#[tokio::test]
+async fn configure_clears_the_apn_when_it_is_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = mgr(Arc::new(DisabledDbus), dir.path());
+    m.configure(Some("jionet"), None, Some(true)).await.unwrap();
+    m.configure(Some(""), None, None).await.unwrap();
+    assert_eq!(m.configured_apn().await, "auto");
+    let body = std::fs::read_to_string(dir.path().join("ground-station-modem.json")).unwrap();
+    assert_eq!(body, r#"{"enabled": true}"#);
+}
+
 #[tokio::test]
 async fn configure_refuses_an_apn_that_could_splice_at_commands() {
     let dir = tempfile::tempdir().unwrap();
     let m = mgr(Arc::new(DisabledDbus), dir.path());
-    for bad in [
-        "inet\"\r\nAT+CFUN=0",
-        "",
-        "has space",
-        "a".repeat(64).as_str(),
-    ] {
+    for bad in ["inet\"\r\nAT+CFUN=0", "has space", "a".repeat(64).as_str()] {
         assert!(m.configure(Some(bad), None, None).await.is_err(), "{bad:?}");
     }
     assert!(!dir.path().join("ground-station-modem.json").exists());

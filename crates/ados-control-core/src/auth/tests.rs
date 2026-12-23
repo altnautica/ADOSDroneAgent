@@ -619,3 +619,27 @@ fn relayed_config_writes_refuse_trust_root_keys() {
         assert!(!relay_config_key_forbidden(key), "{key}");
     }
 }
+
+/// A relayed write of several keys is refused when any one is a trust root.
+#[test]
+fn a_relayed_config_write_is_judged_on_every_key_it_names() {
+    use serde_json::json;
+    let secret = json!({"key": "security.hmac_secret", "value": "x"});
+    let plain = json!({"key": "ui.theme", "value": "dark"});
+    assert!(relay_config_write_allowed(&plain));
+    assert!(relay_config_write_allowed(
+        &json!({"changes": [plain, plain]})
+    ));
+    for refused in [
+        secret.clone(),
+        json!({"changes": [plain, secret]}),
+        json!({"key": "ui.theme", "value": "dark", "changes": [secret]}),
+        json!({"key": "security.hmac_secret", "value": "x", "changes": [plain]}),
+        json!({"changes": [plain, {"value": 1}]}),
+        json!({"changes": []}),
+        json!({"changes": {"key": "ui.theme"}}),
+        json!({}),
+    ] {
+        assert!(!relay_config_write_allowed(&refused), "{refused}");
+    }
+}

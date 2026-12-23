@@ -31,7 +31,9 @@
 //! While the vehicle is armed each one answers `409` with
 //! `{"error":"E_ARMED","message":"Vehicle is armed","override":"force"}` unless
 //! the caller sets the override: `"force": true` in the JSON body, or
-//! `?force=1` in the query (the form for bodiless methods).
+//! `?force=1` in the query (the form for bodiless methods). The two Wi-Fi join
+//! routes take only the query form: their own body `force` answers a different
+//! question (take the radio from the access point), so it never overrides.
 //!
 //! The guard is one router layer, so it covers the routes this process serves
 //! natively and the ones it proxies to the residual API alike, and it runs
@@ -41,7 +43,8 @@
 //! the query carries no override, and it is forwarded unchanged.
 //!
 //! The armed source is the router's vehicle-state snapshot, judged by
-//! [`vehicle_treated_as_armed`]: a snapshot older than
+//! [`crate::armed_judgement::VehicleArmed`]: on a ground station the drone it
+//! relays, elsewhere the node's own flight controller. A snapshot older than
 //! [`ados_protocol::armed::ARMED_STATE_MAX_AGE`],
 //! or none at all, proves nothing about the vehicle, so the node is then
 //! treated as armed. Profiles that carry no vehicle (no MAVLink router runs
@@ -55,9 +58,17 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
-use ados_protocol::armed::vehicle_treated_as_armed;
-
 use ados_control_core::state::AppState;
+
+use crate::armed_judgement::VehicleArmed;
+
+/// What the layer reads: the node's state, and the armed judgement it shares
+/// with the radio applier.
+#[derive(Clone)]
+pub struct ArmedGuardState {
+    pub app: AppState,
+    pub vehicle: VehicleArmed,
+}
 
 /// The largest body the guard reads to look for the override. Every guarded
 /// route takes a small JSON object.
@@ -181,7 +192,18 @@ fn turns_on(value: &Value) -> bool {
     ados_config::schema::coerce(value, &Value::Bool(false)) == Ok(Value::Bool(true))
 }
 
+/// Whether a config write touches a guarded key: the single `{key, value}`
+/// form, or any entry of the `{changes: [...]}` form. The body itself is judged
+/// either way, so a body mixing the two hides nothing.
 fn config_body_is_guarded(body: &Value) -> bool {
+    config_write_is_guarded(body)
+        || body
+            .get("changes")
+            .and_then(Value::as_array)
+            .is_some_and(|changes| changes.iter().any(config_write_is_guarded))
+}
+
+fn config_write_is_guarded(body: &Value) -> bool {
     GUARDED_CONFIG_KEYS
         .iter()
         .any(|path| written_at(body, path).is_some())
@@ -315,19 +337,15 @@ fn query_forces(query: Option<&str>) -> bool {
     })
 }
 
+/// The routes whose body `force` is their own option, not the armed override.
+const BODY_FORCE_IS_NOT_THE_OVERRIDE: &[&str] = &[
+    "/api/v1/network/client/join",
+    "/api/v1/ground-station/network/client/join",
+];
+
 /// Whether a parsed JSON body carries `"force": true`.
 fn body_forces(body: Option<&Value>) -> bool {
     body.and_then(|v| v.get("force").and_then(Value::as_bool)) == Some(true)
-}
-
-/// Whether this node's profile carries a vehicle (and so runs the router whose
-/// state the guard reads). The profile comes from the cached config snapshot,
-/// so a guarded request does not parse `config.yaml` on the reactor.
-fn profile_has_vehicle(state: &AppState) -> bool {
-    matches!(
-        ados_control_core::vehicle_guard::node_profile(state).as_str(),
-        "drone" | "ground-station"
-    )
 }
 
 /// The refusal every guarded action answers while armed.
@@ -344,7 +362,11 @@ pub fn armed_refusal() -> Response {
 }
 
 /// The router layer. See the module docs.
-pub async fn armed_guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
+pub async fn armed_guard(
+    State(guard): State<ArmedGuardState>,
+    request: Request,
+    next: Next,
+) -> Response {
     let raw_path = request.uri().path();
     let path =
         ados_control_core::auth::decision_path(raw_path).unwrap_or_else(|_| raw_path.to_string());
@@ -356,10 +378,22 @@ pub async fn armed_guard(State(state): State<AppState>, request: Request, next: 
     if query_forces(request.uri().query()) {
         return next.run(request).await;
     }
-    if !vehicle_treated_as_armed(state.state.snapshot_at()) || !profile_has_vehicle(&state) {
+    // The profile comes from the cached config snapshot, so a guarded request
+    // does not parse `config.yaml` on the reactor.
+    let ground_station = match ados_control_core::vehicle_guard::node_profile(&guard.app).as_str() {
+        "drone" => false,
+        "ground-station" => true,
+        // No vehicle here, so no router whose state could name one.
+        _ => return next.run(request).await,
+    };
+    if !guard
+        .vehicle
+        .refuses(ground_station, guard.app.state.snapshot_at())
+    {
         return next.run(request).await;
     }
 
+    let body_may_override = !BODY_FORCE_IS_NOT_THE_OVERRIDE.contains(&trim_trailing_slash(&path));
     let (parts, body) = request.into_parts();
     let bytes = match axum::body::to_bytes(body, OVERRIDE_BODY_LIMIT).await {
         Ok(bytes) => bytes,
@@ -377,7 +411,7 @@ pub async fn armed_guard(State(state): State<AppState>, request: Request, next: 
         (Some(_), None) => false,
         (None, _) => true,
     };
-    if rule_matches && !body_forces(parsed.as_ref()) {
+    if rule_matches && !(body_may_override && body_forces(parsed.as_ref())) {
         return armed_refusal();
     }
     next.run(Request::from_parts(parts, Body::from(bytes)))

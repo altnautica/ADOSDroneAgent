@@ -10,6 +10,8 @@ use axum::extract::FromRef;
 
 use ados_control_core::state::AppState;
 
+use crate::armed_judgement::VehicleArmed;
+
 use ados_control_flight::routes::camera_mavlink::{CameraState, MavlinkCameras};
 use ados_control_flight::routes::vision_models::VisionModelsState;
 use ados_control_flight::vision_models::{deliver_manifest_models, ModelEnv, ModelManager};
@@ -29,6 +31,8 @@ pub struct FrontState {
     pub mavlink_cameras: MavlinkCameras,
     /// The vision model cache the `/api/vision/models*` routes share.
     pub vision_models: ModelManager,
+    /// The armed judgement the interlock asks.
+    pub vehicle_armed: VehicleArmed,
 }
 
 impl FrontState {
@@ -41,8 +45,16 @@ impl FrontState {
                 .with_model_delivery(model_delivery(&app)),
             mavlink_cameras: MavlinkCameras::default(),
             vision_models: ModelManager::new(),
+            vehicle_armed: VehicleArmed::default(),
             app,
         }
+    }
+
+    /// Share the armed judgement another task already feeds (the daemon hands
+    /// the radio applier's here).
+    pub fn with_vehicle_armed(mut self, vehicle_armed: VehicleArmed) -> Self {
+        self.vehicle_armed = vehicle_armed;
+        self
     }
 
     /// Replace the plugin lifecycle (a test points it at a tempdir layout).

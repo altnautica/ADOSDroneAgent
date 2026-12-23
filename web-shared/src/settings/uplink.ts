@@ -121,7 +121,7 @@ export function legStates(net: GsNetworkView | null): LegState[] {
   const ap = net?.ap ?? null;
   const apLeg: LegState = (() => {
     const base = { leg: "ap" as const, active: active === "ap" };
-    if (!ap || typeof ap.enabled !== "boolean") return { ...base, state: NOT_REPORTED, known: false, detail: null };
+    if (!ap || typeof ap.running !== "boolean") return { ...base, state: NOT_REPORTED, known: false, detail: null };
     if (ap.standing_down === true) {
       return {
         ...base,
@@ -130,7 +130,7 @@ export function legStates(net: GsNetworkView | null): LegState[] {
         detail: ap.ssid ?? null,
       };
     }
-    return ap.enabled
+    return ap.running
       ? { ...base, state: { key: "uplink.state.broadcasting" }, known: true, detail: ap.ssid ?? null }
       : { ...base, state: { key: "uplink.state.off" }, known: true, detail: null };
   })();

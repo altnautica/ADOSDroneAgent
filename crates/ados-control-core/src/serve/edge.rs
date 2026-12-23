@@ -216,18 +216,14 @@ pub(super) async fn tcp_edge(
                 "Config write body too large.",
             );
         };
-        let key = serde_json::from_slice::<serde_json::Value>(&bytes)
-            .ok()
-            .and_then(|v| v.get("key").and_then(|k| k.as_str()).map(str::to_string));
-        match key {
-            Some(key) if !auth::relay_config_key_forbidden(&key) => {}
-            other => {
-                tracing::warn!(key = ?other, "relay_config_key_refused");
-                return detail(
-                    StatusCode::FORBIDDEN,
-                    "This config key cannot be written over the radio relay.",
-                );
-            }
+        let allowed = serde_json::from_slice::<serde_json::Value>(&bytes)
+            .is_ok_and(|write| auth::relay_config_write_allowed(&write));
+        if !allowed {
+            tracing::warn!("relay_config_key_refused");
+            return detail(
+                StatusCode::FORBIDDEN,
+                "This config key cannot be written over the radio relay.",
+            );
         }
         request = Request::from_parts(parts, Body::from(bytes));
     }

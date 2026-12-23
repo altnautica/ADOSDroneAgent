@@ -19,11 +19,19 @@ describe("legStates", () => {
     const legs = legStates({
       wifi_client: { connected: true, ssid: "field", signal: 70, ip: "10.0.0.5" },
       modem_4g: { enabled: true, state: "registered", percent: 42.4 },
-      ap: { enabled: true, standing_down: true, ssid: "node-ap" },
+      ap: { enabled: true, running: false, standing_down: true, ssid: "node-ap" },
     });
     expect(legs[1]).toMatchObject({ known: true, detail: "field · 70% · 10.0.0.5" });
     expect(legs[2]).toMatchObject({ state: { raw: "registered" }, detail: "42%" });
     expect(legs[4].state).toEqual({ key: "uplink.state.standingDown", params: { reason: null } });
+  });
+
+  it("reads the access point's running state, not its saved switch", () => {
+    const ap = (running: boolean | null) =>
+      legStates({ ap: { enabled: true, running, ssid: "node-ap" } })[4];
+    expect(ap(true)?.state).toEqual({ key: "uplink.state.broadcasting" });
+    expect(ap(false)?.state).toEqual({ key: "uplink.state.off" });
+    expect(ap(null)?.known).toBe(false);
   });
 
   it("renders the live Ethernet leg the API reports", () => {

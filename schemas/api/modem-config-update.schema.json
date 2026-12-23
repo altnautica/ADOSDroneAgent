@@ -4,6 +4,7 @@
   "properties": {
     "apn": {
       "default": null,
+      "description": "An empty string clears the APN, so the carrier's is detected again.",
       "type": [
         "string",
         "null"

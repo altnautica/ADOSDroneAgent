@@ -214,11 +214,13 @@ impl HostapdManager {
         Ok(())
     }
 
-    /// Idempotent update. Restarts hostapd only when something changed. A
-    /// passphrase update overwrites `/etc/ados/ap-passphrase` (0600 + trailing
-    /// newline). `false` when the settings are refused, a write fails, or the
-    /// hostapd restart does not succeed: the new settings are then on disk but
-    /// not on the air, and the caller must not report them as applied.
+    /// Idempotent update. Restarts hostapd only when something changed and it
+    /// is running; an access point that is down (switched off, or stood down for
+    /// a client uplink) stays down and starts on the new settings. A passphrase
+    /// update overwrites `/etc/ados/ap-passphrase` (0600 + trailing newline).
+    /// `false` when the settings are refused, a write fails, or the hostapd
+    /// restart does not succeed: the new settings are then on disk but not on
+    /// the air, and the caller must not report them as applied.
     pub async fn apply_ap_config(
         &mut self,
         ssid: Option<&str>,
@@ -258,6 +260,10 @@ impl HostapdManager {
             }
         }
         if !changed {
+            return true;
+        }
+        if !self.is_running().await {
+            info!(ssid = %self.ssid, channel = self.channel, "ap_config_kept_for_next_start");
             return true;
         }
         if let Err(exc) = self.write_config() {

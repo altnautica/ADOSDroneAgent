@@ -22,7 +22,7 @@
           "type": "array"
         },
         "enabled": {
-          "description": "The hostapd unit's state; `null` when the probe got no answer.",
+          "description": "The saved on/off switch; `null` beside `configError`.",
           "type": [
             "boolean",
             "null"
@@ -43,6 +43,7 @@
           ]
         },
         "running": {
+          "description": "Whether the hostapd unit runs; `null` when the probe got no answer.",
           "type": [
             "boolean",
             "null"

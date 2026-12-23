@@ -21,7 +21,7 @@
 //!   `{"op":...}` request to the `ados-net` command socket at
 //!   `/run/ados/wifi-cmd.sock`; the daemon applies it through the SAME live
 //!   manager it owns and replies with the manager-truth view, which the front
-//!   returns. The AP route additionally persists the channel/ssid, and the
+//!   returns. The AP route saves the name, channel and on/off switch, and the
 //!   share-uplink route the flag, to the agent config (the daemon owns the radio
 //!   and firewall; the REST layer owns the config-file persist that survives a
 //!   reboot).
@@ -56,17 +56,21 @@ use serde_json::{json, Map, Value};
 use ados_control_core::config_store::{section, section_path, update_config};
 use ados_control_core::state::AppState;
 
+mod ap;
 mod ethernet_modem;
-mod priority_ap;
+mod priority;
 mod share_uplink;
 
+pub use ap::put_network_ap;
+#[cfg(test)]
+use ap::*;
 pub use ethernet_modem::put_network_ethernet;
 pub use ethernet_modem::put_network_modem;
 #[cfg(test)]
 use ethernet_modem::*;
-pub use priority_ap::put_network_ap;
-pub use priority_ap::put_network_priority;
-use priority_ap::*;
+pub use priority::put_network_priority;
+#[cfg(test)]
+use priority::*;
 pub use share_uplink::put_network_share_uplink;
 #[cfg(test)]
 use share_uplink::*;
@@ -196,19 +200,6 @@ fn command_in_progress(code: &str) -> Response {
         StatusCode::GATEWAY_TIMEOUT,
         code,
         "The Wi-Fi change is still in progress. Poll /api/v1/ground-station/network for the result.",
-    )
-}
-
-/// Check the AP settings before they reach the daemon, with the same rules the
-/// daemon applies before they reach `hostapd.conf`: SSID 1-32 bytes with no
-/// control characters, passphrase 8-63 printable ASCII, channel 1-13. An empty
-/// string means "unchanged", as it does to the daemon.
-fn validate_ap_update(update: &ApUpdate) -> Result<(), String> {
-    let channel = update.channel.map(|c| u32::try_from(c).unwrap_or(0));
-    ados_net::managers::validate_ap_settings(
-        update.ssid.as_deref().filter(|s| !s.is_empty()),
-        update.passphrase.as_deref().filter(|p| !p.is_empty()),
-        channel,
     )
 }
 

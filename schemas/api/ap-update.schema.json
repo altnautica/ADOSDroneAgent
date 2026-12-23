@@ -19,6 +19,7 @@
     },
     "passphrase": {
       "default": null,
+      "description": "Write-only: no read returns it. An empty string means \"unchanged\".",
       "type": [
         "string",
         "null"
@@ -26,6 +27,7 @@
     },
     "ssid": {
       "default": null,
+      "description": "Starts with `ADOS-GS-`; an empty string means \"unchanged\".",
       "type": [
         "string",
         "null"

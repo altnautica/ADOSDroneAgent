@@ -10,7 +10,8 @@
 //!   `config.yaml`, unknown keys ignored, as the model ignores them), plus
 //!   `agent.board_override` from the board-override file beside the config.
 //!   Every `x-secret` field that holds a value is replaced with `***`.
-//! * **Write.** One dotted key at a time. The key must name a field in the
+//! * **Write.** One dotted key (`{key, value}`) or several (`{changes: [{key,
+//!   value}]}`), judged whole before one write. A key must name a field in the
 //!   schema; a string value is coerced to the field's current type (text callers
 //!   can only send strings); the result is validated against the field's schema
 //!   (type, enum, bounds), then the whole resulting config against the model's
@@ -34,26 +35,28 @@
 //! 200 `{"error": "Invalid value: …"}`, a value the field rejects is a 422
 //! `E_VALIDATION`, a value that breaks a cross-field rule is a 422 `{"error":
 //! "E_INVALID", "field", "message"}`, and writing the `***` sentinel to a
-//! secret is a 400 `E_REDACTED_SENTINEL`.
+//! secret is a 400 `E_REDACTED_SENTINEL`. A `changes` write answers `{status:
+//! "ok", changes: [{key, value}], persisted: true}`; one refused entry refuses
+//! all of it with a 4xx that names the entry, and nothing is written.
 
 use std::path::Path;
 use std::sync::LazyLock;
 
-use ados_config::schema::{self, coerce, properties, validate};
-use ados_config::side_effects;
+use ados_config::schema::{self, properties};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde::Deserialize;
 use serde_json::{json, Value};
 
-use ados_control_core::config_store::{section_path, update_config};
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;
 
 mod fleet;
-use fleet::fleet_write;
+mod write;
+pub use write::put_config;
+#[cfg(test)]
+pub(crate) use write::{put_changes_at, put_config_at, ConfigChange, ConfigUpdate};
 
 /// What a secret reads as when it holds a value.
 const REDACTED_SENTINEL: &str = "***";
@@ -215,237 +218,6 @@ fn read_config_at(config_path: &Path) -> Result<Value, String> {
     }
     redact(&mut config);
     Ok(config)
-}
-
-// ---------------------------------------------------------------------------
-// PUT /api/config
-// ---------------------------------------------------------------------------
-
-/// The `PUT /api/config` body: a dotted key and a scalar value.
-///
-/// `fleet_id` rides only with `video.wfb.fleet_slot`: the two make one fleet
-/// address, judged and written together (how a ground station delivers the
-/// address its registry holds for a drone it paired). With any other key it
-/// is refused.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ConfigUpdate {
-    pub key: String,
-    pub value: Value,
-    #[serde(default)]
-    pub fleet_id: Option<u16>,
-}
-
-/// `PUT /api/config` → `{status, key, value, persisted[, persist_error]}`.
-pub async fn put_config(
-    State(state): State<AppState>,
-    Json(update): Json<ConfigUpdate>,
-) -> Response {
-    let path = state.pairing_paths.config.clone();
-    let run_dir = state.paths.run_dir.clone();
-    // The blocking pass writes the file and the markers and records the unit
-    // commands; the commands then run here as bounded async probes, so a wedged
-    // `systemctl` never holds a reactor or blocking-pool thread.
-    let issued: std::sync::Arc<std::sync::Mutex<Vec<Vec<String>>>> = Default::default();
-    let record = std::sync::Arc::clone(&issued);
-    let write = move || {
-        let run = move |program: &str, args: &[&str]| {
-            let mut cmd = vec![program.to_string()];
-            cmd.extend(args.iter().map(|a| a.to_string()));
-            record.lock().unwrap_or_else(|p| p.into_inner()).push(cmd);
-            true
-        };
-        put_config_at(&path, &run_dir, &update, &run)
-    };
-    let resp = match tokio::task::spawn_blocking(write).await {
-        Ok(resp) => resp,
-        Err(e) => return detail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
-    };
-    let commands = std::mem::take(&mut *issued.lock().unwrap_or_else(|p| p.into_inner()));
-    for cmd in commands {
-        let Some((program, args)) = cmd.split_first() else {
-            continue;
-        };
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        if !ados_control_core::probe::status_only(
-            program,
-            &args,
-            ados_control_core::probe::PROBE_TIMEOUT,
-        )
-        .await
-        {
-            tracing::warn!(command = %cmd.join(" "), "config side-effect command failed");
-        }
-    }
-    resp
-}
-
-/// The write. `run` issues the side-effect commands; the enable markers live
-/// beside the config. A fleet-address write records the radio restart it owes
-/// under `run_dir` ([`crate::routes::radio_fleet_apply`]).
-pub(crate) fn put_config_at(
-    config_path: &Path,
-    run_dir: &Path,
-    update: &ConfigUpdate,
-    run: &dyn Fn(&str, &[&str]) -> bool,
-) -> Response {
-    let key = update.key.as_str();
-    if !matches!(
-        update.value,
-        Value::Bool(_) | Value::Number(_) | Value::String(_)
-    ) {
-        return detail(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "value must be a boolean, a number or a string",
-        );
-    }
-    let parts: Vec<&str> = key.split('.').collect();
-    let is_secret = SECRET_PATHS.iter().any(|p| p.iter().eq(parts.iter()));
-    if is_secret && update.value == json!(REDACTED_SENTINEL) {
-        return ados_control_core::routes::error::nested(
-            StatusCode::BAD_REQUEST,
-            json!({
-                "code": "E_REDACTED_SENTINEL",
-                "message": format!(
-                    "Refusing to write the redaction sentinel '{REDACTED_SENTINEL}' to secret path '{key}'. Submit the real value or omit this field from the PUT."
-                ),
-            }),
-        );
-    }
-
-    let Some(leaf) = schema::field(parts.iter().copied()) else {
-        return Json(json!({ "error": format!("Key not found: {key}") })).into_response();
-    };
-
-    let config = match schema::effective(config_path) {
-        Ok(config) => config,
-        Err(e) => return detail(StatusCode::SERVICE_UNAVAILABLE, e),
-    };
-    let current = parts
-        .iter()
-        .try_fold(&config, |n, k| n.get(*k))
-        .unwrap_or(&Value::Null);
-
-    let candidate = match coerce(&update.value, current) {
-        Ok(v) => v,
-        Err(e) => return Json(json!({ "error": format!("Invalid value: {e}") })).into_response(),
-    };
-    let value = match validate(leaf, &candidate) {
-        Ok(v) => v,
-        Err(messages) => {
-            return ados_control_core::routes::error::nested(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                json!({ "code": "E_VALIDATION", "key": key, "messages": messages }),
-            )
-        }
-    };
-
-    let mut next = config.clone();
-    if let Some(slot) = parts.iter().try_fold(&mut next, |n, k| n.get_mut(*k)) {
-        *slot = value.clone();
-    }
-    if let Some(rule) = refused_by(&config, &next) {
-        return (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            Json(json!({ "error": "E_INVALID", "field": rule.field, "message": rule.message })),
-        )
-            .into_response();
-    }
-    let fleet = match fleet_write(config_path, key, update.fleet_id, &config, &next) {
-        Ok(fleet) => fleet,
-        Err(message) => {
-            return (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "error": "E_INVALID", "field": key, "message": message })),
-            )
-                .into_response()
-        }
-    };
-
-    let yaml_value = match serde_norway::to_value(&value) {
-        Ok(v) => v,
-        Err(e) => return detail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
-    };
-    let (parents, last) = parts.split_at(parts.len() - 1);
-    let persisted = update_config(config_path, |root| {
-        let before = root.clone();
-        match fleet {
-            // Both halves of the address, as the bind writes them.
-            Some(f) => ados_supervisor::bind::keys::apply_fleet_fields(root, f.identity),
-            None => {
-                section_path(root, parents)
-                    .insert(serde_norway::Value::String(last[0].to_string()), yaml_value);
-            }
-        }
-        Ok((before, root.clone()))
-    });
-    // The route has no live-apply leg, so a value that did not reach the file
-    // took no effect at all: that is a server error, not a success.
-    match persisted {
-        Ok(write) => {
-            let mut body = json!({ "status": "ok", "key": key, "value": value, "persisted": true });
-            if let Some(fleet_id) = update.fleet_id {
-                body["fleet_id"] = json!(fleet_id);
-            }
-            if write.wrote {
-                let (before, after) = write.value;
-                run_side_effects(config_path, before, after, run);
-                if let Some(f) = fleet.filter(|f| f.usable) {
-                    let unit = crate::routes::radio_fleet_apply::radio_unit(f.ground_station);
-                    crate::routes::radio_fleet_apply::mark_pending(
-                        run_dir,
-                        f.identity.fleet_id,
-                        f.identity.fleet_slot,
-                        unit,
-                    );
-                    // The address is on disk; the radio moves onto it when the
-                    // vehicle is disarmed, and status says so until it has.
-                    body["radio_restart"] = json!("pending");
-                }
-            }
-            Json(body).into_response()
-        }
-        Err(e) => {
-            tracing::warn!(error = %e, key, "config write failed");
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({
-                    "status": "error",
-                    "key": key,
-                    "value": value,
-                    "persisted": false,
-                    "persist_error": e.to_string(),
-                })),
-            )
-                .into_response()
-        }
-    }
-}
-
-/// Mirror a landed write onto the markers and units. A document that does not
-/// convert to JSON (a non-string YAML key) is skipped rather than read as
-/// empty, which would remove every marker.
-fn run_side_effects(
-    config_path: &Path,
-    before: serde_norway::Mapping,
-    after: serde_norway::Mapping,
-    run: &dyn Fn(&str, &[&str]) -> bool,
-) {
-    let as_json = |m| serde_json::to_value(serde_norway::Value::Mapping(m));
-    let (Ok(old), Ok(new)) = (as_json(before), as_json(after)) else {
-        tracing::warn!("config side effects skipped: the document has a non-string key");
-        return;
-    };
-    let etc_dir = config_path.parent().unwrap_or(Path::new("."));
-    let report = side_effects::apply(&old, &new, etc_dir, run);
-    if !report.failures.is_empty() {
-        tracing::warn!(failures = ?report.failures, "config side effects partly failed");
-    } else if !report.commands.is_empty() || !report.markers_changed.is_empty() {
-        tracing::info!(
-            markers = ?report.markers_changed,
-            commands = ?report.commands,
-            "config side effects applied"
-        );
-    }
 }
 
 #[cfg(test)]

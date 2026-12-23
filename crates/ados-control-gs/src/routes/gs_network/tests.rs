@@ -13,8 +13,9 @@ fn network_aggregate_default_shape_is_the_golden_fixture() {
     // clients gated off.
     let ap = ap_view_compose(
         "ADOS-GS-0000",
-        AP_DEFAULT_CHANNEL,
+        DEFAULT_AP_CHANNEL,
         AP_IFACE,
+        false,
         Some(false),
         Vec::new(),
     );
@@ -60,6 +61,7 @@ fn ap_view_compose_running_shape_carries_gateway_and_clients() {
         "ADOS-GS-D9DB",
         6,
         "wlan0",
+        true,
         Some(true),
         vec!["dc:ea:e7:30:74:a6".to_string()],
     ));
@@ -75,98 +77,27 @@ fn ap_view_compose_running_shape_carries_gateway_and_clients() {
     assert_eq!(view, want);
 }
 
+/// The switch is the saved setting and `running` is what the radio does: an AP
+/// that is switched on and did not start reads on and not running, and an
+/// unanswered probe leaves only the running state unknown.
 #[test]
-fn ap_view_compose_not_running_gates_the_gateway_and_clients() {
-    // A down AP reports enabled + running false, keeps the resolved SSID +
-    // channel + interface, and gates the gateway to null + the clients to the
-    // empty list (the manager's status reports the gateway only when up).
-    let view = json!(ap_view_compose(
-        "ADOS-GS-ABCD",
-        11,
-        "wlan0",
-        Some(false),
-        Vec::new()
-    ));
-    assert_eq!(view["enabled"], json!(false));
-    assert_eq!(view["running"], json!(false));
-    assert_eq!(view["ssid"], json!("ADOS-GS-ABCD"));
-    assert_eq!(view["channel"], json!(11));
-    assert_eq!(view["interface"], json!("wlan0"));
-    assert_eq!(view["gateway"], Value::Null);
-    assert_eq!(view["connected_clients"], json!([]));
-}
-
-#[test]
-fn an_unanswered_hostapd_probe_reads_unknown_not_down() {
-    let view = json!(ap_view_compose(
-        "ADOS-GS-ABCD",
-        11,
-        "wlan0",
-        None,
-        Vec::new()
-    ));
-    assert_eq!(view["running"], Value::Null);
-    assert_eq!(view["enabled"], Value::Null);
-    assert_eq!(view["gateway"], Value::Null);
-}
-
-#[test]
-fn ap_view_resolves_the_ssid_channel_and_interface_from_config() {
-    // The SSID / channel / interface legs are sourced from config. A configured
-    // ADOS-GS- SSID is honoured verbatim; the channel + interface come from the
-    // hotspot section. The running flag itself is the live probe (asserted
-    // separately via ap_view_compose), so this test pins only the config-sourced
-    // legs.
-    let cfg = json!({"network": {"hotspot": {"ssid": "ADOS-GS-ABCD", "channel": 6}}});
-    let hotspot = cfg.get("network").and_then(|n| n.get("hotspot")).unwrap();
-    let ssid = resolve_ap_ssid(
-        hotspot.get("ssid").and_then(Value::as_str).unwrap_or(""),
-        "",
-    );
-    let channel = hotspot
-        .get("channel")
-        .and_then(json_to_i64)
-        .unwrap_or(AP_DEFAULT_CHANNEL);
-    assert_eq!(ssid, "ADOS-GS-ABCD");
-    assert_eq!(channel, 6);
-    assert_eq!(ap_interface(&cfg), "wlan0");
-}
-
-#[test]
-fn ap_view_resolves_the_device_id_template_to_a_built_ssid() {
-    // The default hotspot SSID carries the `{device_id}` placeholder, which
-    // the live hostapd manager never echoes: it builds `ADOS-GS-<short id>`
-    // from the device id. The front reproduces that, so the route never
-    // leaks the raw `ADOS-{device_id}` template the prior shape emitted.
-    let cfg = json!({
-        "agent": {"device_id": "deadbeef1234"},
-        "network": {"hotspot": {"ssid": "ADOS-{device_id}", "channel": 11}},
-    });
-    let hotspot = cfg.get("network").and_then(|n| n.get("hotspot")).unwrap();
-    let device_id = cfg
-        .get("agent")
-        .and_then(|a| a.get("device_id"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let ssid = resolve_ap_ssid(
-        hotspot.get("ssid").and_then(Value::as_str).unwrap_or(""),
-        device_id,
-    );
-    let channel = hotspot
-        .get("channel")
-        .and_then(json_to_i64)
-        .unwrap_or(AP_DEFAULT_CHANNEL);
-    assert_eq!(ssid, "ADOS-GS-DEAD");
-    assert_eq!(channel, 11);
-}
-
-#[test]
-fn ap_view_ignores_a_non_ados_gs_configured_ssid() {
-    // A configured SSID that does not start with ADOS-GS- is NOT honored
-    // (mirrors the hostapd manager's ssid_override gate); the built SSID
-    // wins instead.
-    let ssid = resolve_ap_ssid("MyOwnNetwork", "00ff");
-    assert_eq!(ssid, "ADOS-GS-00FF");
+fn the_switch_and_the_running_state_are_reported_apart() {
+    for running in [Some(false), None] {
+        let view = json!(ap_view_compose(
+            "ADOS-GS-ABCD",
+            11,
+            "wlan0",
+            true,
+            running,
+            Vec::new()
+        ));
+        assert_eq!(view["enabled"], json!(true));
+        assert_eq!(view["running"], json!(running));
+        assert_eq!(view["ssid"], json!("ADOS-GS-ABCD"));
+        assert_eq!(view["channel"], json!(11));
+        assert_eq!(view["gateway"], Value::Null);
+        assert_eq!(view["connected_clients"], json!([]));
+    }
 }
 
 #[test]
@@ -188,19 +119,6 @@ fn ap_interface_reads_the_configured_value_and_falls_back_when_it_is_blank() {
         ap_interface(&json!({"network": {"hotspot": {"interface": "ap0"}}})),
         "ap0"
     );
-}
-
-#[test]
-fn ap_view_default_channel_is_six_when_unset() {
-    // No channel field → the manager's default 6, never null.
-    let cfg = json!({"network": {"hotspot": {}}});
-    let channel = cfg
-        .get("network")
-        .and_then(|n| n.get("hotspot"))
-        .and_then(|h| h.get("channel"))
-        .and_then(json_to_i64)
-        .unwrap_or(AP_DEFAULT_CHANNEL);
-    assert_eq!(channel, 6);
 }
 
 #[test]
@@ -227,34 +145,6 @@ fn parse_station_dump_extracts_lowercased_macs() {
         parse_station_dump("Some unrelated output\n"),
         Vec::<String>::new()
     );
-}
-
-#[test]
-fn short_id_matches_the_python_short_id() {
-    // First 4 hex chars, uppercased.
-    assert_eq!(short_id("deadbeef"), "DEAD");
-    // Non-hex characters are stripped before taking the first 4.
-    assert_eq!(short_id("xy-12-34-56"), "1234");
-    // Fewer than 4 hex chars zero-pad on the right.
-    assert_eq!(short_id("a1"), "A100");
-    // No hex at all falls back to the all-zero placeholder.
-    assert_eq!(short_id(""), "0000");
-    assert_eq!(short_id("zzzz"), "0000");
-}
-
-#[test]
-fn resolve_ap_ssid_gate_matches_the_hostapd_override_rule() {
-    // Honored: non-empty, no template, ADOS-GS- prefix.
-    assert_eq!(resolve_ap_ssid("ADOS-GS-1234", "ffff"), "ADOS-GS-1234");
-    // Rejected: carries the template placeholder.
-    assert_eq!(
-        resolve_ap_ssid("ADOS-GS-{device_id}", "abcd"),
-        "ADOS-GS-ABCD"
-    );
-    // Rejected: empty.
-    assert_eq!(resolve_ap_ssid("", "abcd"), "ADOS-GS-ABCD");
-    // Rejected: wrong prefix.
-    assert_eq!(resolve_ap_ssid("Other-1234", "abcd"), "ADOS-GS-ABCD");
 }
 
 /// The configured legs are real with the daemon down; every measured leg is an
@@ -657,8 +547,9 @@ fn a_malformed_config_nulls_the_config_derived_fields() {
         active_uplink: Value::Null,
         ap: ap_view_compose(
             "ADOS-GS-0000",
-            AP_DEFAULT_CHANNEL,
+            DEFAULT_AP_CHANNEL,
             AP_IFACE,
+            false,
             Some(true),
             vec![],
         ),

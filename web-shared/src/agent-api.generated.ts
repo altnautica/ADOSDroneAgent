@@ -189,11 +189,7 @@ export interface CommandRequest {
   cmd: string;
 }
 
-export interface ConfigUpdate {
-  fleet_id?: number | null;
-  key: string;
-  value: unknown;
-}
+export type ConfigWrite = ConfigChanges | ConfigUpdate;
 
 export interface CreateInviteRequest {
   label?: string | null;
@@ -1491,6 +1487,21 @@ export interface CommandAck {
 
 export type CommandStatus = "ok" | "error";
 
+export interface ConfigChange {
+  key: string;
+  value: unknown;
+}
+
+export interface ConfigChanges {
+  changes: ConfigChange[];
+}
+
+export interface ConfigUpdate {
+  fleet_id?: number | null;
+  key: string;
+  value: unknown;
+}
+
 export interface DashboardBattery {
   remaining: number | null;
   voltage: number | null;
@@ -2269,7 +2280,7 @@ export const CommandCatalogSchema: z.ZodType<CommandCatalog> = z.object({ comman
 
 export const CommandRequestSchema: z.ZodType<CommandRequest> = z.object({ args: z.array(z.unknown()).optional(), cmd: z.string() }).passthrough() as unknown as z.ZodType<CommandRequest>;
 
-export const ConfigUpdateSchema: z.ZodType<ConfigUpdate> = z.object({ fleet_id: z.union([z.number(), z.null()]).optional(), key: z.string(), value: z.unknown() }).passthrough() as unknown as z.ZodType<ConfigUpdate>;
+export const ConfigWriteSchema: z.ZodType<ConfigWrite> = z.union([z.lazy(() => ConfigChangesSchema), z.lazy(() => ConfigUpdateSchema)]) as unknown as z.ZodType<ConfigWrite>;
 
 export const CreateInviteRequestSchema: z.ZodType<CreateInviteRequest> = z.object({ label: z.union([z.string(), z.null()]).optional(), phone_pub_b64: z.string() }).passthrough() as unknown as z.ZodType<CreateInviteRequest>;
 
@@ -2641,6 +2652,12 @@ export const CommandAckSchema: z.ZodType<CommandAck> = z.object({ accepted: z.un
 
 export const CommandStatusSchema: z.ZodType<CommandStatus> = z.enum(["ok", "error"]) as unknown as z.ZodType<CommandStatus>;
 
+export const ConfigChangeSchema: z.ZodType<ConfigChange> = z.object({ key: z.string(), value: z.unknown() }).passthrough() as unknown as z.ZodType<ConfigChange>;
+
+export const ConfigChangesSchema: z.ZodType<ConfigChanges> = z.object({ changes: z.array(z.lazy(() => ConfigChangeSchema)) }).passthrough() as unknown as z.ZodType<ConfigChanges>;
+
+export const ConfigUpdateSchema: z.ZodType<ConfigUpdate> = z.object({ fleet_id: z.union([z.number(), z.null()]).optional(), key: z.string(), value: z.unknown() }).passthrough() as unknown as z.ZodType<ConfigUpdate>;
+
 export const DashboardBatterySchema: z.ZodType<DashboardBattery> = z.object({ remaining: z.union([z.number(), z.null()]), voltage: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<DashboardBattery>;
 
 export const DashboardFcSchema: z.ZodType<DashboardFc> = z.object({ armed: z.union([z.boolean(), z.null()]), battery: z.lazy(() => DashboardBatterySchema), connected: z.boolean(), fc_baud: z.union([z.number(), z.null()]), fc_port: z.union([z.string(), z.null()]), firmware: z.union([z.string(), z.null()]), firmware_id: z.union([z.number(), z.null()]), gps: z.lazy(() => DashboardGpsSchema), last_heartbeat: z.union([z.string(), z.null()]), mode: z.union([z.string(), z.null()]), rc: z.union([z.number(), z.null()]), vehicle: z.union([z.string(), z.null()]), vehicle_id: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<DashboardFc>;
@@ -2860,7 +2877,7 @@ export const AGENT_ROUTES = {
   postCommand: { method: "POST", path: "/api/command", request: CommandRequestSchema, response: CommandAnswerSchema },
   getCommands: { method: "GET", path: "/api/commands", request: null, response: CommandCatalogSchema },
   getConfig: { method: "GET", path: "/api/config", request: null, response: null },
-  putConfig: { method: "PUT", path: "/api/config", request: ConfigUpdateSchema, response: null },
+  putConfig: { method: "PUT", path: "/api/config", request: ConfigWriteSchema, response: null },
   getConfigSchema: { method: "GET", path: "/api/config/schema", request: null, response: null },
   postDashboardPinClear: { method: "POST", path: "/api/dashboard/pin/clear", request: null, response: PinClearedSchema },
   postDashboardPinSet: { method: "POST", path: "/api/dashboard/pin/set", request: SetRequestSchema, response: PinSessionSchema },

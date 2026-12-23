@@ -54,6 +54,7 @@ use serde_json::{json, Map, Value};
 
 use ados_control_core::state::AppState;
 use ados_net::managers::ModemStatus as LiveModem;
+use ados_net::managers::DEFAULT_AP_CHANNEL;
 
 mod ap;
 mod client_modem;
@@ -117,11 +118,6 @@ const AP_IFACE: &str = "wlan0";
 /// The AP gateway address the hostapd manager assigns to the AP interface
 /// (`_AP_ADDR`), reported as the AP `gateway` while the AP is running.
 const AP_GATEWAY_IP: &str = "192.168.4.1";
-
-/// The AP owner's default channel (`ados-net`'s hostapd manager uses `6` when
-/// `network.hotspot.channel` is absent), so the AP channel is always an
-/// integer, never null.
-const AP_DEFAULT_CHANNEL: i64 = 6;
 
 // ---------------------------------------------------------------------------
 // GET /api/v1/ground-station/network — aggregate uplink view.
@@ -191,6 +187,7 @@ const SHARE_UPLINK_POINTER: &str = "/ground_station/share_uplink";
 /// value is a load error rather than a silent fall back to the default.
 #[derive(Debug, Deserialize, Serialize)]
 struct HotspotSection {
+    enabled: bool,
     ssid: String,
     channel: u8,
     interface: String,
@@ -199,6 +196,7 @@ struct HotspotSection {
 impl Default for HotspotSection {
     fn default() -> Self {
         Self {
+            enabled: false,
             ssid: "ADOS-{device_id}".to_string(),
             channel: 6,
             interface: String::new(),
@@ -219,6 +217,7 @@ fn load_network_config(path: &Path) -> Result<Value, String> {
 /// the load fault in `configError`. The live legs (running state, clients,
 /// uplinks) stay as probed.
 fn mark_config_error(body: &mut GroundStationNetwork, error: String) {
+    body.ap.enabled = None;
     body.ap.ssid = None;
     body.ap.channel = None;
     body.ap.interface = None;

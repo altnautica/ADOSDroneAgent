@@ -56,7 +56,7 @@ pub(super) async fn apply(cmd: Command, state: &CmdState) -> Value {
             passphrase,
             channel,
             enabled,
-        } => apply_ap_config(state, ssid, passphrase, channel, enabled).await,
+        } => apply_ap_config(&state.hostapd, ssid, passphrase, channel, enabled).await,
         Command::EthStatic { ip, gateway, dns } => {
             let res = state.ethernet.configure_static(&ip, &gateway, &dns).await;
             apply_eth_result(state, res).await
@@ -101,13 +101,13 @@ pub(super) async fn apply(cmd: Command, state: &CmdState) -> Value {
 /// Side-effect order: `apply_ap_config(ssid, passphrase,
 /// channel)`, then the `enabled` start/stop hint (start when asked-on and not
 /// running, stop when asked-off and running, leave it alone otherwise), then the
-/// live `status()` reshaped into the `_ap_view` body (`enabled` mirrors
-/// `running`). A failed `apply_ap_config` replies `ok:false` with the apply error
-/// so the REST layer surfaces the `E_AP_APPLY_FAILED` 500. The config-file
-/// persist (`network.hotspot.channel`/`ssid`) is the REST layer's job, not the
-/// daemon's, so it is not done here.
-async fn apply_ap_config(
-    state: &CmdState,
+/// live `status()` reshaped into the `_ap_view` body. A failed `apply_ap_config`
+/// replies `ok:false` with `E_AP_APPLY_FAILED`, an access point that did not
+/// come up with `E_AP_START_FAILED`, and the REST layer surfaces each as a 500.
+/// The settings are already in the config file when the op arrives: that write
+/// is the REST layer's job, not the daemon's.
+pub(super) async fn apply_ap_config(
+    hostapd: &tokio::sync::Mutex<crate::managers::HostapdManager>,
     ssid: Option<String>,
     passphrase: Option<String>,
     channel: Option<u32>,
@@ -118,27 +118,25 @@ async fn apply_ap_config(
     {
         return json!({"ok": false, "error": format!("E_AP_INVALID_CONFIG: {error}")});
     }
-    let mut mgr = state.hostapd.lock().await;
+    let mut mgr = hostapd.lock().await;
     let ok = mgr
         .apply_ap_config(ssid.as_deref(), passphrase.as_deref(), channel)
         .await;
     if !ok {
         return json!({"ok": false, "error": "E_AP_APPLY_FAILED"});
     }
-    // The `enabled` hint: start/stop only on a real transition, swallowing any
-    // unit error, matching the Python `try/except: pass` around the start/stop.
-    if let Some(want) = enabled {
-        let running = mgr
-            .status()
-            .await
-            .get("running")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if want && !running {
-            let _ = mgr.start().await;
-        } else if !want && running {
-            mgr.stop().await;
+    match enabled {
+        Some(true) if !mgr.is_running().await => {
+            if mgr.interface().is_empty() {
+                // The onboard radio may have enumerated since the last attempt.
+                mgr.resolve_interface(&crate::managers::hostapd::configured_ap_interface());
+            }
+            if !mgr.start().await {
+                return json!({"ok": false, "error": "E_AP_START_FAILED"});
+            }
         }
+        Some(false) if mgr.is_running().await => mgr.stop().await,
+        _ => {}
     }
     ap_view(&mgr.status().await)
 }

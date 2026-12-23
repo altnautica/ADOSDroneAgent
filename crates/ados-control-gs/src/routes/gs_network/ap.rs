@@ -11,13 +11,12 @@ use super::*;
 /// those legs reads off the same live seams the manager reads, so the front
 /// probes them directly instead of reporting a static not-running shape.
 ///
-/// - `running` / `enabled` — `systemctl is-active ados-hostapd.service == active`.
-/// - `ssid` — resolved the way `ados-net`'s `build_ssid` resolves it: a
-///   configured SSID is honoured only when it is non-empty, carries no
-///   `{device_id}` placeholder, and is already an `ADOS-GS-` name; otherwise it
-///   is built as `ADOS-GS-<first 4 hex of device_id, uppercased, zero-padded>`.
-/// - `channel` — the configured hotspot channel, defaulting to `6` (the manager's
-///   default), so the channel is always an integer.
+/// - `enabled` — the saved on/off switch (`network.hotspot.enabled`).
+/// - `running` — `systemctl is-active ados-hostapd.service == active`. It can
+///   differ from `enabled`: an AP that failed to start, or one stood down for a
+///   client uplink.
+/// - `ssid` / `channel` — what the AP runs under, by the rules its owner applies
+///   ([`ados_net::managers::resolve_ssid`], [`ados_net::managers::resolve_channel`]).
 /// - `interface` — the configured AP interface, defaulting to `wlan0`.
 /// - `gateway` — `192.168.4.1` while the AP is running, else null (the manager's
 ///   `status()` reports the gateway only when the unit is up).
@@ -46,11 +45,15 @@ pub(super) async fn ap_view(cfg: &Value) -> ApView {
         .and_then(|v| v.get("device_id"))
         .and_then(Value::as_str);
     let device_id = ados_protocol::identity::device_id(configured_id);
-    let ssid = resolve_ap_ssid(configured_ssid, &device_id);
+    let ssid = ados_net::managers::resolve_ssid(configured_ssid, &device_id);
     let channel = hotspot
         .and_then(|h| h.get("channel"))
         .and_then(json_to_i64)
-        .unwrap_or(AP_DEFAULT_CHANNEL);
+        .map_or(DEFAULT_AP_CHANNEL, ados_net::managers::resolve_channel);
+    let enabled = hotspot
+        .and_then(|h| h.get("enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let interface = ap_interface(cfg);
 
     // `systemctl is-active ados-hostapd.service`. A probe that got no answer
@@ -61,7 +64,7 @@ pub(super) async fn ap_view(cfg: &Value) -> ApView {
     } else {
         Vec::new()
     };
-    let mut view = ap_view_compose(&ssid, channel, &interface, running, clients);
+    let mut view = ap_view_compose(&ssid, channel, &interface, enabled, running, clients);
     view.guard = Some(ap_guard_diagnostics());
     view
 }
@@ -73,12 +76,13 @@ pub struct ApView {
     pub channel: Option<i64>,
     /// The associated station MACs while the AP runs.
     pub connected_clients: Vec<String>,
-    /// The hostapd unit's state; `null` when the probe got no answer.
+    /// The saved on/off switch; `null` beside `configError`.
     pub enabled: Option<bool>,
     /// The AP gateway while the AP runs, else `null`.
     pub gateway: Option<&'static str>,
     /// The resolved AP interface; `null` beside `configError`.
     pub interface: Option<String>,
+    /// Whether the hostapd unit runs; `null` when the probe got no answer.
     pub running: Option<bool>,
     /// The resolved SSID; `null` beside `configError`.
     pub ssid: Option<String>,
@@ -125,20 +129,22 @@ pub(super) fn ap_guard_diagnostics() -> ApGuard {
 }
 
 /// Compose the `_ap_view` body from already-probed pieces: the resolved SSID, the
-/// channel, the AP interface, the live running flag, and the associated station MACs.
+/// channel, the AP interface, the saved switch, the live running flag, and the
+/// associated station MACs.
 /// Split out so the shape + the running-vs-not-running gating are unit tested without
 /// the `systemctl` / `iw` IO.
 pub(super) fn ap_view_compose(
     ssid: &str,
-    channel: i64,
+    channel: u32,
     interface: &str,
+    enabled: bool,
     running: Option<bool>,
     clients: Vec<String>,
 ) -> ApView {
     ApView {
-        channel: Some(channel),
+        channel: Some(channel.into()),
         connected_clients: clients,
-        enabled: running,
+        enabled: Some(enabled),
         gateway: (running == Some(true)).then_some(AP_GATEWAY_IP),
         interface: Some(interface.to_owned()),
         running,
@@ -214,29 +220,4 @@ pub(super) fn parse_station_dump(text: &str) -> Vec<String> {
         }
     }
     macs
-}
-
-/// Resolve the AP SSID the way the live hostapd manager does: honor a configured SSID
-/// only when it is non-empty, has no `{device_id}` placeholder, and already starts with
-/// `ADOS-GS-`; otherwise build `ADOS-GS-<short_id>` from the device id.
-pub(super) fn resolve_ap_ssid(configured: &str, device_id: &str) -> String {
-    if !configured.is_empty()
-        && !configured.contains("{device_id}")
-        && configured.starts_with("ADOS-GS-")
-    {
-        return configured.to_string();
-    }
-    format!("ADOS-GS-{}", short_id(device_id))
-}
-
-/// The first 4 hex chars of the device id, uppercased, zero-padded to 4 when the
-/// id has fewer than 4 hex chars after stripping non-hex characters.
-pub(super) fn short_id(device_id: &str) -> String {
-    let hex_only: String = device_id.chars().filter(char::is_ascii_hexdigit).collect();
-    let padded = if hex_only.len() >= 4 {
-        hex_only
-    } else {
-        format!("{hex_only}0000")
-    };
-    padded.chars().take(4).collect::<String>().to_uppercase()
 }

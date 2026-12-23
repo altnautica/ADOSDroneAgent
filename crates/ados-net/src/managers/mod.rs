@@ -17,7 +17,10 @@ pub mod wifi_client;
 
 pub use ap_guard::{ApGuardDecision, SetupApGuard};
 pub use ethernet::EthernetManager;
-pub use hostapd::{build_ssid, validate_ap_settings, HostapdManager};
+pub use hostapd::{
+    build_ssid, honoured_ssid, resolve_channel, resolve_ssid, short_id, validate_ap_settings,
+    HostapdManager, AP_SSID_PREFIX, DEFAULT_AP_CHANNEL,
+};
 pub use modem::{
     apn_for_imsi, desired_modem_session, validate_apn, ModemConfig, ModemManager, ModemMode,
     ModemSession, ModemStatus,

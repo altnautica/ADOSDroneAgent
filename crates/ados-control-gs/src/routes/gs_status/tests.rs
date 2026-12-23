@@ -194,30 +194,6 @@ fn ap_ssid_from_config_resolves_the_template_and_honours_an_explicit_name() {
     assert_eq!(ap_ssid_from_config(&json!({}), none), "ADOS-GS-0000");
 }
 
-#[test]
-fn resolve_ap_ssid_gate_matches_the_hostapd_override_rule() {
-    // Honoured: non-empty, no template, ADOS-GS- prefix.
-    assert_eq!(resolve_ap_ssid("ADOS-GS-1234", "ffff"), "ADOS-GS-1234");
-    // Rejected: carries the template placeholder.
-    assert_eq!(
-        resolve_ap_ssid("ADOS-GS-{device_id}", "abcd"),
-        "ADOS-GS-ABCD"
-    );
-    // Rejected: empty.
-    assert_eq!(resolve_ap_ssid("", "abcd"), "ADOS-GS-ABCD");
-    // Rejected: wrong prefix.
-    assert_eq!(resolve_ap_ssid("Other-1234", "abcd"), "ADOS-GS-ABCD");
-}
-
-#[test]
-fn short_id_matches_the_python_short_id() {
-    assert_eq!(short_id("deadbeef"), "DEAD");
-    assert_eq!(short_id("xy-12-34-56"), "1234");
-    assert_eq!(short_id("a1"), "A100");
-    assert_eq!(short_id(""), "0000");
-    assert_eq!(short_id("zzzz"), "0000");
-}
-
 /// With no signal source at all, every measured leg is `null` and the key is
 /// still there.
 ///

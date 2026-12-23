@@ -252,17 +252,13 @@ async fn serve() -> Result<()> {
     // a board with no wlan0 or no configfs logs and continues. The AP manager is
     // shared (behind a Mutex) with the operator command socket below so the AP
     // PUT write drives this same live instance instead of a second hostapd owner.
-    // The operator's `network.hotspot.password`, when they have set one. It was
-    // passed as an empty string, so the "a configured passphrase wins" branch
-    // was unreachable from the path that actually runs: a fleet that set one
-    // shared credential got a different generated value on every box instead.
-    // A malformed `network.hotspot` is logged by the reader and reads as unset.
-    let configured_ap_passphrase = ados_config::hotspot::hotspot_password().unwrap_or_default();
+    // It starts on the operator's saved name, channel and passphrase
+    // (`network.hotspot`); a malformed section is logged by the reader and reads
+    // as unset.
+    let hotspot = ados_config::hotspot::hotspot_settings().unwrap_or_default();
     let hostapd = Arc::new(Mutex::new(HostapdManager::new(
         &device_id,
-        None,
-        6,
-        configured_ap_passphrase,
+        &hotspot,
         runner.clone(),
     )));
     hostapd.lock().await.ensure_passphrase();

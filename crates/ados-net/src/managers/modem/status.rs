@@ -107,7 +107,8 @@ impl ModemManager {
 
     /// Update the persisted config sidecar (atomic, byte-parity write). Returns
     /// the new config as a dict, or an error when the APN is not a valid APN
-    /// (nothing is written then). The written file always carries `enabled`, so
+    /// (nothing is written then). An empty APN clears the setting, so the
+    /// carrier's APN is detected again. The written file always carries `enabled`, so
     /// saving only an APN or a cap records the switch as the off it reads as.
     /// The bring-up/down side effect is driven by the daemon, not here, to keep
     /// this lock-free of I/O on the link.
@@ -117,15 +118,17 @@ impl ModemManager {
         cap_gb: Option<f64>,
         enabled: Option<bool>,
     ) -> Result<Value, String> {
-        if let Some(a) = apn {
+        // `Some(None)` clears the APN.
+        let apn = apn.map(|a| (!a.is_empty()).then_some(a));
+        if let Some(Some(a)) = apn {
             validate_apn(a)?;
         }
         let mut st = self.state.lock().await;
         let mut cfg = st.config.clone();
         let mut changed = false;
         if let Some(a) = apn {
-            if cfg.apn.as_deref() != Some(a) {
-                cfg.apn = Some(a.to_string());
+            if cfg.apn.as_deref() != a {
+                cfg.apn = a.map(str::to_string);
                 changed = true;
             }
         }

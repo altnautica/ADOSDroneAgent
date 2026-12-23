@@ -1,6 +1,8 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
+use ados_config::schema::validate;
+
 use super::*;
 
 async fn body_of(resp: Response) -> (StatusCode, Value) {
@@ -498,4 +500,109 @@ async fn a_fleet_id_rides_only_with_the_slot() {
         assert_eq!(body["field"], json!(key));
     }
     assert_eq!(on_disk_fleet(&cfg), (Some(1), Some(2)));
+}
+
+fn change(key: &str, value: Value) -> ConfigChange {
+    ConfigChange {
+        key: key.to_string(),
+        value,
+    }
+}
+
+fn put_many(cfg: &Path, changes: &[ConfigChange]) -> Response {
+    put_changes_at(cfg, cfg.parent().unwrap(), changes, &no_run)
+}
+
+/// Two values that are only valid together (the critical one moves above the
+/// old low one) land in one write, coerced like single writes.
+#[tokio::test]
+async fn several_keys_are_judged_together_and_written_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    std::fs::write(
+        &cfg,
+        "battery:\n  critical_cell_mv: 3300\n  low_cell_mv: 3500\n",
+    )
+    .unwrap();
+    let changes = [
+        change("battery.critical_cell_mv", json!("3600")),
+        change("battery.low_cell_mv", json!(3700)),
+        change("ui.theme", json!("light")),
+    ];
+    let (status, body) = body_of(put_many(&cfg, &changes)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "ok");
+    assert_eq!(body["persisted"], true);
+    assert_eq!(
+        body["changes"][0],
+        json!({"key": "battery.critical_cell_mv", "value": 3600})
+    );
+    let read = read_config_at(&cfg).unwrap();
+    assert_eq!(read["battery"]["critical_cell_mv"], json!(3600));
+    assert_eq!(read["battery"]["low_cell_mv"], json!(3700));
+    assert_eq!(read["ui"]["theme"], json!("light"));
+}
+
+/// One refused entry refuses the whole write, with a 4xx naming the entry.
+#[tokio::test]
+async fn one_refused_change_writes_none_of_them() {
+    let good = || change("ui.theme", json!("light"));
+    for (bad, named) in [
+        (vec![good(), change("ui.nope", json!(1))], "ui.nope"),
+        (
+            vec![good(), change("mavlink.system_id", json!(9000))],
+            "mavlink.system_id",
+        ),
+        (
+            vec![good(), change("mavlink.system_id", json!("seven"))],
+            "mavlink.system_id",
+        ),
+        (
+            vec![good(), change("battery.critical_cell_mv", json!(4100))],
+            "battery.critical_cell_mv",
+        ),
+        (vec![good(), good()], "ui.theme"),
+        (
+            vec![good(), change("video.wfb.fleet_slot", json!(0))],
+            "video.wfb.fleet_slot",
+        ),
+        (
+            vec![good(), change("security.hmac_secret", json!("***"))],
+            "security.hmac_secret",
+        ),
+        (vec![], "changes"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = dir.path().join("config.yaml");
+        std::fs::write(
+            &cfg,
+            "agent:\n  profile: drone\nvideo:\n  wfb:\n    fleet_id: 1\n    fleet_slot: 3\n",
+        )
+        .unwrap();
+        let before = std::fs::read(&cfg).unwrap();
+        let (status, body) = body_of(put_many(&cfg, &bad)).await;
+        assert!(status.is_client_error(), "{named}: {status} {body}");
+        assert!(body.to_string().contains(named), "{named}: {body}");
+        assert_eq!(std::fs::read(&cfg).unwrap(), before, "{named}");
+    }
+}
+
+/// Both halves of a fleet address in one write owe one radio restart onto it.
+#[tokio::test]
+async fn a_fleet_address_among_several_changes_owes_the_radio_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    std::fs::write(&cfg, "agent:\n  profile: drone\n").unwrap();
+    let changes = [
+        change("video.wfb.fleet_id", json!(2)),
+        change("video.wfb.fleet_slot", json!(3)),
+    ];
+    let (status, body) = body_of(put_many(&cfg, &changes)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["radio_restart"], "pending");
+    let owed = crate::routes::radio_fleet_apply::read_status(dir.path());
+    assert_eq!(
+        (&owed["fleet_id"], &owed["fleet_slot"]),
+        (&json!(2), &json!(3))
+    );
 }

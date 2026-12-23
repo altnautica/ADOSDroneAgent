@@ -33,7 +33,7 @@
     {
       "method": "PUT",
       "path": "/api/config",
-      "request": "ConfigUpdate",
+      "request": "ConfigWrite",
       "response": null
     },
     {
@@ -1591,7 +1591,7 @@
     "CommandAnswer": "command-answer.schema.json",
     "CommandCatalog": "command-catalog.schema.json",
     "CommandRequest": "command-request.schema.json",
-    "ConfigUpdate": "config-update.schema.json",
+    "ConfigWrite": "config-write.schema.json",
     "CreateInviteRequest": "create-invite-request.schema.json",
     "CrsfChannelsBody": "crsf-channels-body.schema.json",
     "CrsfParamWriteBody": "crsf-param-write-body.schema.json",
