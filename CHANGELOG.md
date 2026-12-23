@@ -6,6 +6,11 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.128.1] - 2026-12-23
+
+### Changed
+- The bundled extension catalog pins the current releases: Follow-Me 0.8.0, SIYI pod 0.7.0, Gimbal 1.6.0, Navigation, Capture and Reconstruct 1.1.0.
+
 ## [0.128.0] - 2026-12-23
 
 Every setting was checked on a running agent, as a drone and as a ground
