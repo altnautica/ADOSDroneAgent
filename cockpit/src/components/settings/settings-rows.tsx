@@ -12,16 +12,18 @@ import { useTranslation } from "react-i18next";
 import { markRebootPending, type WriteResult } from "@/stores/config-store";
 import type { AgentConfig, ConfigValue } from "@/lib/types";
 import { formatDisplayValue, getAtPath, isGroup, isReadOnly, prettify, widgetKind } from "@/lib/settings-schema";
-import { isSecret, needsReboot, type ConfigSchema } from "@ados/web-shared/config-schema.ts";
+import { isSecret, leafAt, needsReboot, type ConfigSchema } from "@ados/web-shared/config-schema.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 import { Toggle } from "@/components/settings/widgets";
 
-/** A small accent "restart" chip flagging a reboot-gated path. */
-function RestartChip() {
+/** A small accent chip saying when a saved change takes effect. */
+function WhenChip({ schema, path }: { schema: ConfigSchema; path: string }) {
   const { t } = useTranslation();
+  const upgrade = leafAt(schema, path)?.upgrade ?? false;
+  if (!upgrade && !needsReboot(schema, path)) return null;
   return (
     <span className="rounded-full bg-warn/20 px-[0.4rem] py-[0.05rem] text-[0.85rem] font-medium text-warn">
-      {t("cockpit.settingsSections.tree.restart")}
+      {t(upgrade ? "cockpit.settingsSections.tree.upgrade" : "cockpit.settingsSections.tree.restart")}
     </span>
   );
 }
@@ -64,7 +66,7 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
       >
         <div className="flex min-w-0 items-center gap-[0.5rem]">
           <span className="truncate text-[0.9rem] text-surface-foreground">{name}</span>
-          {reboot ? <RestartChip /> : null}
+          <WhenChip schema={schema} path={path} />
         </div>
         <div className="flex shrink-0 items-center gap-[0.4rem] text-muted-foreground">
           <span className="text-[0.85rem]">{t("cockpit.settingsSections.tree.fields", { count })}</span>
@@ -133,7 +135,7 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
         <div className="min-w-0">
           <div className="flex items-center gap-[0.4rem]">
             <span className="truncate text-[0.9rem] text-surface-foreground">{name}</span>
-            {reboot ? <RestartChip /> : null}
+            <WhenChip schema={schema} path={path} />
           </div>
           {flash ? <div className="truncate text-[0.85rem] text-err">{flash}</div> : null}
         </div>
@@ -151,7 +153,7 @@ export function PathRow({ path, config, schema, onDrill, onEdit, write, label }:
     >
       <div className="flex min-w-0 items-center gap-[0.5rem]">
         <span className="truncate text-[0.9rem] text-surface-foreground">{name}</span>
-        {reboot ? <RestartChip /> : null}
+        <WhenChip schema={schema} path={path} />
       </div>
       <div className="flex min-w-0 shrink items-center gap-[0.4rem]">
         <span

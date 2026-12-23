@@ -2758,6 +2758,7 @@
         "noFields": "No fields here.",
         "readOnly": "Read-only",
         "restart": "Restart",
+        "upgrade": "Next upgrade",
         "listHint": "List · edit in config.yaml",
         "items_one": "{{count}} item",
         "items_other": "{{count}} items",

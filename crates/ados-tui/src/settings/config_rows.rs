@@ -101,8 +101,17 @@ fn guessed_kind(value: Option<&Value>) -> Kind {
     }
 }
 
+/// Ends the help of a setting only the installer reads.
+pub const UPGRADE_NOTE: &str = "Applies at the next agent install or upgrade.";
+
 /// Build the row for a leaf with an explicit label and help.
-pub fn leaf_row(core: &Core, leaf: &Leaf, label: String, help: String) -> EditRow {
+pub fn leaf_row(core: &Core, leaf: &Leaf, label: String, mut help: String) -> EditRow {
+    if leaf.upgrade {
+        if !help.is_empty() {
+            help.push_str(if help.ends_with('.') { " " } else { ". " });
+        }
+        help.push_str(UPGRADE_NOTE);
+    }
     let value = core
         .value(&ResourceId::Config)
         .and_then(|c| get(c, &leaf.key))

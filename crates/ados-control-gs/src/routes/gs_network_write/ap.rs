@@ -31,7 +31,8 @@ pub struct ApUpdate {
 /// The `ap_config` op then applies the change through the daemon's live hostapd
 /// manager. A failed apply is a 500 `E_AP_APPLY_FAILED`, an access point that did
 /// not come up a 500 `E_AP_START_FAILED`, an unreachable socket a 503; in each of
-/// those the settings are saved and the daemon keeps trying.
+/// those the settings are saved and the daemon keeps trying. The passphrase alone
+/// reaches only the daemon, so the 503 says it did not change.
 pub async fn put_network_ap(
     State(state): State<AppState>,
     Json(update): Json<ApUpdate>,
@@ -58,6 +59,9 @@ pub(super) async fn put_network_ap_at(
         "channel": update.channel,
         "enabled": update.enabled,
     });
+    // The passphrase is the daemon's own: nothing else keeps it.
+    let new_passphrase = update.passphrase.is_some();
+    let saves = update.ssid.is_some() || update.channel.is_some() || update.enabled.is_some();
     let saved = tokio::task::spawn_blocking(move || persist_hotspot(&config_path, &update))
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
@@ -84,7 +88,14 @@ pub(super) async fn put_network_ap_at(
                 format!("The settings are saved, but could not be applied: {msg}"),
             )
         }
-        NetCmd::Unavailable | NetCmd::TimedOut => return socket_unavailable("E_AP_APPLY_FAILED"),
+        NetCmd::Unavailable | NetCmd::TimedOut => {
+            let msg = match (saves, new_passphrase) {
+                (true, false) => "The settings are saved, but the node's network service did not answer. They apply when it starts.",
+                (true, true) => "The settings are saved except the passphrase: the node's network service did not answer.",
+                _ => "The passphrase is not changed: the node's network service did not answer.",
+            };
+            return coded(StatusCode::SERVICE_UNAVAILABLE, "E_AP_APPLY_FAILED", msg);
+        }
     };
     // The daemon knows the running state; the switch is the saved setting.
     view.insert("enabled".to_string(), json!(enabled));

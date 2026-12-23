@@ -215,8 +215,7 @@ fn check_field(next: &mut Value, key: &str, value: &Value) -> Result<Value, Refu
     }
     let leaf = schema::field(parts.iter().copied()).ok_or(Refusal::UnknownKey)?;
     let slot = parts.iter().try_fold(next, |n, k| n.get_mut(*k));
-    let current = slot.as_deref().unwrap_or(&Value::Null);
-    let candidate = coerce(value, current).map_err(Refusal::Uncoercible)?;
+    let candidate = coerce(value, leaf).map_err(Refusal::Uncoercible)?;
     let value = validate(leaf, &candidate).map_err(|messages| Refusal::Field(json!(messages)))?;
     if let Some(slot) = slot {
         *slot = value.clone();

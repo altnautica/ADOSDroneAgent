@@ -59,16 +59,25 @@ def test_load_config_no_file(monkeypatch, tmp_path):
 
 
 def test_config_extra_ignored():
-    """Unknown keys in YAML should be silently ignored."""
+    """A key the model does not know, a retired one included, is ignored and
+    the settings beside it still load."""
     data = {
         "agent": {"name": "test"},
         "unknown_section": {"foo": "bar"},
+        "logging": {"level": "debug", "max_size_mb": 50, "keep_count": 5},
+        "network": {"cellular": {"enabled": True, "apn": "x"}, "hotspot": {"channel": 11}},
+        "video": {"lcd_fps_cap": 15, "wfb": {"auto_channel_enabled": True, "channel": 157}},
+        "swarm": {"wifi_direct": {"enabled": True}, "mode": "flocking"},
     }
     with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False) as f:
         yaml.dump(data, f)
         f.flush()
         cfg = load_config(f.name)
     assert cfg.agent.name == "test"
+    assert cfg.logging.level == "debug"
+    assert cfg.network.hotspot.channel == 11
+    assert cfg.video.wfb.channel == 157
+    assert cfg.swarm.mode == "flocking"
 
 
 def test_regulatory_defaults_unrestricted():

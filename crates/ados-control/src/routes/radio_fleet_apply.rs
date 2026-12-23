@@ -14,6 +14,9 @@
 //! does, the restart waits and the sidecar says so, which the full status
 //! surfaces as `radioFleetApply`.
 //!
+//! The swarm bus stamps the same address on its beacons and reads it at its
+//! own start, so it restarts with the radio.
+//!
 //! On a drone that is the armed interlock's judgement: a missing or stale
 //! vehicle state counts as armed. A ground station has no flight controller of
 //! its own (the top-level `armed` of its state snapshot is its own empty
@@ -40,6 +43,7 @@ use serde_json::{json, Value};
 use ados_control_core::state::AppState;
 
 use ados_protocol::armed::judgement::VehicleArmed;
+use ados_supervisor::bind::ADOS_SWARMBUS_UNIT;
 
 /// The sidecar file name under the run directory, named once with the view the
 /// cloud heartbeat reads (`ados_protocol::fleet_identity`).
@@ -201,11 +205,14 @@ pub fn read_status(run_dir: &Path) -> Value {
 }
 
 /// One tick: judge the owed restart against `armed`, perform it through
-/// `restart` (which issues the unit restart and reports success), and record
+/// `restart` (which issues one unit's restart and reports success), and record
 /// the result. Returns the record written, `None` when nothing is owed.
+///
+/// The radio's restart alone decides the outcome: a node may not run the swarm
+/// bus, and an owed restart that never settles would cycle the radio for good.
 pub async fn apply_tick<F, Fut>(run_dir: &Path, armed: bool, restart: F) -> Option<Value>
 where
-    F: FnOnce(String) -> Fut,
+    F: Fn(String) -> Fut,
     Fut: Future<Output = bool>,
 {
     let path = run_dir.join(SIDECAR_FILE);
@@ -223,6 +230,9 @@ where
                 .unwrap_or(ados_supervisor::bind::ADOS_WFB_DRONE_UNIT)
                 .to_string();
             if restart(unit).await {
+                if !restart(ADOS_SWARMBUS_UNIT.to_string()).await {
+                    tracing::warn!("radio_fleet_swarmbus_restart_failed");
+                }
                 Outcome::Applied
             } else {
                 Outcome::RestartFailed
@@ -291,17 +301,20 @@ pub fn spawn_applier(state: AppState, vehicle: VehicleArmed, ground_station: boo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Arc;
 
     use crate::armed_guard::tests::gs_state;
 
-    fn counting() -> (Arc<AtomicU32>, impl Fn(String) -> std::future::Ready<bool>) {
-        let calls = Arc::new(AtomicU32::new(0));
-        let c = Arc::clone(&calls);
-        (calls, move |unit: String| {
-            assert_eq!(unit, "ados-wfb.service");
-            c.fetch_add(1, Ordering::SeqCst);
+    /// The units restarted, in order.
+    type Restarted = Arc<Mutex<Vec<String>>>;
+
+    const BOTH: [&str; 2] = ["ados-wfb.service", "ados-swarmbus.service"];
+
+    fn recording() -> (Restarted, impl Fn(String) -> std::future::Ready<bool>) {
+        let units = Restarted::default();
+        let u = Arc::clone(&units);
+        (units, move |unit: String| {
+            u.lock().unwrap().push(unit);
             std::future::ready(true)
         })
     }
@@ -326,34 +339,44 @@ mod tests {
     async fn an_armed_vehicle_keeps_its_radio_and_the_status_says_why() {
         let dir = tempfile::tempdir().unwrap();
         mark_pending(dir.path(), 1, 3, "ados-wfb.service");
-        let (calls, restart) = counting();
+        let (units, restart) = recording();
 
         let body = apply_tick(dir.path(), true, &restart).await.unwrap();
 
-        assert_eq!(calls.load(Ordering::SeqCst), 0, "no restart while armed");
+        assert!(units.lock().unwrap().is_empty(), "no restart while armed");
         assert_eq!(body["outcome"], "deferred_armed");
         assert_eq!(read_status(dir.path())["outcome"], "deferred_armed");
         assert_eq!(read_status(dir.path())["fleet_slot"], 3);
         // Still owed on the next armed tick, still no restart.
         apply_tick(dir.path(), true, &restart).await.unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(units.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
-    async fn a_disarmed_vehicle_restarts_its_radio_once() {
+    async fn a_disarmed_vehicle_restarts_its_radio_and_its_swarm_bus_once() {
         let dir = tempfile::tempdir().unwrap();
         mark_pending(dir.path(), 1, 3, "ados-wfb.service");
-        let (calls, restart) = counting();
+        let (units, restart) = recording();
 
         // Deferred while armed, then applied on the first disarmed tick.
         apply_tick(dir.path(), true, &restart).await;
         let body = apply_tick(dir.path(), false, &restart).await.unwrap();
         assert_eq!(body["outcome"], "applied");
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(*units.lock().unwrap(), BOTH);
 
         // Nothing owed afterwards, armed or not.
         assert!(apply_tick(dir.path(), false, &restart).await.is_none());
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(*units.lock().unwrap(), BOTH);
+    }
+
+    #[tokio::test]
+    async fn a_node_without_a_swarm_bus_does_not_cycle_its_radio() {
+        let dir = tempfile::tempdir().unwrap();
+        mark_pending(dir.path(), 1, 3, "ados-wfb.service");
+        let radio_only = |unit: String| std::future::ready(unit == "ados-wfb.service");
+        let body = apply_tick(dir.path(), false, radio_only).await.unwrap();
+        assert_eq!(body["outcome"], "applied");
+        assert!(apply_tick(dir.path(), false, radio_only).await.is_none());
     }
 
     #[tokio::test]
@@ -364,9 +387,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(body["outcome"], "restart_failed");
-        let (calls, restart) = counting();
+        let (units, restart) = recording();
         apply_tick(dir.path(), false, &restart).await;
-        assert_eq!(calls.load(Ordering::SeqCst), 1, "retried");
+        assert_eq!(*units.lock().unwrap(), BOTH, "retried");
     }
 
     #[tokio::test]
@@ -400,7 +423,7 @@ mod tests {
     async fn a_ground_station_that_stops_hearing_its_drone_moves_onto_its_new_slot() {
         let dir = tempfile::tempdir().unwrap();
         mark_pending(dir.path(), 1, 3, "ados-wfb.service");
-        let (calls, restart) = counting();
+        let (units, restart) = recording();
         let t0 = Instant::now();
         let gs = VehicleArmed::default();
         // The drone, heard armed, defers the restart.
@@ -414,6 +437,6 @@ mod tests {
         let armed = gs.link_carries_armed(true, Some((t2, gs_state(Some((false, false))))), t2);
         let body = apply_tick(dir.path(), armed, &restart).await.unwrap();
         assert_eq!(body["outcome"], "applied");
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(*units.lock().unwrap(), BOTH);
     }
 }

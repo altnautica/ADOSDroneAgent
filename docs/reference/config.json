@@ -989,26 +989,6 @@
       "type": "boolean"
     },
     {
-      "default": "/var/ados/logs/flights",
-      "description": "Flight Log Dir",
-      "enum": null,
-      "key": "logging.flight_log_dir",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": 5,
-      "description": "Keep Count",
-      "enum": null,
-      "key": "logging.keep_count",
-      "maximum": 100,
-      "minimum": 1,
-      "secret": false,
-      "type": "integer"
-    },
-    {
       "default": "info",
       "description": "Level",
       "enum": [
@@ -1023,16 +1003,6 @@
       "minimum": null,
       "secret": false,
       "type": "string"
-    },
-    {
-      "default": 50,
-      "description": "Max Size Mb",
-      "enum": null,
-      "key": "logging.max_size_mb",
-      "maximum": 4096,
-      "minimum": 1,
-      "secret": false,
-      "type": "integer"
     },
     {
       "default": false,
@@ -1533,26 +1503,6 @@
       "description": "Token Accept Enabled",
       "enum": null,
       "key": "mcp.token_accept_enabled",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "boolean"
-    },
-    {
-      "default": "",
-      "description": "Apn",
-      "enum": null,
-      "key": "network.cellular.apn",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
-      "default": false,
-      "description": "Enabled",
-      "enum": null,
-      "key": "network.cellular.enabled",
       "maximum": null,
       "minimum": null,
       "secret": false,
@@ -3248,26 +3198,6 @@
       "type": "boolean"
     },
     {
-      "default": false,
-      "description": "Enabled",
-      "enum": null,
-      "key": "swarm.wifi_direct.enabled",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "boolean"
-    },
-    {
-      "default": "",
-      "description": "Interface",
-      "enum": null,
-      "key": "swarm.wifi_direct.interface",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "string"
-    },
-    {
       "default": "dark",
       "description": "Theme",
       "enum": [
@@ -3465,16 +3395,6 @@
       "type": "integer"
     },
     {
-      "default": 15,
-      "description": "Lcd Fps Cap",
-      "enum": null,
-      "key": "video.lcd_fps_cap",
-      "maximum": 60,
-      "minimum": 1,
-      "secret": false,
-      "type": "integer"
-    },
-    {
       "default": "wfb",
       "description": "Mode",
       "enum": null,
@@ -3483,16 +3403,6 @@
       "minimum": null,
       "secret": false,
       "type": "string"
-    },
-    {
-      "default": true,
-      "description": "Prefer Hw Encoder",
-      "enum": null,
-      "key": "video.prefer_hw_encoder",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "boolean"
     },
     {
       "default": null,
@@ -3733,16 +3643,6 @@
       "minimum": 0,
       "secret": false,
       "type": "integer"
-    },
-    {
-      "default": false,
-      "description": "Auto Channel Enabled",
-      "enum": null,
-      "key": "video.wfb.auto_channel_enabled",
-      "maximum": null,
-      "minimum": null,
-      "secret": false,
-      "type": "boolean"
     },
     {
       "default": true,

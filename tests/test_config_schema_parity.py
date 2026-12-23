@@ -149,6 +149,16 @@ def test_restart_marks_sit_on_the_settings_that_wait_for_a_restart() -> None:
     ):
         assert mark(def_name, prop) == (True, units), f"{def_name}.{prop}"
 
+    # Only the installer reads these, so a restart mark would be false.
+    for def_name, prop in (
+        ("HardwareConfig", "gpio_out_enabled"),
+        ("WatchdogConfig", "enabled"),
+        ("UsbRecoveryConfig", "cold_boot_enum_aid"),
+    ):
+        node = defs[def_name]["properties"][prop]
+        assert mark(def_name, prop) == live, f"{def_name}.{prop}"
+        assert node.get("x-upgrade") is True, f"{def_name}.{prop}"
+
 
 def test_committed_schema_carries_the_closed_sets_and_native_keys() -> None:
     """Closed sets are enums, so the native write refuses anything else, and

@@ -37,6 +37,9 @@ pub struct Leaf {
     pub title: Option<String>,
     /// `x-secret: true`: masked, never echoed.
     pub secret: bool,
+    /// `x-upgrade: true`: only the installer reads it, so a change applies at
+    /// the next install or upgrade.
+    pub upgrade: bool,
     /// An `anyOf`/`oneOf` with `null`: the value can be cleared to null.
     pub nullable: bool,
 }
@@ -145,16 +148,15 @@ fn walk(root: &Value, props: &Map<String, Value>, prefix: &str, out: &mut Vec<Le
                 .and_then(Value::as_str)
                 .map(str::to_string)
         };
+        let marked =
+            |k: &str| raw.get(k).or_else(|| node.get(k)).and_then(Value::as_bool) == Some(true);
         out.push(Leaf {
             kind: kind_of(node),
             default: raw.get("default").or_else(|| node.get("default")).cloned(),
             description: text("description"),
             title: text("title"),
-            secret: raw
-                .get("x-secret")
-                .or_else(|| node.get("x-secret"))
-                .and_then(Value::as_bool)
-                == Some(true),
+            secret: marked("x-secret"),
+            upgrade: marked("x-upgrade"),
             nullable,
             key,
         });

@@ -275,8 +275,10 @@ async fn a_drone_whose_provisional_slot_is_taken_moves_to_its_issued_one() {
 
     // The radio moves onto it only once the vehicle is disarmed.
     let restarted = std::sync::atomic::AtomicU32::new(0);
-    let restart = |_unit: String| {
-        restarted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let restart = |unit: String| {
+        if unit == radio_fleet_apply::radio_unit(false) {
+            restarted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         std::future::ready(true)
     };
     let deferred = radio_fleet_apply::apply_tick(dir.path(), true, &restart)
@@ -342,8 +344,10 @@ async fn a_ground_on_another_fleet_moves_its_auto_paired_drone_onto_that_fleet()
 
     // One restart, once disarmed, onto the whole address.
     let restarted = std::sync::atomic::AtomicU32::new(0);
-    let restart = |_unit: String| {
-        restarted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let restart = |unit: String| {
+        if unit == radio_fleet_apply::radio_unit(false) {
+            restarted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         std::future::ready(true)
     };
     let deferred = radio_fleet_apply::apply_tick(dir.path(), true, &restart)

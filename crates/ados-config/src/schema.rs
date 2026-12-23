@@ -236,27 +236,43 @@ fn conform(node: &Value, ours: &Value, at: &str) {
     );
 }
 
-/// Coerce a string to the type the field currently holds (text callers can only
-/// send strings); a native JSON scalar is taken as sent.
-pub fn coerce(raw: &Value, current: &Value) -> Result<Value, String> {
+/// Coerce a string to the type the field takes (text callers can only send
+/// strings); a native JSON scalar is taken as sent. The schema decides, not the
+/// value held now: an optional number that is unset holds a null. Empty text
+/// unsets such a field.
+pub fn coerce(raw: &Value, node: &Value) -> Result<Value, String> {
     let Value::String(text) = raw else {
         return Ok(raw.clone());
     };
-    Ok(match current {
-        Value::Bool(_) => json!(matches!(
-            text.trim().to_ascii_lowercase().as_str(),
+    let node = resolve(node);
+    let types: Vec<&str> = match node.get("anyOf").and_then(Value::as_array) {
+        Some(branches) => branches.iter().filter_map(type_of).collect(),
+        None => type_of(node).into_iter().collect(),
+    };
+    if types.contains(&"string") {
+        return Ok(raw.clone());
+    }
+    let text = text.trim();
+    if text.is_empty() && types.contains(&"null") {
+        return Ok(Value::Null);
+    }
+    Ok(match types.first() {
+        Some(&"boolean") => json!(matches!(
+            text.to_ascii_lowercase().as_str(),
             "true" | "1" | "yes" | "on"
         )),
-        Value::Number(n) if n.is_f64() => json!(text
-            .trim()
+        Some(&"number") => json!(text
             .parse::<f64>()
             .map_err(|e| format!("could not convert string to float: '{text}' ({e})"))?),
-        Value::Number(_) => json!(text
-            .trim()
+        Some(&"integer") => json!(text
             .parse::<i64>()
             .map_err(|e| format!("invalid literal for int(): '{text}' ({e})"))?),
         _ => raw.clone(),
     })
+}
+
+fn type_of(node: &Value) -> Option<&str> {
+    resolve(node).get("type").and_then(Value::as_str)
 }
 
 /// Validate a scalar against a field's schema, returning the stored form (an
@@ -269,6 +285,8 @@ pub fn validate(node: &Value, value: &Value) -> Result<Value, Vec<String>> {
         for branch in branches {
             match validate(branch, value) {
                 Ok(v) => return Ok(v),
+                // "Expected a null" says nothing about why the value is wrong.
+                Err(_) if type_of(branch) == Some("null") => {}
                 Err(mut r) => reasons.append(&mut r),
             }
         }
@@ -293,7 +311,8 @@ pub fn validate(node: &Value, value: &Value) -> Result<Value, Vec<String>> {
     };
     let Some(typed) = typed else {
         let want = node.get("type").and_then(Value::as_str).unwrap_or("value");
-        return Err(vec![format!("expected a {want}, got {value}")]);
+        let article = if want == "integer" { "an" } else { "a" };
+        return Err(vec![format!("expected {article} {want}, got {value}")]);
     };
     if let Some(allowed) = node.get("enum").and_then(Value::as_array) {
         if !allowed.contains(&typed) {
@@ -307,6 +326,11 @@ pub fn validate(node: &Value, value: &Value) -> Result<Value, Vec<String>> {
         if let Some(min) = node.get("minimum").and_then(Value::as_f64) {
             if n < min {
                 return Err(vec![format!("must be at least {min}")]);
+            }
+        }
+        if let Some(above) = node.get("exclusiveMinimum").and_then(Value::as_f64) {
+            if n <= above {
+                return Err(vec![format!("must be more than {above}")]);
             }
         }
         if let Some(max) = node.get("maximum").and_then(Value::as_f64) {
@@ -358,6 +382,43 @@ mod tests {
         std::fs::write(&cfg, "swarm:\n  separation:\n    hard_m: 2\n").unwrap();
         let s: Separation = load_slice(&cfg, "/swarm/separation").unwrap();
         assert_eq!((s.radius_m, s.hard_m), (8, 2));
+    }
+
+    /// Every client that edits a text box sends a string, and an optional number
+    /// starts out null: its type comes from the schema.
+    #[test]
+    fn text_becomes_the_type_the_field_takes_whatever_it_holds_now() {
+        let node = |key: &str| field(key.split('.')).unwrap();
+        for (key, text, stored) in [
+            ("battery.gauge.addr", "64", json!(64)),
+            ("gnss.base.lat_deg", " 51.5 ", json!(51.5)),
+            ("gnss.base.lat_deg", "", Value::Null),
+            ("ground_station.kiosk.target_url", "9000", json!("9000")),
+            ("ground_station.kiosk.target_url", "", json!("")),
+            ("battery.enabled", "off", json!(false)),
+        ] {
+            assert_eq!(
+                coerce(&json!(text), node(key)),
+                Ok(stored),
+                "{key} {text:?}"
+            );
+        }
+        assert!(coerce(&json!(""), node("video.wfb.channel")).is_err());
+        assert_eq!(
+            validate(node("battery.gauge.addr"), &json!("x")),
+            validate(node("mavlink.baud_rate"), &json!("x"))
+        );
+        assert_eq!(
+            validate(node("gnss.base.lat_deg"), &json!(91)),
+            Err(vec!["must be at most 90".to_string()])
+        );
+    }
+
+    #[test]
+    fn a_value_at_an_exclusive_minimum_is_refused() {
+        let node = field(["pilot", "prop_tip_radius_m"]).unwrap();
+        assert!(validate(node, &json!(0)).is_err());
+        assert_eq!(validate(node, &json!(0.4)), Ok(json!(0.4)));
     }
 
     #[test]

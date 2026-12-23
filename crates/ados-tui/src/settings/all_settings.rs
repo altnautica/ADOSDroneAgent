@@ -200,6 +200,21 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_only_the_installer_reads_says_when_it_applies() {
+        let app = app_with_schema();
+        let leaves = flatten(&json!({"properties": {"hardware": {"properties": {
+            "gpio_out_enabled": {"type": "boolean", "title": "Gpio Out Enabled", "x-upgrade": true},
+            "other": {"type": "boolean", "title": "Other"}
+        }}}}));
+        let help = |i: usize| row(&app.core, &leaves[i]).help;
+        assert_eq!(
+            help(0),
+            "hardware.gpio_out_enabled: Gpio Out Enabled. Applies at the next agent install or upgrade."
+        );
+        assert_eq!(help(1), "hardware.other: Other");
+    }
+
+    #[test]
     fn section_jumps_land_on_each_first_row() {
         let app = app_with_schema();
         let leaves = flatten(&schema());

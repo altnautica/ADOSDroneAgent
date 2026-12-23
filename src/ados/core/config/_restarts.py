@@ -1,4 +1,4 @@
-"""Settings a service reads only when it starts.
+"""Settings that are not in use as soon as they are saved.
 
 One table drives the schema marks the settings surfaces read (the schema
 emitter applies it, ``scripts/emit_config_schema.py``):
@@ -7,7 +7,9 @@ emitter applies it, ``scripts/emit_config_schema.py``):
 * ``"x-restart": [units]``: restarting these units applies it. Each surface
   restarts the ones its node runs (``GET /api/services`` lists them) through
   ``POST /api/services/{name}/restart``. Absent, no single unit applies the
-  change and the node has to restart.
+  change and the node has to restart;
+* ``"x-upgrade": true``: only the installer reads it, so the change takes effect
+  at the next install or upgrade and no restart applies it.
 
 A path names one setting or a whole block; a block marks every setting under it
 except the ones listed in :data:`LIVE`. A setting that is in neither place is
@@ -33,6 +35,16 @@ LIVE: tuple[str, ...] = (
     # The model download routes, per request.
     "vision.models_cache_max_mb",
     "vision.registry_url",
+)
+
+# Read by the installer alone, which writes what the node runs from it.
+UPGRADES: tuple[str, ...] = (
+    # The marker the GPIO service's unit is gated on.
+    "hardware.gpio_out_enabled",
+    # The systemd hardware watchdog drop-in.
+    "network.watchdog.enabled",
+    # The kernel command line.
+    "video.usb_recovery.cold_boot_enum_aid",
 )
 
 # A path listed on its own wins over the block that holds it.
@@ -167,4 +179,4 @@ RESTARTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (NODE, ("logging.level", "logging.store.enabled", "simulation")),
 )
 
-__all__ = ["LIVE", "RESTARTS"]
+__all__ = ["LIVE", "RESTARTS", "UPGRADES"]

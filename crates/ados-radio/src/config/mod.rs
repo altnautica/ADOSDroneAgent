@@ -204,8 +204,6 @@ pub struct WfbConfig {
     /// channel other than the home when ever needed; never auto-written.
     #[serde(default)]
     pub rendezvous_channel: Option<u8>,
-    #[serde(default)]
-    pub auto_channel_enabled: bool,
     #[serde(default = "default_true")]
     pub auto_pair_enabled: bool,
     /// Persisted peer device-id from the last pair (the back-fill target). None
@@ -363,7 +361,6 @@ impl Default for WfbConfig {
             reg_gate_strict: default_reg_gate_strict(),
             dfs_allowed: false,
             rendezvous_channel: None,
-            auto_channel_enabled: false,
             auto_pair_enabled: true,
             paired_with_device_id: None,
             paired_at: None,

@@ -26,7 +26,7 @@ per-domain files alongside this barrel:
   :class:`LoggingConfig`, :class:`PairingConfig`, :class:`DiscoveryConfig`,
   :class:`SwarmConfig`, :class:`SwarmFlockConfig`,
   :class:`SwarmSeparationConfig`, :class:`SwarmTasksConfig`,
-  :class:`WifiDirectConfig`, :class:`UiConfig`
+  :class:`UiConfig`
 * ``ground_station.py`` — ground-station-profile-only models
 * ``root.py`` — :class:`ADOSConfig` (top-level)
 * ``_migrators.py`` — pure in-memory legacy normalisers + ``_deep_merge``
@@ -72,7 +72,6 @@ from .ground_station import (
 from .host import HostConfig
 from .mavlink import EndpointConfig, MavlinkConfig
 from .network import (
-    CellularConfig,
     HotspotConfig,
     NetworkConfig,
     RegulatoryConfig,
@@ -100,7 +99,6 @@ from .system import (
     SwarmTasksConfig,
     UiConfig,
     VisionConfig,
-    WifiDirectConfig,
 )
 from .video import CameraConfig, RecordingConfig, VideoConfig
 from .wfb import WfbConfig
@@ -139,7 +137,6 @@ __all__ = [
     "RecordingConfig",
     "VideoConfig",
     # network
-    "CellularConfig",
     "HotspotConfig",
     "NetworkConfig",
     "RegulatoryConfig",
@@ -171,7 +168,6 @@ __all__ = [
     "SwarmTasksConfig",
     "UiConfig",
     "VisionConfig",
-    "WifiDirectConfig",
     # ground station
     "GroundStationConfig",
     "GroundStationUiConfig",

@@ -708,22 +708,6 @@
       "title": "CameraThumbnailProfile",
       "type": "object"
     },
-    "CellularConfig": {
-      "properties": {
-        "apn": {
-          "default": "",
-          "title": "Apn",
-          "type": "string"
-        },
-        "enabled": {
-          "default": false,
-          "title": "Enabled",
-          "type": "boolean"
-        }
-      },
-      "title": "CellularConfig",
-      "type": "object"
-    },
     "ClockConfig": {
       "properties": {
         "sim": {
@@ -1428,7 +1412,8 @@
         "gpio_out_enabled": {
           "default": true,
           "title": "Gpio Out Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-upgrade": true
         }
       },
       "title": "HardwareConfig",
@@ -1728,18 +1713,6 @@
     },
     "LoggingConfig": {
       "properties": {
-        "flight_log_dir": {
-          "default": "/var/ados/logs/flights",
-          "title": "Flight Log Dir",
-          "type": "string"
-        },
-        "keep_count": {
-          "default": 5,
-          "maximum": 100,
-          "minimum": 1,
-          "title": "Keep Count",
-          "type": "integer"
-        },
         "level": {
           "default": "info",
           "enum": [
@@ -1752,13 +1725,6 @@
           "title": "Level",
           "type": "string",
           "x-reboot": true
-        },
-        "max_size_mb": {
-          "default": 50,
-          "maximum": 4096,
-          "minimum": 1,
-          "title": "Max Size Mb",
-          "type": "integer"
         },
         "store": {
           "$ref": "#/$defs/LogStoreConfig",
@@ -2451,13 +2417,6 @@
     },
     "NetworkConfig": {
       "properties": {
-        "cellular": {
-          "$ref": "#/$defs/CellularConfig",
-          "default": {
-            "apn": "",
-            "enabled": false
-          }
-        },
         "hotspot": {
           "$ref": "#/$defs/HotspotConfig",
           "default": {
@@ -3537,13 +3496,6 @@
             "bundle_position": null,
             "enabled": false
           }
-        },
-        "wifi_direct": {
-          "$ref": "#/$defs/WifiDirectConfig",
-          "default": {
-            "enabled": false,
-            "interface": ""
-          }
         }
       },
       "title": "SwarmConfig",
@@ -3718,7 +3670,8 @@
         "cold_boot_enum_aid": {
           "default": false,
           "title": "Cold Boot Enum Aid",
-          "type": "boolean"
+          "type": "boolean",
+          "x-upgrade": true
         },
         "cooldown_s": {
           "default": 60,
@@ -3816,13 +3769,6 @@
             "width": 1280
           }
         },
-        "lcd_fps_cap": {
-          "default": 15,
-          "maximum": 60,
-          "minimum": 1,
-          "title": "Lcd Fps Cap",
-          "type": "integer"
-        },
         "mode": {
           "default": "wfb",
           "title": "Mode",
@@ -3831,11 +3777,6 @@
           "x-restart": [
             "ados-video"
           ]
-        },
-        "prefer_hw_encoder": {
-          "default": true,
-          "title": "Prefer Hw Encoder",
-          "type": "boolean"
         },
         "profile": {
           "anyOf": [
@@ -3894,7 +3835,6 @@
             "adapter": "auto",
             "adaptive_bitrate_enabled": true,
             "adaptive_mcs_max": 3,
-            "auto_channel_enabled": false,
             "auto_hop_enabled": true,
             "auto_pair_enabled": true,
             "aux_enable": true,
@@ -4651,7 +4591,8 @@
         "enabled": {
           "default": false,
           "title": "Enabled",
-          "type": "boolean"
+          "type": "boolean",
+          "x-upgrade": true
         }
       },
       "title": "WatchdogConfig",
@@ -4765,11 +4706,6 @@
             "ados-wfb",
             "ados-wfb-rx"
           ]
-        },
-        "auto_channel_enabled": {
-          "default": false,
-          "title": "Auto Channel Enabled",
-          "type": "boolean"
         },
         "auto_hop_enabled": {
           "default": true,
@@ -5301,22 +5237,6 @@
       "title": "WfbRelayConfig",
       "type": "object"
     },
-    "WifiDirectConfig": {
-      "properties": {
-        "enabled": {
-          "default": false,
-          "title": "Enabled",
-          "type": "boolean"
-        },
-        "interface": {
-          "default": "",
-          "title": "Interface",
-          "type": "string"
-        }
-      },
-      "title": "WifiDirectConfig",
-      "type": "object"
-    },
     "WifiPowersaveConfig": {
       "description": "Keeps WiFi power saving off on the management adapter.",
       "properties": {
@@ -5482,10 +5402,7 @@
     "logging": {
       "$ref": "#/$defs/LoggingConfig",
       "default": {
-        "flight_log_dir": "/var/ados/logs/flights",
-        "keep_count": 5,
         "level": "info",
-        "max_size_mb": 50,
         "store": {
           "enabled": false
         }
@@ -5565,10 +5482,6 @@
     "network": {
       "$ref": "#/$defs/NetworkConfig",
       "default": {
-        "cellular": {
-          "apn": "",
-          "enabled": false
-        },
         "hotspot": {
           "channel": 6,
           "enabled": false,
@@ -5773,10 +5686,6 @@
           "assigned_task_id": null,
           "bundle_position": null,
           "enabled": false
-        },
-        "wifi_direct": {
-          "enabled": false,
-          "interface": ""
         }
       }
     },
@@ -5807,9 +5716,7 @@
           "vflip": false,
           "width": 1280
         },
-        "lcd_fps_cap": 15,
         "mode": "wfb",
-        "prefer_hw_encoder": true,
         "profile": null,
         "recording": {
           "enabled": false,
@@ -5841,7 +5748,6 @@
           "adapter": "auto",
           "adaptive_bitrate_enabled": true,
           "adaptive_mcs_max": 3,
-          "auto_channel_enabled": false,
           "auto_hop_enabled": true,
           "auto_pair_enabled": true,
           "aux_enable": true,

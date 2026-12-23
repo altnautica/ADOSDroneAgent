@@ -245,7 +245,6 @@ export interface AgentConfig {
   };
   network?: {
     hotspot?: { enabled?: boolean };
-    cellular?: { enabled?: boolean; apn?: string };
     mac_pin?: { enabled?: boolean; apply_live_allowed?: boolean };
     wifi_selfheal?: {
       enabled?: boolean;

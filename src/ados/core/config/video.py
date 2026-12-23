@@ -252,15 +252,3 @@ class VideoConfig(BaseModel):
     vision: VisionTapConfig = VisionTapConfig()
     # Overrides `agent.profile` for the video service's role; unset follows it.
     profile: str | None = None
-    # Decoded-frame cap fed into the LCD GStreamer pipeline (videorate
-    # decimation target). Higher = smoother LCD video at the cost of
-    # CPU on the SPI render loop. Default 15 matches Pi 4B + Waveshare
-    # 3.5" SPI throughput; faster SBCs / hardware decoders / lighter
-    # render paths can raise it. Bench-validate before flipping the
-    # default in repo.
-    lcd_fps_cap: int = Field(
-        default=15,
-        ge=1,
-        le=60,
-    )
-    prefer_hw_encoder: bool = True

@@ -38,7 +38,8 @@ Two augmentations over the raw model emit:
 * **Restart marks.** Every setting its service reads only at its start gets
   ``"x-reboot": true`` on its own node, and ``"x-restart": [units]`` when
   restarting those units applies it. The table is ``ados.core.config._restarts``
-  and fails the emit the same way when a path stops resolving.
+  and fails the emit the same way when a path stops resolving. A setting only
+  the installer reads gets ``"x-upgrade": true`` instead.
 
 Known divergence: the values-read (``GET /api/config``) injects
 ``agent.board_override`` from a file on disk; it is not a model field, so the
@@ -69,7 +70,7 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ados.core.config import SECRET_PATHS, ADOSConfig  # noqa: E402
-from ados.core.config._restarts import LIVE, RESTARTS  # noqa: E402
+from ados.core.config._restarts import LIVE, RESTARTS, UPGRADES  # noqa: E402
 
 # The committed schema file the native control surface embeds and serves.
 SCHEMA_PATH = ROOT / "schemas" / "agent-config.schema.json"
@@ -179,6 +180,12 @@ def _mark_restarts(schema: dict[str, Any]) -> None:
         node["x-reboot"] = True
         if units:
             node["x-restart"] = list(units)
+    for path in UPGRADES:
+        if path not in leaves:
+            raise SystemExit(f"upgrade path {path!r} does not resolve on the model")
+        if path in wanted:
+            raise SystemExit(f"{path!r} cannot wait for both a restart and an upgrade")
+        leaves[path]["x-upgrade"] = True
 
 
 def schema_dict() -> dict[str, Any]:

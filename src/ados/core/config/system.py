@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from ados.core.paths import FLIGHT_LOGS_DIR, PAIRING_JSON
+from ados.core.paths import PAIRING_JSON
 
 from ._bounds import I64_MAX, I64_MIN, U8_MAX, U32_MAX
 
@@ -184,9 +184,6 @@ class SimulationConfig(BaseModel):
 
 class LoggingConfig(BaseModel):
     level: Literal["debug", "info", "warning", "error", "critical"] = "info"
-    max_size_mb: int = Field(default=50, ge=1, le=4096)
-    keep_count: int = Field(default=5, ge=1, le=100)
-    flight_log_dir: str = FLIGHT_LOGS_DIR.as_posix()
     store: LogStoreConfig = LogStoreConfig()
 
 
@@ -196,11 +193,6 @@ class PairingConfig(BaseModel):
 
 class DiscoveryConfig(BaseModel):
     mdns_enabled: bool = True
-
-
-class WifiDirectConfig(BaseModel):
-    enabled: bool = False
-    interface: str = ""
 
 
 class SwarmFlockConfig(BaseModel):
@@ -263,7 +255,6 @@ class SwarmTasksConfig(BaseModel):
 
 class SwarmConfig(BaseModel):
     enabled: bool = False
-    wifi_direct: WifiDirectConfig = WifiDirectConfig()
     # Closed set, matching the built-in formation generators. A free
     # string here was typo-prone and silently produced no formation at
     # all, so the model rejects an unknown name at load time.

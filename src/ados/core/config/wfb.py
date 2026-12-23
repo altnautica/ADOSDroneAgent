@@ -89,8 +89,7 @@ class WfbConfig(BaseModel):
     topology: Literal["host_vbus", "powered_hub", "external_5v"] = "host_vbus"
     fec_k: int = Field(default=8, ge=1, le=32)
     fec_n: int = Field(default=12, ge=1, le=32)
-    # Frequency-band whitelist used by ``select_quietest_channel`` when
-    # ``auto_channel_enabled`` is true and for post-link hop candidates.
+    # Frequency-band whitelist for the post-link hop candidates.
     # Default U-NII-3 (5745-5825, channels 149-165): non-DFS and enabled
     # under essentially every regulatory domain, so a drone and ground
     # with mismatched regdomains still share a usable channel set. U-NII-1
@@ -99,15 +98,6 @@ class WfbConfig(BaseModel):
     # station that cannot follow the drone there. ``all`` considers every
     # standard channel without a band filter.
     band: Literal["u-nii-1", "u-nii-3", "all"] = "u-nii-3"
-    # When true, the agent scans the configured band on every fresh
-    # bind and writes the quietest channel into the persisted config
-    # before bringing wfb_tx / wfb_rx up. Default false: the rig stays
-    # on the home ``channel`` so the drone and ground deterministically
-    # rendezvous there before any hopping. Scanning-and-relocating at
-    # bind is what let the two sides pick different channels and never
-    # meet. The scan is an `iw scan` round-trip (~1-3 s), at bind time
-    # only, never on the steady-state link health tick.
-    auto_channel_enabled: bool = False
     # When true, the agent's auto_pair supervisor opens a local bind
     # window on first boot and pairs to whichever unpaired peer responds
     # first on the radio. Flips to false the moment a pair lands so the

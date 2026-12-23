@@ -243,6 +243,35 @@ async fn the_switch_is_saved_before_the_daemon_is_asked_and_a_failed_start_is_an
     );
 }
 
+/// The name, channel and switch are in the config by then; the passphrase is not
+/// anywhere, so the answer says which of them hold.
+#[tokio::test]
+async fn an_absent_daemon_is_told_apart_from_settings_that_were_not_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    let with_passphrase = |update: ApUpdate| ApUpdate {
+        passphrase: Some("walkwalk1".into()),
+        ..update
+    };
+    for (update, says) in [
+        (ap(None, None, Some(11)), "The settings are saved, but"),
+        (
+            with_passphrase(ap(None, None, Some(11))),
+            "saved except the passphrase",
+        ),
+        (
+            with_passphrase(ap(None, None, None)),
+            "The passphrase is not changed",
+        ),
+    ] {
+        let resp = put_network_ap_at(&dir.path().join("none.sock"), cfg.clone(), update).await;
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = body_json(resp).await;
+        let message = body["detail"]["error"]["message"].as_str().unwrap();
+        assert!(message.contains(says), "{message}");
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn the_ap_answer_carries_the_saved_switch_beside_the_running_state() {

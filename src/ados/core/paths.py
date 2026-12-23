@@ -241,9 +241,6 @@ RECORDINGS_DIR = ADOS_VAR_DIR / "recordings"
 # The flight log database and its write-ahead files (native `ados-logd`).
 LOG_STORE_DIR = ADOS_VAR_DIR / "logd"
 
-# Flight logs
-FLIGHT_LOGS_DIR = ADOS_VAR_DIR / "logs/flights"
-
 # Persistent state files (setup wizard, hardware snapshot, etc.)
 STATE_DIR = ADOS_VAR_DIR / "state"
 SETUP_STATE_DIR = ADOS_VAR_DIR / "setup"

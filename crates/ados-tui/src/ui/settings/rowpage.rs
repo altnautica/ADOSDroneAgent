@@ -179,11 +179,11 @@ impl SettingsTab {
         } else {
             row.label.clone()
         };
-        if registry::needs_confirm(&row.key, &value) {
+        if registry::needs_confirm(&row.key) {
             let shown = display(&row.kind, Some(&value), row.secret, false);
             let body = vec![
                 format!("Set {label} to {shown}?"),
-                confirm_reason(&row.key).to_string(),
+                confirm_reason(&row.key, &value).to_string(),
             ];
             core.open(Overlay::confirm(
                 Ret::new(Route::tab(TabId::Settings), TAG_CONFIRM).with(json!({
@@ -312,10 +312,13 @@ impl SettingsTab {
 }
 
 /// Why a confirmed key asks first.
-fn confirm_reason(key: &str) -> &'static str {
+fn confirm_reason(key: &str, value: &Value) -> &'static str {
     match key {
-        "mavlink.ws_proxy_enforce_auth" => {
+        "mavlink.ws_proxy_enforce_auth" if value.as_bool() == Some(true) => {
             "MAVLink WebSocket clients without a valid key will be refused once this is on."
+        }
+        "mavlink.ws_proxy_enforce_auth" => {
+            "Anyone on the network could then send commands to the flight controller without a key."
         }
         k if k.starts_with("mavlink.") => {
             "The flight-controller link reconnects with the new setting; a wrong value drops the FC link."

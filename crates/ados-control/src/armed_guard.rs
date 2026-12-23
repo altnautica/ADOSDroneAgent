@@ -189,7 +189,7 @@ fn written_at<'a>(body: &'a Value, path: &str) -> Option<&'a Value> {
 
 /// Whether `value` reads as on, by the coercion the config route applies.
 fn turns_on(value: &Value) -> bool {
-    ados_config::schema::coerce(value, &Value::Bool(false)) == Ok(Value::Bool(true))
+    ados_config::schema::coerce(value, &json!({ "type": "boolean" })) == Ok(Value::Bool(true))
 }
 
 /// Whether a config write touches a guarded key: the single `{key, value}`

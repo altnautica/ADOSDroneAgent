@@ -88,6 +88,9 @@ describe("config schema flattening", () => {
     expect(leafAt(s, "agent.profile")?.restart).toEqual([]);
     expect(needsReboot(s, "agent.profile")).toBe(true);
     expect(needsReboot(s, "agent.name")).toBe(false);
+    // Only the installer reads this one: no restart applies it.
+    expect(leafAt(s, "hardware.gpio_out_enabled")).toMatchObject({ upgrade: true, reboot: false });
+    expect(leafAt(s, "agent.name")?.upgrade).toBe(false);
     expect(needsReboot(s, "ui.theme")).toBe(false);
   });
 

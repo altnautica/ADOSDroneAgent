@@ -3,9 +3,10 @@
 // bounds, enum values, default, and the settings hints the agent declares
 // (`x-secret`: the value is a credential the config read redacts; `x-reboot`:
 // the owning service reads it only at startup; `x-restart`: the units whose
-// restart applies it). Every settings surface reads its field metadata from
-// here, so a bound or a secret is declared once, on the model. Same walk as the
-// TUI's `ados-tui/src/settings/schema.rs`.
+// restart applies it; `x-upgrade`: only the installer reads it, so no restart
+// does). Every settings surface reads its field metadata from here, so a bound
+// or a secret is declared once, on the model. Same walk as the TUI's
+// `ados-tui/src/settings/schema.rs`.
 
 import { useCallback, useEffect, useState } from "react";
 
@@ -43,6 +44,8 @@ export interface ConfigLeaf {
   /** `x-restart`: restarting these units applies a change. Empty on a `reboot`
    *  leaf means no single unit does and the node has to restart. */
   restart: readonly string[];
+  /** `x-upgrade: true`: a change applies at the next install or upgrade. */
+  upgrade: boolean;
   /** An `anyOf`/`oneOf` with `null`: the value can be cleared to null. */
   nullable: boolean;
 }
@@ -140,6 +143,7 @@ function walk(root: Node, props: Node, prefix: string, reboot: boolean, out: Map
       restart: Array.isArray(node["x-restart"] ?? raw["x-restart"])
         ? ((node["x-restart"] ?? raw["x-restart"]) as string[])
         : [],
+      upgrade: flag("x-upgrade"),
       nullable,
     });
   }

@@ -2,8 +2,6 @@
 //! profiles it shows on, and what its body is. Plugin pages are appended at
 //! runtime by the Settings tab.
 
-use serde_json::Value;
-
 use super::page::BespokeId;
 
 /// A sidebar group heading, in sidebar order.
@@ -465,19 +463,15 @@ pub fn row_for(key: &str) -> Option<&'static Row> {
     })
 }
 
-/// Whether writing `value` to `key` asks for confirmation first. The MAVLink
-/// WebSocket auth enforcement only confirms when it is being turned on.
-pub fn needs_confirm(key: &str, value: &Value) -> bool {
-    if key == "mavlink.ws_proxy_enforce_auth" {
-        return value.as_bool() == Some(true);
-    }
-    row_for(key).is_some_and(|r| r.confirm)
+/// Whether writing `key` asks for confirmation first. MAVLink WebSocket auth
+/// has its own page, so no curated row carries its flag.
+pub fn needs_confirm(key: &str) -> bool {
+    key == "mavlink.ws_proxy_enforce_auth" || row_for(key).is_some_and(|r| r.confirm)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn by_id(id: &str) -> Option<&'static Page> {
         PAGES.iter().find(|p| p.id == id)
@@ -523,14 +517,10 @@ mod tests {
 
     #[test]
     fn confirm_rows() {
-        assert!(needs_confirm("mavlink.baud_rate", &json!(115200)));
-        assert!(needs_confirm("mavlink.system_id", &json!(2)));
-        assert!(!needs_confirm("mavlink.component_id", &json!(191)));
-        assert!(needs_confirm("mavlink.ws_proxy_enforce_auth", &json!(true)));
-        assert!(!needs_confirm(
-            "mavlink.ws_proxy_enforce_auth",
-            &json!(false)
-        ));
-        assert!(!needs_confirm("discovery.mdns_enabled", &json!(false)));
+        assert!(needs_confirm("mavlink.baud_rate"));
+        assert!(needs_confirm("mavlink.system_id"));
+        assert!(!needs_confirm("mavlink.component_id"));
+        assert!(needs_confirm("mavlink.ws_proxy_enforce_auth"));
+        assert!(!needs_confirm("discovery.mdns_enabled"));
     }
 }

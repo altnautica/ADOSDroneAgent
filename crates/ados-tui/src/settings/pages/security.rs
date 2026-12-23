@@ -126,18 +126,38 @@ impl Page {
             return;
         }
         let next = !row.value.as_ref().and_then(Value::as_bool).unwrap_or(false);
-        if row.key == WS_ENFORCE && next {
+        if row.key == WS_ENFORCE {
+            let (title, body) = ws_confirm(next);
             core.open(Overlay::confirm(
-                Ret::new(route(), "ws_enforce"),
-                "Enforce MAVLink WS authentication?",
-                vec![
-                    "A paired agent will refuse an off-box MAVLink WebSocket connection that carries no valid pairing key.".into(),
-                    "Make sure any ground station that talks to this node over the WebSocket bridge is paired first, or it will lose the link.".into(),
-                ],
+                Ret::new(route(), "ws_enforce").with(json!(next)),
+                title,
+                body.iter().map(|l| (*l).into()).collect(),
             ));
             return;
         }
         config_write::submit(core, route(), &row.key, json!(next), &row_key(&row.key));
+    }
+}
+
+/// What the operator confirms when WebSocket auth goes on or off: either way
+/// changes who can command the flight controller.
+fn ws_confirm(on: bool) -> (&'static str, [&'static str; 2]) {
+    if on {
+        (
+            "Enforce MAVLink WS authentication?",
+            [
+                "A paired agent will refuse an off-box MAVLink WebSocket connection that carries no valid pairing key.",
+                "Make sure any ground station that talks to this node over the WebSocket bridge is paired first, or it will lose the link.",
+            ],
+        )
+    } else {
+        (
+            "Turn off MAVLink WS authentication?",
+            [
+                "A paired agent will accept an off-box MAVLink WebSocket connection that carries no pairing key.",
+                "Anyone on the network could then send commands to the flight controller. Only do this on a trusted, isolated link.",
+            ],
+        )
     }
 }
 
@@ -166,7 +186,7 @@ impl Bespoke for Page {
 
     fn on_overlay(&mut self, core: &mut Core, ret: Ret, result: OverlayResult) {
         if ret.tag == "ws_enforce" && result == OverlayResult::Confirmed {
-            config_write::submit(core, route(), WS_ENFORCE, json!(true), &row_key(WS_ENFORCE));
+            config_write::submit(core, route(), WS_ENFORCE, ret.data, &row_key(WS_ENFORCE));
         }
     }
 
@@ -210,6 +230,31 @@ impl Bespoke for Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::tests::test_app;
+
+    #[test]
+    fn websocket_auth_asks_before_it_goes_on_and_before_it_goes_off() {
+        let schema = json!({"properties": {"mavlink": {"properties": {
+            "ws_proxy_enforce_auth": {"type": "boolean"}
+        }}}});
+        for stored in [true, false] {
+            let mut app = test_app();
+            kit::put(&mut app.core, ResourceId::ConfigSchema, schema.clone());
+            kit::put(
+                &mut app.core,
+                ResourceId::Config,
+                json!({"mavlink": {"ws_proxy_enforce_auth": stored}}),
+            );
+            Page::default().toggle(&mut app.core);
+            let Some(Overlay::Confirm(c)) = app.core.overlays.last() else {
+                panic!(
+                    "turning it {} did not ask",
+                    if stored { "off" } else { "on" }
+                );
+            };
+            assert_eq!(c.ret.data, json!(!stored));
+        }
+    }
 
     #[test]
     fn the_api_key_state_never_shows_the_value() {

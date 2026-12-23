@@ -76,10 +76,7 @@ component_id: 191\n\
 {arbitration}\
 \n\
 logging:\n  \
-level: \"info\"\n  \
-max_size_mb: 50\n  \
-keep_count: 5\n  \
-flight_log_dir: \"/var/ados/logs/flights\"\n\
+level: \"info\"\n\
 \n\
 security:\n  \
 api:\n    \

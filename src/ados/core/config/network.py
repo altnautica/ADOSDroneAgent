@@ -1,4 +1,4 @@
-"""Network configuration (cellular, hotspot, onboard adapters, regulatory)."""
+"""Network configuration (hotspot, onboard adapters, regulatory)."""
 
 from __future__ import annotations
 
@@ -7,11 +7,6 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from ._bounds import I64_MAX, U8_MAX, U32_MAX
-
-
-class CellularConfig(BaseModel):
-    enabled: bool = False
-    apn: str = ""
 
 
 class HotspotConfig(BaseModel):
@@ -174,7 +169,6 @@ class WifiPowersaveConfig(_TickConfig):
 
 
 class NetworkConfig(BaseModel):
-    cellular: CellularConfig = CellularConfig()
     hotspot: HotspotConfig = HotspotConfig()
     mac_pin: MacPinConfig = MacPinConfig()
     wifi_selfheal: WifiSelfHealConfig = WifiSelfHealConfig()
