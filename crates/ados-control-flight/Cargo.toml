@@ -36,7 +36,7 @@ http = { workspace = true }
 # models plugins declare by reference, over HTTPS with the bundled roots, and
 # checks each against its pinned sha256.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-webpki-roots = "0.26"
+webpki-roots = "1.0"
 reqwest = { version = "0.12", default-features = false, features = [
     "rustls-tls-manual-roots-no-provider",
 ] }
