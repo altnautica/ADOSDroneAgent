@@ -9,12 +9,14 @@ describe("tracked movers", () => {
     const m = parseMovers([
       { id: 3, kind: "person", source: "vision", ne: [12.5, -1.2], vel_ne: [0, 1.4], sigma_m: 0.3, age_ms: 100 },
       { id: 4, kind: "drone", source: "scan", ne: [1, 2], vel_ne: [0.5, 0], sigma_m: 0.2, age_ms: 0 },
+      { id: 1000002, kind: "aircraft", source: "swarm", ne: [9, 0], vel_ne: [-2, 0], sigma_m: 0.4, age_ms: 350 },
       { id: 5, kind: "vehicle", ne: [1], vel_ne: [0, 0] },
       "junk",
     ]);
     expect(m).toEqual([
       { id: 3, kind: "person", source: "vision", ne: [12.5, -1.2], velNe: [0, 1.4], sigmaM: 0.3, ageMs: 100 },
       { id: 4, kind: "unknown", source: "scan", ne: [1, 2], velNe: [0.5, 0], sigmaM: 0.2, ageMs: 0 },
+      { id: 1000002, kind: "aircraft", source: "swarm", ne: [9, 0], velNe: [-2, 0], sigmaM: 0.4, ageMs: 350 },
     ]);
   });
 
@@ -63,6 +65,7 @@ describe("movers on the map and in the status line", () => {
     expect(moverKindLabel("person")).toBe("Person");
     expect(moverKindLabel("vehicle")).toBe("Vehicle");
     expect(moverKindLabel("unknown")).toBe("Moving object");
-    expect(new Set(Object.values(MOVER_KIND_COLOR)).size).toBe(3);
+    expect(moverKindLabel("aircraft")).toBe("Aircraft");
+    expect(new Set(Object.values(MOVER_KIND_COLOR)).size).toBe(4);
   });
 });

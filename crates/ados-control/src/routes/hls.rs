@@ -79,13 +79,26 @@ fn upstream_path(path: &str) -> Option<&str> {
     valid.then(|| &path[4..])
 }
 
+/// The query mediamtx sets itself when it redirects the first request for a
+/// stream's `index.m3u8` to find out whether the client keeps cookies.
+const COOKIE_CHECK: &str = "cookieCheck=1";
+
 /// The query string to forward: the client's, minus the dashboard session the
 /// edge already consumed. `None` when nothing is left.
-fn upstream_query(query: Option<&str>) -> Option<String> {
-    let kept: Vec<&str> = query?
+///
+/// The master playlist request carries [`COOKIE_CHECK`] from here: mediamtx's
+/// own redirect names its path without the `/hls` mount, so a browser following
+/// it would leave this route. No cookie is forwarded either, so mediamtx puts
+/// its reader session in the playlist URLs' query, which passes through.
+fn upstream_query(path: &str, query: Option<&str>) -> Option<String> {
+    let mut kept: Vec<&str> = query
+        .unwrap_or_default()
         .split('&')
         .filter(|pair| !pair.is_empty() && pair.split('=').next() != Some(MEDIA_SESSION_QUERY_KEY))
         .collect();
+    if path.ends_with("/index.m3u8") && !kept.contains(&COOKIE_CHECK) {
+        kept.push(COOKIE_CHECK);
+    }
     (!kept.is_empty()).then(|| kept.join("&"))
 }
 
@@ -102,7 +115,7 @@ async fn proxy_hls_to(port: u16, request: Request) -> Response {
     let Some(path) = upstream_path(request.uri().path()) else {
         return detail(StatusCode::NOT_FOUND, "Not Found");
     };
-    let target = match upstream_query(request.uri().query()) {
+    let target = match upstream_query(path, request.uri().query()) {
         Some(q) => format!("{path}?{q}"),
         None => path.to_owned(),
     };
@@ -200,12 +213,30 @@ mod tests {
 
     #[test]
     fn the_dashboard_session_never_leaves_the_edge() {
-        assert_eq!(upstream_query(Some("ados_session=v1%7Cx")), None);
+        let media = "/main/video1_stream.m3u8";
+        assert_eq!(upstream_query(media, Some("ados_session=v1%7Cx")), None);
         assert_eq!(
-            upstream_query(Some("_HLS_msn=4&ados_session=v1%7Cx&_HLS_part=1")),
+            upstream_query(media, Some("_HLS_msn=4&ados_session=v1%7Cx&_HLS_part=1")),
             Some("_HLS_msn=4&_HLS_part=1".to_owned())
         );
-        assert_eq!(upstream_query(None), None);
+        assert_eq!(upstream_query(media, None), None);
+    }
+
+    /// Only the master playlist answers the cookie check, once.
+    #[test]
+    fn the_master_playlist_skips_the_cookie_redirect() {
+        let master = "/main/index.m3u8";
+        for query in [None, Some("cookieCheck=1"), Some("ados_session=v1%7Cx")] {
+            assert_eq!(
+                upstream_query(master, query).as_deref(),
+                Some("cookieCheck=1")
+            );
+        }
+        // mediamtx's reader session reaches it untouched on every other request.
+        assert_eq!(
+            upstream_query("/main/seg7.mp4", Some("session=abc")).as_deref(),
+            Some("session=abc")
+        );
     }
 
     /// The whole request line and header block mediamtx receives: the path is
@@ -252,7 +283,7 @@ mod tests {
 
         let seen = upstream.await.unwrap();
         assert!(
-            seen.starts_with("GET /main/index.m3u8?_HLS_msn=3 HTTP/1.1\r\n"),
+            seen.starts_with("GET /main/index.m3u8?_HLS_msn=3&cookieCheck=1 HTTP/1.1\r\n"),
             "{seen}"
         );
         let lower = seen.to_ascii_lowercase();

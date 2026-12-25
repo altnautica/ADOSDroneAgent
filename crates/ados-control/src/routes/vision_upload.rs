@@ -61,7 +61,7 @@ use ados_control_core::state::AppState;
 mod stream;
 use stream::*;
 
-use ados_control_flight::vision_models::{models_dir_at, CUSTOM_CATALOG};
+use ados_vision_models::{models_dir_at, CUSTOM_CATALOG};
 
 /// The models directory the upload writes into, resolved the way the model
 /// list resolves it (`vision.models_dir`, else `ADOS_MODELS_DIR`, else the

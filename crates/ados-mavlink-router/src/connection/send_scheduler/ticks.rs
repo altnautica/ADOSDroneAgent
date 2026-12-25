@@ -1,9 +1,11 @@
-//! The periodic stream cadence, banner request and parameter sweep ticks, on
-//! ADOS time ([`crate::clock`]): the FC they pace is the simulator's on a
-//! simulated node, so its intervals and deadlines are counted in sim time.
+//! The request cadences' shared state, the banner request and the parameter
+//! sweep ticks, on ADOS time ([`crate::clock`]): the FC they pace is the
+//! simulator's on a simulated node, so its intervals and deadlines are counted
+//! in sim time.
 
+use super::own_acks::OwnAcks;
+use super::streams::{StreamAsk, STREAM_DEFAULT};
 use super::*;
-use crate::connection::imu_fallback::{MSG_HIGHRES_IMU, MSG_RAW_IMU, RAW_IMU_FALLBACK_HZ};
 use crate::connection::locked;
 use ados_protocol::shutdown::Shutdown;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
@@ -36,6 +38,10 @@ pub(crate) enum RequestLane {
 pub(crate) struct Scheduler {
     pub(crate) stream_interval: std::sync::Mutex<Duration>,
     pub(crate) last_stream_req: std::sync::Mutex<Option<Instant>>,
+    /// Stream requests waiting for their tick (`tick_streams`).
+    pub(crate) stream_queue: std::sync::Mutex<std::collections::VecDeque<StreamAsk>>,
+    /// The router's own commands awaiting an ACK.
+    pub(crate) own_acks: OwnAcks,
     /// When the firmware banner was last requested (see
     /// `tick_banner_request`); `None` before the first request.
     pub(crate) last_banner_req: std::sync::Mutex<Option<Instant>>,
@@ -60,6 +66,8 @@ impl Scheduler {
         Self {
             stream_interval: std::sync::Mutex::new(STREAM_DEFAULT),
             last_stream_req: std::sync::Mutex::new(None),
+            stream_queue: std::sync::Mutex::default(),
+            own_acks: OwnAcks::default(),
             last_banner_req: std::sync::Mutex::new(None),
             param_priming: AtomicBool::new(false),
             param_sweep_timed_out: AtomicBool::new(false),
@@ -72,12 +80,19 @@ impl Scheduler {
         }
     }
 
-    /// The link dropped: the next link's parameter sweep starts afresh.
+    /// The link dropped: the next link's parameter sweep starts afresh, and so
+    /// does a stream table that was only partly requested.
     pub(crate) fn end_link(&self) {
         self.param_priming.store(false, Ordering::Relaxed);
         *locked(&self.param_sweep_started) = None;
         *locked(&self.param_last_request) = None;
         self.param_last_cached_count.store(0, Ordering::Relaxed);
+        self.own_acks.end_link();
+        let mut queue = locked(&self.stream_queue);
+        if !queue.is_empty() {
+            queue.clear();
+            *locked(&self.last_stream_req) = None;
+        }
     }
 }
 
@@ -94,139 +109,6 @@ impl FcConnection {
         slot.replace(fc) != Some(fc)
     }
 
-    /// Adaptive stream request. Picks the interval from how long the vehicle
-    /// has streamed nothing but its HEARTBEAT (a stalled link, or an FC that
-    /// rebooted and forgot its intervals, re-requests fast; a streaming link
-    /// relaxes toward the max), then re-sends the per-message rates when the
-    /// interval elapses. Between those, a stream missing while the others flow
-    /// is asked for on its own (`StreamWatch`), and given up as unsupported
-    /// after three unanswered asks.
-    /// Nothing is requested before the FC identity is latched; the first latch
-    /// and an identity change re-request at once, addressed to the FC.
-    ///
-    /// `#[allow(deprecated)]`: the `legacy_stream_request` branch below builds a
-    /// spec-superseded `REQUEST_DATA_STREAM` on purpose; the branch comment says
-    /// why.
-    #[allow(deprecated)]
-    pub async fn tick_streams(&self) {
-        if !self.transport_open() {
-            return;
-        }
-        let Some(fc) = self.learned_fc_identity() else {
-            return;
-        };
-        let idle = self.last_msg_idle();
-        let interval = {
-            let mut interval = locked(&self.sched.stream_interval);
-            *interval = if idle >= STREAM_STALL {
-                STREAM_MIN
-            } else if idle <= STREAM_HEALTHY {
-                (*interval + STREAM_STEP).min(STREAM_MAX)
-            } else {
-                *interval
-            };
-            *interval
-        };
-        // The table follows the profile and the capture marker; within the
-        // capture table HIGHRES_IMU gives way to RAW_IMU when the FC never
-        // answered it. A change of either re-requests at once, and every
-        // stream the new table no longer asks for is handed back to the FC's
-        // default rate (interval 0): the FC otherwise keeps streaming it at
-        // the old rate, and a stop (-1) would also kill the default streams
-        // ArduPilot sends from its SRx parameters until the FC reboots.
-        let now = self.clock.now();
-        let rates = stream_rates(&self.cfg.profile, self.sensor_streams.capture_active());
-        let capture_table = rates.iter().any(|&(id, _)| id == MSG_HIGHRES_IMU);
-        let raw = capture_table && self.sensor_streams.poll(now);
-        let table: Vec<(u32, f32)> = rates
-            .iter()
-            .map(|&(id, hz)| {
-                if raw && id == MSG_HIGHRES_IMU {
-                    (MSG_RAW_IMU, RAW_IMU_FALLBACK_HZ)
-                } else {
-                    (id, hz)
-                }
-            })
-            .collect();
-        let retargeted = self.retarget(RequestLane::Streams, fc);
-        let changed = retargeted || self.sensor_streams.changed(&table);
-        let due = changed
-            || locked(&self.sched.last_stream_req).is_none_or(|t| self.clock.since(t) >= interval);
-        let flowing = idle < STREAM_STALL;
-        if !due {
-            // One stream missing while the rest flow (a request the link
-            // lost, a stream the FC dropped): ask for just that one, without
-            // waiting out the relaxed refresh. A stalled link is the whole
-            // table's business, above.
-            if flowing {
-                for msg_id in self.stream_watch.reask(now) {
-                    if let Some(&(_, hz)) = table.iter().find(|&&(id, _)| id == msg_id) {
-                        self.send_message_interval(fc, msg_id, 1_000_000.0 / hz)
-                            .await;
-                    }
-                }
-            }
-            return;
-        }
-        for &(msg_id, rate_hz) in &table {
-            self.send_message_interval(fc, msg_id, 1_000_000.0 / rate_hz)
-                .await;
-        }
-        for msg_id in self.sensor_streams.dropped_by(&table) {
-            self.send_message_interval(fc, msg_id, 0.0).await;
-        }
-        self.sensor_streams.requested(capture_table, &table, now);
-        self.stream_watch.requested(&table, now, flowing);
-        // The legacy `REQUEST_DATA_STREAM` groups, off by default.
-        //
-        // This used to be sent unconditionally, on the assumption that a firmware
-        // honors either the interval requests above or the legacy groups but never
-        // both. Measured MAVLink ingest on ArduPilot was 66.5 frames/s against the
-        // 29 Hz the interval requests sum to — consistent with ArduPilot honoring
-        // BOTH paths and streaming roughly twice the telemetry that was asked for,
-        // on a radio link whose airtime is the binding constraint for a fleet.
-        // Default-off therefore halves the request traffic and the ingest it
-        // provokes.
-        //
-        // The flag, not a deletion, because the legacy path is the ONLY one iNav /
-        // Betaflight / pre-4.1 ArduPilot honor: if a firmware turns out to answer
-        // only `REQUEST_DATA_STREAM`, its ingest collapses instead of halving, and
-        // setting `mavlink.legacy_stream_request: true` is the rollback.
-        if self.cfg.legacy_stream_request {
-            for &(stream_id, rate_hz) in STREAM_GROUPS {
-                let req = MavMessage::REQUEST_DATA_STREAM(REQUEST_DATA_STREAM_DATA {
-                    target_system: fc.0,
-                    target_component: fc.1,
-                    req_stream_id: stream_id,
-                    req_message_rate: rate_hz,
-                    start_stop: 1,
-                });
-                self.send_msg(&req).await;
-            }
-        }
-        *locked(&self.sched.last_stream_req) = Some(self.clock.now());
-    }
-
-    /// `MAV_CMD_SET_MESSAGE_INTERVAL` for `msg_id` to the FC `fc` (system id,
-    /// component id): `interval_us` between messages, 0 to restore the FC's
-    /// default rate, or -1 to stop the message.
-    pub(super) async fn send_message_interval(&self, fc: (u8, u8), msg_id: u32, interval_us: f32) {
-        let cmd = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
-            target_system: fc.0,
-            target_component: fc.1,
-            command: MavCmd::MAV_CMD_SET_MESSAGE_INTERVAL,
-            confirmation: 0,
-            param1: msg_id as f32,
-            param2: interval_us,
-            param3: 0.0,
-            param4: 0.0,
-            param5: 0.0,
-            param6: 0.0,
-            param7: 0.0,
-        });
-        self.send_msg(&cmd).await;
-    }
-
     /// Until ArduPilot's banner has named its firmware, ask for it every
     /// [`BANNER_RETRY`]. A warm parameter cache sends no PARAM_REQUEST_LIST
     /// (the other thing that provokes the banner), and until it arrives a
@@ -237,7 +119,7 @@ impl FcConnection {
     /// once the FC identity is latched, to that identity; an identity change
     /// asks at once.
     pub async fn tick_banner_request(&self) {
-        if !self.transport_open() {
+        if !self.takes_requests() {
             return;
         }
         let Some(fc) = self.learned_fc_identity() else {
@@ -280,7 +162,7 @@ impl FcConnection {
     /// Rate-limited to one PARAM_REQUEST_LIST per [`PARAM_RATE_LIMIT`]; flips
     /// the timeout flag when the deadline passes with no parameters cached.
     pub async fn tick_param_sweep(&self) {
-        if !self.transport_open() {
+        if !self.takes_requests() {
             return;
         }
         // Progress check: clear priming once the cache is fully populated.
@@ -385,8 +267,10 @@ impl FcConnection {
     }
 
     /// One request tick: the stream cadence, banner, landed-state and
-    /// parameter-sweep requests, in that order.
+    /// parameter-sweep requests, in that order, after counting the earlier ones
+    /// that went unanswered.
     pub async fn request_tick(&self) {
+        self.sched.own_acks.expire(self.clock.now());
         self.tick_streams().await;
         self.tick_banner_request().await;
         self.tick_landed_state_request().await;

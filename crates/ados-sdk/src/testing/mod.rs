@@ -307,8 +307,7 @@ mod tests {
         let batch = DetectionBatch {
             v: ados_protocol::framebus::VISION_DETECTION_VERSION,
             ts_sensor_ms: None,
-            hfov_deg: None,
-            mount_pitch_deg: None,
+            camera_pose: None,
             model_id: "com.example.weeds".into(),
             camera_id: "uvc-0".into(),
             frame_id: 1,

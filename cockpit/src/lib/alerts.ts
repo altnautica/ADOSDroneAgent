@@ -1,14 +1,15 @@
 // The cockpit's alerts: the shared base rules (link, battery, GNSS, frozen
 // video, uplink; `@/shared/hud/status-pill`) plus the cockpit's own RF link
-// verdict, each with its icon.
+// verdict and a follow that ended on its own, each with its icon.
 
 import type { LucideIcon } from "lucide-react";
-import { BatteryLow, BatteryWarning, KeyRound, RadioTower, Satellite, SignalZero, VideoOff, WifiOff } from "lucide-react";
+import { BatteryLow, BatteryWarning, Crosshair, KeyRound, RadioTower, Satellite, SignalZero, VideoOff, WifiOff } from "lucide-react";
 
 import { linkDiagView } from "@/lib/link-diag";
 import { preflightFailing, type PreflightCheck } from "@ados/web-shared/hud/preflight.ts";
 import type { BatteryHealth, GsStatus, VehicleState } from "@/lib/types";
 import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { followStoppedText } from "@ados/web-shared/hud/follow-words.ts";
 import { baseAlerts, controllerLost, pilotFailsafe, sortAlerts, type BaseAlert, type BaseAlertInputs } from "@ados/web-shared/hud/status-pill.ts";
 
 export interface CockpitAlert extends BaseAlert {
@@ -19,6 +20,8 @@ export interface AlertInputs extends BaseAlertInputs {
   status: GsStatus | null;
   telemetry: VehicleState | null;
   battery: BatteryHealth | null;
+  /** The reason of a `follow.stopped` still worth telling, else null. */
+  followStopped?: string | null;
 }
 
 const ICONS: Readonly<Record<string, LucideIcon>> = {
@@ -43,6 +46,9 @@ export function computeAlerts(i: AlertInputs): CockpitAlert[] {
   const repairing = out.some((a) => a.id === "gs_repairing");
   if (rf?.actionable && !(repairing && i.status?.link?.link_diag === "mis_keyed")) {
     out.push({ id: "rf", level: "warning", title: rf.title, detail: rf.hint, icon: rf.icon });
+  }
+  if (i.followStopped) {
+    out.push({ id: "follow_stopped", level: "warning", title: followStoppedText(i.followStopped), icon: Crosshair });
   }
   return sortAlerts(out);
 }

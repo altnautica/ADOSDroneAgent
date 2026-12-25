@@ -1,50 +1,52 @@
 //! MAVLink frame checks, key parsing and SETUP_SIGNING frame building.
 
+use ados_protocol::mavlink::{is_signed, sys_comp};
+use ados_protocol::mavlink_signing::signed_with;
+
 use super::*;
 
-/// The MAVLink frame layout the signing checks read.
-pub(super) const V2_MAGIC: u8 = 0xFD;
-pub(super) const V1_MAGIC: u8 = 0xFE;
-pub(super) const V2_HEADER_LEN: usize = 10;
-pub(super) const V2_CRC_LEN: usize = 2;
-pub(super) const V2_SIGNATURE_BLOCK_LEN: usize = 13;
-pub(super) const V2_SIGNATURE_LEN: usize = 6;
-pub(super) const IFLAG_SIGNED: u8 = 0x01;
+/// The autopilot's component id, which a zero ("every component") target means
+/// when it is the FC's own frames that are watched.
+const COMP_AUTOPILOT1: u8 = 1;
 
-/// Whether `frame` is a MAVLink 2 frame from `system` carrying a valid
-/// signature under `key`. The signature is the first 6 bytes of
-/// sha256(key ‖ every frame byte before the signature), which covers the
-/// header, payload, checksum, link id and timestamp.
-pub(super) fn signed_by(frame: &[u8], system: u8, key: &[u8]) -> bool {
-    if frame.len() < V2_HEADER_LEN
-        || frame[0] != V2_MAGIC
-        || frame[2] & IFLAG_SIGNED == 0
-        || frame[5] != system
-    {
-        return false;
+/// A key from a request body: zeroed on drop, and never printed.
+pub(super) struct EnrollKey(Key);
+
+impl std::ops::Deref for EnrollKey {
+    type Target = Key;
+    fn deref(&self) -> &Key {
+        &self.0
     }
-    let total = V2_HEADER_LEN + usize::from(frame[1]) + V2_CRC_LEN + V2_SIGNATURE_BLOCK_LEN;
-    if frame.len() != total {
-        return false;
-    }
-    let (signed, signature) = frame.split_at(total - V2_SIGNATURE_LEN);
-    let digest = Sha256::new()
-        .chain_update(key)
-        .chain_update(signed)
-        .finalize();
-    digest[..V2_SIGNATURE_LEN] == *signature
 }
 
-/// Whether `frame` is an unsigned frame from `system`: a MAVLink 2 frame with
-/// the signed flag clear, or any MAVLink 1 frame (v1 has no signing).
-pub(super) fn unsigned_from(frame: &[u8], system: u8) -> bool {
-    match frame.first() {
-        Some(&V2_MAGIC) => {
-            frame.len() >= V2_HEADER_LEN && frame[2] & IFLAG_SIGNED == 0 && frame[5] == system
-        }
-        Some(&V1_MAGIC) => frame.len() >= 6 && frame[3] == system,
-        _ => false,
+impl Drop for EnrollKey {
+    fn drop(&mut self) {
+        self.0.fill(0);
     }
+}
+
+impl std::fmt::Debug for EnrollKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EnrollKey(..)")
+    }
+}
+
+/// Whether `frame` comes from `system` and is signed with `key`.
+pub(super) fn signed_by(frame: &[u8], system: u8, key: &Key) -> bool {
+    sys_comp(frame).is_some_and(|(s, _)| s == system) && signed_with(frame, key)
+}
+
+/// Whether `frame` is an unsigned one from the FC at `system`/`component`: a
+/// MAVLink 2 frame with the signed flag clear, or any MAVLink 1 frame (v1 has
+/// no signing). Another component of the vehicle never signs, so its frames say
+/// nothing about the FC.
+pub(super) fn unsigned_from(frame: &[u8], system: u8, component: u8) -> bool {
+    let component = if component == 0 {
+        COMP_AUTOPILOT1
+    } else {
+        component
+    };
+    !is_signed(frame) && sys_comp(frame) == Some((system, component))
 }
 
 /// The disable target: the body's system/component (bounded like enrolment),
@@ -67,14 +69,19 @@ pub(super) fn disable_target(
 /// error messages the 400 body carries:
 /// a non-64-length input is `key_hex must be 64 hex chars, got <n>`; a non-hex
 /// input is `key_hex is not valid hex: <reason>`.
-pub(super) fn parse_key_hex(key_hex: &str) -> Result<Vec<u8>, String> {
+pub(super) fn parse_key_hex(key_hex: &str) -> Result<EnrollKey, String> {
     if key_hex.len() != 64 {
         return Err(format!(
             "key_hex must be 64 hex chars, got {}",
             key_hex.len()
         ));
     }
-    decode_hex(key_hex).map_err(|reason| format!("key_hex is not valid hex: {reason}"))
+    let mut bytes =
+        decode_hex(key_hex).map_err(|reason| format!("key_hex is not valid hex: {reason}"))?;
+    let mut key = EnrollKey([0; KEY_LEN]);
+    key.0.copy_from_slice(&bytes);
+    bytes.fill(0);
+    Ok(key)
 }
 
 /// Decode a hex string (even length, only `0-9a-fA-F`) into bytes. Returns a
@@ -145,8 +152,8 @@ pub(super) fn build_setup_signing_frame(
     key: &[u8],
     initial_timestamp: u64,
 ) -> Result<Vec<u8>, ()> {
-    let mut secret_key = [0u8; SIGNING_KEY_LEN];
-    let n = key.len().min(SIGNING_KEY_LEN);
+    let mut secret_key = [0u8; KEY_LEN];
+    let n = key.len().min(KEY_LEN);
     secret_key[..n].copy_from_slice(&key[..n]);
     let msg = MavMessage::SETUP_SIGNING(SETUP_SIGNING_DATA {
         target_system,
@@ -170,14 +177,6 @@ pub(super) fn serialize_signing(msg: &MavMessage) -> Result<Vec<u8>, ()> {
     mavlink::serialize_v2(header, msg).map_err(|e| {
         tracing::error!(error = %e, "signing frame serialize failed");
     })
-}
-
-/// Overwrite a key buffer with zeros so a
-/// raw key never lingers in memory after the route returns.
-pub(super) fn zeroize(buf: &mut [u8]) {
-    for b in buf.iter_mut() {
-        *b = 0;
-    }
 }
 
 /// Render a UTC `OffsetDateTime` as `YYYY-MM-DDTHH:MM:SS+00:00`: a zero-padded

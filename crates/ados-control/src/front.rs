@@ -14,10 +14,10 @@ use ados_protocol::armed::judgement::VehicleArmed;
 
 use ados_control_flight::routes::camera_mavlink::{CameraState, MavlinkCameras};
 use ados_control_flight::routes::vision_models::VisionModelsState;
-use ados_control_flight::vision_models::{deliver_manifest_models, ModelEnv, ModelManager};
 use ados_control_plugins::routes::plugins_lifecycle::{
     ModelDelivery, PluginLifecycle, PluginsState,
 };
+use ados_vision_models::{deliver_manifest_models, ModelEnv, ModelManager};
 
 /// The state the served router carries. Cheap to clone: every field is an
 /// `Arc` or a small owned value.

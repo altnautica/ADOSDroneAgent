@@ -15,7 +15,7 @@ use crate::aux_uplink_consumer::{self, AuxUplinkConsumerCounters};
 use crate::config::MavlinkConfig;
 use crate::connection::FcConnection;
 use crate::frame_ingest::{self, IngestCounters, INGEST_QUEUE_DEPTH};
-use crate::relayed::RelayedVehicle;
+use crate::relayed::RelayedVehicles;
 
 /// The aux-lane handles the state snapshot reports. Each is `None` on a
 /// profile that does not run that lane.
@@ -31,7 +31,7 @@ pub(in crate::daemon) struct AuxWiring {
     // the same profiles as the seam that feeds it. Kept strictly apart from the
     // attached-FC `state` above: this node still has no flight controller of
     // its own, it can now simply see the one it is relaying.
-    pub(in crate::daemon) relayed_vehicle: Option<Arc<StdMutex<RelayedVehicle>>>,
+    pub(in crate::daemon) relayed_vehicle: Option<Arc<StdMutex<RelayedVehicles>>>,
     // Set when the relay-proxy uplink runs, on the same reading as the two
     // above: absent means the lane is not running on this profile, which is not
     // the same signal as a lane that received nothing.
@@ -177,7 +177,7 @@ pub(in crate::daemon) async fn spawn(
                 let inbound = inbound.expect("inbound channel requested");
                 let counters = Arc::new(IngestCounters::default());
                 frame_ingest_counters = Some(counters.clone());
-                let relayed = Arc::new(StdMutex::new(RelayedVehicle::default()));
+                let relayed = Arc::new(StdMutex::new(RelayedVehicles::default()));
                 relayed_vehicle = Some(relayed.clone());
                 // Held for the process lifetime: dropping the server closes the
                 // socket and the ground data plane would find nothing to

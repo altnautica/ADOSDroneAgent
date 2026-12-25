@@ -99,6 +99,7 @@ API_INTERNAL_SOCK = "api-internal.sock"
 AUX_CMD_SOCK = "aux-cmd.sock"
 AUX_RPC_RESPONSES_SOCK = "aux-rpc-responses.sock"
 BUTTONS_SOCK = "buttons.sock"
+CAMERA_POSE_SOCK = "camera-pose.sock"
 CRSF_CMD_SOCK = "crsf-cmd.sock"
 GPIO_CMD_SOCK = "gpio-cmd.sock"
 GROUNDLINK_CMD_SOCK = "groundlink-cmd.sock"
@@ -118,6 +119,7 @@ RADIOD_SOCK = "radiod.sock"
 STATE_SOCK = "state.sock"
 SUPERVISOR_SOCK = "supervisor.sock"
 SWARM_SOCK = "swarm.sock"
+SWARM_CMD_SOCK = "swarm-cmd.sock"
 TUNNEL_CONFIG_CMD_SOCK = "tunnel-config-cmd.sock"
 VIDEO_CMD_SOCK = "video-cmd.sock"
 VIDEO_ENCODER_SOCK = "video-encoder.sock"
@@ -139,8 +141,8 @@ SIDECAR_PATHS: dict[str, dict[str, object]] = {
     "mgmt-failover": {"path": "/run/ados/mgmt-failover.json", "max_age_ms": 90000, "writer": "ados-supervisor"},
     "usb-rehome": {"path": "/run/ados/usb-rehome.json", "max_age_ms": 600000, "writer": "ados-supervisor"},
     "wifi-powersave": {"path": "/run/ados/wifi-powersave.json", "max_age_ms": 120000, "writer": "ados-supervisor"},
-    "wfb-pair-proof": {"path": "/var/lib/ados/wfb-pair-proof.json", "max_age_ms": None, "writer": "ados-radio, ados-groundlink"},
-    "bind-state": {"path": "/run/ados/bind-state.json", "max_age_ms": None, "writer": "ados-radio"},
+    "wfb-pair-proof": {"path": "/var/lib/ados/wfb-pair-proof.json", "max_age_ms": None, "writer": "ados-supervisor, ados-control"},
+    "bind-state": {"path": "/run/ados/bind-state.json", "max_age_ms": None, "writer": "ados-supervisor"},
     "wfb-adapters": {"path": "/run/ados/wfb-adapters.json", "max_age_ms": None, "writer": "ados-radio"},
     "crsf-stats": {"path": "/run/ados/crsf-stats.json", "max_age_ms": 10000, "writer": "ados-crsf"},
     "lora": {"path": "/run/ados/lora.json", "max_age_ms": 10000, "writer": "ados-lora"},
@@ -187,6 +189,7 @@ SOCKET_PATHS: dict[str, dict[str, str]] = {
     "aux-cmd": {"path": "/run/ados/aux-cmd.sock", "owner": "ados-radio"},
     "aux-rpc-responses": {"path": "/run/ados/aux-rpc-responses.sock", "owner": "ados-control"},
     "buttons": {"path": "/run/ados/buttons.sock", "owner": "ados-hid"},
+    "camera-pose": {"path": "/run/ados/camera-pose.sock", "owner": "ados-mavlink-router"},
     "crsf-cmd": {"path": "/run/ados/crsf-cmd.sock", "owner": "ados-crsf"},
     "gpio-cmd": {"path": "/run/ados/gpio-cmd.sock", "owner": "ados-gpio"},
     "groundlink-cmd": {"path": "/run/ados/groundlink-cmd.sock", "owner": "ados-groundlink"},
@@ -206,6 +209,7 @@ SOCKET_PATHS: dict[str, dict[str, str]] = {
     "state": {"path": "/run/ados/state.sock", "owner": "ados-mavlink-router"},
     "supervisor": {"path": "/run/ados/supervisor.sock", "owner": "ados-supervisor"},
     "swarm": {"path": "/run/ados/swarm.sock", "owner": "ados-swarmbus"},
+    "swarm-cmd": {"path": "/run/ados/swarm-cmd.sock", "owner": "ados-swarmbus"},
     "tunnel-config-cmd": {"path": "/run/ados/tunnel-config-cmd.sock", "owner": "ados-config-tunnel"},
     "video-cmd": {"path": "/run/ados/video-cmd.sock", "owner": "ados-supervisor"},
     "video-encoder": {"path": "/run/ados/video-encoder.sock", "owner": "ados-video"},

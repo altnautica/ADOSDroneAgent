@@ -69,6 +69,7 @@ UNDER_CAGE=0
 RENDERER=""
 BASELINE=""
 MEDIAMTX_API="http://127.0.0.1:9997"
+MEDIAMTX_API_KEY="${ADOS_RUN_DIR:-/run/ados}/mediamtx-api.key"
 while [ $# -gt 0 ]; do
     case "$1" in
         --seconds) SECONDS_TO_PLAY="${2:-10}"; shift 2 ;;
@@ -153,6 +154,14 @@ compositor() {
     echo "none detected"
 }
 
+# The control API's description of one path. The API takes the password the media
+# server's supervisor publishes on each start; curl reads it from stdin so it
+# never shows in a process list.
+mediamtx_path() {
+    printf 'user = "ados:%s"\n' "$(cat "$MEDIAMTX_API_KEY" 2>/dev/null)" \
+        | curl -s --max-time 3 -K - "$MEDIAMTX_API/v3/paths/get/$1" 2>/dev/null
+}
+
 # mediamtx's own cumulative byte counters for the path being pulled. A single
 # snapshot proves nothing; the caller compares two samples over a window. This
 # is the reliable source — tcpdump and /proc/net/udp have both produced false
@@ -165,7 +174,7 @@ compositor() {
 # `bytesSent` (plus a non-empty reader list) gates the measurement.
 mediamtx_field() {
     local path="$1" field="$2"
-    curl -s --max-time 3 "$MEDIAMTX_API/v3/paths/get/$path" 2>/dev/null \
+    mediamtx_path "$path" \
         | tr ',' '\n' | grep -o "\"$field\":[0-9]*" | head -1 | cut -d: -f2
 }
 
@@ -173,7 +182,7 @@ mediamtx_field() {
 # supposed to be pulling means the client is not the thing being measured.
 mediamtx_readers() {
     local path="$1"
-    curl -s --max-time 3 "$MEDIAMTX_API/v3/paths/get/$path" 2>/dev/null \
+    mediamtx_path "$path" \
         | grep -o '"readers":\[[^]]*\]' | head -1 | grep -c '"type"'
 }
 

@@ -10,11 +10,9 @@ name: deep-tests
 # Kept out of the push path deliberately: downloading a model on every push
 # buys nothing, and a slow gate on the hot path is a gate people route around.
 #
-# The two long simulation suites live here too: `ados-pilot --test dst` (the
-# deterministic flight simulation) and `ados-planning --test forest` (closed-
-# loop forest crossings) are `test = false`, so `cargo test` on every push
-# skips them. Built at opt-level 3 with debug assertions and overflow checks
-# still on, they take minutes instead of the hour they took in a debug build.
+# The two long simulation suites run here too, every week whatever changed.
+# rust.yml runs them for a change to what they are built from, and release.yml
+# on every tag; simulation.yml holds the job.
 
 on:
   workflow_dispatch:
@@ -223,31 +221,4 @@ jobs:
           if-no-files-found: ignore
 
   simulation:
-    name: Simulation suites (dst, forest)
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    env:
-      # Optimise the test build; the dev profile keeps debug assertions and
-      # overflow checks, so this changes speed, not what is checked.
-      CARGO_PROFILE_DEV_OPT_LEVEL: "3"
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo
-        # Dependencies only (workspace crates and incremental state are pruned),
-        # keyed by job, toolchain and lockfile with a prefix fallback; saved from
-        # main only so branch and pull-request runs never evict main's cache.
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: crates -> target
-          key: arm64-sim
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Deterministic flight simulation
-        run: cargo test -p ados-pilot --test dst
-
-      - name: Forest crossings
-        run: cargo test -p ados-planning --test forest
+    uses: ./.github/workflows/simulation.yml

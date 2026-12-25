@@ -110,7 +110,7 @@ impl RealHost {
             )));
         }
         let value = arg_owned(args, "value");
-        self.store_config(plugin_id, key, value, scope)
+        self.store_config(plugin_id, key, value, scope, ConfigWriter::Plugin)
             .await
             .map_err(HostError::Rpc)?;
         Ok(Value::Map(vec![

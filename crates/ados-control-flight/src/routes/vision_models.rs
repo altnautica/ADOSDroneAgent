@@ -21,8 +21,7 @@ use serde::Serialize;
 
 use ados_control_core::routes::error::ApiError;
 use ados_control_core::state::AppState;
-
-use crate::vision_models::{
+use ados_vision_models::{
     active_detector, DownloadStatus, ModelEnv, ModelManager, StartError, VisionModelList,
 };
 

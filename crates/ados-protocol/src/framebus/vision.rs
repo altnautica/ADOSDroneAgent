@@ -1,6 +1,7 @@
 //! Detection and model metadata types carried on the vision bus.
 
 use super::*;
+use crate::camera_pose::CameraPose;
 
 /// What a model produces, so consumers know how to read its output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -277,17 +278,12 @@ pub struct DetectionBatch {
     /// by `ts_ms`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ts_sensor_ms: Option<i64>,
-    /// Horizontal field of view of the batch's camera in degrees: its
-    /// `cameras[]` roster entry's `fov_deg`. `None` when the camera has no
-    /// roster entry or the entry leaves it unset.
+    /// Where the batch's camera pointed and how wide it saw when the frame was
+    /// exposed: what places a box in the world. `None` when no pose covers that
+    /// instant; one that is not [`usable`](CameraPose::usable) (a camera not
+    /// calibrated, a silent gimbal) places nothing either.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hfov_deg: Option<f32>,
-    /// Mount pitch of the batch's camera in degrees: its `cameras[]` roster
-    /// entry's `mount_pitch_deg`, in the roster's sign (negative looks down,
-    /// a belly camera is `-90`). `None` when the camera has no roster entry or
-    /// the entry leaves it unset.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mount_pitch_deg: Option<f32>,
+    pub camera_pose: Option<CameraPose>,
     /// The source frame's pixel size, so a consumer scales the pixel-space boxes
     /// to the rendered frame. `0` when the source did not report it (the consumer
     /// then falls back to its own default). Additive + serde-default, so a batch
@@ -304,6 +300,8 @@ pub struct DetectionBatch {
     /// whole-frame batch). A consumer drawing the scene keeps that batch's
     /// boxes whose centre lies outside the window until the next whole-frame
     /// batch, or 1 s after their own batch's `ts_ms`, whichever comes first.
+    /// A window of no size is a batch whose detector failed: nowhere was looked
+    /// at, and its only boxes are the trackers' predictions.
     /// `None` on a whole-frame batch (with or without a crop beside it) and
     /// from a producer that predates the field: the batch covers the frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -24,6 +24,7 @@ import {
   parsePilotState,
   parseSurfacesFrame,
 } from "@ados/web-shared/hud/cockpit-frames.ts";
+import { FOLLOW_STOPPED_SHOW_MS } from "@ados/web-shared/hud/follow-words.ts";
 import {
   parseFollowEvent,
   parseFollowState,
@@ -132,7 +133,7 @@ export function setChipEtaLease(on: boolean): void {
  *  malformed payloads (never thrown). */
 export function parseNavFrame(raw: unknown): NavFrame | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const f = raw as { kind?: unknown; data?: unknown; topic?: unknown };
+  const f = raw as { kind?: unknown; data?: unknown; topic?: unknown; ts_ms?: unknown };
   switch (f.kind) {
     case "pose": {
       const data = parseNavPose(f.data);
@@ -156,7 +157,7 @@ export function parseNavFrame(raw: unknown): NavFrame | null {
     }
     case "follow_event": {
       const data = parseFollowEvent(f.topic, f.data);
-      return data ? { kind: "follow_event", data } : null;
+      return data ? { kind: "follow_event", data, ...(typeof f.ts_ms === "number" ? { tsMs: f.ts_ms } : {}) } : null;
     }
     case "pilot": {
       const data = parsePilotState(f.data);
@@ -232,9 +233,11 @@ export async function pollNavStatus(signal?: AbortSignal, now: () => number = Da
     const perfNow = performance.now();
     for (const [kind, entry] of Object.entries(raw as Record<string, unknown>)) {
       if (kind === "view_demand" || typeof entry !== "object" || entry === null) continue;
-      const e = entry as { ts_ms?: unknown; age_ms?: unknown; data?: unknown };
-      const frame = { kind, ts_ms: e.ts_ms, data: e.data };
+      const e = entry as { ts_ms?: unknown; age_ms?: unknown; topic?: unknown; data?: unknown };
+      const frame = { kind, ts_ms: e.ts_ms, topic: e.topic, data: e.data };
       const age = typeof e.age_ms === "number" && e.age_ms >= 0 ? e.age_ms : 0;
+      // The newest event is served for as long as nothing newer happens.
+      if (kind === "follow_event" && age > FOLLOW_STOPPED_SHOW_MS) continue;
       // A layer frame keeps the time it was produced, so a kept frame
       // re-served with a growing age never refreshes its staleness clock.
       if (ingestLayerFrame(frame, perfNow - age)) continue;

@@ -24,7 +24,8 @@
 //! Mirrors [`crate::aux_tee`]'s batching window: several small frames (a
 //! retry batch of `PARAM_REQUEST_READ`s, say) collapse into one datagram
 //! rather than one radio transmission per frame, because this lane's loss
-//! tracks packets per second rather than bytes.
+//! tracks packets per second rather than bytes. A stick, mode or command
+//! frame ([`URGENT_MESSAGES`]) does not wait: it sends the batch at once.
 //!
 //! ## Shared system ids
 //!
@@ -43,6 +44,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ados_protocol::aux_mux::{self, AuxChannel, AUX_MAX_PAYLOAD};
+use ados_protocol::mavlink::{msg_id, Frames};
 use serde_json::Value;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
@@ -51,6 +53,15 @@ use tokio::sync::mpsc;
 /// own datagram. Matches `aux_tee::BATCH_WINDOW` — the same lane, the same
 /// packet-rate constraint, in the opposite direction.
 const BATCH_WINDOW: Duration = Duration::from_millis(50);
+
+/// Messages that go on the air at once, with whatever the batch holds:
+/// SET_MODE, MANUAL_CONTROL, RC_CHANNELS_OVERRIDE, COMMAND_INT, COMMAND_LONG.
+const URGENT_MESSAGES: [u32; 5] = [11, 69, 70, 75, 76];
+
+/// Whether `chunk` holds one of the [`URGENT_MESSAGES`].
+fn urgent(chunk: &[u8]) -> bool {
+    Frames::new(chunk).any(|f| msg_id(f).is_some_and(|id| URGENT_MESSAGES.contains(&id)))
+}
 
 /// Outbound queue depth. A client sending faster than the aux lane can carry
 /// is a real backpressure condition on a lossy radio link, not a bug to size
@@ -383,6 +394,11 @@ async fn run(
                         if batch_deadline.is_none() {
                             batch_deadline = Some(tokio::time::Instant::now() + BATCH_WINDOW);
                         }
+                    }
+                    // Sticks and commands never wait out the window.
+                    if urgent(&f) {
+                        flush(&sock, target, &mut batch).await;
+                        batch_deadline = None;
                     }
                 }
                 None => break,

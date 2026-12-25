@@ -126,8 +126,13 @@ impl HostServices for RealHost {
         self.advertise_offload(plugin_id, args).await
     }
 
-    async fn node_info(&self, _plugin_id: &str, _args: &Value) -> Result<HostResult, HostError> {
-        self.read_node_info().await
+    async fn node_info(
+        &self,
+        _plugin_id: &str,
+        _args: &Value,
+        granted_caps: &BTreeSet<String>,
+    ) -> Result<HostResult, HostError> {
+        self.read_node_info(granted_caps).await
     }
 
     async fn mdns_advertise(

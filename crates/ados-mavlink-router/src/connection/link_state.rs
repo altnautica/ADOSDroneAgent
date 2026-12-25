@@ -13,6 +13,7 @@ use ados_protocol::mavlink::is_signed;
 use ados_protocol::shutdown::Shutdown;
 use tokio::sync::{watch, Mutex};
 
+use super::msp_gate::MspGate;
 use super::send_scheduler::TxLiveness;
 use super::transport::{fc_variant_for_port, BoxedWriteHalf};
 use super::FcConnection;
@@ -54,10 +55,13 @@ pub(crate) struct LinkIo {
     /// Reference sample for the TX watchdog's rolling window. Taken only
     /// under the writer lock, never held across an `.await`.
     pub(super) tx_liveness: std::sync::Mutex<TxLiveness>,
+    /// Keeps MAVLink out of the stream to an FC that speaks MSP. Taken only
+    /// under the writer lock, so it sees the writes in wire order.
+    pub(super) msp_gate: std::sync::Mutex<MspGate>,
     /// Generation of the installed writer, bumped under the writer lock each
     /// time the run loop installs one. See [`Self::reconnect`].
     link_gen: AtomicU64,
-    /// Raised by a write/flush failure or the TX watchdog to ask the run loop
+    /// Raised by a write failure or the TX watchdog to ask the run loop
     /// to tear down the current link and re-open it (installing a fresh
     /// writer). Carries the link generation the failure happened on, so a
     /// failure recorded against a link that is already gone cannot tear down
@@ -71,6 +75,7 @@ impl LinkIo {
             writer: Mutex::new(None),
             tx_bytes: AtomicU64::new(0),
             tx_liveness: std::sync::Mutex::new(TxLiveness::new()),
+            msp_gate: std::sync::Mutex::default(),
             link_gen: AtomicU64::new(0),
             reconnect: watch::channel(None).0,
         }
@@ -82,6 +87,7 @@ impl LinkIo {
     pub(super) async fn install(&self, writer: Option<BoxedWriteHalf>) -> u64 {
         let mut slot = self.writer.lock().await;
         *slot = writer;
+        *super::locked(&self.msp_gate) = MspGate::default();
         self.next_link_gen()
     }
 
@@ -191,6 +197,13 @@ impl FcConnection {
         self.identity.borrow().fc_variant.is_some()
     }
 
+    /// Whether the open link's FC speaks MSP and must get no MAVLink: its USB
+    /// descriptor names an MSP board, or it sent MSP and no vehicle HEARTBEAT
+    /// has decoded since.
+    pub fn speaks_msp(&self) -> bool {
+        self.is_msp_fc() || self.liveness.lock().msp_at.is_some()
+    }
+
     /// The last opened link's port label.
     pub fn port(&self) -> String {
         self.identity.borrow().port.clone()
@@ -232,9 +245,11 @@ impl FcConnection {
         Duration::from_nanos(self.clock.now_ns().saturating_sub(at))
     }
 
-    /// Record whether the vehicle's latest frame was signed.
+    /// Record whether the vehicle's latest frame was signed, and what that says
+    /// about the keys the agent holds.
     pub(super) fn note_vehicle_frame(&self, frame: &[u8]) {
         self.fc_signed.store(is_signed(frame), Ordering::Relaxed);
+        self.agent_signing().observe(frame);
     }
 
     /// Whether the vehicle's latest frame carried a MAVLink 2 signature.
@@ -242,18 +257,19 @@ impl FcConnection {
         self.fc_signed.load(Ordering::Relaxed)
     }
 
-    /// Whether the FC is likely dropping this router's own unsigned frames
-    /// (stream-rate requests, the parameter sweep, swarm setpoints): it
-    /// answers signed, so it holds a key, and the link is a serial link other
-    /// than its USB port, where an ArduPilot FC enforces signing. `None` when
-    /// there is no open serial link to judge (unmeasured). `false` while the
-    /// agent signs its own frames.
+    /// Whether the FC is likely dropping this node's own frames (the router's
+    /// stream-rate requests, parameter sweep and swarm setpoints, the control
+    /// front's commands, the pilot's): it answers signed, so it holds a key,
+    /// and the link is a serial link other than its USB port, where an
+    /// ArduPilot FC enforces signing. `None` when there is no open serial link
+    /// to judge (unmeasured). `false` while the agent signs them, unless the FC
+    /// was seen signing with a key the agent does not hold.
     pub fn agent_commands_unsigned_rejected_risk(&self) -> Option<bool> {
         if !self.transport_open() {
             return None;
         }
         let usb = device_is_usb(self.identity.borrow().fc_device.as_deref()?);
-        if self.agent_signing().active() {
+        if self.agent_signing().accepted() {
             return Some(false);
         }
         Some(self.fc_signed() && !usb)

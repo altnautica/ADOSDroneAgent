@@ -18,6 +18,8 @@ ados-control-core = { path = "../ados-control-core" }
 # writes to the MAVLink socket is byte-identical to one the router would have
 # written.
 ados-protocol = { workspace = true, features = ["mavlink"] }
+# The vision model cache behind the `/api/vision/models*` routes.
+ados-vision-models = { path = "../ados-vision-models" }
 parking_lot = { workspace = true }
 serde = { workspace = true }
 # The JSON Schemas of the route bodies (`ados_control_core::routes::api_schema`).
@@ -32,18 +34,9 @@ tracing = { workspace = true }
 # The `ws` feature serves the nav, pilot and fc-setup streams.
 axum = { workspace = true, features = ["ws"] }
 http = { workspace = true }
-# The vision model cache fetches the model registry, registry models and the
-# models plugins declare by reference, over HTTPS with the bundled roots, and
-# checks each against its pinned sha256.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-webpki-roots = "0.26"
-reqwest = { version = "0.12", default-features = false, features = [
-    "rustls-tls-manual-roots-no-provider",
-] }
-sha2 = { workspace = true }
-hex = { workspace = true }
 
 [dev-dependencies]
 ados-control-core = { path = "../ados-control-core", features = ["test-util"] }
+hex = { workspace = true }
 tempfile = "3"
 tokio = { workspace = true, features = ["test-util"] }

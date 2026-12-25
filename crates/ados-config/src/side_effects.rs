@@ -35,9 +35,13 @@
 //! kicked only when their own slice changed. Everything is best-effort: a marker
 //! or systemctl failure is recorded in the report and never fails a write that
 //! already landed.
+//!
+//! [`links_dropped`] runs the same lanes without touching anything, so the
+//! armed interlock judges a write by what it would do.
 
 use std::path::Path;
 
+use ados_protocol::units::UNITS;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -65,6 +69,50 @@ pub fn apply(
     apply_on(launchd_uid(), old, new, etc_dir, run)
 }
 
+/// The link-carrying units (`drops_link` in the unit table) that [`apply`]
+/// would start, stop or restart for this write. Nothing is written or run.
+pub fn links_dropped(old: &Value, new: &Value, etc_dir: &Path) -> Vec<&'static str> {
+    links_dropped_on(launchd_uid(), old, new, etc_dir)
+}
+
+/// [`links_dropped`] for an explicit service manager.
+fn links_dropped_on(
+    launchd: Option<u32>,
+    old: &Value,
+    new: &Value,
+    etc_dir: &Path,
+) -> Vec<&'static str> {
+    let units = std::cell::RefCell::new(Vec::new());
+    let note = |_: &str, args: &[&str]| {
+        if !best_effort(args) {
+            let unit = args.last().and_then(|target| link_unit(launchd, target));
+            units.borrow_mut().extend(unit);
+        }
+        true
+    };
+    run_lanes(launchd, old, new, etc_dir, &note, true);
+    units.into_inner()
+}
+
+/// The link-carrying unit a command's `target` names, as systemd or launchd
+/// spells it.
+fn link_unit(launchd: Option<u32>, target: &str) -> Option<&'static str> {
+    let job = |name: &str| {
+        launchd.is_some_and(|uid| ados_protocol::launchd::service_target(uid, name) == target)
+    };
+    UNITS
+        .iter()
+        .filter(|unit| unit.drops_link)
+        .map(|unit| unit.name)
+        .find(|name| *name == target || job(name))
+}
+
+/// Whether a command only tidies up: systemd refuses `reset-failed` for a unit
+/// it has not loaded, and nothing is left undone.
+pub fn best_effort<S: AsRef<str>>(command: &[S]) -> bool {
+    command.iter().any(|arg| arg.as_ref() == "reset-failed")
+}
+
 /// The user whose launchd domain holds the agent's jobs, `None` where the
 /// service manager is systemd.
 fn launchd_uid() -> Option<u32> {
@@ -82,10 +130,24 @@ fn apply_on(
     etc_dir: &Path,
     run: &dyn Fn(&str, &[&str]) -> bool,
 ) -> SideEffectReport {
+    run_lanes(launchd, old, new, etc_dir, run, false)
+}
+
+/// Every lane once. `dry_run` leaves the markers alone; `run` still receives
+/// each command.
+fn run_lanes(
+    launchd: Option<u32>,
+    old: &Value,
+    new: &Value,
+    etc_dir: &Path,
+    run: &dyn Fn(&str, &[&str]) -> bool,
+    dry_run: bool,
+) -> SideEffectReport {
     let mut fx = Effects {
         launchd,
         etc_dir,
         run,
+        dry_run,
         report: SideEffectReport::default(),
     };
     fx.crsf(old, new);
@@ -103,6 +165,8 @@ struct Effects<'a> {
     launchd: Option<u32>,
     etc_dir: &'a Path,
     run: &'a dyn Fn(&str, &[&str]) -> bool,
+    /// Only say what would happen: no marker is written.
+    dry_run: bool,
     report: SideEffectReport,
 }
 
@@ -215,7 +279,7 @@ impl Effects<'_> {
 
     fn command(&mut self, program: &str, args: &[&str]) {
         let line = format!("{program} {}", args.join(" "));
-        if !(self.run)(program, args) {
+        if !(self.run)(program, args) && !best_effort(args) {
             tracing::debug!(command = %line, "config side-effect command failed");
             self.report.failures.push(line.clone());
         }
@@ -226,6 +290,9 @@ impl Effects<'_> {
     fn marker(&mut self, name: &str, wanted: bool) -> bool {
         let path = self.etc_dir.join(name);
         let exists = path.exists();
+        if self.dry_run {
+            return wanted != exists;
+        }
         let result = match (wanted, exists) {
             (true, false) => std::fs::write(&path, b""),
             (false, true) => std::fs::remove_file(&path),

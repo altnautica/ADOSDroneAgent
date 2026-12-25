@@ -253,9 +253,8 @@ export interface VehicleState {
   /** Servo and motor outputs, one entry per port; empty until the flight
    *  controller reports them, absent on a relayed vehicle. */
   servo_outputs?: ServoPortReading[];
-  /** Distance to the launch/home point in metres, when the agent supplies it.
-   *  Absent today (the vehicle snapshot carries no home), so the HUD renders a
-   *  dash rather than fabricating a distance. */
+  /** Distance to home in metres, worked out by the agent from the flight
+   *  controller's home; absent without one, or without a fresh position. */
   home_distance?: number | null;
   /** Surround obstacle ranging (MAVLink OBSTACLE_DISTANCE) when the agent's
    *  sensor stack surfaces a proximity sensor onto the snapshot. Absent on the
@@ -334,6 +333,10 @@ export interface RosterCamera {
   /** Per-leg HLS endpoint (relative, e.g. `/hls/<id>/index.m3u8`), when the
    *  agent advertises one. Absent for single-stream nodes. */
   hls_url?: string;
+  /** Whether a declared camera has a valid field of view and a mount pitch;
+   *  without both the drone has no range from its picture. Absent when
+   *  unknown. */
+  calibrated?: boolean;
 }
 
 /** The agent config is a nested JSON object (`GET /api/config`, sanitized

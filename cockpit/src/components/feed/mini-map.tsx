@@ -6,9 +6,9 @@
 // animation — the marker's position/rotation are data-driven, not decorative
 // motion).
 //
-// Honest surfaces: there is no home datum on the wire, so the map never
-// draws one — the "start" marker is the first fix we observed this session (our
-// launch proxy), labelled as such, not the flight controller's home. Without a
+// Honest surfaces: this map draws no home. The "start" marker is the first fix
+// we observed this session (our launch proxy), labelled as such, not the flight
+// controller's home. Without a
 // GNSS fix the drone and "Fly here" still use the FC's position through its EKF
 // origin (marked "no fix"); with neither it shows a plain "No GPS fix" state;
 // when the fix goes stale it dims the last known track rather than pinning a
@@ -20,12 +20,13 @@
 // LOCAL or MAP from the header (persisted). The header also opens the Map
 // panel while a mapping session reports.
 
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, useEffect, useRef, useState } from "react";
 import { Layers } from "lucide-react";
 
 import { FlyHereLayer } from "@/components/feed/fly-here";
 import { flyHerePosition } from "@/lib/fly-here";
 import { LocalMiniMap } from "@/components/feed/local-mini-map";
+import { LazyOverlay } from "@/components/ui/lazy-overlay";
 import { useElementSize } from "@/hooks/use-element-size";
 import { useMapChrome } from "@/hooks/use-map-chrome";
 import { useNow } from "@/hooks/use-now";
@@ -155,9 +156,9 @@ export function MiniMap({ className }: { className?: string } = {}) {
         </span>
       </div>
       {panelOpen ? (
-        <Suspense fallback={null}>
+        <LazyOverlay onClose={() => setPanelOpen(false)}>
           <MapPanel onClose={() => setPanelOpen(false)} />
-        </Suspense>
+        </LazyOverlay>
       ) : null}
     </div>
   );

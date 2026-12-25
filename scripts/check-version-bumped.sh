@@ -10,6 +10,9 @@
 #
 # Usage:
 #   scripts/check-version-bumped.sh <base>    # default: origin/main
+#   scripts/check-version-bumped.sh --not-shipped <path>...
+#       prints the paths whose change needs no bump; scripts/check-rust-paths.py
+#       asks this about every file the Rust binaries embed
 #
 # <base> is a ref or commit SHA. CI passes the pull request's base SHA, or on a
 # push the SHA main pointed at before the push (`github.event.before`): on a
@@ -20,10 +23,6 @@
 # gate never passes without comparing anything.
 set -uo pipefail
 
-BASE="${1:-origin/main}"
-if [ -z "${BASE//0/}" ]; then
-    BASE="HEAD~1"
-fi
 VERSION_FILE="src/ados/__init__.py"
 
 # Paths whose change means shipped behaviour changed. Deliberately broad: it is
@@ -37,10 +36,26 @@ is_shipped_path() {
         # or `cargo test`, and scripts/check-* are CI gates the installer never
         # runs; no shipped artifact contains either.
         crates/*/tests/* | crates/*_tests.rs | crates/*/tests.rs | scripts/check-*) return 1 ;;
-        src/* | crates/* | data/* | scripts/* | cockpit/* | dashboard/*) return 0 ;;
+        # The shared web package, the schemas and the vendored sources reach a
+        # box compiled into the Rust binaries, inside the web bundles or in the
+        # deploy bundle.
+        src/* | crates/* | data/* | scripts/* | cockpit/* | dashboard/* | web-shared/* | schemas/* | vendor/*) return 0 ;;
         *) return 1 ;;
     esac
 }
+
+if [ "${1:-}" = "--not-shipped" ]; then
+    shift
+    for path in "$@"; do
+        is_shipped_path "$path" || printf '%s\n' "$path"
+    done
+    exit 0
+fi
+
+BASE="${1:-origin/main}"
+if [ -z "${BASE//0/}" ]; then
+    BASE="HEAD~1"
+fi
 
 if ! git rev-parse --verify --quiet "${BASE}^{commit}" >/dev/null 2>&1; then
     echo "base ref ${BASE} not found (force-push or shallow clone); checking against HEAD~1" >&2

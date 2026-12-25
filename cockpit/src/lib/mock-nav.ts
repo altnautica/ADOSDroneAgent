@@ -163,7 +163,7 @@ class MockNavStream {
         ],
         targetSpeedMps: 1.4,
         aglM: 4.1,
-        aglSource: "rng",
+        aglSource: "rangefinder",
         // Lowered under the leaves the pilot reports ahead.
         heightSetpointM: 3.9,
         heightLowered: true,
@@ -198,6 +198,10 @@ class MockNavStream {
         predictedBbox: recovering
           ? { cameraId: CAMERA_ID, frameW: FRAME_W, frameH: FRAME_H, x: 300 + 40 * inPhase, y: 180, w: 60, h: 150 }
           : null,
+        targetCameraId: CAMERA_ID,
+        refusal: null,
+        candidateTrackId: null,
+        candidateBbox: null,
       },
     });
     store.ingest({

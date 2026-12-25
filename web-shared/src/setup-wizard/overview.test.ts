@@ -269,7 +269,7 @@ describe("a run in progress outside the wizard's own state", () => {
 
   it("takes the running step from the status's top-level running", () => {
     const w = wizard("done", [step("ados_profile", "waiting_user")]);
-    const status = { uid: "fc", firmware: "ardupilot", firmware_version: null, vehicle_class: null, wizards: [w], report: null };
+    const status = { uid: "fc", firmware: "ardupilot", firmware_version: null, vehicle_class: null, wizards: [w], report: null, revert: null };
     expect(runningStep({ ...status, running: { wizard: "ground", step: "ados_profile" } }, w)).toBe("ados_profile");
     expect(runningStep({ ...status, running: { wizard: "air", step: "autotune" } }, w)).toBeNull();
     expect(runningStep({ ...status, running: null }, w)).toBeNull();

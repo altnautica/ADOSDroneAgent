@@ -73,7 +73,7 @@ use serde_json::Value;
 use ados_config::mac_pin::{ados_pin_layout, MAC_PINS_STATE};
 use ados_macpin::engine::PinLayout;
 
-use ados_control_core::config_store::{section_path, update_config};
+use ados_config::store::{section_path, update_config};
 use ados_control_core::state::AppState;
 
 mod pin;

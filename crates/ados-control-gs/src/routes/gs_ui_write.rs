@@ -81,7 +81,7 @@ use serde_json::{json, Map, Value};
 use crate::routes::gs_ui_read::{
     board_has_encoder, default_buttons, default_screens, panel_profile, read_gs_section,
 };
-use ados_control_core::config_store::{section_path, update_config};
+use ados_config::store::{section_path, update_config};
 use ados_control_core::state::AppState;
 
 mod blob;

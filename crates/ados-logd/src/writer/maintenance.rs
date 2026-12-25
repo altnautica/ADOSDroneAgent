@@ -59,7 +59,7 @@ impl Writer {
             );
             return ClockTrust::Unestablished;
         }
-        if retention::wall_clock_established() {
+        if ados_protocol::wall_clock::established() {
             ClockTrust::Established
         } else {
             ClockTrust::Unestablished

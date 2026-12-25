@@ -19,11 +19,15 @@
 //! a per-service status sidecar so a remote Health surface can show a malformed
 //! config, not just the log.
 //!
+//! [`store`] is the one writer of the config document.
+//!
 //! [`node_profile`] and [`resolve_profile`] resolve the node profile
 //! (`drone` / `ground-station` / `workstation` / `compute` / `visor`) from `agent.profile`
 //! and `profile.conf`, the one resolution every service shares.
 
 pub mod aux_ports;
+pub mod camera_optics;
+pub mod camera_source;
 pub mod cameras;
 pub mod capture_storage;
 pub mod fleet_slot;
@@ -36,7 +40,9 @@ pub mod radio_backend;
 pub mod schema;
 pub mod side_effects;
 pub mod simulation;
+pub mod store;
 pub mod tunnel_ingress;
+pub mod vision;
 pub mod wfb_status;
 
 pub use host::{reachable_on_lan, reachable_on_lan_now, HostConfig};
@@ -45,13 +51,6 @@ pub use profile::{
     profile_conf_path, read_mesh_role, read_profile_conf_value, resolve_profile, MESH_ROLE_PATH,
     PROFILE_CONF,
 };
-
-/// The flock serialising every rewrite of the canonical config document (the
-/// control plane's PUTs, the supervisor's bind writer, the Python writer),
-/// under the run directory. A lock only one participant takes is not a lock.
-pub fn config_lock_path() -> std::path::PathBuf {
-    ados_protocol::paths::run_path("config.yaml.lock")
-}
 
 use std::collections::HashMap;
 use std::fmt::Display;

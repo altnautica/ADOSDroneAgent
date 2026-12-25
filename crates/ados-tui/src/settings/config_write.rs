@@ -14,6 +14,8 @@ use crate::worker::{Purpose, Request, Route};
 pub enum Outcome {
     /// Saved and persisted.
     Saved,
+    /// Saved, but a service did not take it; the text names what failed.
+    NotApplied(String),
     /// Applied in memory but the file write failed.
     NotPersisted(String),
     /// Refused; the text says why. The shown value reverts on the next read.
@@ -22,7 +24,7 @@ pub enum Outcome {
 
 impl Outcome {
     pub fn ok(&self) -> bool {
-        matches!(self, Outcome::Saved | Outcome::NotPersisted(_))
+        !matches!(self, Outcome::Failed(_))
     }
 }
 
@@ -56,6 +58,14 @@ pub fn classify(result: &Result<Value, RestError>) -> Outcome {
             if body.get("persisted").and_then(Value::as_bool) == Some(false) {
                 let why = str_at(body, &["persist_error"]).unwrap_or("unknown error");
                 return Outcome::NotPersisted(why.to_string());
+            }
+            if body.get("applied").and_then(Value::as_bool) == Some(false) {
+                let why: Vec<&str> = body
+                    .get("side_effect_failures")
+                    .and_then(Value::as_array)
+                    .map(|f| f.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                return Outcome::NotApplied(why.join("; "));
             }
             Outcome::Saved
         }
@@ -122,6 +132,10 @@ pub fn on_reply(
     let outcome = classify(result);
     match &outcome {
         Outcome::Saved => core.toast(ToastKind::Success, format!("{label} saved")),
+        Outcome::NotApplied(why) => core.toast(
+            ToastKind::Warn,
+            format!("{label} saved but not applied: {why}"),
+        ),
         Outcome::NotPersisted(why) => {
             core.toast(ToastKind::Warn, format!("Applied but not persisted: {why}"))
         }
@@ -150,6 +164,15 @@ mod tests {
                 json!({"status": "ok", "key": "a", "value": 1, "persisted": true})
             )),
             Outcome::Saved
+        );
+        assert_eq!(
+            classify(&Ok(json!({
+                "status": "ok",
+                "persisted": true,
+                "applied": false,
+                "side_effect_failures": ["crsf-enabled: denied", "systemctl stop x"]
+            }))),
+            Outcome::NotApplied("crsf-enabled: denied; systemctl stop x".into())
         );
         assert_eq!(
             classify(&Ok(json!({"error": "Key not found: a.b"}))),

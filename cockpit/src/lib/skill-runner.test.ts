@@ -25,7 +25,7 @@ const pilotCtx: SkillContext = {
   fcConnected: true,
   live: true,
   armed: true,
-  pilot: { armed: true, landed: false, vehicleClass: "multirotor", fresh: true },
+  pilot: { armed: true, landed: false, vehicleClass: "multirotor", fliesFirmware: true, fresh: true },
   pilotLinkOpen: true,
 };
 
@@ -150,6 +150,51 @@ describe("take off", () => {
     await executeSkill(B.takeoff!, { altitudeM: 7 });
     expect(actions).toHaveLength(0);
     expect(sent).toEqual({ cmd: "takeoff", args: [7] });
+  });
+
+  describe("on a firmware the pilot does not fly", () => {
+    const px4: SkillContext = { ...onGround, pilot: { ...onGround.pilot!, fliesFirmware: false } };
+    let sent: { cmd: string; args: unknown[] }[] = [];
+    /** The flight controller accepts every command but the refused ones. */
+    const fc = (...refused: string[]) => {
+      sent = [];
+      vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as { cmd: string; args: unknown[] };
+        sent.push(body);
+        const accepted = !refused.includes(body.cmd);
+        return Response.json({ status: "ok", ack: { observed: true, accepted, result_name: accepted ? "ACCEPTED" : "DENIED" } });
+      });
+    };
+    const ack = () => vi.waitFor(() => useConfirmStore.getState().ack ?? Promise.reject(new Error("no answer yet")));
+
+    beforeEach(() => {
+      ctxNow.ctx = px4;
+    });
+
+    it("arms and takes off on the flight controller, never as the pilot's launch", async () => {
+      fc();
+      await executeSkill(B.takeoff!, { altitudeM: 7 });
+      expect(await ack()).toMatchObject({ kind: "ok" });
+      expect(sent).toEqual([
+        { cmd: "arm", args: [] },
+        { cmd: "takeoff", args: [7] },
+      ]);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("a refused arm ends the take-off", async () => {
+      fc("arm");
+      await executeSkill(B.takeoff!, { altitudeM: 7 });
+      expect(await ack()).toMatchObject({ kind: "err" });
+      expect(sent.map((s) => s.cmd)).toEqual(["arm"]);
+    });
+
+    it("a refused climb does not leave the vehicle armed", async () => {
+      fc("takeoff");
+      await executeSkill(B.takeoff!, { altitudeM: 7 });
+      expect(await ack()).toMatchObject({ kind: "err" });
+      expect(sent.map((s) => s.cmd)).toEqual(["arm", "takeoff", "disarm"]);
+    });
   });
 });
 
@@ -289,7 +334,7 @@ describe("pause after this cockpit's own return home on the command route", () =
       fcConnected: true,
       live: true,
       armed: true,
-      pilot: { armed: true, landed: false, vehicleClass: "multirotor", fresh: false, fcFailsafe: false },
+      pilot: { armed: true, landed: false, vehicleClass: "multirotor", fliesFirmware: true, fresh: false, fcFailsafe: false },
       pilotLinkOpen: true,
       fc: { mode: "LOITER", systemStatus: 4 },
     };
@@ -309,7 +354,7 @@ describe("pause after this cockpit's own return home on the command route", () =
       fcConnected: true,
       live: true,
       armed: true,
-      pilot: { armed: true, landed: false, vehicleClass: "multirotor", fresh: false, fcFailsafe: false },
+      pilot: { armed: true, landed: false, vehicleClass: "multirotor", fliesFirmware: true, fresh: false, fcFailsafe: false },
       pilotLinkOpen: true,
       fc: { mode: "AUTO.LOITER", systemStatus: 4 },
     };
@@ -323,7 +368,7 @@ describe("pause after this cockpit's own return home on the command route", () =
     fcConnected: true,
     live: true,
     armed: true,
-    pilot: { armed: true, landed: false, vehicleClass: "multirotor", fresh: false, fcFailsafe: false },
+    pilot: { armed: true, landed: false, vehicleClass: "multirotor", fliesFirmware: true, fresh: false, fcFailsafe: false },
     pilotLinkOpen: true,
     fc: { mode, systemStatus: 4 },
   });

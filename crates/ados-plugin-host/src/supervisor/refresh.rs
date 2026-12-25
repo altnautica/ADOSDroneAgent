@@ -7,8 +7,13 @@ impl PluginSupervisor {
     /// what its manifest currently declares (defends against a tampered state
     /// file).
     pub fn discover(&mut self) -> Result<(), LifecycleError> {
+        // Held so a swap another process is in the middle of is not taken for
+        // one a crash cut short; a reader that may not take it repairs nothing.
+        let lock = StateLock::acquire(Some(&self.paths.state_path)).ok();
         self.installs = load_state(Some(&self.paths.state_path));
-        self.restore_interrupted_swaps();
+        if lock.is_some() {
+            self.restore_interrupted_swaps();
+        }
         self.filter_installs_against_manifests();
         tracing::info!(
             installed_count = self.installs.len(),
@@ -17,15 +22,18 @@ impl PluginSupervisor {
         Ok(())
     }
 
-    /// Put back an install tree a crash left missing between the two renames
-    /// of a swap: the retired tree (it matches the record) first, else the
-    /// validated staging tree.
+    /// Put back an install tree a crash cut a swap short of. Between the two
+    /// renames the tree is missing: the retired tree (it matches the record)
+    /// goes back first, else the validated staging tree. Between the swap and
+    /// the saved record the new tree sits under the old record: the retired
+    /// tree the record describes replaces it. Runs under the state lock.
     pub(super) fn restore_interrupted_swaps(&self) {
         for install in &self.installs {
             let Ok(target) = plugin_dir_under(&self.paths.install_dir, &install.plugin_id) else {
                 continue;
             };
             if target.exists() {
+                self.undo_unrecorded_swap(install, &target);
                 continue;
             }
             for kind in ["retired", "staging"] {
@@ -53,6 +61,35 @@ impl PluginSupervisor {
                     ),
                 }
             }
+        }
+    }
+
+    /// Replace `target` with the retired tree beside it when only the retired
+    /// one is what `install` records.
+    fn undo_unrecorded_swap(&self, install: &PluginInstall, target: &Path) {
+        let retired = self
+            .paths
+            .install_dir
+            .join(format!(".{}.retired", install.plugin_id));
+        let recorded = |dir: &Path| {
+            std::fs::read(dir.join(MANIFEST_FILENAME))
+                .is_ok_and(|m| hex::encode(Sha256::digest(&m)) == install.manifest_hash)
+        };
+        if !retired.is_dir() || recorded(target) || !recorded(&retired) {
+            return;
+        }
+        match std::fs::remove_dir_all(target).and_then(|()| std::fs::rename(&retired, target)) {
+            Ok(()) => tracing::warn!(
+                plugin_id = %install.plugin_id,
+                from = "retired",
+                "plugin_install_restored"
+            ),
+            Err(e) => tracing::error!(
+                plugin_id = %install.plugin_id,
+                from = "retired",
+                error = %e,
+                "plugin_install_restore_failed"
+            ),
         }
     }
 
@@ -203,13 +240,6 @@ impl PluginSupervisor {
         self.update_record(plugin_id, |install| {
             install.last_update_check_at = Some(at_ms)
         })
-    }
-
-    /// Record that an auto-update stopped this plugin and could not start it
-    /// again, so the update loop keeps retrying the enable. Any enable or
-    /// disable clears it.
-    pub fn note_reenable_pending(&mut self, plugin_id: &str) -> Result<(), LifecycleError> {
-        self.update_record(plugin_id, |install| install.reenable_pending = true)
     }
 
     /// Record the model-delivery status of an installed plugin (one entry per

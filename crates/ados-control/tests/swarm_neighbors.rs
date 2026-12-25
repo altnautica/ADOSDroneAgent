@@ -137,22 +137,30 @@ fn peers() -> (SwarmBeacon, SwarmBeacon) {
         seq_ms: 41234,
         lat: 129_716_000,
         lon: 775_946_000,
-        alt_dm: 325,
+        alt_msl_dm: 9_325,
         vx_cms: 120,
         vy_cms: -40,
         vz_cms: 0,
         status: STATUS_ARMED | STATUS_GUIDED | STATUS_GPS_OK | STATUS_HERO,
+        airborne: true,
+        behaviour: ados_swarm::SwarmMode::Formation,
+        table_hash: 0xFEED,
+        epoch: 12,
+        stop_latched: false,
+        return_alt_dm: Some(300),
     };
     let mut degraded = SwarmBeacon {
         slot: 9,
         seq_ms: 9001,
         lat: 129_720_000,
         lon: 775_950_000,
-        alt_dm: -150,
+        alt_msl_dm: -150,
         vx_cms: 0,
         vy_cms: 0,
         vz_cms: -100,
-        status: 0,
+        epoch: 13,
+        stop_latched: true,
+        ..SwarmBeacon::default()
     };
     degraded.set_precedence(ModePrecedence::HardSeparation);
     (hero, degraded)
@@ -179,8 +187,8 @@ fn table_from_the_air(now: Instant) -> (NeighborTable, [String; 2]) {
             seq as u16,
             &sender.seal(SwarmFrameKind::Beacon, &beacon.encode()),
         );
-        // The frame is 87 bytes injected: 13 radiotap + 24 802.11 + 50 payload.
-        assert_eq!(frame.len(), 87, "the on-air frame size changed");
+        // The frame is 100 bytes injected: 13 radiotap + 24 802.11 + 63 payload.
+        assert_eq!(frame.len(), 100, "the on-air frame size changed");
         let outcome = ingest_frame(&frame, FLEET, &ground, &mut table, now);
         assert_eq!(
             outcome,
@@ -284,6 +292,9 @@ async fn a_peers_on_air_beacon_becomes_the_published_http_body() {
             "sender_id": own_sender_id,
             "slot_conflict": false,
             "fleet_key_bound": true,
+            "swarm_stop": {"latched": false, "epoch": 0},
+            "directive": null,
+            "own": null,
             "neighbors": [
                 {
                     "slot": 3,
@@ -291,17 +302,24 @@ async fn a_peers_on_air_beacon_becomes_the_published_http_body() {
                     "seq_ms": 41234,
                     "lat": 12.9716,
                     "lon": 77.5946,
-                    "alt_m": 32.5,
+                    "alt_msl_m": 932.5,
                     "vx_ms": 1.2,
                     "vy_ms": -0.4,
                     "vz_ms": 0.0,
                     "heading_deg": 341.565051177078,
                     "armed": true,
+                    "airborne": true,
                     "guided": true,
                     "emergency": false,
                     "gps_ok": true,
                     "hero": true,
                     "mode_precedence": "hold",
+                    "behaviour": "formation",
+                    "table_hash": 0xFEED,
+                    "stop_latched": false,
+                    "stop_epoch": 12,
+                    "return_alt_m": 30.0,
+                    "ghost": false,
                     "age_ms": 420,
                     "rssi_dbm": Value::Null,
                     "sender_id": sender_ids[0],
@@ -313,17 +331,24 @@ async fn a_peers_on_air_beacon_becomes_the_published_http_body() {
                     // No GPS fix: the placeholder position is published as null.
                     "lat": Value::Null,
                     "lon": Value::Null,
-                    "alt_m": Value::Null,
+                    "alt_msl_m": Value::Null,
                     "vx_ms": Value::Null,
                     "vy_ms": Value::Null,
                     "vz_ms": Value::Null,
                     "heading_deg": Value::Null,
                     "armed": false,
+                    "airborne": false,
                     "guided": false,
                     "emergency": false,
                     "gps_ok": false,
                     "hero": false,
                     "mode_precedence": "hard-separation",
+                    "behaviour": "hold",
+                    "table_hash": Value::Null,
+                    "stop_latched": true,
+                    "stop_epoch": 13,
+                    "return_alt_m": Value::Null,
+                    "ghost": false,
                     "age_ms": 420,
                     "rssi_dbm": Value::Null,
                     "sender_id": sender_ids[1],
@@ -338,10 +363,11 @@ async fn a_peers_on_air_beacon_becomes_the_published_http_body() {
                 "beacons_slot_conflict": 0,
                 "beacons_stale_dropped": 0,
                 "neighbors_now": 2,
+                "ghosts_now": 0,
             },
             "slots": [
-                {"slot": 3, "device_id": "ados-abc123"},
-                {"slot": 9, "device_id": "ados-def456"},
+                {"slot": 3, "device_id": "ados-abc123", "return_alt_m": 30.0},
+                {"slot": 9, "device_id": "ados-def456", "return_alt_m": null},
             ],
             // The table was built without a radio, so the bus reports it cannot hear.
             "radio": {"open": false, "iface": null},

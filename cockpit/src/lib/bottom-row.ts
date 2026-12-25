@@ -14,6 +14,7 @@ import { bottomRowAgl, type BottomRowAgl } from "@ados/web-shared/hud/chip-input
 import type { PilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { CHIP_STALE_AFTER_MS } from "@ados/web-shared/hud/flight-state.ts";
 import { fmtDistance, fmtSigned1 } from "@ados/web-shared/hud/format.ts";
+import type { AglSource } from "@ados/web-shared/hud/nav-types.ts";
 
 const finite = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -38,7 +39,7 @@ export interface RowAgl extends BottomRowAgl {
  *  kind's when no pilot runs, and a dimmed dash once the pilot stalls. */
 export function rowAgl(
   pilot: { data: Pick<PilotState, "aglM" | "aglSource">; at: number } | null,
-  follow: { aglM: number | null; aglSource: "rng" | "baro" | null } | null,
+  follow: { aglM: number | null; aglSource: AglSource | null } | null,
   nowMs: number,
 ): RowAgl {
   if (pilot && nowMs - pilot.at >= CHIP_STALE_AFTER_MS) return { m: null, mark: null, stale: true };

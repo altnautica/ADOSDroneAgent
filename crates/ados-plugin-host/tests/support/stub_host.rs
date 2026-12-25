@@ -123,8 +123,12 @@ impl HostServices for StubHost {
         ]))
     }
 
-    /// Echo the lease with the plugin the host attributed it to.
+    /// Echo the lease with the plugin the host attributed it to; a lease on
+    /// the camera `stalled` never comes back, as from a busy engine.
     async fn vision_request_detection(&self, p: &str, a: &Value) -> Result<HostResult, HostError> {
+        if arg_str(a, "camera_id") == "stalled" {
+            std::future::pending::<()>().await;
+        }
         Ok(Value::Map(vec![
             (
                 Value::from("camera_id"),
@@ -223,8 +227,13 @@ impl HostServices for StubHost {
     async fn offload_advertise(&self, p: &str, a: &Value) -> Result<HostResult, HostError> {
         self.real.offload_advertise(p, a).await
     }
-    async fn node_info(&self, p: &str, a: &Value) -> Result<HostResult, HostError> {
-        self.real.node_info(p, a).await
+    async fn node_info(
+        &self,
+        p: &str,
+        a: &Value,
+        caps: &BTreeSet<String>,
+    ) -> Result<HostResult, HostError> {
+        self.real.node_info(p, a, caps).await
     }
     async fn mdns_advertise(&self, p: &str, s: u64, a: &Value) -> Result<HostResult, HostError> {
         self.real.mdns_advertise(p, s, a).await

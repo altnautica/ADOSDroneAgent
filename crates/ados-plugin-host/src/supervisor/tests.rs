@@ -8,6 +8,7 @@ use super::tests_support::paths_in;
 use crate::backend::RecordingBackend;
 
 mod accounts;
+mod interrupted_swap;
 mod legacy_units;
 
 fn build_unsigned_archive(manifest_yaml: &str) -> Vec<u8> {
@@ -654,7 +655,7 @@ fn discover_filters_tampered_permissions() {
         pinned_version: None,
         last_update_check_at: None,
         last_update_attempt: None,
-        reenable_pending: false,
+        update_in_progress: None,
         update_available: None,
         revocation_pending: false,
         archive_sha256: None,
@@ -1381,30 +1382,6 @@ fn failed_unit_install_rolls_back() {
     // Every later lifecycle call still works.
     sup.disable(id).unwrap();
     sup.enable(id).unwrap();
-}
-
-#[test]
-fn discover_restores_retired() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut sup = PluginSupervisor::new(paths_in(dir.path()), false, None, "0.48.11")
-        .with_backend(Arc::new(RecordingBackend::default()));
-    let id = "com.example.thermal";
-    sup.install_contents(
-        parse_archive_bytes(thermal_at("1.0.0")).unwrap(),
-        Path::new("/tmp/thermal.adosplug"),
-    )
-    .unwrap();
-    // A crash between the two renames of a swap: no target, a retired tree.
-    let target = dir.path().join("plugins").join(id);
-    let retired = dir.path().join(format!("plugins/.{id}.retired"));
-    std::fs::rename(&target, &retired).unwrap();
-
-    let mut fresh = PluginSupervisor::new(paths_in(dir.path()), false, None, "0.48.11")
-        .with_backend(Arc::new(RecordingBackend::default()));
-    fresh.discover().unwrap();
-    assert!(target.join(MANIFEST_FILENAME).exists());
-    assert!(!retired.exists());
-    fresh.enable(id).unwrap();
 }
 
 #[test]

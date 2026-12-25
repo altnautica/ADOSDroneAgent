@@ -43,9 +43,12 @@ pub mod imu_fallback;
 pub mod injector_gate;
 mod link_state;
 mod msp_armed;
+mod msp_gate;
 mod send_scheduler;
 pub use send_scheduler::ClientOrigin;
 pub(crate) use send_scheduler::FC_MAX_SINGLE_WRITE;
+mod stick_latch;
+pub use stick_latch::Caller;
 pub mod swarm_setpoint;
 pub(crate) mod transport;
 mod visor_gate;
@@ -68,7 +71,7 @@ use crate::state::{VehicleSource, VehicleState};
 
 use ados_protocol::hwcaps::is_rc_bridge_usb_id;
 use framing::count_msp_frame_starts;
-pub(crate) use framing::extract_frames;
+pub(crate) use framing::{extract_client_frames, extract_frames};
 use transport::{
     is_candidate_port, now_iso, open_serial, open_udp_listen, parse_net_spec, probe_baud,
     same_device, split_serial, BoxedReadHalf, NetSpec, ParamPersister, ProbeOutcome, UdpAdapter,
@@ -279,14 +282,18 @@ pub struct FcConnection {
     param_persister: ParamPersister,
     /// Route-aware forwarding state (`mavlink.route_aware`); inert when off.
     routes: std::sync::Arc<crate::routing::RouteHub>,
-    /// Agent-held signing of this router's own frames (`mavlink.agent_signing`).
+    /// Agent-held signing of this node's own frames (`mavlink.agent_signing`).
     agent_signing: crate::signing::AgentSigning,
     /// Capture marker and IMU-stream fallback state the stream cadence reads.
     sensor_streams: imu_fallback::SensorStreams,
     /// Frames each consumer of the fan-out skipped by falling behind it.
-    lagged: std::sync::Arc<crate::lagged::LaggedFrames>,
+    lagged: std::sync::Arc<crate::edge_counts::EdgeCounts>,
+    /// Client frames per edge that never reached the FC (`note_undelivered`).
+    undelivered: crate::edge_counts::EdgeCounts,
     /// Which requested streams arrive, per message id (`send_scheduler::StreamWatch`).
     stream_watch: send_scheduler::StreamWatch,
+    /// Which client connection's sticks each vehicle takes ([`stick_latch`]).
+    sticks: stick_latch::StickLatch,
 }
 
 impl FcConnection {
@@ -353,7 +360,9 @@ impl FcConnection {
             agent_signing,
             sensor_streams: imu_fallback::SensorStreams::default(),
             lagged: std::sync::Arc::default(),
+            undelivered: crate::edge_counts::EdgeCounts::default(),
             stream_watch: send_scheduler::StreamWatch::default(),
+            sticks: stick_latch::StickLatch::default(),
         })
     }
 }

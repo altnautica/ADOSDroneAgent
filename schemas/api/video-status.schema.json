@@ -102,6 +102,13 @@
     "cameras": {
       "$ref": "#/$defs/DiscoveredCameras"
     },
+    "capturing": {
+      "description": "Whether video is being written to the recording right now; false while a\nwanted recording waits for the stream or for free space, null when the\nrecorder did not answer.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
     "dependencies": {
       "additionalProperties": {
         "$ref": "#/$defs/VideoDependency"
@@ -149,6 +156,7 @@
   },
   "required": [
     "cameras",
+    "capturing",
     "dependencies",
     "hls_url",
     "mediamtx",

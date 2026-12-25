@@ -132,6 +132,14 @@ describe("0.5 follow phases", () => {
       "lease-busy",
       "lease-refused",
       "camera-lost",
+      "height-unknown",
+      "goal-refused",
+      "camera-uncalibrated",
+      "gimbal-unknown",
+      "camera-pose-unknown",
+      "zoom-unknown",
+      "zoomed-in",
+      "confirm-subject",
     ]) {
       expect(S[`follow.hold_reason.${r}`], r).toBeTruthy();
     }

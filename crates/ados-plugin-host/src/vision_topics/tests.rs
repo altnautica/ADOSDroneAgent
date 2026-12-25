@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use ados_protocol::camera_pose::CameraPose;
 use ados_protocol::frame::encode_frame;
 use ados_protocol::framebus::{BoundingBox, Detection, DetectionBatch, Keypoint, TrackState};
 use ados_protocol::ipc::IpcBroadcast;
@@ -308,8 +309,7 @@ fn tracker_batch(people: usize) -> DetectionBatch {
         frame_id: 3558,
         ts_ms: (mono_ns() / 1_000_000) as i64,
         ts_sensor_ms: Some(122_567),
-        hfov_deg: Some(87.0),
-        mount_pitch_deg: Some(-15.0),
+        camera_pose: Some(CameraPose::fixed("main", 1, -15.0, 87.0)),
         frame_width: 1280,
         frame_height: 720,
         crop_window: None,
@@ -324,8 +324,8 @@ fn a_tracker_batch_is_forwarded_with_its_geometry_and_without_its_embeddings() {
     // What the pilot places a person from.
     assert_eq!(json["camera_id"], "main");
     assert_eq!(json["ts_sensor_ms"], 122_567);
-    assert_eq!(json["hfov_deg"], 87.0);
-    assert_eq!(json["mount_pitch_deg"], -15.0);
+    assert_eq!(json["camera_pose"]["hfov_deg"], 87.0);
+    assert_eq!(json["camera_pose"]["pitch_deg"], -15.0);
     assert_eq!(json["frame_width"], 1280);
     assert_eq!(json["frame_height"], 720);
     let d = &json["detections"][0];

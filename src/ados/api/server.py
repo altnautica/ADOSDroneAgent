@@ -30,7 +30,14 @@ from ados.api.routes import (
     setup,
 )
 from ados.api.runtime import ensure_api_runtime
-from ados.core.config.security import TAILNET_ORIGIN_REGEX
+from ados.core.config.security import is_own_tailnet_origin
+
+
+class _AgentCORSMiddleware(CORSMiddleware):
+    """The configured allow-list plus this node's own tailnet pages."""
+
+    def is_allowed_origin(self, origin: str) -> bool:
+        return super().is_allowed_origin(origin) or is_own_tailnet_origin(origin)
 
 
 def create_app(agent: Any) -> FastAPI:
@@ -52,9 +59,8 @@ def create_app(agent: Any) -> FastAPI:
     cors_config = api_runtime.config.security.api
     if cors_config.cors_enabled:
         app.add_middleware(
-            CORSMiddleware,
+            _AgentCORSMiddleware,
             allow_origins=cors_config.effective_cors_origins,
-            allow_origin_regex=TAILNET_ORIGIN_REGEX,
             allow_credentials=True,
             allow_methods=["*"],
             allow_headers=["*"],

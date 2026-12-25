@@ -115,6 +115,7 @@ fn host_with_config(dir: &Path, config: &str, port: u16) -> RealHost {
             mesh_role: dir.join("mesh-role"),
             board_sidecar: dir.join("board.json"),
             camera_state: dir.join("camera-state.json"),
+            pairing_json: dir.join("pairing.json"),
         })
 }
 

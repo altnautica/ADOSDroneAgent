@@ -277,10 +277,19 @@ mod capability_enforcement_guard {
         // every sandbox-enforced capability, granting it must produce different
         // unit text. A cap that renders identically granted and ungranted is
         // decorative again, with a guard test vouching for it.
-        let none = super::sandbox::sandbox_directives(&BTreeSet::new(), true, &[8092], &[]);
+        let sandbox = |granted: &BTreeSet<String>| {
+            super::sandbox::sandbox_directives(
+                std::path::Path::new("/run/ados"),
+                granted,
+                true,
+                &[8092],
+                &[],
+            )
+        };
+        let none = sandbox(&BTreeSet::new());
         for cap in SANDBOX_ENFORCED_CAPS {
             let one: BTreeSet<String> = std::iter::once(cap.to_string()).collect();
-            let with = super::sandbox::sandbox_directives(&one, true, &[8092], &[]);
+            let with = sandbox(&one);
             assert_ne!(
                 none, with,
                 "{cap} is declared sandbox-enforced but changes nothing in the unit"

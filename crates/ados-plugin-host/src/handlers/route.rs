@@ -63,7 +63,7 @@ pub async fn route_host_method<H: HostServices + ?Sized>(
         Method::RadioAuxStreamClose => host.radio_aux_stream_close(plugin_id, session, args).await,
         Method::RadioAuxStreamSend => host.radio_aux_stream_send(plugin_id, session, args).await,
         Method::OffloadAdvertise => host.offload_advertise(plugin_id, args).await,
-        Method::NodeInfo => host.node_info(plugin_id, args).await,
+        Method::NodeInfo => host.node_info(plugin_id, args, granted_caps).await,
         Method::MdnsAdvertise => host.mdns_advertise(plugin_id, session, args).await,
         Method::MdnsBrowse => host.mdns_browse(plugin_id, args).await,
         Method::WhepOffer => host.whep_offer(plugin_id, args).await,

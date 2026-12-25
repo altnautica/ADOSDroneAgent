@@ -1,6 +1,8 @@
 //! Client send paths: origin-aware writes from the IPC sockets and the proxies.
 
 use super::*;
+use crate::connection::status::steady_now;
+use crate::connection::stick_latch::Caller;
 
 impl FcConnection {
     /// Write raw bytes toward the flight controller on behalf of a connected
@@ -58,7 +60,7 @@ impl FcConnection {
     pub async fn send_client_bytes(
         &self,
         data: &[u8],
-        caller: ClientOrigin,
+        caller: impl Into<Caller>,
         injector: Option<&ados_protocol::ipc::InjectorClaim>,
     ) -> bool {
         self.send_client_bytes_with_budget(data, caller, injector, None)
@@ -86,7 +88,7 @@ impl FcConnection {
     pub async fn send_client_bytes_bounded(
         &self,
         data: &[u8],
-        caller: ClientOrigin,
+        caller: impl Into<Caller>,
         injector: Option<&ados_protocol::ipc::InjectorClaim>,
         budget: Duration,
     ) -> bool {
@@ -95,14 +97,18 @@ impl FcConnection {
     }
 
     /// The shared body of the two public client-write entry points. `budget`
-    /// `None` is the unbounded write; `Some` bounds it inside the writer lock.
+    /// `None` is the default bound; `Some` a tighter one of the caller's own.
+    /// `caller` names the client's connection beside its origin, for the stick
+    /// latch ([`crate::connection::stick_latch`]), and says whether this node
+    /// produced the bytes, for signing on the way to the local FC.
     pub(super) async fn send_client_bytes_with_budget(
         &self,
         data: &[u8],
-        caller: ClientOrigin,
+        caller: impl Into<Caller>,
         injector: Option<&ados_protocol::ipc::InjectorClaim>,
         budget: Option<Duration>,
     ) -> bool {
+        let caller = caller.into();
         // PIC-arbiter gate. An autonomous injector — a writer that declared
         // itself one, or any writer on the plugin plane by its kernel
         // credentials, whatever it declared (see `ados_protocol::ipc::IpcPeer`)
@@ -152,8 +158,8 @@ impl FcConnection {
             injector.is_some_and(|c| c.client_id == crate::pilot_link::PILOT_INJECTOR);
         let data: &[u8] = match crate::pilot_link::global() {
             Some(link) if link.gating() && !pilot_injector => {
-                let geo = self.pilot_georef().await;
-                let out = crate::pilot_link::filter(data, geo);
+                let at = crate::pilot_link::VehicleRef::of(&*self.state.lock().await);
+                let out = crate::pilot_link::filter(data, &at);
                 if out.dropped > 0 {
                     link.dropped.fetch_add(out.dropped, Ordering::Relaxed);
                     tracing::debug!(
@@ -178,6 +184,19 @@ impl FcConnection {
             }
             _ => data,
         };
+        // Two ground stations send sticks as the same system id: one of them
+        // flies the vehicle. The pilot's own are not a client's.
+        let latched;
+        let data: &[u8] = if pilot_injector || self.is_msp_fc() {
+            data
+        } else {
+            let local = self.learned_fc_identity().is_some();
+            latched = self.sticks.admit(data, caller.link, local, steady_now());
+            if latched.is_empty() && !data.is_empty() {
+                return true;
+            }
+            &latched
+        };
         // A ground station's mode command is the operator's: the pilot tells
         // the mode change it causes from an FC failsafe by it.
         if let Some(link) = crate::pilot_link::global().filter(|_| !pilot_injector) {
@@ -188,14 +207,11 @@ impl FcConnection {
         }
         let has_writer = self.io.has_writer().await;
         if has_writer {
-            return match budget {
-                // Bounded INSIDE the writer lock. This is the whole point of the
-                // budget: the caller cannot get the same effect by wrapping this
-                // future in a timeout, because cancelling it can leave a partial
-                // frame on the serial line.
-                Some(budget) => self.send_bytes_bounded(data, budget).await,
-                None => self.send_bytes(data).await,
-            };
+            // Bounded INSIDE the writer lock: the caller cannot get the same
+            // effect by wrapping this future in a timeout, because cancelling it
+            // can leave a partial frame on the serial line.
+            let budget = budget.unwrap_or(FC_WRITE_BUDGET);
+            return self.send_bytes_bounded(data, budget, caller.node).await;
         }
         if let Some(uplink) = self.aux_uplink.lock().await.as_ref() {
             // The amplifying case: no local vehicle, so these bytes leave over
@@ -203,7 +219,7 @@ impl FcConnection {
             // reported, and reported apart, because they are different reaches:
             // one is a caller on this LAN that presented nothing, the other is a
             // caller anywhere the broker is reachable from.
-            match caller {
+            match caller.origin {
                 ClientOrigin::Unauthenticated => {
                     if self.cfg.aux_uplink_enforce_origin {
                         tracing::warn!(
@@ -246,12 +262,14 @@ impl FcConnection {
     /// never had: it called the plain FC writer directly, so an MSP command that
     /// arrived over the broker was indistinguishable from one produced on the
     /// node.
+    ///
+    /// Returns whether the bytes were written to the flight controller.
     pub async fn send_client_raw(
         &self,
         data: &[u8],
         caller: ClientOrigin,
         injector: Option<&ados_protocol::ipc::InjectorClaim>,
-    ) {
+    ) -> bool {
         // Same PIC-arbiter gate as send_client_bytes; MSP is a second way to
         // command an airframe, so it is gated identically.
         if let Some(claim) = injector {
@@ -261,14 +279,14 @@ impl FcConnection {
                     len = data.len(),
                     "injector_msp_refused_operator_holds_pic"
                 );
-                return;
+                return false;
             }
         }
         // A visor with a MAVLink flight controller filters this lane like the
         // MAVLink one; an MSP board does not parse MAVLink frames.
         let admitted = self.visor_admit(data);
         if admitted.is_empty() && !data.is_empty() {
-            return;
+            return false;
         }
         let data: &[u8] = &admitted;
         if caller != ClientOrigin::Trusted {
@@ -278,23 +296,6 @@ impl FcConnection {
                 "msp_command_from_non_local_source"
             );
         }
-        let _ = self.send_bytes(data).await;
-    }
-
-    /// The vehicle's current global and local position, for turning a client's
-    /// global goto into the FC's local frame. `None` without a fix or a local
-    /// position.
-    async fn pilot_georef(&self) -> Option<crate::pilot_link::GeoRef> {
-        let st = self.state.lock().await;
-        let local = st.local_ned?;
-        if st.lat == 0.0 && st.lon == 0.0 {
-            return None;
-        }
-        Some(crate::pilot_link::GeoRef {
-            lat: st.lat,
-            lon: st.lon,
-            alt_rel: st.alt_rel,
-            local: [local[0], local[1], local[2]],
-        })
+        self.send_bytes(data).await
     }
 }

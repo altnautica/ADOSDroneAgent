@@ -123,6 +123,19 @@ impl MavlinkConfig {
                 MavlinkConfig::default()
             }
         };
+        // The merged slice reads an absent `source` as the schema's `auto`,
+        // which ignores `serial_port`; a file that names only the port means
+        // that port.
+        let source_set = ados_config::schema::read_document(path)
+            .ok()
+            .flatten()
+            .is_some_and(|doc| {
+                doc.pointer("/mavlink/source")
+                    .is_some_and(|v| v.is_string())
+            });
+        if !source_set {
+            cfg.source = source::infer_source(&cfg.serial_port).to_string();
+        }
         let crsf = match ados_config::schema::load_slice::<CrsfSection>(path, "/radio/crsf") {
             Ok(c) => c,
             Err(e) => {

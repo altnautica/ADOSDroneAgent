@@ -4,75 +4,88 @@
 //!
 //! A drone judges its own flight controller. A ground station has none (the
 //! top-level `armed` of its state snapshot is its own empty vehicle, always
-//! false), so it judges the drone it relays, from the snapshot's
-//! `relayed_vehicle` block.
+//! false), so it judges the drones it relays, from the snapshot's
+//! `relayed_vehicle` block: the vehicle it shows, and the rest of the fleet
+//! under `others`. Any one of them armed is enough, since they all fly on the
+//! same radio.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::{vehicle_treated_as_armed, ARMED_STATE_MAX_AGE};
 use serde_json::Value;
 
-/// How long a ground station that stops hearing its drone keeps treating it
+/// How long a ground station that stops hearing a drone keeps treating it
 /// as armed after it last heard it armed. A drone that fades in flight goes on
 /// flying; past the hold, or with no armed drone heard, an unheard drone holds
 /// no link this node could drop.
 pub const LOST_ARMED_HOLD: Duration = Duration::from_secs(60);
 
-/// The ground station's judgement of the drone it relays. Heard means a state
-/// snapshot younger than [`ARMED_STATE_MAX_AGE`] whose `relayed_vehicle` block
-/// is `fresh`. A heard drone is armed unless its relayed state says `armed:
-/// false` after a heartbeat; an unheard drone is armed only within
+/// The ground station's judgement of the drones it relays, each on its own.
+/// Heard means a state snapshot younger than [`ARMED_STATE_MAX_AGE`] whose block
+/// for that drone is `fresh`. A heard drone is armed unless its relayed state
+/// says `armed: false` after a heartbeat; an unheard drone is armed only within
 /// [`LOST_ARMED_HOLD`] of the last time it was heard armed, which the quiet block
-/// itself also tells (`age_s`), so a reader that has only one snapshot knows it too.
+/// itself also tells (`age_s`), so a reader that has only one snapshot knows it
+/// too. A drone that goes quiet, or one heard disarmed, says nothing about any
+/// other.
 #[derive(Debug, Default)]
 struct RelayedArmed {
-    last_armed_at: Option<Instant>,
+    /// When each drone was last heard armed, by system id. A drone heard
+    /// disarmed has no entry.
+    last_armed_at: BTreeMap<Option<u64>, Instant>,
 }
 
 impl RelayedArmed {
     fn armed(&mut self, snapshot: Option<(Instant, Value)>, now: Instant) -> bool {
-        let quiet_since = snapshot.as_ref().and_then(quiet_and_armed_since);
-        let heard = snapshot
-            .filter(|(at, _)| now.saturating_duration_since(*at) <= ARMED_STATE_MAX_AGE)
-            .and_then(|(at, state)| {
-                let relayed = state.get("relayed_vehicle")?;
-                if relayed.get("fresh").and_then(Value::as_bool) != Some(true) {
-                    return None;
+        if let Some((at, state)) = &snapshot {
+            let live = now.saturating_duration_since(*at) <= ARMED_STATE_MAX_AGE;
+            for block in relayed_blocks(state) {
+                let id = block.get("system_id").and_then(Value::as_u64);
+                if live && block.get("fresh").and_then(Value::as_bool) == Some(true) {
+                    if heard_disarmed(block) {
+                        self.last_armed_at.remove(&id);
+                    } else {
+                        self.last_armed_at.insert(id, *at);
+                    }
+                } else if let Some(quiet_since) = quiet_and_armed_since(*at, block) {
+                    let last = self.last_armed_at.entry(id).or_insert(quiet_since);
+                    *last = quiet_since.max(*last);
                 }
-                let vehicle = relayed.get("vehicle");
-                let heartbeat = vehicle
-                    .and_then(|v| v.get("last_heartbeat"))
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| !s.is_empty());
-                let disarmed = heartbeat
-                    && vehicle
-                        .and_then(|v| v.get("armed"))
-                        .and_then(Value::as_bool)
-                        == Some(false);
-                Some((at, !disarmed))
-            });
-        match heard {
-            Some((at, armed)) => {
-                self.last_armed_at = armed.then_some(at);
-                armed
-            }
-            None => {
-                self.last_armed_at = self.last_armed_at.max(quiet_since);
-                self.last_armed_at
-                    .is_some_and(|at| now.saturating_duration_since(at) < LOST_ARMED_HOLD)
             }
         }
+        self.last_armed_at
+            .retain(|_, at| now.saturating_duration_since(*at) < LOST_ARMED_HOLD);
+        !self.last_armed_at.is_empty()
     }
 }
 
-/// When a drone that has gone quiet was last heard, when its last state said armed.
-fn quiet_and_armed_since((at, state): &(Instant, Value)) -> Option<Instant> {
-    let relayed = state.get("relayed_vehicle")?;
-    if relayed.pointer("/vehicle/armed").and_then(Value::as_bool) != Some(true) {
+/// Every relayed drone's block: the shown one, then the others.
+fn relayed_blocks(state: &Value) -> impl Iterator<Item = &Value> {
+    let shown = state.get("relayed_vehicle");
+    let others = shown
+        .and_then(|b| b.get("others"))
+        .and_then(Value::as_array);
+    shown.into_iter().chain(others.into_iter().flatten())
+}
+
+/// Whether a drone's state says disarmed, on the word of a heartbeat.
+fn heard_disarmed(block: &Value) -> bool {
+    let heartbeat = block
+        .pointer("/vehicle/last_heartbeat")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    heartbeat && block.pointer("/vehicle/armed").and_then(Value::as_bool) == Some(false)
+}
+
+/// When a drone that has gone quiet was last heard, when its last state said
+/// armed, off a block read at `at`.
+fn quiet_and_armed_since(at: Instant, block: &Value) -> Option<Instant> {
+    if block.pointer("/vehicle/armed").and_then(Value::as_bool) != Some(true) {
         return None;
     }
-    let age = Duration::try_from_secs_f64(relayed.get("age_s")?.as_f64()?).ok()?;
+    let age = Duration::try_from_secs_f64(block.get("age_s")?.as_f64()?).ok()?;
     at.checked_sub(age)
 }
 
@@ -170,6 +183,59 @@ mod tests {
         assert!(v.link_carries_armed(true, None, quiet));
         let past = t0 + LOST_ARMED_HOLD;
         assert!(!v.link_carries_armed(true, Some((past, gs_state(Some((false, true))))), past));
+    }
+
+    /// A ground station relaying one `(fresh, armed)` drone per entry, the
+    /// first one shown; a stale block was last heard `age_s` ago.
+    fn fleet_state(drones: &[(bool, bool, u64)]) -> Value {
+        let mut blocks: Vec<Value> = drones
+            .iter()
+            .enumerate()
+            .map(|(i, (fresh, armed, age_s))| {
+                json!({
+                    "system_id": i + 1,
+                    "fresh": fresh,
+                    "age_s": *age_s as f64,
+                    "vehicle": { "armed": armed, "last_heartbeat": "2026-11-20T00:00:00Z" },
+                })
+            })
+            .collect();
+        let mut shown = blocks.remove(0);
+        shown["others"] = Value::Array(blocks);
+        json!({ "armed": false, "relayed_vehicle": shown })
+    }
+
+    #[test]
+    fn any_fresh_armed_drone_of_a_fleet_counts() {
+        let now = Instant::now();
+        let armed = |drones: &[(bool, bool, u64)]| {
+            VehicleArmed::default().link_carries_armed(true, Some((now, fleet_state(drones))), now)
+        };
+        assert!(!armed(&[(true, false, 0), (true, false, 0)]));
+        // Whichever one is shown.
+        assert!(armed(&[(true, false, 0), (true, true, 0)]));
+        assert!(armed(&[(true, true, 0), (true, false, 0)]));
+        // One landed long ago and out of range changes nothing about the other.
+        assert!(armed(&[(false, false, 300), (true, true, 0)]));
+        assert!(!armed(&[(false, true, 300), (true, false, 0)]));
+    }
+
+    #[test]
+    fn a_disarmed_drone_never_clears_one_that_faded_in_flight() {
+        let t0 = Instant::now();
+        let v = VehicleArmed::default();
+        assert!(v.link_carries_armed(
+            true,
+            Some((t0, fleet_state(&[(true, false, 0), (true, true, 0)]))),
+            t0
+        ));
+        // Drone 2 fades while drone 1 is still heard, disarmed.
+        let later = t0 + Duration::from_secs(20);
+        let faded = fleet_state(&[(true, false, 0), (false, true, 20)]);
+        assert!(v.link_carries_armed(true, Some((later, faded)), later));
+        // Heard again, disarmed: only its own word clears it.
+        let landed = fleet_state(&[(false, false, 5), (true, false, 0)]);
+        assert!(!v.link_carries_armed(true, Some((later, landed)), later));
     }
 
     #[test]

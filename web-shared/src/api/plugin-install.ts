@@ -7,7 +7,7 @@
 // same credential the rest of the dashboard sends. If a required permission
 // did not land, the caller disables the plugin so it never runs half-granted.
 
-import { ApiError, apiFetch } from "../api-fetch";
+import { ApiError, apiFetch, LONG_JOB_TIMEOUT_MS, SLOW_TIMEOUT_MS } from "../api-fetch";
 
 export type RiskLevel = "low" | "medium" | "high" | "critical";
 
@@ -102,6 +102,7 @@ export function parsePlugin(
     return withEnvelope(
       apiFetch<PluginManifestSummary>("/api/plugins/parse", {
         method: "POST",
+        timeoutMs: LONG_JOB_TIMEOUT_MS,
         body: archiveForm(source.file),
       }),
     );
@@ -109,6 +110,7 @@ export function parsePlugin(
   return withEnvelope(
     apiFetch<PluginManifestSummary>("/api/plugins/parse_from_url", {
       method: "POST",
+      timeoutMs: LONG_JOB_TIMEOUT_MS,
       body: { url: source.url, expected_sha256: source.sha256 ?? undefined },
     }),
   );
@@ -127,6 +129,7 @@ export function installPlugin(
     return withEnvelope(
       apiFetch<PluginInstallResult>(`/api/plugins/install${query}`, {
         method: "POST",
+        timeoutMs: LONG_JOB_TIMEOUT_MS,
         body: archiveForm(source.file),
       }),
     );
@@ -134,6 +137,7 @@ export function installPlugin(
   return withEnvelope(
     apiFetch<PluginInstallResult>("/api/plugins/install_from_url", {
       method: "POST",
+      timeoutMs: LONG_JOB_TIMEOUT_MS,
       body: {
         url: source.url,
         expected_sha256: source.sha256 ?? undefined,
@@ -153,12 +157,14 @@ export function missingGrants(required: string[], granted: string[] | undefined)
 export function disablePlugin(pluginId: string): Promise<unknown> {
   return apiFetch(`/api/plugins/${encodeURIComponent(pluginId)}/disable`, {
     method: "POST",
+    timeoutMs: SLOW_TIMEOUT_MS,
   });
 }
 
 export function enablePlugin(pluginId: string): Promise<unknown> {
   return apiFetch(`/api/plugins/${encodeURIComponent(pluginId)}/enable`, {
     method: "POST",
+    timeoutMs: LONG_JOB_TIMEOUT_MS,
   });
 }
 
@@ -169,7 +175,7 @@ export function removePluginPath(pluginId: string, keepData: boolean): string {
 }
 
 export function removePlugin(pluginId: string, keepData: boolean): Promise<unknown> {
-  return apiFetch(removePluginPath(pluginId, keepData), { method: "DELETE" });
+  return apiFetch(removePluginPath(pluginId, keepData), { method: "DELETE", timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 /** A permission's risk as the agent graded it; the manifest's overall risk

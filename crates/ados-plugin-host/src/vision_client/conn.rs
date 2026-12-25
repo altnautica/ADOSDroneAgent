@@ -12,24 +12,27 @@ pub(super) async fn run(shared: Arc<Shared>, path: PathBuf, interval: Duration) 
             Ok(stream) => {
                 reported_absent = false;
                 let (read_half, write_half) = stream.into_split();
-                let (resp_tx, resp_rx) = mpsc::channel::<Result<Value, String>>(64);
+                let (frames_tx, frames_rx) = mpsc::channel(REQUEST_QUEUE_DEPTH);
+                let pending = Pending::default();
                 shared
                     .set_connection(Some(RequestChannel {
-                        write_half,
-                        responses: resp_rx,
+                        frames: frames_tx,
+                        pending: pending.clone(),
                     }))
                     .await;
                 tracing::info!(path = %path.display(), "vision engine connected");
 
                 // The reader and the re-arm run together: the re-arm's
                 // subscribe requests need the reader to deliver their responses.
-                // The re-arm then parks, so only the reader ends the select.
+                // The re-arm then parks, so only the reader or a failed write
+                // ends the select.
                 let reader = read_loop(
                     read_half,
                     shared.frames.clone(),
                     shared.detections.clone(),
-                    resp_tx,
+                    pending.clone(),
                 );
+                let writer = write_loop(write_half, frames_rx);
                 let rearm = async {
                     shared.rearm(Push::Frames).await;
                     shared.rearm(Push::Detections).await;
@@ -37,9 +40,15 @@ pub(super) async fn run(shared: Arc<Shared>, path: PathBuf, interval: Duration) 
                 };
                 tokio::select! {
                     () = reader => {}
+                    () = writer => {}
                     () = rearm => {}
                 }
 
+                // The queue closed with the writer, so no request can still
+                // join: every caller left hears that the engine went away. An
+                // arm waits for its answer holding a push lock, which
+                // `set_connection` takes, so this comes first.
+                pending.map().clear();
                 shared.set_connection(None).await;
                 tracing::warn!(
                     path = %path.display(),
@@ -62,12 +71,21 @@ pub(super) async fn run(shared: Arc<Shared>, path: PathBuf, interval: Duration) 
     }
 }
 
+/// Write each queued request frame whole, until a write fails.
+async fn write_loop(mut write_half: OwnedWriteHalf, mut frames: mpsc::Receiver<Vec<u8>>) {
+    while let Some(frame) = frames.recv().await {
+        if write_half.write_all(&frame).await.is_err() || write_half.flush().await.is_err() {
+            break;
+        }
+    }
+}
+
 /// Drain the engine socket, routing each inbound envelope. `vision.deliver`
 /// event envelopes carry a frame descriptor whose `descriptor` bytes are fanned
-/// out on `frames`; every other envelope is a response and is forwarded on
-/// `responses`. A clean EOF or a malformed/oversized header stops the loop and
-/// drops `responses`, so a caller awaiting a response sees the close. The
-/// fanouts stay open: subscribers resume on the next connection.
+/// out on `frames`; every other envelope is a response and goes to the caller
+/// `pending` lists under its `request_id`. A clean EOF or a malformed/oversized
+/// header stops the loop. The fanouts stay open: subscribers resume on the next
+/// connection.
 ///
 /// A push whose fanout has no receivers is dropped without being decoded; see
 /// [`peek_push_kind`].
@@ -75,7 +93,7 @@ pub(super) async fn read_loop(
     mut read_half: OwnedReadHalf,
     frames: broadcast::Sender<Vec<u8>>,
     detections: broadcast::Sender<Vec<u8>>,
-    responses: tokio::sync::mpsc::Sender<Result<Value, String>>,
+    pending: Pending,
 ) {
     loop {
         let mut header = [0u8; HEADER_SIZE];
@@ -123,22 +141,10 @@ pub(super) async fn read_loop(
             }
             continue;
         }
-        // A response: forward the error if set, else the args map. If the
-        // receiver is gone the requester already moved on, so stop.
-        let payload = match env.error {
+        let reply = match env.error {
             Some(msg) => Err(msg),
             None => Ok(env.args),
         };
-        if responses.send(payload).await.is_err() {
-            break;
-        }
+        pending.resolve(&env.request_id, reply);
     }
-}
-
-/// Wall-clock unix milliseconds, used to tag each request id.
-pub(super) fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }

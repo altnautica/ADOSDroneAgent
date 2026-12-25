@@ -23,7 +23,7 @@ import {
 } from "@ados/web-shared/api/apply-actions.ts";
 import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 import type { GroundRole } from "@ados/web-shared/api/types.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import { invalidateProfile } from "@ados/web-shared/use-profile.ts";
 import { PROFILE_OPTIONS, PROFILE_SOURCE_KEY, profileDirty, ROLE_OPTIONS } from "@ados/web-shared/settings/profile.ts";
 import { profileLabel, roleLabel } from "@ados/web-shared/enum-labels.ts";
@@ -67,7 +67,7 @@ export function ProfileSettings() {
   async function handleRedetect() {
     setRedetecting(true);
     try {
-      setSuggestion(await apiFetch<ProfileSuggestion>("/api/v1/setup/profile/redetect", { method: "POST" }));
+      setSuggestion(await apiFetch<ProfileSuggestion>("/api/v1/setup/profile/redetect", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS }));
       await qc.invalidateQueries({ queryKey: ["setup-status"] });
       toast.ok(t("settings.profile.redetectOk"));
     } catch (err) {

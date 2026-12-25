@@ -26,7 +26,7 @@ import { resolveNavSource, type NavSourceResult } from "@ados/web-shared/hud/nav
 import { followSourceLine, PHASE_TONE, type PhaseTone } from "@ados/web-shared/hud/follow-chrome.ts";
 import { followPrompt, type FollowPromptAction } from "@ados/web-shared/hud/follow-prompt.ts";
 import { followHeightLine, overheadAheadLine, type FollowHeightLine } from "@ados/web-shared/hud/follow-height.ts";
-import { parseFollowState, parseNavState, type FollowPhase, type FollowState, type NavState } from "@ados/web-shared/hud/nav-types.ts";
+import { parseFollowState, parseNavState, type AglSource, type FollowPhase, type FollowState, type NavState } from "@ados/web-shared/hud/nav-types.ts";
 import { pilotFresh } from "@ados/web-shared/hud/pilot-fresh.ts";
 import { preflightChecks, preflightFailing } from "@ados/web-shared/hud/preflight.ts";
 import { goalKindChipText } from "@ados/web-shared/hud/goal-kind.ts";
@@ -232,7 +232,7 @@ export function sendFollowAction(action: HomeFollowAction, resumeSeq: number): P
 
 export interface HomeStatusLines {
   linkLoss: string | null;
-  /** `4.1 m` and its source mark (`HOME`, `BARO`), or null with no height. */
+  /** `4.1 m` and its source mark (`HOME`, `HELD`), or null with no height. */
   agl: { text: string; mark: string | null } | null;
   /** `Sticks are with <label>`, or null when the pilot reports no input. */
   sticks: string | null;
@@ -260,7 +260,7 @@ export function fmtClock(seconds: number): string {
 }
 
 export function homeStatusLines(
-  i: HomeStatusInputs & { follow: { aglM: number | null; aglSource: "rng" | "baro" | null } | null },
+  i: HomeStatusInputs & { follow: { aglM: number | null; aglSource: AglSource | null } | null },
 ): HomeStatusLines {
   const agl = bottomRowAgl(i.pilot, i.follow);
   // A person or app by its session label only; the raw `input_src` code

@@ -3,14 +3,16 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use ados_protocol::units::{find, role_unit_count, role_unit_names, Install, RETIRED, UNITS};
+use ados_protocol::units::{
+    find, role_unit_count, role_unit_names, Install, AGENT_TARGET, RETIRED, UNITS,
+};
 
 fn shipped() -> BTreeSet<String> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/systemd");
     std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name != "ados.slice")
+        .filter(|name| name != "ados.slice" && name != AGENT_TARGET)
         .collect()
 }
 

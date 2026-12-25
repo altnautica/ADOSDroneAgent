@@ -151,6 +151,23 @@ async fn base_write_errors_map_to_status_codes_and_save_nothing() {
     assert!(!config.exists(), "a refused write saves nothing");
 }
 
+/// The one frame the next client in the listener's queue sent before it
+/// closed. The route has answered by now, so its connection and its bytes are
+/// already there: nothing here waits, and a missing one is an error. The bus
+/// decides what a peer may publish from its credentials, which macOS no longer
+/// gives once the peer has closed, so the test reads the socket itself.
+async fn published(bus: &std::os::unix::net::UnixListener) -> std::io::Result<BusFrame> {
+    use std::io::Read;
+    let (mut client, _) = bus.accept()?;
+    client.set_nonblocking(true)?;
+    let mut sent = Vec::new();
+    client.read_to_end(&mut sent)?;
+    let mut rest = sent.as_slice();
+    let frame = ados_sensorbus::client::read_frame(&mut rest, &mut Vec::new()).await?;
+    assert!(rest.is_empty(), "one frame per connection");
+    Ok(frame)
+}
+
 #[tokio::test]
 async fn rtcm_is_published_on_the_bus_and_fragments_are_counted() {
     let dir = tempfile::tempdir().unwrap();
@@ -161,20 +178,15 @@ async fn rtcm_is_published_on_the_bus_and_fragments_are_counted() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"], "E_SENSOR_BUS_DOWN");
 
-    let listener = ados_protocol::ipc::bind_command_socket(&sock, 0o660).unwrap();
-    let (tap, mut taps) = tokio::sync::mpsc::channel(4);
-    tokio::spawn(ados_sensorbus::broker::serve(
-        listener,
-        Some(tap),
-        Arc::new(Default::default()),
-    ));
+    let bus = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    bus.set_nonblocking(true).unwrap();
     // One 20-byte payload frame and one 300-byte one: 1 + 2 fragments.
     let mut bytes = rtcm::encode_rtcm3(&[1u8; 20]);
     bytes.extend(rtcm::encode_rtcm3(&[2u8; 300]));
     let (status, body) = json_of(post_rtcm_at(&sock, &bytes).await).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, json!({"ok": true, "fragments": 3}));
-    let frame = taps.recv().await.unwrap();
+    let frame = published(&bus).await.unwrap();
     assert_eq!(frame.kind, Kind::Rtcm);
     assert_eq!(frame.origin, Origin::Host);
     assert_eq!(frame.payload, bytes);
@@ -194,5 +206,10 @@ async fn rtcm_is_published_on_the_bus_and_fragments_are_counted() {
     let (status, body) = json_of(post_rtcm_at(&sock, &long).await).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "E_RTCM_TOO_LONG");
-    assert!(taps.try_recv().is_err(), "refused bodies are not published");
+    let none = published(&bus).await.unwrap_err();
+    assert_eq!(
+        none.kind(),
+        std::io::ErrorKind::WouldBlock,
+        "refused bodies are not published"
+    );
 }

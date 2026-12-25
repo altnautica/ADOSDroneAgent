@@ -53,14 +53,14 @@ use serde::Deserialize;
 /// The nftables table the guard owns.
 pub const TABLE: &str = "ados_plugin_guard";
 
-/// Agent-owned TCP listeners: the control front and its alternate port, the raw
-/// MAVLink TCP proxy, the logging query endpoint, the compute job API, and the
-/// media server's RTSP, HLS, WebRTC, playback, API, metrics and profiling
-/// listeners. The guard drops every local destination regardless; this list
-/// only keeps a manifest's `listen_ports` from excepting one of them. The
-/// MAVLink WebSocket port is operator-configurable and joins the set at load.
+/// Agent-owned TCP listeners: the control front, its alternate port and the
+/// PROXY-protocol port its tailnet publish forwards to, the raw MAVLink TCP
+/// proxy, the logging query endpoint, and the media server's RTSP, HLS, WebRTC,
+/// playback, API, metrics and profiling listeners. A manifest declaring one is
+/// refused, and the guard never excepts one for a manifest installed earlier.
+/// The MAVLink WebSocket port is operator-configurable and joins the set at load.
 pub const AGENT_TCP_PORTS: &[u16] = &[
-    8080, 8082, 5760, 8090, 8092, 8554, 8888, 8889, 9996, 9997, 9998, 9999,
+    8080, 8082, 8443, 5760, 8090, 8554, 8888, 8889, 9996, 9997, 9998, 9999,
 ];
 
 /// The default MAVLink WebSocket proxy port.

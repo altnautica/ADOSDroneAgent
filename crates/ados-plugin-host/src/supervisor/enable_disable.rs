@@ -40,9 +40,11 @@ impl PluginSupervisor {
             install.status == PluginStatus::Running
         };
         if already_running {
-            // Running is not failed: drop a reason left by an earlier stop.
+            // Running is not failed, and any update of it has completed.
             let install = self.require_install_mut(plugin_id)?;
-            if install.failure_reason.take().is_some() {
+            let failure = install.failure_reason.take();
+            let update = install.update_in_progress.take();
+            if failure.is_some() || update.is_some() {
                 save_state(&self.installs, Some(&self.paths.state_path))?;
             }
             return Ok(());
@@ -52,7 +54,7 @@ impl PluginSupervisor {
             install.status = PluginStatus::Enabled;
             install.enabled_at = Some(now_ms());
             install.failure_reason = None;
-            install.reenable_pending = false;
+            install.update_in_progress = None;
             save_state(&self.installs, Some(&self.paths.state_path))?;
             return Ok(());
         }
@@ -93,7 +95,7 @@ impl PluginSupervisor {
         // A plugin that runs again has no standing failure to report.
         install.failure_reason = None;
         install.service_status = service_status;
-        install.reenable_pending = false;
+        install.update_in_progress = None;
         save_state(&self.installs, Some(&self.paths.state_path))?;
         tracing::info!(plugin_id, "plugin_enabled");
         Ok(())
@@ -109,9 +111,8 @@ impl PluginSupervisor {
         {
             let install = self.require_install_mut(plugin_id)?;
             if install.status == PluginStatus::Disabled {
-                // An operator disable outranks a pending re-enable.
-                if install.reenable_pending {
-                    install.reenable_pending = false;
+                // An operator disable outranks an unfinished update.
+                if install.update_in_progress.take().is_some() {
                     save_state(&self.installs, Some(&self.paths.state_path))?;
                 }
                 return Ok(());
@@ -127,7 +128,7 @@ impl PluginSupervisor {
         install.status = PluginStatus::Disabled;
         install.enabled_at = None;
         install.service_status = None;
-        install.reenable_pending = false;
+        install.update_in_progress = None;
         save_state(&self.installs, Some(&self.paths.state_path))?;
         tracing::info!(plugin_id, "plugin_disabled");
         Ok(())

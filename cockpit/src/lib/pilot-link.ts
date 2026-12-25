@@ -1,6 +1,6 @@
 // The operator link to the drone's pilot: `WS /api/v1/pilot/stream` (ticket
-// scope `pilot.control`). One socket per cockpit, opened while the Feed is
-// mounted on a node that flies. It carries:
+// scope `pilot.control`). One socket per cockpit, held by the shell on a node
+// that flies, whichever screen is up. It carries:
 //   - stick `input` frames (50 Hz while a controller or the on-screen sticks
 //     stream), `release` when they stop, and `session.take` to move the single
 //     stick session to this surface;
@@ -20,6 +20,7 @@ import { create } from "zustand";
 
 import { parseNavFrame } from "@/lib/nav-stream";
 import { ReconnectBackoff } from "@/lib/reconnect-backoff";
+import { coalescingSender } from "@ados/web-shared/pilot-coalesce.ts";
 import { WS_TICKET_PROTOCOL } from "@ados/web-shared/ws-ticket.ts";
 import { mintWsTicket } from "@ados/web-shared/ws-ticket-mint.ts";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
@@ -30,8 +31,15 @@ export const PILOT_STREAM_PATH = "/api/v1/pilot/stream";
 export const PILOT_HB_MS = 1000;
 /** An action with no result after this long reports a timeout. */
 export const ACTION_TIMEOUT_MS = 3000;
-/** The server keeps alive every second; silent this long means redial. */
+/** The server keeps alive every second; silent this long, or still opening
+ *  after it, means redial. */
 const PILOT_SILENT_MS = 5000;
+
+/** One frame to the pilot, before the page's instance id is added. */
+interface OutboundFrame {
+  op: string;
+  [field: string]: unknown;
+}
 
 /** `[roll, pitch, throttle, yaw]`, each in [-1, 1], deadzone applied. */
 export type PilotAxes = readonly [number, number, number, number];
@@ -80,15 +88,15 @@ function newInstanceId(): string {
 export const PILOT_SID: string = typeof crypto !== "undefined" ? newInstanceId() : "0".repeat(32);
 
 let socket: WebSocket | null = null;
+/** The open socket's sender: on a slow link only the newest stick waits. */
+let sendFrame: ((frame: OutboundFrame) => boolean) | null = null;
 let src: PilotSource = "cockpit";
 let seq = 0;
 let actionSeq = 0;
 const pendingActions = new Map<string, { resolve: (r: ActionResult) => void; timer: ReturnType<typeof setTimeout> }>();
 
-function send(frame: Record<string, unknown>): boolean {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-  socket.send(JSON.stringify({ ...frame, sid: PILOT_SID }));
-  return true;
+function send(frame: OutboundFrame): boolean {
+  return sendFrame?.({ ...frame, sid: PILOT_SID }) ?? false;
 }
 
 /** Stream one stick sample. Returns false when the link is not open. */
@@ -121,7 +129,7 @@ export function takePilotSession(): boolean {
  *  failure; never rejects). */
 export function sendPilotAction(name: string, args?: Record<string, unknown>): Promise<ActionResult> {
   const id = `${PILOT_SESSION}-${++actionSeq}`;
-  const frame: Record<string, unknown> = { op: "action", name, src, id };
+  const frame: OutboundFrame = { op: "action", name, src, id };
   if (args) frame.args = args;
   if (!send(frame)) return Promise.resolve({ ok: false, err: "no pilot link" });
   return new Promise((resolve) => {
@@ -160,7 +168,7 @@ export function handlePilotFrame(raw: unknown): void {
   if (frame) useNavStreamStore.getState().ingest(frame);
 }
 
-/** Which surface a Feed opens the pilot link as, or null for none: only a
+/** Which surface the cockpit opens the pilot link as, or null for none: only a
  *  node that flies opens it, a kiosk ground station as the kiosk, and never
  *  in demo mode, whose pilot frames are local and would alternate with live
  *  ones in the same store slot. */
@@ -207,6 +215,8 @@ export function connectPilotLink(source: PilotSource): () => void {
       scheduleReconnect();
       return;
     }
+    sendFrame = coalescingSender(socket);
+    armSilence();
     socket.onopen = () => {
       backoff.opened();
       armSilence();
@@ -227,6 +237,7 @@ export function connectPilotLink(source: PilotSource): () => void {
     };
     socket.onclose = () => {
       socket = null;
+      sendFrame = null;
       clearTimeout(silentTimer ?? undefined);
       usePilotLinkStore.getState().setStreaming(false);
       failPendingActions();
@@ -268,6 +279,7 @@ export function connectPilotLink(source: PilotSource): () => void {
         // ignore
       }
       socket = null;
+      sendFrame = null;
     }
     usePilotLinkStore.getState().setLink("closed");
   };

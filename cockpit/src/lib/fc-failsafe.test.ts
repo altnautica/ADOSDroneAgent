@@ -13,7 +13,7 @@ import { BUILTIN_SKILL_BY_ID, resolveSkillState, type SkillContext } from "@/lib
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 const T0 = 1_000_000;
-const stale = { armed: true, landed: false, vehicleClass: "multirotor" as const, fresh: false, fcFailsafe: false };
+const stale = { armed: true, landed: false, vehicleClass: "multirotor" as const, fliesFirmware: true, fresh: false, fcFailsafe: false };
 const ctx = (mode: string, now: number): SkillContext => ({
   fcConnected: true,
   live: true,

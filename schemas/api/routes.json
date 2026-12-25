@@ -86,12 +86,6 @@
     },
     {
       "method": "GET",
-      "path": "/api/fleet/peers",
-      "request": null,
-      "response": null
-    },
-    {
-      "method": "GET",
       "path": "/api/logs",
       "request": null,
       "response": null
@@ -451,10 +445,28 @@
       "response": "StatusFull"
     },
     {
+      "method": "POST",
+      "path": "/api/swarm/directive",
+      "request": "SwarmDirectiveRequest",
+      "response": "SwarmOrderIssued"
+    },
+    {
       "method": "GET",
       "path": "/api/swarm/neighbors",
       "request": null,
       "response": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/swarm/resume",
+      "request": null,
+      "response": "SwarmOrderIssued"
+    },
+    {
+      "method": "POST",
+      "path": "/api/swarm/stop",
+      "request": null,
+      "response": "SwarmOrderIssued"
     },
     {
       "method": "GET",
@@ -1732,6 +1744,8 @@
     "StatusFull": "status-full.schema.json",
     "StorageDiagnostics": "storage-diagnostics.schema.json",
     "SupervisorRestart": "supervisor-restart.schema.json",
+    "SwarmDirectiveRequest": "swarm-directive-request.schema.json",
+    "SwarmOrderIssued": "swarm-order-issued.schema.json",
     "SystemResources": "system-resources.schema.json",
     "TailscaleConnectRequest": "tailscale-connect-request.schema.json",
     "TailscaleConnectResult": "tailscale-connect-result.schema.json",

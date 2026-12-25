@@ -22,6 +22,7 @@ use sha2::Sha256;
 
 use ados_control_core::routes::error::ApiError;
 
+use ados_protocol::mcp_token::hkdf_sha256_32;
 use ados_protocol::pairing_posture::Pairing;
 
 use super::install::parse_body;
@@ -36,16 +37,9 @@ const HKDF_SALT_TOKEN_V1: &[u8] = b"ados/plugin-capability-token/v1";
 /// The longest (and default) token lifetime.
 const TOKEN_TTL_SECONDS_DEFAULT: i64 = 600;
 
-/// HKDF-SHA256 (RFC 5869) to one 32-byte block with empty `info`: extract
-/// `PRK = HMAC(salt, ikm)`, expand `T(1) = HMAC(PRK, 0x01)`.
+/// The token secret: HKDF-SHA256 over the pairing key with empty `info`.
 fn derive_token_secret(pairing_key: &[u8]) -> [u8; 32] {
-    let mut extract =
-        HmacSha256::new_from_slice(HKDF_SALT_TOKEN_V1).expect("HMAC accepts any key length");
-    extract.update(pairing_key);
-    let prk = extract.finalize().into_bytes();
-    let mut expand = HmacSha256::new_from_slice(&prk).expect("HMAC accepts any key length");
-    expand.update(&[0x01]);
-    expand.finalize().into_bytes().into()
+    hkdf_sha256_32(HKDF_SALT_TOKEN_V1, pairing_key, b"")
 }
 
 /// Escape every non-ASCII character of compact JSON as `\uXXXX` (UTF-16, so a

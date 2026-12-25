@@ -207,6 +207,7 @@ pub mod route_check;
 pub mod sensor_health;
 pub mod skill_detail;
 pub mod spec_text;
+pub mod swarm_stop;
 mod urls;
 use urls::*;
 mod from_status;

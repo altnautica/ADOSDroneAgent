@@ -17,7 +17,6 @@
 pub mod auth;
 pub mod battery;
 pub mod config;
-pub mod config_store;
 pub mod dashboard_pin;
 pub mod fc_target;
 pub mod hw_local;

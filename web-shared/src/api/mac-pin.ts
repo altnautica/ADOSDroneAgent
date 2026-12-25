@@ -4,7 +4,7 @@
 // and profile-agnostic (they work on any node), so the MAC-pin page reads and
 // writes them directly.
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 
 // GET /api/v1/network/mac/adapters — the per-adapter stable-MAC verdicts. An
 // empty adapter list is a real fact ("nothing needs pinning"), distinct from a
@@ -57,6 +57,7 @@ export function getMacAdapters() {
 export function pinMac(iface: string) {
   return apiFetch<MacPinResult>("/api/v1/network/mac/pin", {
     method: "POST",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: { iface },
   });
 }
@@ -66,6 +67,6 @@ export function pinMac(iface: string) {
 export function unpinMac(iface: string) {
   return apiFetch<MacPinResult>(
     `/api/v1/network/mac/${encodeURIComponent(iface)}`,
-    { method: "DELETE" },
+    { method: "DELETE", timeoutMs: SLOW_TIMEOUT_MS },
   );
 }

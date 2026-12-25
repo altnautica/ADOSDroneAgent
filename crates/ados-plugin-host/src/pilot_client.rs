@@ -5,7 +5,8 @@
 //! delivers the pilot's `sticks`, `goal.status` and `lease.revoked` messages
 //! as the bus topics [`STICKS_TOPIC`], [`GOAL_STATUS_TOPIC`] and
 //! [`REVOKED_TOPIC`] to the holder alone, and releases a plugin's lease when
-//! the plugin stops.
+//! the plugin stops. The pilot's height above ground goes out as
+//! [`HEIGHT_TOPIC`] to every subscriber, lease or not.
 //!
 //! Older plugins that still send `flight.guided_setpoint.send` get an implicit
 //! lease on their first setpoint; each setpoint becomes a `position` goal, and
@@ -36,6 +37,10 @@ pub const GOAL_STATUS_TOPIC: &str = "flight.goal.status";
 /// `ahead_m`) to the holder of the lease it names, with every state frame
 /// that carries one.
 pub const OVERHEAD_TOPIC: &str = "flight.overhead";
+/// Bus topic carrying the pilot's height above ground from every state frame
+/// (`agl_m`, null while unknown, and `agl_source`), to any subscriber: a skill
+/// places its subject with it before it asks for the lease.
+pub const HEIGHT_TOPIC: &str = "flight.height";
 /// Skill id of the implicit lease a legacy setpoint stream takes.
 pub const LEGACY_SKILL: &str = "legacy-setpoint";
 /// A legacy implicit lease is released after this long without a setpoint.
@@ -136,7 +141,15 @@ impl PilotClient {
     }
 
     /// `flight.lease.acquire`: ask the pilot for the motion lease.
-    pub async fn acquire(&self, plugin_id: &str, skill_id: &str, kind: &str) -> Value {
+    /// `activated_ms` is the host's own record of when the operator last
+    /// switched the plugin's skill on.
+    pub async fn acquire(
+        &self,
+        plugin_id: &str,
+        skill_id: &str,
+        kind: &str,
+        activated_ms: Option<u64>,
+    ) -> Value {
         if !self.reachable() {
             return map(vec![
                 ("ok", Value::from(false)),
@@ -150,10 +163,11 @@ impl PilotClient {
             ("plugin_id", Value::from(plugin_id)),
             ("skill_id", Value::from(skill_id)),
         ]);
-        if !self.send(
-            "lease.acquire",
-            &map(vec![("holder", holder), ("kind", Value::from(kind))]),
-        ) {
+        let mut request = vec![("holder", holder), ("kind", Value::from(kind))];
+        if let Some(ms) = activated_ms {
+            request.push(("activated_ms", Value::from(ms)));
+        }
+        if !self.send("lease.acquire", &map(request)) {
             return map(vec![
                 ("ok", Value::from(false)),
                 ("err", Value::from("pilot_unavailable")),
@@ -187,6 +201,11 @@ impl PilotClient {
             .holder
             .get(&lease_id)
             .is_some_and(|p| p == plugin_id)
+    }
+
+    /// Whether `plugin_id` holds a motion lease now.
+    pub fn holds_motion_lease(&self, plugin_id: &str) -> bool {
+        lock(&self.leases).holder.values().any(|p| p == plugin_id)
     }
 
     /// `flight.lease.release`.
@@ -249,13 +268,20 @@ impl PilotClient {
     }
 
     /// A legacy setpoint as a `position` goal under an implicit lease.
-    /// `false` when no lease could be had (the caller keeps its old path).
-    pub async fn legacy_goal(&self, plugin_id: &str, goal: Value) -> bool {
+    /// `false` when no lease could be had.
+    pub async fn legacy_goal(
+        &self,
+        plugin_id: &str,
+        goal: Value,
+        activated_ms: Option<u64>,
+    ) -> bool {
         let existing = lock(&self.leases).legacy.get(plugin_id).map(|(id, _)| *id);
         let id = match existing {
             Some(id) if self.holds(plugin_id, id) => id,
             _ => {
-                let reply = self.acquire(plugin_id, LEGACY_SKILL, "motion").await;
+                let reply = self
+                    .acquire(plugin_id, LEGACY_SKILL, "motion", activated_ms)
+                    .await;
                 let Some(id) = get(&reply, "lease_id").and_then(Value::as_u64) else {
                     return false;
                 };
@@ -301,6 +327,7 @@ impl PilotClient {
         match op {
             "state" => {
                 lock(&self.link).last_state = Some(Instant::now());
+                self.forward_height(&body);
                 self.forward_overhead(&body);
             }
             "lease.acquire" => {
@@ -358,6 +385,19 @@ impl PilotClient {
             }
             _ => {}
         }
+    }
+
+    /// The state frame's height above ground, as [`HEIGHT_TOPIC`].
+    fn forward_height(&self, state: &Value) {
+        let field = |k| get(state, k).cloned().unwrap_or(Value::Nil);
+        crate::vehicle_events::publish_host_event(
+            &self.bus,
+            HEIGHT_TOPIC,
+            map(vec![
+                ("agl_m", field("agl_m")),
+                ("agl_source", field("agl_source")),
+            ]),
+        );
     }
 
     /// The state frame's `overhead_ahead` to the holder of the lease it
@@ -445,12 +485,12 @@ impl PilotClient {
     }
 }
 
-/// Whether `event` (a `flight.*` host event) may reach `subscriber_id`: only
-/// the plugin the host stamped on it.
+/// Whether a lease event may reach `subscriber_id`: only the plugin the host
+/// stamped on it.
 pub fn flight_event_for(subscriber_id: &str, payload: &Value) -> bool {
     get(payload, "plugin_id").and_then(Value::as_str) == Some(subscriber_id)
 }
 
 #[cfg(test)]
 #[cfg(unix)]
-mod tests;
+pub(crate) mod tests;

@@ -41,6 +41,9 @@ pub struct VisionEngineStatus {
     pub models: Vec<VisionModel>,
     pub npu_utilization_pct: Option<f64>,
     pub source_errors: Vec<serde_json::Value>,
+    /// Whether detections are tracked: off, none carries a track id and a
+    /// designation is refused. Null when the engine does not say.
+    pub tracker_enabled: Option<bool>,
 }
 
 /// One registered model as the vision routes serve it. Fields in sorted wire

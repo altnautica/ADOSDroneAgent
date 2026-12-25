@@ -16,15 +16,21 @@ on:
       # which one a UI reload signals). Without this, deleting a unit and
       # touching no crate never runs the gate written to catch exactly that.
       - "data/systemd/**"
-      # Compiled into the binaries through include_str!. A change to any of
-      # them must rebuild, retest and republish the prebuilt binaries, and
-      # release.yml's RUST_PATHS must list the same set.
+      # Compiled into the binaries (include_str!, include_bytes!) or read by
+      # the codegen check. A change to any of them must rebuild, retest and
+      # republish the prebuilt binaries. scripts/check-rust-paths.py (Guards)
+      # fails when a crate embeds a file neither this list nor the
+      # pull-request list covers; release.yml reads the pull-request list.
       - "src/ados/hal/boards/**"
-      - "crates/ados-hal-probe/boards/**"
       - "src/ados/data/plugin-catalog.json"
       - "src/ados/plugins/builtin/**/manifest.yaml"
-      - "schemas/agent-config.schema.json"
+      - "schemas/**"
       - "docs/api-surface.md"
+      - "data/rig-templates/**"
+      - "dashboard/public/param-metadata/**"
+      - "web-shared/src/cockpit-spec/**"
+      - "web-shared/src/hud/fc-failsafe-modes.json"
+      - "web-shared/src/hud/fixtures/**"
       # Every workflow, not only this one: a push that changes any workflow
       # leaves GitHub refusing a release on the commits before it (see the
       # publish job), so its own run must publish the binaries main carries.
@@ -43,14 +49,20 @@ on:
       # which one a UI reload signals). Without this, deleting a unit and
       # touching no crate never runs the gate written to catch exactly that.
       - "data/systemd/**"
-      # Compiled into the binaries through include_str! (see the push filter).
+      # Compiled into the binaries or read by the codegen check (see the push
+      # filter).
       - "src/ados/hal/boards/**"
-      - "crates/ados-hal-probe/boards/**"
       - "src/ados/data/plugin-catalog.json"
       - "src/ados/plugins/builtin/**/manifest.yaml"
-      - "schemas/agent-config.schema.json"
+      - "schemas/**"
       - "docs/api-surface.md"
+      - "data/rig-templates/**"
+      - "dashboard/public/param-metadata/**"
+      - "web-shared/src/cockpit-spec/**"
+      - "web-shared/src/hud/fc-failsafe-modes.json"
+      - "web-shared/src/hud/fixtures/**"
       - ".github/workflows/rust.yml"
+      - ".github/workflows/simulation.yml"
   # Weekly, Monday 04:41 UTC: runs the release build the push path skips.
   schedule:
     - cron: "41 4 * * 1"
@@ -388,6 +400,44 @@ jobs:
       - name: Test
         run: cargo test --workspace --no-fail-fast
 
+  # The simulation suites take minutes, so they run here only for a change that
+  # can move them: the pilot, the planner, the crates and embedded files those
+  # are built from (derived from the manifests by scripts/check-rust-paths.py).
+  # On main the comparison is with the commit `prebuilt-main` names, not the
+  # previous push: a pilot change whose own run failed or was superseded is
+  # still unpublished, and the next push must not publish it untested.
+  simulation-scope:
+    name: Whether the simulation suites are affected
+    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      needed: ${{ steps.scope.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare with the last published binaries, or the pull request's base
+        id: scope
+        working-directory: ${{ github.workspace }}
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/prebuilt-main/manifest.json
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE" ]; then
+            BASE="$(curl -fsSL --connect-timeout 10 --max-time 60 --retry 3 "$MANIFEST_URL" | jq -r .commit)" || BASE=""
+          fi
+          needed="$(python3 scripts/check-rust-paths.py --simulation-needed "$BASE")"
+          echo "simulation suites needed: $needed"
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
+  simulation:
+    needs: simulation-scope
+    if: ${{ needs.simulation-scope.outputs.needed == 'yes' }}
+    uses: ./.github/workflows/simulation.yml
+
   # Release pipeline, run only on pushes to main:
   #
   #   prebuilt     one cached build of every service binary at this commit
@@ -410,7 +460,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     env:
-      MEDIAMTX_VERSION: v1.17.1
+      MEDIAMTX_VERSION: v1.22.1
     steps:
       - uses: actions/checkout@v4
 
@@ -439,7 +489,7 @@ jobs:
       # Static (musl) so one binary runs on every supported board regardless of
       # its glibc.
       - name: Build every service binary (static musl)
-        run: cargo zigbuild --release --target aarch64-unknown-linux-musl --workspace --bins --exclude ados-vision --exclude ados-capabilities-codegen
+        run: cargo zigbuild --release --target aarch64-unknown-linux-musl --workspace --bins --exclude ados-vision-engine --exclude ados-capabilities-codegen
 
       # The default vision engine ships default features only; the onnx backend
       # has its own job below. Built on its own so its feature set is exactly
@@ -585,7 +635,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      MEDIAMTX_VERSION: v1.17.1
+      MEDIAMTX_VERSION: v1.22.1
     steps:
       - uses: actions/checkout@v4
 
@@ -612,7 +662,7 @@ jobs:
           tool: cargo-zigbuild
 
       - name: Build every service binary (static musl)
-        run: cargo zigbuild --release --target x86_64-unknown-linux-musl --workspace --bins --exclude ados-vision --exclude ados-capabilities-codegen
+        run: cargo zigbuild --release --target x86_64-unknown-linux-musl --workspace --bins --exclude ados-vision-engine --exclude ados-capabilities-codegen
 
       - name: Build the default vision binary (static musl)
         run: cargo zigbuild --release --target x86_64-unknown-linux-musl -p ados-vision-engine --bin ados-vision
@@ -674,7 +724,17 @@ jobs:
       - prebuilt
       - prebuilt-x86_64
       - vision-onnx
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - simulation-scope
+      - simulation
+    # The simulation suites must have passed, or the scope job must have said
+    # nothing they are built from changed. Spelled out because a skipped needed
+    # job would otherwise skip this one.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.prebuilt.result == 'success'
+      && needs.prebuilt-x86_64.result == 'success'
+      && needs.vision-onnx.result == 'success'
+      && (needs.simulation.result == 'success' || needs.simulation-scope.outputs.needed == 'no') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     permissions:

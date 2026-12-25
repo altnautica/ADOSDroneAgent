@@ -23,8 +23,23 @@ impl FcConnection {
     }
 
     /// The tally of frames each consumer of the fan-out skipped by lagging it.
-    pub fn lagged(&self) -> &std::sync::Arc<crate::lagged::LaggedFrames> {
+    pub fn lagged(&self) -> &std::sync::Arc<crate::edge_counts::EdgeCounts> {
         &self.lagged
+    }
+
+    /// Client frames per edge that did not reach the flight controller (or,
+    /// on a ground station, the aux uplink), whatever the reason: no link, a
+    /// failed write, a full queue, or a gate that refused them.
+    pub fn undelivered(&self) -> &crate::edge_counts::EdgeCounts {
+        &self.undelivered
+    }
+
+    /// Count the client write `data` from `edge` as undelivered: its whole
+    /// MAVLink frames, or one for a write that holds none.
+    pub(crate) fn note_undelivered(&self, edge: crate::edge_counts::Edge, data: &[u8]) {
+        let frames = mavlink::Frames::new(data).count().max(1) as u64;
+        self.undelivered.add(edge, frames);
+        tracing::debug!(?edge, frames, "client_frames_undelivered");
     }
 
     /// Subscribe to the raw inbound FC byte lane (populated only for an MSP FC).
@@ -208,6 +223,9 @@ impl FcConnection {
                 // Which requested stream this frame answers.
                 if let Some(id) = ados_protocol::mavlink::msg_id(&frame) {
                     self.stream_watch.seen(id, self.clock.now());
+                }
+                if let MavMessage::COMMAND_ACK(ack) = &msg {
+                    self.sched.own_acks.acked(ack.command as u16);
                 }
                 if let MavMessage::HEARTBEAT(hb) = &msg {
                     self.latch_fc_identity(header.system_id, header.component_id);

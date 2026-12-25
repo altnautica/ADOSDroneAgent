@@ -85,11 +85,12 @@ pub struct PilotCommand {
 /// toward the goal: `hold_reason` says why), `position_uncertain` (the
 /// speed cap of a position whose uncertainty is wide but within the
 /// pilot's limit, [`super::PilotState::pose_uncertainty_m`], applied with
-/// the speed limits) and `person` (the separation kept from every person
+/// the speed limits), `person` (the separation kept from every person
 /// or other mover the pilot tracks, [`super::PilotState::movers`]: the
 /// speed toward one that still stops outside it, or the push back out of
-/// it); each code's bit is its index.
-pub const COMMAND_LIMITS: [&str; 15] = [
+/// it) and `aircraft` (the same, from the swarm's other aircraft); each
+/// code's bit is its index.
+pub const COMMAND_LIMITS: [&str; 16] = [
     "speed",
     "nav_cap",
     "sensing",
@@ -105,6 +106,7 @@ pub const COMMAND_LIMITS: [&str; 15] = [
     "hold",
     "position_uncertain",
     "person",
+    "aircraft",
 ];
 
 /// The latest command of a planner the pilot runs beside the one that flies

@@ -241,6 +241,7 @@ export interface DesignateBody {
   camera_id: string;
   class_label?: string | null;
   confidence?: number | null;
+  track_id?: number | null;
 }
 
 export interface Designated {
@@ -296,7 +297,7 @@ export interface EnrollAnswer {
 }
 
 export interface EnrollRequest {
-  agent_holds_key?: boolean;
+  agent_holds_key?: boolean | null;
   key_hex: string;
   link_id?: number;
   target_component?: number | null;
@@ -958,6 +959,7 @@ export interface ReceiverRelays {
 }
 
 export interface RecordingList {
+  capturing: boolean;
   current_filename: string | null;
   items: RecordingFile[];
   recording: boolean;
@@ -1120,7 +1122,7 @@ export interface StatusFull {
   perceptionTier: string;
   plugin_loopback_guard: string;
   profile: string;
-  radio: unknown;
+  radio: RadioBlock;
   relaySecretPresent: boolean;
   resources: unknown;
   role: string | null;
@@ -1149,6 +1151,21 @@ export interface StorageDiagnostics {
 export interface SupervisorRestart {
   message: string;
   ok: boolean;
+}
+
+export interface SwarmDirectiveRequest {
+  formation?: string | null;
+  goal?: SwarmGoalPoint | null;
+  mode: string;
+  slots: number[];
+  spacing_m?: number | null;
+  ttl_s: number;
+}
+
+export interface SwarmOrderIssued {
+  epoch: number;
+  ok: boolean;
+  on_air: boolean;
 }
 
 export interface SystemResources {
@@ -1305,6 +1322,7 @@ export interface VideoRoster {
 
 export interface VideoStatus {
   cameras: DiscoveredCameras;
+  capturing: boolean | null;
   dependencies: Record<string, VideoDependency>;
   framebus?: unknown;
   hls_url: string | null;
@@ -1329,6 +1347,7 @@ export interface VisionEngineStatus {
   models: VisionModel[];
   npu_utilization_pct: number | null;
   source_errors: unknown[];
+  tracker_enabled: boolean | null;
 }
 
 export interface VisionModelList {
@@ -1957,6 +1976,83 @@ export interface RadioAdapterReport {
   verified: boolean;
 }
 
+export interface RadioBlock {
+  acquireState: string | null;
+  adapterChipset: string | null;
+  adapterInjectionOk: boolean | null;
+  adapterUsbDegraded: boolean | null;
+  adapterUsbSpeedMbps: number | null;
+  adapters: RadioAdapterReport[];
+  adaptiveBitrateEnabled: boolean | null;
+  autoPairEnabled: boolean | null;
+  backend: string | null;
+  band: string | null;
+  bandwidthMhz: number | null;
+  bitrateKbps: number | null;
+  channel: number | null;
+  channelLocked: boolean | null;
+  decryptErrors: number | null;
+  driver: string | null;
+  fecK: number | null;
+  fecLost: number | null;
+  fecN: number | null;
+  fecRecovered: number | null;
+  freqMhz: number | null;
+  homeChannel: number | null;
+  hopState: string | null;
+  iface: string | null;
+  linkDiag: string | null;
+  linkPreset: string | null;
+  lossPercent: number | null;
+  mcsIndex: number | null;
+  mcsLadderCap: number | null;
+  monitorActive: boolean | null;
+  noiseDbm: number | null;
+  packetsAll: number | null;
+  packetsLost: number | null;
+  paired: boolean;
+  pairedAt: string | null;
+  pairedWithDeviceId: string | null;
+  peerWidths: number | null;
+  phyMuted: boolean | null;
+  pinnedRegion: string | null;
+  publicKeyFingerprint: string | null;
+  reacquireKills: number | null;
+  recommendedBitrateKbps: number | null;
+  recommendedTierIdx: number | null;
+  recommendedTierName: string | null;
+  regDomain: string | null;
+  regPosture: RadioRegPosture | null;
+  regVerified: boolean | null;
+  restartCount: number | null;
+  rfUnverified: boolean | null;
+  rssiDbm: number | null;
+  rxSilentSeconds: number | null;
+  rxZombieKills: number | null;
+  snrDb: number | null;
+  state: RadioLinkState;
+  topology: string | null;
+  txActive: boolean | null;
+  txBytesPerS: number | null;
+  txPowerDbm: number | null;
+  txPowerMaxDbm: number | null;
+  txVideoRecvqBytes: number | null;
+  txVideoStallKills: number | null;
+  txVideoStalled: boolean | null;
+  txZombieKills: number | null;
+  validRxPacketsPerS: number | null;
+}
+
+export type RadioLinkState = "absent" | "disconnected" | "unpaired" | "auto_pairing" | "binding" | "connecting" | "searching" | "connected" | "degraded" | "rf_unverified" | "blocked_unpaired" | "no_injection" | "reg_blocked" | "no_adapter" | "stale";
+
+export type RadioRegMode = "unrestricted" | "region";
+
+export interface RadioRegPosture {
+  domain: string | null;
+  mode: RadioRegMode;
+  strict: boolean;
+}
+
 export interface RecordingFile {
   filename: string;
   mtime: number;
@@ -2074,6 +2170,12 @@ export interface StorageWriteRate {
   window_s: number | null;
 }
 
+export interface SwarmGoalPoint {
+  alt_msl_m: number;
+  lat: number;
+  lon: number;
+}
+
 export interface SystemBlock {
   agent_version: string;
   cpu_pct: number | null;
@@ -2156,6 +2258,7 @@ export interface VideoRadioConfig {
 }
 
 export interface VideoRecording {
+  capturing: boolean;
   recording: boolean;
   recording_filename: string | null;
 }
@@ -2296,7 +2399,7 @@ export const DemandAppliedSchema: z.ZodType<DemandApplied> = z.object({ camera_i
 
 export const DemandBodySchema: z.ZodType<DemandBody> = z.object({ camera_id: z.string(), hold_s: z.number(), kind: z.union([z.string(), z.null()]).optional(), owner: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<DemandBody>;
 
-export const DesignateBodySchema: z.ZodType<DesignateBody> = z.object({ bbox: z.lazy(() => BboxBodySchema), camera_id: z.string(), class_label: z.union([z.string(), z.null()]).optional(), confidence: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<DesignateBody>;
+export const DesignateBodySchema: z.ZodType<DesignateBody> = z.object({ bbox: z.lazy(() => BboxBodySchema), camera_id: z.string(), class_label: z.union([z.string(), z.null()]).optional(), confidence: z.union([z.number(), z.null()]).optional(), track_id: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<DesignateBody>;
 
 export const DesignatedSchema: z.ZodType<Designated> = z.object({ camera_id: z.string(), designated: z.boolean(), track_id: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<Designated>;
 
@@ -2314,7 +2417,7 @@ export const DisplayUpdateSchema: z.ZodType<DisplayUpdate> = z.object({ kiosk_en
 
 export const EnrollAnswerSchema: z.ZodType<EnrollAnswer> = z.object({ agent_holds_key: z.boolean(), enrolled_at: z.string(), key_id: z.string(), sent: z.boolean(), verified: z.boolean() }).passthrough() as unknown as z.ZodType<EnrollAnswer>;
 
-export const EnrollRequestSchema: z.ZodType<EnrollRequest> = z.object({ agent_holds_key: z.boolean().optional(), key_hex: z.string(), link_id: z.number().optional(), target_component: z.union([z.number(), z.null()]).optional(), target_system: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<EnrollRequest>;
+export const EnrollRequestSchema: z.ZodType<EnrollRequest> = z.object({ agent_holds_key: z.union([z.boolean(), z.null()]).optional(), key_hex: z.string(), link_id: z.number().optional(), target_component: z.union([z.number(), z.null()]).optional(), target_system: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<EnrollRequest>;
 
 export const EthernetConfigUpdateSchema: z.ZodType<EthernetConfigUpdate> = z.object({ dns: z.union([z.array(z.string()), z.null()]).optional(), gateway: z.union([z.string(), z.null()]).optional(), ip: z.union([z.string(), z.null()]).optional(), mode: z.string() }).passthrough() as unknown as z.ZodType<EthernetConfigUpdate>;
 
@@ -2514,7 +2617,7 @@ export const ReceiverCombinedSchema: z.ZodType<ReceiverCombined> = z.object({ fe
 
 export const ReceiverRelaysSchema: z.ZodType<ReceiverRelays> = z.object({ relays: z.unknown(), stale: z.boolean() }).passthrough() as unknown as z.ZodType<ReceiverRelays>;
 
-export const RecordingListSchema: z.ZodType<RecordingList> = z.object({ current_filename: z.union([z.string(), z.null()]), items: z.array(z.lazy(() => RecordingFileSchema)), recording: z.boolean() }).passthrough() as unknown as z.ZodType<RecordingList>;
+export const RecordingListSchema: z.ZodType<RecordingList> = z.object({ capturing: z.boolean(), current_filename: z.union([z.string(), z.null()]), items: z.array(z.lazy(() => RecordingFileSchema)), recording: z.boolean() }).passthrough() as unknown as z.ZodType<RecordingList>;
 
 export const RecordingStartRequestSchema: z.ZodType<RecordingStartRequest> = z.object({ filename_hint: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<RecordingStartRequest>;
 
@@ -2556,11 +2659,15 @@ export const SigningCountersSchema: z.ZodType<SigningCounters> = z.object({ last
 
 export const SlotReleasedSchema: z.ZodType<SlotReleased> = z.object({ device_id: z.string(), released: z.boolean(), slots: z.array(z.unknown()) }).passthrough() as unknown as z.ZodType<SlotReleased>;
 
-export const StatusFullSchema: z.ZodType<StatusFull> = z.object({ board: z.unknown(), capture_storage: z.boolean(), clock: z.boolean(), fcCommandDownGated: z.boolean(), fcFirmware: z.string(), fcLinkHint: z.string(), fcReachable: z.boolean(), fcSource: z.string(), fcVariant: z.union([z.string(), z.null()]), fc_baud: z.number(), fc_connected: z.boolean(), fc_identity: z.unknown(), fc_port: z.string(), gnss: z.boolean(), hasAccelerator: z.boolean(), health: z.lazy(() => SystemHealthSchema), heartbeatAgeS: z.union([z.number(), z.null()]), lora: z.boolean(), mavlinkAlive: z.boolean(), mesh: z.unknown(), neighbors: z.unknown().optional(), npuTops: z.number(), perceptionOffloadTarget: z.union([z.string(), z.null()]), perceptionTier: z.string(), plugin_loopback_guard: z.string(), profile: z.string(), radio: z.unknown(), relaySecretPresent: z.boolean(), resources: z.unknown(), role: z.union([z.string(), z.null()]), runtimeMode: z.string(), sensor_hub: z.boolean(), services: z.array(z.unknown()), sim: z.boolean(), telemetry: z.unknown(), transportOpen: z.boolean(), uptime_seconds: z.number(), version: z.string(), video: z.unknown() }).passthrough() as unknown as z.ZodType<StatusFull>;
+export const StatusFullSchema: z.ZodType<StatusFull> = z.object({ board: z.unknown(), capture_storage: z.boolean(), clock: z.boolean(), fcCommandDownGated: z.boolean(), fcFirmware: z.string(), fcLinkHint: z.string(), fcReachable: z.boolean(), fcSource: z.string(), fcVariant: z.union([z.string(), z.null()]), fc_baud: z.number(), fc_connected: z.boolean(), fc_identity: z.unknown(), fc_port: z.string(), gnss: z.boolean(), hasAccelerator: z.boolean(), health: z.lazy(() => SystemHealthSchema), heartbeatAgeS: z.union([z.number(), z.null()]), lora: z.boolean(), mavlinkAlive: z.boolean(), mesh: z.unknown(), neighbors: z.unknown().optional(), npuTops: z.number(), perceptionOffloadTarget: z.union([z.string(), z.null()]), perceptionTier: z.string(), plugin_loopback_guard: z.string(), profile: z.string(), radio: z.lazy(() => RadioBlockSchema), relaySecretPresent: z.boolean(), resources: z.unknown(), role: z.union([z.string(), z.null()]), runtimeMode: z.string(), sensor_hub: z.boolean(), services: z.array(z.unknown()), sim: z.boolean(), telemetry: z.unknown(), transportOpen: z.boolean(), uptime_seconds: z.number(), version: z.string(), video: z.unknown() }).passthrough() as unknown as z.ZodType<StatusFull>;
 
 export const StorageDiagnosticsSchema: z.ZodType<StorageDiagnostics> = z.object({ filesystem: z.unknown(), janitor: z.unknown().optional(), reason: z.string(), store: z.unknown(), throttle: z.unknown(), verdict: z.string(), write: z.lazy(() => StorageWriteRateSchema) }).passthrough() as unknown as z.ZodType<StorageDiagnostics>;
 
 export const SupervisorRestartSchema: z.ZodType<SupervisorRestart> = z.object({ message: z.string(), ok: z.boolean() }).passthrough() as unknown as z.ZodType<SupervisorRestart>;
+
+export const SwarmDirectiveRequestSchema: z.ZodType<SwarmDirectiveRequest> = z.object({ formation: z.union([z.string(), z.null()]).optional(), goal: z.union([z.lazy(() => SwarmGoalPointSchema), z.null()]).optional(), mode: z.string(), slots: z.array(z.number()), spacing_m: z.union([z.number(), z.null()]).optional(), ttl_s: z.number() }).passthrough() as unknown as z.ZodType<SwarmDirectiveRequest>;
+
+export const SwarmOrderIssuedSchema: z.ZodType<SwarmOrderIssued> = z.object({ epoch: z.number(), ok: z.boolean(), on_air: z.boolean() }).passthrough() as unknown as z.ZodType<SwarmOrderIssued>;
 
 export const SystemResourcesSchema: z.ZodType<SystemResources> = z.object({ available: z.union([z.boolean(), z.null()]).optional(), cpu_count: z.union([z.number(), z.null()]), cpu_percent: z.union([z.number(), z.null()]), disk_percent: z.union([z.number(), z.null()]), disk_total_gb: z.union([z.number(), z.null()]), disk_used_gb: z.union([z.number(), z.null()]), memory_available_mb: z.union([z.number(), z.null()]), memory_cache_mb: z.union([z.number(), z.null()]), memory_percent: z.union([z.number(), z.null()]), memory_total_mb: z.union([z.number(), z.null()]), memory_used_mb: z.union([z.number(), z.null()]), swap_percent: z.union([z.number(), z.null()]), swap_total_mb: z.union([z.number(), z.null()]), swap_used_mb: z.union([z.number(), z.null()]), temperatures: z.record(z.string(), z.number()) }).passthrough() as unknown as z.ZodType<SystemResources>;
 
@@ -2606,11 +2713,11 @@ export const VideoProfileStateSchema: z.ZodType<VideoProfileState> = z.object({ 
 
 export const VideoRosterSchema: z.ZodType<VideoRoster> = z.object({ cameras: z.array(z.unknown()) }).passthrough() as unknown as z.ZodType<VideoRoster>;
 
-export const VideoStatusSchema: z.ZodType<VideoStatus> = z.object({ cameras: z.lazy(() => DiscoveredCamerasSchema), dependencies: z.record(z.string(), z.lazy(() => VideoDependencySchema)), framebus: z.unknown().optional(), hls_url: z.union([z.string(), z.null()]), mediamtx: z.lazy(() => MediamtxStatusSchema), recording: z.union([z.boolean(), z.null()]), recording_filename: z.union([z.string(), z.null()]), state: z.lazy(() => VideoPipelineStateSchema), whep_url: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<VideoStatus>;
+export const VideoStatusSchema: z.ZodType<VideoStatus> = z.object({ cameras: z.lazy(() => DiscoveredCamerasSchema), capturing: z.union([z.boolean(), z.null()]), dependencies: z.record(z.string(), z.lazy(() => VideoDependencySchema)), framebus: z.unknown().optional(), hls_url: z.union([z.string(), z.null()]), mediamtx: z.lazy(() => MediamtxStatusSchema), recording: z.union([z.boolean(), z.null()]), recording_filename: z.union([z.string(), z.null()]), state: z.lazy(() => VideoPipelineStateSchema), whep_url: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<VideoStatus>;
 
 export const VisionCapabilitiesSchema: z.ZodType<VisionCapabilities> = z.union([z.lazy(() => VisionCapabilityResolvedSchema), z.lazy(() => VisionCapabilityListSchema)]) as unknown as z.ZodType<VisionCapabilities>;
 
-export const VisionEngineStatusSchema: z.ZodType<VisionEngineStatus> = z.object({ backend: z.union([z.string(), z.null()]), backend_reason: z.union([z.string(), z.null()]), backend_runtime_missing: z.boolean(), backend_state: z.string(), depth: z.unknown(), detection: z.unknown(), live_inputs: z.union([z.number(), z.null()]), model_count: z.number(), models: z.array(z.lazy(() => VisionModelSchema)), npu_utilization_pct: z.union([z.number(), z.null()]), source_errors: z.array(z.unknown()) }).passthrough() as unknown as z.ZodType<VisionEngineStatus>;
+export const VisionEngineStatusSchema: z.ZodType<VisionEngineStatus> = z.object({ backend: z.union([z.string(), z.null()]), backend_reason: z.union([z.string(), z.null()]), backend_runtime_missing: z.boolean(), backend_state: z.string(), depth: z.unknown(), detection: z.unknown(), live_inputs: z.union([z.number(), z.null()]), model_count: z.number(), models: z.array(z.lazy(() => VisionModelSchema)), npu_utilization_pct: z.union([z.number(), z.null()]), source_errors: z.array(z.unknown()), tracker_enabled: z.union([z.boolean(), z.null()]) }).passthrough() as unknown as z.ZodType<VisionEngineStatus>;
 
 export const VisionModelListSchema: z.ZodType<VisionModelList> = z.object({ active: z.union([z.string(), z.null()]), cache: z.lazy(() => ModelCacheUsageSchema), custom: z.array(z.unknown()), installed: z.array(z.unknown()), registry: z.array(z.lazy(() => RegistryModelSchema)) }).passthrough() as unknown as z.ZodType<VisionModelList>;
 
@@ -2778,6 +2885,14 @@ export const ProfileSuggestionSchema: z.ZodType<ProfileSuggestion> = z.object({ 
 
 export const RadioAdapterReportSchema: z.ZodType<RadioAdapterReport> = z.object({ antenna: z.union([z.string(), z.null()]), driver: z.string(), fec_rec: z.union([z.number(), z.null()]), iface: z.string(), lost: z.number(), mac: z.union([z.string(), z.null()]), packets: z.number(), role: z.lazy(() => AdapterRoleSchema), rssi_dbm: z.array(z.number()), tx_active: z.boolean(), usb_path: z.union([z.string(), z.null()]), verified: z.boolean() }).passthrough() as unknown as z.ZodType<RadioAdapterReport>;
 
+export const RadioBlockSchema: z.ZodType<RadioBlock> = z.object({ acquireState: z.union([z.string(), z.null()]), adapterChipset: z.union([z.string(), z.null()]), adapterInjectionOk: z.union([z.boolean(), z.null()]), adapterUsbDegraded: z.union([z.boolean(), z.null()]), adapterUsbSpeedMbps: z.union([z.number(), z.null()]), adapters: z.array(z.lazy(() => RadioAdapterReportSchema)), adaptiveBitrateEnabled: z.union([z.boolean(), z.null()]), autoPairEnabled: z.union([z.boolean(), z.null()]), backend: z.union([z.string(), z.null()]), band: z.union([z.string(), z.null()]), bandwidthMhz: z.union([z.number(), z.null()]), bitrateKbps: z.union([z.number(), z.null()]), channel: z.union([z.number(), z.null()]), channelLocked: z.union([z.boolean(), z.null()]), decryptErrors: z.union([z.number(), z.null()]), driver: z.union([z.string(), z.null()]), fecK: z.union([z.number(), z.null()]), fecLost: z.union([z.number(), z.null()]), fecN: z.union([z.number(), z.null()]), fecRecovered: z.union([z.number(), z.null()]), freqMhz: z.union([z.number(), z.null()]), homeChannel: z.union([z.number(), z.null()]), hopState: z.union([z.string(), z.null()]), iface: z.union([z.string(), z.null()]), linkDiag: z.union([z.string(), z.null()]), linkPreset: z.union([z.string(), z.null()]), lossPercent: z.union([z.number(), z.null()]), mcsIndex: z.union([z.number(), z.null()]), mcsLadderCap: z.union([z.number(), z.null()]), monitorActive: z.union([z.boolean(), z.null()]), noiseDbm: z.union([z.number(), z.null()]), packetsAll: z.union([z.number(), z.null()]), packetsLost: z.union([z.number(), z.null()]), paired: z.boolean(), pairedAt: z.union([z.string(), z.null()]), pairedWithDeviceId: z.union([z.string(), z.null()]), peerWidths: z.union([z.number(), z.null()]), phyMuted: z.union([z.boolean(), z.null()]), pinnedRegion: z.union([z.string(), z.null()]), publicKeyFingerprint: z.union([z.string(), z.null()]), reacquireKills: z.union([z.number(), z.null()]), recommendedBitrateKbps: z.union([z.number(), z.null()]), recommendedTierIdx: z.union([z.number(), z.null()]), recommendedTierName: z.union([z.string(), z.null()]), regDomain: z.union([z.string(), z.null()]), regPosture: z.union([z.lazy(() => RadioRegPostureSchema), z.null()]), regVerified: z.union([z.boolean(), z.null()]), restartCount: z.union([z.number(), z.null()]), rfUnverified: z.union([z.boolean(), z.null()]), rssiDbm: z.union([z.number(), z.null()]), rxSilentSeconds: z.union([z.number(), z.null()]), rxZombieKills: z.union([z.number(), z.null()]), snrDb: z.union([z.number(), z.null()]), state: z.lazy(() => RadioLinkStateSchema), topology: z.union([z.string(), z.null()]), txActive: z.union([z.boolean(), z.null()]), txBytesPerS: z.union([z.number(), z.null()]), txPowerDbm: z.union([z.number(), z.null()]), txPowerMaxDbm: z.union([z.number(), z.null()]), txVideoRecvqBytes: z.union([z.number(), z.null()]), txVideoStallKills: z.union([z.number(), z.null()]), txVideoStalled: z.union([z.boolean(), z.null()]), txZombieKills: z.union([z.number(), z.null()]), validRxPacketsPerS: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<RadioBlock>;
+
+export const RadioLinkStateSchema: z.ZodType<RadioLinkState> = z.enum(["absent", "disconnected", "unpaired", "auto_pairing", "binding", "connecting", "searching", "connected", "degraded", "rf_unverified", "blocked_unpaired", "no_injection", "reg_blocked", "no_adapter", "stale"]) as unknown as z.ZodType<RadioLinkState>;
+
+export const RadioRegModeSchema: z.ZodType<RadioRegMode> = z.enum(["unrestricted", "region"]) as unknown as z.ZodType<RadioRegMode>;
+
+export const RadioRegPostureSchema: z.ZodType<RadioRegPosture> = z.object({ domain: z.union([z.string(), z.null()]), mode: z.lazy(() => RadioRegModeSchema), strict: z.boolean() }).passthrough() as unknown as z.ZodType<RadioRegPosture>;
+
 export const RecordingFileSchema: z.ZodType<RecordingFile> = z.object({ filename: z.string(), mtime: z.number(), size_bytes: z.number() }).passthrough() as unknown as z.ZodType<RecordingFile>;
 
 export const RegistryModelSchema: z.ZodType<RegistryModel> = z.object({ benchmark_only: z.boolean(), description: z.string(), id: z.string(), name: z.string(), recommended: z.boolean(), recommended_for: z.array(z.string()), task: z.string(), variants: z.array(z.unknown()) }).passthrough() as unknown as z.ZodType<RegistryModel>;
@@ -2814,6 +2929,8 @@ export const StatusMeshSchema: z.ZodType<StatusMesh> = z.union([z.lazy(() => Mes
 
 export const StorageWriteRateSchema: z.ZodType<StorageWriteRate> = z.object({ device: z.union([z.string(), z.null()]), gb_per_day: z.union([z.number(), z.null()]), kb_per_s: z.union([z.number(), z.null()]), reason: z.union([z.string(), z.null()]), source: z.string(), window_s: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<StorageWriteRate>;
 
+export const SwarmGoalPointSchema: z.ZodType<SwarmGoalPoint> = z.object({ alt_msl_m: z.number(), lat: z.number(), lon: z.number() }).passthrough() as unknown as z.ZodType<SwarmGoalPoint>;
+
 export const SystemBlockSchema: z.ZodType<SystemBlock> = z.object({ agent_version: z.string(), cpu_pct: z.union([z.number(), z.null()]), disk_pct: z.union([z.number(), z.null()]), ram_total_mb: z.union([z.number(), z.null()]), ram_used_mb: z.union([z.number(), z.null()]), temp_c: z.union([z.number(), z.null()]), uptime_seconds: z.number() }).passthrough() as unknown as z.ZodType<SystemBlock>;
 
 export const SystemHealthSchema: z.ZodType<SystemHealth> = z.object({ cpu_percent: z.union([z.number(), z.null()]), disk_percent: z.union([z.number(), z.null()]), memory_percent: z.union([z.number(), z.null()]), temperature: z.union([z.number(), z.null()]), timestamp: z.string() }).passthrough() as unknown as z.ZodType<SystemHealth>;
@@ -2840,7 +2957,7 @@ export const VideoProfileLeaseSchema: z.ZodType<VideoProfileLease> = z.object({ 
 
 export const VideoRadioConfigSchema: z.ZodType<VideoRadioConfig> = z.object({ band: z.string(), channel: z.number(), fec_k: z.number(), fec_n: z.number(), mcs_index: z.number(), preset: z.string(), tx_power_dbm: z.number() }).passthrough() as unknown as z.ZodType<VideoRadioConfig>;
 
-export const VideoRecordingSchema: z.ZodType<VideoRecording> = z.object({ recording: z.boolean(), recording_filename: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<VideoRecording>;
+export const VideoRecordingSchema: z.ZodType<VideoRecording> = z.object({ capturing: z.boolean(), recording: z.boolean(), recording_filename: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<VideoRecording>;
 
 export const VideoStreamAccessSchema: z.ZodType<VideoStreamAccess> = z.object({ codec: z.string(), hls_url: z.union([z.string(), z.null()]), id: z.string(), role: z.string(), whep_url: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<VideoStreamAccess>;
 
@@ -2886,7 +3003,6 @@ export const AGENT_ROUTES = {
   getDiagStorage: { method: "GET", path: "/api/diag/storage", request: null, response: StorageDiagnosticsSchema },
   getDiagVideo: { method: "GET", path: "/api/diag/video", request: null, response: VideoDiagnosticsSchema },
   getFleetEnrollment: { method: "GET", path: "/api/fleet/enrollment", request: null, response: FleetEnrollmentSchema },
-  getFleetPeers: { method: "GET", path: "/api/fleet/peers", request: null, response: null },
   getLogs: { method: "GET", path: "/api/logs", request: null, response: null },
   getLogsStream: { method: "GET", path: "/api/logs/stream", request: null, response: null },
   getMavlinkPorts: { method: "GET", path: "/api/mavlink/ports", request: null, response: MavlinkPortsSchema },
@@ -2947,7 +3063,10 @@ export const AGENT_ROUTES = {
   postServicesByNameRestart: { method: "POST", path: "/api/services/{name}/restart", request: null, response: ServiceRestartSchema },
   getStatus: { method: "GET", path: "/api/status", request: null, response: AgentStatusSchema },
   getStatusFull: { method: "GET", path: "/api/status/full", request: null, response: StatusFullSchema },
+  postSwarmDirective: { method: "POST", path: "/api/swarm/directive", request: SwarmDirectiveRequestSchema, response: SwarmOrderIssuedSchema },
   getSwarmNeighbors: { method: "GET", path: "/api/swarm/neighbors", request: null, response: null },
+  postSwarmResume: { method: "POST", path: "/api/swarm/resume", request: null, response: SwarmOrderIssuedSchema },
+  postSwarmStop: { method: "POST", path: "/api/swarm/stop", request: null, response: SwarmOrderIssuedSchema },
   getSystem: { method: "GET", path: "/api/system", request: null, response: SystemResourcesSchema },
   getTelemetry: { method: "GET", path: "/api/telemetry", request: null, response: null },
   getTime: { method: "GET", path: "/api/time", request: null, response: AgentTimeSchema },

@@ -1,17 +1,19 @@
-// Whether the follow strip under the top bar is up (a target designated) and
-// in following mode (follow-me reports a non-idle phase, or a target is
-// designated with the follow skill installed). Also toasts each
-// `follow.reacquired` once, as it arrives, whatever the mode, naming what hid
-// the subject when the search reported it.
+// Whether the follow strip under the top bar is up (a target designated here,
+// or named by the follow) and in following mode (follow-me reports a non-idle
+// phase, or a target is designated with the follow skill installed). Also
+// toasts each `follow.reacquired` once, as it arrives, whatever the mode,
+// naming what hid the subject when the search reported it.
 
 import { useEffect, useRef, type RefObject } from "react";
 
 import { useFollowSkill } from "@/hooks/use-follow-skill";
 import { useNow } from "@/hooks/use-now";
+import { useShownDesignation } from "@/hooks/use-shown-designation";
 import { reacquiredToastText } from "@/lib/follow-rail";
 import { toast } from "@ados/web-shared/api/toast.ts";
 import { isFollowingMode } from "@ados/web-shared/hud/follow-chrome.ts";
 import { isRecoveryPhase, type OccluderKind } from "@ados/web-shared/hud/nav-types.ts";
+import { useFeedStore } from "@/stores/feed-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
 /** The occluder the current recovery last reported: set while the subject is
@@ -52,7 +54,8 @@ export interface FollowStripState {
 export function useFollowStripState(): FollowStripState {
   useReacquiredToast();
   const follow = useNavStreamStore((s) => s.follow);
-  const designated = useNavStreamStore((s) => s.designated) !== null;
+  const mainCameraId = useFeedStore((s) => s.mainCameraId);
+  const designated = useShownDesignation(mainCameraId) !== null;
   const followSkill = useFollowSkill();
   const now = useNow(follow ? 1000 : null);
   const following = isFollowingMode({

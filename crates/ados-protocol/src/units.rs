@@ -20,10 +20,16 @@ pub use crate::host_kind::{read_host_kind, HostKind};
 
 use Category::{Core, Hardware, OnDemand};
 
+/// The systemd target every agent unit is `PartOf=`: stopping or restarting it
+/// does the same to the whole agent, the supervisor included. Not a row of
+/// [`UNITS`], which holds services only.
+pub const AGENT_TARGET: &str = "ados.target";
+
 /// Every unit in `data/systemd`, in canonical order.
 pub const UNITS: &[UnitSpec] = &[
-    // The top-level unit that owns the agent process tree. It has its own
-    // restart route, and the start step starts it explicitly.
+    // Starts, gates and watches every other unit, none of which is bound to it
+    // (see `AGENT_TARGET`). It has its own restart route, and the start step
+    // starts it explicitly.
     UnitSpec {
         name: "ados-supervisor.service",
         install: Install::Universal,

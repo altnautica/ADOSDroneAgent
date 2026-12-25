@@ -1,36 +1,11 @@
 //! The client-frame filter while the pilot owns motion: stick and override
-//! frames dropped, gotos redirected to the pilot.
+//! frames dropped, gotos placed in the FC's local frame and redirected to the
+//! pilot.
 
-use ados_protocol::geo::LocalTangent;
-use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavMessage};
-use ados_protocol::mavlink::{msg_id, payload, Frames};
+use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavFrame, MavMessage};
+use ados_protocol::mavlink::{msg_id, payload, sys_comp, Frames};
 
-use super::{MSG_MANUAL_CONTROL, MSG_RC_CHANNELS_OVERRIDE};
-
-/// The vehicle's current global and local position, to turn a global target
-/// into the FC's local frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GeoRef {
-    pub lat: f64,
-    pub lon: f64,
-    /// Altitude above home, metres.
-    pub alt_rel: f64,
-    /// Local NED position at the same moment.
-    pub local: [f64; 3],
-}
-
-impl GeoRef {
-    /// Local NED of a global point (`alt_rel` above home), on ArduPilot's own
-    /// earth model so the target is where the FC would place the same fix.
-    pub fn to_local(&self, lat: f64, lon: f64, alt_rel: f64) -> [f32; 3] {
-        let d = LocalTangent::new(self.lat, self.lon, self.alt_rel).to_ned(lat, lon, alt_rel);
-        [
-            (self.local[0] + d[0]) as f32,
-            (self.local[1] + d[1]) as f32,
-            (self.local[2] + d[2]) as f32,
-        ]
-    }
-}
+use super::{VehicleRef, MSG_MANUAL_CONTROL, MSG_RC_CHANNELS_OVERRIDE};
 
 /// What happens to one client frame.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,54 +19,60 @@ const POS_IGNORE: u16 = 0b111;
 const YAW_IGNORE: u16 = 1 << 10;
 
 /// Classify one decoded client frame while the pilot owns motion.
-pub fn classify(msg_id: u32, msg: Option<&MavMessage>, geo: Option<GeoRef>) -> Verdict {
+pub fn classify(msg_id: u32, msg: Option<&MavMessage>, at: &VehicleRef) -> Verdict {
     if msg_id == MSG_MANUAL_CONTROL || msg_id == MSG_RC_CHANNELS_OVERRIDE {
         return Verdict::Drop;
     }
-    let Some(msg) = msg else { return Verdict::Pass };
-    let global = |lat: f64, lon: f64, alt: f64| geo.map(|g| g.to_local(lat, lon, alt));
     let target = match msg {
-        MavMessage::COMMAND_LONG(c) if c.command == MavCmd::MAV_CMD_DO_REPOSITION => Some(
-            global(
-                f64::from(c.param5),
-                f64::from(c.param6),
-                f64::from(c.param7),
-            )
-            .map(|p| (p, yaw_param(c.param4))),
-        ),
-        MavMessage::COMMAND_INT(c) if c.command == MavCmd::MAV_CMD_DO_REPOSITION => Some(
-            global(f64::from(c.x) / 1e7, f64::from(c.y) / 1e7, f64::from(c.z))
-                .map(|p| (p, yaw_param(c.param4))),
-        ),
-        MavMessage::SET_POSITION_TARGET_LOCAL_NED(s) => {
+        // COMMAND_LONG carries no frame; ArduPilot reads its altitude as
+        // above home.
+        Some(MavMessage::COMMAND_LONG(c)) if c.command == MavCmd::MAV_CMD_DO_REPOSITION => at
+            .global_target(
+                MavFrame::MAV_FRAME_GLOBAL_RELATIVE_ALT,
+                [c.param5, c.param6, c.param7].map(f64::from),
+                yaw_param(c.param4),
+            ),
+        Some(MavMessage::COMMAND_INT(c)) if c.command == MavCmd::MAV_CMD_DO_REPOSITION => at
+            .global_target(
+                c.frame,
+                [f64::from(c.x) / 1e7, f64::from(c.y) / 1e7, f64::from(c.z)],
+                yaw_param(c.param4),
+            ),
+        Some(MavMessage::SET_POSITION_TARGET_LOCAL_NED(s)) => {
             let mask = s.type_mask.bits();
             if mask & POS_IGNORE != 0 {
                 return Verdict::Drop;
             }
-            Some(Some((
-                [s.x, s.y, s.z],
+            let yaw = (mask & YAW_IGNORE == 0).then_some(s.yaw);
+            at.local_target(s.coordinate_frame, [s.x, s.y, s.z], yaw)
+        }
+        Some(MavMessage::SET_POSITION_TARGET_GLOBAL_INT(s)) => {
+            let mask = s.type_mask.bits();
+            if mask & POS_IGNORE != 0 {
+                return Verdict::Drop;
+            }
+            at.global_target(
+                s.coordinate_frame,
+                [
+                    f64::from(s.lat_int) / 1e7,
+                    f64::from(s.lon_int) / 1e7,
+                    f64::from(s.alt),
+                ],
                 (mask & YAW_IGNORE == 0).then_some(s.yaw),
-            )))
+            )
         }
-        MavMessage::SET_POSITION_TARGET_GLOBAL_INT(s) => {
-            let mask = s.type_mask.bits();
-            if mask & POS_IGNORE != 0 {
-                return Verdict::Drop;
-            }
-            let p = global(
-                f64::from(s.lat_int) / 1e7,
-                f64::from(s.lon_int) / 1e7,
-                f64::from(s.alt),
-            );
-            Some(p.map(|p| (p, (mask & YAW_IGNORE == 0).then_some(s.yaw))))
+        // A position target the decoder refuses names a frame or a mask bit
+        // the dialect does not have: it cannot be placed.
+        None if matches!(
+            msg_id,
+            MSG_SET_POSITION_TARGET_LOCAL_NED | MSG_SET_POSITION_TARGET_GLOBAL_INT
+        ) =>
+        {
+            None
         }
-        _ => None,
+        _ => return Verdict::Pass,
     };
-    match target {
-        None => Verdict::Pass,
-        Some(Some((p, yaw))) if p.iter().all(|v| v.is_finite()) => Verdict::Goto(p, yaw),
-        Some(_) => Verdict::Drop,
-    }
+    target.map_or(Verdict::Drop, |(p, yaw)| Verdict::Goto(p, yaw))
 }
 
 pub(super) fn yaw_param(p4: f32) -> Option<f32> {
@@ -109,7 +90,8 @@ pub struct Reposition {
     pub sys: u8,
     pub comp: u8,
     /// Sent to the pilot as a goto; `false` when the target could not be
-    /// placed (no position yet, or not a finite point) and it was dropped.
+    /// placed (no fresh position, a frame that is not supported, or not a
+    /// finite point) and it was dropped.
     pub redirected: bool,
 }
 
@@ -128,7 +110,7 @@ pub struct Filtered {
 
 /// Filter a client write: the bytes to forward, and the gotos to redirect.
 /// Bytes that are not whole frames pass through untouched.
-pub fn filter(data: &[u8], geo: Option<GeoRef>) -> Filtered {
+pub fn filter(data: &[u8], at: &VehicleRef) -> Filtered {
     let mut out = Filtered {
         kept: Vec::with_capacity(data.len()),
         ..Filtered::default()
@@ -137,16 +119,22 @@ pub fn filter(data: &[u8], geo: Option<GeoRef>) -> Filtered {
     for frame in frames.by_ref() {
         let decoded = ados_protocol::mavlink::parse_any(frame).ok();
         let msg = decoded.as_ref().map(|(_, m)| m);
-        // A whole frame always carries its header, so the id is present.
-        let verdict = classify(msg_id(frame).unwrap_or(u32::MAX), msg, geo);
-        if let Some((h, m)) = &decoded {
-            if is_reposition(m) {
-                out.repositions.push(Reposition {
-                    sys: h.system_id,
-                    comp: h.component_id,
-                    redirected: matches!(verdict, Verdict::Goto(..)),
-                });
-            }
+        // A whole frame always carries its header, so the ids are present.
+        let id = msg_id(frame).unwrap_or(u32::MAX);
+        let reposition = is_reposition(id, frame);
+        let verdict = match msg {
+            // The decoder refuses a reposition in a frame the dialect does
+            // not have.
+            None if reposition => Verdict::Drop,
+            _ => classify(id, msg, at),
+        };
+        if reposition {
+            let (sys, comp) = sys_comp(frame).unwrap_or_default();
+            out.repositions.push(Reposition {
+                sys,
+                comp,
+                redirected: matches!(verdict, Verdict::Goto(..)),
+            });
         }
         match verdict {
             Verdict::Pass => out.kept.extend_from_slice(frame),
@@ -158,12 +146,15 @@ pub fn filter(data: &[u8], geo: Option<GeoRef>) -> Filtered {
     out
 }
 
-fn is_reposition(m: &MavMessage) -> bool {
-    match m {
-        MavMessage::COMMAND_LONG(c) => c.command == MavCmd::MAV_CMD_DO_REPOSITION,
-        MavMessage::COMMAND_INT(c) => c.command == MavCmd::MAV_CMD_DO_REPOSITION,
-        _ => false,
+/// Whether a whole frame is a `DO_REPOSITION`, read from the payload bytes:
+/// COMMAND_LONG and COMMAND_INT both keep `command` after seven 4-byte fields.
+fn is_reposition(id: u32, frame: &[u8]) -> bool {
+    if !matches!(id, MSG_COMMAND_LONG | MSG_COMMAND_INT) {
+        return false;
     }
+    // MAVLink 2 trims trailing zero bytes.
+    let b = |k: usize| payload(frame).and_then(|p| p.get(k)).copied().unwrap_or(0);
+    u32::from(u16::from_le_bytes([b(28), b(29)])) == MavCmd::MAV_CMD_DO_REPOSITION as u32
 }
 
 /// A client's mode command toward the flight controller.
@@ -180,6 +171,8 @@ pub enum ModeCommand {
 const MSG_SET_MODE: u32 = 11;
 const MSG_COMMAND_INT: u32 = 75;
 const MSG_COMMAND_LONG: u32 = 76;
+const MSG_SET_POSITION_TARGET_LOCAL_NED: u32 = 84;
+const MSG_SET_POSITION_TARGET_GLOBAL_INT: u32 = 86;
 /// `MAV_MODE_FLAG_CUSTOM_MODE_ENABLED`: without it ArduPilot ignores the
 /// custom mode.
 const CUSTOM_MODE_ENABLED: u32 = 1;

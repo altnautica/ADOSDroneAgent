@@ -45,6 +45,12 @@ describe("cockpit alerts", () => {
     expect(computeAlerts(inputs({ status })).map((a) => a.id)).not.toContain("rf");
   });
 
+  it("raises a follow that ended on its own as a warning naming why", () => {
+    expect(computeAlerts(inputs({ followStopped: "link-loss" })).map((a) => [a.id, a.level, a.title])).toEqual([
+      ["follow_stopped", "warning", "Follow stopped: Link to the drone lost"],
+    ]);
+  });
+
   it("tells a drone's operator its delivered fleet slot applies after landing", () => {
     const full = (outcome: string) =>
       ({ radio: {}, radioFleetApply: { outcome, fleetId: 7, fleetSlot: 3, unit: "ados-wfb-drone" } }) as unknown as StatusFull;

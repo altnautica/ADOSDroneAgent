@@ -270,12 +270,14 @@ export interface DesignateResponse {
   camera_id: string;
 }
 
-/** Lock the vision engine's tracker for `cameraId` onto a box in frame px.
- *  Throws `ApiError` on a 400 (rejected) or 503 (no vision engine). */
+/** Lock the vision engine's tracker for `cameraId` onto a target. With a track
+ *  id the engine locks that track's box as it stands, not `bbox`. Throws
+ *  `ApiError` on a 400 (rejected), a 409 whose `detail` is `track_gone` or
+ *  `tracker_off`, or a 503 (no vision engine). */
 export function designateTarget(
   cameraId: string,
   bbox: { x: number; y: number; width: number; height: number },
-  opts: { classLabel?: string; confidence?: number } = {},
+  opts: { classLabel?: string; confidence?: number; trackId?: number | null } = {},
 ): Promise<DesignateResponse> {
   return apiFetch<DesignateResponse>("/api/vision/designate", {
     method: "POST",
@@ -284,6 +286,7 @@ export function designateTarget(
       bbox,
       ...(opts.classLabel ? { class_label: opts.classLabel } : {}),
       ...(opts.confidence !== undefined ? { confidence: opts.confidence } : {}),
+      ...(opts.trackId != null ? { track_id: opts.trackId } : {}),
     },
   });
 }

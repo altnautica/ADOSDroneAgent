@@ -182,6 +182,7 @@ describe("alert row", () => {
       running: { wizard: "ground", step: "ados_profile" },
       wizards: [{ id: "ground", state: "done", available: true, blockers: [], completed_at: null, steps: [profileStep] }],
       report: null,
+      revert: null,
     }));
     const el = await render(createElement("ul", null, createElement(AlertRow, { alert: alert(), actions: actions(), skin: CHROME_ALERT_SKIN, snoozed: false })));
     await click(q(el, "alert-fix-apply"));
@@ -202,6 +203,7 @@ describe("alert row", () => {
       running: { wizard: "air", step: "hover" },
       wizards: [],
       report: null,
+      revert: null,
     }));
     const el = await render(createElement("ul", null, createElement(AlertRow, { alert: alert(), actions: actions(), skin: CHROME_ALERT_SKIN, snoozed: false })));
     await click(q(el, "alert-fix-apply"));

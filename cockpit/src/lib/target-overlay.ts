@@ -67,12 +67,6 @@ export function nextGhost(prev: readonly GhostSample[], resolved: ResolvedTarget
   return pushGhostSample(prev, { t: now, x: r.x + r.w / 2, y: r.y + r.h });
 }
 
-/** The designation a picked box makes. */
-export function designatedFor(cameraId: string, d: TargetDetection): DesignatedRef | null {
-  if (!d.bbox) return null;
-  return { cameraId, trackId: d.trackId ?? null, bbox: d.bbox };
-}
-
 /** Whether `ref` designates the detection `d` on `cameraId`. */
 export function isDesignated(ref: DesignatedRef | null, cameraId: string, d: TargetDetection): boolean {
   if (!ref || ref.cameraId !== cameraId || !d.bbox) return false;

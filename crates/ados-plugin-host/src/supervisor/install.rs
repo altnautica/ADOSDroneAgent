@@ -1,6 +1,17 @@
 //! Archive install: verify, gate, fetch payloads, unpack, write the unit.
 
+use ados_protocol::armed::ArmedProbe;
+
 use super::*;
+
+/// How an install treats the version it replaces.
+pub(super) struct InstallMode<'a> {
+    pub(super) allow_downgrade: bool,
+    /// Set for an automatic update, which replaces a running plugin: whether
+    /// the vehicle is armed is asked right before the old version stops, and
+    /// the update stays recorded until a version runs again.
+    pub(super) update: Option<&'a dyn ArmedProbe>,
+}
 
 impl PluginSupervisor {
     /// Install a `.adosplug` archive from a path. The caller is responsible for
@@ -54,7 +65,8 @@ impl PluginSupervisor {
     ) -> Result<InstallResult, LifecycleError> {
         let contents = builtin_contents(manifest_yaml)?;
         let source = format!("builtin:{}", contents.manifest.id);
-        self.install_verified(contents, None, None, Path::new(&source), false)
+        let checked = self.check_gates(contents, None, None)?;
+        self.install_checked(checked, Path::new(&source), false)
     }
 
     /// Install from parsed contents, choosing whether a version downgrade is
@@ -72,6 +84,17 @@ impl PluginSupervisor {
         source_path: &Path,
         allow_downgrade: bool,
     ) -> Result<InstallResult, LifecycleError> {
+        let checked = self.check_contents(contents)?;
+        self.install_checked(checked, source_path, allow_downgrade)
+    }
+
+    /// The checks an archive must pass before anything is downloaded for it or
+    /// replaced by it: its signer, the revocation list, compatibility, the
+    /// first-party gates and the service block.
+    pub(crate) fn check_contents(
+        &self,
+        contents: ArchiveContents,
+    ) -> Result<CheckedInstall, LifecycleError> {
         let signer = self.verified_signer(&contents)?;
         let digest = hex::encode(Sha256::digest(&contents.raw_archive_bytes));
         // A revoked archive or release is refused whoever signed it; an
@@ -100,7 +123,7 @@ impl PluginSupervisor {
                 .into());
             }
         }
-        self.install_verified(contents, signer, Some(digest), source_path, allow_downgrade)
+        self.check_gates(contents, signer, Some(digest))
     }
 
     /// The signer whose Ed25519 signature over the archive's payload hash
@@ -163,17 +186,15 @@ impl PluginSupervisor {
         }
     }
 
-    /// The install past the signature check: compatibility, the first-party
-    /// gates and the service block, the payloads, then the locked unpack, unit
-    /// and record. `signer` is the verified signer, `None` when unsigned.
-    pub(super) fn install_verified(
-        &mut self,
+    /// The checks past the signature: compatibility, the first-party gates and
+    /// the service block. `signer` is the verified signer, `None` when
+    /// unsigned.
+    fn check_gates(
+        &self,
         contents: ArchiveContents,
         signer: Option<String>,
         archive_sha256: Option<String>,
-        source_path: &Path,
-        allow_downgrade: bool,
-    ) -> Result<InstallResult, LifecycleError> {
+    ) -> Result<CheckedInstall, LifecycleError> {
         let manifest = &contents.manifest;
         self.check_compatibility(manifest)?;
         let first_party = self.is_first_party(signer.as_deref());
@@ -188,117 +209,44 @@ impl PluginSupervisor {
             service_argv(&service.command)?;
         }
 
-        let payload_dir = self.paths.install_dir.join(format!(
-            ".{}.payloads-{}-{}",
-            manifest.id,
-            std::process::id(),
-            now_ms()
-        ));
-        let result = self
-            .fetch_payloads(manifest, &payload_dir)
-            .and_then(|fetched| {
-                self.install_locked(
-                    &contents,
-                    signer,
-                    archive_sha256,
-                    source_path,
-                    allow_downgrade,
-                    &payload_dir,
-                    &fetched,
-                )
-            });
-        let _ = std::fs::remove_dir_all(&payload_dir);
-        let result = result?;
-
-        tracing::info!(
-            plugin_id = %result.plugin_id,
-            version = %result.version,
-            signer_id = ?result.signer_id,
-            "plugin_installed"
-        );
-        Ok(result)
+        Ok(CheckedInstall {
+            contents,
+            signer,
+            archive_sha256,
+        })
     }
 
-    /// Download every payload that applies to this node (its profile and
-    /// `<arch>-<os>`) into `dir`, each streamed, capped at
-    /// [`PAYLOAD_MAX_BYTES`], and checked against the pinned size and sha256.
-    /// Returns `(path, sha256)` per fetched payload.
-    pub(super) fn fetch_payloads(
-        &self,
-        manifest: &PluginManifest,
-        dir: &Path,
-    ) -> Result<Vec<(String, String)>, LifecycleError> {
-        let applicable = manifest.applicable_payloads(&self.current_profile, &host_arch_os());
-        if applicable.is_empty() {
-            return Ok(Vec::new());
-        }
-        // One budget for the whole install: what the payloads download, and
-        // as much again for what an unpacked one inflates to (each unpack
-        // checks its own declared size against the room left as well).
-        let fetched_bytes: u64 = applicable.iter().map(|p| p.size_bytes).sum();
-        let unpacked_bytes: u64 = applicable
-            .iter()
-            .filter(|p| p.unpack.is_some())
-            .map(|p| p.size_bytes)
-            .sum();
-        let budget = fetched_bytes.saturating_add(unpacked_bytes);
-        if budget > PAYLOADS_INSTALL_MAX_BYTES {
-            return Err(SupervisorError(format!(
-                "plugin {}: payloads total {budget} bytes; the per-install cap is \
-                 {PAYLOADS_INSTALL_MAX_BYTES}",
-                manifest.id
-            ))
-            .into());
-        }
-        std::fs::create_dir_all(&self.paths.install_dir)?;
-        crate::archive::check_room(&self.paths.install_dir, budget, &manifest.id)
-            .map_err(|e| SupervisorError(format!("plugin {}: {e}", manifest.id)))?;
-        let source: Arc<dyn DownloadSource> = match &self.download {
-            Some(s) => s.clone(),
-            None => Arc::new(HttpDownloadSource::new()),
-        };
-        let mut fetched = Vec::with_capacity(applicable.len());
-        for payload in applicable {
-            fetch_to_file(
-                source.as_ref(),
-                &payload.source,
-                &dir.join(&payload.path),
-                PAYLOAD_MAX_BYTES,
-                Some(payload.size_bytes),
-                &payload.sha256,
-            )
-            .map_err(|e| {
-                SupervisorError(format!(
-                    "plugin {}: payload {}: {e}",
-                    manifest.id, payload.path
-                ))
-            })?;
-            tracing::info!(
-                plugin_id = %manifest.id,
-                path = %payload.path,
-                bytes = payload.size_bytes,
-                "plugin_payload_fetched"
-            );
-            fetched.push((payload.path.clone(), payload.sha256.clone()));
-        }
-        Ok(fetched)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn install_locked(
+    /// Fetch a checked install's payloads, then put it in place.
+    fn install_checked(
         &mut self,
-        contents: &ArchiveContents,
-        signer: Option<String>,
-        archive_sha256: Option<String>,
+        checked: CheckedInstall,
         source_path: &Path,
         allow_downgrade: bool,
-        payload_dir: &Path,
-        fetched: &[(String, String)],
     ) -> Result<InstallResult, LifecycleError> {
+        let prepared = self.payload_fetcher().prepare(checked)?;
+        let mode = InstallMode {
+            allow_downgrade,
+            update: None,
+        };
+        self.install_locked(&prepared, source_path, mode)
+    }
+
+    /// Put a prepared install in place under the state lock: every check that
+    /// reads the installed set, the staged unpack, the swap, the unit and the
+    /// record.
+    pub(super) fn install_locked(
+        &mut self,
+        prepared: &PreparedInstall,
+        source_path: &Path,
+        mode: InstallMode<'_>,
+    ) -> Result<InstallResult, LifecycleError> {
+        let PreparedInstall { checked, payloads } = prepared;
+        let contents = &checked.contents;
+        let signer = checked.signer.clone();
         let manifest = &contents.manifest;
         let _lock = StateLock::acquire(Some(&self.paths.state_path))?;
         self.reload_installs()?;
-        if !allow_downgrade {
+        if !mode.allow_downgrade {
             self.reject_downgrade(manifest)?;
         }
         self.reject_shared_topic_collision(manifest)?;
@@ -322,7 +270,7 @@ impl PluginSupervisor {
             &Executables::of(manifest),
         )
         .map_err(LifecycleError::from)
-        .and_then(|()| place_payloads(manifest, payload_dir, &staging, fetched))
+        .and_then(|()| place_payloads(manifest, &payloads.dir, &staging, &payloads.files))
         .and_then(|placed| {
             // A manifest that declares a GCS half (or a rust agent binary)
             // must actually ship the file it points at. Fail here rather
@@ -354,6 +302,19 @@ impl PluginSupervisor {
             return Err(e);
         }
 
+        let begun = match mode.update {
+            None => Ok(None),
+            Some(armed) if armed.treated_as_armed() => Err(LifecycleError::VehicleArmed),
+            Some(_) => self.record_update_begun(&manifest.id).map(Some),
+        };
+        let update_in_progress = match begun {
+            Ok(update) => update,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(e);
+            }
+        };
+
         let previous = find_install(&self.installs, &manifest.id).cloned();
         if let Some(previous) = &previous {
             // Stop what runs from the files about to be replaced: a later start
@@ -381,12 +342,12 @@ impl PluginSupervisor {
             pinned_version: previous.as_ref().and_then(|p| p.pinned_version.clone()),
             last_update_check_at: None,
             last_update_attempt: None,
-            reenable_pending: false,
+            update_in_progress,
             update_available: None,
             model_status: None,
             service_status: None,
             revocation_pending: false,
-            archive_sha256,
+            archive_sha256: checked.archive_sha256.clone(),
         };
         // Everything from here to the saved record either completes or rolls
         // back: a half-applied install (new tree, old record) would fail every
@@ -399,6 +360,12 @@ impl PluginSupervisor {
             return Err(e);
         }
         swap.commit();
+        tracing::info!(
+            plugin_id = %manifest.id,
+            version = %manifest.version,
+            signer_id = ?signer,
+            "plugin_installed"
+        );
 
         Ok(InstallResult {
             plugin_id: manifest.id.clone(),

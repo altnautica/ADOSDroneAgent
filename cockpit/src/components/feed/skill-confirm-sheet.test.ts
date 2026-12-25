@@ -16,8 +16,10 @@ vi.mock("@/stores/voice-store", () => ({ speak: () => {} }));
 
 import { SkillConfirmSheet } from "@/components/feed/skill-confirm-sheet";
 import { BUILTIN_SKILL_BY_ID } from "@/lib/skills";
+import { parsePilotState } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
+import { useNavStreamStore } from "@/stores/nav-stream-store";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -37,6 +39,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   useConfirmStore.getState().cancel();
+  useNavStreamStore.setState({ pilot: null });
 });
 
 describe("the skill confirm sheet", () => {
@@ -45,6 +48,14 @@ describe("the skill confirm sheet", () => {
     expect(document.querySelector('[data-testid="confirm-sheet-body"]')?.textContent).toBe(specText(`confirm.${id}.message`));
     expect(text).toContain(specText("confirm.hold_to_confirm", { s: "1.5" }));
     expect(text).toContain(specText("confirm.input_hint_panel"));
+  });
+
+  it("Land says so when a fixed-wing will return and circle instead", async () => {
+    const pilot = parsePilotState({ owner: "fc_mode", land_action: "return_circle" })!;
+    useNavStreamStore.setState({ pilot: { data: pilot, at: Date.now() } });
+    const text = await open("land");
+    expect(text).toContain("Return and circle");
+    expect(document.querySelector('[data-testid="confirm-sheet-body"]')?.textContent).toBe(specText("confirm.rth.message"));
   });
 
   it("take-off names its altitude stepper with the launch sheet's words", async () => {

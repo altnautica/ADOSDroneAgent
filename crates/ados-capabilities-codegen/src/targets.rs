@@ -126,7 +126,21 @@ pub(crate) fn gcs_and_local_targets(
         content,
         optional: true,
     };
+    // The whole `/api/status/full` body of a drone and of a ground station,
+    // written by the native front's golden test: Mission Control's normaliser
+    // tests and demo seed read the bytes the agent serves.
+    let golden = |name: &str| {
+        let path = agent_repo.join(format!("schemas/fixtures/status-full/{name}.json"));
+        let body = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        mirror(
+            gcs.join(format!("src/mock/agent/status-full-{name}.generated.json")),
+            body,
+        )
+    };
     vec![
+        golden("drone"),
+        golden("ground-station"),
         local(
             workspace.join("ados-protocol/src/capabilities.rs"),
             emit_rust(cat),

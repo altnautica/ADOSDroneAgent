@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import time
+from dataclasses import dataclass, field
+from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
 from ados.api.deps import get_agent_app
 from ados.core.config.writer import REMOVE
@@ -18,40 +21,25 @@ from ados.setup.profile import (
     apply_profile,
     dispatch_profile_restart,
 )
-from ados.setup.sections import apply_ui, apply_wfb
+from ados.setup.sections import apply_ui, apply_wfb, radio_changes, restore_live_radio
 
 from ._common import log
-from ._models import ApplyRequest as _ApplySections
-from ._models import ApplyResponse, ApplyResultSection
+from ._models import ApplyRequest, ApplyResponse, ApplyResultSection
 
 router = APIRouter()
 
-# The sections that restart the supervisor or retune a link. The control
-# surface's interlock refuses the same set first; this is the in-process
-# mirror for a caller that reaches this API directly.
-_LINK_DROPPING_SECTIONS: tuple[str, ...] = ("profile", "wfb", "network", "regulatory")
 
+@dataclass
+class _Applied:
+    """One section that ran, and what undoing it takes."""
 
-class ApplyRequest(_ApplySections):
-    """The batch-apply payload plus the armed override."""
-
-    force: bool = False
-
-
-def raise_if_armed(runtime, force: bool) -> None:
-    """Refuse a link-dropping action while the vehicle counts as armed.
-
-    The vehicle counts as armed unless the router's state says ``armed`` is
-    ``False``: no state proves nothing, so it fails closed. ``force``
-    overrides.
-    """
-    if force:
-        return
-    if runtime.state_ipc_state().get("armed") is not False:
-        raise HTTPException(
-            status_code=409,
-            detail={"error": "E_ARMED", "message": "Vehicle is armed", "override": "force"},
-        )
+    name: str
+    #: The config leaves and side files as they read before it ran.
+    snapshot: dict[str, object]
+    #: What the section reported (a WFB section: its live radio calls).
+    data: dict[str, Any] = field(default_factory=dict)
+    #: When it finished, on the monotonic clock.
+    at: float = field(default_factory=time.monotonic)
 
 
 # The config leaves each section writes. A rollback restores exactly these, as
@@ -77,28 +65,33 @@ _SECTION_LEAVES: dict[str, tuple[str, ...]] = {
 
 
 @router.post("/apply", response_model=ApplyResponse)
-async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
+async def batch_apply_settings(request: ApplyRequest, force: bool = False) -> ApplyResponse:
     """Apply a batch settings delta in one shot.
 
     Iterates the present sections in a fixed dependency order, calls each
-    per-section setter, and rolls back completed sections if a later section
+    per-section setter, and undoes the applied sections if a later section
     fails. Returns a structured per-section result so the UI can show
     partial-success cleanly.
 
-    Every config-writing section runs before anything a rollback could not
-    undo: the WiFi join (reported as its own ``wifi`` section) and then the
-    display install (a root job) run last, and the profile's supervisor
-    restart is dispatched only after every section succeeded. A rollback
-    therefore restores the config and the board override and leaves nothing
-    running that the restored config does not describe.
+    Every section a rollback can undo runs before anything it cannot: the WiFi
+    join (reported as its own ``wifi`` section) and then the display install (a
+    root job), and the profile's supervisor restart is dispatched only after
+    every section succeeded. The radio is retuned last of the ones that can be
+    undone, so another section's refusal never moves the link. A rollback
+    restores the config, the board override and the live radio; what it could
+    not restore is named in ``rollback_failed``.
+
+    The control surface in front of this API refuses the link-dropping sections
+    while the vehicle is armed. ``force`` (body or query) is its override, passed
+    on to the native radio routes.
     """
     runtime = get_agent_app()
-    if any(getattr(request, name) is not None for name in _LINK_DROPPING_SECTIONS):
-        raise_if_armed(runtime, request.force is True)
+    forced = request.force or force
 
     sections: dict[str, ApplyResultSection] = {}
-    completed: list[tuple[str, dict[str, object]]] = []
+    completed: list[_Applied] = []
     rolled_back: list[str] = []
+    rollback_failed: dict[str, str] = {}
 
     network = request.network
     wants_wifi = network is not None and network.wifi_ssid is not None
@@ -107,9 +100,9 @@ async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
         ("profile", request.profile),
         ("network", request.network),
         ("ui", request.ui),
-        ("wfb", request.wfb),
         ("regulatory", request.regulatory),
         ("advanced", request.advanced),
+        ("wfb", request.wfb),
         ("wifi", network if wants_wifi else None),
         ("display", request.display),
     ]
@@ -120,7 +113,7 @@ async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
             continue
         snapshot = await asyncio.to_thread(_capture_section_snapshot, runtime, name)
         try:
-            result = await _apply_single_section(runtime, name, payload, request.force is True)
+            result = await _apply_single_section(runtime, name, payload, forced)
         except Exception as exc:  # noqa: BLE001 (never raise 500 from /apply)
             log.warning("apply_section_raised", section=name, error=str(exc))
             result = SetupActionResult(
@@ -133,12 +126,18 @@ async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
             data=dict(result.data or {}),
         )
         sections[name] = section
+        applied = _Applied(name, snapshot, section.data)
         if section.ok:
-            completed.append((name, snapshot))
-        else:
-            overall_ok = False
-            rolled_back = await asyncio.to_thread(_rollback_completed, runtime, completed)
-            break
+            completed.append(applied)
+            continue
+        overall_ok = False
+        if radio_changes(section.data):
+            # The radio took part of a section that failed.
+            completed.append(applied)
+        rolled_back, rollback_failed = await asyncio.to_thread(
+            _rollback, runtime, completed, forced
+        )
+        break
 
     profile_section = sections.get("profile")
     if (
@@ -156,6 +155,7 @@ async def batch_apply_settings(request: ApplyRequest) -> ApplyResponse:
         overall=overall_ok,
         sections=sections,
         rolled_back=rolled_back,
+        rollback_failed=rollback_failed,
     )
 
 
@@ -166,7 +166,7 @@ async def _apply_single_section(
 
     The setters shell out and take the config lock, so they run on a worker
     thread and the residual API keeps serving meanwhile. ``force`` is the
-    armed override the batch already checked; the native WFB routes see it.
+    armed override, which the native WFB routes judge.
     """
     if name == "profile":
         # The restart is dispatched by the batch only once every section
@@ -272,36 +272,41 @@ def _leaf_absent(runtime: object, dotted: str) -> bool:
     return callable(has) and has(dotted) is False
 
 
-def _rollback_completed(
-    runtime, completed: list[tuple[str, dict[str, object]]]
-) -> list[str]:
-    """Restore the completed sections' config leaves in one write.
+def _rollback(
+    runtime, completed: list[_Applied], force: bool
+) -> tuple[list[str], dict[str, str]]:
+    """Undo the sections that ran: their config leaves in one write, then the
+    live radio, which is judged against the restored config.
 
-    Returns the sections that were reverted: all of them when the write
-    landed, none when it failed (the failure is logged).
+    Returns the sections undone, newest first, and the ones that are not with
+    the reason.
     """
-    values: dict[str, object] = {}
-    board_override: str | None = None
-    names: list[str] = []
-    for name, snap in completed:
-        if name not in _SECTION_LEAVES:
-            continue
-        names.append(name)
-        for dotted, value in snap.items():
-            if dotted == "__board_override__":
-                board_override = str(value)
-            else:
-                values[dotted] = value
-    if not names:
-        return []
+    undoable = [a for a in completed if a.name in _SECTION_LEAVES]
+    if not undoable:
+        return [], {}
+    failed: dict[str, str] = {}
+    values = {
+        dotted: value
+        for a in undoable
+        for dotted, value in a.snapshot.items()
+        if dotted != "__board_override__"
+    }
     result = runtime.write_config(values)
     if not result:
-        log.warning("rollback_failed", sections=names, error=result.error)
-        return []
-    if board_override is not None:
-        try:
-            write_board_override(board_override)
-        except OSError as exc:
-            log.warning("rollback_board_override_failed", error=str(exc))
-            names.remove("advanced")
-    return list(reversed(names))
+        reason = f"config not restored: {result.error}"
+        failed = {a.name: reason for a in undoable}
+    for a in undoable:
+        if a.name == "advanced":
+            try:
+                write_board_override(str(a.snapshot["__board_override__"]))
+            except OSError as exc:
+                failed["advanced"] = f"board override not restored: {exc}"
+        if a.name == "wfb":
+            problem = restore_live_radio(
+                a.data, force=force, applied_s_ago=time.monotonic() - a.at
+            )
+            if problem is not None:
+                failed["wfb"] = problem
+    if failed:
+        log.warning("rollback_failed", sections=failed)
+    return [a.name for a in reversed(undoable) if a.name not in failed], failed

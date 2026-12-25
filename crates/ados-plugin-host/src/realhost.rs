@@ -43,6 +43,7 @@ use crate::vehicle_events::FcIdentity;
 use crate::vision_client::VisionClient;
 use ados_protocol::frame_link::{FrameLink, SendError};
 
+mod activation;
 mod advertise;
 mod camera_control;
 mod config_control;
@@ -60,6 +61,7 @@ mod setpoint;
 mod telemetry;
 mod thrust_semantics;
 
+use self::activation::*;
 use self::config_control::*;
 use self::config_store::*;
 use self::convert::*;

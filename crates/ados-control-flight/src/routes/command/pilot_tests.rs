@@ -28,6 +28,14 @@ fn fake_pilot(run_dir: &std::path::Path) -> tokio::task::JoinHandle<Value> {
     })
 }
 
+/// The pilot's state kind: its control mode and whether it flies the firmware.
+fn pilot_kind(mode: &str, firmware_ok: bool) -> Value {
+    json!({
+        "control_mode": mode,
+        "readiness": [{"id": "firmware", "ok": firmware_ok}],
+    })
+}
+
 /// An FC-connected ArduCopter state rooted at `dir`, with the pilot's live
 /// control mode `mode` (`None`: no pilot state).
 fn copter_state(dir: &std::path::Path, mode: Option<&str>) -> AppState {
@@ -41,7 +49,7 @@ fn copter_state(dir: &std::path::Path, mode: Option<&str>) -> AppState {
     if let Some(mode) = mode {
         state
             .nav
-            .ingest_host(NavKind::Pilot, 1, json!({"control_mode": mode}));
+            .ingest_host(NavKind::Pilot, 1, pilot_kind(mode, true));
     }
     state
 }
@@ -103,11 +111,24 @@ async fn an_unflyable_takeoff_height_is_refused_before_the_pilot() {
     assert_eq!(code, StatusCode::BAD_REQUEST);
 }
 
-/// No live pilot: the raw NAV_TAKEOFF with the height in `param7`.
+/// No live pilot, or one that does not fly this firmware: the raw NAV_TAKEOFF
+/// with the height in `param7`.
 #[tokio::test]
-async fn takeoff_without_a_pilot_is_the_raw_nav_takeoff() {
-    let dir = tempfile::tempdir().unwrap();
-    let listener = UnixListener::bind(dir.path().join("mavlink.sock")).unwrap();
+async fn takeoff_without_a_pilot_that_can_fly_it_is_the_raw_nav_takeoff() {
+    for unsupported in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let state = copter_state(dir.path(), None);
+        if unsupported {
+            state
+                .nav
+                .ingest_host(NavKind::Pilot, 1, pilot_kind("fc_manual", false));
+        }
+        assert_raw_takeoff(dir.path(), state).await;
+    }
+}
+
+async fn assert_raw_takeoff(dir: &std::path::Path, state: AppState) {
+    let listener = UnixListener::bind(dir.join("mavlink.sock")).unwrap();
     let fc = tokio::spawn(async move {
         let (stream, _addr) = listener.accept().await.unwrap();
         let (mut rd, _wr) = stream.into_split();
@@ -117,7 +138,6 @@ async fn takeoff_without_a_pilot_is_the_raw_nav_takeoff() {
         rd.read_exact(&mut body).await.unwrap();
         body
     });
-    let state = copter_state(dir.path(), None);
     let route = tokio::spawn(takeoff(state, vec![json!(5.0)]));
     let (_h, decoded) = mavlink::parse_v2(&fc.await.unwrap()).unwrap();
     let MavMessage::COMMAND_LONG(sent) = decoded else {

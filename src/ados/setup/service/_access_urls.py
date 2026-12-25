@@ -21,10 +21,22 @@ from ados.setup.models import (
 from ._access_url_order import _dedupe_urls, _prioritize_access_urls
 from ._constants import _HOTSPOT_IP, _HOTSPOT_URL, _USB_GADGET_IP
 
-# The local mediamtx management API. Loopback only; the ground-station
-# mediamtx puts credentials on it, so there it answers non-200 and the verdict
-# is not-ready.
+# The local mediamtx management API: loopback only, and behind the password its
+# supervisor publishes in the run directory on every start.
 _MEDIAMTX_PATHS_LIST = "http://127.0.0.1:9997/v3/paths/list"
+_MEDIAMTX_API_USER = "ados"
+_MEDIAMTX_API_KEY_FILE = "mediamtx-api.key"
+
+
+def _mediamtx_api_auth() -> tuple[str, str] | None:
+    """The API's Basic credential, or ``None`` when no mediamtx has published one."""
+    from ados.core.paths import ADOS_RUN_DIR
+
+    try:
+        key = (ADOS_RUN_DIR / _MEDIAMTX_API_KEY_FILE).read_text().strip()
+    except (OSError, ValueError):
+        return None
+    return (_MEDIAMTX_API_USER, key) if key else None
 
 
 async def _main_stream_ready() -> bool:
@@ -33,14 +45,17 @@ async def _main_stream_ready() -> bool:
     ``main`` is the path the advertised ``/whep`` and HLS URLs address, so it is
     looked up by name and nothing else stands in for it: a ready secondary leg
     says nothing about whether the primary URL plays. Ready means ``ready`` AND a
-    non-null ``source``. Unreachable, non-200, malformed, or no ``main`` listed
-    all read as not ready.
+    non-null ``source``. No published credential, unreachable, non-200,
+    malformed, or no ``main`` listed all read as not ready.
     """
     import httpx
 
+    auth = _mediamtx_api_auth()
+    if auth is None:
+        return False
     try:
         async with httpx.AsyncClient(timeout=2.0) as client:
-            resp = await client.get(_MEDIAMTX_PATHS_LIST)
+            resp = await client.get(_MEDIAMTX_PATHS_LIST, auth=auth)
         if resp.status_code != 200:
             return False
         data = resp.json()

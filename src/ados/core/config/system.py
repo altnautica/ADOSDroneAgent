@@ -116,7 +116,9 @@ class VisionConfig(BaseModel):
     downscale_height: int = Field(default=480, ge=0, le=U32_MAX)
     slot_count: int = Field(default=4, ge=0, le=U32_MAX)
     shm_budget_mb: int = Field(default=64, ge=0, le=U32_MAX)
-    tracker_enabled: bool = False
+    # Track every detection so it carries an id and can be designated; unset is
+    # on when a detector is configured.
+    tracker_enabled: bool | None = None
     reid_enabled: bool = False
     reid_model_id: str | None = None
     designate_camera: str | None = None
@@ -237,6 +239,19 @@ class SwarmSeparationConfig(BaseModel):
         return self
 
 
+class SwarmReturnHeightsConfig(BaseModel):
+    """The height each slot returns at, so aircraft sent home together do
+    not cross at one height.
+
+    Slot 1 gets ``base_m`` above its own home and each next slot ``step_m``
+    more, starting over at ``base_m`` past the highest one under ``max_m``.
+    """
+
+    base_m: int = Field(default=30, ge=5, le=500)
+    step_m: int = Field(default=5, ge=1, le=50)
+    max_m: int = Field(default=120, ge=5, le=500)
+
+
 class SwarmTasksConfig(BaseModel):
     """Consensus-based task allocation (CBBA) participation.
 
@@ -267,8 +282,12 @@ class SwarmConfig(BaseModel):
     # direct command are precedence LEVELS the runtime arbitrates into,
     # not modes anyone commands, so neither is a value here.
     mode: Literal["hold", "flocking", "formation"] = "hold"
+    # Lets flocking and formation move the vehicle. While off, both modes hold
+    # and the config route refuses to set them.
+    experimental_motion: bool = False
     flock: SwarmFlockConfig = SwarmFlockConfig()
     separation: SwarmSeparationConfig = SwarmSeparationConfig()
+    return_heights: SwarmReturnHeightsConfig = SwarmReturnHeightsConfig()
     tasks: SwarmTasksConfig = SwarmTasksConfig()
 
 

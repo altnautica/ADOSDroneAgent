@@ -1,47 +1,31 @@
-// Pure label/tone mapping for the Radio link screen, kept out of the component
-// so it is unit-testable. Covers every state the drone radio daemon and the
-// ground-station receiver write to `GET /api/wfb`.
+// Pure tone mapping for the Radio link screen, kept out of the component so it
+// is unit-testable. The state's words are `wfbStateLabel`.
 
+import type { RadioLinkState } from "@ados/web-shared/agent-api.generated.ts";
 import type { Tone } from "@ados/web-shared/tone.ts";
 
-/** Tone per link state. The receiver's `active` means it is decoding, the
- *  same as the drone's `connected`. */
-const LINK_TONES: Record<string, Tone> = {
+const LINK_TONES: Record<RadioLinkState, Tone> = {
   connected: "ok",
-  active: "ok",
   degraded: "warn",
   rf_unverified: "warn",
+  stale: "warn",
   connecting: "muted",
   searching: "muted",
   binding: "muted",
   auto_pairing: "muted",
   unpaired: "muted",
+  absent: "muted",
+  disconnected: "err",
+  blocked_unpaired: "err",
+  no_injection: "err",
+  reg_blocked: "err",
+  no_adapter: "err",
 };
 
+/** The tone of a link state; no state, or one this build does not know, is
+ *  never healthy. */
 export function linkTone(state: string | undefined): Tone {
-  return (state && LINK_TONES[state]) || "err";
-}
-
-/** The link state's label key; an unlisted state reads as unknown. */
-const LINK_STATE_KEYS = {
-  connected: "cockpit.link.state.connected",
-  active: "cockpit.link.state.connected",
-  degraded: "cockpit.link.state.degraded",
-  rf_unverified: "cockpit.link.state.rf_unverified",
-  connecting: "cockpit.link.state.connecting",
-  searching: "cockpit.link.state.searching",
-  binding: "cockpit.link.state.binding",
-  auto_pairing: "cockpit.link.state.auto_pairing",
-  unpaired: "cockpit.link.state.unpaired",
-  disconnected: "cockpit.link.state.disconnected",
-  stopped: "cockpit.link.state.stopped",
-  stale: "cockpit.link.state.stale",
-} as const;
-
-export type LinkStateKey = (typeof LINK_STATE_KEYS)[keyof typeof LINK_STATE_KEYS] | "cockpit.link.state.unknown";
-
-export function linkStateKey(state: string): LinkStateKey {
-  return state in LINK_STATE_KEYS ? LINK_STATE_KEYS[state as keyof typeof LINK_STATE_KEYS] : "cockpit.link.state.unknown";
+  return LINK_TONES[state as RadioLinkState] ?? "err";
 }
 
 /** The regulatory domain as one name everywhere: the raw `global` token is the

@@ -122,20 +122,46 @@ fn gps_row(flags: u32, tel: &Telemetry) -> NavPill {
     }
 }
 
+/// The Navigation reasons that make a degraded pose unverified, as the pilot
+/// counts them, beside any `imu_feed*`. Any other (a corridor flown on good
+/// flow, a map warming up, a scan that matched nothing) is routine: the pilot
+/// flies on, and so does the pill.
+const UNVERIFYING_REASONS: [&str; 4] = [
+    "corridor_unmeasured",
+    "flow_disagrees",
+    "ekf_flow_disagree",
+    "heading_unconfirmed",
+];
+
+/// Navigation's reason on a pose that is not good, when it is one nobody can
+/// vouch for the position on.
+pub fn unverifying_reason(nav: &NavSource) -> Option<&str> {
+    if nav.extnav_health.as_deref() == Some("good") {
+        return None;
+    }
+    nav.health_reason
+        .as_deref()
+        .filter(|r| UNVERIFYING_REASONS.contains(r) || r.starts_with("imu_feed"))
+}
+
 fn ext_row(flags: u32, nav: Option<&NavSource>) -> NavPill {
-    let health = nav.and_then(|n| n.extnav_health.as_deref());
-    // A reason from Navigation on a degraded or lost pose says why the
-    // position cannot be trusted: never just "degraded".
-    if let (Some("degraded" | "lost"), Some(why)) =
-        (health, nav.and_then(|n| n.health_reason.as_deref()))
-    {
+    // No Navigation to ask (another companion sends the pose): the flags speak.
+    let Some(nav) = nav else {
+        let tone = if flags & (POS_H_ABS | POS_H_REL) != 0 {
+            NavTone::Good
+        } else {
+            NavTone::Crit
+        };
+        return pill(NavKind::Ext, tone);
+    };
+    if let Some(why) = unverifying_reason(nav) {
         return crit_unverified(NavKind::Ext, why);
     }
-    match health {
+    match nav.extnav_health.as_deref() {
         Some("good") => pill(NavKind::Ext, NavTone::Good),
         Some("degraded") => pill(NavKind::Ext, NavTone::Warn),
-        Some("lost") => pill(NavKind::Ext, NavTone::Crit),
-        _ if flags & (POS_H_ABS | POS_H_REL) != 0 => pill(NavKind::Ext, NavTone::Good),
+        // Navigation reporting no health has no pose: the EKF's flags only say
+        // it has not given up on the last one yet.
         _ => pill(NavKind::Ext, NavTone::Crit),
     }
 }
@@ -161,7 +187,7 @@ fn resolve_row(tel: Option<&Telemetry>, nav: Option<&NavSource>) -> NavPill {
     let nav = nav.filter(|n| !n.stale);
     let Some((tel, flags)) = tel.and_then(|t| {
         t.ekf
-            .filter(|(_, age)| *age <= EKF_STALE_MS)
+            .filter(|(_, age)| *age < EKF_STALE_MS)
             .map(|(f, _)| (t, f))
     }) else {
         return pill(NavKind::Stale, NavTone::Muted);
@@ -172,10 +198,7 @@ fn resolve_row(tel: Option<&Telemetry>, nav: Option<&NavSource>) -> NavPill {
     if flags & POS_H_ABS != 0 && tel.fix_type.unwrap_or(0) >= 3 {
         return gps_row(flags, tel);
     }
-    if nav.is_some_and(|n| n.mode.as_deref() == Some("external_nav") && n.extnav_health.is_some()) {
-        return ext_row(flags, nav);
-    }
-    if flags & POS_H_REL != 0 {
+    if nav.is_some_and(|n| n.mode.as_deref() == Some("external_nav")) || flags & POS_H_REL != 0 {
         return ext_row(flags, nav);
     }
     if flags & VEL_H != 0 {
@@ -202,7 +225,7 @@ mod tests {
     #[test]
     fn no_or_old_ekf_report_is_stale() {
         assert_eq!(resolve_row(None, None).kind, NavKind::Stale);
-        let old = tel(POS_H_ABS | VEL_H, EKF_STALE_MS + 1, 3, 0.8);
+        let old = tel(POS_H_ABS | VEL_H, EKF_STALE_MS, 3, 0.8);
         assert_eq!(resolve_row(Some(&old), None).tone, NavTone::Muted);
     }
 

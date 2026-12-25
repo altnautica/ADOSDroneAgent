@@ -379,6 +379,7 @@ impl PluginSupervisor {
 
 mod compat;
 mod enable_disable;
+mod fetch;
 mod grants;
 mod install;
 mod paths;
@@ -387,13 +388,17 @@ mod readiness;
 mod refresh;
 mod signers;
 mod units;
+mod update;
 mod voxmap;
 
+pub(crate) use fetch::{CheckedInstall, PayloadFetcher, PreparedInstall};
+use install::InstallMode;
 pub use paths::Paths;
 use payloads::place_payloads;
 pub use readiness::{verify_install, InstallVerifier, TAMPERED_REASON};
 use units::*;
 pub use units::{require_signed_default, semver_in_range};
+pub(crate) use voxmap::VOXMAP_DIR_NAME;
 
 /// Layouts for the crate's own tests.
 #[cfg(test)]

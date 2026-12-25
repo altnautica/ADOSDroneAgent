@@ -183,13 +183,6 @@ REGISTRY: list[RouteCase] = [
         method="GET",
         path="/api/fleet/enrollment",
     ),
-    # Fleet peers: the roster the agent has discovered. Empty list with
-    # enrollment off — a bare array, the steady-state response.
-    RouteCase(
-        name="fleet-peers",
-        method="GET",
-        path="/api/fleet/peers",
-    ),
     # The full cached FC parameter list + the sweep-progress envelope. The values
     # and the cached/expected counts move as the sweep fills the cache, so they
     # are masked; the envelope shape (params/count/cached/priming flags/progress)
@@ -816,7 +809,7 @@ REGISTRY: list[RouteCase] = [
     # the sole server, the residual no longer serves them, so their conformance
     # cases retired with the Python prune — a diff against an absent residual would
     # be a false failure. The native goldens in ados-control pin their shape now.)
-    # Ground-station recordings listing {recording, current_filename, items[]}.
+    # Ground-station recordings listing {recording, capturing, current_filename, items[]}.
     # 404 E_PROFILE_MISMATCH off a drone (identical both transports); on a GS the
     # envelope is the contract and the per-file rows are volatile (a fresh GS with
     # no recordings compares clean with an empty list).
@@ -830,6 +823,7 @@ REGISTRY: list[RouteCase] = [
             "filename",
             "size_bytes",
             "mtime",
+            "capturing",
             "current_filename",
         ),
     ),

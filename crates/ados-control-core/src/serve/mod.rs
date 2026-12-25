@@ -18,7 +18,7 @@
 //! The one difference from the logd listener is the caller: the LAN edge
 //! threads the accepted connection's [`SocketAddr`] into the request, and the
 //! edge middleware classifies it once per request into a
-//! [`CallerClass`] (peer address plus forwarding headers) that every gate and
+//! [`CallerClass`] (peer address plus forwarding and origin headers) that every gate and
 //! handler then reads as a request extension. The Unix edge stamps
 //! [`CallerClass::OnBox`] — its trust is the socket's group and the per-accept
 //! peer check, and it never installs the auth layer.
@@ -60,9 +60,10 @@ use crate::security_state::SecurityState;
 #[cfg(unix)]
 use ados_protocol::ipc::OperatorListener;
 use ados_protocol::mcp_token::scope_allows_class;
-use ados_protocol::pairing_posture::{classify_caller, CallerClass};
+use ados_protocol::pairing_posture::CallerClass;
 use ados_protocol::ws_ticket::{now_unix, WsTicketIssuer};
 
+mod caller;
 mod edge;
 mod edge_util;
 mod listener;
@@ -78,10 +79,10 @@ pub use listener::{bind_unix, serve_unix};
 pub use ws_ticket::MEDIA_SESSION_QUERY_KEY;
 use ws_ticket::*;
 
+use caller::{arrival_of, classify, host_accepted, live_cors_origins, WRONG_HOST_MESSAGE};
 pub use edge_util::PeerKeyHint;
 use edge_util::{
-    canonical_uri, config_unreadable, is_mutating, keying_peer, live_cors_origins,
-    proxied_ws_scope, unix_edge,
+    canonical_uri, config_unreadable, is_mutating, keying_peer, proxied_ws_scope, unix_edge,
 };
 
 /// The header the front stamps on a request that passes its on-box loopback
@@ -463,3 +464,6 @@ mod tests;
 
 #[cfg(test)]
 mod edge_tests;
+
+#[cfg(test)]
+mod origin_tests;

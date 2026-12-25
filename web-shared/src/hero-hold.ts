@@ -30,6 +30,8 @@ export const HERO_RENEW_MS = (HERO_LEASE_S * 1000) / 3;
 export const HERO_RETRY_MS: readonly number[] = [1000, 2000, 4000, 8000];
 /** How long the last release waits before letting the lease go. */
 export const HERO_RELEASE_GRACE_MS = 3000;
+/** Applying a profile can restart the encoder before the agent answers. */
+const PROFILE_TIMEOUT_MS = 12_000;
 
 /** The part of the profile state a hold reads. */
 export interface VideoProfileState {
@@ -78,6 +80,7 @@ export function createHeroHold(holder: string, { graceMs = HERO_RELEASE_GRACE_MS
     sent = true;
     const req = apiFetch<VideoProfileState>(VIDEO_PROFILE_PATH, {
       method: "POST",
+      timeoutMs: PROFILE_TIMEOUT_MS,
       body: { profile: "hero", holder, lease_s: HERO_LEASE_S },
       skipAuthSignal: true,
     });

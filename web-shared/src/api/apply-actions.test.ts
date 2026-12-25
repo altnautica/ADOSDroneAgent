@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const apiFetch = vi.fn();
-vi.mock("../api-fetch", () => ({ apiFetch: (...args: unknown[]) => apiFetch(...args) }));
+vi.mock("../api-fetch", () => ({ apiFetch: (...args: unknown[]) => apiFetch(...args), SLOW_TIMEOUT_MS: 70_000 }));
 
 import { profileChangeNoteKeys, putConfigChecked } from "./apply-actions";
+import { onToast } from "./toast";
 
 describe("putConfigChecked", () => {
   beforeEach(() => {
@@ -15,6 +16,7 @@ describe("putConfigChecked", () => {
     await putConfigChecked("mavlink.baud_rate", "115200");
     expect(apiFetch).toHaveBeenCalledWith("/api/config", {
       method: "PUT",
+      timeoutMs: 70_000,
       body: { key: "mavlink.baud_rate", value: "115200" },
     });
   });
@@ -23,6 +25,7 @@ describe("putConfigChecked", () => {
     await putConfigChecked("mavlink.baud_rate", "115200", { force: true });
     expect(apiFetch).toHaveBeenCalledWith("/api/config", {
       method: "PUT",
+      timeoutMs: 70_000,
       body: { key: "mavlink.baud_rate", value: "115200", force: true },
     });
   });
@@ -31,8 +34,21 @@ describe("putConfigChecked", () => {
     await putConfigChecked("vision.detector.rate_hz", 2.5);
     expect(apiFetch).toHaveBeenCalledWith("/api/config", {
       method: "PUT",
+      timeoutMs: 70_000,
       body: { key: "vision.detector.rate_hz", value: 2.5 },
     });
+  });
+
+  it("keeps a stored value the agent could not apply, and says so", async () => {
+    const seen: string[] = [];
+    const off = onToast((t) => seen.push(`${t.kind}: ${t.message}`));
+    const answer = { status: "ok", persisted: true, applied: false, side_effect_failures: ["crsf-enabled: denied"] };
+    apiFetch.mockResolvedValue(answer);
+    await expect(putConfigChecked("radio.crsf.enabled", "true")).resolves.toEqual(answer);
+    apiFetch.mockResolvedValue({ status: "ok", persisted: true, applied: true });
+    await putConfigChecked("radio.crsf.enabled", "true");
+    off();
+    expect(seen).toEqual(["err: The change is stored, but the agent could not apply it: crsf-enabled: denied"]);
   });
 });
 

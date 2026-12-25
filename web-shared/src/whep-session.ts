@@ -4,6 +4,7 @@
 // shared `./whep`, and a close that DELETEs the session resource.
 
 import { credentialHeaders } from "./api-fetch";
+import { withDeadline } from "./deadline";
 import { withMediaAuth } from "./media-auth";
 import { deleteWhepResource, postWhepOffer, waitForIceGathering } from "./whep";
 
@@ -20,6 +21,8 @@ export interface WhepResult {
 }
 
 const ICE_GATHER_MS = 1500;
+/** The deadline for the server's answer to one offer. */
+export const WHEP_OFFER_TIMEOUT_MS = 8000;
 
 export async function startWhep(
   whepUrl: string,
@@ -60,11 +63,13 @@ export async function startWhep(
     if (!localDesc) throw new Error("Failed to build SDP offer.");
 
     // Header first; the URL copy survives proxies and redirects that drop it.
-    const answer = await postWhepOffer(whepUrl, localDesc.sdp, {
-      headers: credentialHeaders(),
-      offerUrl: withMediaAuth(whepUrl),
-      signal: opts.signal,
-    });
+    const answer = await withDeadline(WHEP_OFFER_TIMEOUT_MS, opts.signal, (signal) =>
+      postWhepOffer(whepUrl, localDesc.sdp, {
+        headers: credentialHeaders(),
+        offerUrl: withMediaAuth(whepUrl),
+        signal,
+      }),
+    );
     resourceUrl = answer.resourceUrl;
 
     await pc.setRemoteDescription({ type: "answer", sdp: answer.answerSdp });

@@ -119,6 +119,48 @@ async fn a_steady_stream_still_flushes_on_the_window() {
     );
 }
 
+/// A frame of message `id` with an 8-byte payload.
+fn message(id: u32) -> Vec<u8> {
+    let mut f = mav2(8, 0);
+    f[7..10].copy_from_slice(&id.to_le_bytes()[..3]);
+    f
+}
+
+/// The next datagram's MAVLink bytes, without letting the paused clock move:
+/// it only advances while the runtime is idle, and this keeps it busy.
+async fn without_waiting(listener: &TestSocket) -> Option<Vec<u8>> {
+    let mut buf = [0u8; 4096];
+    for _ in 0..20_000 {
+        if let Ok(n) = listener.try_recv(&mut buf) {
+            let (_, payload) = aux_mux::decode(&buf[..n]).unwrap();
+            return Some(payload.to_vec());
+        }
+        tokio::task::yield_now().await;
+    }
+    None
+}
+
+#[tokio::test(start_paused = true)]
+async fn sticks_modes_and_commands_go_at_once_with_what_was_waiting() {
+    for id in [11, 69, 70, 75, 76] {
+        let listener = TestSocket::bind("127.0.0.1:0").await.unwrap();
+        let sender = spawn(listener.local_addr().unwrap().port());
+        let start = tokio::time::Instant::now();
+        let param_read = message(20);
+        sender.send(&param_read);
+        assert_eq!(
+            without_waiting(&listener).await,
+            None,
+            "bulk traffic waits for the window"
+        );
+        sender.send(&message(id));
+        let mut both = param_read;
+        both.extend(message(id));
+        assert_eq!(without_waiting(&listener).await, Some(both), "message {id}");
+        assert_eq!(start.elapsed(), Duration::ZERO);
+    }
+}
+
 #[tokio::test]
 async fn a_sent_frame_arrives_framed_on_the_target_port() {
     let listener = TestSocket::bind("127.0.0.1:0").await.unwrap();

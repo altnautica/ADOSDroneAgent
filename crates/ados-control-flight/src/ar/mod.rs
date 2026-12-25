@@ -31,8 +31,10 @@ use tokio::sync::watch;
 
 use ados_control_core::ipc::state_client::StateIpcClient;
 use ados_control_core::nav::{NavHub, NavKind, ViewDemand};
+use ados_protocol::camera_pose::{self, PoseFeed};
+use ados_protocol::shutdown::Shutdown;
 use geo::Home;
-use project::{Aim, Pose};
+use project::Pose;
 use scene::{CameraIn, MissionIn, MissionItem, MotionIn, Orbit, RecoveryIn, SceneIn, SearchArea};
 
 pub use config::ArConfig;
@@ -72,8 +74,7 @@ pub struct CameraModel {
     pub frame_h: u32,
     pub hfov_deg: f64,
     pub vfov_deg: f64,
-    /// Degrees below the horizon the optical axis points (+ looks down): the
-    /// fresh gimbal pitch for the primary camera, otherwise the mount pitch.
+    /// Degrees below the horizon the optical axis points (+ looks down).
     pub tilt_down_deg: f64,
     /// Degrees of camera yaw from the vehicle nose (an earth-frame gimbal yaw
     /// is converted with the current vehicle heading).
@@ -102,7 +103,8 @@ type Models = BTreeMap<String, CameraModel>;
 static MODELS: LazyLock<watch::Sender<Models>> = LazyLock::new(|| watch::channel(Models::new()).0);
 
 /// The latest camera models by served camera id (`main` for the primary leg).
-/// Empty before the builder's first tick; cameras with no `fov_deg` are absent.
+/// Empty before the builder's first tick; a camera whose pose is not known,
+/// or that is not calibrated, is absent.
 pub fn camera_models() -> Models {
     MODELS.borrow().clone()
 }
@@ -137,8 +139,6 @@ pub struct RosterCam {
     pub primary: bool,
     pub width: u32,
     pub height: u32,
-    pub fov_deg: Option<f64>,
-    pub mount_pitch_deg: Option<f64>,
 }
 
 /// The declared legs of a roster (`GET /api/video/roster` rows) with their
@@ -168,8 +168,6 @@ pub fn roster_cams(rows: &[Value]) -> Vec<RosterCam> {
                 primary: i == primary,
                 width: r.get("width").and_then(Value::as_u64).unwrap_or(1280) as u32,
                 height: r.get("height").and_then(Value::as_u64).unwrap_or(720) as u32,
-                fov_deg: r.get("fov_deg").and_then(Value::as_f64),
-                mount_pitch_deg: r.get("mount_pitch_deg").and_then(Value::as_f64),
             })
         })
         .collect()
@@ -211,18 +209,17 @@ impl Builder {
     }
 
     /// Whether the view is moving fast enough for the 20 Hz rate.
-    fn fast(&mut self, now: Instant, scene: &SceneIn, gimbal: Option<(f64, f64, bool)>) -> bool {
+    fn fast(&mut self, now: Instant, scene: &SceneIn, cameras: &[CameraIn]) -> bool {
         let yaw = scene.pose.map(|p| p.yaw.to_degrees());
-        let gim = gimbal.map(|(p, y, _)| (p, y));
+        let gim = gimbal_angles(cameras);
         let mut fast = scene.groundspeed > FAST_GROUNDSPEED_MPS;
         if let (Some((t0, y0, g0)), Some(y1)) = (self.prev_yaw, yaw) {
             let dt = now.saturating_duration_since(t0).as_secs_f64();
             if dt > 0.0 {
-                let wrap = |d: f64| (d + 540.0).rem_euclid(360.0) - 180.0;
-                fast |= wrap(y1 - y0).abs() / dt > FAST_YAW_DPS;
+                fast |= wrap_deg(y1 - y0).abs() / dt > FAST_YAW_DPS;
                 if let (Some((p0, gy0)), Some((p1, gy1))) = (g0, gim) {
                     fast |= (p1 - p0).abs() / dt > FAST_YAW_DPS
-                        || wrap(gy1 - gy0).abs() / dt > FAST_YAW_DPS;
+                        || wrap_deg(gy1 - gy0).abs() / dt > FAST_YAW_DPS;
                 }
             }
         }
@@ -252,7 +249,6 @@ impl Builder {
         demand: &ViewDemand,
         scene: &SceneIn,
         cameras: &[CameraIn],
-        gimbal: Option<(f64, f64, bool)>,
     ) -> Option<Value> {
         let wanted = ar_demand(demand);
         if wanted.is_empty() {
@@ -261,7 +257,7 @@ impl Builder {
             self.prev_yaw = None;
             return None;
         }
-        let fast = self.fast(now, scene, gimbal);
+        let fast = self.fast(now, scene, cameras);
         let period = if fast {
             Duration::from_secs_f64(1.0 / FAST_HZ)
         } else {
@@ -321,7 +317,21 @@ pub fn spawn(
         tracing::info!("ar_builder_disabled");
         return None;
     }
-    let runner = Runner::new(&cfg, run_dir, state, hub, load_roster, Instant::now());
+    let poses = Arc::new(PoseFeed::default());
+    tokio::spawn(
+        poses
+            .clone()
+            .run(camera_pose::socket_path(), Shutdown::new()),
+    );
+    let runner = Runner::new(
+        &cfg,
+        run_dir,
+        state,
+        hub,
+        load_roster,
+        poses,
+        Instant::now(),
+    );
     Some(tokio::spawn(run(runner)))
 }
 
@@ -340,6 +350,8 @@ struct Runner {
     hub: NavHub,
     builder: Builder,
     load_roster: RosterLoader,
+    /// Where each camera points, from the router.
+    poses: Arc<PoseFeed>,
     route: RouteLoader,
     roster: Vec<RosterCam>,
     roster_at: Option<Instant>,
@@ -354,6 +366,7 @@ impl Runner {
         state: StateIpcClient,
         hub: NavHub,
         load_roster: RosterLoader,
+        poses: Arc<PoseFeed>,
         now: Instant,
     ) -> Self {
         Self {
@@ -361,6 +374,7 @@ impl Runner {
             hub,
             builder: Builder::new(cfg.rate_hz),
             load_roster,
+            poses,
             route: RouteLoader::new(run_dir),
             roster: Vec::new(),
             roster_at: None,
@@ -402,13 +416,13 @@ impl Runner {
     }
 
     async fn build(&mut self, now: Instant, demand: &ViewDemand, at: Instant, snapshot: &Value) {
-        let gimbal = gimbal_of(snapshot);
         let yaw_deg = snapshot
             .get("attitude")
             .and_then(|a| f(a, "yaw"))
             .unwrap_or(0.0)
             .to_degrees();
-        let (cams, models) = cameras_from(&self.roster, gimbal, yaw_deg);
+        let at_ns = mono_ns_of(at);
+        let (cams, models) = cameras_from(&self.roster, |id| self.poses.at(id, at_ns), yaw_deg);
         publish_models(models);
         if !demand
             .cameras
@@ -416,8 +430,7 @@ impl Runner {
             .any(|l| l.contains("ar_route") || l.contains("ar_motion"))
         {
             self.route.clear();
-            self.builder
-                .step(now, demand, &SceneIn::default(), &cams, None);
+            self.builder.step(now, demand, &SceneIn::default(), &cams);
             return;
         }
         let fresh = |k| {
@@ -436,7 +449,7 @@ impl Runner {
             pilot.as_ref(),
             follow.as_ref(),
         );
-        if let Some(frame) = self.builder.step(now, demand, &scene, &cams, gimbal) {
+        if let Some(frame) = self.builder.step(now, demand, &scene, &cams) {
             let ts = frame
                 .get("ts_ms")
                 .and_then(Value::as_i64)

@@ -34,7 +34,8 @@ impl RealHost {
         };
         let skill_id = str_arg(args, "skill_id").ok_or_else(|| bad_args("skill_id is required"))?;
         let kind = str_arg(args, "kind").unwrap_or("motion");
-        Ok(pilot.acquire(plugin_id, skill_id, kind).await)
+        let activated_ms = self.activated_ms(plugin_id);
+        Ok(pilot.acquire(plugin_id, skill_id, kind, activated_ms).await)
     }
 
     pub(super) fn serve_flight_lease_release(

@@ -11,11 +11,11 @@ use super::startup::ProxyPosture;
 use crate::aux_tee::TeeCounters;
 use crate::aux_uplink;
 use crate::aux_uplink_consumer::AuxUplinkConsumerCounters;
-use crate::connection::swarm_setpoint::SwarmSetpointStatus;
+use crate::connection::swarm_setpoint::{self, SwarmSetpointStatus};
 use crate::connection::FcConnection;
 use crate::frame_ingest::IngestCounters;
 use crate::param_cache::ParamCache;
-use crate::relayed::RelayedVehicle;
+use crate::relayed::RelayedVehicles;
 use crate::state::{firmware_family, VehicleState};
 
 /// Build the runtime extras the state snapshot carries on top of the vehicle
@@ -53,13 +53,15 @@ pub(super) async fn build_extras(
     aux_rpc_counters: Option<&AuxUplinkConsumerCounters>,
     swarm: Option<&Arc<SwarmSetpointStatus>>,
     uplink: Option<&aux_uplink::AuxUplinkSender>,
-    relayed_vehicle: Option<&Arc<StdMutex<RelayedVehicle>>>,
+    relayed_vehicle: Option<&Arc<StdMutex<RelayedVehicles>>>,
     proxy_posture: &ProxyPosture,
 ) -> Map<String, Value> {
-    // The cached param count and the map's change counter, read under one lock.
-    let (cached, param_generation) = {
+    // The cached param count, the map's change counter and the autopilot's return
+    // height, read under one lock.
+    let (cached, param_generation, return_alt_m) = {
         let pc = params.lock().await;
-        (pc.count(), pc.generation())
+        let height = swarm_setpoint::payload::return_alt_m(|name| pc.get(name));
+        (pc.count(), pc.generation(), height)
     };
     // The expected param count and the decoded autopilot code, read under one
     // lock. `autopilot` is the already-decoded HEARTBEAT discriminator (3 =
@@ -90,10 +92,28 @@ pub(super) async fn build_extras(
         "fc_streams_unsupported".into(),
         json!(fc.fc_streams_unsupported()),
     );
+    // The router's own commands (stream rates, banner, mode) the FC never
+    // acknowledged: a rising count is a link that loses frames.
+    extras.insert(
+        "fc_command_acks_missing".into(),
+        json!(fc.command_acks_missing()),
+    );
+    // Client frames that never reached the FC, per edge they arrived on.
+    extras.insert(
+        "client_frames_undelivered".into(),
+        fc.undelivered().to_value(),
+    );
     // Client flight-action frames dropped because this node is a visor.
     extras.insert(
         "visor_flight_frames_dropped".into(),
         json!(fc.visor_flight_frames_dropped()),
+    );
+    // Which client connection's sticks each vehicle takes, and the stick
+    // frames of the others dropped meanwhile.
+    extras.insert("stick_sources".into(), fc.stick_sources());
+    extras.insert(
+        "stick_frames_dropped".into(),
+        json!(fc.stick_frames_dropped()),
     );
     extras.insert("mavlink_alive".into(), json!(mavlink_alive));
     extras.insert(
@@ -114,10 +134,11 @@ pub(super) async fn build_extras(
         "injector_arbitration".into(),
         json!(fc.injector_arbitration_state()),
     );
-    // The FC answers signed on a link where it enforces signing, so the
-    // router's own unsigned frames (stream rates, the parameter sweep, swarm
-    // setpoints) are likely dropped. Null with no serial link to judge; false
-    // while the agent signs its own frames.
+    // The FC answers signed on a link where it enforces signing, so this
+    // node's own frames (stream rates, the parameter sweep, swarm setpoints,
+    // the control front's and the pilot's commands) are likely dropped. Null
+    // with no serial link to judge; false while the agent signs them with the
+    // key the FC uses.
     extras.insert(
         "agent_commands_unsigned_rejected_risk".into(),
         json!(fc.agent_commands_unsigned_rejected_risk()),
@@ -290,23 +311,33 @@ pub(super) async fn build_extras(
     // fleet view read one source of truth. Owned by `ados-video`, which stamps
     // the sidecar on every encoder profile apply; this republishes it.
     extras.insert("video_profile".into(), json!(video_profile()));
-    // The onboard-autonomy layer's two outputs. `ados-swarmbus` reads both out of
+    // The onboard-autonomy layer's outputs. `ados-swarmbus` reads them out of
     // this snapshot and folds them into the outgoing beacon, which is how a
     // neighbour and the operator screen learn which layer is ACTUALLY flying this
     // aircraft rather than which one it was commanded into. Absent (the swarm
-    // disabled, or no drone slot assigned) reads as the honest pre-Phase-5 state.
+    // disabled, or no drone slot assigned) reads as taking part in nothing.
     let (precedence, emergency) = match swarm {
         Some(s) => (s.precedence_wire(), s.emergency()),
         None => (ModePrecedence::Hold.as_wire(), false),
     };
+    let (behaviour, table_hash) = swarm.map(|s| s.membership()).unwrap_or_default();
     extras.insert(
-        crate::connection::swarm_setpoint::payload::EXTRA_PRECEDENCE.into(),
+        swarm_setpoint::payload::EXTRA_SWARM.into(),
+        json!({
+            "behaviour": behaviour,
+            "table_hash": (table_hash != 0).then_some(table_hash),
+            "return_alt_m": return_alt_m,
+            "return_layer_m": swarm.and_then(|s| s.return_layer_m()),
+        }),
+    );
+    extras.insert(
+        swarm_setpoint::payload::EXTRA_PRECEDENCE.into(),
         json!(precedence),
     );
     // A real JSON bool, not 0/1: the beacon builder reads a non-bool as false, and
     // for a safety flag that is the wrong direction to fail in.
     extras.insert(
-        crate::connection::swarm_setpoint::payload::EXTRA_EMERGENCY.into(),
+        swarm_setpoint::payload::EXTRA_EMERGENCY.into(),
         json!(emergency),
     );
     // Operator frames the ground station held because two linked aircraft

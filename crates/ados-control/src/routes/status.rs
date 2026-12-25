@@ -113,16 +113,10 @@ const IPC_ONLY_KEYS: [&str; 16] = [
 /// edges serve the LAN — so it answers "can a desktop ground station reach this
 /// node" whether or not a flight controller is attached.
 ///
-/// `swarm` is here for the same reason and is the strongest case of it: the swarm
-/// bus's counters (`beacons_tx` / `beacons_rx` / `beacons_bad_magic` /
-/// `beacons_bad_tag` / `beacons_stale_dropped` / `beacons_replayed` /
-/// `beacons_slot_conflict` / `neighbors_now`) describe the
-/// agent's own radio plane, and the node most likely to be diagnosed with them is a
-/// ground station — which never decodes a HEARTBEAT, so the gate would blank them
-/// permanently on exactly the node that needs them. The live table itself is served
-/// from `/run/ados/swarm.sock` via `GET /api/swarm/neighbors` rather than from this
-/// snapshot; the classification exists so folding the counters in alongside the aux
-/// counters is a producer-side change with nothing left to remember here.
+/// `swarm` is what this node takes part in (the behaviour, its table's hash) and
+/// the return heights its autopilot and its slot give it: configuration and the
+/// onboard layer's own word, not vehicle readings. The neighbour table itself is
+/// served from `/run/ados/swarm.sock` via `GET /api/swarm/neighbors`.
 ///
 /// `swarm_precedence` and `swarm_emergency` are here for a sharper version of the
 /// same reason. They are what the onboard-autonomy layer says about ITSELF — which
@@ -157,14 +151,25 @@ const IPC_ONLY_KEYS: [&str; 16] = [
 /// `proxy_lagged_frames` counts, per direct-GCS edge, the frames a slow
 /// consumer missed; on a ground station those are the relayed vehicle's.
 ///
+/// `stick_sources` names the client connection whose sticks each vehicle
+/// takes and `stick_frames_dropped` counts the other clients' stick frames;
+/// both describe who the router listens to, not the vehicle.
+///
+/// `client_frames_undelivered` counts, per client edge, the frames that never
+/// reached the flight controller, and `fc_command_acks_missing` the router's
+/// own commands it never acknowledged; both matter most while the FC link is
+/// failing.
+///
 /// Disjoint from [`IPC_ONLY_KEYS`] by construction; a test pins that.
-const AGENT_DIAGNOSTIC_KEYS: [&str; 27] = [
+const AGENT_DIAGNOSTIC_KEYS: [&str; 31] = [
     "agent_commands_unsigned_rejected_risk",
     "agent_signing",
     "aux_mavlink_tee",
     "aux_rpc",
     "aux_uplink_partial_dropped",
     "aux_uplink_queue_full_dropped",
+    "client_frames_undelivered",
+    "fc_command_acks_missing",
     "fc_reachable",
     "injector_arbitration",
     "ipc_mavlink_drops",
@@ -179,6 +184,8 @@ const AGENT_DIAGNOSTIC_KEYS: [&str; 27] = [
     "param_sweep_timed_out",
     "pilot_downlink",
     "proxy_lagged_frames",
+    "stick_frames_dropped",
+    "stick_sources",
     "swarm",
     "swarm_emergency",
     "swarm_precedence",

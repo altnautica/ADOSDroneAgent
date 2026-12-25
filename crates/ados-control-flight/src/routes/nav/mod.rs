@@ -5,9 +5,11 @@
 //!   each kind at most 20 Hz,
 //!   latest wins, plus `{kind: "follow_event", ts_ms, topic, data}` for
 //!   `follow.reacquired`, `follow.lost` and `follow.stopped`.
-//! * `GET /api/v1/nav/status[?view=<camera_id>:<layer,…>]`: the latest of
-//!   each kind as `{ts_ms, age_ms, data}`, `null` for a kind nothing has
-//!   published, plus `view_demand` (the union of the live view leases).
+//! * `GET /api/v1/nav/status[?view=<camera_id>:<layer,…>][&kinds=<kind,…>]`:
+//!   the latest of each kind as `{ts_ms, age_ms, data}`, `null` for a kind
+//!   nothing has published, `follow_event` (the newest one, with its `topic`),
+//!   plus `view_demand` (the union of the live view leases). `kinds` keeps
+//!   only the entries it names, for a client polling over a radio relay.
 //!
 //! Host modules publish the kinds `pilot`, `obstacles`, `ar`, `depth` and
 //! `surfaces` through [`NavHub::ingest_host`](ados_control_core::nav::NavHub::ingest_host).
@@ -57,14 +59,18 @@ pub struct NavStatusQuery {
     /// refreshes it; the per-camera kinds are narrowed to it.
     #[serde(default)]
     pub view: Option<String>,
+    /// The entries to answer with, comma-separated; absent means all of them.
+    #[serde(default)]
+    pub kinds: Option<String>,
 }
 
-/// `GET /api/v1/nav/status[?view=<camera_id>:<layer,…>]`.
+/// `GET /api/v1/nav/status[?view=<camera_id>:<layer,…>][&kinds=<kind,…>]`.
 pub async fn get_nav_status(
     State(state): State<AppState>,
     Query(query): Query<NavStatusQuery>,
 ) -> Json<Value> {
-    Json(state.nav.status_body_for(query.view.as_deref()))
+    let (view, kinds) = (query.view.as_deref(), query.kinds.as_deref());
+    Json(state.nav.status_body_of(view, kinds))
 }
 
 /// The `GET /api/v1/map/live` query.

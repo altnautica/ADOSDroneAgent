@@ -93,7 +93,7 @@ fn link_renders_the_wfb_card_trends_and_lora() {
 fn ground_station_shows_adapter_deltas_receiver_and_mesh() {
     let mut app = app_for("ground_station");
     let gs = |packets: u64| {
-        json!({"state": "active", "interface": "wlan1", "profile": "ground_station",
+        json!({"state": "connected", "interface": "wlan1", "profile": "ground_station",
                "adapters": [{"iface": "wlan1", "role": "rxtx", "rssi_dbm": [-50, -52],
                              "packets": packets, "lost": 3, "fec_rec": null}]})
     };
@@ -142,7 +142,7 @@ fn ground_station_shows_adapter_deltas_receiver_and_mesh() {
 fn a_counter_that_went_backwards_shows_no_delta() {
     let mut app = app_for("ground_station");
     let gs = |packets: u64| {
-        json!({"state": "active", "profile": "ground_station",
+        json!({"state": "connected", "profile": "ground_station",
                "adapters": [{"iface": "wlan1", "role": "rx", "packets": packets, "lost": 0}]})
     };
     land(&mut app, ResourceId::Wfb, gs(90_000));
@@ -156,7 +156,7 @@ fn a_counter_that_went_backwards_shows_no_delta() {
 fn leaving_the_tab_resets_counter_baselines() {
     let mut app = app_for("ground_station");
     let gs = |packets: u64| {
-        json!({"state": "active", "profile": "ground_station",
+        json!({"state": "connected", "profile": "ground_station",
                "adapters": [{"iface": "wlan1", "role": "rx", "packets": packets, "lost": 0}]})
     };
     land(&mut app, ResourceId::Wfb, gs(1000));
@@ -202,7 +202,7 @@ fn key_status_view_maps_each_state_and_hides_the_rest() {
 #[test]
 fn ground_station_card_shows_the_link_key_state() {
     let mut app = app_for("ground_station");
-    let gs = json!({"state": "active", "interface": "wlan1", "profile": "ground_station",
+    let gs = json!({"state": "connected", "interface": "wlan1", "profile": "ground_station",
                     "adapters": [{"iface": "wlan1", "role": "rx", "packets": 1, "lost": 0}]});
     land(&mut app, ResourceId::Wfb, gs);
     let text = draw(&mut app, 120, 40);

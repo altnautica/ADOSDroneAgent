@@ -3,6 +3,7 @@
 // proxy and against the real agent. Throws `ApiError` on any non-2xx.
 
 import { getApiKey } from "./api-key";
+import { withDeadline } from "./deadline";
 import { noteNodeTime } from "./node-clock";
 import { clearSession, getSession } from "./session";
 
@@ -94,11 +95,22 @@ export function raiseAuthChallenge(status: number): void {
   authChallengeHandler?.(status);
 }
 
+/** A request with no answer after this long fails with a `TimeoutError`. */
+export const API_TIMEOUT_MS = 8000;
+/** For a request the agent answers only after a system command, a service
+ *  restart or a role change: past the longest bound it puts on one (60 s). */
+export const SLOW_TIMEOUT_MS = 70_000;
+/** For a request that carries or fetches a whole package or model, or waits
+ *  for a radio bind (up to 5 minutes on the agent). */
+export const LONG_JOB_TIMEOUT_MS = 660_000;
+
 export interface FetchOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** JSON-encoded, except a FormData body, which is sent as multipart. */
   body?: unknown;
   signal?: AbortSignal;
+  /** The deadline for the whole answer; `API_TIMEOUT_MS` when omitted. */
+  timeoutMs?: number;
   skipAuthSignal?: boolean;
 }
 
@@ -111,7 +123,6 @@ export async function apiFetch<T = unknown>(
   const init: RequestInit = {
     method: opts.method ?? "GET",
     headers,
-    signal: opts.signal,
   };
 
   if (typeof FormData !== "undefined" && opts.body instanceof FormData) {
@@ -121,8 +132,11 @@ export async function apiFetch<T = unknown>(
     init.body = JSON.stringify(opts.body);
   }
 
-  const res = await fetch(path, init);
-  noteNodeTime(res);
+  const { res, text } = await withDeadline(opts.timeoutMs ?? API_TIMEOUT_MS, opts.signal, async (signal) => {
+    const answer = await fetch(path, { ...init, signal });
+    noteNodeTime(answer);
+    return { res: answer, text: await answer.text() };
+  });
 
   // Either credential suffices, so a 401 means a session we sent was not
   // accepted (expired or revoked by a PIN reset): drop it.
@@ -132,7 +146,6 @@ export async function apiFetch<T = unknown>(
   }
 
   let body: unknown = null;
-  const text = await res.text();
   if (text) {
     try {
       body = JSON.parse(text);

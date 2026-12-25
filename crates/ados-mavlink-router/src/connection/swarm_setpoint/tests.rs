@@ -1,5 +1,9 @@
 use super::*;
 use ados_swarm::geo::Ned;
+use ados_swarmbus::neighbors::NeighborTable;
+use ados_swarmbus::publish::neighbors_payload;
+
+mod config_block;
 
 #[test]
 fn a_setpoint_is_addressed_to_the_latched_autopilot_not_system_one() {
@@ -27,8 +31,7 @@ fn no_autopilot_identity_is_known_before_its_heartbeat() {
 #[test]
 fn the_status_block_round_trips_every_precedence_level() {
     let s = SwarmSetpointStatus::default();
-    // The default must be the honest pre-Phase-5 value, since the snapshot is
-    // published from tick zero.
+    // The default must be honest, since the snapshot is published from tick zero.
     assert_eq!(s.precedence_wire(), "hold");
     assert!(!s.emergency());
     for level in ModePrecedence::ARBITRATION_ORDER {
@@ -61,6 +64,31 @@ fn the_status_block_publishes_the_controller_counters() {
     assert_eq!(s.ticks_suppressed(), 3);
     assert_eq!(s.hard_engagements(), 2);
     assert!(s.emergency());
+}
+
+/// While the pilot refuses the layer's goals the beacon never says the swarm
+/// flies the vehicle; the next tick it accepts, it does again.
+#[test]
+fn a_refusing_pilot_stands_the_beacon_down_until_it_accepts() {
+    let s = SwarmSetpointStatus::default();
+    let member = (SwarmMode::Formation, 7);
+    let flying = || {
+        s.publish(ModePrecedence::Formation, true, Default::default());
+        s.set_membership(member);
+    };
+    for (why, level) in [
+        (SwarmRefusal::Operator, ModePrecedence::Operator),
+        (SwarmRefusal::Held, ModePrecedence::Hold),
+    ] {
+        flying();
+        s.refused(why);
+        assert_eq!(s.precedence_wire(), level.as_wire());
+        assert!(!s.emergency());
+        assert_eq!(s.membership(), (SwarmMode::Hold, 0));
+    }
+    flying();
+    assert_eq!(s.precedence_wire(), ModePrecedence::Formation.as_wire());
+    assert_eq!(s.membership(), member);
 }
 
 #[test]
@@ -129,39 +157,58 @@ fn replace(path: &Path, text: &str) {
     std::fs::rename(&tmp, path).unwrap();
 }
 
-const HOME: (f64, f64, f64) = (12.9716, 77.5946, 30.0);
+/// Latitude, longitude and altitude above mean sea level.
+const HOME: (f64, f64, f64) = (12.9716, 77.5946, 930.0);
 
 fn own_fresh() -> OwnState {
     OwnState {
-        slot: 0,
         lat_deg: HOME.0,
         lon_deg: HOME.1,
-        alt_rel_m: HOME.2,
-        vn: 0.0,
-        ve: 0.0,
-        vd: 0.0,
+        alt_rel_m: 30.0,
+        alt_msl_m: HOME.2,
         armed: true,
+        airborne: true,
         guided: true,
         fix_age: Some(Duration::ZERO),
+        ..OwnState::default()
     }
 }
 
-/// Slot 2, `north_m` metres north of `own_fresh`, at the same altitude.
-fn neighbour_north(north_m: f64) -> NeighborFix {
+/// The table a real bus on slot 1 publishes: slot 2 airborne `north_m` metres north
+/// of `own_fresh` at the same altitude, with whatever orders `issue` gave.
+fn table_with(north_m: f64, issue: impl FnOnce(&mut NeighborTable, Instant)) -> SwarmTable {
     use ados_swarm::{STATUS_ARMED, STATUS_GPS_OK, STATUS_GUIDED};
+    use ados_swarmbus::crypto::SenderNonce;
     let (lat, lon, alt) =
         ados_swarm::GeoOrigin::new(HOME.0, HOME.1, HOME.2).to_geo(Ned::new(north_m, 0.0, 0.0));
-    NeighborFix {
+    let now = Instant::now();
+    let mut table = NeighborTable::new(1);
+    table.set_fleet_key_bound(true);
+    let beacon = ados_swarmbus::SwarmBeacon {
         slot: 2,
-        lat_deg: lat,
-        lon_deg: lon,
-        alt_m: alt,
-        vn: 0.0,
-        ve: 0.0,
-        vd: 0.0,
+        lat: (lat * 1e7) as i32,
+        lon: (lon * 1e7) as i32,
+        alt_msl_dm: (alt * 10.0) as i32,
         status: STATUS_ARMED | STATUS_GUIDED | STATUS_GPS_OK,
-        sender_order: std::cmp::Ordering::Equal,
-    }
+        airborne: true,
+        ..Default::default()
+    };
+    let sender = SenderNonce {
+        prefix: [2; 8],
+        counter: 0,
+    };
+    table.record(beacon, sender, None, now);
+    issue(&mut table, now);
+    let ids = std::collections::BTreeMap::new();
+    serde_json::from_value(neighbors_payload(1, &table, &ids, now)).expect("the shared record")
+}
+
+/// The live controller for a config text.
+fn live(text: &str) -> LiveSwarm {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.yaml");
+    replace(&path, text);
+    LiveSwarm::new(load_swarm_config(&path))
 }
 
 const ENABLED_SLOT_1: &str = "swarm:\n  enabled: true\nvideo:\n  wfb:\n    fleet_slot: 1\n";
@@ -173,10 +220,11 @@ fn a_raised_separation_envelope_reaches_the_running_controller() {
     replace(&path, ENABLED_SLOT_1);
     let mut source = SwarmConfigSource::new(path.clone());
     let mut live = LiveSwarm::new(source.poll().expect("first poll reads"));
-    let near = [neighbour_north(6.0)];
+    let near = table_with(6.0, |_, _| {});
+    let near = Some((&near, Duration::ZERO));
 
     // 6 m is outside the default 4 m hard floor.
-    let before = live.tick(own_fresh(), &near, Instant::now());
+    let before = live.tick(own_fresh(), near, Instant::now());
     assert!(!before.emergency, "{before:?}");
 
     // The operator raises the envelope past the neighbour's distance.
@@ -187,9 +235,63 @@ fn a_raised_separation_envelope_reaches_the_running_controller() {
     );
     live.reconfigure(source.poll().expect("a rewritten file is re-read"));
 
-    let after = live.tick(own_fresh(), &near, Instant::now());
+    let after = live.tick(own_fresh(), near, Instant::now());
     assert!(after.emergency, "{after:?}");
     assert_eq!(after.precedence, ModePrecedence::HardSeparation);
+}
+
+/// The stop reaches the aircraft through the same table as the neighbours: it is
+/// told to stop, then nothing more is sent, and it holds however old the table is.
+#[test]
+fn a_fleet_stop_brakes_the_aircraft_and_then_silences_the_layer() {
+    let mut live = live(ENABLED_SLOT_1);
+    let stopped = table_with(60.0, |t, now| {
+        t.latch(true, 9, now);
+    });
+    let t0 = Instant::now();
+    let first = live.tick(own_fresh(), Some((&stopped, Duration::ZERO)), t0);
+    let sent = first.setpoint.expect("told to stop");
+    assert_eq!((sent.vn, sent.ve, sent.vd), (0.0, 0.0, 0.0));
+    let held = Duration::from_secs(60);
+    let later = live.tick(own_fresh(), Some((&stopped, held)), t0 + held);
+    assert_eq!(later.setpoint, None);
+    assert_eq!(later.suppressed, Some(ados_swarm::Suppression::Stopped));
+}
+
+/// A directive is flown by a node it names, and the beacon says which table.
+#[test]
+fn a_directive_off_the_bus_decides_what_the_node_takes_part_in() {
+    let mut live = live(
+        "swarm:\n  enabled: true\n  experimental_motion: true\n\
+             video:\n  wfb:\n    fleet_slot: 1\n",
+    );
+    let directed = |slots: &'static [u8]| {
+        table_with(60.0, move |t, now| {
+            let d = ados_swarm::Directive {
+                mode: SwarmMode::Formation,
+                formation: ados_swarm::FormationName::Line,
+                spacing_m: 12.0,
+                goal: None,
+                slots: slots.iter().copied().collect(),
+            };
+            t.direct(d, Duration::from_secs(60), 0, now).unwrap();
+        })
+    };
+    let status = SwarmSetpointStatus::default();
+    let now = Instant::now();
+    let table = directed(&[1, 2]);
+    live.tick(own_fresh(), Some((&table, Duration::ZERO)), now);
+    status.set_membership(live.controller.membership());
+    let (mode, hash) = status.membership();
+    assert_eq!(mode, SwarmMode::Formation);
+    assert_ne!(hash, 0);
+
+    let table = directed(&[2, 3]);
+    live.tick(own_fresh(), Some((&table, Duration::ZERO)), now);
+    assert_eq!(live.controller.membership(), (SwarmMode::Hold, 0));
+    // And a node standing down takes part in nothing.
+    status.stand_down_for_operator();
+    assert_eq!(status.membership(), (SwarmMode::Hold, 0));
 }
 
 #[test]
@@ -232,26 +334,12 @@ fn an_unchanged_file_is_not_reparsed() {
 }
 
 #[test]
-fn a_ground_station_slot_disqualifies_the_layer() {
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("config.yaml");
-    // Enabled, but no drone slot: slot 0 is the ground station.
-    std::fs::write(&cfg, "swarm:\n  enabled: true\n").unwrap();
-    assert!(!eligible(&load_swarm_config(&cfg)));
-    // With a slot assigned it is eligible.
-    std::fs::write(
-        &cfg,
-        "swarm:\n  enabled: true\nvideo:\n  wfb:\n    fleet_slot: 4\n",
-    )
-    .unwrap();
-    assert!(eligible(&load_swarm_config(&cfg)));
-}
-
-#[test]
 fn standing_down_clears_the_advertised_level() {
     let s = SwarmSetpointStatus::default();
     s.publish(ModePrecedence::HardSeparation, true, Default::default());
+    s.set_membership((SwarmMode::Flocking, 7));
     s.stand_down();
+    assert_eq!(s.membership(), (SwarmMode::Hold, 0));
     assert_eq!(s.precedence_wire(), "hold");
     assert!(!s.emergency());
 }
@@ -324,78 +412,6 @@ async fn a_visor_sends_no_setpoint_and_counts_no_client_refusal() {
         assert_eq!(read.is_ok(), sends, "{profile}");
         assert_eq!(fc.visor_flight_frames_dropped(), 0, "{profile}");
     }
-}
-
-fn write(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
-    let p = dir.join(name);
-    std::fs::write(&p, body).unwrap();
-    p
-}
-
-#[test]
-fn a_missing_file_or_block_is_the_default_not_an_error() {
-    let dir = tempfile::tempdir().unwrap();
-    assert_eq!(
-        load_swarm_config(&dir.path().join("absent.yaml")),
-        SwarmControlConfig::default()
-    );
-    let p = write(
-        dir.path(),
-        "other.yaml",
-        "video:\n  wfb:\n    channel: 149\n",
-    );
-    assert_eq!(load_swarm_config(&p), SwarmControlConfig::default());
-}
-
-#[test]
-fn the_block_is_read_verbatim() {
-    use ados_swarm::{FormationName, SwarmMode};
-    let dir = tempfile::tempdir().unwrap();
-    let p = write(
-        dir.path(),
-        "swarm.yaml",
-        "swarm:\n  enabled: true\n  mode: formation\n  default_formation: wedge\n  default_spacing: 15\n  flock:\n    cohesion: 25\n    alignment: 90\n    separation_gain: 200\n    radius_m: 45\n    neighbors: 3\n  separation:\n    radius_m: 12\n    hard_m: 5\n  tasks:\n    enabled: true\n",
-    );
-    let c = load_swarm_config(&p);
-    assert!(c.enabled);
-    assert_eq!(c.swarm_mode(), SwarmMode::Formation);
-    assert_eq!(c.formation_name(), FormationName::Wedge);
-    assert_eq!(c.spacing_m(), 15.0);
-    assert!(c.tasks.enabled);
-    let f = c.flock_tuning();
-    assert!((f.cohesion - 0.25).abs() < 1e-12);
-    assert!((f.alignment - 0.90).abs() < 1e-12);
-    assert!((f.separation.gain - 2.0).abs() < 1e-12);
-    assert_eq!(f.radius_m, 45.0);
-    assert_eq!(f.neighbors, 3);
-    assert_eq!(f.separation.radius_m, 12.0);
-    assert_eq!(f.separation.hard_m, 5.0);
-}
-
-#[test]
-fn a_partial_block_keeps_the_other_defaults() {
-    let dir = tempfile::tempdir().unwrap();
-    let p = write(
-        dir.path(),
-        "partial.yaml",
-        "swarm:\n  flock:\n    cohesion: 5\n",
-    );
-    let c = load_swarm_config(&p);
-    assert_eq!(c.flock.cohesion, 5);
-    assert_eq!(c.flock.alignment, 60, "untouched sibling keeps its default");
-    assert_eq!(c.separation.hard_m, 4);
-    assert_eq!(c.mode, "hold");
-}
-
-#[test]
-fn a_malformed_block_degrades_to_defaults_rather_than_panicking() {
-    let dir = tempfile::tempdir().unwrap();
-    let p = write(
-        dir.path(),
-        "bad.yaml",
-        "swarm:\n  flock:\n    cohesion: not-a-number\n",
-    );
-    assert_eq!(load_swarm_config(&p), SwarmControlConfig::default());
 }
 
 /// Every controller tick lands in one of the two published counters.

@@ -38,7 +38,7 @@ fn answering_engine(
             let req = Envelope::from_msgpack(&cmd.payload).expect("a request envelope");
             let _ = seen_tx.send(req.method.clone());
             server
-                .broadcast(response_envelope(Value::Map(vec![])).into())
+                .broadcast(response_envelope(&req.request_id, Value::Map(vec![])).into())
                 .await;
         }
     });
@@ -177,14 +177,14 @@ fn deliver_envelope(descriptor: &[u8]) -> Vec<u8> {
     encode_frame(&body, PLUGIN_MAX_FRAME).unwrap()
 }
 
-fn response_envelope(request_kind: Value) -> Vec<u8> {
+fn response_envelope(request_id: &str, args: Value) -> Vec<u8> {
     let env = Envelope {
         version: PROTOCOL_VERSION,
         kind: "response".to_string(),
         method: "response".to_string(),
         capability: String::new(),
-        args: request_kind,
-        request_id: "vis-1".to_string(),
+        args,
+        request_id: request_id.to_string(),
         token: String::new(),
         error: None,
     };
@@ -260,8 +260,7 @@ async fn detection_batches_fan_out_to_a_subscriber() {
     let batch = DetectionBatch {
         v: VISION_DETECTION_VERSION,
         ts_sensor_ms: None,
-        hfov_deg: None,
-        mount_pitch_deg: None,
+        camera_pose: None,
         model_id: "m".into(),
         camera_id: "uvc-0".into(),
         frame_id: 1,
@@ -286,48 +285,144 @@ async fn detection_batches_fan_out_to_a_subscriber() {
 #[tokio::test]
 async fn request_returns_the_engine_response_args() {
     let path = temp_sock("request");
-    let (server, _inbound) = IpcBroadcast::bind(&path, 256, false, None).await.unwrap();
+    let (server, inbound) = IpcBroadcast::bind(&path, 256, false, Some(16))
+        .await
+        .unwrap();
+    let mut inbound = inbound.unwrap();
 
     let client = connected_client(&path).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    // The engine answers the next request with a fixed response.
     let result = Value::Map(vec![(Value::from("registered"), Value::Boolean(true))]);
-    server
-        .broadcast(response_envelope(result.clone()).into())
-        .await;
-
     let args = Value::Map(vec![(Value::from("model_id"), Value::from("m1"))]);
-    let got = client.register_model(&args).await.unwrap();
-    assert_eq!(got, result);
+    let (got, ()) = tokio::join!(client.register_model(&args), async {
+        let req = next_request(&mut inbound).await;
+        server
+            .broadcast(response_envelope(&req.request_id, result.clone()).into())
+            .await;
+    });
+    assert_eq!(got.unwrap(), result);
+}
+
+/// The next request the host put on the wire.
+async fn next_request(
+    inbound: &mut tokio::sync::mpsc::Receiver<ados_protocol::ipc::InboundCommand>,
+) -> Envelope {
+    let cmd = tokio::time::timeout(Duration::from_secs(2), inbound.recv())
+        .await
+        .expect("a host request within timeout")
+        .expect("the host is connected");
+    Envelope::from_msgpack(&cmd.payload).expect("a request envelope")
+}
+
+#[tokio::test]
+async fn answers_out_of_order_each_reach_the_call_that_asked() {
+    let path = temp_sock("out-of-order");
+    let (server, inbound) = IpcBroadcast::bind(&path, 256, false, Some(16))
+        .await
+        .unwrap();
+    let mut inbound = inbound.unwrap();
+    let client = connected_client(&path).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    // A slow inference is asked first and answered last.
+    let (no_args, named) = (Value::Map(vec![]), |n: &str| Value::from(n));
+    let (inferred, leased, ()) = tokio::join!(
+        client.infer(&no_args),
+        client.request_detection(&no_args),
+        async {
+            let (a, b) = (
+                next_request(&mut inbound).await,
+                next_request(&mut inbound).await,
+            );
+            assert_ne!(a.request_id, b.request_id);
+            for req in [b, a] {
+                server
+                    .broadcast(response_envelope(&req.request_id, named(&req.method)).into())
+                    .await;
+            }
+        }
+    );
+    assert_eq!(inferred.unwrap(), named(methods::INFER));
+    assert_eq!(leased.unwrap(), named(methods::REQUEST_DETECTION));
+}
+
+#[tokio::test]
+async fn a_call_cut_short_leaves_its_answer_to_nobody() {
+    let path = temp_sock("cut-short");
+    let (server, inbound) = IpcBroadcast::bind(&path, 256, false, Some(16))
+        .await
+        .unwrap();
+    let mut inbound = inbound.unwrap();
+    let client = std::sync::Arc::new(connected_client(&path).await);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    // A plugin exits while its inference is pending.
+    let caller = std::sync::Arc::clone(&client);
+    let gone = tokio::spawn(async move { caller.infer(&Value::Map(vec![])).await });
+    let cut = next_request(&mut inbound).await;
+    gone.abort();
+    let _ = gone.await;
+
+    // The late answer arrives before the next caller's own.
+    let args = Value::Map(vec![]);
+    let (got, ()) = tokio::join!(client.designate_track(&args), async {
+        let next = next_request(&mut inbound).await;
+        for (id, body) in [(&cut.request_id, "late"), (&next.request_id, "own")] {
+            server
+                .broadcast(response_envelope(id, Value::from(body)).into())
+                .await;
+        }
+    });
+    assert_eq!(got.unwrap(), Value::from("own"));
+}
+
+#[tokio::test]
+async fn an_engine_that_goes_away_fails_the_calls_it_never_answered() {
+    let path = temp_sock("gone");
+    let (server, inbound) = IpcBroadcast::bind(&path, 256, false, Some(16))
+        .await
+        .unwrap();
+    let mut inbound = inbound.unwrap();
+    let client = connected_client(&path).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let args = Value::Map(vec![]);
+    let (got, ()) = tokio::join!(client.infer(&args), async {
+        next_request(&mut inbound).await;
+        drop(server);
+    });
+    assert_eq!(got, Err(VisionRpcError("vision engine closed".to_string())));
 }
 
 #[tokio::test]
 async fn engine_error_surfaces_as_rpc_error() {
     let path = temp_sock("error");
-    let (server, _inbound) = IpcBroadcast::bind(&path, 256, false, None).await.unwrap();
+    let (server, inbound) = IpcBroadcast::bind(&path, 256, false, Some(16))
+        .await
+        .unwrap();
+    let mut inbound = inbound.unwrap();
 
     let client = connected_client(&path).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let env = Envelope {
-        version: PROTOCOL_VERSION,
-        kind: "response".to_string(),
-        method: "response".to_string(),
-        capability: String::new(),
-        args: Value::Map(vec![]),
-        request_id: "vis-1".to_string(),
-        token: String::new(),
-        error: Some("model not found".to_string()),
-    };
-    let body = env.to_msgpack().unwrap();
-    server
-        .broadcast(encode_frame(&body, PLUGIN_MAX_FRAME).unwrap().into())
-        .await;
-
     let args = Value::Map(vec![(Value::from("model_id"), Value::from("missing"))]);
-    let err = client.infer(&args).await.unwrap_err();
-    assert_eq!(err, VisionRpcError("model not found".to_string()));
+    let (got, ()) = tokio::join!(client.infer(&args), async {
+        let env = Envelope {
+            version: PROTOCOL_VERSION,
+            kind: "response".to_string(),
+            method: "response".to_string(),
+            capability: String::new(),
+            args: Value::Map(vec![]),
+            request_id: next_request(&mut inbound).await.request_id,
+            token: String::new(),
+            error: Some("model not found".to_string()),
+        };
+        let body = env.to_msgpack().unwrap();
+        server
+            .broadcast(encode_frame(&body, PLUGIN_MAX_FRAME).unwrap().into())
+            .await;
+    });
+    assert_eq!(got, Err(VisionRpcError("model not found".to_string())));
 }
 
 #[tokio::test]
@@ -398,25 +493,29 @@ async fn a_refused_arm_is_retried_by_the_concurrent_second_subscriber() {
 #[tokio::test]
 async fn a_frame_push_with_no_subscriber_is_dropped_before_the_decode() {
     let path = temp_sock("idle-fanout");
-    let (server, _inbound) = IpcBroadcast::bind(&path, 256, false, None).await.unwrap();
+    let (server, inbound) = IpcBroadcast::bind(&path, 256, false, Some(16))
+        .await
+        .unwrap();
+    let mut inbound = inbound.unwrap();
 
     let client = connected_client(&path).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
     // A push arriving while no plugin holds a receiver, then a response.
     // The reader must stay on the wire: dropping the push must not consume
-    // or reorder the response behind it.
+    // the response behind it.
     server
         .broadcast(deliver_envelope(b"not-a-descriptor").into())
         .await;
     let result = Value::Map(vec![(Value::from("registered"), Value::Boolean(true))]);
-    server
-        .broadcast(response_envelope(result.clone()).into())
-        .await;
-
     let args = Value::Map(vec![(Value::from("model_id"), Value::from("m1"))]);
-    let got = client.register_model(&args).await.unwrap();
-    assert_eq!(got, result);
+    let (got, ()) = tokio::join!(client.register_model(&args), async {
+        let req = next_request(&mut inbound).await;
+        server
+            .broadcast(response_envelope(&req.request_id, result.clone()).into())
+            .await;
+    });
+    assert_eq!(got.unwrap(), result);
 }
 
 #[tokio::test]
@@ -441,7 +540,7 @@ async fn a_first_embeddings_request_resubscribes_the_detection_push_with_them() 
             };
             let _ = seen_tx.send((req.method.clone(), embeddings));
             answering
-                .broadcast(response_envelope(Value::Map(vec![])).into())
+                .broadcast(response_envelope(&req.request_id, Value::Map(vec![])).into())
                 .await;
         }
     });

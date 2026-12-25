@@ -4,7 +4,7 @@
 // workstation), so the Network panel only calls them once it knows the node is
 // a ground station.
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 
 // /api/v1/ground-station/network — the aggregate uplink matrix. Each leg is the
 // agent's own report; `active_uplink` is the daemon's authoritative selection.
@@ -90,7 +90,7 @@ export function getGsNetwork() {
 export function setUplinkPriority(priority: string[]) {
   return apiFetch<UplinkPriorityResult>(
     "/api/v1/ground-station/network/priority",
-    { method: "PUT", body: { priority } },
+    { method: "PUT", timeoutMs: SLOW_TIMEOUT_MS, body: { priority } },
   );
 }
 
@@ -99,6 +99,6 @@ export function setUplinkPriority(priority: string[]) {
 export function setShareUplink(enabled: boolean) {
   return apiFetch<ShareUplinkResult>(
     "/api/v1/ground-station/network/share_uplink",
-    { method: "PUT", body: { enabled } },
+    { method: "PUT", timeoutMs: SLOW_TIMEOUT_MS, body: { enabled } },
   );
 }

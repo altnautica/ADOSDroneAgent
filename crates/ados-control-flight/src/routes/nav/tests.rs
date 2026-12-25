@@ -202,6 +202,41 @@ async fn follow_events_fan_out_as_discrete_frames() {
     assert_eq!(hub.status_body()["follow"], Value::Null);
 }
 
+#[test]
+fn a_poller_reads_the_newest_follow_event_with_its_topic() {
+    let hub = NavHub::new();
+    assert_eq!(hub.status_body()["follow_event"], Value::Null);
+    hub.ingest(TOPIC_FOLLOW_LOST, FOLLOW_ME_ID, 5, json!({"track_id": 3}));
+    hub.ingest(
+        "follow.stopped",
+        FOLLOW_ME_ID,
+        9,
+        json!({"reason": "link-loss"}),
+    );
+    let event = &hub.status_body()["follow_event"];
+    assert_eq!(event["topic"], "follow.stopped");
+    assert_eq!(event["ts_ms"], 9);
+    assert_eq!(event["data"]["reason"], "link-loss");
+    assert!(event["age_ms"].as_u64().is_some());
+}
+
+#[test]
+fn a_poller_naming_kinds_gets_only_those() {
+    let hub = NavHub::new();
+    hub.ingest(TOPIC_POSE, NAVIGATION_ID, 1, json!({"n": 1}));
+    hub.ingest(
+        TOPIC_FOLLOW_STATE,
+        FOLLOW_ME_ID,
+        2,
+        json!({"phase": "idle"}),
+    );
+    let body = hub.status_body_of(None, Some("follow,follow_event"));
+    let mut names: Vec<_> = body.as_object().unwrap().keys().cloned().collect();
+    names.sort();
+    assert_eq!(names, ["follow", "follow_event"]);
+    assert_eq!(body["follow"]["data"]["phase"], "idle");
+}
+
 // -- live map --------------------------------------------------------------
 
 #[test]

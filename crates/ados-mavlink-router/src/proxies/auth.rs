@@ -156,20 +156,16 @@ impl WsProxyAuth {
     /// - otherwise, on an UNPAIRED node it is admitted only when enforcement
     ///   is off (observe-only), and on a PAIRED node never.
     ///
-    /// `local` is the address the peer reached (see
-    /// [`ados_protocol::pairing_posture::classify_caller`]); a private-LAN peer
-    /// is a lifeline only when that is the agent's own AP or USB address.
+    /// The local address and interface in `arrival` decide a lifeline (see
+    /// [`ados_protocol::pairing_posture::Arrival`]): a private-LAN peer is one
+    /// only when it reached the agent's own AP or USB address.
     /// An unreadable pairing file is treated like a paired node with no key:
     /// only the on-box operator is admitted, whatever the flags say.
-    pub fn classify(
-        &self,
-        peer: std::net::IpAddr,
-        local: Option<std::net::IpAddr>,
-    ) -> (bool, Access) {
+    pub fn classify(&self, arrival: &Arrival) -> (bool, Access) {
         let pairing = self.current();
         let access = direct_access(
             &pairing,
-            classify_caller(Some(peer), local, |_| false, &own_tailnet_addrs()),
+            classify_caller(arrival, |_| None, &own_tailnet_addrs()),
             None,
         );
         let admit = match (access, &pairing) {
@@ -207,23 +203,24 @@ impl WsProxyAuth {
         (admit, access)
     }
 
-    /// Decide a WebSocket handshake from its peer address and headers: classify
-    /// the caller (a forwarding header makes it remote), read the presented key
-    /// and the offered subprotocols, then [`Self::should_admit`].
+    /// Decide a WebSocket handshake from how it arrived and its headers:
+    /// classify the caller (a forwarding header, or a page from another site on
+    /// loopback, makes it remote), read the presented key and the offered
+    /// subprotocols, then [`Self::should_admit`].
+    ///
+    /// CORS does not cover WebSockets, so this is the only check between a
+    /// website open on the node's own computer and the flight controller.
     pub(super) fn handshake_decision(
         &self,
-        peer: std::net::IpAddr,
-        local: Option<std::net::IpAddr>,
-        headers: &tokio_tungstenite::tungstenite::http::HeaderMap,
+        arrival: &Arrival,
+        headers: &HeaderMap,
     ) -> (bool, Access) {
-        let caller = classify_caller(
-            Some(peer),
-            local,
-            |h| headers.contains_key(h),
-            &own_tailnet_addrs(),
-        );
         let presented = headers.get(WS_KEY_HEADER).and_then(|v| v.to_str().ok());
-        self.should_admit(caller, presented, &offered_subprotocols(headers))
+        self.should_admit(
+            handshake_caller(arrival, headers),
+            presented,
+            &offered_subprotocols(headers),
+        )
     }
 
     /// What a live WebSocket session needs to re-check its admission: the
@@ -233,17 +230,11 @@ impl WsProxyAuth {
     /// that posture is unchanged.
     pub(super) fn ws_session(
         &self,
-        peer: std::net::IpAddr,
-        local: Option<std::net::IpAddr>,
-        headers: &tokio_tungstenite::tungstenite::http::HeaderMap,
+        arrival: &Arrival,
+        headers: &HeaderMap,
         access: Access,
     ) -> WsSession {
-        let caller = classify_caller(
-            Some(peer),
-            local,
-            |h| headers.contains_key(h),
-            &own_tailnet_addrs(),
-        );
+        let caller = handshake_caller(arrival, headers);
         let key = headers
             .get(WS_KEY_HEADER)
             .and_then(|v| v.to_str().ok())
@@ -269,6 +260,25 @@ impl WsProxyAuth {
             Access::Unauthorized => !self.enforce,
         }
     }
+}
+
+/// Whether a handshake addresses this node by one of its own names. A
+/// forwarded one carries the name its proxy was reached by, and is classified
+/// as remote, so it needs a credential whatever that name is.
+pub(super) fn handshake_host_accepted(arrival: &Arrival, headers: &HeaderMap) -> bool {
+    FORWARDED_HEADERS.iter().any(|h| headers.contains_key(*h))
+        || host_is_own(
+            headers.get_all(HOST).iter().map(HeaderValue::as_bytes),
+            arrival.local,
+        )
+}
+
+fn handshake_caller(arrival: &Arrival, headers: &HeaderMap) -> CallerClass {
+    classify_caller(
+        arrival,
+        |h| headers.get(h).map(HeaderValue::as_bytes),
+        &own_tailnet_addrs(),
+    )
 }
 
 /// Map an access decision to the provenance the send path records.
@@ -304,11 +314,11 @@ pub(super) enum RawEdge {
 pub(super) fn admit_raw_peer(
     auth: &ProxyAuth,
     peer: std::net::IpAddr,
-    local: Option<std::net::IpAddr>,
+    arrival: &Arrival,
     port: u16,
     edge: RawEdge,
 ) -> Option<ClientOrigin> {
-    let (origin, access) = raw_peer_verdict(auth, peer, local);
+    let (origin, access) = raw_peer_verdict(auth, arrival);
     if access != Access::Accept {
         log_unauthorized_raw_peer(port, peer, origin.is_some(), edge, 0);
     }
@@ -320,10 +330,9 @@ pub(super) fn admit_raw_peer(
 /// address and rate-limits the log itself.
 pub(super) fn raw_peer_verdict(
     auth: &ProxyAuth,
-    peer: std::net::IpAddr,
-    local: Option<std::net::IpAddr>,
+    arrival: &Arrival,
 ) -> (Option<ClientOrigin>, Access) {
-    let (admit, access) = auth.classify(peer, local);
+    let (admit, access) = auth.classify(arrival);
     (admit.then(|| origin_of(access)), access)
 }
 

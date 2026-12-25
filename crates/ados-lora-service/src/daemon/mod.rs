@@ -40,17 +40,16 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(5);
 const BRIDGE_RETRY_INTERVAL: Duration = Duration::from_secs(15);
 /// A status report about the last node heard rides every fourth beacon.
 const STATUS_EVERY: u64 = 4;
-/// Where a trusted wall clock is announced: systemd-timesyncd's marker, or
-/// the agent clock service reporting a GNSS-locked timebase.
-const TIMESYNC_MARKER: &str = "/run/systemd/timesync/synchronized";
 
 /// The binary entry point.
 pub fn run() -> std::process::ExitCode {
     serve()
 }
 
+/// Whether the wall clock is right: set from a time source, or reported by the
+/// agent clock service as locked to GNSS.
 fn utc_trusted() -> bool {
-    if Path::new(TIMESYNC_MARKER).is_file() {
+    if ados_protocol::wall_clock::established() {
         return true;
     }
     let clock = ados_protocol::sidecar::read_fresh::<Value>("clock", SystemTime::now());

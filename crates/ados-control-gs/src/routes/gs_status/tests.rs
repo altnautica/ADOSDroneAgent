@@ -23,7 +23,7 @@ fn link_view_of_an_absent_sidecar_is_the_disconnected_base() {
     // With no wfb-stats.json the view is the zero base with state "connecting".
     // The GS config carries no root wfb, so channel + tx_power are null.
     let dir = tempfile::tempdir().unwrap();
-    let view = link_view_from(&dir.path().join("wfb-stats.json"));
+    let view = link_view_from(&dir.path().join("wfb-stats.json"), SystemTime::now());
     let want = json!({
         "rssi_dbm": null,
         "bitrate_mbps": null,
@@ -79,7 +79,7 @@ fn link_view_merges_the_live_snapshot_over_the_base() {
         "topology": "powered_hub",
     });
     std::fs::write(&stats, serde_json::to_string(&payload).unwrap()).unwrap();
-    let view = link_view_from(&stats);
+    let view = link_view_from(&stats, SystemTime::now());
     assert_eq!(view["rssi_dbm"], json!(-51));
     assert_eq!(view["bitrate_kbps"], json!(5740));
     assert_eq!(view["bitrate_mbps"], json!(5.74));
@@ -102,6 +102,29 @@ fn link_view_merges_the_live_snapshot_over_the_base() {
     // The declared power path rides through, so the panel's brownout warning
     // reads the radio's own topology instead of assuming host VBUS.
     assert_eq!(view["topology"], json!("powered_hub"));
+
+    // The radio service died: its identity stays, its readings do not.
+    let stale = link_view_from(&stats, later_than_the_window());
+    assert_eq!(stale["state"], json!("stale"));
+    assert_eq!(stale["channel"], json!(149));
+    assert_eq!(stale["topology"], json!("powered_hub"));
+    for key in [
+        "rssi_dbm",
+        "bitrate_kbps",
+        "bitrate_mbps",
+        "fec_recovered",
+        "fec_lost",
+        "packets_received",
+        "packets_lost",
+        "packets_all",
+        "decrypt_errors",
+        "loss_percent",
+        "link_diag",
+        "snr_db",
+        "mcs_index",
+    ] {
+        assert_eq!(stale[key], Value::Null, "{key} outlived its writer");
+    }
 }
 
 #[test]
@@ -590,7 +613,7 @@ fn status_golden_fixture_for_an_idle_direct_gs() {
             "battery_pct": Value::Null,
             "gps_sats": Value::Null,
         },
-        "link": link_view_from(&absent_stats),
+        "link": link_view_from(&absent_stats, SystemTime::now()),
         "gcs": {"clients": [], "pic_id": Value::Null},
         // The idle-GS network view: the resolved SSID with the AP unit down
         // (ap_ip gated to null), composed from the pure seam so the fixture

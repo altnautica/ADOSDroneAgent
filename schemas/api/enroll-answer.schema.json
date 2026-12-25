@@ -3,7 +3,7 @@
   "description": "`POST /api/mavlink/signing/enroll-fc` on success: the key went out twice.\n`key_id` is the first 8 hex chars of sha256(key), never the key;\n`enrolled_at` is ISO-8601 UTC at seconds precision.",
   "properties": {
     "agent_holds_key": {
-      "description": "The agent kept the key for its own frames (`mavlink.agent_signing`).",
+      "description": "The node has the new key for its own frames, and signs with it once the\nFC does. False with a verified enrollment, it holds no key any more.",
       "type": "boolean"
     },
     "enrolled_at": {

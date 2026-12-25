@@ -10,17 +10,19 @@
 import { House, Pause, PlaneLanding, PlaneTakeoff } from "lucide-react";
 
 import { useNow } from "@/hooks/use-now";
-import { usePilot } from "@/hooks/use-pilot";
+import { useFreshPilot, usePilot } from "@/hooks/use-pilot";
 import { useSkillContext } from "@/hooks/use-skill-context";
 import { distanceFromHomeM, readoutParts, rowAgl } from "@/lib/bottom-row";
 import { leftColumnCaption } from "@/lib/cockpit-layout";
+import { isInstrumentStale } from "@/lib/hud-geometry";
 import { freshSensors } from "@/lib/sensor-words";
 import { FLIGHT_PX } from "@/lib/flight-layout";
 import { requestSkill } from "@/lib/skill-runner";
-import { BUILTIN_SKILL_BY_ID, resolveSkillState } from "@/lib/skills";
+import { BUILTIN_SKILL_BY_ID, builtinRoute, resolveSkillState } from "@/lib/skills";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 import builtinsJson from "@ados/web-shared/cockpit-spec/builtins.json";
 import { aglMarkText } from "@ados/web-shared/hud/chip-inputs.ts";
+import { landActionKeys } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { sensorRowWords } from "@ados/web-shared/hud/sensor-health.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
@@ -36,7 +38,8 @@ function builtinLabel(id: string): string {
   return builtinsJson.builtins.find((x) => x.id === id)?.label ?? id;
 }
 
-/** The left column: Take off (opens the Launch sheet) or Land, Return home,
+/** The left column: Take off (the Launch sheet when the pilot flies it, else
+ *  the flight controller's own take-off through its confirm) or Land, Return home,
  *  Pause. In portrait it lays out as a row. With `labels` each button carries
  *  its short spec label under the icon. */
 export function LeftColumn({ row = false, labels = false }: { row?: boolean; labels?: boolean }) {
@@ -52,6 +55,8 @@ export function LeftColumn({ row = false, labels = false }: { row?: boolean; lab
   const pauseState = resolveSkillState(pause, ctx);
   const takeoffState = resolveSkillState(takeoff, ctx);
   const caption = (id: string) => (labels ? leftColumnCaption(id) : undefined);
+  // A fixed-wing's Land may be a mission approach, or a return to circle.
+  const landWords = landActionKeys(useFreshPilot()?.landAction);
   return (
     <div
       className={cn("pointer-events-auto flex items-center", row ? "flex-row" : "flex-col")}
@@ -66,14 +71,14 @@ export function LeftColumn({ row = false, labels = false }: { row?: boolean; lab
           label={builtinLabel("takeoff")}
           caption={caption("takeoff")}
           testId="left-takeoff"
-          onPress={() => openSheet("launch")}
+          onPress={() => (builtinRoute(takeoff, ctx) === "pilot" ? openSheet("launch") : requestSkill(takeoff, ctx))}
           reason={takeoffState.enabled ? null : takeoffState.reason}
         />
       ) : (
         <ZoneButton
           icon={PlaneLanding}
-          label={builtinLabel("land")}
-          caption={caption("land")}
+          label={landWords ? specText(landWords.label) : builtinLabel("land")}
+          caption={labels && landWords ? specText(landWords.label) : caption("land")}
           testId="left-land"
           onPress={() => requestSkill(land, ctx)}
           reason={landState.enabled ? null : landState.reason}
@@ -136,14 +141,20 @@ function Readout({
 /** The bottom telemetry row: distance from home, height, horizontal and
  *  vertical speed, height above ground, then the flow and range words
  *  (`sensor-health.json`, each only when not absent); distance and height
- *  only where the row is short. A missing source reads a dash; the AGL from a
- *  stalled pilot dims to a dash and a stalled pilot's sensor words go. */
+ *  only where the row is short. A missing source reads a dash. Once the vehicle
+ *  telemetry goes stale every value dims to a dash, as the canvas instruments
+ *  do; the AGL from a stalled pilot dims to a dash and a stalled pilot's sensor
+ *  words go. */
 export function BottomRow({ short = false }: { short?: boolean }) {
-  const t = useFlightStore((s) => s.telemetry);
+  const live = useFlightStore((s) => s.live);
+  const lastLiveAt = useFlightStore((s) => s.lastLiveAt);
+  const telemetry = useFlightStore((s) => s.telemetry);
   const home = useFlightStore((s) => s.home);
   const pilot = usePilot();
   const follow = useNavStreamStore((s) => s.follow?.data ?? null);
-  const now = useNow(pilot ? 500 : null);
+  const now = useNow(500);
+  const stale = isInstrumentStale(useNow(500, "monotonic"), lastLiveAt, live);
+  const t = stale ? null : telemetry;
   const agl = rowAgl(pilot, follow ? { aglM: follow.aglM, aglSource: follow.aglSource } : null, now);
   const sensorWords = short ? [] : sensorRowWords(freshSensors(pilot, now));
   return (
@@ -154,12 +165,12 @@ export function BottomRow({ short = false }: { short?: boolean }) {
       data-testid="bottom-row"
       data-zone="bottom_row"
     >
-      <Readout label={specText("cockpit.readout.distance")} value={readoutParts("distance", distanceFromHomeM(t, home))} />
-      <Readout label={specText("cockpit.readout.height")} value={readoutParts("metres", t?.position?.alt_rel)} />
+      <Readout label={specText("cockpit.readout.distance")} value={readoutParts("distance", distanceFromHomeM(t, home))} dim={stale} />
+      <Readout label={specText("cockpit.readout.height")} value={readoutParts("metres", t?.position?.alt_rel)} dim={stale} />
       {!short ? (
         <>
-          <Readout label={specText("cockpit.readout.hspeed")} value={readoutParts("speed", t?.velocity?.groundspeed)} />
-          <Readout label={specText("cockpit.readout.vspeed")} value={readoutParts("speed", t?.velocity?.climb)} />
+          <Readout label={specText("cockpit.readout.hspeed")} value={readoutParts("speed", t?.velocity?.groundspeed)} dim={stale} />
+          <Readout label={specText("cockpit.readout.vspeed")} value={readoutParts("speed", t?.velocity?.climb)} dim={stale} />
           <Readout label={specText("cockpit.readout.agl")} value={readoutParts("metres", agl.m)} mark={aglMarkText(agl.mark)} dim={agl.stale} />
           {sensorWords.length > 0 ? (
             <span className="flex flex-col items-start gap-[3px] font-mono text-[length:var(--fs-type-label)] leading-none" data-testid="sensor-words">

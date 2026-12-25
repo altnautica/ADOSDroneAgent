@@ -50,7 +50,7 @@ use serde_json::{json, Map, Value};
 use ados_supervisor::config::VALID_ROLES;
 
 use crate::routes::gs_cmd::groundlink_cmd_roundtrip;
-use ados_control_core::config_store::{section, section_path, update_config};
+use ados_config::store::{section, section_path, update_config};
 use ados_control_core::state::AppState;
 
 mod merge;

@@ -100,6 +100,7 @@ fn ground_vectors_link_feedback() {
         bitrate_kbps: 7_850,
         has_measurement: true,
         target_slot: 2,
+        recovered_percent: None,
     };
     let deaf = LinkFeedback {
         loss_percent: 0.0,
@@ -110,6 +111,7 @@ fn ground_vectors_link_feedback() {
         bitrate_kbps: 0,
         has_measurement: false,
         target_slot: 1,
+        recovered_percent: None,
     };
     show("feedback_measured", &measured.encode());
     show("feedback_deaf", &deaf.encode());

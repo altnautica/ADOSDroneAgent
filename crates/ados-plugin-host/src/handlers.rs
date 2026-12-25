@@ -201,10 +201,12 @@ impl SharedTopics {
 /// by subscribing to a longer prefix, and cannot spoof them by publishing under
 /// one.
 pub fn may_deliver(subscriber_id: &str, event: &Event, shared: &SharedTopics) -> bool {
-    // The pilot's lease events belong to the one plugin the host stamped.
+    // The pilot's lease events belong to the one plugin the host stamped; its
+    // height above ground is for every subscriber.
     if event.topic.starts_with(FLIGHT_NAMESPACE) {
         return event.publisher_plugin_id == crate::vehicle_events::HOST_PUBLISHER
-            && crate::pilot_client::flight_event_for(subscriber_id, &event.payload);
+            && (event.topic == crate::pilot_client::HEIGHT_TOPIC
+                || crate::pilot_client::flight_event_for(subscriber_id, &event.payload));
     }
     if !event.topic.starts_with(PLUGIN_NAMESPACE) {
         return true;
@@ -227,16 +229,18 @@ pub const PUBLIC_TOPICS_FOR_SUBSCRIBE: &[&str] = &[
     "agent.shutdown",
 ];
 
-/// Host-published pilot lease topics: a `flight.motion` holder may subscribe,
-/// and each event reaches only the plugin it names.
+/// Host-published pilot topics: a plugin granted `flight.motion` may
+/// subscribe. A lease event reaches only the plugin it names; the height
+/// reaches every subscriber.
 pub const FLIGHT_TOPICS_FOR_SUBSCRIBE: &[&str] = &[
     crate::pilot_client::STICKS_TOPIC,
     crate::pilot_client::REVOKED_TOPIC,
     crate::pilot_client::GOAL_STATUS_TOPIC,
     crate::pilot_client::OVERHEAD_TOPIC,
+    crate::pilot_client::HEIGHT_TOPIC,
 ];
 
-/// Prefix of the host-only pilot lease topics.
+/// Prefix of the host-only pilot topics.
 const FLIGHT_NAMESPACE: &str = "flight.";
 
 /// Host-published topics under `plugin.`, each with the capability a plugin

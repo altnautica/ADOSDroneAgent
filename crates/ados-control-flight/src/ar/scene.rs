@@ -20,10 +20,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use ados_protocol::camera_pose::CameraPose;
 use serde_json::{json, Value};
 
 use super::geo::{waypoint_ned, Home};
-use super::project::{on_frame, Aim, Camera, Pose, View};
+use super::project::{on_frame, Camera, Pose, View};
 
 #[path = "scene_recovery.rs"]
 mod recovery;
@@ -106,37 +107,29 @@ pub struct CameraIn {
     pub id: String,
     pub frame_w: u32,
     pub frame_h: u32,
-    /// `None` when the roster has no field of view for it.
-    pub camera: Option<Camera>,
+    /// Its image, or why nothing can be drawn over it: `not_calibrated` (its
+    /// field of view or mount pitch is not set) or `no_camera_pose` (where it
+    /// points now is not known).
+    pub camera: Result<Camera, &'static str>,
 }
 
-/// The camera model for a roster row: `fov_deg` horizontal, tilt from the
-/// gimbal while `gimbal` is given (primary only), otherwise from
-/// `mount_pitch_deg` (negative looks down).
-pub fn camera_model(
+/// A camera's image from its pose, or why there is none.
+pub fn camera_image(
     frame_w: u32,
     frame_h: u32,
-    fov_deg: Option<f64>,
-    mount_pitch_deg: Option<f64>,
-    gimbal: Option<(f64, f64, bool)>,
-) -> Option<Camera> {
-    let hfov = fov_deg.filter(|f| *f > 1.0 && *f < 179.0)?.to_radians();
-    let aim = match gimbal {
-        Some((pitch_deg, yaw_deg, earth)) => Aim::Gimbal {
-            tilt_down: (-pitch_deg).to_radians(),
-            yaw: yaw_deg.to_radians(),
-            earth,
-        },
-        None => Aim::Body {
-            tilt_down: (-mount_pitch_deg.unwrap_or(0.0)).to_radians(),
-            yaw: 0.0,
-        },
-    };
-    Some(Camera {
+    pose: Option<CameraPose>,
+) -> Result<Camera, &'static str> {
+    let pose = pose.ok_or("no_camera_pose")?;
+    if !pose.calibrated {
+        return Err("not_calibrated");
+    }
+    if !pose.usable() {
+        return Err("no_camera_pose");
+    }
+    Ok(Camera {
         w: f64::from(frame_w.max(1)),
         h: f64::from(frame_h.max(1)),
-        hfov,
-        aim,
+        pose,
     })
 }
 
@@ -229,7 +222,9 @@ fn camera_items(
     layers: &BTreeSet<String>,
     approx: &mut bool,
 ) -> Vec<Value> {
-    let view = View::new(cam, pose);
+    let Some(view) = View::new(cam, pose) else {
+        return Vec::new();
+    };
     let mut items = Vec::new();
     let ground_d = scene.home.map_or(pose.ned[2] + 10.0, |h| h.ned[2]);
     let marker = Marker {
@@ -403,9 +398,9 @@ pub fn build(
             continue;
         }
         let (cam_reason, items) = match (cam.camera.as_ref(), scene.pose.as_ref()) {
-            (None, _) => (Some("no_fov"), Vec::new()),
+            (Err(why), _) => (Some(*why), Vec::new()),
             (_, None) => (Some("no_pose"), Vec::new()),
-            (Some(c), Some(pose)) => (None, camera_items(scene, pose, c, layers, &mut approx)),
+            (Ok(c), Some(pose)) => (None, camera_items(scene, pose, c, layers, &mut approx)),
         };
         out.insert(
             cam.id.clone(),

@@ -83,6 +83,10 @@ pub enum LifecycleError {
     Signature(#[from] SignatureError),
     #[error(transparent)]
     Supervisor(#[from] SupervisorError),
+    /// An automatic update was about to stop a running plugin while the
+    /// vehicle counts as armed.
+    #[error("vehicle_armed: a running plugin is not stopped while the vehicle is armed")]
+    VehicleArmed,
     #[error("state io error: {0}")]
     Io(#[from] std::io::Error),
 }

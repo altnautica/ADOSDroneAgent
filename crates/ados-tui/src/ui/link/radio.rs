@@ -84,11 +84,11 @@ fn video_receive_line(status: Option<&Value>, latency: Option<&Value>) -> String
 fn state_color(core: &Core, state: &str) -> Color {
     let t = &core.theme;
     match state {
-        "connected" | "active" => t.success(),
+        "connected" => t.success(),
         "degraded" | "searching" | "connecting" | "binding" | "auto_pairing" | "rf_unverified" => {
             t.warning()
         }
-        "stale" | "disabled" | "unknown" => t.muted(),
+        "stale" | "absent" | "unknown" => t.muted(),
         _ => t.error(),
     }
 }

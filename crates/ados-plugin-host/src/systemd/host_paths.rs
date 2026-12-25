@@ -1,9 +1,10 @@
 //! Render-time host lookups a plugin unit depends on: the flight-controller
 //! serial port to mask and the capture root to bind.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
-use crate::sandbox::configured_fc_serial_port;
+use crate::sandbox::{capture_root_bind, configured_fc_serial_port, fc_port_exclusion};
 
 /// The run-dir sidecar the plugin-host daemon records the router's live FC
 /// device in (the `fc_device` state extra), so every process that renders a
@@ -11,26 +12,24 @@ use crate::sandbox::configured_fc_serial_port;
 /// configured one.
 pub const FC_DEVICE_SIDECAR: &str = "plugin-fc-device";
 
-/// The flight-controller serial port to mask, resolved at render time from the
-/// run dir (`ADOS_RUN_DIR`) and the agent config (`ADOS_CONFIG`).
-pub(crate) fn fc_serial_port() -> Option<String> {
-    fc_serial_port_in(
-        &ados_protocol::paths::run_dir(),
-        &ados_protocol::paths::config_path(),
-    )
-}
-
-/// The host capture root to bind into a capture plugin, resolved at render
-/// time: the janitor's sidecar (`capture-storage` in the path registry, under
-/// the run dir), else the persisted `auto` choice, else the fallback root.
-pub(crate) fn capture_root() -> Option<String> {
-    Some(capture_root_in(
-        &ados_protocol::paths::run_dir(),
+/// The sandbox lines that depend on what this host has right now: the mask on
+/// the flight controller's serial port ([`fc_serial_port_in`]) and the bind of
+/// the capture root ([`capture_root_in`]). Resolved at render time from
+/// `run_dir` and the agent config (`ADOS_CONFIG`).
+pub(crate) fn host_path_directives(run_dir: &Path, granted: &BTreeSet<String>) -> Vec<String> {
+    let port = fc_serial_port_in(run_dir, &ados_protocol::paths::config_path());
+    let root = capture_root_in(
+        run_dir,
         Path::new(ados_config::capture_storage::STICKY_ROOT_FILE),
-    ))
+    );
+    let mut lines = fc_port_exclusion(granted, port.as_deref());
+    lines.extend(capture_root_bind(run_dir, granted, Some(&root)));
+    lines
 }
 
-/// [`capture_root`] against explicit locations, for tests.
+/// The host capture root to bind into a capture plugin: the janitor's sidecar
+/// (`capture-storage` in the path registry, under `run_dir`), else the
+/// persisted `auto` choice in `sticky`, else the fallback root.
 pub fn capture_root_in(run_dir: &Path, sticky: &Path) -> String {
     #[derive(serde::Deserialize)]
     struct Root {

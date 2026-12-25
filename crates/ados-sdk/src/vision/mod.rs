@@ -245,8 +245,7 @@ impl VisionClient {
         let batch = DetectionBatch {
             v: VISION_DETECTION_VERSION,
             ts_sensor_ms: None,
-            hfov_deg: None,
-            mount_pitch_deg: None,
+            camera_pose: None,
             model_id: model_id.to_string(),
             camera_id: frame.descriptor.camera_id.clone(),
             frame_id: frame.descriptor.frame_id,
@@ -364,6 +363,19 @@ impl VisionClient {
         detection: &Detection,
     ) -> Result<Value, ClientError> {
         self.ipc.vision_designate_track(camera_id, detection).await
+    }
+
+    /// Lock the tracker onto the operator's subject seen again after a loss.
+    ///
+    /// While this plugin holds the motion lease the engine keeps the subject's
+    /// estimate through the change of track (the reply's `continued` is true);
+    /// otherwise it designates as [`Self::designate_track`] does.
+    pub async fn continue_track(
+        &self,
+        camera_id: &str,
+        detection: &Detection,
+    ) -> Result<Value, ClientError> {
+        self.ipc.vision_continue_track(camera_id, detection).await
     }
 
     /// Keep the engine's detector running on `camera_id` for `hold` more (a

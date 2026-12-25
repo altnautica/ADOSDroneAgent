@@ -10,10 +10,12 @@
 //!
 //! Two paths:
 //!
-//! * Request/response: `register_model`, `infer`, `publish_detection` write one
-//!   request envelope toward the engine and read the matching response envelope.
-//!   Each call is serialized behind a connection mutex so concurrent plugin
-//!   callers do not interleave frames on the single socket.
+//! * Request/response: `register_model`, `infer`, `publish_detection` and the
+//!   rest send one request envelope toward the engine and wait for the response
+//!   that carries the same `request_id`. Calls from every plugin are in flight
+//!   together, so one waiting on a slow inference holds up no other. The
+//!   connection task alone writes the socket: a caller that goes away mid-call
+//!   can neither tear a frame nor leave its answer to the next caller.
 //! * Frame-descriptor push: a reader task drains the engine's `vision.deliver`
 //!   event envelopes and fans the descriptor bytes out on a broadcast channel.
 //!   Each subscribed plugin gets its own [`broadcast::Receiver`] from
@@ -32,21 +34,21 @@ mod conn;
 mod push;
 mod shared;
 
-use conn::{now_ms, run};
+use conn::run;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use ados_protocol::frame::{decode_len, HEADER_SIZE, PLUGIN_MAX_FRAME};
 use ados_protocol::framebus::methods;
-use ados_protocol::local_socket::OwnedReadHalf;
-use ados_protocol::local_socket::UnixStream;
+use ados_protocol::local_socket::{OwnedReadHalf, OwnedWriteHalf, UnixStream};
 use ados_protocol::plugin::{Envelope, PROTOCOL_VERSION};
 use rmpv::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{broadcast, mpsc, Mutex};
+use tokio::sync::{broadcast, mpsc, oneshot, Mutex};
 use tokio::task::JoinHandle;
 
 use push::{detection_batch_bytes, frame_descriptor_bytes, peek_push_kind, PushKind};
@@ -67,6 +69,18 @@ pub const VISION_RECONNECT_INTERVAL: Duration = Duration::from_secs(2);
 /// transient state, not a missing feature: the same call succeeds once the
 /// engine socket is back.
 pub const VISION_ENGINE_UNAVAILABLE: &str = "vision engine unavailable: not connected, retry";
+
+/// The longest a proxied request waits for the engine's answer. An engine that
+/// accepted a request and never answers it would otherwise hold the caller
+/// forever; loading a model is the slowest call and takes seconds.
+pub const VISION_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The error a request gets when the engine did not answer it within
+/// [`VISION_REQUEST_TIMEOUT`].
+pub const VISION_ENGINE_TIMEOUT: &str = "vision engine did not answer";
+
+/// Requests queued toward the socket before a caller waits for room.
+const REQUEST_QUEUE_DEPTH: usize = 64;
 
 /// A request the host proxies failed at the engine boundary. The body is the
 /// string the host surfaces to the plugin as the response envelope `error`.
@@ -89,9 +103,8 @@ impl std::error::Error for VisionRpcError {}
 /// envelopes) fan out on broadcast channels that outlive any one connection, so
 /// a plugin's receiver keeps receiving across an engine restart. Plugin
 /// requests (`register_model` / `infer` / `publish_detection` /
-/// `designate_track`) are written under a connection mutex and matched to the
-/// engine's in-order response; while disconnected they fail fast with
-/// [`VISION_ENGINE_UNAVAILABLE`].
+/// `designate_track`) are matched to the engine's responses by `request_id`;
+/// while disconnected they fail fast with [`VISION_ENGINE_UNAVAILABLE`].
 pub struct VisionClient {
     shared: Arc<Shared>,
     task: JoinHandle<()>,
@@ -99,10 +112,11 @@ pub struct VisionClient {
 
 /// State shared between the client handle and its connection task.
 struct Shared {
-    /// The live connection's request side, `None` while disconnected. The proxy
-    /// writes a request then awaits its response under this lock, so requests
-    /// are strictly one-at-a-time on the wire (the engine answers in order).
+    /// The live connection's request side, `None` while disconnected. Locked
+    /// only to read or replace it, never across a request.
     request: Mutex<Option<RequestChannel>>,
+    /// Numbers the requests of this client, so no two share a `request_id`.
+    next_request: AtomicU64,
     connected: AtomicBool,
     /// Frame-descriptor fanout: descriptor bytes pulled from the engine's
     /// `vision.deliver` pushes.
@@ -156,11 +170,44 @@ enum Push {
     Detections,
 }
 
-/// The request-side half: the socket writer plus the response receiver the
-/// reader feeds. Held behind the connection mutex.
+type Reply = Result<Value, String>;
+
+/// The requests sent on one connection and not answered yet, by `request_id`.
+#[derive(Clone, Default)]
+struct Pending(Arc<std::sync::Mutex<HashMap<String, oneshot::Sender<Reply>>>>);
+
+impl Pending {
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, oneshot::Sender<Reply>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Hand `reply` to the caller waiting on `id`. An answer nobody waits for
+    /// (its caller went away or timed out) is dropped.
+    fn resolve(&self, id: &str, reply: Reply) {
+        if let Some(tx) = self.map().remove(id) {
+            let _ = tx.send(reply);
+        }
+    }
+}
+
+/// Forgets a request when its caller stops waiting for it.
+struct Waiting {
+    pending: Pending,
+    id: String,
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.pending.map().remove(&self.id);
+    }
+}
+
+/// The request side of one connection: the frames the connection task writes,
+/// and the callers waiting on their answers.
+#[derive(Clone)]
 struct RequestChannel {
-    write_half: ados_protocol::local_socket::OwnedWriteHalf,
-    responses: mpsc::Receiver<Result<Value, String>>,
+    frames: mpsc::Sender<Vec<u8>>,
+    pending: Pending,
 }
 
 impl VisionClient {
@@ -176,6 +223,7 @@ impl VisionClient {
         let (detections, _drx) = broadcast::channel(VISION_FRAME_BROADCAST_DEPTH);
         let shared = Arc::new(Shared {
             request: Mutex::new(None),
+            next_request: AtomicU64::new(1),
             connected: AtomicBool::new(false),
             frames,
             detections,

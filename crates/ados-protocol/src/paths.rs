@@ -176,6 +176,7 @@ pub const API_INTERNAL_SOCK: &str = "api-internal.sock";
 pub const AUX_CMD_SOCK: &str = "aux-cmd.sock";
 pub const AUX_RPC_RESPONSES_SOCK: &str = "aux-rpc-responses.sock";
 pub const BUTTONS_SOCK: &str = "buttons.sock";
+pub const CAMERA_POSE_SOCK: &str = "camera-pose.sock";
 pub const CRSF_CMD_SOCK: &str = "crsf-cmd.sock";
 pub const GPIO_CMD_SOCK: &str = "gpio-cmd.sock";
 pub const GROUNDLINK_CMD_SOCK: &str = "groundlink-cmd.sock";
@@ -195,6 +196,7 @@ pub const RADIOD_SOCK: &str = "radiod.sock";
 pub const STATE_SOCK: &str = "state.sock";
 pub const SUPERVISOR_SOCK: &str = "supervisor.sock";
 pub const SWARM_SOCK: &str = "swarm.sock";
+pub const SWARM_CMD_SOCK: &str = "swarm-cmd.sock";
 pub const TUNNEL_CONFIG_CMD_SOCK: &str = "tunnel-config-cmd.sock";
 pub const VIDEO_CMD_SOCK: &str = "video-cmd.sock";
 pub const VIDEO_ENCODER_SOCK: &str = "video-encoder.sock";
@@ -218,8 +220,8 @@ pub const SIDECARS: &[SidecarPath] = &[
     SidecarPath { id: "mgmt-failover", path: "/run/ados/mgmt-failover.json", max_age_ms: Some(90000), writer: "ados-supervisor" },
     SidecarPath { id: "usb-rehome", path: "/run/ados/usb-rehome.json", max_age_ms: Some(600000), writer: "ados-supervisor" },
     SidecarPath { id: "wifi-powersave", path: "/run/ados/wifi-powersave.json", max_age_ms: Some(120000), writer: "ados-supervisor" },
-    SidecarPath { id: "wfb-pair-proof", path: "/var/lib/ados/wfb-pair-proof.json", max_age_ms: None, writer: "ados-radio, ados-groundlink" },
-    SidecarPath { id: "bind-state", path: "/run/ados/bind-state.json", max_age_ms: None, writer: "ados-radio" },
+    SidecarPath { id: "wfb-pair-proof", path: "/var/lib/ados/wfb-pair-proof.json", max_age_ms: None, writer: "ados-supervisor, ados-control" },
+    SidecarPath { id: "bind-state", path: "/run/ados/bind-state.json", max_age_ms: None, writer: "ados-supervisor" },
     SidecarPath { id: "wfb-adapters", path: "/run/ados/wfb-adapters.json", max_age_ms: None, writer: "ados-radio" },
     SidecarPath { id: "crsf-stats", path: "/run/ados/crsf-stats.json", max_age_ms: Some(10000), writer: "ados-crsf" },
     SidecarPath { id: "lora", path: "/run/ados/lora.json", max_age_ms: Some(10000), writer: "ados-lora" },
@@ -268,6 +270,7 @@ pub const SOCKETS: &[SocketPath] = &[
     SocketPath { id: "aux-cmd", path: "/run/ados/aux-cmd.sock", owner: "ados-radio", slow_client: None },
     SocketPath { id: "aux-rpc-responses", path: "/run/ados/aux-rpc-responses.sock", owner: "ados-control", slow_client: None },
     SocketPath { id: "buttons", path: "/run/ados/buttons.sock", owner: "ados-hid", slow_client: None },
+    SocketPath { id: "camera-pose", path: "/run/ados/camera-pose.sock", owner: "ados-mavlink-router", slow_client: Some(SlowClient::Evict) },
     SocketPath { id: "crsf-cmd", path: "/run/ados/crsf-cmd.sock", owner: "ados-crsf", slow_client: None },
     SocketPath { id: "gpio-cmd", path: "/run/ados/gpio-cmd.sock", owner: "ados-gpio", slow_client: None },
     SocketPath { id: "groundlink-cmd", path: "/run/ados/groundlink-cmd.sock", owner: "ados-groundlink", slow_client: None },
@@ -287,6 +290,7 @@ pub const SOCKETS: &[SocketPath] = &[
     SocketPath { id: "state", path: "/run/ados/state.sock", owner: "ados-mavlink-router", slow_client: None },
     SocketPath { id: "supervisor", path: "/run/ados/supervisor.sock", owner: "ados-supervisor", slow_client: None },
     SocketPath { id: "swarm", path: "/run/ados/swarm.sock", owner: "ados-swarmbus", slow_client: None },
+    SocketPath { id: "swarm-cmd", path: "/run/ados/swarm-cmd.sock", owner: "ados-swarmbus", slow_client: None },
     SocketPath { id: "tunnel-config-cmd", path: "/run/ados/tunnel-config-cmd.sock", owner: "ados-config-tunnel", slow_client: None },
     SocketPath { id: "video-cmd", path: "/run/ados/video-cmd.sock", owner: "ados-supervisor", slow_client: None },
     SocketPath { id: "video-encoder", path: "/run/ados/video-encoder.sock", owner: "ados-video", slow_client: None },
@@ -727,6 +731,11 @@ pub fn buttons_sock() -> PathBuf {
     resolve("/run/ados/buttons.sock")
 }
 
+/// `/run/ados/camera-pose.sock`, resolved under [`run_dir`].
+pub fn camera_pose_sock() -> PathBuf {
+    resolve("/run/ados/camera-pose.sock")
+}
+
 /// `/run/ados/crsf-cmd.sock`, resolved under [`run_dir`].
 pub fn crsf_cmd_sock() -> PathBuf {
     resolve("/run/ados/crsf-cmd.sock")
@@ -820,6 +829,11 @@ pub fn supervisor_sock() -> PathBuf {
 /// `/run/ados/swarm.sock`, resolved under [`run_dir`].
 pub fn swarm_sock() -> PathBuf {
     resolve("/run/ados/swarm.sock")
+}
+
+/// `/run/ados/swarm-cmd.sock`, resolved under [`run_dir`].
+pub fn swarm_cmd_sock() -> PathBuf {
+    resolve("/run/ados/swarm-cmd.sock")
 }
 
 /// `/run/ados/tunnel-config-cmd.sock`, resolved under [`run_dir`].

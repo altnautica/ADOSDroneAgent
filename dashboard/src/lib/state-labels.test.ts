@@ -25,7 +25,7 @@ describe("state codes read as words", () => {
   it("names service, WFB, GNSS, video, storage and LoRa states", () => {
     expect(serviceStateLabel("activating")).toBe("Starting");
     expect(serviceStateLabel("ACTIVE")).toBe("Running");
-    expect(wfbStateLabel("active")).toBe("Active");
+    expect(wfbStateLabel("connected")).toBe("Connected");
     expect(gnssFixLabel("rtk_fixed")).toBe("RTK fixed");
     expect(gnssFixLabel("3d")).toBe("3D fix");
     expect(gnssBaseLabel("fixed")).toBe("Fixed");

@@ -1,9 +1,9 @@
 //! The result dialog of `POST /api/v1/setup/apply`: one line per section.
 //!
 //! The reply is `{overall, sections: {<name>: {ok, message, data}},
-//! rolled_back: [<name>…]}`. `overall` is true only when every section sent
-//! succeeded; `rolled_back` names sections that succeeded and were then
-//! reverted because a later one failed.
+//! rolled_back: [<name>…], rollback_failed: {<name>: <reason>}}`. `overall` is
+//! true only when every section sent succeeded; `rolled_back` names sections
+//! undone because one failed, `rollback_failed` the ones still changed.
 
 use crate::rest::RestError;
 use serde_json::Value;
@@ -43,6 +43,12 @@ pub fn lines(body: &Value) -> Vec<(ToastKind, String)> {
     if let Some(rolled) = body.get("rolled_back").and_then(Value::as_array) {
         for name in rolled.iter().filter_map(Value::as_str) {
             out.push((ToastKind::Warn, format!("{name}: rolled back")));
+        }
+    }
+    if let Some(stuck) = body.get("rollback_failed").and_then(Value::as_object) {
+        for (name, why) in stuck {
+            let why = why.as_str().unwrap_or("unknown reason");
+            out.push((ToastKind::Error, format!("{name}: not rolled back: {why}")));
         }
     }
     out
@@ -95,7 +101,8 @@ mod tests {
                 "regulatory": {"ok": false, "message": "Unknown region XX", "data": {}},
                 "cloud": {"ok": true, "message": ""}
             },
-            "rolled_back": ["profile"]
+            "rolled_back": ["profile"],
+            "rollback_failed": {"wfb": "channel not restored (409)"}
         });
         let got = lines(&body);
         assert_eq!(got[0], (ToastKind::Error, "Not applied".to_string()));
@@ -108,11 +115,15 @@ mod tests {
             "regulatory: Unknown region XX".to_string()
         )));
         assert!(got.contains(&(ToastKind::Success, "cloud: ok".to_string())));
+        assert!(got.contains(&(ToastKind::Warn, "profile: rolled back".to_string())));
         assert_eq!(
             got.last(),
-            Some(&(ToastKind::Warn, "profile: rolled back".to_string()))
+            Some(&(
+                ToastKind::Error,
+                "wfb: not rolled back: channel not restored (409)".to_string()
+            ))
         );
-        assert_eq!(got.len(), 5);
+        assert_eq!(got.len(), 6);
         assert!(!succeeded(&body, "profile"));
     }
 

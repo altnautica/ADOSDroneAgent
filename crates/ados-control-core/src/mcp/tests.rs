@@ -175,7 +175,6 @@ fn reads_require_read() {
         "/api/params/RC1_MIN",
         "/api/services",
         "/api/wfb",
-        "/api/fleet/peers",
         "/api/mcp/status",
     ] {
         assert_eq!(route_scope(&Method::GET, p), Some(ScopeClass::Read), "{p}");

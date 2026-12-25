@@ -3,8 +3,8 @@
  * @description The moving obstacles the pilot tracks (`movers`) as every map
  * draws them and every status line counts them, the same on every surface:
  * a mark per mover in its kind's colour and shape (person a disc, vehicle a
- * square, anything else a triangle), an arrow to where it will be in
- * {@link MOVER_LEAD_S} on its velocity, a ring at its one-sigma uncertainty,
+ * square, aircraft a diamond, anything else a triangle), an arrow to where it
+ * will be in {@link MOVER_LEAD_S} on its velocity, a ring at its uncertainty,
  * faded once it was last measured over {@link MOVER_FADE_MS} ago; and the
  * line "Movers: 3 · nearest person 7.4 m".
  *
@@ -23,11 +23,13 @@ export const MOVER_FADE_MS = 1000;
 const STILL_MPS = 0.1;
 
 /** A person in the avoiding hue (the pilot keeps its distance), a vehicle in
- *  the blocked hue, anything else in the stale grey. */
+ *  the blocked hue, another aircraft in the swarm's, anything else in the
+ *  stale grey. */
 export const MOVER_KIND_COLOR: Readonly<Record<MoverKind, string>> = {
   person: tokens.state.avoiding,
   vehicle: tokens.state.blocked,
   unknown: tokens.state.stale,
+  aircraft: tokens.state.swarm,
 };
 
 /** One mover as a map draws it, in map NED metres. */

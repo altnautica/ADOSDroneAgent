@@ -6,7 +6,7 @@
 import { Crosshair, X } from "lucide-react";
 
 import { useNow } from "@/hooks/use-now";
-import { useSkillContext } from "@/hooks/use-skill-context";
+import { useShownDesignation } from "@/hooks/use-shown-designation";
 import { releaseTarget } from "@/lib/target-actions";
 import { isDesignated, isVideoLost } from "@/lib/target-overlay";
 import { HIT_AREA } from "@/lib/flight-layout";
@@ -27,13 +27,12 @@ const TONE: Record<ChipTone, string> = {
 };
 
 export function WhatsLockedChip({ multiStream, mainCameraId }: { multiStream: boolean; mainCameraId: string | null }) {
-  const designated = useNavStreamStore((s) => s.designated);
+  const designated = useShownDesignation(mainCameraId);
   const follow = useNavStreamStore((s) => s.follow);
   const event = useNavStreamStore((s) => s.event);
   const latest = useDetectionsStore((s) => s.latest);
   const byCamera = useDetectionsStore((s) => s.byCamera);
   const videoState = useFeedStore((s) => s.video.state);
-  const ctx = useSkillContext();
   const now = useNow(designated ? 250 : null);
   if (!designated) return null;
 
@@ -71,7 +70,7 @@ export function WhatsLockedChip({ multiStream, mainCameraId }: { multiStream: bo
       <span className="text-hud-ink-2">{chip.confidence}</span>
       <button
         type="button"
-        onClick={() => void releaseTarget(ctx)}
+        onClick={() => void releaseTarget()}
         aria-label={specText("target.release_target")}
         className={cn(HIT_AREA, "flex h-[32px] w-[32px] items-center justify-center rounded-md text-hud-ink hover:bg-hud-hair")}
       >

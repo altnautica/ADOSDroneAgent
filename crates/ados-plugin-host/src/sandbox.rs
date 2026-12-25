@@ -34,7 +34,9 @@
 //!   data roots are `InaccessiblePaths`; granted, they become writable and
 //!   `ProtectHome` relaxes to read-only.
 //!
-//! Independent of any grant, the agent's run directory ([`hidden_run_dir`]) is
+//! Independent of any grant, the agent's run directory (which holds every
+//! agent command socket, the plugin host's control dir and every plugin's
+//! socket directory) is
 //! replaced by an empty read-only tmpfs in the plugin's mount namespace, so the
 //! agent's command sockets and the plugin host's control dir are simply not
 //! there. Their real gate is the socket group (`ados-operator`, which the
@@ -58,6 +60,8 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+
+use crate::supervisor::VOXMAP_DIR_NAME;
 
 mod device_rules;
 pub use device_rules::DEVICE_CAP_RULES;
@@ -101,8 +105,8 @@ pub const SENSOR_STREAM_READ_CAP: &str = "sensor.stream.read";
 /// bind, because a file bind stays on the inode present at unit start: the
 /// sidecar is replaced by rename every second and the socket is re-created
 /// when `ados-clock` restarts, and the plugin must see both.
-pub fn sensor_stream_dir() -> PathBuf {
-    ados_protocol::paths::run_path("sensing")
+pub fn sensor_stream_dir(run_dir: &Path) -> PathBuf {
+    run_dir.join("sensing")
 }
 
 /// The capability that lets a plugin write capture sessions.
@@ -113,16 +117,14 @@ pub const CAPTURE_STORAGE_WRITE_CAP: &str = "capture.storage.write";
 /// and admission). A directory bind for the same reason as
 /// [`sensor_stream_dir`]: the janitor replaces the sidecar by rename every
 /// refresh, and admission reads its freshness.
-pub fn capture_storage_dir() -> PathBuf {
-    // A directory, not the registered `capture-storage` sidecar id (which
-    // `run_path` would resolve to the JSON file inside it).
-    ados_protocol::paths::run_dir().join("capture-storage")
+pub fn capture_storage_dir(run_dir: &Path) -> PathBuf {
+    run_dir.join("capture-storage")
 }
 
 /// Bound read-write with [`CAPTURE_STORAGE_WRITE_CAP`]: the capture-active
 /// marker directory (`2775 root:ados-capture`).
-pub fn capture_state_dir() -> PathBuf {
-    ados_protocol::paths::run_path("capture")
+pub fn capture_state_dir(run_dir: &Path) -> PathBuf {
+    run_dir.join("capture")
 }
 
 /// Where the host capture root appears inside a plugin holding
@@ -130,8 +132,8 @@ pub fn capture_state_dir() -> PathBuf {
 /// the operator data roots, because a bind whose destination sits under an
 /// inaccessible root (a root on `/mnt` without `filesystem.host`) is hidden by
 /// it.
-pub fn capture_root_mount() -> PathBuf {
-    ados_protocol::paths::run_path("capture-root")
+pub fn capture_root_mount(run_dir: &Path) -> PathBuf {
+    run_dir.join("capture-root")
 }
 
 /// The capability that lets a plugin publish the pilot's 3D voxel map (seam
@@ -186,24 +188,14 @@ pub const ALWAYS_INACCESSIBLE: &[&str] = &[
     "/etc/ados/plugin-config.json",
 ];
 
-/// The agent's run directory, hidden from every plugin behind an empty
-/// read-only tmpfs. It holds every agent command socket (the control plane,
-/// the flight-controller byte lanes, the radio / video / GPIO / input command
-/// sockets), the plugin host's control dir and every plugin's socket directory.
-/// A plugin reaches what it is granted through its own host socket, which gates
-/// every call on its token.
-pub fn hidden_run_dir() -> PathBuf {
-    ados_protocol::paths::run_dir()
-}
-
-/// Sockets under [`hidden_run_dir`] bound back into every plugin, read-only:
+/// Sockets under the hidden run directory bound back into every plugin, read-only:
 /// the log ingest sink, which only accepts log frames. Prefixed `-` in the unit
 /// so a host without it is not a unit-start failure. A socket file bind stays
 /// on the inode present at unit start, so after the log store re-creates its
 /// socket the plugin's log shipping resumes at its next start; its own log
 /// file is unaffected.
-pub fn plugin_reachable_sockets() -> [PathBuf; 1] {
-    [ados_protocol::paths::logd_sock()]
+pub fn plugin_reachable_sockets(run_dir: &Path) -> [PathBuf; 1] {
+    [run_dir.join(ados_protocol::paths::LOGD_SOCK)]
 }
 
 /// Operator data roots reachable only with `filesystem.host`. Every entry is
@@ -244,8 +236,10 @@ pub fn sandbox_enforced_caps() -> BTreeSet<&'static str> {
 /// unit's process declares it serves (a declared service's `listen_ports` and
 /// `udp_listen_ports`; empty for the main unit, which never listens): with
 /// `network.listen` granted each one gets a `SocketBindAllow=`, and every unit
-/// denies every other bind.
+/// denies every other bind. `run_dir` is the run directory of the layout the
+/// unit is built for ([`crate::supervisor::Paths::run_dir`]).
 pub fn sandbox_directives(
+    run_dir: &Path,
     granted: &BTreeSet<String>,
     loopback_guard_active: bool,
     tcp_ports: &[u16],
@@ -342,30 +336,30 @@ pub fn sandbox_directives(
     // ---- filesystem -------------------------------------------------
     // The agent run dir goes first: an empty read-only tmpfs, with only the
     // plugin-reachable sockets bound back in.
-    lines.push(format!(
-        "TemporaryFileSystem={}:ro",
-        hidden_run_dir().display()
-    ));
-    for socket in plugin_reachable_sockets() {
+    lines.push(format!("TemporaryFileSystem={}:ro", run_dir.display()));
+    for socket in plugin_reachable_sockets(run_dir) {
         lines.push(format!("BindReadOnlyPaths=-{}", socket.display()));
     }
     if granted.contains(SENSOR_STREAM_READ_CAP) {
         lines.push(format!(
             "BindReadOnlyPaths=-{}",
-            sensor_stream_dir().display()
+            sensor_stream_dir(run_dir).display()
         ));
     }
     if granted.contains(CAPTURE_STORAGE_WRITE_CAP) {
         lines.push(format!(
             "BindReadOnlyPaths=-{}",
-            capture_storage_dir().display()
+            capture_storage_dir(run_dir).display()
         ));
-        lines.push(format!("BindPaths=-{}", capture_state_dir().display()));
+        lines.push(format!(
+            "BindPaths=-{}",
+            capture_state_dir(run_dir).display()
+        ));
     }
     if granted.contains(VOXMAP_WRITE_CAP) {
         lines.push(format!(
             "BindPaths=-{}",
-            ados_protocol::voxmap::voxmap_dir().display()
+            run_dir.join(VOXMAP_DIR_NAME).display()
         ));
     }
     let host_fs = granted.contains(FILESYSTEM_HOST_CAP);
@@ -401,11 +395,15 @@ pub fn sandbox_directives(
 /// plugin holding [`CAPTURE_STORAGE_WRITE_CAP`], and tell it which host root
 /// that is (`ADOS_CAPTURE_ROOT_HOST`), so a capture writer can refuse when the
 /// janitor has since moved the root. The root is resolved at render time (see
-/// [`crate::systemd::capture_root`]). Empty without the grant, for a root
+/// [`crate::systemd::capture_root_in`]). Empty without the grant, for a root
 /// [`ados_config::capture_storage::capture_root_refusal`] refuses (a system or
 /// agent directory, a relative path, a `..` component), or for one a unit file
 /// would read differently.
-pub fn capture_root_bind(granted: &BTreeSet<String>, host_root: Option<&str>) -> Vec<String> {
+pub fn capture_root_bind(
+    run_dir: &Path,
+    granted: &BTreeSet<String>,
+    host_root: Option<&str>,
+) -> Vec<String> {
     match host_root {
         Some(root)
             if granted.contains(CAPTURE_STORAGE_WRITE_CAP)
@@ -414,7 +412,7 @@ pub fn capture_root_bind(granted: &BTreeSet<String>, host_root: Option<&str>) ->
                 && !root.contains(':')
                 && !root.chars().any(|c| c.is_whitespace() || c.is_control()) =>
         {
-            let mount = capture_root_mount();
+            let mount = capture_root_mount(run_dir);
             let mount = mount.display();
             vec![
                 format!("BindPaths=-{root}:{mount}"),
@@ -471,9 +469,25 @@ mod tests {
         ids.iter().map(|s| s.to_string()).collect()
     }
 
+    /// The run directory of a Linux node, whatever host the tests run on.
+    const RUN: &str = "/run/ados";
+
+    fn directives(
+        granted: &BTreeSet<String>,
+        guard: bool,
+        tcp_ports: &[u16],
+        udp_ports: &[u16],
+    ) -> Vec<String> {
+        sandbox_directives(Path::new(RUN), granted, guard, tcp_ports, udp_ports)
+    }
+
+    fn root_bind(granted: &BTreeSet<String>, host_root: Option<&str>) -> Vec<String> {
+        capture_root_bind(Path::new(RUN), granted, host_root)
+    }
+
     #[test]
     fn no_grant_gives_private_dev_and_no_outbound_sockets() {
-        let lines = sandbox_directives(&caps(&[]), true, &[], &[]);
+        let lines = directives(&caps(&[]), true, &[], &[]);
         assert!(lines.contains(&"PrivateDevices=yes".to_string()));
         assert!(lines.contains(&"RestrictAddressFamilies=AF_UNIX".to_string()));
         assert!(lines.contains(&"IPAddressDeny=any".to_string()));
@@ -482,7 +496,7 @@ mod tests {
 
     #[test]
     fn granting_i2c_does_not_also_open_the_camera() {
-        let lines = sandbox_directives(&caps(&["hardware.i2c"]), true, &[], &[]);
+        let lines = directives(&caps(&["hardware.i2c"]), true, &[], &[]);
         assert!(lines.contains(&"DevicePolicy=closed".to_string()));
         assert!(lines.contains(&"DeviceAllow=char-i2c rw".to_string()));
         assert!(!lines
@@ -494,7 +508,7 @@ mod tests {
 
     #[test]
     fn network_grant_opens_the_inet_families_when_the_loopback_guard_is_active() {
-        let lines = sandbox_directives(&caps(&["network.outbound"]), true, &[], &[]);
+        let lines = directives(&caps(&["network.outbound"]), true, &[], &[]);
         assert!(lines
             .contains(&"RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK".to_string()));
         // No systemd address filter: it would also cut ingress to the plugin's
@@ -505,16 +519,16 @@ mod tests {
 
     #[test]
     fn network_grant_without_the_loopback_guard_keeps_the_no_grant_socket_policy() {
-        let lines = sandbox_directives(&caps(&["network.outbound"]), false, &[], &[]);
+        let lines = directives(&caps(&["network.outbound"]), false, &[], &[]);
         assert!(lines.contains(&"RestrictAddressFamilies=AF_UNIX".to_string()));
         assert!(lines.contains(&"IPAddressDeny=any".to_string()));
-        assert_eq!(lines, sandbox_directives(&caps(&[]), false, &[], &[]));
+        assert_eq!(lines, directives(&caps(&[]), false, &[], &[]));
     }
 
     #[test]
     fn filesystem_grant_moves_the_data_roots_from_inaccessible_to_writable() {
-        let without = sandbox_directives(&caps(&[]), true, &[], &[]);
-        let with = sandbox_directives(&caps(&["filesystem.host"]), true, &[], &[]);
+        let without = directives(&caps(&[]), true, &[], &[]);
+        let with = directives(&caps(&["filesystem.host"]), true, &[], &[]);
         let rw_without = without
             .iter()
             .find(|l| l.starts_with("ReadWritePaths="))
@@ -561,7 +575,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_agent_run_dir_is_hidden_whatever_is_granted() {
-        let none = sandbox_directives(&caps(&[]), true, &[], &[]);
+        let none = directives(&caps(&[]), true, &[], &[]);
         let tail = &none[none.len() - NO_GRANT_FILESYSTEM.len()..];
         assert_eq!(tail, NO_GRANT_FILESYSTEM);
 
@@ -580,7 +594,7 @@ mod tests {
         let everything: Vec<&str> = sandbox_enforced_caps().into_iter().collect();
         for (granted, lines) in [
             (false, none.clone()),
-            (true, sandbox_directives(&caps(&everything), true, &[], &[])),
+            (true, directives(&caps(&everything), true, &[], &[])),
         ] {
             assert!(lines.contains(&"TemporaryFileSystem=/run/ados:ro".to_string()));
             for line in &lines {
@@ -600,7 +614,7 @@ mod tests {
 
     #[test]
     fn uvc_and_csi_together_emit_one_video4linux_rule() {
-        let lines = sandbox_directives(
+        let lines = directives(
             &caps(&["hardware.usb.uvc", "hardware.camera.csi"]),
             true,
             &[],
@@ -616,24 +630,24 @@ mod tests {
 
     #[test]
     fn the_same_grant_set_renders_identically() {
-        let a = sandbox_directives(&caps(&["hardware.i2c", "network.outbound"]), true, &[], &[]);
-        let b = sandbox_directives(&caps(&["network.outbound", "hardware.i2c"]), true, &[], &[]);
+        let a = directives(&caps(&["hardware.i2c", "network.outbound"]), true, &[], &[]);
+        let b = directives(&caps(&["network.outbound", "hardware.i2c"]), true, &[], &[]);
         assert_eq!(a, b);
     }
 
     #[test]
     fn only_a_granted_listener_may_bind_and_only_its_declared_ports() {
         // Every unit denies every inet bind.
-        let none = sandbox_directives(&caps(&[]), true, &[8092], &[]);
+        let none = directives(&caps(&[]), true, &[8092], &[]);
         assert!(none.contains(&"SocketBindDeny=any".to_string()));
         assert!(!none.iter().any(|l| l.starts_with("SocketBindAllow=")));
         // Declared ports without the grant stay closed.
-        let declared_only = sandbox_directives(&caps(&["network.outbound"]), true, &[8092], &[]);
+        let declared_only = directives(&caps(&["network.outbound"]), true, &[8092], &[]);
         assert!(!declared_only
             .iter()
             .any(|l| l.starts_with("SocketBindAllow=")));
         // The grant opens exactly the declared ports and keeps the deny.
-        let granted = sandbox_directives(
+        let granted = directives(
             &caps(&["network.outbound", "network.listen"]),
             true,
             &[8092, 8093],
@@ -651,14 +665,14 @@ mod tests {
         assert!(granted.contains(&"SocketBindDeny=any".to_string()));
         // A unit with nothing to listen on gains nothing from the grant.
         assert_eq!(
-            sandbox_directives(&caps(&["network.listen"]), true, &[], &[]),
-            sandbox_directives(&caps(&[]), true, &[], &[])
+            directives(&caps(&["network.listen"]), true, &[], &[]),
+            directives(&caps(&[]), true, &[], &[])
         );
     }
 
     #[test]
     fn udp_listen_ports_render_socket_bind_allow_udp() {
-        let lines = sandbox_directives(
+        let lines = directives(
             &caps(&["network.outbound", "network.listen"]),
             true,
             &[8092],
@@ -680,13 +694,13 @@ mod tests {
             ]
         );
         // Without the grant the UDP ports stay closed too.
-        let closed = sandbox_directives(&caps(&["network.outbound"]), true, &[], &[56101]);
+        let closed = directives(&caps(&["network.outbound"]), true, &[], &[56101]);
         assert!(!closed.iter().any(|l| l.starts_with("SocketBindAllow=")));
     }
 
     #[test]
     fn the_gpu_grant_opens_the_accelerator_nodes_and_their_groups() {
-        let lines = sandbox_directives(&caps(&["hardware.gpu"]), true, &[], &[]);
+        let lines = directives(&caps(&["hardware.gpu"]), true, &[], &[]);
         assert!(lines.contains(&"DevicePolicy=closed".to_string()));
         for rule in [
             "DeviceAllow=char-drm rw",
@@ -700,7 +714,7 @@ mod tests {
         }
         assert!(lines.contains(&"SupplementaryGroups=video render".to_string()));
         // A CSI grant shares the DRM node but not the accelerator groups.
-        let csi = sandbox_directives(&caps(&["hardware.camera.csi"]), true, &[], &[]);
+        let csi = directives(&caps(&["hardware.camera.csi"]), true, &[], &[]);
         assert!(!csi.iter().any(|l| l.starts_with("SupplementaryGroups=")));
         assert!(!csi
             .iter()
@@ -719,7 +733,7 @@ mod tests {
 
     #[test]
     fn the_uart_grant_skips_the_consoles_reaches_the_pi_uart_and_masks_the_fc_port() {
-        let lines = sandbox_directives(&caps(&["hardware.uart"]), true, &[], &[]);
+        let lines = directives(&caps(&["hardware.uart"]), true, &[], &[]);
         assert!(lines.contains(&"DeviceAllow=char-ttyAMA rw".to_string()));
         assert!(lines.contains(&"DeviceAllow=char-ttyS rw".to_string()));
         assert!(lines.contains(&"DeviceAllow=char-ttyAS rw".to_string()));
@@ -744,17 +758,15 @@ mod tests {
     #[test]
     fn uart_grant_adds_dialout() {
         let dialout = "SupplementaryGroups=dialout".to_string();
-        assert!(sandbox_directives(&caps(&["hardware.uart"]), true, &[], &[]).contains(&dialout));
-        assert!(!sandbox_directives(&caps(&["hardware.i2c"]), true, &[], &[]).contains(&dialout));
+        assert!(directives(&caps(&["hardware.uart"]), true, &[], &[]).contains(&dialout));
+        assert!(!directives(&caps(&["hardware.i2c"]), true, &[], &[]).contains(&dialout));
     }
 
     #[test]
     fn only_a_frame_read_grant_joins_the_ring_readers_group() {
         let readers = "SupplementaryGroups=ados-vision-readers".to_string();
-        assert!(
-            sandbox_directives(&caps(&["vision.frame.read"]), true, &[], &[]).contains(&readers)
-        );
-        assert!(!sandbox_directives(&caps(&["hardware.gpu"]), true, &[], &[]).contains(&readers));
+        assert!(directives(&caps(&["vision.frame.read"]), true, &[], &[]).contains(&readers));
+        assert!(!directives(&caps(&["hardware.gpu"]), true, &[], &[]).contains(&readers));
     }
 
     #[cfg(unix)]
@@ -763,10 +775,10 @@ mod tests {
     /// a single-file bind would pin the inode present at unit start.
     #[test]
     fn the_sensor_grant_binds_the_sensing_dir_and_joins_the_sensors_group() {
-        let none = sandbox_directives(&caps(&[]), true, &[], &[]);
-        let sensing = sensor_stream_dir();
+        let none = directives(&caps(&[]), true, &[], &[]);
+        let sensing = sensor_stream_dir(Path::new(RUN));
         assert!(!none.iter().any(|l| l.contains(sensing.to_str().unwrap())));
-        let lines = sandbox_directives(&caps(&[SENSOR_STREAM_READ_CAP]), true, &[], &[]);
+        let lines = directives(&caps(&[SENSOR_STREAM_READ_CAP]), true, &[], &[]);
         let tmpfs = lines
             .iter()
             .position(|l| l == "TemporaryFileSystem=/run/ados:ro")
@@ -787,7 +799,7 @@ mod tests {
                 .expect(id);
             assert_eq!(
                 Path::new(registered).parent(),
-                Some(sensor_stream_dir().as_path()),
+                Some(sensor_stream_dir(Path::new(RUN)).as_path()),
                 "{id}"
             );
         }
@@ -806,7 +818,7 @@ mod tests {
             .map(|c| c.id)
             .collect();
         for cap in every.iter().copied() {
-            let lines = sandbox_directives(&caps(&[cap]), true, &[], &[]);
+            let lines = directives(&caps(&[cap]), true, &[], &[]);
             assert!(
                 !lines
                     .iter()
@@ -814,7 +826,7 @@ mod tests {
                 "{cap}"
             );
         }
-        let all = sandbox_directives(&caps(&every), true, &[], &[]);
+        let all = directives(&caps(&every), true, &[], &[]);
         assert!(!all
             .iter()
             .any(|l| l.contains(ados_protocol::ipc::OPERATOR_GROUP)));
@@ -823,38 +835,35 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_capture_grant_binds_the_marker_dir_sidecar_dir_and_root() {
-        let lines = sandbox_directives(&caps(&[CAPTURE_STORAGE_WRITE_CAP]), true, &[], &[]);
+        let lines = directives(&caps(&[CAPTURE_STORAGE_WRITE_CAP]), true, &[], &[]);
         assert!(lines.contains(&"BindReadOnlyPaths=-/run/ados/capture-storage".to_string()));
         assert!(!lines.iter().any(|l| l.contains("capture-storage.json")));
         let sidecar = ados_protocol::paths::sidecar("capture-storage").unwrap();
         assert_eq!(
             Path::new(sidecar.path).parent(),
-            Some(capture_storage_dir().as_path())
+            Some(capture_storage_dir(Path::new(RUN)).as_path())
         );
         assert!(lines.contains(&"BindPaths=-/run/ados/capture".to_string()));
         assert!(lines.contains(&"SupplementaryGroups=ados-capture".to_string()));
         assert!(!lines.contains(&"SupplementaryGroups=ados-operator".to_string()));
         let granted = caps(&[CAPTURE_STORAGE_WRITE_CAP]);
         assert_eq!(
-            capture_root_bind(&granted, Some("/mnt/nvme0/ados/capture")),
+            root_bind(&granted, Some("/mnt/nvme0/ados/capture")),
             [
                 "BindPaths=-/mnt/nvme0/ados/capture:/run/ados/capture-root",
                 "Environment=ADOS_CAPTURE_ROOT_HOST=/mnt/nvme0/ados/capture",
                 "Environment=ADOS_CAPTURE_ROOT_MOUNT=/run/ados/capture-root",
             ]
         );
-        assert!(capture_root_bind(&caps(&[]), Some("/var/ados/capture")).is_empty());
-        assert!(capture_root_bind(&granted, Some("relative/root")).is_empty());
-        assert!(capture_root_bind(&granted, Some("/a b")).is_empty());
-        assert!(capture_root_bind(&granted, Some("/a:b")).is_empty());
+        assert!(root_bind(&caps(&[]), Some("/var/ados/capture")).is_empty());
+        assert!(root_bind(&granted, Some("relative/root")).is_empty());
+        assert!(root_bind(&granted, Some("/a b")).is_empty());
+        assert!(root_bind(&granted, Some("/a:b")).is_empty());
         // System and agent directories are never bound read-write.
         for refused in ["/", "/etc", "/var/ados", "/var/lib/ados/c", "/mnt/../etc"] {
-            assert!(
-                capture_root_bind(&granted, Some(refused)).is_empty(),
-                "{refused}"
-            );
+            assert!(root_bind(&granted, Some(refused)).is_empty(), "{refused}");
         }
-        assert!(capture_root_bind(&granted, None).is_empty());
+        assert!(root_bind(&granted, None).is_empty());
     }
 
     #[cfg(unix)]
@@ -862,7 +871,7 @@ mod tests {
     /// and nothing else; no other grant does either.
     #[test]
     fn the_voxmap_grant_joins_only_the_voxmap_group() {
-        let lines = sandbox_directives(&caps(&[VOXMAP_WRITE_CAP]), true, &[], &[]);
+        let lines = directives(&caps(&[VOXMAP_WRITE_CAP]), true, &[], &[]);
         assert!(lines.contains(&"SupplementaryGroups=ados-voxmap".to_string()));
         assert!(lines.contains(&"BindPaths=-/run/ados/voxmap".to_string()));
         assert!(!lines.iter().any(|l| l.contains("ados-operator")));
@@ -870,7 +879,7 @@ mod tests {
             .into_iter()
             .filter(|c| *c != VOXMAP_WRITE_CAP)
             .collect();
-        let rest = sandbox_directives(&caps(&others), true, &[], &[]);
+        let rest = directives(&caps(&others), true, &[], &[]);
         assert!(!rest
             .iter()
             .any(|l| l.contains("ados-voxmap") || l.contains("/run/ados/voxmap")));

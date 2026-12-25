@@ -143,6 +143,18 @@ fn listen_ports_without_the_listen_and_network_permissions_are_refused() {
     assert!(declared_services(&PluginManifest::from_yaml_text(&too_many).unwrap()).is_err());
 }
 
+/// A plugin may reach its own declared ports on loopback, where the agent's
+/// listeners trust their peer, so it may not declare one of theirs.
+#[test]
+fn a_listen_port_the_agent_owns_is_refused() {
+    for port in [8080, 8443, 8765, 8090, 9997] {
+        let yaml = listener("network.listen, network.outbound")
+            .replace("[8092]", &format!("[9100, {port}]"));
+        let err = declared_services(&PluginManifest::from_yaml_text(&yaml).unwrap()).unwrap_err();
+        assert!(err.0.contains("belongs to the agent"), "{port}: {}", err.0);
+    }
+}
+
 #[test]
 fn udp_listen_ports_without_listen_grant_refused() {
     let udp = |perms: &str| {

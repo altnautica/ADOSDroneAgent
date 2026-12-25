@@ -108,12 +108,14 @@ impl RouteHub {
     /// A client sent `data` (whole frames): learn its source ids and hand it
     /// to every other client. A no-op with route-aware forwarding off. The
     /// operator's shared position (`FOLLOW_TARGET`) is never handed on: it
-    /// goes to the plugin bus only ([`crate::follow_beacon`]).
+    /// goes to the plugin bus only ([`crate::follow_beacon`]). Neither is a
+    /// signing key on its way to the FC ([`crate::signing::strip_setup`]).
     pub fn ingress(&self, ep: &Endpoint, data: &[u8]) {
         if !self.enabled || data.is_empty() {
             return;
         }
         let data = crate::follow_beacon::strip(data);
+        let data = crate::signing::strip_setup(&data);
         if data.is_empty() {
             return;
         }
@@ -332,14 +334,14 @@ impl FrameFeed {
 pub async fn run_classifier(
     hub: Arc<RouteHub>,
     mut frames: broadcast::Receiver<RxFrame>,
-    lagged: Arc<crate::lagged::LaggedFrames>,
+    lagged: Arc<crate::edge_counts::EdgeCounts>,
     cancel: Shutdown,
 ) {
     loop {
         tokio::select! {
             r = frames.recv() => match r {
                 Ok(frame) => hub.publish_fc(frame),
-                Err(RecvError::Lagged(n)) => lagged.add(crate::lagged::Edge::Route, n),
+                Err(RecvError::Lagged(n)) => lagged.add(crate::edge_counts::Edge::Route, n),
                 Err(RecvError::Closed) => break,
             },
             _ = cancel.wait() => break,

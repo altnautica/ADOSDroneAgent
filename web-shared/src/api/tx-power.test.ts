@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { txAdapterMissing, txPowerBlock, txPowerBounds } from "./tx-power";
 import type { WfbStatus } from "./types";
 
-const wfb = (over: Partial<WfbStatus>): WfbStatus => ({ state: "active", interface: "wlan1", tx_power_max_dbm: 15, ...over }) as WfbStatus;
+const wfb = (over: Partial<WfbStatus>): WfbStatus => ({ state: "connected", interface: "wlan1", tx_power_max_dbm: 15, ...over }) as WfbStatus;
 
 describe("TX power bounds", () => {
   it("bounds the write to the region ceiling the radio reports", () => {

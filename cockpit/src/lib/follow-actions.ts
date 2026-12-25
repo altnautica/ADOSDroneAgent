@@ -1,13 +1,14 @@
 // The waiting-for-instructions prompt's actions (follow-me holding for the
-// operator) and their transports: search again writes the next
-// `operator_resume_seq` to the follow-me config, pick a target arms the
-// click-a-box designate flow, return home and land request their flight
-// built-in exactly as the left column does (its gate, its hold-to-confirm and
-// the motion-skill stop), and stop writes `active = false`. The transports are
-// injected, so the dispatcher is pure and every route is unit-tested.
+// operator) and their transports: confirm locks the likely match the follow
+// found, search again writes the next `operator_resume_seq` to the follow-me
+// config, pick a target arms the click-a-box designate flow, return home and
+// land request their flight built-in exactly as the left column does (its
+// gate, its hold-to-confirm and the motion-skill stop), and stop writes
+// `active = false`. The transports are injected, so the dispatcher is pure and
+// every route is unit-tested.
 //
-// Keys: R search again, P pick, H home, L land, X stop. They answer only while
-// the operator has put focus in the prompt, which never takes it on its own,
+// Keys: C confirm, R search again, P pick, H home, L land, X stop. They answer
+// only while the operator has put focus in the prompt, which never takes it on its own,
 // and only without a modifier: the built-ins own the Shift chords (Shift+R
 // return home, Shift+L land, Shift+X kill) and a plugin may bind a bare letter
 // globally (a camera pod's `R` record, `L` laser), which keeps working while
@@ -27,6 +28,8 @@ export interface FollowActionDeps {
   flight: (skillId: "rth" | "land") => boolean;
   /** Arm the pick-a-target mode. */
   startPick: () => void;
+  /** Lock the likely match; tells the operator itself when it cannot. */
+  confirm: () => Promise<unknown>;
   /** The `operator_resume_seq` follow-me last reported. */
   seq: number;
 }
@@ -43,6 +46,9 @@ async function write(d: FollowActionDeps, key: string, value: unknown): Promise<
 /** Run one prompt action through its transport. Never rejects. */
 export async function runFollowAction(action: FollowPromptAction, d: FollowActionDeps): Promise<ActionResult> {
   switch (action) {
+    case "confirm":
+      await d.confirm();
+      return { ok: true };
     case "resume":
       return write(d, "operator_resume_seq", d.seq + 1);
     case "redesignate":
@@ -58,6 +64,7 @@ export async function runFollowAction(action: FollowPromptAction, d: FollowActio
 }
 
 export const FOLLOW_ACTION_KEYS: Readonly<Record<FollowPromptAction, string>> = {
+  confirm: "c",
   resume: "r",
   redesignate: "p",
   rth: "h",

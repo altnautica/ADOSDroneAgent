@@ -10,6 +10,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::rtsp_read::RtspReadKey;
+
 /// The wire method name.
 pub const METHOD: &str = "node.info";
 
@@ -72,6 +74,11 @@ pub struct CameraInfo {
     /// when the node has no config file or is a ground station (no onboard
     /// camera).
     pub main: Option<StreamGeometry>,
+    /// What reads the `main` stream over RTSP (`rtsp://<node>:8554/main`, user
+    /// [`RTSP_READ_USER`](crate::rtsp_read::RTSP_READ_USER)) from another
+    /// machine. `None` when the node is not paired, whose stream no other
+    /// machine can read, and for a caller without `vision.frame.read`.
+    pub rtsp_read: Option<RtspReadKey>,
 }
 
 /// One stream's geometry.

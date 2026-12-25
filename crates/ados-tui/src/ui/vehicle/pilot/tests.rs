@@ -50,7 +50,7 @@ fn app_with_pilot(age_ms: u64) -> App {
     frame["link_loss_in_s"] = json!(3.4);
     frame["link_loss_action"] = json!("rth");
     frame["agl_m"] = json!(8.4);
-    frame["agl_source"] = json!("home");
+    frame["agl_source"] = json!("ekf");
     land(
         &mut app,
         ResourceId::NavStatus,
@@ -170,7 +170,7 @@ fn the_follow_height_reads_the_spec_threshold_as_stale() {
         json!({
             "pilot": {"ts_ms": 1, "age_ms": 0, "data": frame},
             "follow": {"ts_ms": 1, "age_ms": 1_999,
-                "data": {"phase": "following", "agl_m": 6.5, "agl_source": "baro"}}
+                "data": {"phase": "following", "agl_m": 6.5, "agl_source": "ekf"}}
         }),
     );
     let text = draw(&mut app, 160, 48);

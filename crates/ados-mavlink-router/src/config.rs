@@ -152,9 +152,10 @@ pub struct MavlinkConfig {
     /// The FC transport class the operator picked: `auto` (discover + baud-probe
     /// any candidate serial port), `serial` (the configured `serial_port` +
     /// `baud_rate`), or `udp`/`tcp` (a network transport, with the host:port in
-    /// `serial_port` as `udp:host:port` / `tcp:host:port`). Default `auto` so an
-    /// un-upgraded config behaves exactly as before. Surfaced on the state
-    /// snapshot as `fc_source` so the GCS picker reflects the live choice.
+    /// `serial_port` as `udp:host:port` / `tcp:host:port`). `auto` ignores
+    /// `serial_port`; a file that does not set this key reads as the source its
+    /// `serial_port` names. Surfaced on the state snapshot as `fc_source` so the
+    /// GCS picker reflects the live choice.
     #[serde(default = "default_source")]
     pub source: String,
     #[serde(default)]
@@ -221,8 +222,8 @@ pub struct MavlinkConfig {
     /// telemetry ports. See [`crate::follow_beacon`].
     #[serde(default)]
     pub follow_target_to_fc: bool,
-    /// Whether agent-originated frames are signed with an agent-held key
-    /// (`mavlink.agent_signing`). See [`crate::signing`].
+    /// Whether the unsigned frames this node's own services send are signed
+    /// with an agent-held key (`mavlink.agent_signing`). See [`crate::signing`].
     #[serde(default)]
     pub agent_signing: bool,
     /// The serial device an ExpressLRS / CRSF RC module is pinned to
@@ -344,6 +345,7 @@ impl Default for MavlinkConfig {
 }
 
 mod load;
+mod source;
 pub use load::*;
 
 #[cfg(test)]

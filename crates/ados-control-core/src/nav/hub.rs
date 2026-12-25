@@ -149,6 +149,8 @@ struct Inner {
     views: ViewLeases,
     /// Scan arrivals and the lidar driver status.
     lidar: LidarWatch,
+    /// The newest follow event and its topic, for a client that polls.
+    follow_event: Option<(String, Latest)>,
 }
 
 impl Inner {
@@ -346,6 +348,17 @@ impl NavHub {
                     "topic": topic,
                     "data": payload,
                 });
+                {
+                    let mut inner = self.inner.lock();
+                    inner.seq += 1;
+                    let event = Latest {
+                        data: payload,
+                        ts_ms,
+                        received: Instant::now(),
+                        seq: inner.seq,
+                    };
+                    inner.follow_event = Some((topic.to_owned(), event));
+                }
                 let _ = self.events.send(Arc::new(frame));
             }
             Routed::Ignored => {}
@@ -353,7 +366,8 @@ impl NavHub {
     }
 
     /// The `GET /api/v1/nav/status` body: per kind `{ts_ms, age_ms, data}` or
-    /// `null` when nothing of that kind has arrived, plus `view_demand`.
+    /// `null` when nothing of that kind has arrived, `follow_event` (the newest
+    /// one, with its `topic`), plus `view_demand`.
     pub fn status_body(&self) -> Value {
         self.status_body_for(None)
     }
@@ -361,6 +375,13 @@ impl NavHub {
     /// [`Self::status_body`] for a polling client passing `?view=`: the query
     /// refreshes its lease and the per-camera kinds are narrowed to it.
     pub fn status_body_for(&self, view: Option<&str>) -> Value {
+        self.status_body_of(view, None)
+    }
+
+    /// [`Self::status_body_for`] carrying only the comma-separated `kinds`
+    /// (every entry when `None`), for a client on a slow radio relay.
+    pub fn status_body_of(&self, view: Option<&str>, kinds: Option<&str>) -> Value {
+        let wanted = |name: &str| kinds.is_none_or(|k| k.split(',').any(|w| w == name));
         let lease = view.and_then(ViewLease::from_query);
         if let (Some(lease), Some(view)) = (&lease, view) {
             self.put_view(LeaseHolder::Poll(view.to_owned()), lease.clone());
@@ -373,6 +394,9 @@ impl NavHub {
         let inner = self.inner.lock();
         let mut body = Map::new();
         for kind in NavKind::ALL {
+            if !wanted(kind.as_str()) {
+                continue;
+            }
             let entry = match inner.source(kind, filter) {
                 Some(l) => match filter.project(kind, &l.data) {
                     Some(data) => json!({
@@ -386,7 +410,20 @@ impl NavHub {
             };
             body.insert(kind.as_str().to_owned(), entry);
         }
-        body.insert("view_demand".to_owned(), demand.to_json());
+        if wanted("follow_event") {
+            let entry = inner.follow_event.as_ref().map_or(Value::Null, |(topic, l)| {
+                json!({
+                    "ts_ms": l.ts_ms,
+                    "age_ms": u64::try_from(l.received.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    "topic": topic,
+                    "data": l.data,
+                })
+            });
+            body.insert("follow_event".to_owned(), entry);
+        }
+        if wanted("view_demand") {
+            body.insert("view_demand".to_owned(), demand.to_json());
+        }
         Value::Object(body)
     }
 

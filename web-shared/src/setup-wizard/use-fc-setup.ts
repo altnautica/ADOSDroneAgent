@@ -44,8 +44,8 @@ export interface FcSetupController {
   action: (step: SetupStep, actionId: string, args?: Record<string, SetupValue>) => Promise<void>;
   /** Run one step on its own; true when the engine took it. */
   rerun: (step: SetupStep) => Promise<boolean>;
-  /** Restore a parameter snapshot; resolves to the restored count, or null on failure. */
-  revert: (snapshot: string) => Promise<number | null>;
+  /** Begin restoring a parameter snapshot; `status.revert` says how it goes. */
+  revert: (snapshot: string) => Promise<void>;
 }
 
 export interface UseFcSetupOptions {
@@ -57,8 +57,8 @@ export interface UseFcSetupOptions {
 type ReadOutcome = { next: SetupStatus } | { err: unknown };
 
 /** The least time between the full status reads a stream frame triggers
- *  while the status lacks the FC's identity (`needsFullStatus`); keepalives
- *  arrive at 1 Hz, so this holds those reads to one every 2 s. */
+ *  while the status is incomplete (`needsFullStatus`); keepalives arrive at
+ *  1 Hz, so this holds those reads to one every 2 s. */
 const FRAME_REREAD_MS = 2000;
 
 export function useFcSetup({ stream = true }: UseFcSetupOptions = {}): FcSetupController {
@@ -185,9 +185,7 @@ export function useFcSetup({ stream = true }: UseFcSetupOptions = {}): FcSetupCo
         await request(`${step.wizard}/${step.step}/run`, () => rerunStep(transport, step.wizard, step.step)),
       ),
     revert: async (snapshot) => {
-      const restored = await request("revert", () => revertToSnapshot(transport, snapshot));
-      if (restored !== null) await refresh();
-      return restored;
+      if (await request("revert", () => revertToSnapshot(transport, snapshot))) await refresh();
     },
   };
 }

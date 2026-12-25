@@ -3,8 +3,7 @@
 //! stream, the navigation surface, the flight-controller setup wizards, the
 //! gimbal rate pad, the vehicle's MAVLink camera and the vision model cache
 //! routes ([`routes`]), their registration into the shared native route table
-//! ([`register`]), the AR scene producer that feeds the nav hub ([`ar`]), and
-//! the vision model cache itself ([`vision_models`]).
+//! ([`register`]), and the AR scene producer that feeds the nav hub ([`ar`]).
 //!
 //! The handlers read [`AppState`](ados_control_core::state::AppState),
 //! [`CameraState`](routes::camera_mavlink::CameraState) and
@@ -14,4 +13,3 @@
 pub mod ar;
 pub mod register;
 pub mod routes;
-pub mod vision_models;

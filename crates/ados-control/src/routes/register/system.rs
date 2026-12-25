@@ -39,7 +39,6 @@ pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
         // Fleet roster and the relay peer secret.
         .post_typed("/api/relay/peer-secret", relay_secret::post_peer_secret)
         .get_typed("/api/fleet/enrollment", fleet::get_enrollment)
-        .get_typed("/api/fleet/peers", fleet::list_peers)
         // MAVLink v2 signing: FC capability, counters, and the enroll/disable
         // writes that push a key to the FC and clear its store.
         .get_typed("/api/mavlink/signing/capability", signing::capability)
@@ -61,6 +60,11 @@ pub(super) fn register(r: Routes<FrontState>) -> Routes<FrontState> {
         // The swarm neighbour table. Profile-agnostic: a drone answers it with
         // the ground station powered off.
         .get_typed("/api/swarm/neighbors", swarm::get_neighbors)
+        // The fleet stop, its release and the fleet directive, issued from any
+        // node to every other one over the swarm bus.
+        .post_typed("/api/swarm/stop", swarm::post_stop)
+        .post_typed("/api/swarm/resume", swarm::post_resume)
+        .post_typed("/api/swarm/directive", swarm::post_directive)
         // Per-pack battery health.
         .get_typed("/api/v1/battery", battery::get_battery)
         // System resources, the composite triage snapshot, the per-hop video

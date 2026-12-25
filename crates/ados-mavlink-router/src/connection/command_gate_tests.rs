@@ -76,6 +76,7 @@ fn other_fc_sources_are_never_command_down_gated() {
     // command path stays open regardless of the marker's value.
     for marker in [false, true] {
         let serial = conn_with(MavlinkConfig {
+            source: "serial".into(),
             serial_port: "/dev/ttyACM0".into(),
             crsf_mavlink_command_enabled: marker,
             ..MavlinkConfig::default()
@@ -134,6 +135,7 @@ async fn an_ungated_source_writes_the_companion_heartbeat_to_the_fc() {
     // land on the writer to prove the command path still works — the WFB /
     // serial FC path must be unaffected by the CRSF gate.
     let c = conn_with(MavlinkConfig {
+        source: "serial".into(),
         serial_port: "/dev/ttyACM0".into(),
         ..MavlinkConfig::default()
     });

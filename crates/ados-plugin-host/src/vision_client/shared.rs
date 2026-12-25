@@ -103,24 +103,24 @@ impl Shared {
         detections.armed_embeddings = false;
     }
 
-    /// Write one request envelope toward the engine and await the response. The
-    /// connection mutex serializes the write+await so the engine's in-order
-    /// responses match the requests. No connection, a transport failure, or an
-    /// engine `error` becomes a [`VisionRpcError`] the host surfaces to the
-    /// plugin verbatim.
+    /// Send one request envelope toward the engine and await the response with
+    /// its `request_id`, for at most [`VISION_REQUEST_TIMEOUT`]. No connection,
+    /// a transport failure, or an engine `error` becomes a [`VisionRpcError`]
+    /// the host surfaces to the plugin verbatim.
     pub(super) async fn request(
         &self,
         method: &str,
         capability: &str,
         args: &Value,
     ) -> Result<Value, VisionRpcError> {
+        let id = format!("vis-{}", self.next_request.fetch_add(1, Ordering::Relaxed));
         let env = Envelope {
             version: PROTOCOL_VERSION,
             kind: "request".to_string(),
             method: method.to_string(),
             capability: capability.to_string(),
             args: args.clone(),
-            request_id: format!("vis-{}", now_ms()),
+            request_id: id.clone(),
             token: String::new(),
             error: None,
         };
@@ -128,22 +128,27 @@ impl Shared {
             .encode_frame()
             .map_err(|e| VisionRpcError(format!("encode failed: {e}")))?;
 
-        let mut guard = self.request.lock().await;
-        let Some(chan) = guard.as_mut() else {
+        let Some(chan) = self.request.lock().await.clone() else {
             return Err(VisionRpcError(VISION_ENGINE_UNAVAILABLE.to_string()));
         };
-        chan.write_half
-            .write_all(&frame)
+        let (tx, rx) = oneshot::channel();
+        // Listed before the frame goes out: the answer may beat this task back.
+        chan.pending.map().insert(id.clone(), tx);
+        let _waiting = Waiting {
+            pending: chan.pending.clone(),
+            id,
+        };
+        let answered = async {
+            if chan.frames.send(frame).await.is_err() {
+                return Err(VisionRpcError(VISION_ENGINE_UNAVAILABLE.to_string()));
+            }
+            match rx.await {
+                Ok(reply) => reply.map_err(VisionRpcError),
+                Err(_) => Err(VisionRpcError("vision engine closed".to_string())),
+            }
+        };
+        tokio::time::timeout(VISION_REQUEST_TIMEOUT, answered)
             .await
-            .map_err(|e| VisionRpcError(format!("vision engine unavailable: {e}")))?;
-        chan.write_half
-            .flush()
-            .await
-            .map_err(|e| VisionRpcError(format!("vision engine unavailable: {e}")))?;
-        match chan.responses.recv().await {
-            Some(Ok(args)) => Ok(args),
-            Some(Err(msg)) => Err(VisionRpcError(msg)),
-            None => Err(VisionRpcError("vision engine closed".to_string())),
-        }
+            .unwrap_or_else(|_| Err(VisionRpcError(VISION_ENGINE_TIMEOUT.to_string())))
     }
 }

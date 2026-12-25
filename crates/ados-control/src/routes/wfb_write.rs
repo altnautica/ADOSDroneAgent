@@ -62,7 +62,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use ados_control_core::config_store::{section_path, update_config, ConfigWriteError};
+use ados_config::store::{section_path, update_config, ConfigWriteError};
 use ados_control_core::ipc::cmd::{self, CmdFailure};
 use ados_control_core::routes::detail;
 

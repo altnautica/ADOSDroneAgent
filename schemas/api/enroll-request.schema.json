@@ -3,12 +3,15 @@
   "description": "Body for `POST /api/mavlink/signing/enroll-fc`. `key_hex` is the 32-byte key as\nexactly 64 lowercase hex chars (NEVER logged); the three target/link fields fall\nback to their documented defaults when omitted. The numeric fields are bounded in\nthe handler, so an out-of-range value is a 400, not a clamp.",
   "properties": {
     "agent_holds_key": {
-      "default": false,
-      "description": "Let the agent keep the key and sign its own frames. Honoured only with\n`mavlink.agent_signing` on; the key is then stored at\n`<config dir>/mavlink-signing.key` (0600) for the router to load.",
-      "type": "boolean"
+      "default": null,
+      "description": "Let the node keep the key and sign its own frames. Omitted, a node that\nholds a key now holds the new one too, and any other holds none. Honoured\nonly with `mavlink.agent_signing` on; the key is then stored at\n`<config dir>/mavlink-signing.key` (0600) for the router to load.",
+      "type": [
+        "boolean",
+        "null"
+      ]
     },
     "key_hex": {
-      "description": "The 32-byte MAVLink signing key as 64 lowercase hex chars. Sensitive: never\nlogged, and the parsed bytes are zeroized before the route returns.",
+      "description": "The 32-byte MAVLink signing key as 64 lowercase hex chars. Sensitive: never\nlogged (hence no `Debug`), and the parsed bytes are zeroized on every path.",
       "type": "string"
     },
     "link_id": {

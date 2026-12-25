@@ -17,6 +17,7 @@
 import { Suspense, lazy } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
+import { ErrorBoundary } from "@ados/web-shared/error-boundary.tsx";
 import "@ados/web-shared/i18n.ts";
 import { useReachStore } from "@/stores/reach-store";
 
@@ -62,9 +63,11 @@ export function ReachNotice() {
           the node's access PIN, which mints a short-lived session the agent
           accepts as the data-plane credential. */}
       <div className="flex w-full max-w-[34rem] justify-center">
-        <Suspense fallback={null}>
-          <SetUpAccess />
-        </Suspense>
+        <ErrorBoundary fallback={() => <p className="text-err">{t("cockpit.shell.overlayFailedTitle")}</p>}>
+          <Suspense fallback={null}>
+            <SetUpAccess />
+          </Suspense>
+        </ErrorBoundary>
       </div>
     </div>
   );

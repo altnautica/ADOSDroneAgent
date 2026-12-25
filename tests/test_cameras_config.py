@@ -58,3 +58,17 @@ def test_one_invalid_entry_is_skipped_not_the_whole_list() -> None:
         }
     )
     assert [c.id for c in cfg.cameras] == ["eo", "belly"]
+
+
+def test_a_malformed_network_source_is_skipped_and_a_login_is_allowed() -> None:
+    sources = {
+        "login": "rtsp://user:pass@cam.local/s?channel=1",
+        "hostless": "rtsp://user:pass@/live",
+        "spaced": "rtsp://cam.local/li ve",
+        "control": "rtsp://cam.local/\x07live",
+        "badport": "rtsp://cam.local:port/live",
+    }
+    cfg = ADOSConfig.model_validate(
+        {"cameras": [{"id": k, "source": v} for k, v in sources.items()]}
+    )
+    assert [c.id for c in cfg.cameras] == ["login"]

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from ados.plugins.errors import ManifestError
 from ados.plugins.manifest._common import (
+    AGENT_TCP_PORTS,
     ARCH_OS_PATTERN,
     SHA256_HEX_PATTERN,
     SHARED_TOPIC_PATTERN,
@@ -214,6 +215,14 @@ class ServiceSpec(_StrictModel):
     def _validate_listen_ports(cls, v: list[int]) -> list[int]:
         if len(set(v)) != len(v):
             raise ManifestError(f"service ports {v} contain a duplicate port")
+        return v
+
+    @field_validator("listen_ports")
+    @classmethod
+    def _refuse_agent_ports(cls, v: list[int]) -> list[int]:
+        """A port the agent listens on trusts its loopback peer, so none is a plugin's."""
+        if owned := sorted(AGENT_TCP_PORTS.intersection(v)):
+            raise ManifestError(f"service ports {owned} belong to the agent")
         return v
 
     @field_validator("slice")

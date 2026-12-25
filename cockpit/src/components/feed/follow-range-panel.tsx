@@ -47,6 +47,7 @@ export function FollowRangePanel({
     return (
       <div className={cn(plate, "px-[10px] py-[4px] text-[13px] text-hud-ink")} role="status" aria-label={specText("follow.range")}>
         {compactFollowLine(m)} <span className={PHASE_CLASS[m.phaseTone]}>{m.phase}</span>
+        {m.hold ? <span className="text-hud-warn" data-testid="follow-hold"> · {m.hold}</span> : null}
         {m.source ? <span className="text-hud-coast" data-testid="follow-subject-source"> · {m.source}</span> : null}
       </div>
     );
@@ -68,6 +69,11 @@ export function FollowRangePanel({
         <span className={cn("text-[length:var(--fs-type-label)] font-semibold tracking-hud-tag", PHASE_CLASS[m.phaseTone])}>{m.phase}</span>
       </div>
       {m.recovery ? <div className="text-[12px] text-hud-coast">{m.recovery}</div> : null}
+      {m.hold ? (
+        <div className="text-[12px] text-hud-warn" data-testid="follow-hold">
+          {m.hold}
+        </div>
+      ) : null}
       {m.source ? (
         <div className="text-[12px] text-hud-coast" data-testid="follow-subject-source">
           {m.source}
@@ -110,6 +116,9 @@ export function FollowRangePanel({
           </div>
         </>
       ) : null}
+      <div className="text-[12px] text-hud-ink-2" data-testid="follow-tuned-speed">
+        {specText("follow.tuned_speed")}
+      </div>
     </div>
   );
 }

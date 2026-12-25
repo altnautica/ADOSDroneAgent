@@ -6,6 +6,7 @@ import {
   decodeBase64Into,
   decodeGridCode,
   gridCodeFor,
+  landActionKeys,
   parseArFrame,
   parseDepthFrame,
   parseMission,
@@ -13,6 +14,7 @@ import {
   parsePilotState,
   parseSurfacesFrame,
 } from "./cockpit-frames";
+import { hasSpecText, specText } from "./spec-text";
 
 // The golden fixtures the agent's own tests use, read in place.
 const FIXTURES = path.resolve(__dirname, "../../../crates/ados-control/tests/fixtures");
@@ -106,6 +108,20 @@ describe("parsePilotState on the golden fixture", () => {
   it("reads the setup wizard's last abort key", () => {
     const raw = { ...(fixture("pilot-frame.json") as object), setup_abort: "setup.blocker.aborted_wind" };
     expect(parsePilotState(raw)!.setupAbort).toBe("setup.blocker.aborted_wind");
+  });
+
+  it("names what Land does on this vehicle", () => {
+    const land = (land_action: unknown) => parsePilotState({ owner: "pilot", land_action })!.landAction;
+    expect(land("return_circle")).toBe("return_circle");
+    expect(land("hover")).toBeNull();
+    expect(landActionKeys(land("land"))).toBeNull();
+    expect(landActionKeys(null)).toBeNull();
+    // A plane with no landing planned is never told that it lands.
+    expect(specText(landActionKeys("return_circle")!.label)).toBe("Return and circle");
+    for (const action of ["return_circle", "landing_sequence"] as const) {
+      const words = landActionKeys(action)!;
+      expect(hasSpecText(words.label) && hasSpecText(words.message)).toBe(true);
+    }
   });
 
   it("reads a mission the pilot holds paused", () => {

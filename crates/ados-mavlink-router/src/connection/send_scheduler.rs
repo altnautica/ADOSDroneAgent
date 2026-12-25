@@ -2,7 +2,7 @@
 //!
 //! Splits the writer-side of [`FcConnection`] out of the connect/read FSM: the
 //! raw byte/message send primitives, the 1 Hz companion heartbeat, the adaptive
-//! stream-interval requests, and the rate-limited parameter sweep. Each is a
+//! paced stream-rate requests, and the rate-limited parameter sweep. Each is a
 //! method on `FcConnection` using its interior mutability, so the run loop and
 //! the periodic sender tasks share one connection.
 
@@ -10,9 +10,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 // `REQUEST_DATA_STREAM_DATA` is marked superseded by MAV_CMD_SET_MESSAGE_INTERVAL
-// in the dialect, and it is deliberately retained here: see the comment on the
-// `legacy_stream_request` branch in `tick_streams` — it is the only stream-rate
-// mechanism iNav, Betaflight and pre-4.1 ArduPilot honor.
+// in the dialect, and it is deliberately retained here: firmware older than
+// ArduPilot 4.1 honors no other stream-rate mechanism.
 #[allow(deprecated)]
 use ados_protocol::mavlink::ardupilotmega::{
     MavAutopilot, MavCmd, MavMessage, MavModeFlag, MavState, MavType, COMMAND_LONG_DATA,
@@ -20,121 +19,12 @@ use ados_protocol::mavlink::ardupilotmega::{
 };
 use ados_protocol::mavlink::{self, MavHeader};
 
-use super::transport::write_then_flush;
+use tokio::io::AsyncWriteExt;
+
 use super::{FcConnection, LinkIo};
 
-/// Adaptive stream-request cadence.
-const STREAM_MIN: Duration = Duration::from_secs(10);
-pub(super) const STREAM_DEFAULT: Duration = Duration::from_secs(30);
-const STREAM_MAX: Duration = Duration::from_secs(60);
-const STREAM_STALL: Duration = Duration::from_secs(5);
-const STREAM_HEALTHY: Duration = Duration::from_secs(2);
-const STREAM_STEP: Duration = Duration::from_secs(5);
 /// How often an unidentified ArduPilot is asked for its firmware banner.
 const BANNER_RETRY: Duration = Duration::from_secs(3);
-
-/// Per-message stream rates requested from the FC: `(MAVLink message id, Hz)`.
-const BASE_RATES: &[(u32, f32)] = &[
-    (0, 1.0),   // HEARTBEAT
-    (30, 10.0), // ATTITUDE
-    (33, 5.0),  // GLOBAL_POSITION_INT
-    (1, 2.0),   // SYS_STATUS
-    (24, 2.0),  // GPS_RAW_INT
-    (74, 4.0),  // VFR_HUD
-    (147, 1.0), // BATTERY_STATUS
-    (65, 4.0),  // RC_CHANNELS
-];
-
-/// [`BASE_RATES`] plus what a drone's onboard autonomy steers from: the local
-/// NED position and velocity the guided setpoints are expressed in, the
-/// downward rangefinder that gives height above ground, the optical flow and
-/// the EKF status the flow-and-range position hold is judged by, attitude at
-/// the rate an external-navigation odometry stamps roll and pitch from, the
-/// GNSS fix at the rate a GNSS-loss source switch watches, and the rate
-/// loop and motor outputs the pilot's supervised lift-off and airframe
-/// health read (PID_TUNING needs `GCS_PID_MASK`; at the lift-off's own
-/// rate, so a refresh never lowers it). The router owns these rates so the
-/// plugins that read them never send competing requests.
-const DRONE_RATES: &[(u32, f32)] = &[
-    (0, 1.0),    // HEARTBEAT
-    (30, 50.0),  // ATTITUDE
-    (33, 5.0),   // GLOBAL_POSITION_INT
-    (1, 2.0),    // SYS_STATUS
-    (24, 5.0),   // GPS_RAW_INT
-    (74, 4.0),   // VFR_HUD
-    (147, 1.0),  // BATTERY_STATUS
-    (65, 4.0),   // RC_CHANNELS
-    (32, 50.0),  // LOCAL_POSITION_NED (the pilot's 50 Hz control loop)
-    (132, 20.0), // DISTANCE_SENSOR
-    (245, 2.0),  // EXTENDED_SYS_STATE (landed and VTOL state)
-    (242, 0.2),  // HOME_POSITION
-    (285, 10.0), // GIMBAL_DEVICE_ATTITUDE_STATUS (AR camera attitude)
-    (42, 2.0),   // MISSION_CURRENT (mission state)
-    (100, 20.0), // OPTICAL_FLOW
-    (193, 5.0),  // EKF_STATUS_REPORT
-    (36, 25.0),  // SERVO_OUTPUT_RAW (motor outputs)
-    (194, 25.0), // PID_TUNING (roll and pitch rate loop)
-];
-
-/// [`DRONE_RATES`] plus the sensor streams a capture session records: the
-/// inertial, attitude, local position, GNSS, clock and pressure streams at
-/// rates a visual-inertial pipeline can use. A superset of the drone table,
-/// so ending a capture never hands a drone stream back to the FC default.
-const CAPTURE_RATES: &[(u32, f32)] = &[
-    (0, 1.0),     // HEARTBEAT
-    (30, 50.0),   // ATTITUDE
-    (33, 5.0),    // GLOBAL_POSITION_INT
-    (1, 2.0),     // SYS_STATUS
-    (24, 10.0),   // GPS_RAW_INT
-    (74, 4.0),    // VFR_HUD
-    (147, 1.0),   // BATTERY_STATUS
-    (65, 4.0),    // RC_CHANNELS
-    (105, 200.0), // HIGHRES_IMU
-    (31, 100.0),  // ATTITUDE_QUATERNION
-    (32, 50.0),   // LOCAL_POSITION_NED
-    (2, 1.0),     // SYSTEM_TIME
-    (29, 10.0),   // SCALED_PRESSURE
-    (132, 20.0),  // DISTANCE_SENSOR
-    (245, 2.0),   // EXTENDED_SYS_STATE
-    (242, 0.2),   // HOME_POSITION
-    (285, 10.0),  // GIMBAL_DEVICE_ATTITUDE_STATUS
-    (42, 2.0),    // MISSION_CURRENT
-    (100, 20.0),  // OPTICAL_FLOW
-    (193, 5.0),   // EKF_STATUS_REPORT
-    (36, 25.0),   // SERVO_OUTPUT_RAW
-    (194, 25.0),  // PID_TUNING
-];
-
-/// The stream table for a node of `profile`: a visor always records sensor
-/// streams, a drone records them while a capture session is active
-/// (`capture_active`) and otherwise streams its autonomy inputs, every other
-/// profile the base set.
-pub(crate) fn stream_rates(profile: &str, capture_active: bool) -> &'static [(u32, f32)] {
-    match (profile, capture_active) {
-        ("visor", _) | ("drone", true) => CAPTURE_RATES,
-        ("drone", false) => DRONE_RATES,
-        _ => BASE_RATES,
-    }
-}
-
-/// Legacy data-stream groups requested via `REQUEST_DATA_STREAM`: `(MAV_DATA_STREAM
-/// id, Hz)`. Sent only when `mavlink.legacy_stream_request` is on; see
-/// [`FcConnection::tick_streams`]. Some firmwares (iNav, older ArduPilot,
-/// Betaflight's MAVLink telemetry) honor only this legacy mechanism and ignore
-/// `SET_MESSAGE_INTERVAL`, which is what the flag is for.
-/// `MAV_DATA_STREAM_ALL` (id 0) is deliberately omitted: it would overlap the
-/// specific groups and double-rate on any firmware that honored both.
-const STREAM_GROUPS: &[(u8, u16)] = &[
-    (2, 2),   // EXTENDED_STATUS — SYS_STATUS, GPS_RAW_INT
-    (6, 5),   // POSITION — GLOBAL_POSITION_INT
-    (10, 10), // EXTRA1 — ATTITUDE
-    (11, 4),  // EXTRA2 — VFR_HUD
-    (3, 4),   // RC_CHANNELS
-    // EXTRA3: ArduPilot sends DISTANCE_SENSOR, OPTICAL_FLOW and
-    // EKF_STATUS_REPORT in this group (the SRn_EXTRA3 parameter in
-    // libraries/GCS_MAVLink/GCS_MAVLink_Parameters.cpp).
-    (12, 5),
-];
 
 /// Parameter sweep timing.
 const PARAM_RATE_LIMIT: Duration = Duration::from_secs(10);
@@ -259,16 +149,46 @@ impl LinkIo {
     /// Write `data` under the writer lock, bounded by `budget` inside it (see
     /// [`FcConnection::send_bytes_bounded`]). A failed or timed-out write
     /// drops the writer and asks for a reconnect of the link it failed on.
-    async fn write_bounded(&self, data: &[u8], budget: Duration) -> bool {
+    /// `msp`: the flight controller speaks MSP, so MAVLink frames are taken out
+    /// first, and `false` means nothing was left to write. Otherwise the
+    /// unsigned frames are signed when `signing` is given: here, so that the
+    /// order of the timestamps is the order on the wire.
+    ///
+    /// The write ends when the kernel has the bytes. It is not flushed: on a
+    /// serial port a flush is a blocking `tcdrain` that no timeout can
+    /// interrupt, so a port that stopped draining would hold this lock and a
+    /// runtime worker for good. A full kernel buffer leaves the write pending
+    /// instead, which `budget` bounds.
+    async fn write_bounded(
+        &self,
+        data: &[u8],
+        budget: Duration,
+        msp: bool,
+        signing: Option<&crate::signing::AgentSigning>,
+    ) -> bool {
         let mut guard = self.writer.lock().await;
         let Some(w) = guard.as_mut() else {
             return false;
         };
-        match tokio::time::timeout(budget, write_then_flush(w, data)).await {
+        let admitted;
+        let signed;
+        let data = if msp {
+            admitted = super::locked(&self.msp_gate).admit(data);
+            if admitted.is_empty() {
+                return false;
+            }
+            admitted.as_slice()
+        } else if let Some(signing) = signing {
+            signed = signing.sign(data);
+            signed.as_ref()
+        } else {
+            data
+        };
+        match tokio::time::timeout(budget, w.write_all(data)).await {
             Ok(Ok(())) => {
                 // The delta the TX watchdog reads. Bumped only on a completed
-                // write-and-flush, so the counter means bytes handed to the
-                // transport rather than bytes a caller offered.
+                // write, so the counter means bytes handed to the transport
+                // rather than bytes a caller offered.
                 self.tx_bytes
                     .fetch_add(data.len() as u64, Ordering::Relaxed);
                 true
@@ -350,21 +270,21 @@ impl FcConnection {
         }
     }
 
-    /// Write raw bytes to the FC (a client command). No-op when disconnected.
+    /// Write raw bytes to the FC, never signed. No-op when disconnected.
     /// Returns whether the frame was written in full.
     ///
     /// Bounded by [`FC_WRITE_BUDGET`], so no caller can hold the writer mutex —
     /// and therefore block the companion heartbeat — for an unbounded time.
     /// There is deliberately no unbounded write path left on this type.
     pub async fn send_bytes(&self, data: &[u8]) -> bool {
-        self.send_bytes_bounded(data, FC_WRITE_BUDGET).await
+        self.send_bytes_bounded(data, FC_WRITE_BUDGET, false).await
     }
 
     /// Write raw bytes with a wall bound, treating a timeout as a broken link.
     ///
     /// The bound is applied here, inside the writer lock, rather than by
     /// wrapping this call in `tokio::time::timeout`. Cancelling the write future
-    /// mid-flight is not free: `write_then_flush` may already have put an
+    /// mid-flight is not free: the write may already have put an
     /// arbitrary prefix of the frame on the wire, and dropping it releases the
     /// lock with the stream in an unknown state. The next frame is then written
     /// straight onto that prefix, and the flight controller sees a corrupt frame
@@ -375,8 +295,11 @@ impl FcConnection {
     /// write error already does. Losing one frame and re-opening the link is the
     /// honest outcome; silently corrupting the following frame is not.
     ///
+    /// `node`: this node's own services produced the bytes, so its unsigned
+    /// frames are signed when the agent holds a key ([`crate::signing`]).
+    ///
     /// Returns whether the frame was written in full.
-    pub async fn send_bytes_bounded(&self, data: &[u8], budget: Duration) -> bool {
+    pub async fn send_bytes_bounded(&self, data: &[u8], budget: Duration, node: bool) -> bool {
         // Refused before the lock is taken: an oversized blob must not get the
         // chance to occupy the writer at all, and abandoning it partway would
         // force a reconnect for what is one bad client write.
@@ -388,7 +311,10 @@ impl FcConnection {
             );
             return false;
         }
-        self.io.write_bounded(data, budget).await
+        let signing = node.then(|| self.agent_signing());
+        self.io
+            .write_bounded(data, budget, self.speaks_msp(), signing)
+            .await
     }
 
     /// Monotonic count of bytes this process has successfully written to the
@@ -408,19 +334,49 @@ impl FcConnection {
     /// instead — [`Self::tx_bytes`] must advance, which the unconditional 1 Hz
     /// companion heartbeat guarantees on any live link — and tears the writer
     /// down when it does not, so the run loop rebuilds the link.
+    ///
+    /// A flight controller that speaks MSP gets no heartbeat, so a flat counter
+    /// says nothing there and the watchdog stands down.
     pub async fn tick_tx_watchdog(&self) {
-        self.io.tick_watchdog(self.transport_open()).await;
+        self.io.tick_watchdog(self.takes_requests()).await;
+    }
+
+    /// Whether this router may send the flight controller messages of its own:
+    /// the transport is open and the other end does not speak MSP.
+    pub(super) fn takes_requests(&self) -> bool {
+        self.transport_open() && !self.speaks_msp()
     }
 
     /// Serialise `msg` with this node's identity and write it to the FC,
     /// signed with link id 2 when the agent holds a signing key.
     /// Returns whether it reached the flight controller: `false` for a frame
-    /// that could not be serialised, no installed writer, or a failed write.
+    /// that could not be serialised, a flight controller that speaks MSP, no
+    /// installed writer, or a failed write. A `COMMAND_LONG` that was written is
+    /// watched for its ACK ([`own_acks`]).
     pub(super) async fn send_msg(&self, msg: &MavMessage) -> bool {
-        match mavlink::serialize_v2(self.our_header(), msg) {
-            Ok(bytes) => self.send_bytes(&self.agent_signing().sign(bytes)).await,
-            Err(_) => false,
+        if self.speaks_msp() {
+            return false;
         }
+        let Ok(bytes) = mavlink::serialize_v2(self.our_header(), msg) else {
+            return false;
+        };
+        let command = match msg {
+            MavMessage::COMMAND_LONG(c) => Some(c.command as u16),
+            _ => None,
+        };
+        if let Some(command) = command {
+            self.sched.own_acks.sent(command, self.clock.now());
+        }
+        let written = self.send_bytes_bounded(&bytes, FC_WRITE_BUDGET, true).await;
+        if let Some(command) = command.filter(|_| !written) {
+            self.sched.own_acks.unsent(command);
+        }
+        written
+    }
+
+    /// This router's own commands the flight controller never acknowledged.
+    pub fn command_acks_missing(&self) -> u64 {
+        self.sched.own_acks.missing()
     }
 
     /// [`Self::send_msg`] for this crate's own background tasks (the mission
@@ -449,7 +405,8 @@ impl FcConnection {
     }
 
     /// `MAV_CMD_DO_SET_MODE` to ArduPilot custom mode `mode`, as the router.
-    pub async fn send_set_mode(&self, mode: u32) {
+    /// Returns whether it was written to the flight controller.
+    pub async fn send_set_mode(&self, mode: u32) -> bool {
         let cmd = MavMessage::COMMAND_LONG(COMMAND_LONG_DATA {
             target_system: self.target_system.load(Ordering::Relaxed),
             target_component: self.target_component.load(Ordering::Relaxed),
@@ -463,14 +420,24 @@ impl FcConnection {
             param6: 0.0,
             param7: 0.0,
         });
-        self.send_msg(&cmd).await;
+        self.send_msg(&cmd).await
+    }
+
+    /// What the flight controller's last HEARTBEAT said, for the pilot-death
+    /// failsafe. `None` until one arrived.
+    pub async fn heartbeat_view(&self) -> Option<crate::pilot_link::HeartbeatView> {
+        crate::pilot_link::HeartbeatView::of(&*self.state.lock().await)
     }
 }
 
 mod client;
 mod landed_request;
 use landed_request::LandedStateRequest;
+mod own_acks;
+mod rates;
+use rates::stream_rates;
 mod sensor_sends;
+mod streams;
 mod ticks;
 pub(crate) use ticks::Scheduler;
 mod stream_watch;
@@ -478,6 +445,10 @@ pub(super) use stream_watch::StreamWatch;
 
 #[cfg(test)]
 mod identity_tests;
+#[cfg(test)]
+mod msp_tests;
+#[cfg(test)]
+mod signing_tests;
 #[cfg(test)]
 mod stream_rate_tests;
 #[cfg(test)]

@@ -5,38 +5,37 @@
 
 import type { ArFrame, PilotState } from "./cockpit-frames";
 import { chipFacts, type ChipFacts } from "./flight-state";
+import type { AglSource } from "./nav-types";
 import { specText } from "./spec-text";
 
 /** An `ar` frame older than this carries no ETA. */
 const AR_ETA_MAX_AGE_MS = 2000;
 
 /** The bottom row's height above ground and what it was measured with.
- *  `mark` names a source that is not a ground measurement (the pilot kind's
- *  EKF height above home, the follow kind's barometer), shown beside the
- *  value in the warning colour so it never reads as a measured AGL. */
+ *  `mark` names a source that is not a ground measurement of this moment (the
+ *  last measured ground, or the EKF height above home), shown beside the value
+ *  in the warning colour so it never reads as a measured AGL. */
 export interface BottomRowAgl {
   m: number | null;
-  mark: "HOME" | "BARO" | null;
+  mark: Exclude<AglSource, "rangefinder"> | null;
 }
 
-/** Height above ground for the bottom row: the pilot kind's `agl_m` (a fresh
- *  rangefinder, else the EKF height above home, marked HOME), else the
- *  follow kind's (marked BARO from the barometer). */
+/** Height above ground for the bottom row: the pilot kind's `agl_m`, else the
+ *  follow kind's. Only a rangefinder height goes unmarked; a height whose
+ *  source is not named reads as the height above home. */
 export function bottomRowAgl(
   pilot: Pick<PilotState, "aglM" | "aglSource"> | null,
-  follow: { aglM: number | null; aglSource: "rng" | "baro" | null } | null,
+  follow: { aglM: number | null; aglSource: AglSource | null } | null,
 ): BottomRowAgl {
-  if (pilot?.aglM != null) return { m: pilot.aglM, mark: pilot.aglSource === "rangefinder" ? null : "HOME" };
-  if (follow?.aglM != null) return { m: follow.aglM, mark: follow.aglSource === "baro" ? "BARO" : null };
-  return { m: null, mark: null };
+  const from = pilot?.aglM != null ? pilot : follow;
+  if (from?.aglM == null) return { m: null, mark: null };
+  return { m: from.aglM, mark: from.aglSource === "rangefinder" ? null : (from.aglSource ?? "ekf") };
 }
 
-/** The spec text of an AGL mark (`agl.source.home` / `agl.source.baro`), or
- *  null for a measured height. */
+/** The spec text of an AGL mark (`agl.source.<mark>`), or null for a measured
+ *  height. */
 export function aglMarkText(mark: BottomRowAgl["mark"]): string | null {
-  if (mark === "HOME") return specText("agl.source.home");
-  if (mark === "BARO") return specText("agl.source.baro");
-  return null;
+  return mark === null ? null : specText(`agl.source.${mark}`);
 }
 
 /** The ETA of the next waypoint in an `ar` frame, from whichever camera

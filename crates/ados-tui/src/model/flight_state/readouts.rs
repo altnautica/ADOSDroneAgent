@@ -28,23 +28,33 @@ pub fn link_loss_line(p: &Pilot) -> Option<String> {
     ))
 }
 
-/// Where a height above ground came from. `Home` (the EKF height above home)
-/// and `Baro` are not ground measurements and are marked beside the value.
+/// Where a height above ground came from. `Held` (the ground level the last
+/// rangefinder reading gave) and `Ekf` (the EKF height above home) are not
+/// ground measurements now and are marked beside the value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AglSource {
     Rangefinder,
-    Home,
-    Baro,
+    Held,
+    Ekf,
 }
 
 impl AglSource {
-    /// The spec's label: `AGL`, `HOME` or `BARO`.
+    /// The source a kind names; one it does not name counts as the least sure.
+    fn named(source: Option<&str>) -> Self {
+        match source {
+            Some("rangefinder") => Self::Rangefinder,
+            Some("held") => Self::Held,
+            _ => Self::Ekf,
+        }
+    }
+
+    /// The spec's label: `AGL`, `HELD` or `HOME`.
     pub fn text(self) -> String {
         spec_text(
             match self {
                 Self::Rangefinder => "agl.source.rangefinder",
-                Self::Home => "agl.source.home",
-                Self::Baro => "agl.source.baro",
+                Self::Held => "agl.source.held",
+                Self::Ekf => "agl.source.ekf",
             },
             &[],
         )
@@ -56,30 +66,21 @@ impl AglSource {
     }
 }
 
-/// Height above ground: the pilot kind's `agl_m` (a fresh rangefinder, else
-/// the EKF height above home), else the follow kind's (a rangefinder, or the
-/// barometer). The `bool` says whether it came from the follow kind.
+/// Height above ground: the pilot kind's `agl_m`, else the follow kind's. The
+/// `bool` says whether it came from the follow kind.
 pub fn bottom_row_agl(
     pilot: Option<&Pilot>,
     follow: Option<&Follow>,
 ) -> Option<(f64, AglSource, bool)> {
-    if let Some((m, src)) = pilot.and_then(|p| p.agl_m.map(|m| (m, p.agl_source.as_deref()))) {
-        let src = if src == Some("rangefinder") {
-            AglSource::Rangefinder
-        } else {
-            AglSource::Home
-        };
-        return Some((m, src, false));
+    if let Some(p) = pilot {
+        if let Some(m) = p.agl_m {
+            return Some((m, AglSource::named(p.agl_source.as_deref()), false));
+        }
     }
     let f = follow?;
-    let m = f.agl_m?;
-    let src = if f.agl_source.as_deref() == Some("baro") {
-        AglSource::Baro
-    } else {
-        AglSource::Rangefinder
-    };
-    Some((m, src, true))
+    Some((f.agl_m?, AglSource::named(f.agl_source.as_deref()), true))
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,9 +95,11 @@ mod tests {
     #[test]
     fn agl_marks_a_height_that_is_not_measured() {
         assert_eq!(AglSource::Rangefinder.text(), "AGL");
-        assert_eq!(AglSource::Home.text(), "HOME");
-        assert_eq!(AglSource::Baro.text(), "BARO");
+        assert_eq!(AglSource::Held.text(), "HELD");
+        assert_eq!(AglSource::Ekf.text(), "HOME");
         assert!(!AglSource::Rangefinder.marked());
-        assert!(AglSource::Home.marked());
+        assert!(AglSource::Held.marked());
+        assert!(AglSource::Ekf.marked());
+        assert_eq!(AglSource::named(None), AglSource::Ekf);
     }
 }

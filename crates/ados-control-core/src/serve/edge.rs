@@ -94,9 +94,10 @@ impl EdgeAuth {
 ///
 /// 1. **On-box header.** Every inbound request first has any client-supplied
 ///    `X-ADOS-Onbox` STRIPPED, then the header is set to `1` only when the
-///    front's own on-box check passes (loopback peer + no proxy-forwarding
-///    header). Stripping first means a value arriving from off-box cannot be
-///    spoofed in, so the residual Python can trust the header the front forwards.
+///    front's own on-box check passes (loopback peer, no proxy-forwarding
+///    header, not a page from another site). Stripping first means a value
+///    arriving from off-box cannot be spoofed in, so the residual Python can
+///    trust the header the front forwards.
 ///    This is done for native AND proxied requests so the forwarded value is
 ///    always trustworthy.
 /// 2. **Auth.** A route the front serves natively keeps the full agent auth
@@ -111,6 +112,19 @@ pub(super) async fn tcp_edge(
     mut request: Request,
     next: Next,
 ) -> Response {
+    // A name that is not this node's is a browser following a DNS record
+    // somebody else controls: every reply would be readable by that page, so
+    // nothing is served, the public paths included.
+    let arrival = arrival_of(request.extensions());
+    if !host_accepted(&arrival, request.headers(), &edge.config_path) {
+        tracing::warn!(
+            host = ?request.headers().get(http::header::HOST),
+            peer = ?arrival.peer,
+            "foreign_host_refused"
+        );
+        return detail(StatusCode::MISDIRECTED_REQUEST, WRONG_HOST_MESSAGE);
+    }
+
     // ONE normalized path, computed once, threaded through every gate below.
     //
     // Each predicate used to call `request.uri().path()` for itself. That is
@@ -143,21 +157,15 @@ pub(super) async fn tcp_edge(
         }
     }
 
-    // Classify the caller ONCE, from the peer address and the forwarding
-    // headers, and hand the one value to every gate below and to every handler
-    // (as a request extension, overwriting anything already there). A loopback
-    // peer with no forwarding header is the local operator (the `ados` CLI over
+    // Classify the caller ONCE, from how it arrived and its forwarding and
+    // origin headers, and hand the one value to every gate below and to every
+    // handler (as a request extension, overwriting anything already there). A
+    // loopback peer with neither is the local operator (the `ados` CLI over
     // `127.0.0.1:<port>`); any request that carries a forwarding header was
     // relayed by a proxy or tunnel and is remote, wherever its socket says it
     // came from.
-    let peer_ip = request.extensions().get::<PeerAddr>().map(|p| p.0.ip());
-    let local_ip = request.extensions().get::<LocalAddr>().map(|l| l.0.ip());
-    let caller = classify_caller(
-        peer_ip,
-        local_ip,
-        |h| request.headers().contains_key(h),
-        &ados_protocol::tailnet::own_tailnet_addrs(),
-    );
+    let peer_ip = arrival.peer;
+    let caller = classify(&arrival, request.headers(), &edge.security);
     request.extensions_mut().insert(caller);
     let on_box = caller == CallerClass::OnBox;
     // Who the request is charged to (rate limit, PIN lockout): a tunnelled

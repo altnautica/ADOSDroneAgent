@@ -1223,7 +1223,7 @@ async fn vision_read_model_returns_the_plugins_resolved_status() {
         pinned_version: None,
         last_update_check_at: None,
         last_update_attempt: None,
-        reenable_pending: false,
+        update_in_progress: None,
         update_available: None,
         model_status: Some(serde_json::json!([
             {"state": "resolved", "model_id": "uav", "runtime": "onnx",
@@ -1297,7 +1297,7 @@ async fn a_plugin_registers_only_a_model_file_delivered_to_it() {
         pinned_version: None,
         last_update_check_at: None,
         last_update_attempt: None,
-        reenable_pending: false,
+        update_in_progress: None,
         update_available: None,
         model_status: Some(serde_json::json!([
             {"state": "resolved", "model_id": "uav", "runtime": "onnx",
@@ -1413,8 +1413,7 @@ fn a_published_batch_is_bound_to_its_plugin() {
     let batch = DetectionBatch {
         v: ados_protocol::framebus::VISION_DETECTION_VERSION,
         ts_sensor_ms: None,
-        hfov_deg: None,
-        mount_pitch_deg: None,
+        camera_pose: None,
         model_id: "det".into(),
         camera_id: "uvc-0".into(),
         frame_id: 1,
@@ -1486,28 +1485,38 @@ async fn vision_methods_proxy_to_a_wired_engine() {
     );
 
     // The engine appears: the same host proxies to it once connected.
-    let (server, _inbound) = IpcBroadcast::bind(&sock, 256, false, None).await.unwrap();
+    let (server, inbound) = IpcBroadcast::bind(&sock, 256, false, Some(16))
+        .await
+        .unwrap();
+    let mut inbound = inbound.unwrap();
     assert!(
         client
             .connected_within(std::time::Duration::from_secs(2))
             .await
     );
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-
-    let reply = Envelope {
-        version: PROTOCOL_VERSION,
-        kind: "response".to_string(),
-        method: "response".to_string(),
-        capability: String::new(),
-        args: Value::Map(vec![(Value::from("registered"), Value::Boolean(true))]),
-        request_id: "vis-1".to_string(),
-        token: String::new(),
-        error: None,
-    };
-    let body = reply.to_msgpack().unwrap();
-    server
-        .broadcast(encode_frame(&body, PLUGIN_MAX_FRAME).unwrap().into())
-        .await;
+    // An engine that answers with the request it was sent.
+    tokio::spawn(async move {
+        while let Some(cmd) = inbound.recv().await {
+            let req = Envelope::from_msgpack(&cmd.payload).unwrap();
+            let reply = Envelope {
+                version: PROTOCOL_VERSION,
+                kind: "response".to_string(),
+                method: "response".to_string(),
+                capability: String::new(),
+                args: Value::Map(vec![
+                    (Value::from("registered"), Value::Boolean(true)),
+                    (Value::from("request"), req.args),
+                ]),
+                request_id: req.request_id,
+                token: String::new(),
+                error: None,
+            };
+            let body = reply.to_msgpack().unwrap();
+            server
+                .broadcast(encode_frame(&body, PLUGIN_MAX_FRAME).unwrap().into())
+                .await;
+        }
+    });
 
     let model = ados_protocol::framebus::ModelMetadata {
         id: "m".into(),
@@ -1532,7 +1541,47 @@ async fn vision_methods_proxy_to_a_wired_engine() {
         other => panic!("{other:?}"),
     };
     assert_eq!(field(&m, "registered").and_then(Value::as_bool), Some(true));
+
+    // A continued designation reaches the engine with the host's own word on
+    // the motion lease: no pilot, so none is held whatever the plugin claims.
+    let claimed = map(&[
+        ("camera_id", Value::from("main")),
+        ("continue", Value::Boolean(true)),
+        ("motion_lease", Value::Boolean(true)),
+    ]);
+    let m = ok_map(host.vision_designate_track("p", &claimed).await);
+    let sent = ok_map(Ok(field(&m, "request").unwrap().clone()));
+    assert_eq!(
+        field(&sent, "continue").and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        field(&sent, "motion_lease").and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(field(&sent, "owner").and_then(Value::as_str), Some("p"));
     let _ = std::fs::remove_file(&sock);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_plugin_holds_the_motion_lease_only_from_its_grant_to_its_release() {
+    use crate::pilot_client::tests::{fake_pilot, ready};
+    use crate::pilot_client::PilotClient;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pilot.sock");
+    let _requests = fake_pilot(path.clone(), true).await;
+    let bus = std::sync::Arc::new(crate::handlers::EventBus::new());
+    let pilot = PilotClient::spawn(path, bus, ados_protocol::simclock::Clock::wall());
+    ready(&pilot).await;
+    assert!(!pilot.holds_motion_lease("com.example.follow"));
+    pilot
+        .acquire("com.example.follow", "follow-me", "motion", None)
+        .await;
+    assert!(pilot.holds_motion_lease("com.example.follow"));
+    assert!(!pilot.holds_motion_lease("com.example.other"));
+    pilot.release("com.example.follow", 7);
+    assert!(!pilot.holds_motion_lease("com.example.follow"));
 }
 
 // ---- display.page.set ------------------------------------------------
@@ -2865,6 +2914,7 @@ fn node_sources(dir: &std::path::Path) -> NodeInfoSources {
         mesh_role: dir.join("mesh-role"),
         board_sidecar: dir.join("board.json"),
         camera_state: dir.join("camera-state.json"),
+        pairing_json: dir.join("pairing.json"),
     }
 }
 
@@ -2889,8 +2939,35 @@ fn write_camera_state(dir: &std::path::Path, state: &str, pipeline: &str, age_s:
 }
 
 async fn node_info(host: &RealHost) -> ados_protocol::node_info::NodeInfo {
-    let reply = host.node_info("com.example.node", &map(&[])).await.unwrap();
+    node_info_for(host, &["node.info.read"]).await
+}
+
+async fn node_info_for(host: &RealHost, granted: &[&str]) -> ados_protocol::node_info::NodeInfo {
+    let reply = host
+        .node_info("com.example.node", &map(&[]), &caps(granted))
+        .await
+        .unwrap();
     rmpv::ext::from_value(reply).expect("the reply decodes as the wire type")
+}
+
+#[tokio::test]
+async fn node_info_gives_the_stream_password_to_a_frame_reader_of_a_paired_node_alone() {
+    use ados_protocol::rtsp_read::RtspReadKey;
+    let dir = tempfile::tempdir().unwrap();
+    let host = RealHost::new().with_node_info_sources(node_sources(dir.path()));
+    let reader = ["node.info.read", "vision.frame.read"];
+    assert_eq!(node_info_for(&host, &reader).await.camera.rtsp_read, None);
+
+    std::fs::write(
+        dir.path().join("pairing.json"),
+        r#"{"paired":true,"api_key":"k"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        node_info_for(&host, &reader).await.camera.rtsp_read,
+        Some(RtspReadKey::derive("k"))
+    );
+    assert_eq!(node_info(&host).await.camera.rtsp_read, None);
 }
 
 #[tokio::test]
@@ -2928,6 +3005,7 @@ async fn node_info_reads_each_fact_from_its_source() {
                     height: 1080,
                     fps: 25,
                 }),
+                rtsp_read: None,
             },
         }
     );
@@ -2975,7 +3053,10 @@ async fn node_info_on_a_ground_station_reports_its_role_and_no_camera_stream() {
 async fn node_info_maps_every_absent_source_to_null() {
     let dir = tempfile::tempdir().unwrap();
     let host = RealHost::new().with_node_info_sources(node_sources(dir.path()));
-    let reply = ok_map(host.node_info("com.example.node", &map(&[])).await);
+    let reply = ok_map(
+        host.node_info("com.example.node", &map(&[]), &caps(&["vision.frame.read"]))
+            .await,
+    );
 
     // Nothing on disk: the resolver's drone default, and an explicit nil for
     // every fact whose source is missing, never a fabricated board or stream.
@@ -2991,6 +3072,7 @@ async fn node_info_maps_every_absent_source_to_null() {
     let camera = field(&reply, "camera").and_then(Value::as_map).unwrap();
     assert_eq!(field(camera, "ready"), Some(&Value::Boolean(false)));
     assert_eq!(field(camera, "main"), Some(&Value::Nil));
+    assert_eq!(field(camera, "rtsp_read"), Some(&Value::Nil));
 
     // A board sidecar that is not the published contract is no board.
     std::fs::write(dir.path().join("board.json"), r#"{"name":"x"}"#).unwrap();

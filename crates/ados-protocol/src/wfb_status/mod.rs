@@ -25,27 +25,35 @@
 //! - [`derive_wfb_status`] maps a stored `link.wfb_status` event body onto it;
 //!   [`build_status_from_stats_file_at`] does the same from the `wfb-stats.json`
 //!   sidecar. Both end in [`finalize_wfb_status`].
-//! - [`build_radio_block`] projects that status onto the 40-field heartbeat radio
-//!   block, and [`radio_absent_block`] is its honest no-radio skeleton.
+//! - [`build_radio_block`] projects that status onto the typed [`RadioBlock`] of
+//!   the consolidated status.
+//! - [`LinkState`] and [`RegPosture`] are the vocabulary both sidecar writers and
+//!   every reader share.
 //!
 //! Every file read is path-injectable so a caller's test drives a tempdir without
 //! touching the process-global run dir. The one impure edge that is not injected
 //! is [`regulatory_domain`], and it is read by a background task rather than on
 //! the caller's path: every caller here is on the tokio reactor (an axum route
-//! handler, the cloud heartbeat tick), and `iw reg get` on a wedged RTL driver
+//! handler), and `iw reg get` on a wedged RTL driver
 //! does not return, so forking it inline parked a reactor worker indefinitely.
 
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
+mod link_state;
 mod radio_block;
 mod reg_domain;
+mod reg_posture;
+mod stale;
 
-pub use radio_block::{build_radio_block, radio_absent_block, RSSI_SENTINEL};
+pub use link_state::LinkState;
+pub use radio_block::{build_radio_block, radio_block_with_driver, RadioBlock, RSSI_SENTINEL};
 #[cfg(test)]
 use reg_domain::*;
 pub use reg_domain::{refresh_regulatory_domain, regulatory_domain};
+pub use reg_posture::{RegMode, RegPosture};
+pub use stale::mark_stale;
 
 // ---------------------------------------------------------------------------
 // Channels.
@@ -171,7 +179,7 @@ pub const WFB_STALE_AGE_S: f64 = 10.0;
 /// `regulatory_domain` is the live (TTL-cached) `iw reg get` value.
 pub fn wfb_base_block(cfg: &WfbStatusConfig) -> Map<String, Value> {
     let mut block = Map::new();
-    block.insert("state".to_string(), json!("disabled"));
+    block.insert("state".to_string(), json!(LinkState::Absent.as_str()));
     block.insert("interface".to_string(), json!(""));
     // `channel` is the configured home channel; `actual_channel` is the live
     // interface channel, null until a producer reports one.
@@ -184,20 +192,13 @@ pub fn wfb_base_block(cfg: &WfbStatusConfig) -> Map<String, Value> {
         json!({"driver": "", "chipset": "", "supports_monitor": false}),
     );
     block.insert("adapter_chipset".to_string(), Value::Null);
-    // Null, not false: this base is what `build_radio_block` receives when no
-    // sidecar / stored status exists — i.e. no adapter scan ever produced a
-    // verdict. A false here would be a real boolean `bool_or_null` forwards
-    // verbatim, resurrecting the fabricated measured no-injection claim the radio
-    // block's null contract exists to prevent. A real sidecar always carries the
-    // key, so a genuine verdict overwrites this on merge.
+    // Null, not false: this base means no adapter scan ever produced a verdict,
+    // and a false would read as a measured no-injection claim. A real sidecar
+    // always carries the key, so a genuine verdict overwrites this on merge.
     block.insert("adapter_injection_ok".to_string(), Value::Null);
-    // Null, not a plausible reading. This base is what a node with NO radio
-    // serves: no adapter, no producer, nothing ever sampled. A `-100.0` RSSI
-    // beside a `-95.0` noise floor and a `0.0` SNR is a complete, credible weak
-    // link, and it reaches the GCS signal meter, the durable link series and the
-    // operator as a measurement. The sentinel-to-null fold in
-    // `build_radio_block` only covered `rssi_dbm`, so the noise floor and SNR
-    // rode the heartbeat verbatim.
+    // Null, not a plausible reading: this base is what a node with no radio
+    // serves, and a `-100.0` RSSI beside a `-95.0` noise floor and a `0.0` SNR is
+    // a complete, credible weak link.
     block.insert("rssi_dbm".to_string(), Value::Null);
     block.insert("noise_dbm".to_string(), Value::Null);
     block.insert("snr_db".to_string(), Value::Null);
@@ -220,8 +221,8 @@ pub fn wfb_base_block(cfg: &WfbStatusConfig) -> Map<String, Value> {
 }
 
 /// Map a stored `link.wfb_status` event body onto the status shape: the
-/// config-seeded base, the body merged over it, an event-age staleness flip, then
-/// the shared finalize legs.
+/// config-seeded base, the body merged over it, [`mark_stale`] for an old event,
+/// then the shared finalize legs.
 ///
 /// The base `regulatory_domain` (the live reading) stays put: the stored body
 /// carries `reg_domain`, a different key, so the merge never overwrites it.
@@ -232,24 +233,24 @@ pub fn derive_wfb_status(detail: &Map<String, Value>, ts_us: i64, cfg: &WfbStatu
     }
     let now_us = now_unix_micros();
     if ts_us > 0 && now_us - ts_us > WFB_STALE_AGE_US {
-        merged.insert("state".to_string(), json!("stale"));
+        mark_stale(&mut merged);
     }
     finalize_wfb_status(merged)
 }
 
 /// Compose a status body from a `wfb-stats.json` sidecar at `path`: merge the file
-/// payload over the config-seeded base, flip `state` to `"stale"` when the file is
-/// older than [`WFB_STALE_AGE_S`], re-assert the live regulatory domain, and
-/// finalize.
+/// payload over the config-seeded base, [`mark_stale`] when the file is older than
+/// [`WFB_STALE_AGE_S`], re-assert the live regulatory domain, and finalize.
 ///
 /// An absent / unreadable / unparseable / non-object body degrades to the bare
 /// base block (no finalize legs) — the shape a caller with no producer must see.
 pub fn build_status_from_stats_file_at(cfg: &WfbStatusConfig, path: &Path) -> Value {
     let base = wfb_base_block(cfg);
 
-    // The mtime drives the staleness flip; compute the file age in seconds.
+    // The mtime drives the staleness flip. A future mtime (a clock that stepped
+    // backwards) is an unprovable age, so it is stale.
     let age_s = match std::fs::metadata(path).and_then(|m| m.modified()) {
-        Ok(mtime) => mtime.elapsed().map(|d| d.as_secs_f64()).unwrap_or(0.0),
+        Ok(mtime) => mtime.elapsed().map_or(f64::INFINITY, |d| d.as_secs_f64()),
         Err(_) => return Value::Object(base),
     };
 
@@ -275,7 +276,7 @@ pub fn build_status_from_stats_file_at(cfg: &WfbStatusConfig, path: &Path) -> Va
         merged.insert(k, v);
     }
     if age_s > WFB_STALE_AGE_S {
-        merged.insert("state".to_string(), json!("stale"));
+        mark_stale(&mut merged);
     }
     // Re-assert the live regulatory domain over the payload (the file's body must
     // not overwrite it).
@@ -284,7 +285,8 @@ pub fn build_status_from_stats_file_at(cfg: &WfbStatusConfig, path: &Path) -> Va
 }
 
 /// Re-derive `frequency_mhz` / `bandwidth_mhz` from the live channel and add the
-/// `bitrate_mbps` shim, on top of a base+payload merge.
+/// `bitrate_mbps` shim (null with no bitrate reading), on top of a base+payload
+/// merge.
 pub fn finalize_wfb_status(mut merged: Map<String, Value>) -> Value {
     let channel = merged
         .get("actual_channel")
@@ -294,10 +296,10 @@ pub fn finalize_wfb_status(mut merged: Map<String, Value>) -> Value {
         merged.insert("frequency_mhz".to_string(), json!(ch.frequency_mhz));
         merged.insert("bandwidth_mhz".to_string(), json!(ch.bandwidth_mhz));
     }
-    let bitrate_mbps = match merged.get("bitrate_kbps").and_then(Value::as_f64) {
-        Some(bk) if bk > 0.0 => round3(bk / 1000.0),
-        _ => 0.0,
-    };
+    let bitrate_mbps = merged
+        .get("bitrate_kbps")
+        .and_then(Value::as_f64)
+        .map(|kbps| round3(kbps.max(0.0) / 1000.0));
     merged.insert("bitrate_mbps".to_string(), json!(bitrate_mbps));
     Value::Object(merged)
 }
@@ -331,12 +333,6 @@ pub fn json_truthy(v: &Value) -> bool {
         Value::Array(a) => !a.is_empty(),
         Value::Object(o) => !o.is_empty(),
     }
-}
-
-/// The `x or None` falsiness used for `channel` / `bitrate_kbps` (a `0` / `0.0` /
-/// `null` reads as no value → `null`).
-pub fn is_falsey(v: &Value) -> bool {
-    !json_truthy(v)
 }
 
 /// Coerce a JSON number to `i64`, accepting an integer or a float. `None` for a

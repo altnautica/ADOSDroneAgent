@@ -310,6 +310,31 @@ async fn request_detection_routes_to_the_host_under_the_designate_grant() {
 }
 
 #[tokio::test]
+async fn a_stalled_detection_lease_holds_up_no_other_request() {
+    let h = harness();
+    let token = h
+        .issuer
+        .mint(PLUGIN_ID, &caps(&["vision.track.designate"]), 600)
+        .to_token_string();
+    let mut client = connect(&h.path).await;
+    send(&mut client, &request("hello", &token, Value::Map(vec![]))).await;
+    let _ = recv(&mut client).await; // ready
+
+    let args = ados_protocol::vision_rpc::request_detection_args("stalled", 6_000);
+    send(
+        &mut client,
+        &request(methods::REQUEST_DETECTION, &token, args),
+    )
+    .await;
+    send(&mut client, &request("ping", &token, Value::Map(vec![]))).await;
+    let resp = tokio::time::timeout(Duration::from_secs(2), recv(&mut client))
+        .await
+        .expect("the ping is answered while the lease is pending");
+    assert_eq!(resp.request_id, "req-ping");
+    assert_eq!(resp.error, None);
+}
+
+#[tokio::test]
 async fn request_detection_is_denied_without_the_designate_grant() {
     let h = harness();
     let token = h

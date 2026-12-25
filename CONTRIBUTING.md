@@ -107,7 +107,8 @@ library crates are listed in `crates/README.md`). The flight-critical path:
 - Installer: `crates/ados-installer/`
 - Plugin host: `crates/ados-plugin-host/`
 - Vision engine: `crates/ados-vision-engine/`; the tracker, YOLO decoding
-  and re-identification are `crates/ados-vision/`
+  and re-identification are `crates/ados-vision/`; the model registry, the
+  downloads and the detector selection are `crates/ados-vision-models/`
 - Perception offload tier decision: `crates/ados-offload/`. Capture
   (`com.altnautica.capture`), Reconstruct (`com.altnautica.reconstruct`: the
   compute node and offload sessions) and Navigation

@@ -147,3 +147,22 @@ fn an_unchanged_sidecar_is_refreshed_every_five_seconds() {
         due + SIDECAR_REFRESH
     ));
 }
+
+#[tokio::test]
+async fn a_signing_key_on_its_way_to_the_fc_reaches_no_other_client() {
+    use ados_protocol::mavlink::ardupilotmega::{MavMessage, SETUP_SIGNING_DATA};
+    let hub = RouteHub::new(true);
+    let (tx, _) = broadcast::channel::<RxFrame>(8);
+    let (_a, ep_a) = hub.client_feed("tcp", tx.subscribe());
+    let (mut b, _) = hub.client_feed("tcp", tx.subscribe());
+    let setup = MavMessage::SETUP_SIGNING(SETUP_SIGNING_DATA {
+        secret_key: [9; 32],
+        ..SETUP_SIGNING_DATA::default()
+    });
+    let setup = super::table::tests::frame(255, 190, &setup);
+    hub.ingress(ep_a.as_ref().unwrap(), &setup);
+    assert_eq!(next(&mut b).await, None);
+    let beside = heartbeat(255, 190);
+    hub.ingress(ep_a.as_ref().unwrap(), &[setup, beside.clone()].concat());
+    assert_eq!(next(&mut b).await, Some(Bytes::from(beside)));
+}

@@ -12,8 +12,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use super::*;
 
 /// The map directory's name under the run dir.
-#[cfg(unix)]
-const VOXMAP_DIR_NAME: &str = "voxmap";
+pub(crate) const VOXMAP_DIR_NAME: &str = "voxmap";
 
 /// The one plugin of `holders` (the installs holding the grant), or `None`
 /// when there is not exactly one: two writers of one map would each be

@@ -3,8 +3,10 @@
 
 import { useNow } from "@/hooks/use-now";
 import { computeAlerts, type CockpitAlert } from "@/lib/alerts";
+import { FOLLOW_STOPPED_SHOW_MS } from "@ados/web-shared/hud/follow-words.ts";
 import { useFeedStore } from "@/stores/feed-store";
 import { useFlightStore } from "@/stores/flight-store";
+import { useNavStreamStore } from "@/stores/nav-stream-store";
 import { useStatusStore } from "@/stores/status-store";
 
 export function useCockpitAlerts(): CockpitAlert[] {
@@ -16,6 +18,10 @@ export function useCockpitAlerts(): CockpitAlert[] {
   const lastLiveAt = useFlightStore((s) => s.lastLiveAt);
   const armedAtLastLive = useFlightStore((s) => s.armedAtLastLive);
   const now = useNow(1000, "monotonic");
+  const event = useNavStreamStore((s) => s.event);
+  const wall = useNow(event ? 1000 : null);
+  const followStopped =
+    event?.data.topic === "follow.stopped" && wall - event.at <= FOLLOW_STOPPED_SHOW_MS ? event.data.reason : null;
 
   return computeAlerts({
     status,
@@ -24,5 +30,6 @@ export function useCockpitAlerts(): CockpitAlert[] {
     msSinceLive: live ? 0 : lastLiveAt === null ? null : Math.max(0, now - lastLiveAt),
     video,
     armedAtLastLive,
+    followStopped,
   });
 }

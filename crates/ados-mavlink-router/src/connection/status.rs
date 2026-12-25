@@ -254,10 +254,7 @@ impl FcConnection {
             .map(|(armed, _)| armed)
     }
     /// The configured FC transport class for the snapshot: `serial`, `udp`,
-    /// `tcp`, or `auto` (empty `serial_port` → discovery). Derived from the
-    /// config's `source` field, falling back to the shape of `serial_port` for a
-    /// config that predates the explicit field (a `udp:`/`tcp:` prefix is a
-    /// network transport; a non-empty path is serial; empty is auto-detect).
+    /// `tcp`, or `auto` (see [`MavlinkConfig::source_class`]).
     ///
     /// A resolved MAVLink-over-ELRS ingest owns the source slot first and
     /// reports its live carrier class — `serial` for the module's USB-serial
@@ -271,25 +268,7 @@ impl FcConnection {
             Some(CrsfMavlinkSource::BackpackUdp { .. }) => return "udp",
             None => {}
         }
-        match self.cfg.source.trim().to_ascii_lowercase().as_str() {
-            "serial" => "serial",
-            "udp" => "udp",
-            "tcp" => "tcp",
-            "auto" => "auto",
-            // Unset / unknown: infer from the connection string shape.
-            _ => {
-                let port = self.cfg.serial_port.trim();
-                if port.is_empty() {
-                    "auto"
-                } else if port.starts_with("udp:") {
-                    "udp"
-                } else if port.starts_with("tcp:") {
-                    "tcp"
-                } else {
-                    "serial"
-                }
-            }
-        }
+        self.cfg.source_class()
     }
     /// Whether the resolved FC source is the MAVLink-over-ELRS ingest with its
     /// host->FC command-down direction gated closed (telemetry-only). True

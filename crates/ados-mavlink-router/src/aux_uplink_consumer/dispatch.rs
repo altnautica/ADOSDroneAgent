@@ -138,7 +138,12 @@ pub(super) async fn dispatch(
                 }
                 if deps
                     .fc
-                    .send_client_bytes_bounded(frame, ClientOrigin::Relayed, None, FC_WRITE_TIMEOUT)
+                    .send_client_bytes_bounded(
+                        frame,
+                        (ClientOrigin::Relayed, beacon.id),
+                        None,
+                        FC_WRITE_TIMEOUT,
+                    )
                     .await
                 {
                     counters.0.mavlink_injected.fetch_add(1, Ordering::Relaxed);

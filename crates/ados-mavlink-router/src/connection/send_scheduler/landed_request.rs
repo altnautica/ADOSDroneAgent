@@ -93,7 +93,7 @@ impl FcConnection {
     /// identity is latched; an identity change re-requests without waiting
     /// out the re-request interval.
     pub async fn tick_landed_state_request(&self) {
-        if !self.transport_open() {
+        if !self.takes_requests() {
             return;
         }
         let Some(fc) = self.learned_fc_identity() else {

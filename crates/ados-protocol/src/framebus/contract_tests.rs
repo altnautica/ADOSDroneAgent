@@ -1,4 +1,5 @@
 use super::*;
+use crate::camera_pose::CameraPose;
 
 #[test]
 fn model_metadata_round_trips() {
@@ -75,8 +76,7 @@ fn detection_batch_round_trips() {
     let b = DetectionBatch {
         v: VISION_DETECTION_VERSION,
         ts_sensor_ms: None,
-        hfov_deg: None,
-        mount_pitch_deg: None,
+        camera_pose: None,
         model_id: "com.example.weeds".into(),
         camera_id: "uvc-0".into(),
         frame_id: 7,
@@ -121,7 +121,7 @@ fn msgpack_keys(bytes: &[u8]) -> Vec<String> {
 }
 
 #[test]
-fn detection_batch_camera_geometry_and_sensor_time_round_trip_and_are_omitted_when_absent() {
+fn detection_batch_camera_pose_and_sensor_time_round_trip_and_are_omitted_when_absent() {
     let bare = DetectionBatch {
         v: VISION_DETECTION_VERSION,
         model_id: "m".into(),
@@ -129,8 +129,7 @@ fn detection_batch_camera_geometry_and_sensor_time_round_trip_and_are_omitted_wh
         frame_id: 3,
         ts_ms: 9_000,
         ts_sensor_ms: None,
-        hfov_deg: None,
-        mount_pitch_deg: None,
+        camera_pose: None,
         frame_width: 640,
         frame_height: 480,
         crop_window: None,
@@ -138,17 +137,16 @@ fn detection_batch_camera_geometry_and_sensor_time_round_trip_and_are_omitted_wh
     };
     let bytes = bare.to_msgpack().unwrap();
     let keys = msgpack_keys(&bytes);
-    for absent in ["ts_sensor_ms", "hfov_deg", "mount_pitch_deg", "crop_window"] {
+    for absent in ["ts_sensor_ms", "camera_pose", "crop_window"] {
         assert!(!keys.iter().any(|k| k == absent), "{absent} on the wire");
     }
     assert_eq!(DetectionBatch::from_msgpack(&bytes).unwrap(), bare);
     let json = serde_json::to_value(&bare).unwrap();
-    assert!(json.get("hfov_deg").is_none() && json.get("ts_sensor_ms").is_none());
+    assert!(json.get("camera_pose").is_none() && json.get("ts_sensor_ms").is_none());
 
     let full = DetectionBatch {
         ts_sensor_ms: Some(42_123),
-        hfov_deg: Some(87.0),
-        mount_pitch_deg: Some(-15.0),
+        camera_pose: Some(CameraPose::fixed("front", 9_000_000_000, -15.0, 87.0)),
         crop_window: Some(BoundingBox {
             x: 400.0,
             y: 200.0,
@@ -161,8 +159,8 @@ fn detection_batch_camera_geometry_and_sensor_time_round_trip_and_are_omitted_wh
     assert_eq!(DetectionBatch::from_msgpack(&bytes).unwrap(), full);
     let json = serde_json::to_value(&full).unwrap();
     assert_eq!(json["ts_sensor_ms"], 42_123);
-    assert_eq!(json["hfov_deg"], 87.0);
-    assert_eq!(json["mount_pitch_deg"], -15.0);
+    assert_eq!(json["camera_pose"]["hfov_deg"], 87.0);
+    assert_eq!(json["camera_pose"]["pitch_deg"], -15.0);
     assert_eq!(json["crop_window"]["width"], 100.0);
     assert_eq!(
         serde_json::from_value::<DetectionBatch>(json).unwrap(),
@@ -177,8 +175,7 @@ fn detection_rejects_a_future_version() {
     let batch = DetectionBatch {
         v: VISION_DETECTION_VERSION + 1,
         ts_sensor_ms: None,
-        hfov_deg: None,
-        mount_pitch_deg: None,
+        camera_pose: None,
         model_id: "m".into(),
         camera_id: "c".into(),
         frame_id: 1,

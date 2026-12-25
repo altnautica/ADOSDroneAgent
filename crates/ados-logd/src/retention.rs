@@ -130,12 +130,6 @@ pub const BUCKET_1H_US: i64 = 3_600_000_000;
 /// board that booted at the kernel build date first reaches a time source.
 pub const CLOCK_STEP_TOLERANCE: Duration = Duration::from_secs(60);
 
-/// The systemd-timesyncd marker: written once a reference is acquired. Its
-/// presence is the cheapest on-box evidence that the wall clock means
-/// something, and it is a single tmpfs `stat`, which matters because the
-/// writer thread reads it.
-const TIMESYNC_MARKER: &str = "/run/systemd/timesync/synchronized";
-
 /// Whether the retention pass may delete by absolute time.
 ///
 /// Deleting by a `now - window` cutoff asserts that `now` and the row stamps
@@ -157,27 +151,6 @@ impl ClockTrust {
     fn allows_ttl(self) -> bool {
         matches!(self, ClockTrust::Established)
     }
-}
-
-/// Whether this box's wall clock has been established against a time source.
-///
-/// Linux: the systemd-timesyncd marker. A synchronous `stat` on tmpfs, so it is
-/// safe on the writer thread and needs no subprocess — deliberately narrower
-/// than the control front's `ntp_synced` probe, which shells out to `chronyc`
-/// and `timedatectl` and cannot run here.
-#[cfg(target_os = "linux")]
-pub fn wall_clock_established() -> bool {
-    std::path::Path::new(TIMESYNC_MARKER).is_file()
-}
-
-/// Off Linux there is no RTC-less-SBC failure to guard: a dev host's clock is
-/// set by the OS before anything runs. Reporting established keeps retention
-/// behaving identically under test on any host, and the deterministic proof of
-/// the gate itself is driven by passing [`ClockTrust`] explicitly.
-#[cfg(not(target_os = "linux"))]
-pub fn wall_clock_established() -> bool {
-    let _ = TIMESYNC_MARKER;
-    true
 }
 
 /// Tunable retention knobs, all in one place. Defaults are baked in; the config

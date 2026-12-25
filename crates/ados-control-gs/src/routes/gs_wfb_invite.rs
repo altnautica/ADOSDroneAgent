@@ -196,7 +196,7 @@ fn load_material(
             box_device_id: agent.device_id,
             box_name: agent.name,
             box_lan_address,
-            mcs_index: cfg.mcs_index,
+            mcs_index: ados_radio::config::CONTROL_MCS,
             aux_tx_port: cfg.aux_tx_port,
             tx_power_dbm: cfg.tx_power_dbm,
             reg_domain: cfg.reg_domain.clone(),

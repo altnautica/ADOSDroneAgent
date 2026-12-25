@@ -1,0 +1,55 @@
+name: Simulation
+
+# The two long simulation suites, called by three workflows:
+#
+#   rust.yml        for a change to what the suites are built from; the publish
+#                   job waits for it
+#   release.yml     on every tag; the signed artifacts wait for it
+#   deep-tests.yml  weekly and on demand
+#
+# `ados-pilot --test dst` (the deterministic flight simulation) and
+# `ados-planning --test forest` (closed-loop forest crossings) are
+# `test = false`, so a plain `cargo test` skips them. Built at opt-level 3 with
+# debug assertions and overflow checks still on, they take minutes instead of
+# the hour they take in a debug build.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: crates
+
+jobs:
+  suites:
+    name: Simulation suites (dst, forest)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      # Optimise the test build; the dev profile keeps debug assertions and
+      # overflow checks, so this changes speed, not what is checked.
+      CARGO_PROFILE_DEV_OPT_LEVEL: "3"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        # Dependencies only (workspace crates and incremental state are pruned),
+        # keyed by job, toolchain and lockfile with a prefix fallback; saved from
+        # main only so branch and pull-request runs never evict main's cache.
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates -> target
+          key: arm64-sim
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Deterministic flight simulation
+        run: cargo test -p ados-pilot --test dst
+
+      - name: Forest crossings
+        run: cargo test -p ados-planning --test forest

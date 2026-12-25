@@ -28,7 +28,7 @@ import { useArmedConfirm } from "@/components/settings/sections/section-hooks";
 import { bindCancellable, PAIR_ACTION_GUARD, unpair } from "@/lib/pairing-api";
 import { getArmedReading } from "@ados/web-shared/api/radio-gate.ts";
 import type { Tone } from "@ados/web-shared/tone.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS, LONG_JOB_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { DASH } from "@ados/web-shared/format.ts";
 import "@ados/web-shared/i18n.ts";
@@ -72,6 +72,7 @@ function PhoneReceivers() {
     try {
       await apiFetch(`/api/v1/ground-station/wfb/invite/${encodeURIComponent(id)}/${decision}`, {
         method: "POST",
+        timeoutMs: SLOW_TIMEOUT_MS,
         body: {},
       });
     } catch (err) {
@@ -280,7 +281,7 @@ export function PairScreen() {
     try {
       // The POST holds until the rendezvous ends and answers with the
       // finished session, so its reply is the bind's result.
-      const done = bindOutcome(await apiFetch<BindSession>("/api/wfb/pair/local-bind", { method: "POST", body: {} }));
+      const done = bindOutcome(await apiFetch<BindSession>("/api/wfb/pair/local-bind", { method: "POST", timeoutMs: LONG_JOB_TIMEOUT_MS, body: {} }));
       if (done?.kind === "paired") toast.ok(t("cockpit.pair.bindResult.paired", { peer }));
       else if (done?.kind === "failed") toast.err(t("cockpit.pair.bindResult.failed"), done.reason ?? undefined);
       else if (done?.kind === "aborted") toast.err(t("cockpit.pair.bindResult.aborted"));
@@ -297,7 +298,7 @@ export function PairScreen() {
   // aborted session and its toast.
   const cancelBind = async () => {
     try {
-      await apiFetch("/api/wfb/pair/local-bind/cancel", { method: "POST", body: {} });
+      await apiFetch("/api/wfb/pair/local-bind/cancel", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: {} });
     } catch (err) {
       toastFromError(err, t("cockpit.pair.bindCancelFailed"));
     }

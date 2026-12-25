@@ -21,7 +21,7 @@ import { useAgentConfig, useLeafWriter } from "@/components/settings/sections/se
 import { useNow } from "@/hooks/use-now";
 import { VISION_KEYS } from "@ados/web-shared/settings/vision.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useFlightStore } from "@/stores/flight-store";
 import { useLayerChipsStore } from "@/stores/layer-chips-store";
@@ -91,7 +91,7 @@ export function VisionEngineCard() {
     setFailure(null);
     setPending({ kind: "agent_restarting", since: Date.now() });
     try {
-      await apiFetch("/api/v1/system/restart-supervisor", { method: "POST", body: {} });
+      await apiFetch("/api/v1/system/restart-supervisor", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: {} });
     } catch (e) {
       fail(e);
     }

@@ -16,4 +16,4 @@ agent:
     services:
       - name: server
         command: bin:tool
-        listen_ports: [8080, 8080]
+        listen_ports: [9100, 9100]

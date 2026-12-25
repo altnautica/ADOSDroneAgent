@@ -55,6 +55,16 @@
         "number",
         "null"
       ]
+    },
+    "track_id": {
+      "default": null,
+      "description": "The track the operator picked. The lock then lands on that track where\nit is now, not on whoever stands in `bbox`; a track no longer in view is\na 409 `track_gone`.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
     }
   },
   "required": [

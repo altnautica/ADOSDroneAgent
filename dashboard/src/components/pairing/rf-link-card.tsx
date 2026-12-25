@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@ados/web-shared/ui/card.tsx";
 import { useResource } from "@/hooks/use-resource";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 import { boundPeerId, shortFingerprint, type WfbPair } from "@ados/web-shared/api/pair-view.ts";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
@@ -31,7 +31,7 @@ export function RfLinkCard() {
   async function unbind() {
     try {
       await withArmedRetry(
-        (force) => apiFetch(force ? "/api/wfb/pair/unpair?force=1" : "/api/wfb/pair/unpair", { method: "POST", body: {} }),
+        (force) => apiFetch(force ? "/api/wfb/pair/unpair?force=1" : "/api/wfb/pair/unpair", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: {} }),
         () => {
           setConfirm(false);
           return new Promise<boolean>((resolve) => setArmedPrompt({ resolve }));

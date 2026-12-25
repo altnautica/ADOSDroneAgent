@@ -3,7 +3,7 @@
 // the diagnostics reboot action). Onboarding itself lives in the CLI
 // installer, not the browser.
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 import type { RegulatoryMode } from "./types";
 
 // Operating-region (RF regulatory posture). Persists the operator's
@@ -25,19 +25,21 @@ export interface RegionApplyResponse {
   overall: boolean;
   sections: Record<string, RegionApplySection>;
   rolled_back: string[];
+  rollback_failed: Record<string, string>;
 }
 
 export function postRegion(payload: RegionPayload) {
   return apiFetch<RegionApplyResponse>("/api/v1/setup/apply", {
     method: "POST",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: { regulatory: payload },
   });
 }
 
 export function refreshHardwareCheck() {
-  return apiFetch("/api/v1/setup/hardware-check/refresh", { method: "POST" });
+  return apiFetch("/api/v1/setup/hardware-check/refresh", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 export function rebootAgent() {
-  return apiFetch("/api/v1/setup/reboot", { method: "POST" });
+  return apiFetch("/api/v1/setup/reboot", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS });
 }

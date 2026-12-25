@@ -5,7 +5,7 @@
 // reporting, which every surface shows as unknown, never as a guess. The box's
 // operator takes it back with `POST /api/v1/ground-station/uplink`.
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 
 export const UPLINK_PATH = "/api/v1/ground-station/uplink";
 
@@ -59,5 +59,5 @@ export function uplinkHeldReason(view: UplinkView | null): string | null {
 
 /** Take the uplink back: the holder is told to stop, then the box transmits. */
 export function takeBackUplink(signal?: AbortSignal): Promise<{ ok: boolean; state?: string }> {
-  return apiFetch(UPLINK_PATH, { method: "POST", body: { op: "take_back" }, signal });
+  return apiFetch(UPLINK_PATH, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: { op: "take_back" }, signal });
 }

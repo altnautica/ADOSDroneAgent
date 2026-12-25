@@ -101,8 +101,16 @@ impl RealHost {
         let Some(client) = self.vision.as_ref() else {
             return Ok(not_implemented("vision.designate_track"));
         };
+        // Only a plugin flying the vehicle may continue the operator's
+        // designation; the host, not the plugin, says which one is.
+        let flying = self
+            .pilot
+            .as_ref()
+            .is_some_and(|p| p.holds_motion_lease(plugin_id));
         client
-            .designate_track(&ados_protocol::vision_rpc::with_owner(args, plugin_id))
+            .designate_track(&ados_protocol::vision_rpc::with_designator(
+                args, plugin_id, flying,
+            ))
             .await
             .map_err(|e| HostError::Rpc(e.0))
     }

@@ -299,6 +299,7 @@ fn measured_feedback() -> ados_protocol::link_feedback::LinkFeedback {
         bitrate_kbps: 2242,
         has_measurement: true,
         target_slot: 1,
+        recovered_percent: None,
     }
 }
 

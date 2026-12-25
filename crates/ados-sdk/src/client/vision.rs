@@ -73,6 +73,27 @@ impl PluginIpcClient {
             .args)
     }
 
+    /// Designate the box as the operator's subject seen again: the engine keeps
+    /// what it knows of that subject. It does so only while this plugin holds
+    /// the motion lease, soon after the operator's subject was lost; otherwise
+    /// this is [`Self::vision_designate_track`]. The reply's `continued` says
+    /// which. The required cap is `vision.track.designate`.
+    pub async fn vision_continue_track(
+        &self,
+        camera_id: &str,
+        target: &ados_protocol::framebus::Detection,
+    ) -> Result<Value, ClientError> {
+        let args = vision_rpc::continue_track_args(camera_id, target).map_err(vision_args_error)?;
+        Ok(self
+            .send_request(
+                ados_protocol::framebus::methods::DESIGNATE_TRACK,
+                "vision.track.designate",
+                args,
+            )
+            .await?
+            .args)
+    }
+
     /// Take or renew this plugin's lease on the engine's detector for
     /// `camera_id` for `hold` (a zero hold releases it; at most
     /// [`vision_rpc::MAX_DETECTION_HOLD_MS`]). The engine runs detection on a

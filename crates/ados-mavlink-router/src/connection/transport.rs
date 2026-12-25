@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ados_protocol::mavlink::ardupilotmega::MavMessage;
 use ados_protocol::mavlink::{self};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::net::UdpSocket;
 use tokio_serial::{SerialPortBuilderExt, SerialPortType, SerialStream};
 
@@ -172,14 +172,6 @@ pub(crate) fn fc_variant_for_port(path: &str) -> Option<String> {
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn fc_variant_for_port(_path: &str) -> Option<String> {
     None
-}
-
-/// Write the full buffer and flush it, surfacing the first io error so the
-/// caller can log it. Split out from `send_bytes` so a writer can be swapped
-/// for a fault-injecting one in tests.
-pub(crate) async fn write_then_flush(w: &mut BoxedWriteHalf, data: &[u8]) -> std::io::Result<()> {
-    w.write_all(data).await?;
-    w.flush().await
 }
 
 /// The latest serialised snapshot per file waiting to be written, in the order

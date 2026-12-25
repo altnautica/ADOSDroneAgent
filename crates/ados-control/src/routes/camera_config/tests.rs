@@ -326,6 +326,23 @@ fn management_fields_pass_through_to_the_row() {
 }
 
 #[test]
+fn a_row_is_calibrated_once_its_field_of_view_and_mount_pitch_are_set() {
+    let mut l = leg("belly", "/dev/video2");
+    let calibrated = |l: &CameraLeg| {
+        build_roster(std::slice::from_ref(l), &[], &HashMap::new())[0]["calibrated"].clone()
+    };
+    assert_eq!(calibrated(&l), false);
+    l.fov_deg = Some(82.5);
+    assert_eq!(calibrated(&l), false);
+    l.mount_pitch_deg = Some(-90.0);
+    assert_eq!(calibrated(&l), true);
+    // A device no entry claims has nothing to calibrate yet.
+    let disc = vec![discovered("Cam", "usb", "/dev/video9", None)];
+    let rows = build_roster(&[], &disc, &HashMap::new());
+    assert!(rows[0].get("calibrated").is_none());
+}
+
+#[test]
 fn bitrate_and_calibration_round_trip_to_the_row() {
     // The roster must carry the leg's transmit bitrate and calibration
     // reference so an operator PUT reads them back and does not silently reset
@@ -366,20 +383,4 @@ fn load_discovered_tolerates_absent_and_garbage() {
         cams[0].camera_match.as_ref().unwrap().usb.as_deref(),
         Some("1:2")
     );
-}
-
-#[test]
-fn load_live_maps_id_to_liveness() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("video-streams.json");
-    std::fs::write(
-            &path,
-            r#"{"version":2,"streams":[{"id":"main","role":"eo","codec":"h265","live":true},{"id":"ir","role":"ir","codec":"h264","live":false}]}"#,
-        )
-        .unwrap();
-    let live = load_live(&path);
-    assert_eq!(live.get("main").copied().flatten(), Some(true));
-    assert_eq!(live.get("ir").copied().flatten(), Some(false));
-    // Absent file → empty map.
-    assert!(load_live(&dir.path().join("absent.json")).is_empty());
 }

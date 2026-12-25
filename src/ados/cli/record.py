@@ -212,6 +212,7 @@ def record_list(stream_path: str | None, as_json: bool) -> None:
 def _print_listing(body: dict[str, Any]) -> None:
     theme = _ansi.detect_theme()
     recording = bool(body.get("recording"))
+    waiting = recording and body.get("capturing") is False
     current = body.get("current_filename")
     items = body.get("items") or []
 
@@ -219,8 +220,10 @@ def _print_listing(body: dict[str, Any]) -> None:
     live = "yes" if recording else "no"
     if recording and isinstance(current, str):
         live = f"yes  ·  {current}"
+    if waiting:
+        live += "  ·  waiting for video or free space"
     click.echo(
-        f"  {_ansi.dot(theme, 'ok' if recording else 'pending')} "
+        f"  {_ansi.dot(theme, 'ok' if recording and not waiting else 'pending')} "
         f"{theme.dim('in flight'.ljust(11))}  {live}"
     )
     click.echo(_ansi.kv(theme, "captures", str(len(items))))

@@ -10,8 +10,9 @@
 //!   never sees a redirected `DO_REPOSITION`, so the router answers its
 //!   sender with the `COMMAND_ACK` ([`PilotLink::reposition_ack`]);
 //! * pilot death fails safe here: when the pilot's state stops for
-//!   [`DEATH_MS`] while it was flying the vehicle, the router sets the FC
-//!   mode for `pilot.link_loss_action` ([`PilotLink::death_mode`]). The
+//!   [`DEATH_MS`] while it was flying the vehicle, the router commands the FC
+//!   mode for `pilot.link_loss_action` until the vehicle is in it
+//!   ([`PilotLink::death_mode`]). The
 //!   FC's GCS failsafe cannot do it: any sysid-1 heartbeat counts for it (the
 //!   router's own, a VIO component's), so the pilot's heartbeat stopping
 //!   never trips it. The pilot publishes its state on ADOS time, so its
@@ -29,21 +30,28 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use ados_protocol::local_socket::UnixStream;
-use ados_protocol::pilot::{self, ControlMode};
+use ados_protocol::pilot::{self, ControlMode, VehicleClass};
 use tokio::sync::mpsc;
 // Steady time for the downlink period (and the pilot's liveness on a wall
 // clock), read through Tokio's clock: wall time in a service, simulated time
 // under the in-process simulation's paused runtime (`tests/dst`).
 use tokio::time::Instant;
 
+mod death;
 mod downlink;
 mod filter;
+mod place;
+mod swarm;
+use death::DeathWatch;
+pub use death::{HeartbeatView, LossAction, RESEND_MS};
 pub use downlink::*;
 pub use filter::*;
+pub use place::*;
+pub use swarm::SwarmRefusal;
 
 /// The pilot counts as alive while its state arrived within this window.
 pub const ALIVE_MS: u64 = 1500;
@@ -75,56 +83,14 @@ pub struct PilotLink {
     downlink_ms: AtomicU64,
     /// What the state downlink sent and dropped (router status `pilot_downlink`).
     pub downlink_stats: DownlinkStats,
-    /// What the last state said the pilot was flying: 0 nothing (not in
-    /// `ados`, disarmed, landed, or the FC owns motion), else the vehicle
-    /// class ([`CLASS_MULTIROTOR`], [`CLASS_FIXEDWING`], [`CLASS_VTOL`]).
-    flying: AtomicU8,
-    /// The death failsafe already fired for this silence.
-    fired: AtomicBool,
+    /// What the pilot was flying, and the failsafe for its death.
+    death: Mutex<DeathWatch>,
     /// The last state lets the pilot start a goto: armed, in the air, not
-    /// tuning, and the FC not in a failsafe RTL or land (the conditions of
-    /// its `goto` handler).
+    /// tuning, not held by the operator (`goto_held`), and the FC not in a
+    /// failsafe RTL or land (the conditions of its `goto` handler).
     goto_ok: AtomicBool,
-}
-
-const CLASS_MULTIROTOR: u8 = 1;
-const CLASS_FIXEDWING: u8 = 2;
-const CLASS_VTOL: u8 = 3;
-
-/// `pilot.link_loss_action`: what the vehicle does when the pilot is gone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum LossAction {
-    #[default]
-    Rth,
-    Hold,
-    Land,
-}
-
-impl LossAction {
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
-            "rth" => Some(Self::Rth),
-            "hold" => Some(Self::Hold),
-            "land" => Some(Self::Land),
-            _ => None,
-        }
-    }
-}
-
-/// The ArduPilot custom mode for `action` on a vehicle of `class`: RTL; a
-/// position hold (Copter LOITER, Plane LOITER, QuadPlane QLOITER); a landing
-/// (Copter LAND, QuadPlane QLAND, and RTL for a plane, as the pilot's own
-/// `land` does).
-fn loss_mode(class: u8, action: LossAction) -> u32 {
-    match (class, action) {
-        (CLASS_FIXEDWING, LossAction::Rth | LossAction::Land) | (CLASS_VTOL, LossAction::Rth) => 11,
-        (CLASS_FIXEDWING, LossAction::Hold) => 12,
-        (CLASS_VTOL, LossAction::Hold) => 19,
-        (CLASS_VTOL, LossAction::Land) => 20,
-        (_, LossAction::Rth) => 6,
-        (_, LossAction::Hold) => 5,
-        (_, LossAction::Land) => 9,
-    }
+    /// The pilot's newest answer to a swarm goal.
+    swarm: swarm::SwarmAnswer,
 }
 
 fn mode_code(m: ControlMode) -> u8 {
@@ -176,9 +142,9 @@ impl PilotLink {
             downlink: OnceLock::new(),
             downlink_ms: AtomicU64::new(0),
             downlink_stats: DownlinkStats::default(),
-            flying: AtomicU8::new(0),
-            fired: AtomicBool::new(false),
+            death: Mutex::new(DeathWatch::default()),
             goto_ok: AtomicBool::new(false),
+            swarm: swarm::SwarmAnswer::default(),
         }
     }
 
@@ -230,7 +196,7 @@ impl PilotLink {
     /// Record a `state` body from the pilot.
     pub fn on_state(&self, body: &rmpv::Value) {
         self.alive_ms.store(self.live_ms(), Ordering::Relaxed);
-        self.fired.store(false, Ordering::Relaxed);
+        self.death().pilot_heard();
         let field = |name: &str| match body {
             rmpv::Value::Map(m) => m
                 .iter()
@@ -250,9 +216,10 @@ impl PilotLink {
             Some("pilot" | "skill" | "goto" | "swarm")
         );
         let class = match field("vehicle_class").and_then(rmpv::Value::as_str) {
-            Some("fixedwing") => CLASS_FIXEDWING,
-            Some("vtol") => CLASS_VTOL,
-            _ => CLASS_MULTIROTOR,
+            Some("fixedwing") => VehicleClass::Fixedwing,
+            Some("vtol") => VehicleClass::Vtol,
+            Some("surface") => VehicleClass::Surface,
+            _ => VehicleClass::Multirotor,
         };
         // `armed`/`landed` are null while the pilot has no FC link: the
         // vehicle may still be airborne, so the last known flying state
@@ -266,33 +233,53 @@ impl PilotLink {
             }
         }
         let flying = mode == Some(ControlMode::Ados) && flag("armed") && !flag("landed") && motion;
-        self.flying
-            .store(if flying { class } else { 0 }, Ordering::Relaxed);
+        self.death().set_flying(flying.then_some(class));
         let tuning = field("owner").and_then(rmpv::Value::as_str) == Some("tuning");
         self.goto_ok.store(
-            flag("armed") && !flag("landed") && !tuning && !flag("fc_failsafe"),
+            flag("armed")
+                && !flag("landed")
+                && !tuning
+                && !flag("fc_failsafe")
+                && !flag("goto_held"),
             Ordering::Relaxed,
         );
     }
 
-    /// The FC mode to set because the pilot died while flying: its state
+    /// The FC mode to send now because the pilot died while flying: its state
     /// stopped for [`DEATH_MS`] (on the liveness clock,
-    /// [`PilotLink::live_ms`]) after one that had it flying the vehicle.
-    /// Fires once per silence; `action` (read from config) only then.
-    pub fn death_mode(&self, action: impl FnOnce() -> LossAction) -> Option<u32> {
-        self.death_mode_at(self.live_ms(), action)
+    /// [`PilotLink::live_ms`]) after one that had it flying the vehicle. Due
+    /// again every [`RESEND_MS`] until the FC shows the mode, the pilot
+    /// returns, the vehicle disarms or the mode is changed by anyone else;
+    /// always `None` on a firmware other than ArduPilot. `fc` is the FC's last
+    /// HEARTBEAT; `action` (read from config) is called only at the start of a
+    /// failsafe. Report a send that reached the FC with
+    /// [`PilotLink::death_mode_sent`].
+    pub fn death_mode(
+        &self,
+        fc: HeartbeatView,
+        action: impl FnOnce() -> LossAction,
+    ) -> Option<u32> {
+        self.death_mode_at(self.live_ms(), fc, action)
     }
 
-    fn death_mode_at(&self, now_ms: u64, action: impl FnOnce() -> LossAction) -> Option<u32> {
+    fn death_mode_at(
+        &self,
+        now_ms: u64,
+        fc: HeartbeatView,
+        action: impl FnOnce() -> LossAction,
+    ) -> Option<u32> {
         let t = self.alive_ms.load(Ordering::Relaxed);
-        let class = self.flying.load(Ordering::Relaxed);
-        if t == 0 || class == 0 || now_ms.saturating_sub(t) < DEATH_MS {
-            return None;
-        }
-        if self.fired.swap(true, Ordering::Relaxed) {
-            return None;
-        }
-        Some(loss_mode(class, action()))
+        self.death()
+            .check(now_ms, now_ms.saturating_sub(t), fc, action)
+    }
+
+    /// The mode [`PilotLink::death_mode`] returned was written to the FC.
+    pub fn death_mode_sent(&self) {
+        self.death().delivered();
+    }
+
+    fn death(&self) -> MutexGuard<'_, DeathWatch> {
+        self.death.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn send(&self, req: &pilot::Request) {
@@ -368,9 +355,11 @@ impl PilotLink {
     }
 
     /// Tell the pilot about each mode command in a client write toward the
-    /// FC, so it can tell an operator's RTL or land from a failsafe.
+    /// FC, so it can tell an operator's RTL or land from a failsafe. With the
+    /// pilot dead, the command also ends the router's own failsafe.
     pub fn note_client_modes(&self, data: &[u8]) {
         mode_commands(data, |c| {
+            self.death().client_mode();
             let mode = match c {
                 ModeCommand::Custom(m) => rmpv::Value::from(m),
                 ModeCommand::Rtl => rmpv::Value::from("rtl"),
@@ -411,15 +400,6 @@ impl PilotLink {
         });
         ados_protocol::mavlink::serialize_v2(header, &ack).ok()
     }
-
-    pub fn send_swarm(&self, vel: [f32; 3], yaw: Option<f32>) {
-        self.send(&pilot::Request::SwarmGoal {
-            vn: vel[0],
-            ve: vel[1],
-            vd: vel[2],
-            yaw,
-        });
-    }
 }
 
 async fn run(path: PathBuf, mut rx: mpsc::Receiver<Vec<u8>>) {
@@ -436,6 +416,8 @@ async fn run(path: PathBuf, mut rx: mpsc::Receiver<Vec<u8>>) {
                                 if let Some(send) = link.on_pilot_state(&v) {
                                     tokio::spawn(send.send(&link.downlink_stats));
                                 }
+                            } else if op == "action_result" {
+                                link.on_action_result(&v);
                             }
                         }
                     }

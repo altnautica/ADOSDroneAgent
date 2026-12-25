@@ -117,49 +117,49 @@ fn the_singleton_returns_the_same_instance() {
     );
 }
 
+/// A recorder in `recdir` whose stand-in ffmpeg writes a few bytes and then
+/// idles, so a real capture can be driven into the running state without an
+/// encoder or a rig. Returned with its script's directory, which has to outlive
+/// it.
 #[cfg(unix)]
-/// Serialises the tests that put a fake `ffmpeg` on `PATH`.
-///
-/// `PATH` is process-global and the test harness runs these on separate
-/// threads, so two of them mutating it concurrently would make each other
-/// flaky. A `tokio::sync::Mutex` (not a `std` one) because the guard is held
-/// across the recorder's awaits.
-static PATH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-#[cfg(unix)]
-/// A directory holding an `ffmpeg` that just sleeps, so a real capture can be
-/// driven into the running state without an encoder or a rig — the same
-/// technique `ados-video`'s own recorder cycle test uses.
-fn fake_ffmpeg_dir() -> tempfile::TempDir {
+fn fake_recorder(recdir: &Path) -> (GroundStationRecorder, tempfile::TempDir) {
+    use std::os::unix::fs::PermissionsExt;
     let bindir = tempfile::tempdir().unwrap();
-    let fake = bindir.path().join("ffmpeg");
-    std::fs::write(&fake, "#!/bin/sh\nsleep 30\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    bindir
+    let fake = bindir.path().join("fake-ffmpeg");
+    std::fs::write(
+        &fake,
+        "#!/bin/sh\nfor out; do :; done\nprintf 'data' > \"$out\"\nsleep 30\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let rec = GroundStationRecorder::new(recdir, "rtsp://127.0.0.1:8554/main")
+        .with_ffmpeg(fake.to_string_lossy().into_owned());
+    (rec, bindir)
 }
 
+/// Start a capture and wait until it writes. A script written moments ago can
+/// refuse to exec with ETXTBSY while another test's fork still holds its write
+/// descriptor, and can take a while to run for the first time.
 #[cfg(unix)]
-/// Prepend `dir` to `PATH`, returning the previous value to restore.
-fn path_prepend(dir: &Path) -> Option<String> {
-    let saved = std::env::var("PATH").ok();
-    let combined = match &saved {
-        Some(orig) => format!("{}:{}", dir.display(), orig),
-        None => dir.display().to_string(),
+async fn start_capture(rec: &GroundStationRecorder, hint: &str) -> RecordingStarted {
+    let mut busy_retries = 0;
+    let started = loop {
+        match rec.start(Some(hint)).await {
+            Ok(started) => break started,
+            Err(e) if e.message.contains("Text file busy") && busy_retries < 50 => {
+                busy_retries += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            Err(e) => panic!("start succeeds: {e:?}"),
+        }
     };
-    std::env::set_var("PATH", &combined);
-    saved
-}
-
-#[cfg(unix)]
-fn path_restore(saved: Option<String>) {
-    match saved {
-        Some(p) => std::env::set_var("PATH", p),
-        None => std::env::remove_var("PATH"),
+    for _ in 0..200 {
+        if rec.is_capturing().await {
+            return started;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
+    panic!("the stand-in ffmpeg never wrote its output");
 }
 
 /// The recording legs must follow the recorder, both ways.
@@ -170,59 +170,41 @@ fn path_restore(saved: Option<String>) {
 #[cfg(unix)]
 #[tokio::test]
 async fn recording_view_follows_the_recorder_in_both_states() {
-    let _guard = PATH_LOCK.lock().await;
-    let bindir = fake_ffmpeg_dir();
     let recdir = tempfile::tempdir().unwrap();
-    let rec = GroundStationRecorder::new(recdir.path(), "rtsp://127.0.0.1:8554/main");
+    let (rec, _bin) = fake_recorder(recdir.path());
 
     // Idle: no capture, so no filename either.
-    assert_eq!(recording_view(&rec).await, (false, None));
+    assert_eq!(recording_view(&rec).await, RecordingView::default());
 
-    let saved = path_prepend(bindir.path());
-    let started = rec.start(Some("statusleg")).await.expect("start succeeds");
-
-    let (active, filename) = recording_view(&rec).await;
-    assert!(
-        active,
-        "a capture is in flight, so the status leg must say so"
+    let started = start_capture(&rec, "statusleg").await;
+    assert_eq!(
+        recording_view(&rec).await,
+        RecordingView {
+            recording: true,
+            capturing: true,
+            current_filename: Some(started.filename.clone()),
+        }
     );
-    assert_eq!(filename.as_deref(), Some(started.filename.as_str()));
+
+    // The file is gone from under the capture: still wanted, nothing written.
+    std::fs::remove_file(&started.path).unwrap();
+    let view = recording_view(&rec).await;
+    assert!(view.recording && !view.capturing);
 
     let _ = rec.stop().await;
-    path_restore(saved);
 
     // After the stop the recorder still holds `current_path` for its own reply,
     // but the status surface must not render a finished capture as if live.
-    assert_eq!(recording_view(&rec).await, (false, None));
+    assert_eq!(recording_view(&rec).await, RecordingView::default());
 }
 
 /// The stop reply carries the segment list and the interruption count.
 #[cfg(unix)]
 #[tokio::test]
 async fn gs_recording_stop_reports_segments_and_interruptions() {
-    // The fake's own `sleep` resolves on PATH, which sibling tests mutate.
-    let _guard = PATH_LOCK.lock().await;
-    let bindir = tempfile::tempdir().unwrap();
-    let fake = bindir.path().join("fake-ffmpeg");
-    std::fs::write(&fake, "#!/bin/sh\nsleep 30\n").unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let recdir = tempfile::tempdir().unwrap();
-    let rec = GroundStationRecorder::new(recdir.path(), "rtsp://127.0.0.1:8554/main")
-        .with_ffmpeg(fake.to_string_lossy().into_owned());
-    let mut busy_retries = 0;
-    let started = loop {
-        match rec.start(Some("segments")).await {
-            Ok(started) => break started,
-            Err(e) if e.message.contains("Text file busy") && busy_retries < 20 => {
-                busy_retries += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-            Err(e) => panic!("start succeeds: {e:?}"),
-        }
-    };
+    let (rec, _bin) = fake_recorder(recdir.path());
+    let started = start_capture(&rec, "segments").await;
     let body = json!(rec.stop().await.expect("stop succeeds"));
     assert_eq!(body["segments"], json!([started.filename]));
     assert_eq!(body["interrupted_count"], json!(0));
@@ -241,48 +223,36 @@ async fn gs_recording_stop_reports_segments_and_interruptions() {
 #[cfg(unix)]
 #[tokio::test]
 async fn the_listing_and_status_envelopes_agree_on_the_recording_flag() {
-    let _guard = PATH_LOCK.lock().await;
-    let bindir = fake_ffmpeg_dir();
     let recdir = tempfile::tempdir().unwrap();
-    let rec = GroundStationRecorder::new(recdir.path(), "rtsp://127.0.0.1:8554/main");
+    let (rec, _bin) = fake_recorder(recdir.path());
+    let both = || async {
+        let listing =
+            json!(crate::routes::gs_recording_list::recording_list_body(recdir.path(), &rec).await);
+        let view = recording_view(&rec).await;
+        assert_eq!(listing["recording"], json!(view.recording));
+        assert_eq!(listing["capturing"], json!(view.capturing));
+        assert_eq!(listing["current_filename"], json!(view.current_filename));
+        listing
+    };
 
     // Idle: both surfaces say no capture, with no filename.
-    let listing =
-        json!(crate::routes::gs_recording_list::recording_list_body(recdir.path(), &rec).await);
-    let (status_active, status_filename) = recording_view(&rec).await;
+    let listing = both().await;
     assert_eq!(listing["recording"], json!(false));
-    assert_eq!(listing["recording"], json!(status_active));
-    assert_eq!(listing["current_filename"], json!(status_filename));
     assert_eq!(listing["current_filename"], Value::Null);
 
     // In flight: both surfaces say so, and name the same file.
-    let saved = path_prepend(bindir.path());
-    let started = rec
-        .start(Some("bothsurfaces"))
-        .await
-        .expect("start succeeds");
-
-    let listing =
-        json!(crate::routes::gs_recording_list::recording_list_body(recdir.path(), &rec).await);
-    let (status_active, status_filename) = recording_view(&rec).await;
+    let started = start_capture(&rec, "bothsurfaces").await;
+    let listing = both().await;
     assert_eq!(
         listing["recording"],
         json!(true),
         "a capture is in flight, so the LISTING envelope must say so too"
     );
-    assert_eq!(listing["recording"], json!(status_active));
-    assert_eq!(listing["current_filename"], json!(status_filename));
+    assert_eq!(listing["capturing"], json!(true));
     assert_eq!(listing["current_filename"], json!(started.filename));
-
-    let _ = rec.stop().await;
-    path_restore(saved);
 
     // And after the stop both fall back together, rather than one of them
     // freezing on the finished capture.
-    let listing =
-        json!(crate::routes::gs_recording_list::recording_list_body(recdir.path(), &rec).await);
-    let (status_active, status_filename) = recording_view(&rec).await;
-    assert_eq!(listing["recording"], json!(false));
-    assert_eq!(listing["recording"], json!(status_active));
-    assert_eq!(listing["current_filename"], json!(status_filename));
+    let _ = rec.stop().await;
+    assert_eq!(both().await["recording"], json!(false));
 }

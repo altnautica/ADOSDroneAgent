@@ -4,15 +4,34 @@ use serde_json::json;
 
 use super::*;
 use ados_control_core::nav::ViewLease;
+use ados_protocol::camera_pose::{CameraPose, YawFrame};
 
 fn roster() -> Vec<RosterCam> {
     roster_cams(&[
-        json!({"id": "eo", "role": "primary", "state": "assigned", "width": 1280, "height": 720,
-               "fov_deg": 90.0, "mount_pitch_deg": -10.0}),
-        json!({"id": "down", "role": "down", "state": "assigned", "width": 640, "height": 480,
-               "fov_deg": 70.0, "mount_pitch_deg": -90.0}),
+        json!({"id": "eo", "role": "primary", "state": "assigned", "width": 1280, "height": 720}),
+        json!({"id": "down", "role": "down", "state": "assigned", "width": 640, "height": 480}),
         json!({"id": "x", "state": "discovered_unassigned"}),
     ])
+}
+
+/// Where the roster's cameras point with nothing moving them.
+fn mounts(id: &str) -> Option<CameraPose> {
+    match id {
+        "main" => Some(CameraPose::fixed("main", 1, -10.0, 90.0)),
+        "down" => Some(CameraPose::fixed("down", 1, -90.0, 70.0)),
+        _ => None,
+    }
+}
+
+/// [`mounts`] with a stabilised gimbal under the primary camera.
+fn on_gimbal(pitch_deg: f32, yaw_deg: f32, yaw_frame: YawFrame) -> CameraPose {
+    CameraPose {
+        gimbal: true,
+        stabilised: true,
+        yaw_deg: Some(yaw_deg),
+        yaw_frame,
+        ..CameraPose::fixed("main", 1, pitch_deg, 90.0)
+    }
 }
 
 /// A hovering vehicle 10 m over home with a loaded 2-waypoint mission.
@@ -64,29 +83,56 @@ fn the_primary_is_served_as_main_and_unassigned_devices_are_skipped() {
 }
 
 #[test]
-fn camera_models_follow_the_roster_and_the_gimbal() {
-    let (cams, models) = cameras_from(&roster(), None, 0.0);
+fn camera_models_follow_where_the_cameras_point() {
+    let (cams, models) = cameras_from(&roster(), mounts, 0.0);
     assert_eq!(cams.len(), 2);
     let main = models["main"];
-    assert!((main.tilt_down_deg - 10.0).abs() < 1e-9);
-    assert!((main.hfov_deg - 90.0).abs() < 1e-9);
+    assert!((main.tilt_down_deg - 10.0).abs() < 1e-6);
+    assert!((main.hfov_deg - 90.0).abs() < 1e-6);
     assert!((main.vfov_deg - 2.0 * (720.0f64 / 1280.0).atan().to_degrees()).abs() < 1e-6);
-    assert!((models["down"].tilt_down_deg - 90.0).abs() < 1e-9);
-    // A fresh gimbal drives the primary: pitch -30 (down), earth yaw 90 with
-    // the vehicle heading 60 is 30 from the nose.
-    let (_, models) = cameras_from(&roster(), Some((-30.0, 90.0, true)), 60.0);
-    assert!((models["main"].tilt_down_deg - 30.0).abs() < 1e-9);
-    assert!((models["main"].yaw_deg - 30.0).abs() < 1e-9);
-    assert!(
-        (models["down"].tilt_down_deg - 90.0).abs() < 1e-9,
-        "gimbal is the primary's only"
-    );
-    // The gimbal-driven primary holds against the horizon; the body-fixed
-    // belly camera turns with the airframe.
+    assert!((models["down"].tilt_down_deg - 90.0).abs() < 1e-6);
+    assert!(!main.stabilised);
+    // A gimbal under the primary: pitch -30 (down), earth yaw 90 with the
+    // vehicle heading 60 is 30 from the nose.
+    let gimballed = |yaw, frame| {
+        let poses = move |id: &str| match id {
+            "main" => Some(on_gimbal(-30.0, yaw, frame)),
+            other => mounts(other),
+        };
+        cameras_from(&roster(), poses, 60.0).1
+    };
+    let models = gimballed(90.0, YawFrame::Earth);
+    assert!((models["main"].tilt_down_deg - 30.0).abs() < 1e-6);
+    assert!((models["main"].yaw_deg - 30.0).abs() < 1e-6);
+    // It holds against the horizon; the body-fixed belly camera turns with
+    // the airframe.
     assert!(models["main"].stabilised);
     assert!(!models["down"].stabilised);
-    let (_, models) = cameras_from(&roster(), None, 0.0);
-    assert!(!models["main"].stabilised);
+    // A yaw off the nose is what it is.
+    let models = gimballed(20.0, YawFrame::Vehicle);
+    assert!((models["main"].yaw_deg - 20.0).abs() < 1e-6);
+}
+
+/// A camera whose field of view or mount pitch is not set, or whose gimbal has
+/// gone quiet, has no model and says why nothing is drawn over it.
+#[test]
+fn a_camera_with_no_usable_pose_says_why() {
+    let why = |pose: Option<CameraPose>| {
+        let (cams, models) = cameras_from(&roster()[..1], |_| pose.clone(), 0.0);
+        assert!(models.is_empty());
+        cams[0].camera.clone().unwrap_err()
+    };
+    assert_eq!(why(None), "no_camera_pose");
+    let silent = CameraPose {
+        pitch_deg: None,
+        ..on_gimbal(0.0, 0.0, YawFrame::Vehicle)
+    };
+    assert_eq!(why(Some(silent)), "no_camera_pose");
+    let unset = CameraPose {
+        calibrated: false,
+        ..mounts("main").unwrap()
+    };
+    assert_eq!(why(Some(unset)), "not_calibrated");
 }
 
 #[test]
@@ -155,7 +201,7 @@ fn a_goto_beside_an_idle_orbit_follow_draws_no_orbit() {
 
 /// The `ar_motion` items over the primary for the snapshot and a follow state.
 fn follow_items(follow: &Value) -> Vec<Value> {
-    let (cams, _) = cameras_from(&roster(), None, 0.0);
+    let (cams, _) = cameras_from(&roster(), mounts, 0.0);
     let s = scene_from(&snapshot(), route(), 7, None, Some(follow));
     let layers = std::collections::BTreeSet::from(["ar_motion".to_owned()]);
     let f = scene::build(
@@ -209,7 +255,7 @@ fn a_searching_follow_draws_the_search_area_and_the_vantage() {
 #[test]
 fn empty_demand_builds_nothing() {
     let mut b = Builder::new(10.0);
-    let (cams, _) = cameras_from(&roster(), None, 0.0);
+    let (cams, _) = cameras_from(&roster(), mounts, 0.0);
     let scene = scene_from(&snapshot(), route(), 1, None, None);
     let t0 = Instant::now();
     for i in 0..50 {
@@ -218,7 +264,6 @@ fn empty_demand_builds_nothing() {
             &ViewDemand::default(),
             &scene,
             &cams,
-            None,
         );
         assert!(out.is_none());
     }
@@ -228,8 +273,7 @@ fn empty_demand_builds_nothing() {
             t0 + Duration::from_secs(5),
             &demand(&["main:obstacles"]),
             &scene,
-            &cams,
-            None
+            &cams
         )
         .is_none());
     assert_eq!(b.frames_built, 0);
@@ -238,7 +282,7 @@ fn empty_demand_builds_nothing() {
 #[test]
 fn two_clients_on_one_camera_cost_one_computation() {
     let mut b = Builder::new(10.0);
-    let (cams, _) = cameras_from(&roster(), None, 0.0);
+    let (cams, _) = cameras_from(&roster(), mounts, 0.0);
     let t0 = Instant::now();
     let both = demand(&["main:ar_route", "main:ar_route,ar_motion"]);
     for i in 0..10u32 {
@@ -250,7 +294,6 @@ fn two_clients_on_one_camera_cost_one_computation() {
             &both,
             &scene,
             &cams,
-            None,
         );
     }
     assert_eq!(b.frames_built, 10, "one frame per tick, not one per client");
@@ -263,16 +306,41 @@ fn two_clients_on_one_camera_cost_one_computation() {
 }
 
 #[test]
+fn a_moving_gimbal_raises_the_rate_to_20_hz() {
+    let d = demand(&["main:ar_route"]);
+    let built = |step_deg: f32| {
+        let mut b = Builder::new(10.0);
+        let t0 = Instant::now();
+        for i in 0..20u8 {
+            let pitch = -step_deg * f32::from(i);
+            let poses = |_: &str| Some(on_gimbal(pitch, 0.0, YawFrame::Vehicle));
+            let (cams, _) = cameras_from(&roster(), poses, 0.0);
+            let scene = scene_from(&snapshot(), route(), i64::from(i), None, None);
+            b.step(
+                t0 + Duration::from_millis(50 * u64::from(i)),
+                &d,
+                &scene,
+                &cams,
+            );
+        }
+        b.frames_built
+    };
+    // 60 deg/s, then 2 deg/s.
+    assert_eq!(built(3.0), 20);
+    assert_eq!(built(0.1), 10);
+}
+
+#[test]
 fn an_unchanged_scene_sends_only_keepalives() {
     let mut b = Builder::new(10.0);
-    let (cams, _) = cameras_from(&roster(), None, 0.0);
+    let (cams, _) = cameras_from(&roster(), mounts, 0.0);
     let scene = scene_from(&snapshot(), route(), 42, None, None);
     let d = demand(&["main:ar_route"]);
     let t0 = Instant::now();
     let mut published = Vec::new();
     // 3 s at 10 Hz.
     for i in 0..30u64 {
-        if let Some(f) = b.step(t0 + Duration::from_millis(100 * i), &d, &scene, &cams, None) {
+        if let Some(f) = b.step(t0 + Duration::from_millis(100 * i), &d, &scene, &cams) {
             published.push((i, f));
         }
     }
@@ -292,13 +360,13 @@ fn an_unchanged_scene_sends_only_keepalives() {
 #[test]
 fn fast_motion_raises_the_rate_to_20_hz() {
     let mut b = Builder::new(10.0);
-    let (cams, _) = cameras_from(&roster(), None, 0.0);
+    let (cams, _) = cameras_from(&roster(), mounts, 0.0);
     let d = demand(&["main:ar_route"]);
     let t0 = Instant::now();
     let mut built_slow = 0;
     for i in 0..20u64 {
         let scene = scene_from(&snapshot(), route(), i as i64, None, None);
-        b.step(t0 + Duration::from_millis(50 * i), &d, &scene, &cams, None);
+        b.step(t0 + Duration::from_millis(50 * i), &d, &scene, &cams);
         built_slow = b.frames_built;
     }
     assert_eq!(built_slow, 10, "10 Hz while still");
@@ -307,7 +375,7 @@ fn fast_motion_raises_the_rate_to_20_hz() {
         let mut scene = scene_from(&snapshot(), route(), i as i64, None, None);
         // 60 deg/s of yaw.
         scene.pose.as_mut().unwrap().yaw = (3.0 * i as f64).to_radians();
-        b.step(t0 + Duration::from_millis(50 * i), &d, &scene, &cams, None);
+        b.step(t0 + Duration::from_millis(50 * i), &d, &scene, &cams);
     }
     assert_eq!(b.frames_built, 20, "20 Hz while yawing");
 }
@@ -321,20 +389,20 @@ fn jittered(t0: Instant, i: u64) -> Instant {
 
 #[test]
 fn the_rate_holds_under_tick_jitter() {
-    let (cams, _) = cameras_from(&roster(), None, 0.0);
+    let (cams, _) = cameras_from(&roster(), mounts, 0.0);
     let d = demand(&["main:ar_route"]);
     let t0 = Instant::now();
     let mut b = Builder::new(10.0);
     for i in 0..40u64 {
         let scene = scene_from(&snapshot(), route(), i as i64, None, None);
-        b.step(jittered(t0, i), &d, &scene, &cams, None);
+        b.step(jittered(t0, i), &d, &scene, &cams);
     }
     assert_eq!(b.frames_built, 20, "10 Hz over 2 s while still");
     let mut b = Builder::new(10.0);
     for i in 0..40u64 {
         let mut scene = scene_from(&snapshot(), route(), i as i64, None, None);
         scene.pose.as_mut().unwrap().yaw = (3.0 * i as f64).to_radians();
-        b.step(jittered(t0, i), &d, &scene, &cams, None);
+        b.step(jittered(t0, i), &d, &scene, &cams);
     }
     assert_eq!(b.frames_built, 40, "20 Hz over 2 s while yawing");
 }
@@ -348,6 +416,7 @@ async fn the_build_counter_is_logged_every_10_s_without_vehicle_state() {
         StateIpcClient::disconnected(),
         NavHub::new(),
         Vec::new,
+        Arc::default(),
         t0,
     );
     assert_eq!(r.tick(t0).await, None);

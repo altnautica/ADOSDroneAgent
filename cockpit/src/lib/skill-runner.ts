@@ -26,7 +26,7 @@
 import { create } from "zustand";
 
 import { skillContextNow } from "@/hooks/use-skill-context";
-import { CommandTimeoutError, sendCommand } from "@/lib/api";
+import { CommandTimeoutError, sendCommand, type CommandResponse } from "@/lib/api";
 import type { ActionPhase } from "@/lib/cockpit-actions";
 import { claimCommandedModes, claimProvisionally, dropProvisionalClaim, FC_LAND_MODES, FC_RETURN_MODES } from "@/lib/fc-failsafe";
 import { sendPilotAction } from "@/lib/pilot-link";
@@ -81,6 +81,25 @@ function pilotRequest(skill: Skill, b: BuiltinBinding, altitudeM: number | undef
   return [b.pilotAction];
 }
 
+/** Take off on the flight controller. The agent turns a take-off into the
+ *  pilot's launch, which arms, where the pilot flies the firmware; elsewhere
+ *  the flight controller's own take-off climbs only once armed, so it is armed
+ *  first, a refused arm ends it, and a vehicle that will not climb is not left
+ *  armed on the ground (the unforced disarm is refused in the air). */
+async function sendTakeoff(args: number[]): Promise<CommandResponse> {
+  const pilot = skillContextNow().pilot;
+  if (!pilot || pilot.fliesFirmware) return sendCommand("takeoff", args);
+  const armed = await sendCommand("arm");
+  if (!armed.ack?.accepted) return armed;
+  let climbing: CommandResponse | null = null;
+  try {
+    climbing = await sendCommand("takeoff", args);
+    return climbing;
+  } finally {
+    if (!climbing?.ack?.accepted) await sendCommand("disarm").catch(() => undefined);
+  }
+}
+
 async function sendBuiltin(skill: Skill, b: BuiltinBinding, altitudeM: number | undefined): Promise<void> {
   const route = builtinRoute(skill, skillContextNow());
   if (route === "pilot") {
@@ -102,7 +121,7 @@ async function sendBuiltin(skill: Skill, b: BuiltinBinding, altitudeM: number | 
   if (claimed) claimProvisionally(claimed, modeAtCommand, sentAt);
   let res;
   try {
-    res = await sendCommand(b.command, args);
+    res = b.command === "takeoff" ? await sendTakeoff(args) : await sendCommand(b.command, args);
   } catch (e) {
     // The command route refuses with a status, not a code: 503 is no flight
     // controller link, 400 a value it does not take.

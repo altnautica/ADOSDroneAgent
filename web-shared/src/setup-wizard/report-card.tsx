@@ -1,14 +1,14 @@
 // The setup report (what each step stored, the parameter snapshots with a
 // revert each) and the end-of-wizard "Revert to snapshot" offer.
 
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronRight, FileClock } from "lucide-react";
 
 import { FOCUS_RING, HoldButton } from "./controls";
-import { firmwareLabel, resultRows, snapshotTime } from "./overview";
+import { firmwareLabel, resultRows, revertText, snapshotTime } from "./overview";
+import { revertRunning } from "./parse";
 import { formatValue, setupLabel, setupText } from "./strings";
-import type { SetupReport, SetupSnapshot, Wizard } from "./types";
+import type { SetupReport, SetupRevert, SetupSnapshot, Wizard } from "./types";
 import type { FcSetupController } from "./use-fc-setup";
 import { vehicleClassLabel } from "./vehicle-class";
 
@@ -18,9 +18,17 @@ function snapshotDate(s: SetupSnapshot): string {
   return snapshotTime(s.ts) ?? snapshotTime(s.file) ?? s.file;
 }
 
+/** How far the restore under way is, or how the last one ended. */
+export function RevertStatus({ revert }: { revert: SetupRevert }) {
+  const tone = revert.state === "failed" ? "text-err" : revert.state === "done" ? "text-ok" : "text-muted-foreground";
+  return (
+    <p role="status" data-testid="setup-revert" className={`rounded-xl border border-border bg-card p-[1.1em] text-[0.95em] ${tone}`}>
+      {revertText(revert)}
+    </p>
+  );
+}
+
 export function RevertOffer({ snapshot, setup }: { snapshot: SetupSnapshot; setup: FcSetupController }) {
-  const { t } = useTranslation();
-  const [restored, setRestored] = useState<number | null>(null);
   return (
     <section className="flex flex-col gap-[0.7em] rounded-xl border border-border bg-card p-[1.1em]">
       <h3 className="flex items-center gap-[0.5em] text-[1.1em] font-semibold">
@@ -30,14 +38,13 @@ export function RevertOffer({ snapshot, setup }: { snapshot: SetupSnapshot; setu
       <p className="text-[0.95em] text-muted-foreground">
         {setupText("setup.wizard.revert.body", { date: snapshotDate(snapshot) })}
       </p>
-      {restored !== null ? <p className="text-[0.95em] text-ok">{t("setupWizard.reverted", { count: restored })}</p> : null}
       <div>
         <HoldButton
           style="secondary"
           label={setupText("setup.action.revert")}
           hint={setupText("setup.confirm.hold")}
-          disabled={setup.busy !== null}
-          onConfirm={() => void setup.revert(snapshot.file).then(setRestored)}
+          disabled={setup.busy !== null || revertRunning(setup.status)}
+          onConfirm={() => void setup.revert(snapshot.file)}
         />
       </div>
     </section>
@@ -46,7 +53,6 @@ export function RevertOffer({ snapshot, setup }: { snapshot: SetupSnapshot; setu
 
 export function ReportCard({ report, wizards, setup }: { report: SetupReport; wizards: Wizard[]; setup: FcSetupController }) {
   const { t } = useTranslation();
-  const [restored, setRestored] = useState<number | null>(null);
   const titles: Record<string, string> = {};
   for (const w of wizards) for (const s of w.steps) titles[s.step] = setupText(s.title_key, s.args);
   const steps = Object.entries(report.steps);
@@ -93,7 +99,6 @@ export function ReportCard({ report, wizards, setup }: { report: SetupReport; wi
         )}
         <div className="flex flex-col gap-[0.5em]">
           <h4 className="text-[0.95em] font-semibold">{t("setupWizard.report.snapshots")}</h4>
-          {restored !== null ? <p className="text-[0.95em] text-ok">{t("setupWizard.reverted", { count: restored })}</p> : null}
           {report.snapshots.length ? (
             report.snapshots.map((s) => (
               <div key={s.file} className="flex flex-wrap items-center justify-between gap-[0.6em] text-[0.95em]">
@@ -102,8 +107,8 @@ export function ReportCard({ report, wizards, setup }: { report: SetupReport; wi
                   style="secondary"
                   label={setupText("setup.action.revert")}
                   hint={setupText("setup.confirm.hold")}
-                  disabled={setup.busy !== null}
-                  onConfirm={() => void setup.revert(s.file).then(setRestored)}
+                  disabled={setup.busy !== null || revertRunning(setup.status)}
+                  onConfirm={() => void setup.revert(s.file)}
                 />
               </div>
             ))

@@ -176,34 +176,39 @@ impl RealHost {
         key: &str,
         value: Value,
         scope: &str,
+        writer: ConfigWriter,
     ) -> Result<String, String> {
         self.validate_plugin_config_value(plugin_id, key, &value)
             .await?;
         let agent_id = self.agent_id_for(plugin_id);
-        let snapshot = self
-            .config
-            .lock()
-            .expect("config mutex poisoned")
-            .set(plugin_id, key, value, scope, &agent_id)?;
+        let snapshot = {
+            let mut store = self.config.lock().expect("config mutex poisoned");
+            let was_active = store.is_active(plugin_id, &agent_id);
+            let snapshot = store.set(plugin_id, key, value, scope, &agent_id)?;
+            store.note_activation(plugin_id, &agent_id, was_active, writer);
+            snapshot
+        };
         if let Some(snapshot) = snapshot {
             self.persist_config(snapshot).await;
         }
         Ok(effective_scope(scope, &agent_id).to_string())
     }
 
-    /// Forget one stored key, so the plugin reads its own default again, and
-    /// persist the store. Returns the effective scope.
+    /// Forget one stored key on the operator's behalf, so the plugin reads its
+    /// own default again, and persist the store. Returns the effective scope.
     async fn clear_config(&self, plugin_id: &str, key: &str, scope: &str) -> String {
         let agent_id = self.agent_id_for(plugin_id);
         let effective = effective_scope(scope, &agent_id);
         let snapshot = {
             let mut store = self.config.lock().expect("config mutex poisoned");
+            let was_active = store.is_active(plugin_id, &agent_id);
             let (plugin, key) = (plugin_id.to_string(), key.to_string());
             let removed = if effective == "drone" {
                 store.drone.remove(&(plugin, agent_id.clone(), key))
             } else {
                 store.global.remove(&(plugin, key))
             };
+            store.note_activation(plugin_id, &agent_id, was_active, ConfigWriter::Operator);
             removed.and_then(|_| store.snapshot())
         };
         if let Some(snapshot) = snapshot {
@@ -272,7 +277,8 @@ impl RealHost {
         if value.is_nil() {
             return Ok(self.clear_config(plugin_id, key, scope).await);
         }
-        self.store_config(plugin_id, key, value, scope).await
+        self.store_config(plugin_id, key, value, scope, ConfigWriter::Operator)
+            .await
     }
 }
 

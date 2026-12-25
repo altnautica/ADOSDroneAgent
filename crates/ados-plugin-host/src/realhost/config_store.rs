@@ -26,6 +26,9 @@ pub(super) struct ConfigStore {
     /// Bumped on every accepted write, so the persister can tell a stale
     /// snapshot from a newer one already on disk.
     pub(super) generation: u64,
+    /// plugin id → when the operator last switched its skill on (see
+    /// `activation`). Never persisted.
+    pub(super) activated_ms: HashMap<String, u64>,
 }
 
 /// The whole store, serialized, as of one accepted write. Written off the

@@ -36,6 +36,7 @@ pub struct GroundRole {
     pub box_name: String,
     /// The address the phone reached this box on, when known.
     pub box_lan_address: Option<String>,
+    /// The modulation of the uplink planes the phone transmits.
     pub mcs_index: u8,
     pub aux_tx_port: u16,
     pub tx_power_dbm: i8,

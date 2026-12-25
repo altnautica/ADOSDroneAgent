@@ -65,6 +65,7 @@ function status(ground: Partial<Wizard>, running: SetupStatus["running"] = null)
     vehicle_class: "multirotor",
     running,
     report: null,
+    revert: null,
     wizards: [{ id: "ground", state: "done", available: true, blockers: [], completed_at: null, steps: [], ...ground }],
   };
 }
@@ -83,7 +84,7 @@ function controller(over: Partial<FcSetupController>): FcSetupController {
     abort: vi.fn(async () => undefined),
     action: async () => undefined,
     rerun: vi.fn(async () => true),
-    revert: async () => null,
+    revert: async () => undefined,
     ...over,
   };
 }

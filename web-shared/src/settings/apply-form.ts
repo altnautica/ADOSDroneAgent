@@ -25,7 +25,8 @@ export function settleGate<P>(gate: ConfirmGate<P>, confirmed: boolean): P | nul
 
 export interface SectionVerdict {
   ok: boolean;
-  /** The agent's own message for the section, when it sent a non-empty one. */
+  /** The agent's own message for the section, when it sent a non-empty one,
+   *  and what it could not undo after a failure. */
   message: string | null;
   restartRequired: boolean;
 }
@@ -35,9 +36,10 @@ export interface SectionVerdict {
 export function sectionVerdict(res: ApplyResponse | null | undefined, section: string): SectionVerdict {
   const s = res?.sections?.[section];
   const ok = res?.overall === true && s?.ok === true;
+  const reasons = [s?.message, ...Object.values(res?.rollback_failed ?? {})].filter(Boolean);
   return {
     ok,
-    message: s?.message ? s.message : null,
+    message: reasons.join(" ") || null,
     restartRequired: ok && s?.data?.restart_required === true,
   };
 }

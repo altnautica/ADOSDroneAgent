@@ -3,7 +3,7 @@
 // and RX-side fields together and the caller decides which to render
 // based on the agent profile and the reported state.
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 import type { WfbStatus } from "./types";
 
 export function getWfbStatus() {
@@ -29,6 +29,7 @@ export interface VideoConfigResult {
 export function setVideoConfig(patch: VideoConfigPatch) {
   return apiFetch<VideoConfigResult>("/api/video/config", {
     method: "POST",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: patch,
   });
 }
@@ -50,6 +51,7 @@ export interface TxPowerResult {
 export function setWfbTxPower(dbm: number) {
   return apiFetch<TxPowerResult>("/api/wfb/tx-power", {
     method: "PUT",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: { tx_power_dbm: dbm },
   });
 }

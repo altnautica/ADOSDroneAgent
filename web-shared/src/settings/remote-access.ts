@@ -4,7 +4,7 @@
 // The card shows one state at a time, derived from `GET
 // /api/remote-access/tailscale` (the agent's Tailscale status sidecar).
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, LONG_JOB_TIMEOUT_MS, SLOW_TIMEOUT_MS } from "../api-fetch";
 import type {
   RemoteAccessSummary,
   TailscaleConnectResult,
@@ -72,7 +72,7 @@ export function fetchTailscale(signal?: AbortSignal): Promise<TailscaleStatus> {
 }
 
 export function installTailscale(): Promise<TailscaleStatus> {
-  return apiFetch<TailscaleStatus>(`${TAILSCALE_PATH}/install`, { method: "POST" });
+  return apiFetch<TailscaleStatus>(`${TAILSCALE_PATH}/install`, { method: "POST", timeoutMs: LONG_JOB_TIMEOUT_MS });
 }
 
 /** Connect to the tailnet. Resolves with a login link to approve, or a null
@@ -81,16 +81,17 @@ export function connectTailscale(authKey?: string): Promise<TailscaleConnectResu
   const key = authKey?.trim();
   return apiFetch<TailscaleConnectResult>(`${TAILSCALE_PATH}/connect`, {
     method: "POST",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: key ? { auth_key: key } : {},
   });
 }
 
 export function setTailscaleHttps(enabled: boolean): Promise<TailscaleStatus> {
-  return apiFetch<TailscaleStatus>(`${TAILSCALE_PATH}/https`, { method: "POST", body: { enabled } });
+  return apiFetch<TailscaleStatus>(`${TAILSCALE_PATH}/https`, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: { enabled } });
 }
 
 export function logoutTailscale(): Promise<TailscaleStatus> {
-  return apiFetch<TailscaleStatus>(`${TAILSCALE_PATH}/logout`, { method: "POST" });
+  return apiFetch<TailscaleStatus>(`${TAILSCALE_PATH}/logout`, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 export type RemoteSummaryView =

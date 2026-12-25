@@ -17,16 +17,17 @@ pub mod aux_tee;
 pub mod aux_uplink;
 pub mod aux_uplink_consumer;
 pub mod cadence;
+pub mod camera_pose;
 pub mod clock;
 pub mod config;
 pub mod connection;
 #[cfg(unix)]
 pub mod daemon;
 pub mod demo;
+pub mod edge_counts;
 pub mod fc_sensors;
 pub mod follow_beacon;
 pub mod frame_ingest;
-pub mod lagged;
 pub mod mission_mirror;
 pub mod param_cache;
 pub mod pilot_link;

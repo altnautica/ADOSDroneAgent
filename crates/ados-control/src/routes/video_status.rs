@@ -40,6 +40,10 @@ const PRIMARY_HLS_URL: &str = "/hls/main/index.m3u8";
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct VideoStatus {
     pub cameras: DiscoveredCameras,
+    /// Whether video is being written to the recording right now; false while a
+    /// wanted recording waits for the stream or for free space, null when the
+    /// recorder did not answer.
+    pub capturing: Option<bool>,
     /// Per media tool, whether it is installed and where.
     pub dependencies: BTreeMap<String, VideoDependency>,
     /// Per camera frame-bus feed counters, from a fresh pipeline sidecar.
@@ -104,12 +108,11 @@ pub struct VideoDependency {
 const RECORDER_ANSWER: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// `GET /api/video` → `{state, cameras, mediamtx, whep_url, hls_url, dependencies,
-/// recording, recording_filename, framebus?}`.
+/// recording, capturing, recording_filename, framebus?}`.
 pub async fn get_video_status() -> Json<VideoStatus> {
     let list = read_paths_list().await;
-    // An answering management API proves mediamtx is up. When it does not answer
-    // (down, or the ground-station mediamtx credentialing it), a bound WHEP
-    // endpoint is the credential-free liveness signal. Neither proves frames flow.
+    // An answering management API proves mediamtx is up. When it does not answer,
+    // a bound WHEP endpoint is the credential-free liveness signal. Neither proves frames flow.
     let running = list.is_some() || mediamtx_whep_serving().await;
     let mut body = build_video_status(
         list.as_ref(),
@@ -123,9 +126,10 @@ pub async fn get_video_status() -> Json<VideoStatus> {
     // The recorder's lock is held while it starts or stops ffmpeg.
     let recorder = gs_recording::recorder();
     let view = gs_recording::recording_view(&recorder);
-    if let Ok((active, filename)) = tokio::time::timeout(RECORDER_ANSWER, view).await {
-        body.recording = Some(active);
-        body.recording_filename = filename;
+    if let Ok(view) = tokio::time::timeout(RECORDER_ANSWER, view).await {
+        body.recording = Some(view.recording);
+        body.capturing = Some(view.capturing);
+        body.recording_filename = view.current_filename;
     }
     Json(body)
 }
@@ -145,6 +149,7 @@ fn build_video_status(
     match paths_list.and_then(main_path).filter(|p| path_ready(p)) {
         Some(main) => VideoStatus {
             cameras,
+            capturing: None,
             dependencies,
             framebus: None,
             hls_url: Some(PRIMARY_HLS_URL.into()),
@@ -167,6 +172,7 @@ fn build_video_status(
         },
         None => VideoStatus {
             cameras,
+            capturing: None,
             dependencies,
             framebus: None,
             hls_url: None,
@@ -273,7 +279,7 @@ mod tests {
         assert_eq!(
             wire,
             format!(
-                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"dependencies":{{}},"hls_url":null,"mediamtx":{{"running":true,"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"recording":null,"recording_filename":null,"state":"not_initialized","whep_url":null}}"#
+                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"capturing":null,"dependencies":{{}},"hls_url":null,"mediamtx":{{"running":true,"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"recording":null,"recording_filename":null,"state":"not_initialized","whep_url":null}}"#
             )
         );
         let body = serde_json::to_value(&body).unwrap();
@@ -303,7 +309,7 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
             format!(
-                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"dependencies":{{"ffmpeg":{{"found":false,"path":null}}}},"framebus":{{"cam0":{{"written":1}}}},"hls_url":"/hls/main/index.m3u8","mediamtx":{{"readers":1,"ready":true,"running":true,"stream_name":"main","tracks":["H264"],"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"recording":null,"recording_filename":null,"state":"running","whep_url":"/whep"}}"#
+                r#"{{"cameras":{{"assignments":{{}},"cameras":[]}},"capturing":null,"dependencies":{{"ffmpeg":{{"found":false,"path":null}}}},"framebus":{{"cam0":{{"written":1}}}},"hls_url":"/hls/main/index.m3u8","mediamtx":{{"readers":1,"ready":true,"running":true,"stream_name":"main","tracks":["H264"],"webrtc_port":{DEFAULT_WEBRTC_PORT}}},"recording":null,"recording_filename":null,"state":"running","whep_url":"/whep"}}"#
             )
         );
         let body = serde_json::to_value(&body).unwrap();

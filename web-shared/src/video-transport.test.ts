@@ -6,8 +6,8 @@ import {
   type TransportKind,
   type VideoTransportSnapshot,
   VIDEO_RECOVER_WINDOW_MS,
-  watchPeerFailure,
 } from "./video-transport";
+import { watchPeerFailure } from "./video-transport-browser";
 import type { InboundVideoCounters, VideoStats } from "./video-stats";
 
 const ZERO_COUNTERS: InboundVideoCounters = {
@@ -180,18 +180,27 @@ describe("createVideoTransport", () => {
     expect(h.dials).toHaveLength(1);
   });
 
-  it("re-dials a picture that stays frozen too long even while bytes arrive", async () => {
+  it("marks the picture frozen at 3 s without a frame and re-dials at 7 s, even while bytes arrive", async () => {
     let bytes = 0;
     const h = harness(["whep", "hls"], {}, undefined, () => bytes);
     h.transport.start();
     await flush();
     h.frame();
-    for (let t = 0; t < 9000; t += 250) {
-      bytes += 10_000;
-      await vi.advanceTimersByTimeAsync(250);
-    }
+    const run = async (ms: number) => {
+      for (let t = 0; t < ms; t += 250) {
+        bytes += 10_000;
+        await vi.advanceTimersByTimeAsync(250);
+      }
+    };
+    await run(2750);
+    expect(h.snap().state).toBe("live");
+    await run(750);
+    expect(h.snap().state).toBe("frozen");
+    await run(3250);
+    expect(h.dials).toHaveLength(1);
+    await run(1000);
     expect(h.dials.map((d) => d.kind)).toEqual(["whep", "whep"]);
-    expect(h.dials[1].at - h.dials[0].at).toBeGreaterThanOrEqual(8000);
+    expect(h.closed).toEqual(["whep"]);
   });
 
   it("reports a peer connection lost only when ICE or the connection has failed", () => {
@@ -298,20 +307,17 @@ describe("createVideoTransport", () => {
     expect(h.dials.map((d) => d.kind)).toEqual(["whep", "hls", "whep"]);
   });
 
-  it("backs off between full failures and resets once a frame is presented", async () => {
-    const h = harness(["whep", "hls"], { whep: [false, false, false, false], hls: [false, false, false] });
+  it("restarts every 3 s for as long as every transport keeps failing", async () => {
+    let refusing = true;
+    const h = harness(["whep", "hls"], {}, () => !refusing);
     h.transport.start();
     await flush();
-    const dialsAt = () => h.dials.length;
-    expect(dialsAt()).toBe(2);
+    await vi.advanceTimersByTimeAsync(600_000);
+    const starts = h.dials.filter((d) => d.kind === "whep");
+    expect(starts).toHaveLength(201);
+    expect(new Set(starts.slice(1).map((d, i) => d.at - starts[i].at))).toEqual(new Set([3000]));
+    refusing = false;
     await vi.advanceTimersByTimeAsync(3000);
-    expect(dialsAt()).toBe(4);
-    await vi.advanceTimersByTimeAsync(5999);
-    expect(dialsAt()).toBe(4);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(dialsAt()).toBe(6);
-    await vi.advanceTimersByTimeAsync(12_000);
-    expect(dialsAt()).toBe(8);
     h.frame();
     expect(h.snap().state).toBe("live");
   });
@@ -377,7 +383,7 @@ describe("recovery once a live stream stops", () => {
   /** The gaps between consecutive dials, in ms. */
   const gaps = (dials: { at: number }[]) => dials.slice(1).map((d, i) => d.at - dials[i].at);
 
-  it("redials every second for a minute after the last frame, then backs off doubling", async () => {
+  it("redials every second for a minute after the last frame, then every 3 s", async () => {
     let refusing = false;
     const h = harness(["whep"], {}, () => !refusing);
     h.transport.start();
@@ -392,15 +398,7 @@ describe("recovery once a live stream stops", () => {
     expect(fast.length).toBeGreaterThan(50);
     expect(new Set(fast)).toEqual(new Set([1000]));
     const slow = gaps(after.filter((d) => d.at - lastFrameAt >= VIDEO_RECOVER_WINDOW_MS));
-    expect(slow.slice(0, 6)).toEqual([3000, 6000, 12_000, 24_000, 30_000, 30_000]);
-  });
-
-  it("never-live feeds keep the doubling backoff from the start", async () => {
-    const h = harness(["whep"], {}, () => false);
-    h.transport.start();
-    await flush();
-    await vi.advanceTimersByTimeAsync(80_000);
-    expect(gaps(h.dials).slice(0, 4)).toEqual([3000, 6000, 12_000, 24_000]);
+    expect(new Set(slow.slice(1))).toEqual(new Set([3000]));
   });
 
   it("shows frames within 1.5 s of the path returning after an 11 s source outage", async () => {

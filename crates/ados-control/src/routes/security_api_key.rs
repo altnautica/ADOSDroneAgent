@@ -4,7 +4,7 @@
 //! The operator key is the second credential
 //! [`crate::auth::PairingState::credential_valid`] accepts beside the pairing
 //! key. Both routes write it through the shared config store
-//! ([`crate::config_store::update_config`]), the writer `PUT /api/config`
+//! ([`ados_config::store::update_config`]), the writer `PUT /api/config`
 //! uses, and the credential check reads that file through the live security
 //! posture ([`crate::security_state::SecurityState`]). Once the write lands the
 //! route drops the cached config snapshot
@@ -44,9 +44,9 @@ use time::OffsetDateTime;
 
 use ados_protocol::pairing_posture::CallerClass;
 
+use ados_config::store::{section_path, update_config, ConfigWriteError};
 use ados_control_core::auth::RELAYED_HEADER;
 use ados_control_core::config::forget_config_snapshot;
-use ados_control_core::config_store::{section_path, update_config, ConfigWriteError};
 use ados_control_core::pairing_store::generate_api_key;
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;

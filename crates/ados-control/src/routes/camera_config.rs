@@ -30,6 +30,8 @@ use ados_video::config::{CameraLeg, CameraMatch, RosterVideoConfig};
 
 use ados_control_core::routes::detail;
 
+use super::video_streams::read_legs;
+
 mod reconcile;
 
 use reconcile::*;
@@ -43,12 +45,6 @@ use reconcile::*;
 /// `cameras_discovered_path()`.
 fn discovered_path() -> PathBuf {
     paths::run_path("cameras-discovered")
-}
-
-/// The live-streams sidecar the video orchestrator writes when it serves more
-/// than one leg (`/run/ados/video-streams.json`).
-fn live_streams_path() -> PathBuf {
-    paths::run_path("video-streams")
 }
 
 /// The supervisor's video command socket (`/run/ados/video-cmd.sock`), the same
@@ -105,22 +101,6 @@ struct DiscoveredSnapshot {
     cameras: Vec<DiscoveredCamera>,
 }
 
-/// One live stream entry from `video-streams.json` (only id + liveness matter for
-/// the roster).
-#[derive(Debug, Clone, Deserialize)]
-struct LiveStream {
-    #[serde(default)]
-    id: String,
-    #[serde(default)]
-    live: Option<bool>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct LiveSnapshot {
-    #[serde(default)]
-    streams: Vec<LiveStream>,
-}
-
 // ---------------------------------------------------------------------------
 // GET /api/video/roster
 // ---------------------------------------------------------------------------
@@ -161,7 +141,7 @@ pub fn load_roster() -> Vec<Value> {
     }
     let discovered = load_discovered(&discovered_path());
     let declared = declared_legs(&cfg, !discovered.is_empty());
-    let live = load_live(&live_streams_path());
+    let live = read_legs().into_iter().map(|l| (l.id, l.live)).collect();
     let mut rows = build_roster(&declared, &discovered, &live);
     attach_entry_keys(&mut rows, &entries_from(&text));
     rows
@@ -470,19 +450,6 @@ pub(crate) fn discovered_camera_entries() -> Vec<Map<String, Value>> {
             .collect(),
         _ => Vec::new(),
     }
-}
-
-/// Read + parse the live-streams sidecar into an `id -> live` map, or an empty map
-/// on any failure (an absent sidecar — the single-stream path never writes one).
-fn load_live(path: &Path) -> HashMap<String, Option<bool>> {
-    let Some(snap) = ados_control_core::sidecar::read_typed::<LiveSnapshot>(path) else {
-        return HashMap::new();
-    };
-    snap.streams
-        .into_iter()
-        .filter(|s| !s.id.is_empty())
-        .map(|s| (s.id, s.live))
-        .collect()
 }
 
 #[cfg(test)]

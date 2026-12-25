@@ -91,7 +91,7 @@ pub struct Follow {
     pub prompt_title: Option<String>,
     /// Why follow holds (`camera-lost`, `search-exhausted`, ...).
     pub hold_reason: Option<String>,
-    /// Height above ground the follow skill flies on (`rng` or `baro`).
+    /// Height above ground the follow skill flies on: the pilot's.
     pub agl_m: Option<f64>,
     pub agl_source: Option<String>,
     /// The follow height flown while it is lowered under leaves
@@ -255,8 +255,8 @@ pub struct Pilot {
     pub mission_detour: Option<ados_protocol::pilot::MissionDetour>,
     /// A return home the pilot routes round a blocked one, while it flies.
     pub return_route: Option<ados_protocol::pilot::ReturnRoute>,
-    /// Height above ground: a fresh downward rangefinder, else the EKF
-    /// height above home (`agl_source`).
+    /// Height above ground and where it came from: `rangefinder`, `held`
+    /// through a dropout, or `ekf` (above home).
     pub agl_m: Option<f64>,
     pub agl_source: Option<String>,
     /// The flight controller's flow and range and the lidar (`sensors`);
@@ -374,7 +374,7 @@ impl Autonomy {
             prompt_title: follow_prompt_title(d),
             hold_reason: s(d, "hold_reason"),
             agl_m: f(d, "agl_m"),
-            agl_source: one_of(d, "agl_source", &["rng", "baro"]),
+            agl_source: one_of(d, "agl_source", &["rangefinder", "held", "ekf"]),
             height_lowered_m: f(d, "height_setpoint_m")
                 .filter(|_| d.get("height_lowered").and_then(Value::as_bool) == Some(true)),
             height_reason: one_of(d, "height_reason", &["canopy", "canopy_floor"]),

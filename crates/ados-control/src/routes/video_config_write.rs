@@ -38,7 +38,7 @@ use serde_norway::Value as Yaml;
 
 use crate::routes::video::{video_config_body, VideoConfig, VideoConfigView};
 use crate::routes::wfb_write::wfb_cmd_sock;
-use ados_control_core::config_store::{section_path, update_config};
+use ados_config::store::{section_path, update_config};
 use ados_control_core::ipc::cmd;
 use ados_control_core::routes::detail;
 

@@ -11,7 +11,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useNow } from "@/hooks/use-now";
 import { usePilotLinkStore } from "@/lib/pilot-link";
 import type { FcView } from "@/lib/fc-failsafe";
-import { PILOT_FRESH_MS, type SkillContext } from "@/lib/skills";
+import { PILOT_FRESH_MS, pilotFliesFirmware, type SkillContext } from "@/lib/skills";
 import { useExtensionsStore } from "@/stores/extensions-store";
 import { useFlightStore } from "@/stores/flight-store";
 import { useNavStreamStore, type NavStreamState } from "@/stores/nav-stream-store";
@@ -55,6 +55,7 @@ function buildContext(i: ContextInputs): SkillContext {
           landed: p.data.landed,
           vehicleClass: p.data.vehicleClass,
           fcFailsafe: p.data.fcFailsafe,
+          fliesFirmware: pilotFliesFirmware(p.data),
           fresh: i.now - p.at < PILOT_FRESH_MS,
         }
       : null,

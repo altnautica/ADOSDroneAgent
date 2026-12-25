@@ -53,5 +53,30 @@
       "bodyKey": "follow.prompt.await_body.camera_lost",
       "actions": ["redesignate", "rth", "land", "stop"]
     }
+  },
+  {
+    "name": "a likely match waits for the operator to confirm it",
+    "state": {
+      "active": true,
+      "phase": "holding-await-operator",
+      "hold_reason": "confirm-subject",
+      "reacquire_mode": "smart",
+      "candidate_track_id": 14,
+      "candidate_bbox": { "camera_id": "main", "frame_w": 640, "frame_h": 360, "x": 10, "y": 20, "w": 30, "h": 60 }
+    },
+    "expect": {
+      "titleKey": "follow.prompt.await_title",
+      "bodyKey": "follow.prompt.await_body.confirm_subject",
+      "actions": ["confirm", "resume", "redesignate", "rth", "land", "stop"]
+    }
+  },
+  {
+    "name": "a match that left the frame cannot be confirmed",
+    "state": { "active": true, "phase": "holding-await-operator", "hold_reason": "confirm-subject", "reacquire_mode": "smart" },
+    "expect": {
+      "titleKey": "follow.prompt.await_title",
+      "bodyKey": "follow.prompt.await_body.confirm_subject",
+      "actions": ["resume", "redesignate", "rth", "land", "stop"]
+    }
   }
 ]

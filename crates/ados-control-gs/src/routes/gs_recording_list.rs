@@ -190,13 +190,17 @@ fn mtime_secs(meta: &std::fs::Metadata) -> f64 {
 /// on-disk recordings newest first.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct RecordingList {
+    /// Whether video is being written right now; false while a wanted recording
+    /// waits for the stream or for free space.
+    pub capturing: bool,
     /// The in-flight capture's file; `null` while nothing records.
     pub current_filename: Option<String>,
     pub items: Vec<RecordingFile>,
     pub recording: bool,
 }
 
-/// The `/recording/list` envelope: `{recording, current_filename, items}`.
+/// The `/recording/list` envelope: `{recording, capturing, current_filename,
+/// items}`.
 ///
 /// The live flags come from [`crate::routes::gs_recording::recording_view`] —
 /// the ONE derivation the `/status` recording legs also read — so the listing
@@ -207,18 +211,19 @@ pub(crate) async fn recording_list_body(
     dir: &Path,
     recorder: &GroundStationRecorder,
 ) -> RecordingList {
-    let (recording, current_filename) = crate::routes::gs_recording::recording_view(recorder).await;
+    let view = crate::routes::gs_recording::recording_view(recorder).await;
     RecordingList {
-        current_filename,
+        capturing: view.capturing,
+        current_filename: view.current_filename,
         items: list_recordings(dir).await,
-        recording,
+        recording: view.recording,
     }
 }
 
 /// `GET /api/v1/ground-station/recording/list` → the recordings listing.
 ///
 /// `404` `E_PROFILE_MISMATCH` off a drone-profile node. On a ground station,
-/// returns `{recording, current_filename, items}`: the items are the on-disk
+/// returns `{recording, capturing, current_filename, items}`: the items are the on-disk
 /// `.mp4` recordings (newest first), and the live flags follow the recorder this
 /// binary owns. Guaranteed 200 on a ground-station node.
 pub async fn get_recording_list(State(_state): State<AppState>) -> Json<RecordingList> {

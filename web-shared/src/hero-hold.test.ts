@@ -58,6 +58,7 @@ describe("createHeroHold", () => {
       method: "POST",
       body: { profile: "hero", holder: "t:renew", lease_s: HERO_LEASE_S },
       skipAuthSignal: true,
+      timeoutMs: 12_000,
     });
     expect(HERO_RENEW_MS).toBe((HERO_LEASE_S * 1000) / 3);
     await vi.advanceTimersByTimeAsync(HERO_RENEW_MS);

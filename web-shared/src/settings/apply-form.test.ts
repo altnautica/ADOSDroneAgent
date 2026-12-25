@@ -22,6 +22,7 @@ describe("sectionVerdict", () => {
     overall,
     sections: { network: { ok, message: "", ...extra } },
     rolled_back: [],
+    rollback_failed: {},
   });
 
   it("needs both overall and the section ok", () => {
@@ -35,6 +36,11 @@ describe("sectionVerdict", () => {
   it("passes the agent's message through and treats an empty one as absent", () => {
     expect(sectionVerdict(reply(true, false, { message: "busy" }), "network").message).toBe("busy");
     expect(sectionVerdict(reply(true, true), "network").message).toBeNull();
+  });
+
+  it("names what the agent could not undo", () => {
+    const res = { ...reply(false, false, { message: "busy" }), rollback_failed: { wfb: "channel not restored" } };
+    expect(sectionVerdict(res, "network").message).toBe("busy channel not restored");
   });
 
   it("reports restart_required only on success", () => {

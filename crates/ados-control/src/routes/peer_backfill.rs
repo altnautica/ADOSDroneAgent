@@ -39,7 +39,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use ados_control_core::config_store::{section, section_path, update_config};
+use ados_config::store::{section, section_path, update_config};
 
 /// The sidecar `ados-radio`'s hop supervisor writes on a newly-learned peer:
 /// `{"peer_device_id": "<id>"}`.

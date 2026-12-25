@@ -16,7 +16,7 @@ import { GuidedView, type ActiveRun } from "./guided-view";
 import { cardTarget, firmwareLabel, overviewPrimary, readinessFlags, runningStep, type SetupCard } from "./overview";
 import { SetupOverview } from "./overview-view";
 import { currentStep } from "./parse";
-import { ReportCard, RevertOffer } from "./report-card";
+import { ReportCard, RevertOffer, RevertStatus } from "./report-card";
 import { setupText } from "./strings";
 import type { SetupStatus, SetupStep, Wizard, WizardState } from "./types";
 import type { FcSetupController } from "./use-fc-setup";
@@ -180,6 +180,7 @@ export function WizardView({
             onOpenRunning={openRunning}
           />
         ) : null}
+        {status.revert ? <RevertStatus revert={status.revert} /> : null}
         {status.report ? <ReportCard report={status.report} wizards={status.wizards} setup={setup} /> : null}
       </>
     );

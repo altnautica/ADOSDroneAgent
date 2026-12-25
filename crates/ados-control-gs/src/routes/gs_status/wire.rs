@@ -65,6 +65,9 @@ pub struct RoleBlock {
 /// The recorder state, mirrored under `video`.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct VideoRecording {
+    /// Whether video is being written right now; false while a wanted recording
+    /// waits for the stream or for free space.
+    pub capturing: bool,
     pub recording: bool,
     pub recording_filename: Option<String>,
 }

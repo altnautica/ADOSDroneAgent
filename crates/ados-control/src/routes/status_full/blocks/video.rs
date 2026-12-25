@@ -1,6 +1,5 @@
 //! Video block: the multi-process branch (no in-process pipeline). The verdict
-//! itself is [`ados_protocol::video_status`], shared with the cloud heartbeat
-//! so both surfaces report the same state.
+//! itself is [`ados_protocol::video_status`].
 
 use ados_protocol::video_status::{
     build_video_block_with, read_pipeline_outcome, resolve_mediamtx_ready,
@@ -8,6 +7,8 @@ use ados_protocol::video_status::{
 use serde_json::json;
 use serde_json::Map;
 use serde_json::Value;
+
+use crate::routes::video_streams::{read_legs, StreamLeg};
 
 /// Build the consolidated-status `video` block for the multi-process case:
 /// resolve the live mediamtx readiness once (the real loopback probes), read the
@@ -22,38 +23,24 @@ pub(crate) async fn build_video_block(
         resolved_profile,
         wfb_status,
         resolve_mediamtx_ready().await,
-        read_video_streams(),
+        stream_entries(read_legs()),
         read_pipeline_outcome(),
     )
 }
 
-/// Read the video-streams sidecar (written by ados-video on pipeline start) and
-/// resolve each leg to the agent's own same-origin WHEP + HLS proxy paths, so the
-/// status surface advertises every leg stream switcher. Best-effort: any
-/// read/parse failure yields an empty list.
-pub(crate) fn read_video_streams() -> Vec<Value> {
-    let Ok(body) = std::fs::read(ados_protocol::paths::video_streams_json()) else {
-        return Vec::new();
-    };
-    let Ok(doc) = serde_json::from_slice::<Value>(&body) else {
-        return Vec::new();
-    };
-    let Some(streams) = doc.get("streams").and_then(|s| s.as_array()) else {
-        return Vec::new();
-    };
-    streams
-        .iter()
-        .filter_map(|leg| {
-            let id = leg.get("id")?.as_str()?;
-            Some(json!({
-                "id": id,
-                "role": leg.get("role").and_then(|r| r.as_str()).unwrap_or(""),
-                "codec": leg.get("codec").and_then(|c| c.as_str()).unwrap_or(""),
-                "whepUrl": format!("/whep?camera={id}"),
-                "hls": format!("/hls/{id}/index.m3u8"),
-                // Per-leg liveness (null when the agent has not sampled it yet).
-                "live": leg.get("live").cloned().unwrap_or(Value::Null),
-            }))
+/// Each served leg with the agent's own same-origin WHEP + HLS proxy paths, for
+/// the client's stream switcher. `live` is null until the leg is sampled.
+pub(crate) fn stream_entries(legs: Vec<StreamLeg>) -> Vec<Value> {
+    legs.into_iter()
+        .map(|leg| {
+            json!({
+                "id": leg.id,
+                "role": leg.role,
+                "codec": leg.codec,
+                "whepUrl": format!("/whep?camera={}", leg.id),
+                "hls": format!("/hls/{}/index.m3u8", leg.id),
+                "live": leg.live,
+            })
         })
         .collect()
 }

@@ -26,7 +26,7 @@ def _healthy_but_lossy() -> dict:
     clean, a quarter of the video stream gone."""
     return {
         "link_diag": "healthy",
-        "state": "active",
+        "state": "connected",
         "rssi_dbm": -36.0,
         "actual_channel": 149,
         "packets_received": 485,
@@ -106,7 +106,7 @@ def _transmit_only_drone() -> dict:
     """
     return {
         "link_diag": "healthy",
-        "state": "active",
+        "state": "connected",
         "actual_channel": 149,
         # Every local counter is the sentinel. This never changes in flight.
         "packets_received": 0,

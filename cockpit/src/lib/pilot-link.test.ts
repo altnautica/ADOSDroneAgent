@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   connectPilotLink,
@@ -29,6 +29,7 @@ let live: FakeSocket;
 class FakeSocket {
   static OPEN = 1;
   readyState = 1;
+  bufferedAmount = 0;
   onopen: (() => void) | null = null;
   onmessage: unknown = null;
   onclose: (() => void) | null = null;
@@ -129,6 +130,42 @@ describe("a pilot link that closes", () => {
     live.onclose?.();
     await expect(result).resolves.toEqual({ ok: false, err: "closed" });
     close();
+  });
+});
+
+describe("sticks on a slow link", () => {
+  const inputs = () => sent.filter((f) => f.op === "input").map((f) => (f.axes as number[])[0]);
+  let close: () => void;
+
+  beforeEach(async () => {
+    close = link.connectPilotLink("cockpit");
+    await vi.waitFor(() => expect(link.usePilotLinkStore.getState().link).toBe("connected"));
+    sent.length = 0;
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    close();
+  });
+
+  it("fly the newest sample once the socket drains, never the queue behind it", () => {
+    live.bufferedAmount = 512;
+    for (const roll of [0.1, 0.2, 0.3]) link.sendPilotInput([roll, 0, 0, 0], 0);
+    vi.advanceTimersByTime(50);
+    expect(inputs()).toEqual([]);
+    live.bufferedAmount = 0;
+    vi.advanceTimersByTime(50);
+    expect(inputs()).toEqual([0.3]);
+  });
+
+  it("are dropped by a release, which goes out at once", () => {
+    live.bufferedAmount = 512;
+    link.sendPilotInput([0.5, 0, 0, 0], 0);
+    link.releasePilotInput();
+    expect(last().op).toBe("release");
+    live.bufferedAmount = 0;
+    vi.advanceTimersByTime(100);
+    expect(inputs()).toEqual([]);
   });
 });
 

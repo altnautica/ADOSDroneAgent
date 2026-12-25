@@ -123,8 +123,8 @@ def _suggestion_from(config: Any, result: dict[str, Any] | None) -> ProfileSugge
     )
 
 
-def _restart_supervisor() -> tuple[bool, str]:
-    """Restart `ados-supervisor` via systemd, with a subprocess fallback.
+def _restart_agent() -> tuple[bool, str]:
+    """Restart the whole agent (`ados.target`) via systemd, or a subprocess.
 
     Returns ``(ok, message)`` so callers can surface the failure mode
     cleanly. The D-Bus path is preferred when available; the subprocess
@@ -139,8 +139,8 @@ def _restart_supervisor() -> tuple[bool, str]:
             "org.freedesktop.systemd1", "/org/freedesktop/systemd1"
         )
         manager = dbus.Interface(systemd, "org.freedesktop.systemd1.Manager")
-        manager.RestartUnit("ados-supervisor.service", "replace")
-        return True, "supervisor restart dispatched via systemd"
+        manager.RestartUnit("ados.target", "replace")
+        return True, "agent restart dispatched via systemd"
     except Exception:  # pragma: no cover - dbus unavailable on dev hosts
         pass
 
@@ -148,23 +148,23 @@ def _restart_supervisor() -> tuple[bool, str]:
         import subprocess
 
         result = subprocess.run(
-            ["systemctl", "--no-block", "restart", "ados-supervisor.service"],
+            ["systemctl", "--no-block", "restart", "ados.target"],
             check=False,
             capture_output=True,
             text=True,
             timeout=5,
         )
         if result.returncode == 0:
-            return True, "supervisor restart dispatched via systemctl"
+            return True, "agent restart dispatched via systemctl"
         stderr = (result.stderr or "").strip()
         return False, f"systemctl restart failed: {stderr}"
     except Exception as exc:
-        return False, f"supervisor restart unavailable: {exc}"
+        return False, f"agent restart unavailable: {exc}"
 
 
 #: How long ``ados profile set`` waits for the switch it ran: the one-shot stops
-#: the supervisor (every ``PartOf=`` unit with it), stops and disables the
-#: other profile's units, then starts the supervisor.
+#: ``ados.target`` (the whole agent), stops and disables the other profile's
+#: units, then starts the supervisor.
 PROFILE_SWITCH_WAIT_S = 300
 
 
@@ -389,13 +389,13 @@ def dispatch_profile_restart(data: dict[str, object]) -> str:
     """Apply a profile or role change to the running node; record the outcome in ``data``.
 
     A profile change runs the unit switch (:func:`dispatch_profile_switch`);
-    a ground-station role change on the same profile restarts the supervisor.
+    a ground-station role change on the same profile restarts the agent.
     Returns the sentence to append to the operator-facing message.
     """
     if data.get("profile_switch"):
         ok_restart, restart_msg = dispatch_profile_switch()
     else:
-        ok_restart, restart_msg = _restart_supervisor()
+        ok_restart, restart_msg = _restart_agent()
     data["auto_restart_attempted"] = True
     data["auto_restart_ok"] = ok_restart
     data["auto_restart_message"] = restart_msg

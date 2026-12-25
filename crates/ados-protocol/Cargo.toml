@@ -79,7 +79,7 @@ serde_norway = { workspace = true, optional = true }
 # nobody but root until the group actually owns the file, so the chgrp and the
 # mode have to live together in `bind_command_socket` rather than being left to
 # each caller to remember.
-nix = { workspace = true }
+nix = { workspace = true, features = ["net"] }
 
 [dev-dependencies]
 # Temp directories for the pairing-posture file-reader tests.

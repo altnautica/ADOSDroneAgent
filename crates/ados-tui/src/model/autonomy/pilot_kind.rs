@@ -95,7 +95,11 @@ pub(super) fn pilot(d: &Value, age_ms: Option<u64>, stale: bool) -> Pilot {
             .get("fc_mode_name")
             .and_then(Value::as_str)
             .map(str::to_string),
-        vehicle_class: one_of(d, "vehicle_class", &["multirotor", "fixedwing", "vtol"]),
+        vehicle_class: one_of(
+            d,
+            "vehicle_class",
+            &["multirotor", "fixedwing", "vtol", "surface"],
+        ),
         vtol_transitioning: d.get("vtol_transitioning").and_then(Value::as_bool) == Some(true),
         goal_ned,
         readiness,
@@ -134,7 +138,7 @@ pub(super) fn pilot(d: &Value, age_ms: Option<u64>, stale: bool) -> Pilot {
             .get("return_route")
             .and_then(|v| serde_json::from_value(v.clone()).ok()),
         agl_m: f(d, "agl_m"),
-        agl_source: one_of(d, "agl_source", &["rangefinder", "home"]),
+        agl_source: one_of(d, "agl_source", &["rangefinder", "held", "ekf"]),
         sensors: d.get("sensors").and_then(SensorHealth::from_value),
         statustext,
         setup_step: d

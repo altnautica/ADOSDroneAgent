@@ -7,6 +7,10 @@
 // sits beside the menu rail with no status strip or action bar. Every other
 // screen renders framed: the status strip on top, the menu rail (a strip in
 // portrait) beside it and the action bar below.
+//
+// The shell also holds the operator link to the pilot, so it stays up on every
+// screen. A screen or an overlay that fails does so inside its own boundary:
+// the shell, and with it that link, never goes down with it.
 
 import { Suspense, lazy, useEffect, useRef } from "react";
 
@@ -18,15 +22,18 @@ import { RebootBanner } from "@/components/shell/reboot-banner";
 import { StatusStrip } from "@/components/shell/status-strip";
 import { BannerHost } from "@/components/shell/banner-host";
 import { DirtyGuardDialog } from "@/components/shell/dirty-guard-dialog";
+import { LazyOverlay } from "@/components/ui/lazy-overlay";
 import { verifyAccess } from "@ados/web-shared/api/access.ts";
 import { setAuthChallengeHandler } from "@ados/web-shared/api-fetch.ts";
 import { useReachStore } from "@/stores/reach-store";
 import { useStatusStore } from "@/stores/status-store";
 import { useFlightTelemetryPoll } from "@/hooks/use-flight-telemetry";
+import { usePilotLink } from "@/hooks/use-pilot-link";
 import { useStatusPoll } from "@/hooks/use-status-poll";
 import { BoxViewport, useBoxViewport } from "@/hooks/use-width-class";
 import { useExtensionsStore } from "@/stores/extensions-store";
 import { getScreen, homeTabFor, tabScreens } from "@/nav/registry";
+import { ErrorBoundary } from "@ados/web-shared/error-boundary.tsx";
 import { useNodeIdentity } from "@ados/web-shared/use-profile.ts";
 import { activeScreenId, useNavStore } from "@/stores/nav-store";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
@@ -87,6 +94,7 @@ export function CockpitShell({ input }: { input: InputStatus }) {
   // The profile's home tab is declared with them: it opens there unless the
   // operator chose a tab this profile shows.
   const { profile, role } = useNodeIdentity();
+  usePilotLink(profile);
   const fcFamily = useStatusStore((s) => s.status?.fc_family ?? null);
   const visibleTabIds = tabScreens(profile, role, fcFamily).map((t) => t.id);
   const visibleKey = visibleTabIds.join(",");
@@ -95,7 +103,9 @@ export function CockpitShell({ input }: { input: InputStatus }) {
     setVisibleTabs(visibleKey ? visibleKey.split(",") : [], home);
   }, [visibleKey, home, setVisibleTabs]);
 
-  const screen = getScreen(activeScreenId({ activeTabId, detailStack }));
+  const closeQuickMenu = useNavStore((s) => s.closeQuickMenu);
+  const screenId = activeScreenId({ activeTabId, detailStack });
+  const screen = getScreen(screenId);
   // A full-bleed screen only paints edge-to-edge when it is the top surface
   // and the cockpit is full screen (the kiosk, or the top bar's Full screen
   // button); a detail screen pushed over it renders framed.
@@ -106,11 +116,15 @@ export function CockpitShell({ input }: { input: InputStatus }) {
   const feedBox = useRef<HTMLElement>(null);
   const feedViewport = useBoxViewport(feedBox, onTop);
   const ctx: ScreenContext = { dispatch };
-  const body = <Suspense fallback={null}>{screen.render(ctx)}</Suspense>;
+  const body = (
+    <ErrorBoundary resetKey={screenId}>
+      <Suspense fallback={null}>{screen.render(ctx)}</Suspense>
+    </ErrorBoundary>
+  );
   const quickMenu = quickMenuOpen ? (
-    <Suspense fallback={null}>
+    <LazyOverlay onClose={closeQuickMenu}>
       <QuickMenu />
-    </Suspense>
+    </LazyOverlay>
   ) : null;
 
   if (onTop) {

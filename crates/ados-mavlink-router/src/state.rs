@@ -34,6 +34,8 @@ pub struct VehicleState {
     pub system_status: i64,
     pub armed: bool,
     pub mode: String,
+    /// When the last HEARTBEAT was applied.
+    pub heartbeat_at: Option<std::time::Instant>,
     /// The ArduPilot firmware the FC's banner STATUSTEXT named, `None` until
     /// one arrives. Cleared when the heartbeat's autopilot or type changes,
     /// so a swapped FC is never decoded with the previous one's table.
@@ -56,6 +58,8 @@ pub struct VehicleState {
     pub yawspeed: f64,
     /// ATTITUDE `time_boot_ms` of the sample above.
     pub attitude_time_boot_ms: u32,
+    /// When that ATTITUDE was decoded.
+    pub attitude_at: Option<std::time::Instant>,
     // SYS_STATUS. Every reading MAVLink lets an autopilot mark "not measured"
     // is an `Option`: the sentinel (UINT16_MAX mV, -1 cA, -1 %) decodes to
     // `None` and is published as `null`, never as a value a surface would show.
@@ -167,6 +171,7 @@ impl Default for VehicleState {
             system_status: 0,
             armed: false,
             mode: String::new(),
+            heartbeat_at: None,
             firmware: None,
             lat: 0.0,
             lon: 0.0,
@@ -212,6 +217,7 @@ impl Default for VehicleState {
             local_at: None,
             param_count: 0,
             attitude_time_boot_ms: 0,
+            attitude_at: None,
             home: None,
             gimbal: None,
             gimbal_device_at: None,
@@ -260,6 +266,7 @@ impl VehicleState {
                 self.custom_mode = m.custom_mode as i64;
                 self.system_status = m.system_status as i64;
                 self.armed = (m.base_mode.bits() & 128) != 0;
+                self.heartbeat_at = Some(self.clock.now());
                 if self.armed {
                     self.prearm.clear();
                 }
@@ -304,6 +311,7 @@ impl VehicleState {
                 self.pitchspeed = m.pitchspeed as f64;
                 self.yawspeed = m.yawspeed as f64;
                 self.attitude_time_boot_ms = m.time_boot_ms;
+                self.attitude_at = Some(self.clock.now());
                 None
             }
             MavMessage::HOME_POSITION(m) => {
@@ -318,14 +326,10 @@ impl VehicleState {
             MavMessage::GIMBAL_DEVICE_ATTITUDE_STATUS(m) => {
                 let now = self.clock.now();
                 let (pitch, yaw) = quat_pitch_yaw_deg(m.q);
-                let bits = m.flags.bits();
-                // YAW_IN_EARTH_FRAME (64), or YAW_LOCK (16) without
-                // YAW_IN_VEHICLE_FRAME (32).
-                let earth = bits & 64 != 0 || (bits & 16 != 0 && bits & 32 == 0);
                 self.gimbal = Some(Gimbal {
                     pitch_deg: pitch,
                     yaw_deg: yaw,
-                    earth_frame: earth,
+                    earth_frame: yaw_in_earth_frame(u32::from(m.flags.bits())),
                     at: now,
                 });
                 self.gimbal_device_at = Some(now);

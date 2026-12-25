@@ -131,8 +131,19 @@ struct RealEngine {
 }
 
 impl RealEngine {
+    /// The engine of a node with a detector configured: its tracker is on.
     fn start(sock: &Path) -> Self {
-        let engine = VisionEngine::new(Box::new(ProbeBackend), 4);
+        Self::serve(sock, true)
+    }
+
+    /// The engine of a node whose config turns the tracker off.
+    fn start_untracked(sock: &Path) -> Self {
+        Self::serve(sock, false)
+    }
+
+    fn serve(sock: &Path, tracker: bool) -> Self {
+        let engine =
+            VisionEngine::with_tracker(Box::new(ProbeBackend), 4, tracker, Default::default());
         let cancel = Shutdown::new();
         let path = sock.to_str().expect("utf-8 socket path").to_string();
         let (e, c) = (engine.clone(), cancel.clone());
@@ -313,8 +324,7 @@ fn batch(frame_id: u64) -> DetectionBatch {
     DetectionBatch {
         v: VISION_DETECTION_VERSION,
         ts_sensor_ms: None,
-        hfov_deg: None,
-        mount_pitch_deg: None,
+        camera_pose: None,
         model_id: "com.example.detector".to_string(),
         camera_id: CAMERA.to_string(),
         frame_id,

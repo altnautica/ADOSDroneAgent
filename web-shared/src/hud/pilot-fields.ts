@@ -170,19 +170,25 @@ export function parseFollowView(raw: unknown): FollowView | null {
     : null;
 }
 
-/** What a tracked mover is: a person, a road vehicle, or something the
- *  obstacle sensors see move without a camera class (kept clear as a person). */
-export const MOVER_KINDS = ["person", "vehicle", "unknown"] as const;
+/** What a tracked mover is: a person, a road vehicle, something the obstacle
+ *  sensors see move without a camera class (kept clear as a person), or
+ *  another aircraft of the swarm. */
+export const MOVER_KINDS = ["person", "vehicle", "unknown", "aircraft"] as const;
 export type MoverKind = (typeof MOVER_KINDS)[number];
+
+/** Where the pilot learnt of a mover: a camera's tracker, the obstacle
+ *  sensors, or the swarm's neighbour table. */
+export const MOVER_SOURCES = ["vision", "scan", "swarm"] as const;
+export type MoverSource = (typeof MOVER_SOURCES)[number];
 
 /** One moving obstacle the pilot tracks (`movers`), in the FC's local NED
  *  frame at the frame's time: position (m), velocity (m/s), one-sigma
- *  uncertainty (m), where it was learnt of (`vision` or `scan`) and how long
- *  since it was last measured (ms). */
+ *  uncertainty (m), where it was learnt of and how long since it was last
+ *  measured (ms). */
 export interface Mover {
   id: number;
   kind: MoverKind;
-  source: "vision" | "scan";
+  source: MoverSource;
   ne: [number, number];
   velNe: [number, number];
   sigmaM: number;
@@ -206,7 +212,7 @@ export function parseMovers(raw: unknown): Mover[] {
     const velNe = o ? maybePair(o.vel_ne) : null;
     if (!o || id === null || ne === null || velNe === null) return [];
     const kind = MOVER_KINDS.find((k) => k === o.kind) ?? "unknown";
-    const source = o.source === "vision" ? "vision" : "scan";
+    const source = MOVER_SOURCES.find((s) => s === o.source) ?? "scan";
     return [{ id, kind, source, ne, velNe, sigmaM: num(o.sigma_m) ?? 0, ageMs: num(o.age_ms) ?? 0 }];
   });
 }

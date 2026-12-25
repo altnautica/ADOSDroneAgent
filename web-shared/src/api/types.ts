@@ -157,6 +157,8 @@ export interface WifiForgetResult {
 
 // /api/wfb — live WFB-tx / WFB-rx runtime state
 export interface WfbStatus {
+  /** A `RadioLinkState` word. Every live reading below is null while it is
+   *  `stale`: the radio service stopped reporting. */
   state: string;
   interface: string;
   /** The configured home channel. */
@@ -173,23 +175,23 @@ export interface WfbStatus {
   rssi_dbm: number | null;
   noise_dbm: number | null;
   snr_db: number | null;
-  packets_received: number;
-  packets_lost: number;
-  loss_percent: number;
-  fec_recovered: number;
-  fec_failed: number;
-  bitrate_kbps: number;
+  packets_received: number | null;
+  packets_lost: number | null;
+  loss_percent: number | null;
+  fec_recovered: number | null;
+  fec_failed: number | null;
+  bitrate_kbps: number | null;
   restart_count: number;
   samples: number;
   tx_power_dbm: number;
   tx_power_max_dbm: number;
   topology: string;
-  mcs_index: number;
+  mcs_index: number | null;
   regulatory_domain: string;
   rssi_min?: number | null;
   rssi_max?: number | null;
   profile?: string;
-  bitrate_mbps?: number;
+  bitrate_mbps?: number | null;
   /** The auto-pair re-arm this key last took (cause, running window); null
    *  when it was never re-armed or the rig holds no key. */
   pair_rearm?: PairRearm | null;
@@ -314,8 +316,10 @@ export interface AgentConfig {
   swarm?: {
     enabled?: boolean;
     mode?: "hold" | "flocking" | "formation";
+    experimental_motion?: boolean;
     default_formation?: "line" | "column" | "wedge" | "grid" | "circle";
     default_spacing?: number;
+    return_heights?: { base_m?: number; step_m?: number; max_m?: number };
   };
   // Battery health engine thresholds. Integers only: voltages in mV, the
   // temperature-rise rate in 0.1 °C/s. Read on the Battery settings page.

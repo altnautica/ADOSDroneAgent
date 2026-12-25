@@ -3,7 +3,7 @@
 // (`/api/plugins/{plugin_id}/x/...`). A 404 there means the extension is not
 // installed on this node.
 
-import { ApiError, apiFetch } from "../api-fetch";
+import { ApiError, apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 
 export type HealthLevel = "ok" | "warn" | "bad";
 export type HealthId = "blur" | "texture" | "flicker" | "corridor" | "storage" | "clock";
@@ -38,6 +38,7 @@ export const CAPTURE_STATE_PATH = "/api/plugins/com.altnautica.capture/x/capture
 export function startCapture(args: { room?: string; floor?: number }): Promise<{ ok: boolean; session_id: string }> {
   return apiFetch("/api/plugins/com.altnautica.capture/x/capture/start", {
     method: "POST",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: args,
   });
 }
@@ -45,6 +46,7 @@ export function startCapture(args: { room?: string; floor?: number }): Promise<{
 export function stopCapture(): Promise<CaptureState> {
   return apiFetch<CaptureState>("/api/plugins/com.altnautica.capture/x/capture/stop", {
     method: "POST",
+    timeoutMs: SLOW_TIMEOUT_MS,
   });
 }
 

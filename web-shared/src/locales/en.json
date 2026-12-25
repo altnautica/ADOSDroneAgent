@@ -7,6 +7,7 @@
     "dash": "—",
     "refusedFallback": "This device refused the request.",
     "armedRefused": "Refused: the vehicle is armed or its arm state is unknown. Disarm it, or connect the flight controller so it reports disarmed.",
+    "savedNotApplied": "The change is stored, but the agent could not apply it: {{reason}}",
     "back": "Back",
     "about": "About {{topic}}"
   },
@@ -217,15 +218,21 @@
         "reloading": "Reloading"
       },
       "wfb": {
-        "active": "Active",
-        "ready": "Ready",
+        "absent": "No radio",
+        "disconnected": "Disconnected",
+        "unpaired": "Not paired",
+        "autoPairing": "Auto-pairing",
+        "binding": "Pairing",
         "connecting": "Connecting",
-        "stale": "Stale",
-        "error": "Error",
-        "disabled": "Disabled",
         "searching": "Searching",
-        "deaf": "No RF from drone",
-        "noPeer": "No drone heard"
+        "connected": "Connected",
+        "degraded": "Degraded",
+        "rfUnverified": "Transmitting, not verified",
+        "blockedUnpaired": "No pairing key",
+        "noInjection": "Adapter cannot transmit",
+        "regBlocked": "Blocked by region rules",
+        "noAdapter": "No radio adapter",
+        "stale": "Stale"
       },
       "gnssFix": {
         "none": "No fix",
@@ -562,6 +569,7 @@
       "title": "Recording",
       "state": "State",
       "recording": "Recording",
+      "waiting": "Waiting for video or free space",
       "idle": "Not recording",
       "file": "File",
       "start": "Record",
@@ -1274,7 +1282,15 @@
       "spacingHint": "The distance between aircraft in a formation.",
       "readError": "Could not read the swarm config from this node.",
       "enableTitle": "Turn on swarm participation?",
-      "enableBody": "This node can then move the aircraft whenever it is armed, in Guided mode and hears another drone."
+      "enableBody": "This node can then move the aircraft whenever it is armed, in Guided mode and hears another drone.",
+      "returnHeights": {
+        "title": "Return heights",
+        "hint": "Every drone of the swarm comes home at its own height above home, so two returns do not meet. Slot 1 gets the first height, each next slot one step more, and past the highest it starts again at the first. Use the same values on every drone.",
+        "baseLabel": "First height (m)",
+        "stepLabel": "Step per slot (m)",
+        "maxLabel": "Highest (m)",
+        "order": "The highest return height must not be below the first."
+      }
     },
     "selfHeal": {
       "readError": "Could not read the self-heal config from this node.",
@@ -2135,7 +2151,6 @@
     "live": "Live values",
     "result": "Result",
     "holdTo": "Hold · {{action}}",
-    "reverted": "Restored {{count}} parameters.",
     "report": {
       "date": "Date",
       "firmware": "Firmware",
@@ -2379,6 +2394,7 @@
       "cores": "Cores",
       "recording": "Recording",
       "recordingNow": "Recording…",
+      "recordingWaits": "Waiting for video or free space",
       "recordingIdle": "Idle",
       "record": "Record",
       "stop": "Stop",
@@ -2971,21 +2987,7 @@
       "linkKey": "Link key",
       "autoPair": "Auto-pair",
       "txPowerMax": "max {{dbm}}",
-      "seconds": "{{s}} s",
-      "state": {
-        "connected": "Connected",
-        "degraded": "Degraded",
-        "rf_unverified": "Radio not verified",
-        "connecting": "Connecting",
-        "searching": "Searching",
-        "disconnected": "Disconnected",
-        "stopped": "Stopped",
-        "unknown": "Unknown",
-        "stale": "Stale",
-        "binding": "Binding",
-        "auto_pairing": "Auto-pairing",
-        "unpaired": "Unpaired"
-      }
+      "seconds": "{{s}} s"
     },
     "uplink": {
       "notAvailable": "The uplink matrix is not available on this profile.",
@@ -3006,6 +3008,8 @@
       "quickMenu": "Quick menu",
       "smallerUi": "Smaller UI",
       "largerUi": "Larger UI",
+      "overlayFailedTitle": "This panel did not open",
+      "overlayFailedBody": "It could not be loaded. The flight screen still works. Reload the page once you are on the ground.",
       "hint": {
         "move": "◀ ▶ move",
         "select": "● select",
@@ -3055,6 +3059,36 @@
       "clear": "Clear",
       "shift": "Shift",
       "space": "Space"
+    },
+    "swarmStop": {
+      "button": "Stop swarm",
+      "hint": "Stops the swarm on every slot and pauses every drone in reach. Sends at once.",
+      "details": "Swarm stop results",
+      "title": "Swarm stop",
+      "summary": "{{confirmed}} of {{total}} slots confirmed stopped",
+      "notOnAir": "This node did not put the stop on the swarm radio. Only drones reached directly were told.",
+      "slot": "Slot {{slot}}",
+      "thisDrone": "Slot {{slot}} · this drone",
+      "state": {
+        "confirmed": "Stopped",
+        "waiting": "Checking",
+        "notConfirmed": "Not confirmed"
+      },
+      "reason": {
+        "silent": "Nothing heard from this drone.",
+        "notLatched": "This drone is heard but has not taken the stop.",
+        "resumed": "The swarm was resumed after this stop.",
+        "pauseFailed": "The swarm no longer moves it, but Pause was refused: {{detail}}",
+        "pauseNoAnswer": "The swarm no longer moves it, but Pause got no answer.",
+        "pauseNotSent": "The swarm no longer moves it. No Pause was sent to it from here."
+      },
+      "resume": "Resume swarm",
+      "resumeTitle": "Resume the swarm?",
+      "resumeBody": "The swarm may move every drone again. This clears the stop and hands the drones back.",
+      "cancel": "Cancel",
+      "resumed": "Swarm resumed. {{done}} of {{total}} drones handed back.",
+      "resumeFailed": "The stop is still in force: {{reason}}",
+      "noPath": "no command path"
     }
   },
   "remoteAccess": {

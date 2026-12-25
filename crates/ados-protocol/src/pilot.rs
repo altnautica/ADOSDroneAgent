@@ -14,6 +14,7 @@
 mod clock;
 mod command;
 mod follow_view;
+mod mission;
 mod movers;
 mod obstacles;
 mod rc;
@@ -29,6 +30,7 @@ mod wire;
 pub use clock::*;
 pub use command::*;
 pub use follow_view::*;
+pub use mission::*;
 pub use movers::*;
 pub use obstacles::*;
 pub use rc::*;
@@ -59,6 +61,8 @@ pub const PILOT_MAX_FRAME: usize = 256 * 1024;
 /// `{"mode": "land"}` for `NAV_LAND`. The pilot tells an operator's mode
 /// change from the FC's own (an RC switch or a failsafe) with it.
 pub const CLIENT_MODE_TOPIC: &str = "client.mode";
+/// The op of a swarm goal, and the name its answer carries.
+pub const SWARM_GOAL_OP: &str = "swarm.goal";
 
 /// One goal from a skill holding the motion lease.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -325,6 +329,11 @@ pub enum Request {
     LeaseAcquire {
         holder: Holder,
         kind: String,
+        /// When the operator last switched the holder's skill on: host
+        /// CLOCK_MONOTONIC in milliseconds, stamped by the plugin host (never
+        /// the plugin). `None` when no such switch is known, as after a host
+        /// restart.
+        activated_ms: Option<u64>,
     },
     LeaseRelease {
         lease_id: u64,
@@ -339,7 +348,8 @@ pub enum Request {
         d: f32,
         yaw: Option<f32>,
     },
-    /// A velocity goal from the router's swarm loop (owner `swarm`).
+    /// A velocity goal from the router's swarm loop (owner `swarm`), answered
+    /// with an [`ActionResult`] named [`SWARM_GOAL_OP`].
     SwarmGoal {
         vn: f32,
         ve: f32,

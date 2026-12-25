@@ -21,7 +21,9 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use crate::loopback_http::get_status;
+use crate::mediamtx_api::{self, ApiKey};
 use crate::paths::{run_dir, CAMERA_STATE_MAX_AGE_MS};
+use crate::wfb_status::LinkState;
 
 /// mediamtx control-API port.
 pub const MEDIAMTX_API_PORT: u16 = 9997;
@@ -37,15 +39,18 @@ pub const CAMERA_STATE_FRESH_S: f64 = CAMERA_STATE_MAX_AGE_MS as f64 / 1000.0;
 /// clock step and the age is unprovable.
 const SIDECAR_FUTURE_SKEW_S: f64 = 2.0;
 
+/// `GET path` on the running mediamtx's management API, with the key its
+/// supervisor published. `None` when no key is published (no mediamtx is
+/// running), the API is unreachable or refuses, or the body is not JSON.
+async fn api_get(path: &str) -> Option<Value> {
+    let key = ApiKey::load(&mediamtx_api::key_path())?;
+    mediamtx_api::get_json(MEDIAMTX_API_PORT, path, &key).await
+}
+
 /// The management API's `/v3/paths/list` body, or `None` when mediamtx is
-/// unreachable, answers non-200 (the ground-station mediamtx puts credentials on
-/// this API), or returns a body that is not JSON.
+/// unreachable, answers non-200, or returns a body that is not JSON.
 pub async fn read_paths_list() -> Option<Value> {
-    let (status, body) = get_status(MEDIAMTX_API_PORT, "/v3/paths/list").await?;
-    if status != 200 {
-        return None;
-    }
-    serde_json::from_slice(&body).ok()
+    api_get("/v3/paths/list").await
 }
 
 /// The `main` path object out of a `/v3/paths/list` body, looked up by name.
@@ -89,13 +94,13 @@ pub async fn probe_mediamtx() -> Option<Value> {
     }))
 }
 
-/// Liveness probe via the public WHEP endpoint, for the ground-station mediamtx
-/// (which puts auth on the management API). A GET on the POST-only WHEP path
+/// Liveness probe via the WHEP endpoint, for when the management API reports no
+/// ready `main`. A GET on the POST-only WHEP path
 /// returns 200/204/405 when bound: the "endpoint exists and mediamtx is up"
 /// signal, no credentials needed. Returns the same result shape with
 /// `ready: true` (the fanout exposes no separate readiness here).
 pub async fn probe_mediamtx_via_whep() -> Option<Value> {
-    let (status, _body) = get_status(MEDIAMTX_WEBRTC_PORT, "/main/whep").await?;
+    let (status, _body) = get_status(MEDIAMTX_WEBRTC_PORT, "/main/whep", None).await?;
     matches!(status, 200 | 204 | 405).then(|| {
         json!({
             "running": true,
@@ -109,8 +114,7 @@ pub async fn probe_mediamtx_via_whep() -> Option<Value> {
 }
 
 /// Resolve whether the local mediamtx has a ready stream: the management-API
-/// probe (`/v3/paths/list`) with the WHEP-liveness fallback for the credentialed
-/// ground-station mediamtx. Split out from the block builder so the builder is a
+/// probe (`/v3/paths/list`) with the WHEP-liveness fallback. Split out from the block builder so the builder is a
 /// pure function of an injected readiness (no live TCP port in unit tests).
 pub async fn resolve_mediamtx_ready() -> bool {
     let mut mtx = probe_mediamtx().await;
@@ -128,14 +132,9 @@ pub async fn mediamtx_whep_serving() -> bool {
 
 /// The cumulative `bytesReceived` counter on the mediamtx `main` path, from the
 /// management API `/v3/paths/get/main`: the video-into-mediamtx signal. `None`
-/// when the API is unreachable, answers non-200 (the ground-station mediamtx
-/// puts auth on it) or the body carries no numeric `bytesReceived`.
+/// when the API is unreachable, answers non-200 or the body carries no numeric `bytesReceived`.
 pub async fn mediamtx_main_bytes_received() -> Option<i64> {
-    let (status, body) = get_status(MEDIAMTX_API_PORT, "/v3/paths/get/main").await?;
-    if status != 200 {
-        return None;
-    }
-    let data: Value = serde_json::from_slice(&body).ok()?;
+    let data = api_get("/v3/paths/get/main").await?;
     let v = data.get("bytesReceived")?;
     v.as_i64().or_else(|| v.as_f64().map(|f| f as i64))
 }
@@ -340,15 +339,14 @@ pub fn build_video_block_with(
 }
 
 /// True only when the ground-station WFB link is actually delivering video: the
-/// receive state must be `active`/`connected` AND a positive valid-decode rate
+/// receive state must be `connected` AND a positive valid-decode rate
 /// or packet count confirms frames are flowing now. A reachable WHEP endpoint is
 /// not proof (mediamtx serves WHEP regardless of inbound frames).
 pub fn gs_video_delivering(wfb_status: Option<&Map<String, Value>>) -> bool {
     let Some(status) = wfb_status else {
         return false;
     };
-    let state = status.get("state").and_then(Value::as_str);
-    if !matches!(state, Some("active") | Some("connected")) {
+    if LinkState::of(status) != Some(LinkState::Connected) {
         return false;
     }
     ["valid_rx_packets_per_s", "packets_received"]

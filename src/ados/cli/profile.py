@@ -109,8 +109,8 @@ def set_profile(value: str, role: str | None, no_restart: bool, as_json: bool) -
         raise SystemExit(1)
 
     # Move the units onto the profile through the same one-shot the setup API
-    # runs (`ados-supervisor switch-profile` in a transient unit): stop the
-    # supervisor, stop and disable the other profile's units, enable this
+    # runs (`ados-supervisor switch-profile` in a transient unit): stop the whole
+    # agent, stop and disable the other profile's units, enable this
     # profile's, start the supervisor. A bare restart carried every running
     # unit of the old profile into the new one.
     switch: dict[str, Any] | None = None

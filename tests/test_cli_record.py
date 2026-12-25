@@ -116,6 +116,14 @@ def test_record_list_reports_the_live_flag_and_the_captures():
     assert "old.mp4" in result.output
 
 
+def test_record_list_says_a_recording_that_writes_nothing_is_waiting():
+    body = {"recording": True, "capturing": False, "current_filename": "live.mp4", "items": []}
+    result, _ = _invoke(["list"], {"/api/v1/ground-station/recording/list": (200, body)})
+    assert result.exit_code == 0, result.output
+    assert "live.mp4" in result.output
+    assert "waiting for video or free space" in result.output
+
+
 def test_record_list_says_so_when_nothing_is_in_flight():
     # The listing envelope's recording flag is read off the live recorder, so an
     # idle node must render "no" — not a blank the operator has to interpret.

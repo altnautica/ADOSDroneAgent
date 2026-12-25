@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use ados_protocol::service_notify::LoopWatchdog;
 use ados_protocol::shutdown::Shutdown;
 
 use super::startup::{demo_enabled, CADENCE_REPORT_INTERVAL};
@@ -18,6 +19,7 @@ pub(super) fn spawn_core(
     fc: &Arc<FcConnection>,
     cancel: &Shutdown,
     dir: &str,
+    watchdog: &LoopWatchdog,
     tasks: &mut Tasks,
 ) {
     // The command-authority link (drone only): the pilot daemon owns motion
@@ -30,20 +32,23 @@ pub(super) fn spawn_core(
         );
         // The operator's shared phone position, onto the plugin bus.
         crate::follow_beacon::start(crate::follow_beacon::export::events_socket());
-        // Pilot death while it flies: the router sets the FC mode for
+        // Pilot death while it flies: the router commands the FC mode for
         // `pilot.link_loss_action` within DEATH_MS (of ADOS time) plus one
-        // check period.
+        // check period, and again until the vehicle is in it.
         let fc = fc.clone();
         let cancel = cancel.clone();
         tasks.push(tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_millis(200));
+            let mut tick = tokio::time::interval(Duration::from_millis(100));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     _ = tick.tick() => {
                         let Some(link) = crate::pilot_link::global() else { continue };
-                        if let Some(mode) = link.death_mode(link_loss_action) {
-                            tracing::warn!(custom_mode = mode, "pilot_death_failsafe");
-                            fc.send_set_mode(mode).await;
+                        let Some(seen) = fc.heartbeat_view().await else { continue };
+                        if let Some(mode) = link.death_mode(seen, link_loss_action) {
+                            if fc.send_set_mode(mode).await {
+                                link.death_mode_sent();
+                            }
                         }
                     }
                     _ = cancel.wait() => break,
@@ -108,6 +113,16 @@ pub(super) fn spawn_core(
         let rtcm =
             crate::fc_sensors::rtcm::run(fc.clone(), ados_sensorbus::socket_path(), cancel.clone());
         tasks.push(tokio::spawn(rtcm));
+    }
+
+    // Where this node's own cameras point, for everything that places a pixel
+    // in the world. A ground station's vehicles publish their own.
+    if !cfg.is_ground_station() {
+        tasks.push(crate::camera_pose::spawn(
+            fc,
+            std::path::Path::new(dir),
+            cancel,
+        ));
     }
 
     // Agent-held signing: load the key before the first heartbeat, then
@@ -203,6 +218,7 @@ pub(super) fn spawn_core(
     {
         let fc = fc.clone();
         let cancel = cancel.clone();
+        let watchdog = watchdog.clone();
         tasks.push(tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(1));
             loop {
@@ -210,6 +226,7 @@ pub(super) fn spawn_core(
                     _ = tick.tick() => {
                         fc.send_heartbeat().await;
                         fc.tick_tx_watchdog().await;
+                        watchdog.beat(super::HEARTBEAT_LOOP);
                     }
                     _ = cancel.wait() => break,
                 }

@@ -427,19 +427,23 @@ async fn a_visor_writes_a_client_disarm_to_the_fc() {
 }
 
 #[tokio::test]
-async fn an_msp_board_on_a_visor_gets_client_bytes_untouched() {
+async fn an_msp_board_on_a_visor_gets_msp_and_no_mavlink() {
     let (conn, rx) = link("visor").await;
     conn.identity
         .send_modify(|id| id.fc_variant = Some("betaflight".into()));
-    // MSP framing is not MAVLink: the filter must not strip it, even when the
-    // bytes happen to look like a MAVLink arm frame.
     let msp = b"$M<\x00\x6c\x6c".to_vec();
     let arm = command_long(CMD_COMPONENT_ARM_DISARM);
-    for bytes in [msp, arm] {
-        conn.send_client_raw(&bytes, ClientOrigin::Trusted, None)
-            .await;
-        assert_eq!(written(&rx), bytes);
-    }
+    assert!(
+        conn.send_client_raw(&msp, ClientOrigin::Trusted, None)
+            .await
+    );
+    assert_eq!(written(&rx), msp);
+    assert!(
+        !conn
+            .send_client_raw(&arm, ClientOrigin::Trusted, None)
+            .await
+    );
+    assert!(written(&rx).is_empty());
     assert_eq!(conn.visor_flight_frames_dropped(), 0);
 }
 

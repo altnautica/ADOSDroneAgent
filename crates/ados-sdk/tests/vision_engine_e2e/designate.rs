@@ -2,10 +2,9 @@
 
 use super::*;
 
-#[tokio::test]
-async fn a_designated_target_locks_the_engines_tracker() {
-    let (h, engine) = harness(&["vision.track.designate"], RealEngine::start).await;
-    // Only a camera the engine captures has a tracker to lock.
+/// Publish one frame of [`CAMERA`]: only a camera the engine captures has a
+/// tracker to lock.
+async fn capture(engine: &RealEngine) {
     engine
         .engine
         .publish_frame(
@@ -19,6 +18,27 @@ async fn a_designated_target_locks_the_engines_tracker() {
         )
         .await
         .expect("publish frame");
+}
+
+#[tokio::test]
+async fn a_designation_is_refused_by_name_while_the_tracker_is_off() {
+    let (h, engine) = harness(&["vision.track.designate"], RealEngine::start_untracked).await;
+    capture(&engine).await;
+    let refused = h
+        .ctx
+        .vision
+        .designate_track(CAMERA, &detection())
+        .await
+        .expect_err("nothing would hold the lock");
+    assert!(refused.to_string().contains("tracker_off"), "{refused}");
+    assert_eq!(engine.engine.current_track(CAMERA).await, None);
+    h.ipc.close().await;
+}
+
+#[tokio::test]
+async fn a_designated_target_locks_the_engines_tracker() {
+    let (h, engine) = harness(&["vision.track.designate"], RealEngine::start).await;
+    capture(&engine).await;
 
     let reply = h
         .ctx
@@ -39,19 +59,7 @@ async fn a_designated_target_locks_the_engines_tracker() {
 #[tokio::test]
 async fn a_detection_lease_from_the_sdk_holds_the_engine_on_under_the_plugins_name() {
     let (h, engine) = harness(&["vision.track.designate"], RealEngine::start).await;
-    engine
-        .engine
-        .publish_frame(
-            CAMERA,
-            1,
-            ados_vision_engine::ring::FrameTiming::host(1_700_000_000_000),
-            4,
-            4,
-            FrameFormat::Rgb24,
-            &[0u8; 48],
-        )
-        .await
-        .expect("publish frame");
+    capture(&engine).await;
 
     let reply = h
         .ctx

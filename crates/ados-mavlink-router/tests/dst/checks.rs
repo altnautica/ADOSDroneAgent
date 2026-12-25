@@ -30,12 +30,13 @@ use crate::sim::{World, STEP};
 /// `FcConnection`'s heartbeat timeout.
 pub const HEARTBEAT_TIMEOUT_MS: u64 = 4_000;
 /// A lost stream is noticed after 5 s (the stall window, or a missing id's
-/// grace) on the 1 s request tick and re-asked within the 10 s re-ask
-/// spacing.
-pub const STREAM_REAPPEAR_MS: u64 = 12_000;
+/// grace) on the 1 s request tick, asked for again within the 10 s spacing,
+/// and its request leaves within the 6 ticks the drone table takes at three a
+/// tick.
+pub const STREAM_REAPPEAR_MS: u64 = 17_000;
 /// Asks a minute for a stream the FC cannot send, while the link flows: the
-/// three before it is given up, plus the table's refreshes.
-pub const UNSUPPORTED_ASKS: usize = 5;
+/// first, the three before it is given up, plus the table's refreshes.
+pub const UNSUPPORTED_ASKS: usize = 6;
 /// The shortest stream refresh interval.
 pub const STREAM_MIN_MS: u64 = 10_000;
 /// The longest mission the scenarios hold, with its home slot.

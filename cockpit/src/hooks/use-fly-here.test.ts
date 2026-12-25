@@ -23,7 +23,7 @@ afterEach(() => {
 describe("the map long-press", () => {
   it("opens nothing once its map has unmounted", async () => {
     vi.useFakeTimers();
-    const landed = { armed: false, landed: true } as unknown as PilotState;
+    const landed = { armed: false, landed: true, readiness: [{ id: "firmware", ok: true }] } as unknown as PilotState;
     useNavStreamStore.setState({ pilot: { data: landed, at: Date.now() } });
     useCockpitUiStore.setState({ sheet: null });
     let handlers: MapPressHandlers | null = null;
@@ -51,6 +51,7 @@ describe("the map long-press", () => {
       landed: null,
       fcFailsafe: false,
       positionUnverified: null,
+      readiness: [],
     } as unknown as PilotState;
     useNavStreamStore.setState({ pilot: { data: noFc, at: Date.now() } });
     useCockpitUiStore.setState({ sheet: null });

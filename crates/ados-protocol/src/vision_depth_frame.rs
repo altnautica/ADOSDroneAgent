@@ -8,8 +8,8 @@
 //! `(X, Y, Z)` (x right, y down, z along the optical axis) lands at
 //! `(fx * X / Z + cx, fy * Y / Z + cy)`. The plane squeezes the frame, so
 //! `fx` and `fy` differ for any frame that is not 4:3. `pitch_down_deg` is the
-//! optical axis below the vehicle's nose (the camera mount the engine was
-//! configured with).
+//! optical axis below the vehicle's nose, so only a camera fixed to the
+//! airframe has frames.
 //!
 //! **Values.** `depth_mm` is the optical-axis depth `Z` in millimetres, `0`
 //! where there is none (sky, or beyond [`u16::MAX`] mm). `sigma_mm` is its one

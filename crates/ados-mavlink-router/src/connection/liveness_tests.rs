@@ -265,8 +265,8 @@ fn source_infers_from_serial_port_shape_when_unset() {
 
 #[test]
 fn source_honors_an_explicit_value() {
-    // An explicit pick is reported verbatim (NOT re-inferred): "auto" means
-    // the operator chose agent-decides, even with a serial_port present.
+    // An explicit pick is reported as written: "auto" means the router finds
+    // the flight controller itself, whatever serial_port holds.
     assert_eq!(
         conn_source(MavlinkConfig {
             source: "auto".into(),

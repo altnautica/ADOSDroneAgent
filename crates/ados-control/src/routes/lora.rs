@@ -35,7 +35,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use ados_control_core::config_store::{section_path, update_config};
+use ados_config::store::{section_path, update_config};
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;
 

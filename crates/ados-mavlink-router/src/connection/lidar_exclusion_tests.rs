@@ -28,13 +28,14 @@ fn names(c: &[FcCandidate]) -> Vec<&str> {
     c.iter().map(|c| c.name.as_str()).collect()
 }
 
-fn connection(serial_port: &str, profile: &str) -> std::sync::Arc<FcConnection> {
+fn connection(source: &str, serial_port: &str, profile: &str) -> std::sync::Arc<FcConnection> {
     let state = std::sync::Arc::new(Mutex::new(VehicleState::default()));
     let params = std::sync::Arc::new(Mutex::new(ParamCache::new(
         "/tmp/ados-lidar-exclusion-params.json",
     )));
     FcConnection::new(
         MavlinkConfig {
+            source: source.into(),
             serial_port: serial_port.into(),
             profile: profile.into(),
             ..MavlinkConfig::default()
@@ -112,8 +113,17 @@ fn the_configured_device_matches_through_its_by_id_link() {
 #[tokio::test]
 async fn an_explicitly_configured_serial_port_is_kept() {
     for profile in ["visor", "drone"] {
-        let c = connection("/dev/ttyUSB0", profile);
+        let c = connection("serial", "/dev/ttyUSB0", profile);
         let cands = c.without_lidar(c.candidate_ports()).await;
         assert_eq!(names(&cands), ["/dev/ttyUSB0"], "{profile}");
     }
+}
+
+#[test]
+fn auto_ignores_a_serial_port_left_from_an_earlier_choice() {
+    let port = "/dev/ados-test-no-such-port";
+    let pinned = connection("serial", port, "drone");
+    assert_eq!(names(&pinned.candidate_ports()), [port]);
+    let auto = connection("auto", port, "drone");
+    assert!(!names(&auto.candidate_ports()).contains(&port));
 }

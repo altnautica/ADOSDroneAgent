@@ -38,6 +38,7 @@ from ados.core.logging import get_logger
 from ados.services.vision import sidecar_protocol as proto
 from ados.services.vision.sidecar_protocol import SidecarServer
 from ados.services.vision.yolo_decode import (
+    HeadShapeError,
     Letterbox,
     decode_yolo_detections,
     letterbox_rgb24_nhwc,
@@ -47,8 +48,9 @@ log = get_logger("vision-rknn")
 
 DEFAULT_SOCKET = "/run/ados/vision-rknn.sock"
 
-# Default YOLO-style postprocessing thresholds.
-DEFAULT_CONF_THRESHOLD = 0.25
+# The least confidence reported. Every caller applies its own threshold on top;
+# the engine's tracker extends the tracks it holds on boxes down to this one.
+DEFAULT_CONF_THRESHOLD = 0.1
 DEFAULT_NMS_IOU = 0.45
 
 
@@ -172,9 +174,13 @@ class RknnBackend:
             log.error("rknn_infer_failed", model=req.model_id, error=str(exc))
             return proto.error_response(f"rknn inference error: {exc}")
 
-        detections = self._postprocess_yolo(
-            np, outputs, req.width, req.height, model, fit
-        )
+        try:
+            detections = self._postprocess_yolo(
+                np, outputs, req.width, req.height, model, fit
+            )
+        except HeadShapeError as exc:
+            log.error("rknn_output_misfit", model=req.model_id, error=str(exc))
+            return proto.error_response(str(exc))
         return proto.ok_response(detections)
 
     def dense(self, req: proto.DenseRequest) -> dict[str, Any]:

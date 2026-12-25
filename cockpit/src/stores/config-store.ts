@@ -14,7 +14,8 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { getConfig } from "@/lib/api";
-import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { ApiError, apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
+import { warnNotApplied, type ConfigWriteResult } from "@ados/web-shared/api/apply-actions.ts";
 import { loadConfigSchema } from "@ados/web-shared/config-schema.ts";
 import i18n from "@ados/web-shared/i18n.ts";
 import { restartPlan } from "@ados/web-shared/settings/restart.ts";
@@ -132,14 +133,16 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
 
   write: async (key, value) => {
     try {
-      const body = await apiFetch<Record<string, unknown>>("/api/config", {
+      const body = await apiFetch<ConfigWriteResult>("/api/config", {
         method: "PUT",
+        timeoutMs: SLOW_TIMEOUT_MS,
         body: { key, value },
       });
       // The route returns a 200 with an `error` field for a bad key / value cast.
       if (body && typeof body === "object" && typeof body.error === "string") {
         return { ok: false, error: body.error };
       }
+      warnNotApplied(body);
       // Reflect the persisted value.
       await get().refresh();
       return {

@@ -55,10 +55,10 @@ agent:
     services:
       - name: server
         command: bin:corpus --serve
-        ready_check: http://127.0.0.1:8090/health
+        ready_check: http://127.0.0.1:9100/health
         restart: always
         profiles: [compute]
-        listen_ports: [8090]
+        listen_ports: [9100]
       - legacy-name
     shared_topics:
       - topic: plugin.corpus.map

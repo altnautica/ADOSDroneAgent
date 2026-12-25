@@ -62,7 +62,7 @@ fn an_unpaired_node_still_answers_its_own_lifelines() {
     // them would leave a fresh unit with no way in at all.
     let (_dir, auth) = unpaired_auth(false);
     for ip in ["127.0.0.1", "192.168.4.20", "192.168.7.2", "169.254.3.4"] {
-        let (admit, access) = auth.classify(ip.parse().unwrap(), lifeline_local(ip));
+        let (admit, access) = auth.classify(&from(ip));
         assert_eq!(access, Access::Accept, "{ip} is a lifeline");
         assert!(admit);
     }
@@ -80,15 +80,28 @@ fn lifeline_local(ip: &str) -> Option<std::net::IpAddr> {
     }
 }
 
+/// A peer arriving on the local address its subnet implies.
+fn at(peer: std::net::IpAddr) -> Arrival {
+    Arrival {
+        peer: Some(peer),
+        local: lifeline_local(&peer.to_string()),
+        on_lifeline_link: false,
+    }
+}
+
+fn from(ip: &str) -> Arrival {
+    at(ip.parse().unwrap())
+}
+
 /// A LAN numbered like the AP subnet, reached on the node's own DHCP lease
 /// rather than the AP gateway, is not a lifeline.
 #[test]
 fn an_ap_numbered_lan_is_not_a_lifeline_off_the_ap_address() {
     let (_dir, auth) = unpaired_auth(true);
-    let (admit, access) = auth.classify(
-        "192.168.4.20".parse().unwrap(),
-        Some("192.168.4.57".parse().unwrap()),
-    );
+    let (admit, access) = auth.classify(&Arrival {
+        local: Some("192.168.4.57".parse().unwrap()),
+        ..from("192.168.4.20")
+    });
     assert_eq!(access, Access::Unauthorized);
     assert!(!admit);
 }
@@ -100,16 +113,9 @@ fn an_unreadable_pairing_file_admits_only_the_local_operator() {
     let dir = tempfile::tempdir().unwrap();
     let pairing = write_pairing(dir.path(), "not json");
     let auth = ProxyAuth::new(false, pairing).with_raw_lan_access(true);
-    assert!(!auth.classify("192.168.1.50".parse().unwrap(), None).0);
-    assert!(
-        !auth
-            .classify(
-                "192.168.4.20".parse().unwrap(),
-                lifeline_local("192.168.4.20")
-            )
-            .0
-    );
-    assert!(auth.classify("127.0.0.1".parse().unwrap(), None).0);
+    assert!(!auth.classify(&from("192.168.1.50")).0);
+    assert!(!auth.classify(&from("192.168.4.20")).0);
+    assert!(auth.classify(&from("127.0.0.1")).0);
 }
 
 #[test]
@@ -120,7 +126,7 @@ fn an_unpaired_node_treats_the_wider_lan_as_unauthorized() {
     // has.
     let (_dir, auth) = unpaired_auth(false);
     for ip in ["10.0.0.9", "172.16.4.4", "192.168.1.50", "8.8.8.8"] {
-        let (_admit, access) = auth.classify(ip.parse().unwrap(), None);
+        let (_admit, access) = auth.classify(&from(ip));
         assert_eq!(access, Access::Unauthorized, "{ip} is not a lifeline");
     }
 }
@@ -131,7 +137,7 @@ fn observation_admits_everything_it_flags() {
     // third-party GCS path, so refusing a caller would break it at the
     // operator's screen. Flagging must not change the data path.
     let (_dir, auth) = unpaired_auth(false);
-    let (admit, access) = auth.classify("10.0.0.9".parse().unwrap(), None);
+    let (admit, access) = auth.classify(&from("10.0.0.9"));
     assert_eq!(access, Access::Unauthorized);
     assert!(admit, "observe-only must still admit");
 }
@@ -141,17 +147,11 @@ fn enforcing_refuses_the_same_peer_it_would_have_flagged() {
     // Proves the second stage is a flag flip rather than new logic, so the
     // observation gathered now describes exactly what enforcement will do.
     let (_dir, auth) = unpaired_auth(true);
-    let (admit, access) = auth.classify("10.0.0.9".parse().unwrap(), None);
+    let (admit, access) = auth.classify(&from("10.0.0.9"));
     assert_eq!(access, Access::Unauthorized);
     assert!(!admit);
     // A lifeline is still admitted under enforcement.
-    assert!(
-        auth.classify(
-            "192.168.4.20".parse().unwrap(),
-            lifeline_local("192.168.4.20")
-        )
-        .0
-    );
+    assert!(auth.classify(&from("192.168.4.20")).0);
 }
 
 #[test]
@@ -163,16 +163,13 @@ fn a_raw_socket_peer_can_present_no_key_and_no_ticket() {
     let pairing = dir.path().join("pairing.json");
     std::fs::write(&pairing, r#"{"paired":true,"api_key":"secret-key"}"#).unwrap();
     let auth = ProxyAuth::new(false, pairing);
-    let (_admit, access) = auth.classify("10.0.0.9".parse().unwrap(), None);
+    let (_admit, access) = auth.classify(&from("10.0.0.9"));
     assert_eq!(
         access,
         Access::Unauthorized,
         "a paired node must not admit an off-box peer that presented nothing"
     );
-    assert_eq!(
-        auth.classify("127.0.0.1".parse().unwrap(), None).1,
-        Access::Accept
-    );
+    assert_eq!(auth.classify(&from("127.0.0.1")).1, Access::Accept);
 }
 
 #[test]
@@ -185,7 +182,7 @@ fn the_loop_verdict_serves_a_flagged_peer_with_the_flag_off() {
     let lan: std::net::IpAddr = "10.0.0.9".parse().unwrap();
     for edge in [RawEdge::Tcp, RawEdge::Udp] {
         assert_eq!(
-            admit_raw_peer(&auth, lan, None, 5760, edge),
+            admit_raw_peer(&auth, lan, &at(lan), 5760, edge),
             Some(ClientOrigin::Unauthenticated),
             "{edge:?}: observe-only must serve, and record the anonymity"
         );
@@ -205,7 +202,7 @@ fn the_loop_verdict_refuses_a_flagged_peer_on_both_edges_with_the_flag_on() {
     let lan: std::net::IpAddr = "10.0.0.9".parse().unwrap();
     for edge in [RawEdge::Tcp, RawEdge::Udp] {
         assert_eq!(
-            admit_raw_peer(&auth, lan, None, 5760, edge),
+            admit_raw_peer(&auth, lan, &at(lan), 5760, edge),
             None,
             "{edge:?}: enforcement must refuse, not log and continue"
         );
@@ -220,7 +217,7 @@ fn enforcement_still_serves_the_on_box_and_lifeline_routes() {
     for ip in ["127.0.0.1", "192.168.4.20", "192.168.7.2", "169.254.3.4"] {
         for edge in [RawEdge::Tcp, RawEdge::Udp] {
             assert_eq!(
-                admit_raw_peer(&auth, ip.parse().unwrap(), lifeline_local(ip), 14550, edge),
+                admit_raw_peer(&auth, ip.parse().unwrap(), &from(ip), 14550, edge),
                 Some(ClientOrigin::Trusted),
                 "{ip} on {edge:?} must survive enforcement"
             );
@@ -247,7 +244,7 @@ fn a_paired_node_serves_an_off_box_raw_peer_only_when_opted_into_lan_access() {
                 admit_raw_peer(
                     &ProxyAuth::new(false, pairing.clone()),
                     peer,
-                    lifeline_local(ip),
+                    &from(ip),
                     5760,
                     edge
                 ),
@@ -258,7 +255,7 @@ fn a_paired_node_serves_an_off_box_raw_peer_only_when_opted_into_lan_access() {
                 admit_raw_peer(
                     &ProxyAuth::new(false, pairing.clone()).with_raw_lan_access(true),
                     peer,
-                    lifeline_local(ip),
+                    &from(ip),
                     5760,
                     edge
                 ),
@@ -269,7 +266,7 @@ fn a_paired_node_serves_an_off_box_raw_peer_only_when_opted_into_lan_access() {
                 admit_raw_peer(
                     &ProxyAuth::new(true, pairing.clone()).with_raw_lan_access(true),
                     peer,
-                    lifeline_local(ip),
+                    &from(ip),
                     5760,
                     edge
                 ),
@@ -283,7 +280,7 @@ fn a_paired_node_serves_an_off_box_raw_peer_only_when_opted_into_lan_access() {
         admit_raw_peer(
             &ProxyAuth::new(true, pairing),
             "127.0.0.1".parse().unwrap(),
-            None,
+            &from("127.0.0.1"),
             5760,
             RawEdge::Tcp
         ),
@@ -305,7 +302,7 @@ fn by_default_an_unpaired_node_refuses_lan_peers_on_the_raw_edges() {
     let lan: std::net::IpAddr = "192.168.1.50".parse().unwrap();
     for edge in [RawEdge::Tcp, RawEdge::Udp] {
         assert_eq!(
-            admit_raw_peer(&auth, lan, None, 5760, edge),
+            admit_raw_peer(&auth, lan, &at(lan), 5760, edge),
             None,
             "{edge:?}"
         );
@@ -313,7 +310,7 @@ fn by_default_an_unpaired_node_refuses_lan_peers_on_the_raw_edges() {
             admit_raw_peer(
                 &auth,
                 "192.168.4.20".parse().unwrap(),
-                lifeline_local("192.168.4.20"),
+                &from("192.168.4.20"),
                 5760,
                 edge
             ),
@@ -321,14 +318,20 @@ fn by_default_an_unpaired_node_refuses_lan_peers_on_the_raw_edges() {
             "{edge:?}: a lifeline is still served"
         );
         assert_eq!(
-            admit_raw_peer(&auth, "127.0.0.1".parse().unwrap(), None, 5760, edge),
+            admit_raw_peer(
+                &auth,
+                "127.0.0.1".parse().unwrap(),
+                &from("127.0.0.1"),
+                5760,
+                edge
+            ),
             Some(ClientOrigin::Trusted),
             "{edge:?}: the on-box operator is still served"
         );
     }
     let opted_in = ProxyAuth::new(cfg.raw_proxy_enforce_auth, unpaired).with_raw_lan_access(true);
     assert_eq!(
-        admit_raw_peer(&opted_in, lan, None, 5760, RawEdge::Tcp),
+        admit_raw_peer(&opted_in, lan, &at(lan), 5760, RawEdge::Tcp),
         Some(ClientOrigin::Unauthenticated)
     );
 }
@@ -405,24 +408,24 @@ fn a_loopback_handshake_with_a_forwarding_header_is_refused() {
 
     let (_d, unpaired) = unpaired_auth(true);
     assert_eq!(
-        unpaired.handshake_decision(lo, Some(lo), &tunnelled),
+        unpaired.handshake_decision(&at(lo), &tunnelled),
         (false, Access::Unauthorized)
     );
     assert_eq!(
-        unpaired.handshake_decision(lo, Some(lo), &handshake_headers(&[])),
+        unpaired.handshake_decision(&at(lo), &handshake_headers(&[])),
         (true, Access::Accept),
         "the local operator is still served"
     );
 
     let (_d2, paired) = paired_auth(true, "k");
     assert_eq!(
-        paired.handshake_decision(lo, Some(lo), &tunnelled),
+        paired.handshake_decision(&at(lo), &tunnelled),
         (false, Access::Unauthorized)
     );
     // The key still authenticates a tunnelled caller.
     let keyed = handshake_headers(&[("x-forwarded-for", "203.0.113.5"), ("x-ados-key", "k")]);
     assert_eq!(
-        paired.handshake_decision(lo, Some(lo), &keyed),
+        paired.handshake_decision(&at(lo), &keyed),
         (true, Access::Accept)
     );
 }
@@ -668,9 +671,9 @@ fn a_lifeline_ws_session_is_revoked_by_pairing() {
     let auth = WsProxyAuth::new(true, dir.path().join("pairing.json"));
     let ap: std::net::IpAddr = "192.168.4.20".parse().unwrap();
     let headers = handshake_headers(&[]);
-    let (admit, access) = auth.handshake_decision(ap, lifeline_local("192.168.4.20"), &headers);
+    let (admit, access) = auth.handshake_decision(&at(ap), &headers);
     assert!(admit);
-    let session = auth.ws_session(ap, lifeline_local("192.168.4.20"), &headers, access);
+    let session = auth.ws_session(&at(ap), &headers, access);
     assert!(auth.ws_still_admitted(&session));
     write_pairing(dir.path(), r#"{"paired": true, "api_key": "k"}"#);
     expire_pairing_cache(&auth);
@@ -692,9 +695,9 @@ fn a_ticket_ws_session_ends_when_the_key_rotates() {
         &format!("ados-ws-ticket, {token}"),
     )]);
     let lan: std::net::IpAddr = "192.168.1.50".parse().unwrap();
-    let (admit, access) = auth.handshake_decision(lan, None, &headers);
+    let (admit, access) = auth.handshake_decision(&at(lan), &headers);
     assert!(admit);
-    let session = auth.ws_session(lan, None, &headers, access);
+    let session = auth.ws_session(&at(lan), &headers, access);
     assert!(session.ticket_posture.is_some());
     assert!(auth.ws_still_admitted(&session));
     write_pairing(dir.path(), r#"{"paired": true, "api_key": "k2"}"#);
@@ -713,8 +716,8 @@ async fn a_lifeline_tcp_session_closes_after_pairing() {
     let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
     let (stream, _) = listener.accept().await.unwrap();
     let ap: std::net::IpAddr = "192.168.4.20".parse().unwrap();
-    let local = lifeline_local("192.168.4.20");
-    let (admit, _) = auth.classify(ap, local);
+    let arrival = at(ap);
+    let (admit, _) = auth.classify(&arrival);
     assert!(admit, "a lifeline is served while unpaired");
     let server = tokio::spawn(handle_tcp_client(
         test_fc(dir.path()),
@@ -722,7 +725,7 @@ async fn a_lifeline_tcp_session_closes_after_pairing() {
         ClientOrigin::Trusted,
         auth.clone(),
         ap,
-        local,
+        arrival,
     ));
     write_pairing(dir.path(), r#"{"paired": true, "api_key": "k"}"#);
     expire_pairing_cache(&auth);

@@ -312,6 +312,7 @@ pub(super) fn runs_detached(method: Method) -> bool {
             | Method::VisionInfer
             | Method::VisionPublishDetection
             | Method::VisionDesignateTrack
+            | Method::VisionRequestDetection
             | Method::CameraControlSet
             | Method::MdnsBrowse
             | Method::WhepOffer

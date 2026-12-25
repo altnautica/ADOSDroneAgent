@@ -26,6 +26,7 @@ export {
   wrap180,
 } from "./target-format";
 import type { FollowEvent, FollowState } from "./nav-types";
+import { followedTrack } from "./target-pick";
 
 /** A pixel-space box (origin top-left) in the inference frame. */
 export interface TargetBox {
@@ -248,6 +249,13 @@ export function resolveTargets(input: ResolveInput): ResolvedTargets {
   const showLost =
     (fresh?.phase === "holding-await-operator" || lostEvent !== null) && input.lastFollowRect != null;
   const lostTrack = showLost ? input.lastFollowRect!.trackId : null;
+  // The follow names its own subject, so every surface marks it whether or
+  // not this one designated it. With no camera named, only the main video.
+  const followed = followedTrack(fresh, designated?.cameraId ?? (o.pip ? null : cameraId));
+  const isFollowed = (d: TargetDetection) =>
+    followed !== null && followed.cameraId === cameraId && d.trackId === followed.trackId;
+  const candidate =
+    fresh?.candidateBbox && fresh.candidateBbox.cameraId === cameraId ? fresh.candidateTrackId : null;
 
   const rangeTags = (f: FollowState | null): DrawTag[] => {
     if (!f || f.rangeM === null) return [];
@@ -268,7 +276,7 @@ export function resolveTargets(input: ResolveInput): ResolvedTargets {
     if (!rect) continue;
     const key = d.trackId != null ? `t:${d.trackId}` : `i:${i}`;
     const cls = classWord(d.classLabel);
-    const uncertain = d.lockState === "uncertain";
+    const uncertain = d.lockState === "uncertain" || (candidate !== null && d.trackId === candidate);
     const base = {
       key,
       trackId: d.trackId ?? null,
@@ -295,7 +303,7 @@ export function resolveTargets(input: ResolveInput): ResolvedTargets {
       continue;
     }
 
-    if (isDesignatedItem(d, cameraId, designated)) {
+    if (isDesignatedItem(d, cameraId, designated) || isFollowed(d)) {
       if (showLost && d.trackId != null && d.trackId === lostTrack) continue;
       const phaseMatches = fresh !== null && fresh.trackId === d.trackId;
       if (phaseMatches && fresh.phase === "following") {

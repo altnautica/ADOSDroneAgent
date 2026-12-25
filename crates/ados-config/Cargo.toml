@@ -17,6 +17,10 @@ tracing = { workspace = true }
 parking_lot = { workspace = true }
 regex = "1"
 ados-protocol = { workspace = true }
+thiserror = { workspace = true }
+# Runtime detection only: the config writer blocks, and declares it on a
+# multi-thread runtime.
+tokio = { workspace = true }
 
 # statvfs for the capture-storage volume listing; off Linux the space reader
 # reports nothing and the pure core still builds and tests.

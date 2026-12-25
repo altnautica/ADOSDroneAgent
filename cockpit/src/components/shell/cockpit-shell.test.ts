@@ -15,6 +15,7 @@ const screen = vi.hoisted(() => ({ body: null as null | ComponentType }));
 vi.setConfig({ testTimeout: 30_000 });
 
 vi.mock("@/lib/kiosk", () => ({ isKiosk: () => kiosk.on }));
+vi.mock("@/hooks/use-pilot-link", () => ({ usePilotLink: () => undefined }));
 vi.mock("@/hooks/use-status-poll", () => ({ useStatusPoll: () => undefined }));
 vi.mock("@/hooks/use-flight-telemetry", () => ({ useFlightTelemetryPoll: () => undefined, useFlightTelemetryFast: () => undefined }));
 vi.mock("@/components/shell/menu-rail", () => ({ MenuRail: () => createElement("nav", { "data-testid": "menu-rail" }) }));

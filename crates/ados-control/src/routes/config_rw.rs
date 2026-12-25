@@ -18,7 +18,10 @@
 //!   cross-field rules (`CROSS_FIELD`), and merged into `config.yaml` through
 //!   the shared config store, which preserves every other key and the file's
 //!   0600 mode. A write that landed then runs the config side effects (enable
-//!   markers, unit kicks; [`ados_config::side_effects`]).
+//!   markers, unit kicks; [`ados_config::side_effects`]); the answer's `applied`
+//!   says whether they all took, and `side_effect_failures` names the ones that
+//!   did not. The armed interlock dry-runs the same effects first
+//!   ([`drops_a_link`]).
 //! * **Fleet address.** `video.wfb.fleet_id` / `fleet_slot` (where the ground
 //!   station's slot reconciler delivers the address its registry holds: the
 //!   slot with a `fleet_id` beside it in the body, the two applied as one)
@@ -29,14 +32,18 @@
 //!   `radio_restart: "pending"`.
 //!
 //! Response shapes: the write answers `{status: "ok", key, value, persisted:
-//! true}`, or a 500 `{status: "error", key, value, persisted: false,
+//! true, applied: true}`, or `applied: false` with `side_effect_failures:
+//! [text]` when the value was stored but a marker or unit command failed (still
+//! a 200: the write landed), or a 500 `{status: "error", key, value, persisted: false,
 //! persist_error}` when the file write failed, a key the model does not have is
 //! a 200 `{"error": "Key not found: <key>"}`, a string that does not coerce is a
 //! 200 `{"error": "Invalid value: …"}`, a value the field rejects is a 422
 //! `E_VALIDATION`, a value that breaks a cross-field rule is a 422 `{"error":
-//! "E_INVALID", "field", "message"}`, and writing the `***` sentinel to a
+//! "E_INVALID", "field", "message"}`, a write of `swarm.mode` to a mode that
+//! `swarm.experimental_motion` locks is a 422 `{"error": "swarm_motion_locked",
+//! "field", "message"}`, and writing the `***` sentinel to a
 //! secret is a 400 `E_REDACTED_SENTINEL`. A `changes` write answers `{status:
-//! "ok", changes: [{key, value}], persisted: true}`; one refused entry refuses
+//! "ok", changes: [{key, value}], persisted: true, applied}`; one refused entry refuses
 //! all of it with a 4xx that names the entry, and nothing is written.
 
 use std::path::Path;
@@ -52,8 +59,10 @@ use serde_json::{json, Value};
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;
 
+mod effects;
 mod fleet;
 mod write;
+pub(crate) use effects::drops_a_link;
 pub use write::put_config;
 #[cfg(test)]
 pub(crate) use write::{put_changes_at, put_config_at, ConfigChange, ConfigUpdate};
@@ -141,6 +150,18 @@ fn separation_hard_not_below_radius(c: &Value) -> bool {
     let hard = int_at(c, "/swarm/separation/hard_m");
     let radius = int_at(c, "/swarm/separation/radius_m");
     matches!((hard, radius), (Some(hard), Some(radius)) if hard >= radius)
+}
+
+/// The code a refused swarm motion mode answers with.
+const SWARM_MOTION_LOCKED: &str = "swarm_motion_locked";
+
+/// Whether the config names a swarm mode that moves the vehicle by its
+/// neighbours without `swarm.experimental_motion`. The swarm layer holds
+/// instead, so a write of such a mode is refused rather than stored unflown.
+fn swarm_motion_locked(c: &Value) -> bool {
+    let mode = c.pointer("/swarm/mode").and_then(Value::as_str);
+    matches!(mode, Some("flocking" | "formation"))
+        && c.pointer("/swarm/experimental_motion") != Some(&Value::Bool(true))
 }
 
 fn arbitration_on_drone(c: &Value) -> bool {

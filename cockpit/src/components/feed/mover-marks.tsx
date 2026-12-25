@@ -1,8 +1,8 @@
 // The moving obstacles the pilot tracks, on the local-frame minimap: per
 // mover its one-sigma ring (faint fill), an arrow to where it will be in 2 s,
 // and a mark in its kind's colour and shape (person a disc, vehicle a square,
-// anything else a triangle), faded once it went unmeasured for over a second.
-// Positions come from the shared local scene.
+// aircraft a diamond, anything else a triangle), faded once it went unmeasured
+// for over a second. Positions come from the shared local scene.
 
 import type { LocalSceneMover } from "@ados/web-shared/hud/local-scene.ts";
 import { MOVER_KIND_COLOR } from "@ados/web-shared/hud/movers.ts";
@@ -15,6 +15,10 @@ function Glyph({ m }: { m: LocalSceneMover }) {
   if (m.kind === "person") return <circle cx={m.sx} cy={m.sy} r={MARK_PX} />;
   if (m.kind === "vehicle") {
     return <rect x={m.sx - MARK_PX} y={m.sy - MARK_PX} width={MARK_PX * 2} height={MARK_PX * 2} rx={1} />;
+  }
+  if (m.kind === "aircraft") {
+    const r = MARK_PX * 1.2;
+    return <polygon points={`${m.sx},${m.sy - r} ${m.sx + r},${m.sy} ${m.sx},${m.sy + r} ${m.sx - r},${m.sy}`} />;
   }
   return (
     <polygon

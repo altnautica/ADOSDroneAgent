@@ -12,6 +12,7 @@ import { useWidthClass } from "@/hooks/use-width-class";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
 
 vi.mock("@/lib/kiosk", () => ({ isKiosk: () => false }));
+vi.mock("@/hooks/use-pilot-link", () => ({ usePilotLink: () => undefined }));
 vi.mock("@/hooks/use-status-poll", () => ({ useStatusPoll: () => undefined }));
 vi.mock("@/hooks/use-flight-telemetry", () => ({ useFlightTelemetryPoll: () => undefined, useFlightTelemetryFast: () => undefined }));
 vi.mock("@/components/shell/menu-rail", () => ({ MenuRail: () => createElement("nav", { "data-testid": "menu-rail" }) }));

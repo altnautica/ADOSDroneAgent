@@ -66,6 +66,16 @@ pub struct TapHeader {
     pub ts_mono_ns: u64,
 }
 
+/// The `ffmpeg` filter that fits a picture into `width` x `height` with square
+/// pixels, whatever its shape: the whole picture width fills the frame, and the
+/// height is centred, padded with black when it falls short and cropped when it
+/// does not fit. The frame's horizontal field of view is then always the
+/// camera's, and the principal point the frame's centre, which is what turns a
+/// pixel into a direction. Stretching would move everything off the horizon.
+pub fn square_pixel_filter(width: u32, height: u32) -> String {
+    format!("scale={width}:-2,pad={width}:max(ih\\,{height}):0:(oh-ih)/2,crop={width}:{height}")
+}
+
 /// The pixel-format wire tag for a [`FrameFormat`].
 pub fn format_tag(f: FrameFormat) -> u8 {
     match f {

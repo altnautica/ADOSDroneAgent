@@ -1,6 +1,6 @@
 // Helpers for the Wi-Fi panel: REST wrappers + presentation utilities.
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 import type {
   WifiForgetResult,
   WifiJoinResult,
@@ -17,12 +17,14 @@ export function getWifiStatus() {
 export function scanWifi() {
   return apiFetch<{ networks: WifiNetwork[] }>(
     "/api/v1/network/client/scan",
+    { timeoutMs: SLOW_TIMEOUT_MS },
   );
 }
 
 export function getSavedWifi() {
   return apiFetch<{ connections: WifiSavedConnection[] }>(
     "/api/v1/network/client/configured",
+    { timeoutMs: SLOW_TIMEOUT_MS },
   );
 }
 
@@ -33,6 +35,7 @@ export function joinWifi(
 ) {
   return apiFetch<WifiJoinResult>("/api/v1/network/client/join", {
     method: "PUT",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: { ssid, passphrase, force },
   });
 }
@@ -40,13 +43,14 @@ export function joinWifi(
 export function leaveWifi() {
   return apiFetch<WifiLeaveResult>("/api/v1/network/client", {
     method: "DELETE",
+    timeoutMs: SLOW_TIMEOUT_MS,
   });
 }
 
 export function forgetWifi(name: string) {
   return apiFetch<WifiForgetResult>(
     `/api/v1/network/client/configured/${encodeURIComponent(name)}`,
-    { method: "DELETE" },
+    { method: "DELETE", timeoutMs: SLOW_TIMEOUT_MS },
   );
 }
 
@@ -57,7 +61,7 @@ export function setWifiAutoconnect(name: string, enabled: boolean) {
     error: string | null;
   }>(
     `/api/v1/network/client/configured/${encodeURIComponent(name)}/autoconnect`,
-    { method: "PUT", body: { enabled } },
+    { method: "PUT", timeoutMs: SLOW_TIMEOUT_MS, body: { enabled } },
   );
 }
 

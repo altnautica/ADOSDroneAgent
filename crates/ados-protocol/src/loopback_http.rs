@@ -23,16 +23,49 @@ const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
 
 /// The status code and body of a GET on `127.0.0.1:<port><path>`, `None` on
 /// connection-refused / timeout / a malformed or oversized response.
-/// `Connection: close` reads the body to EOF; a chunked body is de-chunked.
-pub async fn get_status(port: u16, path: &str) -> Option<(u16, Vec<u8>)> {
+/// `authorization` is sent as the `Authorization` header when given.
+pub async fn get_status(
+    port: u16,
+    path: &str,
+    authorization: Option<&str>,
+) -> Option<(u16, Vec<u8>)> {
+    request(port, "GET", path, authorization).await
+}
+
+/// [`get_status`] for a POST with no body.
+pub async fn post_status(
+    port: u16,
+    path: &str,
+    authorization: Option<&str>,
+) -> Option<(u16, Vec<u8>)> {
+    request(port, "POST", path, authorization).await
+}
+
+/// One bodyless request. `Connection: close` reads the reply's body to EOF; a
+/// chunked body is de-chunked.
+async fn request(
+    port: u16,
+    method: &str,
+    path: &str,
+    authorization: Option<&str>,
+) -> Option<(u16, Vec<u8>)> {
     let connect = TcpStream::connect(("127.0.0.1", port));
     let mut stream = tokio::time::timeout(CONNECT_TIMEOUT, connect)
         .await
         .ok()?
         .ok()?;
 
-    let request =
-        format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    let authorization = authorization
+        .map(|value| format!("Authorization: {value}\r\n"))
+        .unwrap_or_default();
+    let length = if method == "GET" {
+        ""
+    } else {
+        "Content-Length: 0\r\n"
+    };
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{authorization}{length}Connection: close\r\n\r\n"
+    );
 
     let exchange = async {
         stream.write_all(request.as_bytes()).await.ok()?;
@@ -67,14 +100,6 @@ pub async fn get_status(port: u16, path: &str) -> Option<(u16, Vec<u8>)> {
         body.to_vec()
     };
     Some((code, body))
-}
-
-/// The body of a 200 answer to [`get_status`]; `None` on any other outcome.
-pub async fn get(port: u16, path: &str) -> Option<Vec<u8>> {
-    match get_status(port, path).await? {
-        (200, body) => Some(body),
-        _ => None,
-    }
 }
 
 /// De-chunk a `Transfer-Encoding: chunked` body: `<hexlen>\r\n<data>\r\n`
@@ -134,6 +159,6 @@ mod tests {
             .local_addr()
             .unwrap()
             .port();
-        assert!(get_status(port, "/").await.is_none());
+        assert!(get_status(port, "/", None).await.is_none());
     }
 }

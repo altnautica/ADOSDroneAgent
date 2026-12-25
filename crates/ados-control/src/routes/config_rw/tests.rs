@@ -27,7 +27,7 @@ fn no_run(_: &str, _: &[&str]) -> bool {
 }
 
 fn put(cfg: &Path, key: &str, value: Value) -> Response {
-    put_config_at(cfg, cfg.parent().unwrap(), &update(key, value), &no_run)
+    put_config_at(cfg, cfg.parent().unwrap(), &update(key, value), &no_run).into_response()
 }
 
 #[test]
@@ -100,7 +100,13 @@ async fn a_write_coerces_a_string_to_the_field_type_and_persists_it() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body,
-        json!({"status": "ok", "key": "video.wfb.channel", "value": 149, "persisted": true})
+        json!({
+            "status": "ok",
+            "key": "video.wfb.channel",
+            "value": 149,
+            "persisted": true,
+            "applied": true,
+        })
     );
     let read = read_config_at(&cfg).unwrap();
     assert_eq!(read["video"]["wfb"]["channel"], json!(149));
@@ -187,6 +193,59 @@ async fn battery_critical_ge_low_422() {
 }
 
 #[tokio::test]
+async fn a_swarm_motion_mode_is_refused_until_experimental_motion_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    let change = |key: &str, value: Value| ConfigChange {
+        key: key.to_string(),
+        value,
+    };
+    for mode in ["flocking", "formation"] {
+        let batch = [
+            change("swarm.enabled", json!(true)),
+            change("swarm.mode", json!(mode)),
+        ];
+        for resp in [
+            put(&cfg, "swarm.mode", json!(mode)),
+            put_changes_at(&cfg, dir.path(), &batch, &no_run).into_response(),
+        ] {
+            let (status, body) = body_of(resp).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{mode}");
+            assert_eq!(body["error"], json!("swarm_motion_locked"));
+            assert_eq!(body["field"], json!("swarm.mode"));
+        }
+    }
+    assert!(!cfg.exists(), "nothing was written");
+    let read = read_config_at(&cfg).unwrap();
+    assert_eq!(read["swarm"]["experimental_motion"], json!(false));
+    let (status, _) = body_of(put(&cfg, "swarm.mode", json!("hold"))).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // One write may turn the key on and name the mode.
+    let batch = [
+        change("swarm.mode", json!("formation")),
+        change("swarm.experimental_motion", json!(true)),
+    ];
+    let resp = put_changes_at(&cfg, dir.path(), &batch, &no_run).into_response();
+    let (status, body) = body_of(resp).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _) = body_of(put(&cfg, "swarm.mode", json!("flocking"))).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Turning it off is never refused, nor is another key while the locked
+    // mode is still stored; naming the mode again is.
+    for (key, value) in [
+        ("swarm.experimental_motion", json!(false)),
+        ("swarm.enabled", json!(false)),
+    ] {
+        let (status, body) = body_of(put(&cfg, key, value)).await;
+        assert_eq!(status, StatusCode::OK, "{key}: {body}");
+    }
+    let (status, _) = body_of(put(&cfg, "swarm.mode", json!("flocking"))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
 async fn injector_arbitration_on_drone_422() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("config.yaml");
@@ -228,7 +287,8 @@ async fn crsf_enable_creates_marker() {
         dir.path(),
         &update("radio.crsf.enabled", json!(true)),
         &run,
-    );
+    )
+    .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     assert!(dir.path().join("crsf-enabled").exists());
     assert_eq!(
@@ -242,7 +302,8 @@ async fn crsf_enable_creates_marker() {
         dir.path(),
         &update("radio.crsf.enabled", json!(true)),
         &run,
-    );
+    )
+    .into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(calls.borrow().len(), 1);
 }
@@ -428,7 +489,7 @@ fn put_address(cfg: &Path, fleet_id: u16, slot: u8) -> Response {
         value: json!(slot),
         fleet_id: Some(fleet_id),
     };
-    put_config_at(cfg, cfg.parent().unwrap(), &update, &no_run)
+    put_config_at(cfg, cfg.parent().unwrap(), &update, &no_run).into_response()
 }
 
 #[tokio::test]
@@ -495,7 +556,8 @@ async fn a_fleet_id_rides_only_with_the_slot() {
             value,
             fleet_id: Some(7),
         };
-        let (status, body) = body_of(put_config_at(&cfg, dir.path(), &update, &no_run)).await;
+        let resp = put_config_at(&cfg, dir.path(), &update, &no_run).into_response();
+        let (status, body) = body_of(resp).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{key}");
         assert_eq!(body["field"], json!(key));
     }
@@ -510,7 +572,7 @@ fn change(key: &str, value: Value) -> ConfigChange {
 }
 
 fn put_many(cfg: &Path, changes: &[ConfigChange]) -> Response {
-    put_changes_at(cfg, cfg.parent().unwrap(), changes, &no_run)
+    put_changes_at(cfg, cfg.parent().unwrap(), changes, &no_run).into_response()
 }
 
 /// Two values that are only valid together (the critical one moves above the
@@ -605,18 +667,4 @@ async fn a_fleet_address_among_several_changes_owes_the_radio_restart() {
         (&owed["fleet_id"], &owed["fleet_slot"]),
         (&json!(2), &json!(3))
     );
-}
-
-#[test]
-fn only_a_restart_of_this_front_waits_for_the_answer_to_leave() {
-    let own = |line: &str| {
-        let cmd: Vec<String> = line.split(' ').map(str::to_string).collect();
-        write::restarts_this_process(&cmd)
-    };
-    assert!(own("systemctl --no-block try-restart ados-control.service"));
-    assert!(own("launchctl kickstart -k gui/501/co.ados.control"));
-    assert!(!own(
-        "systemctl --no-block try-restart ados-mediamtx-gs.service"
-    ));
-    assert!(!own("launchctl kickstart -k gui/501/co.ados.supervisor"));
 }

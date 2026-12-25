@@ -9,6 +9,7 @@ from typing import Any
 import msgpack
 
 from ados.sdk.vision._constants import _DETECTION_WIRE_VERSION
+from ados.sdk.vision.camera_pose import CameraPose
 from ados.sdk.vision.frames import FrameFormat
 
 # ---------------------------------------------------------------------------
@@ -354,14 +355,14 @@ class DetectionBatch:
     software-in-the-loop flight controller runs on, so the batch pairs with that
     controller's attitude at the same instant. ``None`` for a frame without a
     simulation stamp (any real camera): pair those by ``ts_ms``."""
-    hfov_deg: float | None = None
-    """Horizontal field of view of the batch's camera in degrees, from its
-    ``cameras[]`` roster entry's ``fov_deg``. ``None`` when the roster gives
-    none."""
-    mount_pitch_deg: float | None = None
-    """Mount pitch of the batch's camera in degrees, from its ``cameras[]``
-    roster entry, in the roster's sign (negative looks down). ``None`` when the
-    roster gives none."""
+    camera_pose: CameraPose | None = None
+    """Where the batch's camera pointed and how wide it saw when the frame was
+    exposed. ``None`` when no pose covers that instant: nothing in the batch can
+    then be placed in the world."""
+    crop_window: BoundingBox | None = None
+    """The window a batch covers when only the crop around the designated subject
+    ran, in the frame pixels of the boxes: whoever is outside it was not looked
+    for. ``None`` for a batch that covers the whole frame."""
     v: int = _DETECTION_WIRE_VERSION
 
     def to_dict(self) -> dict[str, Any]:
@@ -382,10 +383,10 @@ class DetectionBatch:
         # Omitted on the wire when absent, as the Rust encoder does.
         if self.ts_sensor_ms is not None:
             out["ts_sensor_ms"] = int(self.ts_sensor_ms)
-        if self.hfov_deg is not None:
-            out["hfov_deg"] = float(self.hfov_deg)
-        if self.mount_pitch_deg is not None:
-            out["mount_pitch_deg"] = float(self.mount_pitch_deg)
+        if self.camera_pose is not None:
+            out["camera_pose"] = self.camera_pose.to_dict()
+        if self.crop_window is not None:
+            out["crop_window"] = self.crop_window.to_dict()
         return out
 
     @classmethod
@@ -414,14 +415,14 @@ class DetectionBatch:
                 if raw.get("ts_sensor_ms") is not None
                 else None
             ),
-            hfov_deg=(
-                float(raw["hfov_deg"])
-                if raw.get("hfov_deg") is not None
+            camera_pose=(
+                CameraPose.from_dict(raw["camera_pose"])
+                if raw.get("camera_pose") is not None
                 else None
             ),
-            mount_pitch_deg=(
-                float(raw["mount_pitch_deg"])
-                if raw.get("mount_pitch_deg") is not None
+            crop_window=(
+                BoundingBox.from_dict(raw["crop_window"])
+                if raw.get("crop_window") is not None
                 else None
             ),
         )

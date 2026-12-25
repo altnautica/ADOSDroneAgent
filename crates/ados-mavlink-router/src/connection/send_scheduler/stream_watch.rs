@@ -65,21 +65,28 @@ impl StreamWatch {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The whole table `(id, Hz)` was requested at `now`; ids it no longer
-    /// holds are forgotten. `flowing`: the vehicle was streaming, so an ask
-    /// an id left unanswered counts against it.
-    pub(crate) fn requested(&self, table: &[(u32, f32)], now: Instant, flowing: bool) {
+    /// Watch the streams of `table`, `(id, Hz)`; ids it no longer holds are
+    /// forgotten.
+    pub(crate) fn track(&self, table: &[(u32, f32)]) {
         let mut ids = self.ids();
         ids.retain(|id, _| table.iter().any(|&(t, _)| t == *id));
         for &(id, hz) in table {
             let period = Duration::from_secs_f32(1.0 / hz.max(0.001));
-            let w = ids.entry(id).or_insert(Watch {
-                period,
-                seen: None,
-                asked: None,
-                unanswered: 0,
-            });
-            w.period = period;
+            ids.entry(id)
+                .or_insert(Watch {
+                    period,
+                    seen: None,
+                    asked: None,
+                    unanswered: 0,
+                })
+                .period = period;
+        }
+    }
+
+    /// `id` was asked for at `now`. `flowing`: the vehicle was streaming, so an
+    /// earlier ask left unanswered counts against the id.
+    pub(crate) fn asked(&self, id: u32, now: Instant, flowing: bool) {
+        if let Some(w) = self.ids().get_mut(&id) {
             w.ask(now, flowing);
         }
     }
@@ -93,26 +100,19 @@ impl StreamWatch {
     }
 
     /// The ids to ask for again at `now` while the link flows: absent past
-    /// their grace, not asked for [`STREAM_REASK`], not given up. Each
-    /// returned id is recorded as asked.
-    pub(crate) fn reask(&self, now: Instant) -> Vec<u32> {
-        let mut out = Vec::new();
-        for (id, w) in self.ids().iter_mut() {
-            if w.given_up() {
-                continue;
-            }
-            let grace = STREAM_ABSENT.max(w.period * 3);
-            let last = w.seen.max(w.asked);
-            let absent = last.is_none_or(|t| now.saturating_duration_since(t) >= grace);
-            let quiet = w
-                .asked
-                .is_none_or(|a| now.saturating_duration_since(a) >= STREAM_REASK);
-            if absent && quiet {
-                w.ask(now, true);
-                out.push(*id);
-            }
-        }
-        out
+    /// their grace, not asked for [`STREAM_REASK`], not given up.
+    pub(crate) fn missing(&self, now: Instant) -> Vec<u32> {
+        let since = |t: Option<Instant>| t.map(|t| now.saturating_duration_since(t));
+        self.ids()
+            .iter()
+            .filter(|(_, w)| {
+                let grace = STREAM_ABSENT.max(w.period * 3);
+                !w.given_up()
+                    && since(w.seen.max(w.asked)).is_none_or(|d| d >= grace)
+                    && since(w.asked).is_none_or(|d| d >= STREAM_REASK)
+            })
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// Requested ids given up as unsupported, ascending.
@@ -136,15 +136,28 @@ mod tests {
 
     const S: Duration = Duration::from_secs(1);
 
+    /// Request the whole `table` at `now`.
+    fn request(w: &StreamWatch, table: &[(u32, f32)], now: Instant, flowing: bool) {
+        w.track(table);
+        for &(id, _) in table {
+            w.asked(id, now, flowing);
+        }
+    }
+
     #[test]
     fn a_missing_stream_is_reasked_every_ten_seconds_then_given_up() {
         let w = StreamWatch::default();
         let t0 = Instant::now();
-        w.requested(&[(30, 50.0), (1, 2.0)], t0, true);
+        request(&w, &[(30, 50.0), (1, 2.0)], t0, true);
         // SYS_STATUS keeps arriving; ATTITUDE's request was lost.
         let at = |s: u32| {
-            w.seen(1, t0 + s * S);
-            w.reask(t0 + s * S)
+            let now = t0 + s * S;
+            w.seen(1, now);
+            let missing = w.missing(now);
+            for id in &missing {
+                w.asked(*id, now, true);
+            }
+            missing
         };
         assert!(at(9).is_empty(), "not before the re-ask interval");
         assert_eq!(at(10), vec![30], "only the missing id");
@@ -161,10 +174,10 @@ mod tests {
     fn an_arriving_stream_is_never_reasked() {
         let w = StreamWatch::default();
         let t0 = Instant::now();
-        w.requested(&[(30, 50.0)], t0, true);
+        request(&w, &[(30, 50.0)], t0, true);
         for s in 1..60 {
             w.seen(30, t0 + s * S);
-            assert!(w.reask(t0 + s * S).is_empty());
+            assert!(w.missing(t0 + s * S).is_empty());
         }
     }
 
@@ -173,7 +186,7 @@ mod tests {
         let w = StreamWatch::default();
         let t0 = Instant::now();
         for k in 0..6 {
-            w.requested(&[(30, 50.0)], t0 + k * 10 * S, false);
+            request(&w, &[(30, 50.0)], t0 + k * 10 * S, false);
         }
         assert!(w.unsupported().is_empty());
     }
@@ -182,8 +195,11 @@ mod tests {
     fn a_slow_stream_gets_three_periods() {
         let w = StreamWatch::default();
         let t0 = Instant::now();
-        w.requested(&[(242, 0.2)], t0, true);
-        assert!(w.reask(t0 + 12 * S).is_empty(), "within three 5 s periods");
-        assert_eq!(w.reask(t0 + 15 * S), vec![242]);
+        request(&w, &[(242, 0.2)], t0, true);
+        assert!(
+            w.missing(t0 + 12 * S).is_empty(),
+            "within three 5 s periods"
+        );
+        assert_eq!(w.missing(t0 + 15 * S), vec![242]);
     }
 }

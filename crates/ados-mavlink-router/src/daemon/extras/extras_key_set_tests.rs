@@ -17,14 +17,16 @@ use crate::daemon::startup::proxy_posture;
 /// vehicle fields up in place of the withheld local ones. So it appears here
 /// but in neither classification list, which is correct rather than an
 /// omission.
-const EXPECTED_EXTRAS_KEYS: [&str; 42] = [
+const EXPECTED_EXTRAS_KEYS: [&str; 47] = [
     "agent_commands_unsigned_rejected_risk",
     "agent_signing",
     "aux_mavlink_tee",
     "aux_rpc",
     "aux_uplink_partial_dropped",
     "aux_uplink_queue_full_dropped",
+    "client_frames_undelivered",
     "fc_baud",
+    "fc_command_acks_missing",
     "fc_command_down_gated",
     "fc_connected",
     "fc_device",
@@ -53,6 +55,9 @@ const EXPECTED_EXTRAS_KEYS: [&str; 42] = [
     "proxy_lagged_frames",
     "relayed_vehicle",
     "service_uptime",
+    "stick_frames_dropped",
+    "stick_sources",
+    "swarm",
     "swarm_emergency",
     "swarm_precedence",
     "transport_open",
@@ -153,11 +158,50 @@ async fn extras_carry_latched_identity() {
     assert_eq!(after["fc_component_id"], 1);
 }
 
+/// What the swarm layer says here is what the beacon carries: the bus reads this
+/// snapshot, and the two live in different processes.
+#[tokio::test]
+async fn the_swarm_extra_reaches_the_beacon() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = Arc::new(Mutex::new(VehicleState::default()));
+    let params = Arc::new(Mutex::new(ParamCache::new(dir.path().join("params.json"))));
+    let fc = FcConnection::new(MavlinkConfig::default(), state.clone(), params.clone());
+    params.lock().await.set("RTL_ALT", 4_500.0, 9);
+    let extras = build_extras(
+        &fc,
+        &state,
+        &params,
+        Instant::now(),
+        0,
+        0,
+        None,
+        None,
+        None,
+        Some(&Arc::new(SwarmSetpointStatus::default())),
+        None,
+        None,
+        &ProxyPosture::default(),
+    )
+    .await;
+    assert_eq!(
+        extras["swarm"],
+        json!({
+            "behaviour": "hold",
+            "table_hash": null,
+            "return_alt_m": 45.0,
+            "return_layer_m": null,
+        })
+    );
+    let wire = Value::Object(extras);
+    let beacon = ados_swarmbus::beacon_from_state(Some(&wire), false, 3, 0);
+    assert_eq!(beacon.return_alt_m(), Some(45.0));
+}
+
 /// A relayed projection that has decoded exactly one frame.
 ///
 /// Built through the public `apply_frame` rather than by reaching into the
 /// type, so this helper exercises the same path production does.
-fn relayed_with_one_frame() -> Arc<StdMutex<RelayedVehicle>> {
+fn relayed_with_one_frame() -> Arc<StdMutex<RelayedVehicles>> {
     use ados_protocol::mavlink::ardupilotmega::{
         MavAutopilot, MavModeFlag, MavState, MavType, HEARTBEAT_DATA,
     };
@@ -179,7 +223,7 @@ fn relayed_with_one_frame() -> Arc<StdMutex<RelayedVehicle>> {
         &msg,
     )
     .unwrap();
-    let relayed = RelayedVehicle::default();
+    let relayed = RelayedVehicles::default();
     let relayed = Arc::new(StdMutex::new(relayed));
     relayed
         .lock()
@@ -244,7 +288,7 @@ async fn a_node_that_never_relayed_emits_no_relayed_key() {
     let state = Arc::new(Mutex::new(VehicleState::default()));
     let params = Arc::new(Mutex::new(ParamCache::new(dir.path().join("params.json"))));
     let fc = FcConnection::new(MavlinkConfig::default(), state.clone(), params.clone());
-    let never = Arc::new(StdMutex::new(RelayedVehicle::default()));
+    let never = Arc::new(StdMutex::new(RelayedVehicles::default()));
 
     let extras = build_extras(
         &fc,

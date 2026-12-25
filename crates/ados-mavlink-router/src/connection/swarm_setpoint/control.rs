@@ -4,6 +4,26 @@
 
 use super::*;
 
+/// How hard the vehicle brakes when its velocity goes through the pilot, m/s². The
+/// pilot shapes a velocity goal more gently than the autopilot would alone.
+const PILOT_BRAKE_MPS2: f64 = 1.5;
+
+/// The braking to plan with: what the autopilot's parameters say, the default when
+/// they are not known, and never more than the pilot gives while it owns motion.
+async fn brake_limit(fc: &FcConnection) -> f64 {
+    let known = {
+        let params = fc.params.lock().await;
+        payload::brake_mps2(|name| params.get(name))
+    };
+    let brake = known.unwrap_or(ados_swarm::DEFAULT_BRAKE_MPS2);
+    let gated = crate::pilot_link::global().is_some_and(|l| l.gating());
+    if gated {
+        brake.min(PILOT_BRAKE_MPS2)
+    } else {
+        brake
+    }
+}
+
 /// Feed the newest swarm payload into a watch channel.
 ///
 /// A watch rather than an mpsc on purpose: the control loop wants the NEWEST
@@ -14,7 +34,7 @@ use super::*;
 /// `clock`, the loop's ADOS time.
 pub(super) async fn read_swarm_socket(
     path: String,
-    tx: watch::Sender<Option<(Value, Instant)>>,
+    tx: watch::Sender<Option<(SwarmTable, Instant)>>,
     clock: RouterClock,
     cancel: Shutdown,
 ) {
@@ -31,7 +51,7 @@ pub(super) async fn read_swarm_socket(
                 r = read_newline_line(&mut stream, MAX_SWARM_LINE) => r,
             };
             match line {
-                Ok(Some(buf)) => match serde_json::from_slice::<Value>(&buf) {
+                Ok(Some(buf)) => match serde_json::from_slice::<SwarmTable>(&buf) {
                     Ok(v) => {
                         // A send failure means the control loop is gone; so is the
                         // reason to keep reading.
@@ -64,12 +84,13 @@ pub(super) async fn control_loop(
     state: Arc<Mutex<VehicleState>>,
     mut live: LiveSwarm,
     source: &mut SwarmConfigSource,
-    rx: watch::Receiver<Option<(Value, Instant)>>,
+    rx: watch::Receiver<Option<(SwarmTable, Instant)>>,
     status: Arc<SwarmSetpointStatus>,
     cancel: Shutdown,
 ) -> LoopExit {
     let clock = fc.clock().clone();
-    let mut fixes: Vec<NeighborFix> = Vec::new();
+    status.set_return_layer(live.cfg.return_heights.for_slot(live.cfg.fleet_slot));
+    let mut brake_mps2 = brake_limit(&fc).await;
     let mut tick = clock.interval(CONTROL_PERIOD);
     let mut reload = clock.interval(CONFIG_POLL);
     let lane = clock.lane();
@@ -86,7 +107,10 @@ pub(super) async fn control_loop(
                         return LoopExit::Ineligible(cfg);
                     }
                     live.reconfigure(cfg);
+                    let heights = &live.cfg.return_heights;
+                    status.set_return_layer(heights.for_slot(live.cfg.fleet_slot));
                 }
+                brake_mps2 = brake_limit(&fc).await;
                 if signing_holds(&fc, &status) {
                     return LoopExit::Ineligible(live.cfg.clone());
                 }
@@ -96,11 +120,6 @@ pub(super) async fn control_loop(
         }
         let now = clock.now();
 
-        fixes.clear();
-        if let Some((payload, at)) = rx.borrow().as_ref() {
-            fixes_from_payload(payload, now.saturating_duration_since(*at), &mut fixes);
-        }
-
         let own = {
             let s = state.lock().await;
             OwnState {
@@ -108,10 +127,13 @@ pub(super) async fn control_loop(
                 lat_deg: s.lat,
                 lon_deg: s.lon,
                 alt_rel_m: s.alt_rel,
+                alt_msl_m: s.alt_msl,
                 vn: s.vx,
                 ve: s.vy,
                 vd: s.vz,
                 armed: s.armed,
+                airborne: airborne(&s, now),
+                brake_mps2,
                 // The FC's OWN report, never what this layer asked for. A
                 // setpoint sent in a mode that does not accept one is either
                 // ignored or, worse, latched. Which mode that is depends on the
@@ -150,12 +172,32 @@ pub(super) async fn control_loop(
             status.stand_down_for_operator();
             continue;
         }
-        let out = live.tick(own, &fixes, now);
+        let out = {
+            let table = rx.borrow();
+            let table = table
+                .as_ref()
+                .map(|(t, at)| (t, now.saturating_duration_since(*at)));
+            live.tick(own, table, now)
+        };
         status.publish(out.precedence, out.emergency, live.controller.counters());
+        match crate::pilot_link::global().and_then(|l| l.swarm_refusal()) {
+            Some(why) => status.refused(why),
+            None => status.set_membership(live.controller.membership()),
+        }
         if let Some(setpoint) = out.setpoint {
             send_setpoint(&fc, target, &setpoint).await;
         }
     }
+}
+
+/// Whether the vehicle is off the ground at `now`.
+fn airborne(s: &VehicleState, now: Instant) -> bool {
+    use ados_protocol::mavlink::ardupilotmega::MavLandedState;
+    let landed = match s.landed_state_at(now) {
+        None | Some(MavLandedState::MAV_LANDED_STATE_UNDEFINED) => None,
+        Some(state) => Some(state == MavLandedState::MAV_LANDED_STATE_ON_GROUND),
+    };
+    ados_swarm::status::airborne(s.armed, landed, s.alt_rel)
 }
 
 /// Turn a control-layer setpoint into MAVLink 86 and send it to `target`, the

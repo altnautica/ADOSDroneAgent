@@ -482,7 +482,7 @@ def test_plugin_declared_permission_does_not_warn() -> None:
 def test_listen_ports_require_listen_and_outbound_capabilities() -> None:
     raw = _good_manifest_dict()
     raw["agent"]["contributes"] = {
-        "services": [{"name": "api", "command": "/bin/api", "listen_ports": [8080]}]
+        "services": [{"name": "api", "command": "/bin/api", "listen_ports": [9100]}]
     }
     raw["agent"]["permissions"] = ["network.listen"]
     with pytest.raises(ManifestError, match="network.outbound"):
@@ -494,7 +494,7 @@ def test_listen_ports_require_listen_and_outbound_capabilities() -> None:
     PluginManifest.from_yaml_text(_yaml(raw))
 
 
-@pytest.mark.parametrize("ports", [[80], [8080, 8080], [2000, 2001, 2002, 2003, 2004]])
+@pytest.mark.parametrize("ports", [[80], [9100, 9100], [9100, 8443], [8765], [2000, 2001, 2002, 2003, 2004]])
 def test_listen_ports_bounds(ports: list[int]) -> None:
     raw = _good_manifest_dict()
     raw["agent"]["permissions"] = ["network.listen", "network.outbound"]

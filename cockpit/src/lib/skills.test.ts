@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { activateExclusive, buildBindings, echoOutcome, ECHO_TIMEOUT_MS, runningMotionSkills } from "@/lib/skill-gates";
 import { armGateReason, BUILTIN_SKILL_BY_ID, builtinRoute, BUILTIN_SKILLS, resolveSkillState, skillVisibleFor, type Skill, type SkillContext } from "@/lib/skills";
 
-const pilot = { armed: true, landed: false, vehicleClass: "multirotor" as const, fresh: true };
+const pilot = { armed: true, landed: false, vehicleClass: "multirotor" as const, fliesFirmware: true, fresh: true };
 const flying: SkillContext = { fcConnected: true, live: true, armed: true, pilot, pilotLinkOpen: true };
 
 function plugin(id: string, over: Partial<NonNullable<Skill["extension"]>> = {}): Skill {
@@ -75,6 +75,17 @@ describe("stale link rules", () => {
     expect(builtinRoute(BUILTIN_SKILL_BY_ID.land, stalled)).toBe("command");
     expect(resolveSkillState(BUILTIN_SKILL_BY_ID.rth, stalled).enabled).toBe(true);
     expect(builtinRoute(BUILTIN_SKILL_BY_ID.rth, flying)).toBe("pilot");
+  });
+
+  it("sends every built-in to the flight controller when the pilot does not fly its firmware", () => {
+    const other: SkillContext = { ...flying, pilot: { ...pilot, fliesFirmware: false } };
+    for (const id of ["arm", "disarm", "takeoff", "land", "rth", "pause", "kill"]) {
+      expect(builtinRoute(BUILTIN_SKILL_BY_ID[id], other), id).toBe("command");
+    }
+    // With no flight-controller path a stop still goes to the pilot, a take-off nowhere.
+    const relayed: SkillContext = { ...other, fcConnected: false };
+    expect(builtinRoute(BUILTIN_SKILL_BY_ID.kill, relayed)).toBe("pilot");
+    expect(builtinRoute(BUILTIN_SKILL_BY_ID.takeoff, relayed)).toBeNull();
   });
 
   it("disables take_control when no pilot runs", () => {

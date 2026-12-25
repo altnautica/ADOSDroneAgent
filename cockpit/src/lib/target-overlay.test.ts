@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { InstalledExtension, TargetAction } from "@/lib/extensions";
 import {
-  designatedFor,
   isDesignated,
   isVideoLost,
   nextGhost,
@@ -86,13 +85,8 @@ describe("nextGhost", () => {
 });
 
 describe("designation", () => {
-  it("designates a picked box with its track", () => {
-    expect(designatedFor("main", det)).toEqual({ cameraId: "main", trackId: 12, bbox: box });
-    expect(designatedFor("main", { ...det, bbox: undefined })).toBeNull();
-  });
-
   it("matches by track id, else by exact box, on the same camera", () => {
-    const ref = designatedFor("main", det);
+    const ref = { cameraId: "main", trackId: 12, bbox: box };
     expect(isDesignated(ref, "main", det)).toBe(true);
     expect(isDesignated(ref, "belly", det)).toBe(false);
     expect(isDesignated(ref, "main", { ...det, trackId: 13 })).toBe(false);

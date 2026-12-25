@@ -8,7 +8,7 @@ const f = parseFollowState({
   range_m: 10.2,
   range_sigma_m: 0.3,
   agl_m: 4.1,
-  agl_source: "rng",
+  agl_source: "rangefinder",
   depression_deg: 22.4,
   bearing_deg: 64,
   target_speed_mps: 1.43,
@@ -61,7 +61,7 @@ describe("followPanelModel", () => {
   });
 
   it("warns on latency above 250 ms", () => {
-    const g = parseFollowState({ phase: "predicting", pipeline_latency_ms: 300, agl_source: "baro", reacquire_mode: "strict" })!;
+    const g = parseFollowState({ phase: "predicting", pipeline_latency_ms: 300, agl_source: "ekf", reacquire_mode: "strict" })!;
     const m = followPanelModel(g, 0);
     expect(m).toMatchObject({ latencyWarn: true, mode: "Strict", phase: "Predicting", phaseTone: "coast" });
   });

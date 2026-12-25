@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["ados-protocol", "ados-config", "ados-capabilities-codegen", "ados-tui", "ados-supervisor", "ados-mavlink-router", "ados-radio", "ados-crsf", "ados-config-tunnel", "ados-video", "ados-plugin-host", "ados-sdk", "ados-groundlink", "ados-linkd", "ados-net", "ados-hid", "ados-gpio", "ados-display", "ados-vision-engine", "ados-hal-probe", "ados-macpin", "ados-installer", "ados-logd", "ados-control", "ados-control-core", "ados-tailscale", "ados-control-gs", "ados-control-plugins", "ados-control-flight", "ados-offload", "ados-swarmbus", "ados-sensorhub-service", "ados-sensorbus", "ados-gnss", "ados-clock-service", "ados-sensorhub", "ados-lora-service", "ados-vision", "ados-lora", "ados-crsf-codec", "ados-positioning", "ados-rtcm", "ados-clock", "ados-swarm", "ados-mavlink-tunnel", "ados-display-driver", "ados-hmi", "ados-proc", "ados-term", "ados-pilot", "ados-time", "ados-planning", "ados-radio-wire", "ados-wfb-engine"]
+members = ["ados-protocol", "ados-config", "ados-capabilities-codegen", "ados-tui", "ados-supervisor", "ados-mavlink-router", "ados-radio", "ados-crsf", "ados-config-tunnel", "ados-video", "ados-plugin-host", "ados-sdk", "ados-groundlink", "ados-linkd", "ados-net", "ados-hid", "ados-gpio", "ados-display", "ados-vision-engine", "ados-hal-probe", "ados-macpin", "ados-installer", "ados-logd", "ados-control", "ados-control-core", "ados-tailscale", "ados-control-gs", "ados-control-plugins", "ados-control-flight", "ados-vision-models", "ados-offload", "ados-swarmbus", "ados-sensorhub-service", "ados-sensorbus", "ados-gnss", "ados-clock-service", "ados-sensorhub", "ados-lora-service", "ados-vision", "ados-lora", "ados-crsf-codec", "ados-positioning", "ados-rtcm", "ados-clock", "ados-swarm", "ados-mavlink-tunnel", "ados-display-driver", "ados-hmi", "ados-proc", "ados-term", "ados-pilot", "ados-time", "ados-planning", "ados-radio-wire", "ados-wfb-engine"]
 
 [workspace.package]
 version = "0.128.1"
@@ -42,7 +42,7 @@ ados-crsf-codec = { path = "ados-crsf-codec", version = "0.1.4" }
 ados-positioning = { path = "ados-positioning", version = "0.2.1" }
 ados-rtcm = { path = "ados-rtcm", version = "0.2.1" }
 ados-clock = { path = "ados-clock", version = "0.1.4" }
-ados-swarm = { path = "ados-swarm", version = "0.2.0" }
+ados-swarm = { path = "ados-swarm", version = "0.3.0" }
 ados-mavlink-tunnel = { path = "ados-mavlink-tunnel", version = "0.1.3" }
 ados-display-driver = { path = "ados-display-driver", version = "0.1.5" }
 ados-hmi = { path = "ados-hmi", version = "0.1.2" }

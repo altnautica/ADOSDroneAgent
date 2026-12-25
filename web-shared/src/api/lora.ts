@@ -1,7 +1,7 @@
 // LoRa lane: wire types for `/api/v1/lora*` and the pure helpers the `/lora`
 // page renders from. Kept free of React so the governor logic is unit-tested.
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 import { DASH } from "../format";
 import { toNodeMs } from "../node-clock";
 
@@ -110,7 +110,7 @@ export const LORA_BEACONS_PATH = "/api/v1/lora/beacons";
 /** Set the LoRa region (`null` follows the country setting). Admin-scope; the
  *  agent refuses it while armed. Returns the new status. */
 export function putLoraRegion(region: string | null): Promise<LoraStatus> {
-  return apiFetch<LoraStatus>("/api/v1/lora", { method: "PUT", body: { region } });
+  return apiFetch<LoraStatus>("/api/v1/lora", { method: "PUT", timeoutMs: SLOW_TIMEOUT_MS, body: { region } });
 }
 
 /** The TX line: allowed, a self-clearing wait (duty/dwell) with its

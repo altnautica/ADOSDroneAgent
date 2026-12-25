@@ -23,7 +23,7 @@ const airborne: SkillContext = {
   fcConnected: true,
   live: true,
   armed: true,
-  pilot: { armed: true, landed: false, vehicleClass: "multirotor", fresh: true },
+  pilot: { armed: true, landed: false, vehicleClass: "multirotor", fliesFirmware: true, fresh: true },
   pilotLinkOpen: true,
 };
 vi.mock("@/hooks/use-skill-context", () => ({ skillContextNow: () => airborne }));
@@ -222,7 +222,7 @@ describe("a pad arm hold", () => {
       fcConnected: true,
       live: true,
       armed: false,
-      pilot: { armed: false, landed: true, vehicleClass: "multirotor", fresh: true },
+      pilot: { armed: false, landed: true, vehicleClass: "multirotor", fliesFirmware: true, fresh: true },
       pilotLinkOpen: true,
     };
     usePreflightStore.setState({ passed: false, pending: null });

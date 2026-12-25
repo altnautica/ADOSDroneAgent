@@ -58,14 +58,6 @@ pub(super) const INJECTOR_CLIENT_ID: &str = "plugin-host";
 /// so a slow bench setup never expires it mid-arm.
 pub(super) const INJECTOR_TICKET_TTL_SECS: i64 = 3600;
 
-/// The pairing file, respecting the same `ADOS_PAIRING_JSON` override the router
-/// and the CRSF injector read.
-pub(super) fn pairing_json_path() -> PathBuf {
-    PathBuf::from(
-        std::env::var("ADOS_PAIRING_JSON").unwrap_or_else(|_| "/etc/ados/pairing.json".to_string()),
-    )
-}
-
 /// Whether `mavlink.injector_arbitration` is set in the agent config.
 ///
 /// DEFAULT FALSE: with it off the host declares no injector, so every command it
@@ -151,7 +143,7 @@ pub(super) async fn build_host(
             let mut out = vec![ados_protocol::ipc::IPC_DECLARE_PLUGIN_RELAY.to_vec()];
             if armed {
                 let ticket = ados_protocol::ws_ticket::mint_scoped_ticket(
-                    &pairing_json_path(),
+                    &ados_protocol::pairing_posture::pairing_json_path(),
                     &ados_protocol::ws_ticket::crsf_inject_scope(INJECTOR_CLIENT_ID),
                     INJECTOR_TICKET_TTL_SECS,
                 );

@@ -1,6 +1,9 @@
 use std::time::{Duration, Instant};
 
-use super::tests::CapturingWriter;
+use super::own_acks::ACK_TIMEOUT;
+use super::rates::{BASE_RATES, DRONE_RATES, STREAM_GROUPS};
+use super::streams::STREAM_ASKS_PER_TICK;
+use super::tests::{tick_streams_out, CapturingWriter};
 use super::*;
 use crate::config::MavlinkConfig;
 use crate::connection::imu_fallback::{ImuStream, HIGHRES_TIMEOUT};
@@ -165,7 +168,7 @@ fn intervals(rx: &std::sync::mpsc::Receiver<Vec<u8>>) -> Vec<(u32, f32)> {
 async fn unanswered_highres_request_switches_to_raw_imu_at_once() {
     let (conn, wrx) = link("visor").await;
 
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
     let first = intervals(&wrx);
     assert!(
         first.contains(&(105, 5_000.0)),
@@ -188,7 +191,7 @@ async fn unanswered_highres_request_switches_to_raw_imu_at_once() {
     conn.sensor_streams().reset_link();
     conn.sensor_streams()
         .requested(true, stream_rates("visor", false), aged);
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
     let second = intervals(&wrx);
     assert!(
         second.contains(&(27, 20_000.0)),
@@ -212,7 +215,7 @@ async fn unanswered_highres_request_switches_to_raw_imu_at_once() {
     // The FC starts answering HIGHRES_IMU: back to the HIGHRES request, and
     // RAW_IMU returns to its default rate.
     conn.sensor_streams().highres_seen();
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
     let third = intervals(&wrx);
     assert!(third.contains(&(105, 5_000.0)), "{third:?}");
     assert!(third.contains(&(27, 0.0)), "{third:?}");
@@ -222,7 +225,7 @@ async fn unanswered_highres_request_switches_to_raw_imu_at_once() {
 async fn capture_end_restores_the_default_rate_of_every_capture_only_stream() {
     let (conn, wrx) = link("drone").await;
     conn.sensor_streams().set_capture_active(true);
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
     assert!(intervals(&wrx).contains(&(105, 5_000.0)));
     assert_eq!(
         serde_json::Value::Object(conn.sensor_streams().sensor_rates_hz()),
@@ -230,7 +233,7 @@ async fn capture_end_restores_the_default_rate_of_every_capture_only_stream() {
     );
 
     conn.sensor_streams().set_capture_active(false);
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
     let after = intervals(&wrx);
     let restored: Vec<u32> = after.iter().filter(|e| e.1 == 0.0).map(|e| e.0).collect();
     assert_eq!(restored, vec![105, 31, 2, 29], "{after:?}");
@@ -244,7 +247,78 @@ async fn capture_end_restores_the_default_rate_of_every_capture_only_stream() {
     assert!(conn.sensor_streams().sensor_rates_hz().is_empty());
     // Nothing more to hand back on the next refresh.
     *conn.sched.last_stream_req.lock().unwrap() = None;
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
     let next = intervals(&wrx);
     assert!(!next.is_empty() && !next.iter().any(|e| e.1 <= 0.0));
+}
+
+#[tokio::test]
+async fn the_table_goes_out_three_requests_per_tick() {
+    let (conn, wrx) = link("drone").await;
+    assert_eq!(STREAM_ASKS_PER_TICK, 3);
+    let mut asked = Vec::new();
+    while asked.len() < DRONE_RATES.len() {
+        conn.tick_streams().await;
+        let sent = intervals(&wrx);
+        let left = DRONE_RATES.len() - asked.len();
+        assert_eq!(sent.len(), left.min(3), "after {asked:?}");
+        asked.extend(sent.iter().map(|e| e.0));
+    }
+    let table: Vec<u32> = DRONE_RATES.iter().map(|e| e.0).collect();
+    assert_eq!(asked, table, "every stream once, in the table's order");
+    conn.tick_streams().await;
+    assert!(intervals(&wrx).is_empty(), "nothing before the refresh");
+}
+
+#[tokio::test]
+async fn a_link_lost_halfway_through_the_table_gets_the_whole_table_again() {
+    let (conn, wrx) = link("drone").await;
+    conn.tick_streams().await;
+    assert_eq!(intervals(&wrx).len(), 3);
+    conn.end_session().await;
+    let (tx, wrx) = std::sync::mpsc::channel();
+    conn.connected.store(true, Ordering::Relaxed);
+    *conn.io.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
+    tick_streams_out(&conn).await;
+    assert_eq!(intervals(&wrx).len(), DRONE_RATES.len());
+}
+
+/// The router's own command counts as unanswered unless its ACK comes back
+/// off the link.
+#[tokio::test]
+async fn an_own_command_without_an_ack_is_counted() {
+    use ados_protocol::mavlink::ardupilotmega::{MavResult, COMMAND_ACK_DATA};
+    let (conn, _wrx) = link("drone").await;
+    let from_fc = |msg: MavMessage| {
+        let header = MavHeader {
+            system_id: 1,
+            component_id: 1,
+            sequence: 0,
+        };
+        mavlink::serialize_v2(header, &msg).unwrap()
+    };
+    let mut session = conn.link_session();
+    let heartbeat = from_fc(MavMessage::HEARTBEAT(HEARTBEAT_DATA {
+        custom_mode: 0,
+        mavtype: MavType::MAV_TYPE_QUADROTOR,
+        autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+        base_mode: MavModeFlag::empty(),
+        system_status: MavState::MAV_STATE_STANDBY,
+        mavlink_version: 3,
+    }));
+    conn.ingest(&mut session, &heartbeat).await;
+
+    assert!(conn.send_set_mode(6).await);
+    let ack = from_fc(MavMessage::COMMAND_ACK(COMMAND_ACK_DATA {
+        command: MavCmd::MAV_CMD_DO_SET_MODE,
+        result: MavResult::MAV_RESULT_ACCEPTED,
+    }));
+    conn.ingest(&mut session, &ack).await;
+    let late = |conn: &FcConnection| conn.clock.now() + ACK_TIMEOUT;
+    conn.sched.own_acks.expire(late(&conn));
+    assert_eq!(conn.command_acks_missing(), 0);
+
+    assert!(conn.send_set_mode(6).await);
+    conn.sched.own_acks.expire(late(&conn));
+    assert_eq!(conn.command_acks_missing(), 1);
 }

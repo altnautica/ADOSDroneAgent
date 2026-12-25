@@ -8,7 +8,7 @@ import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 
 interface SetupActionResult {
   ok: boolean;
@@ -29,6 +29,7 @@ export function CloudflareTokenCard() {
     try {
       const res = await apiFetch<SetupActionResult>("/api/v1/setup/remote-access/cloudflare", {
         method: "POST",
+        timeoutMs: SLOW_TIMEOUT_MS,
         body: { token_or_script: token.trim() },
       });
       if (res?.ok) {

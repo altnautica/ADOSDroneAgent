@@ -29,6 +29,18 @@ fn recording(status: Option<&Value>) -> Option<bool> {
     status?.get("recording")?.as_bool()
 }
 
+/// The recorder's state in words. A recording that is wanted but writes nothing
+/// (the stream is away, or the disk is full) says so.
+fn state_text(status: Option<&Value>) -> &'static str {
+    let capturing = status.and_then(|s| s.get("capturing")?.as_bool());
+    match (recording(status), capturing) {
+        (Some(true), Some(false)) => "recording, waiting for video or free space",
+        (Some(true), _) => "recording",
+        (Some(false), _) => "not recording",
+        (None, _) => "not reported",
+    }
+}
+
 impl Page {
     fn items(&self, core: &Core) -> Vec<Item> {
         let mut items = vec![Item::Header("Video recording".into())];
@@ -38,15 +50,7 @@ impl Page {
         }
         let status = core.value(&ResourceId::VideoStatus);
         let active = recording(status);
-        items.push(info(
-            core,
-            "State",
-            match active {
-                Some(true) => "recording",
-                Some(false) => "not recording",
-                None => "not reported",
-            },
-        ));
+        items.push(info(core, "State", state_text(status)));
         if let Some(file) = kit::text(status, "recording_filename") {
             items.push(info(core, "File", file));
         }
@@ -195,6 +199,24 @@ mod tests {
             json!({"recording": null}),
         );
         assert!(keys(&app.core).is_empty());
+    }
+
+    #[test]
+    fn a_recording_that_writes_nothing_says_it_is_waiting() {
+        let text = |body: Value| state_text(Some(&body));
+        assert_eq!(
+            text(json!({"recording": true, "capturing": true})),
+            "recording"
+        );
+        assert_eq!(
+            text(json!({"recording": true, "capturing": false})),
+            "recording, waiting for video or free space"
+        );
+        assert_eq!(
+            text(json!({"recording": false, "capturing": false})),
+            "not recording"
+        );
+        assert_eq!(state_text(None), "not reported");
     }
 
     #[test]

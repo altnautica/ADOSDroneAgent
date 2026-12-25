@@ -1,10 +1,10 @@
 //! Service-lifecycle write routes: restart one `ados-*` unit + restart the
-//! supervisor.
+//! whole agent.
 //!
 //! `POST /api/services/{name}/restart` restarts a single named agent unit, and
-//! `POST /api/v1/system/restart-supervisor` restarts the supervisor unit that
-//! owns the whole agent process tree. Both shell `systemctl` through a bounded
-//! `tokio::process` spawn. The property reads and the supervisor's
+//! `POST /api/v1/system/restart-supervisor` restarts `ados.target`, which every
+//! agent unit is part of. Both shell `systemctl` through a bounded
+//! `tokio::process` spawn. The property reads and the agent's
 //! fire-and-forget restart go through [`crate::probe`]; the single-unit restart
 //! calls `ados_proc::run::run` directly because it needs a non-zero exit, a
 //! timeout and a spawn fault kept apart (the `RestartRun` outcomes), which the
@@ -41,10 +41,10 @@
 //! a changed `ActiveEnterTimestamp` for forking/oneshot/idle units, polling for
 //! up to ~5 s. Only a confirmed signal yields `status:ok`.
 //!
-//! ## The supervisor-restart background fire
+//! ## The agent-restart background fire
 //!
-//! Restarting the supervisor kills the very process serving the request, so the
-//! route spawns the `systemctl restart ados-supervisor` on the runtime (after a
+//! Restarting the agent kills the very process serving the request, so the
+//! route spawns the `systemctl restart ados.target` on the runtime (after a
 //! short delay that lets the reply flush) and returns `{"ok":true}` at once.
 //! The route reports `ok:false` only when it cannot even schedule the restart
 //! (no `systemctl` on PATH).
@@ -74,11 +74,6 @@ pub fn allowed_units() -> impl Iterator<Item = &'static str> {
         .filter(|u| u.api_restartable)
         .map(|u| u.stem())
 }
-
-/// The supervisor unit `POST /api/v1/system/restart-supervisor` restarts. It owns
-/// the agent process tree, so restarting it cycles every child through the same
-/// lifecycle the install set up.
-const SUPERVISOR_UNIT: &str = "ados-supervisor";
 
 /// How long the restart-confirmation poll runs: 50 iterations × 100 ms ≈ 5 s.
 /// The window is ~5 s because a slow Pi 4B under load (or a Pi Zero 2 W) takes
@@ -404,8 +399,9 @@ pub struct SupervisorRestart {
 /// `POST /api/v1/system/restart-supervisor` → `{"ok": ..., "message": ...}` at
 /// HTTP 200.
 ///
-/// Schedules `systemctl restart ados-supervisor` and returns immediately, so the
-/// HTTP response flushes before the unit kills the serving process. Reports
+/// Schedules `systemctl restart ados.target` (the whole agent, the supervisor
+/// included) and returns at once, so the HTTP response flushes before systemd
+/// kills the serving process. Reports
 /// `ok:false` only when the restart cannot even be scheduled (no `systemctl` on
 /// PATH).
 pub async fn restart_supervisor() -> Json<SupervisorRestart> {
@@ -417,26 +413,25 @@ pub async fn restart_supervisor() -> Json<SupervisorRestart> {
     }
 
     // Fire the restart on the runtime after a short delay that lets this reply
-    // flush, then return at once. The restart kills the agent process the
-    // supervisor owns, so any post-spawn error is benign (the unit IS
-    // restarting).
+    // flush, then return at once. The restart kills this very process, so
+    // any post-spawn error is benign (the agent IS restarting).
     tokio::spawn(async move {
         // The 200 ms delay is load-bearing: it is what lets the response above
-        // reach the client before the supervisor restarts the process serving it.
+        // reach the client before the restart reaches the process serving it.
         tokio::time::sleep(Duration::from_millis(200)).await;
-        // Bounded at RESTART_TIMEOUT, not `probe::PROBE_TIMEOUT`: a supervisor
+        // Bounded at RESTART_TIMEOUT, not `probe::PROBE_TIMEOUT`: an agent
         // restart cycles the whole agent process tree and legitimately runs far
         // longer than a 3 s read-only probe, so the shorter bound would kill a
         // healthy restart. The bound exists only so a wedged systemctl cannot
         // leave a child behind; the exit status is ignored either way, because
         // the restart kills the process that would read it.
-        let argv = ["restart", SUPERVISOR_UNIT];
+        let argv = ["restart", ados_protocol::units::AGENT_TARGET];
         let _ = crate::probe::status_only("systemctl", &argv, RESTART_TIMEOUT).await;
     });
 
     Json(SupervisorRestart {
         ok: true,
-        message: "ados-supervisor restart scheduled",
+        message: "agent restart scheduled",
     })
 }
 

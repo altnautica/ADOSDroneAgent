@@ -1,0 +1,143 @@
+{
+  "frame": [
+    1280,
+    720
+  ],
+  "vehicle_ned": [
+    2.0,
+    -3.0,
+    -6.0
+  ],
+  "point_ned": [
+    13.0,
+    2.0,
+    -0.4
+  ],
+  "cases": [
+    {
+      "name": "level",
+      "attitude": [
+        0,
+        0,
+        0.349066
+      ],
+      "pose": {
+        "camera_id": "main",
+        "stamp_ns": 1000000000,
+        "calibrated": true,
+        "gimbal": false,
+        "stabilised": false,
+        "yaw_frame": "vehicle",
+        "pitch_deg": 0.0,
+        "yaw_deg": 0.0,
+        "hfov_deg": 80.0,
+        "zoom": 1.0
+      },
+      "image": [
+        0.54631,
+        0.99244
+      ],
+      "depth_m": 12.04672
+    },
+    {
+      "name": "tilted_mount",
+      "attitude": [
+        0.087266,
+        -0.139626,
+        0.349066
+      ],
+      "pose": {
+        "camera_id": "main",
+        "stamp_ns": 1000000000,
+        "calibrated": true,
+        "gimbal": false,
+        "stabilised": false,
+        "yaw_frame": "vehicle",
+        "pitch_deg": -25.0,
+        "yaw_deg": 0.0,
+        "hfov_deg": 80.0,
+        "zoom": 1.0
+      },
+      "image": [
+        0.557707,
+        0.342313
+      ],
+      "depth_m": 13.1125
+    },
+    {
+      "name": "yawed_gimbal",
+      "attitude": [
+        0.10472,
+        -0.174533,
+        -0.261799
+      ],
+      "pose": {
+        "camera_id": "main",
+        "stamp_ns": 1000000000,
+        "calibrated": true,
+        "gimbal": true,
+        "stabilised": true,
+        "yaw_frame": "vehicle",
+        "pitch_deg": -22.0,
+        "yaw_deg": 35.0,
+        "hfov_deg": 80.0,
+        "zoom": 1.0
+      },
+      "image": [
+        0.542049,
+        0.554251
+      ],
+      "depth_m": 13.26732
+    },
+    {
+      "name": "earth_gimbal",
+      "attitude": [
+        -0.069813,
+        0.122173,
+        1.745329
+      ],
+      "pose": {
+        "camera_id": "main",
+        "stamp_ns": 1000000000,
+        "calibrated": true,
+        "gimbal": true,
+        "stabilised": true,
+        "yaw_frame": "earth",
+        "pitch_deg": -30.0,
+        "yaw_deg": 30.0,
+        "hfov_deg": 80.0,
+        "zoom": 1.0
+      },
+      "image": [
+        0.44725,
+        0.406741
+      ],
+      "depth_m": 13.21506
+    },
+    {
+      "name": "zoom_2",
+      "attitude": [
+        0.05236,
+        -0.20944,
+        0.261799
+      ],
+      "pose": {
+        "camera_id": "main",
+        "stamp_ns": 1000000000,
+        "calibrated": true,
+        "gimbal": true,
+        "stabilised": true,
+        "yaw_frame": "vehicle",
+        "pitch_deg": -26.0,
+        "yaw_deg": 12.0,
+        "hfov_deg": 45.521,
+        "zoom": 2.0
+      },
+      "image": [
+        0.451731,
+        0.45886
+      ],
+      "depth_m": 13.30424
+    }
+  ]
+}

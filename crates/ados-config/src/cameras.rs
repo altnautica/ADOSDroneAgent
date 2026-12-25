@@ -22,6 +22,8 @@ use ados_protocol::framebus::FrameFormat;
 use serde::{Deserialize, Serialize};
 use serde_norway::{Mapping, Value};
 
+use crate::camera_source::{check_network_url, is_network_url};
+
 /// The source scheme naming a camera the vision engine owns.
 pub const FRAMEBUS_SCHEME: &str = "framebus://";
 
@@ -281,6 +283,13 @@ pub fn check_entry(entry: &Value) -> Result<CaptureCamera, String> {
     serde_norway::from_value::<CaptureCamera>(entry.clone())
         .and_then(|c| serde_norway::from_value::<VideoPlane>(entry.clone()).map(|_| c))
         .map_err(|e| e.to_string())
+        .and_then(|c| {
+            let source = c.source.trim();
+            if is_network_url(source) {
+                check_network_url(source).map_err(|e| format!("source: {e}"))?;
+            }
+            Ok(c)
+        })
 }
 
 /// [`check_entry`] for an entry held as JSON (an HTTP or socket body). JSON
@@ -337,10 +346,7 @@ pub fn declared_cameras_from(text: &str) -> DeclaredCameras {
         if c.capture {
             out.captured += 1;
         } else {
-            let s = c.source.trim();
-            out.network |= ["rtsp://", "rtsps://", "http://", "https://"]
-                .iter()
-                .any(|p| s.starts_with(p));
+            out.network |= is_network_url(&c.source);
         }
     }
     out

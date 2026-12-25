@@ -42,7 +42,7 @@ fn a_plugin_reaches_only_its_own_declared_ports_and_never_an_agent_port() {
         &[
             ListenException {
                 uid: 990,
-                tcp_ports: vec![9100, 5760, 8080],
+                tcp_ports: vec![9100, 5760, 8080, 8443],
             },
             ListenException {
                 uid: 991,

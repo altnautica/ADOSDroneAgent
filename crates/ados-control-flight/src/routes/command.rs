@@ -24,10 +24,11 @@
 //!
 //! Every command but `reposition` maps to a `COMMAND_LONG` (`reposition`
 //! carries a global position, so it is a `COMMAND_INT`; see `reposition.rs`).
-//! While the pilot's state is fresh, `takeoff` is not a frame at all: it is
+//! While the pilot's state is fresh and it flies the flight controller's
+//! firmware, `takeoff` is not a frame at all: it is
 //! the pilot's `launch {after: "hold", alt_m}` in every control mode
 //! (`routes/pilot/command.rs`), so the pilot runs the lift-off; the
-//! `NAV_TAKEOFF` below goes out only with no live pilot.
+//! `NAV_TAKEOFF` below goes out only with no such pilot.
 //! `arm`/`disarm`/`takeoff`/`land` are
 //! autopilot-agnostic (the same `MAV_CMD` and params on ArduPilot and PX4).
 //! `rtl`/`mode` set a flight mode via `MAV_CMD_DO_SET_MODE` (176), and the mode

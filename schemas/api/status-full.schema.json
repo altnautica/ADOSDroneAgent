@@ -1,5 +1,661 @@
 {
   "$defs": {
+    "AdapterRole": {
+      "description": "What an adapter is used for.\n\n`rxtx` receives and carries the transmit lanes, `rx` only receives, `tx`\nonly transmits, and `mesh` is left out of WFB entirely for the batman-adv\nmesh carrier. `survey` measures channel activity for the hop target (the\nuserspace radio driver), and `idle` is left untouched.",
+      "enum": [
+        "rxtx",
+        "rx",
+        "tx",
+        "mesh",
+        "survey",
+        "idle"
+      ],
+      "type": "string"
+    },
+    "RadioAdapterReport": {
+      "description": "One adapter's identity, role and receive counters.",
+      "properties": {
+        "antenna": {
+          "description": "The operator's antenna label from config, `None` when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "driver": {
+          "type": "string"
+        },
+        "fec_rec": {
+          "description": "FEC recoveries for this adapter: the decoder's count with a single\nreceive adapter. The decoder reports one combined count, so this is\n`None` (null) whenever more than one adapter receives.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "iface": {
+          "type": "string"
+        },
+        "lost": {
+          "description": "Frames this adapter missed since the receive chain started. An\nestimate with more than one receive adapter: the decoder's frame total\nminus what this adapter's chains counted, where the per-antenna counts\ninclude FEC parity frames and the decoder's lost count is data-only.\nExact (the decoder's own count) with a single receive adapter.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mac": {
+          "description": "The adapter's MAC address, `None` when it could not be read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "packets": {
+          "description": "Frames this adapter received since the receive chain started.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "role": {
+          "$ref": "#/$defs/AdapterRole"
+        },
+        "rssi_dbm": {
+          "description": "Average RSSI per receive chain over the last stats interval, in chain\norder. Empty when the adapter received nothing in that interval.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "tx_active": {
+          "description": "True for the adapter carrying the transmit lanes.",
+          "type": "boolean"
+        },
+        "usb_path": {
+          "description": "The USB device path (`1-1.2`), `None` when the adapter is not USB-backed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "verified": {
+          "description": "Monitor mode was set and read back on this adapter.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "iface",
+        "mac",
+        "usb_path",
+        "driver",
+        "role",
+        "antenna",
+        "tx_active",
+        "rssi_dbm",
+        "packets",
+        "lost",
+        "fec_rec",
+        "verified"
+      ],
+      "type": "object"
+    },
+    "RadioBlock": {
+      "description": "The `radio` block of `GET /api/status/full`, one shape from either end of\nthe link. Every field is always present; `null` means nothing measured or\nreported it, never a default. With no status view at all, `state` is\n`absent` and every other field is null.",
+      "properties": {
+        "acquireState": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "adapterChipset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "adapterInjectionOk": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "adapterUsbDegraded": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "adapterUsbSpeedMbps": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "adapters": {
+          "description": "Every adapter of a ground station's receive set; empty on a drone.",
+          "items": {
+            "$ref": "#/$defs/RadioAdapterReport"
+          },
+          "type": "array"
+        },
+        "adaptiveBitrateEnabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "autoPairEnabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "backend": {
+          "description": "The radio path: `kernel` or `userspace`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "band": {
+          "description": "The band of the live channel: `u-nii-1` or `u-nii-3`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bandwidthMhz": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bitrateKbps": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "channel": {
+          "description": "The channel the interface is on now.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "channelLocked": {
+          "description": "A verified return signal was heard.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "decryptErrors": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "driver": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fecK": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fecLost": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fecN": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fecRecovered": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "freqMhz": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "homeChannel": {
+          "description": "The rendezvous channel both ends start on.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "hopState": {
+          "description": "The hop supervisor: `idle`, `searching`, `locked` or `hopping`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "iface": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "linkDiag": {
+          "description": "Why the link carries nothing: `deaf`, `no_peer`, `mis_keyed`, `jammed`,\n`searching`, or `healthy`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "linkPreset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lossPercent": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "mcsIndex": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mcsLadderCap": {
+          "description": "The top rung the adaptive ladder may climb to.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "monitorActive": {
+          "description": "Monitor mode was set and read back. Null on the userspace path, which\nhas none.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "noiseDbm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "packetsAll": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "packetsLost": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "paired": {
+          "type": "boolean"
+        },
+        "pairedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pairedWithDeviceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peerWidths": {
+          "description": "The widths the peer advertised, bit 0..4 = 5/10/20/40/80 MHz.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phyMuted": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "pinnedRegion": {
+          "description": "The country `regPosture` pins.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "publicKeyFingerprint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reacquireKills": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "recommendedBitrateKbps": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "recommendedTierIdx": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "recommendedTierName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "regDomain": {
+          "description": "The regulatory domain in force on the host.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "regPosture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RadioRegPosture"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "regVerified": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "restartCount": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rfUnverified": {
+          "description": "The transmit counter advances while no return signal was heard.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "rssiDbm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rxSilentSeconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rxZombieKills": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "snrDb": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/RadioLinkState",
+          "description": "The link state. The writer's own word is forwarded even when this build\ndoes not know it, so a reader can show it instead of guessing."
+        },
+        "topology": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "txActive": {
+          "description": "Bytes are leaving the transmitter now. Null on an end that does not\nmeasure its transmitter (a ground station).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "txBytesPerS": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "txPowerDbm": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "txPowerMaxDbm": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "txVideoRecvqBytes": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "txVideoStallKills": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "txVideoStalled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "txZombieKills": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "validRxPacketsPerS": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "iface",
+        "driver",
+        "channel",
+        "freqMhz",
+        "bandwidthMhz",
+        "homeChannel",
+        "band",
+        "txPowerDbm",
+        "txPowerMaxDbm",
+        "topology",
+        "rssiDbm",
+        "snrDb",
+        "noiseDbm",
+        "bitrateKbps",
+        "fecRecovered",
+        "fecLost",
+        "packetsLost",
+        "packetsAll",
+        "decryptErrors",
+        "lossPercent",
+        "linkDiag",
+        "mcsIndex",
+        "mcsLadderCap",
+        "fecK",
+        "fecN",
+        "linkPreset",
+        "adaptiveBitrateEnabled",
+        "recommendedTierIdx",
+        "recommendedTierName",
+        "recommendedBitrateKbps",
+        "regPosture",
+        "pinnedRegion",
+        "regDomain",
+        "regVerified",
+        "txActive",
+        "monitorActive",
+        "hopState",
+        "rxSilentSeconds",
+        "rxZombieKills",
+        "validRxPacketsPerS",
+        "acquireState",
+        "channelLocked",
+        "rfUnverified",
+        "reacquireKills",
+        "paired",
+        "pairedWithDeviceId",
+        "pairedAt",
+        "publicKeyFingerprint",
+        "autoPairEnabled",
+        "txVideoStalled",
+        "txVideoStallKills",
+        "txVideoRecvqBytes",
+        "txZombieKills",
+        "txBytesPerS",
+        "restartCount",
+        "adapterChipset",
+        "adapterInjectionOk",
+        "adapterUsbSpeedMbps",
+        "adapterUsbDegraded",
+        "phyMuted",
+        "backend",
+        "peerWidths",
+        "adapters"
+      ],
+      "type": "object"
+    },
+    "RadioLinkState": {
+      "description": "The state of a node's WFB link: the `state` / `link_state` string of the\n`wfb-stats` sidecar and the `state` of the status radio block.",
+      "enum": [
+        "absent",
+        "disconnected",
+        "unpaired",
+        "auto_pairing",
+        "binding",
+        "connecting",
+        "searching",
+        "connected",
+        "degraded",
+        "rf_unverified",
+        "blocked_unpaired",
+        "no_injection",
+        "reg_blocked",
+        "no_adapter",
+        "stale"
+      ],
+      "type": "string"
+    },
+    "RadioRegMode": {
+      "description": "Whether the operator pinned an operating region.",
+      "enum": [
+        "unrestricted",
+        "region"
+      ],
+      "type": "string"
+    },
+    "RadioRegPosture": {
+      "description": "The posture both ends resolve from the same config, field for field.",
+      "properties": {
+        "domain": {
+          "description": "The pinned ISO 3166-1 alpha-2 country, null under `unrestricted`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/RadioRegMode"
+        },
+        "strict": {
+          "description": "Whether a domain that does not verify keeps the radio off the air.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode",
+        "domain",
+        "strict"
+      ],
+      "type": "object"
+    },
     "SystemHealth": {
       "description": "The host health block `/api/status` and `/api/status/full` carry. An\nunmeasured field is null, never `0.0`.",
       "properties": {
@@ -137,7 +793,9 @@
     "profile": {
       "type": "string"
     },
-    "radio": true,
+    "radio": {
+      "$ref": "#/$defs/RadioBlock"
+    },
     "relaySecretPresent": {
       "type": "boolean"
     },

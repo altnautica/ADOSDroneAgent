@@ -33,6 +33,9 @@ ados-control-plugins = { path = "../ados-control-plugins" }
 # FC setup wizards, the gimbal rate pad, the MAVLink camera and the AR scene
 # producer.
 ados-control-flight = { path = "../ados-control-flight" }
+# The vision model cache: the detector selection, the upload catalog and the
+# models plugins declare.
+ados-vision-models = { path = "../ados-vision-models" }
 ados-lora = { workspace = true }
 ados-rtcm = { workspace = true }
 ados-swarm = { workspace = true }

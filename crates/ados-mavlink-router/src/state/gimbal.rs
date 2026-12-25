@@ -15,6 +15,13 @@ pub struct Gimbal {
     pub at: std::time::Instant,
 }
 
+/// Whether `GIMBAL_DEVICE_ATTITUDE_STATUS.flags` put the yaw in the earth
+/// frame: `YAW_IN_EARTH_FRAME` (64), or `YAW_LOCK` (16) without
+/// `YAW_IN_VEHICLE_FRAME` (32).
+pub fn yaw_in_earth_frame(flags: u32) -> bool {
+    flags & 64 != 0 || (flags & 16 != 0 && flags & 32 == 0)
+}
+
 /// Pitch and yaw in degrees from a `[w, x, y, z]` quaternion (aerospace
 /// ZYX order), as GIMBAL_DEVICE_ATTITUDE_STATUS carries it.
 pub fn quat_pitch_yaw_deg(q: [f32; 4]) -> (f64, f64) {

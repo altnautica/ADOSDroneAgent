@@ -21,10 +21,12 @@
 //!   revoking one of its permissions (a plugin may feed pose or setpoints to
 //!   the flight controller, and a revoke takes effect at once);
 //! - body-scoped: `POST /api/v1/setup/apply` carrying a `profile`, `wfb`,
-//!   `network` or `regulatory` section, and `PUT /api/config` of a profile,
-//!   role, radio, regulatory or flight-controller link key (`mavlink.source`,
-//!   `serial_port`, `baud_rate`, `system_id`, `component_id`) or one that
-//!   turns `swarm.enabled` on (turning it off is always allowed), and
+//!   `network` or `regulatory` section; `PUT /api/config` of a profile, role,
+//!   radio, regulatory or flight-controller link key (`mavlink.source`,
+//!   `serial_port`, `baud_rate`, `system_id`, `component_id`), one that turns
+//!   `swarm.enabled` on (turning it off is not guarded), or any write whose
+//!   side effects would stop or restart a link-carrying unit (a dry run of the
+//!   write decides, so no key list has to follow the effects); and
 //!   `POST /api/video/config` carrying a link-tuning knob (FEC, MCS, preset,
 //!   link tier, adaptive switch).
 //!
@@ -58,6 +60,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
+use crate::routes::config_rw::drops_a_link;
 use ados_control_core::state::AppState;
 
 use ados_protocol::armed::judgement::VehicleArmed;
@@ -140,13 +143,16 @@ fn restart_drops_link(unit: &str) -> bool {
 
 /// Config keys whose write switches the profile or role, retunes the radio or
 /// its regulatory domain, or changes the flight-controller link (its transport,
-/// port, baud rate, or the agent's MAVLink identity on it).
+/// port, baud rate, or the agent's MAVLink identity on it). A key covers all
+/// that is under it. These take effect at a restart or in another process; a
+/// write that itself stops or restarts a unit is caught by its effects
+/// ([`drops_a_link`]).
 const GUARDED_CONFIG_KEYS: &[&str] = &[
     "agent.profile",
     "ground_station.role",
     "video.wfb.channel",
     "video.wfb.tx_power_dbm",
-    "video.wfb.mcs",
+    "video.wfb.mcs_index",
     "network.regulatory",
     "lora.region",
     "mavlink.source",
@@ -169,6 +175,16 @@ fn apply_body_is_guarded(body: &Value) -> bool {
 /// swarm layer hands an aircraft in guided flight to its velocity setpoints
 /// within seconds, while turning it off must work at any moment.
 const GUARDED_CONFIG_ENABLES: &[&str] = &["swarm.enabled"];
+
+/// Whether a config write touches `path` or anything under it.
+fn writes_under(body: &Value, path: &str) -> bool {
+    let names_a_child = body
+        .get("key")
+        .and_then(Value::as_str)
+        .and_then(|key| key.strip_prefix(path))
+        .is_some_and(|rest| rest.starts_with('.'));
+    names_a_child || written_at(body, path).is_some()
+}
 
 /// The value a config write puts at the dotted `path`: the write's own value
 /// when it names `path`, the nested one when it writes a parent object or (with
@@ -206,7 +222,7 @@ fn config_body_is_guarded(body: &Value) -> bool {
 fn config_write_is_guarded(body: &Value) -> bool {
     GUARDED_CONFIG_KEYS
         .iter()
-        .any(|path| written_at(body, path).is_some())
+        .any(|path| writes_under(body, path))
         || GUARDED_CONFIG_ENABLES
             .iter()
             .any(|path| written_at(body, path).is_some_and(turns_on))
@@ -237,6 +253,19 @@ fn body_rule(method: &str, path: &str) -> Option<fn(&Value) -> bool> {
         ("POST", "/api/video/config") => Some(video_config_body_is_guarded),
         _ => None,
     }
+}
+
+/// Whether the request is a config write, whose effects are judged too.
+fn is_config_write(method: &str, path: &str) -> bool {
+    method == "PUT" && trim_trailing_slash(path) == "/api/config"
+}
+
+/// [`drops_a_link`] off the reactor: it reads and parses the config.
+async fn config_write_drops_a_link(app: &AppState, body: Value) -> bool {
+    let config = app.pairing_paths.config.clone();
+    tokio::task::spawn_blocking(move || drops_a_link(&config, &body))
+        .await
+        .unwrap_or(true)
 }
 
 fn trim_trailing_slash(path: &str) -> &str {
@@ -394,6 +423,7 @@ pub async fn armed_guard(
     }
 
     let body_may_override = !BODY_FORCE_IS_NOT_THE_OVERRIDE.contains(&trim_trailing_slash(&path));
+    let config_write = is_config_write(method, &path);
     let (parts, body) = request.into_parts();
     let bytes = match axum::body::to_bytes(body, OVERRIDE_BODY_LIMIT).await {
         Ok(bytes) => bytes,
@@ -411,8 +441,15 @@ pub async fn armed_guard(
         (Some(_), None) => false,
         (None, _) => true,
     };
-    if rule_matches && !(body_may_override && body_forces(parsed.as_ref())) {
-        return armed_refusal();
+    if !(body_may_override && body_forces(parsed.as_ref())) {
+        let refused = rule_matches
+            || match parsed {
+                Some(body) if config_write => config_write_drops_a_link(&guard.app, body).await,
+                _ => false,
+            };
+        if refused {
+            return armed_refusal();
+        }
     }
     next.run(Request::from_parts(parts, Body::from(bytes)))
         .await

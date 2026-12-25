@@ -61,7 +61,7 @@ mod tests {
     fn sidecar() -> serde_json::Value {
         json!({
             "version": 2,
-            "state": "active",
+            "state": "connected",
             "interface": "wlan1",
             "adapters": [
                 {
@@ -147,7 +147,7 @@ mod tests {
         let path = dir.path().join(paths::WFB_STATS_JSON);
         std::fs::write(
             &path,
-            br#"{"version":1,"state":"active","interface":"wlan0"}"#,
+            br#"{"version":1,"state":"connected","interface":"wlan0"}"#,
         )
         .unwrap();
         let body = serde_json::to_value(adapters_body_from(&path, SystemTime::now())).unwrap();

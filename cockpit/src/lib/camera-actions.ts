@@ -115,28 +115,12 @@ export const AGENT_CAMERA_WRITE_BUDGET_MS = 1000 + 1200 * 3 + 8000;
  *  camera is still taking never reads as a failure. */
 export const CAMERA_WRITE_TIMEOUT_MS = AGENT_CAMERA_WRITE_BUDGET_MS + 3400;
 
-/** `apiFetch` cut off after `timeoutMs`; a cut-off request rejects with a
- *  `CameraTimeout`. */
-class CameraTimeout extends Error {}
-
-async function cameraFetch<T>(path: string, timeoutMs: number, opts: { method?: "POST"; body?: unknown } = {}): Promise<T> {
-  const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(new CameraTimeout()), timeoutMs);
-  try {
-    return await apiFetch<T>(path, { ...opts, signal: ac.signal });
-  } catch (e) {
-    throw ac.signal.aborted ? new CameraTimeout() : e;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** The vehicle's MAVLink cameras, or null when the list fails or times out;
  *  none in demo mode. */
 async function listMavCameras(): Promise<MavCamera[] | null> {
   if (isDemoMode()) return [];
   try {
-    const r = await cameraFetch<{ cameras?: MavCamera[] }>("/api/v1/camera/mavlink", CAMERA_LIST_TIMEOUT_MS);
+    const r = await apiFetch<{ cameras?: MavCamera[] }>("/api/v1/camera/mavlink", { timeoutMs: CAMERA_LIST_TIMEOUT_MS });
     return Array.isArray(r.cameras) ? r.cameras : [];
   } catch {
     return null;
@@ -191,8 +175,9 @@ export function mavResultText(result: string): string {
  *  else the result's name; a null `failKey` shows nothing. Never rejects. */
 async function mavCameraWrite(route: "capture" | "zoom", body: object, failKey: string | null): Promise<MavCameraReply | null> {
   try {
-    const r = await cameraFetch<MavCameraReply>(`/api/v1/camera/mavlink/${route}`, CAMERA_WRITE_TIMEOUT_MS, {
+    const r = await apiFetch<MavCameraReply>(`/api/v1/camera/mavlink/${route}`, {
       method: "POST",
+      timeoutMs: CAMERA_WRITE_TIMEOUT_MS,
       body,
     });
     // IN_PROGRESS is the camera still working on an accepted command, never
@@ -280,8 +265,9 @@ export function holdMavZoom(componentId: number, dir: 1 | -1): () => void {
   const keepalive = setInterval(() => {
     // A 409 (the zoom already stopped) or a lost keepalive needs nothing:
     // the release's stop and the agent's deadman cover both.
-    void cameraFetch(`/api/v1/camera/mavlink/zoom`, CAMERA_WRITE_TIMEOUT_MS, {
+    void apiFetch(`/api/v1/camera/mavlink/zoom`, {
       method: "POST",
+      timeoutMs: CAMERA_WRITE_TIMEOUT_MS,
       body: { component_id: componentId, type: "continuous", value: dir, keepalive: true },
     }).catch(() => undefined);
   }, ZOOM_KEEPALIVE_MS);

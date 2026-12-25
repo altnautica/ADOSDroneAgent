@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import struct
+import sys
 
 import msgpack
 import pytest
@@ -514,6 +515,52 @@ async def test_server_returns_error_for_unknown_op(unix_socket_dir):
     writer.close()
     await writer.wait_closed()
     await _stop_server(serve_task)
+
+
+_STUCK_SIDECAR = """
+import asyncio, sys, time
+from ados.services.vision import sidecar_protocol as proto
+
+class Log:
+    def __getattr__(self, _):
+        return lambda *a, **k: None
+
+class Backend:
+    def load_model(self, req):
+        time.sleep(0.4)
+        return proto.ok_response()
+    def infer(self, req):
+        time.sleep(60)
+
+server = proto.SidecarServer(sys.argv[1], Backend(), Log(), run_deadline_s=0.2, load_deadline_s=30)
+asyncio.run(server.serve_forever())
+"""
+
+
+@pytest.mark.posix
+@pytest.mark.asyncio
+async def test_a_stuck_inference_ends_the_process_and_a_slow_load_does_not(unix_socket_dir):
+    sock = unix_socket_dir / "vision-stuck.sock"
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", _STUCK_SIDECAR, str(sock), stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        for _ in range(1000):
+            if sock.exists():
+                break
+            await asyncio.sleep(0.01)
+        reader, writer = await asyncio.open_unix_connection(path=str(sock))
+        load = LoadModelRequest("m", "/p.rknn", 320, 320, "rgb24")
+        await proto.write_message(writer, load.to_dict())
+        assert (await proto.read_message(reader))["status"] == proto.STATUS_OK
+        infer = InferRequest("m", b"\x00", 1, 1, "rgb24")
+        await proto.write_message(writer, infer.to_dict())
+        _, err = await asyncio.wait_for(proc.communicate(), timeout=20)
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+    assert proc.returncode == 1
+    assert b"infer" in err, "the journal names the stuck call"
 
 
 async def _stop_server(serve_task: asyncio.Task) -> None:

@@ -737,7 +737,7 @@ fn the_pilot_panel_on_a_mission_with_the_link_lost() {
     frame["link_loss_in_s"] = json!(3.4);
     frame["link_loss_action"] = json!("land");
     frame["agl_m"] = json!(8.4);
-    frame["agl_source"] = json!("home");
+    frame["agl_source"] = json!("ekf");
     frame["readiness"] = json!([]);
     frame["statustext"] = json!([
         {"severity": 4, "text": "EKF3 IMU0 yaw inconsistent", "age_ms": 900},

@@ -27,7 +27,7 @@ import { forcingView, layerFlag } from "@/lib/cockpit-view";
 import { layerFrames } from "@/lib/layer-frames";
 import { isDemoMode } from "@/lib/utils";
 import { cn } from "@ados/web-shared/ui/cn.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import { fmtDistance } from "@ados/web-shared/hud/format.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { DEPTH_RANGES, DEPTH_STYLES, useCockpitViewStore } from "@/stores/cockpit-view-store";
@@ -61,7 +61,7 @@ function ModelPicker() {
   useEffect(() => {
     if (isDemoMode()) return;
     const ac = new AbortController();
-    apiFetch<ModelsList>("/api/vision/models", { signal: ac.signal }).then(setList, () => undefined);
+    apiFetch<ModelsList>("/api/vision/models", { signal: ac.signal, timeoutMs: SLOW_TIMEOUT_MS }).then(setList, () => undefined);
     return () => ac.abort();
   }, []);
   if (!list) return null;
@@ -78,7 +78,7 @@ function ModelPicker() {
     }
     setBusy(true);
     setErr(null);
-    apiFetch<{ model_id: string | null }>("/api/vision/detector", { method: "PUT", body: { model_id: id } }).then(
+    apiFetch<{ model_id: string | null }>("/api/vision/detector", { method: "PUT", timeoutMs: SLOW_TIMEOUT_MS, body: { model_id: id } }).then(
       (r) => {
         setList({ ...list, active: r.model_id });
         setArmed(null);

@@ -619,5 +619,86 @@
     "expected": {
       "text": "Set the vehicle's outer radius (props, guards or cage) for the confined profile"
     }
+  },
+  {
+    "name": "firmware_unsupported",
+    "input": {
+      "code": "firmware_unsupported"
+    },
+    "expected": {
+      "text": "ADOS Pilot flies ArduPilot only; fly with the flight controller's own modes"
+    }
+  },
+  {
+    "name": "operator_hold",
+    "input": {
+      "code": "operator_hold"
+    },
+    "expected": {
+      "text": "The operator took control; start the skill again, or resume the swarm, to give it back"
+    }
+  },
+  {
+    "name": "aircraft_near",
+    "input": {
+      "code": "aircraft_near"
+    },
+    "expected": {
+      "text": "Another aircraft of the swarm is too close; wait until it has moved away"
+    }
+  },
+  {
+    "name": "person_near",
+    "input": {
+      "code": "person_near"
+    },
+    "expected": {
+      "text": "A person is too close; wait until the area is clear"
+    }
+  },
+  {
+    "name": "swarm_motion_locked",
+    "input": {
+      "code": "swarm_motion_locked"
+    },
+    "expected": {
+      "text": "Formation and flocking are locked while experimental; the swarm holds position"
+    }
+  },
+  {
+    "name": "no_obstacle_data",
+    "input": {
+      "code": "no_obstacle_data"
+    },
+    "expected": {
+      "text": "No obstacle sensor data: restore the sensor, or set avoidance to Off to go without it"
+    }
+  },
+  {
+    "name": "tracker_off",
+    "input": {
+      "code": "tracker_off"
+    },
+    "expected": {
+      "text": "Object tracking is off: turn it on in the vision settings"
+    }
+  },
+  {
+    "name": "track_gone",
+    "input": {
+      "code": "track_gone"
+    },
+    "expected": {
+      "text": "Target moved, pick again"
+    }
+  },
+  {
+    "name": "camera_uncalibrated",
+    "input": {
+      "code": "camera_uncalibrated"
+    },
+    "expected": {
+      "text": "Camera not calibrated: set its field of view and mount pitch"
+    }
   }
 ]

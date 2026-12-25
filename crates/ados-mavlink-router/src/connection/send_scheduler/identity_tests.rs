@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use ados_protocol::mavlink::ardupilotmega::{MavAutopilot, MavCmd, MavMessage};
 
-use super::tests::CapturingWriter;
+use super::rates::STREAM_GROUPS;
+use super::tests::{tick_streams_out, CapturingWriter};
 use super::*;
 use crate::config::MavlinkConfig;
 use crate::param_cache::ParamCache;
@@ -91,7 +92,7 @@ async fn an_fc_on_sysid_2_gets_the_streams_addressed_to_it_at_once() {
     // back to the cadence.
     *conn.sched.last_stream_req.lock().unwrap() = Some(Instant::now());
     conn.latch_fc_identity(2, 1);
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
     let reqs = written(&rx);
     let intervals = reqs
         .iter()
@@ -109,14 +110,14 @@ async fn an_fc_on_sysid_2_gets_the_streams_addressed_to_it_at_once() {
 async fn an_identity_change_re_sends_the_streams_to_the_new_fc() {
     let (conn, rx) = link("drone", false).await;
     conn.latch_fc_identity(1, 1);
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
     assert!(all_to(&written(&rx), (1, 1)));
     // Inside the cadence, same FC: nothing.
     conn.tick_streams().await;
     assert!(written(&rx).is_empty());
     // Another FC identity: the whole table again, at once, to it.
     conn.latch_fc_identity(3, 1);
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
     let reqs = written(&rx);
     assert_eq!(reqs.len(), stream_rates("drone", false).len(), "{reqs:?}");
     assert!(all_to(&reqs, (3, 1)), "{reqs:?}");

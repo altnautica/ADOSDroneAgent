@@ -88,9 +88,21 @@ pub fn recorder() -> Arc<GroundStationRecorder> {
         .clone()
 }
 
-/// The `(recording, current_filename)` pair BOTH ground-station surfaces report:
-/// the `/status` recording legs and the `/recording/list` envelope, derived from
-/// the one live recorder this module owns.
+/// What the recorder is doing, as every surface that reports it says it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RecordingView {
+    /// The operator asked for a recording and has not stopped it.
+    pub recording: bool,
+    /// Video is being written right now. False while a wanted recording waits
+    /// for the stream to come back or for free space.
+    pub capturing: bool,
+    /// The recording's file, only while `recording`.
+    pub current_filename: Option<String>,
+}
+
+/// The [`RecordingView`] BOTH ground-station surfaces report: the `/status`
+/// recording legs and the `/recording/list` envelope, derived from the one live
+/// recorder this module owns.
 ///
 /// ONE derivation, deliberately. The listing route hardcoded `recording: false`
 /// on the stated grounds that the front has no in-process recorder — the same
@@ -108,11 +120,15 @@ pub fn recorder() -> Arc<GroundStationRecorder> {
 /// `current_path` after a stop (the stop reply needs it), so forwarding it
 /// unconditionally would render the last completed capture as if it were still
 /// running — the same class of frozen reading an honest surface must never show.
-pub async fn recording_view(recorder: &GroundStationRecorder) -> (bool, Option<String>) {
+pub async fn recording_view(recorder: &GroundStationRecorder) -> RecordingView {
     if !recorder.is_active().await {
-        return (false, None);
+        return RecordingView::default();
     }
-    (true, recorder.current_filename().await)
+    RecordingView {
+        recording: true,
+        capturing: recorder.is_capturing().await,
+        current_filename: recorder.current_filename().await,
+    }
 }
 
 // ---------------------------------------------------------------------------

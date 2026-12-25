@@ -39,11 +39,11 @@ describe("the bottom row's AGL against a stalled pilot", () => {
   });
 
   it("dims to a dash once the pilot frame is stale_after_ms old", () => {
-    expect(rowAgl(pilot(1000), { aglM: 9, aglSource: "baro" }, 1000 + CHIP_STALE_AFTER_MS)).toEqual({ m: null, mark: null, stale: true });
+    expect(rowAgl(pilot(1000), { aglM: 9, aglSource: "ekf" }, 1000 + CHIP_STALE_AFTER_MS)).toEqual({ m: null, mark: null, stale: true });
   });
 
   it("falls back to the follow kind only when no pilot runs", () => {
-    expect(rowAgl(null, { aglM: 9, aglSource: "baro" }, 5000)).toEqual({ m: 9, mark: "BARO", stale: false });
+    expect(rowAgl(null, { aglM: 9, aglSource: "ekf" }, 5000)).toEqual({ m: 9, mark: "ekf", stale: false });
   });
 });
 

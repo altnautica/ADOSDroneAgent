@@ -1,4 +1,9 @@
+use ados_protocol::mavlink::IFLAG_SIGNED;
+use ados_protocol::mavlink_signing::HASH_LEN;
+
 use super::*;
+
+mod held_key;
 
 #[test]
 fn disable_clears_the_fc_the_caller_names() {
@@ -268,7 +273,7 @@ fn sign(mut frame: Vec<u8>, key: &[u8]) -> Vec<u8> {
         .chain_update(key)
         .chain_update(&frame)
         .finalize();
-    frame.extend_from_slice(&digest[..V2_SIGNATURE_LEN]);
+    frame.extend_from_slice(&digest[..HASH_LEN]);
     frame
 }
 
@@ -278,7 +283,7 @@ fn enroll_body(key: &[u8]) -> EnrollRequest {
         link_id: 0,
         target_system: Some(1),
         target_component: Some(1),
-        agent_holds_key: false,
+        agent_holds_key: None,
     }
 }
 
@@ -374,7 +379,7 @@ async fn enroll_with_fc_disconnected_is_a_503() {
         link_id: 0,
         target_system: Some(1),
         target_component: Some(1),
-        agent_holds_key: false,
+        agent_holds_key: None,
     };
     let resp = enroll_fc(State(state), Json(body)).await.into_response();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -392,7 +397,7 @@ async fn enroll_with_a_bad_key_is_a_400_with_the_parse_message() {
         link_id: 0,
         target_system: Some(1),
         target_component: Some(1),
-        agent_holds_key: false,
+        agent_holds_key: None,
     };
     let resp = enroll_fc(State(state), Json(body)).await.into_response();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
@@ -414,7 +419,7 @@ async fn enroll_with_an_absent_socket_is_the_link_unavailable_503() {
         link_id: 0,
         target_system: Some(1),
         target_component: Some(1),
-        agent_holds_key: false,
+        agent_holds_key: None,
     };
     let resp = enroll_fc(State(state), Json(body)).await.into_response();
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -503,60 +508,6 @@ async fn disable_with_an_absent_socket_is_the_link_unavailable_503() {
         body_json(resp).await,
         json!({ "detail": "MAVLink command link unavailable" })
     );
-}
-
-/// Enrol with `agent_holds_key` against a config with `agent_signing` set
-/// to `flag`; returns the response body and the key file path.
-async fn enroll_holding(flag: bool, key: &[u8]) -> (Value, std::path::PathBuf, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-        dir.path().join("config.yaml"),
-        format!("mavlink:\n  agent_signing: {flag}\n"),
-    )
-    .unwrap();
-    let sock = dir.path().join("mavlink.sock");
-    let server = fake_router(UnixListener::bind(&sock).unwrap(), 2, vec![]);
-    let state = state_with_mavlink(sock, true);
-    let mut body = enroll_body(key);
-    body.agent_holds_key = true;
-    let resp = enroll_fc(State(state), Json(body)).await.into_response();
-    server.await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    let path = dir.path().join(AGENT_KEY_FILE);
-    (body_json(resp).await, path, dir)
-}
-
-#[tokio::test]
-async fn enroll_with_agent_holds_key_writes_0600() {
-    use std::os::unix::fs::PermissionsExt;
-    let key: Vec<u8> = (100u8..132).collect();
-    let (value, path, _dir) = enroll_holding(true, &key).await;
-    assert_eq!(value["agent_holds_key"], json!(true));
-    assert_eq!(std::fs::read(&path).unwrap(), key);
-    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600);
-}
-
-#[tokio::test]
-async fn enroll_with_agent_signing_off_does_not_store_the_key() {
-    let (value, path, _dir) = enroll_holding(false, &[9u8; 32]).await;
-    assert_eq!(value["agent_holds_key"], json!(false));
-    assert!(!path.exists());
-}
-
-#[tokio::test]
-async fn disable_deletes_the_agent_held_key() {
-    let dir = tempfile::tempdir().unwrap();
-    let key_path = dir.path().join(AGENT_KEY_FILE);
-    std::fs::write(&key_path, [5u8; 32]).unwrap();
-    let sock = dir.path().join("mavlink.sock");
-    let server = fake_router(UnixListener::bind(&sock).unwrap(), 1, vec![fc_heartbeat(1)]);
-    let resp = disable_on_fc(State(state_with_mavlink(sock, true)), None)
-        .await
-        .into_response();
-    server.await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    assert!(!key_path.exists());
 }
 
 /// Read an axum response body into a JSON Value for the parity asserts.

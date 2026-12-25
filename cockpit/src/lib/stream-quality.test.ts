@@ -87,6 +87,7 @@ describe("the Feed's hero hold", () => {
       method: "POST",
       body: { profile: "hero", holder: FEED_HOLDER, lease_s: HERO_LEASE_S },
       skipAuthSignal: true,
+      timeoutMs: 12_000,
     });
     await advance(HERO_RENEW_MS);
     expect(requests(FEED_HOLDER)).toEqual(["POST", "POST"]);

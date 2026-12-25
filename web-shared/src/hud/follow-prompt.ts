@@ -6,19 +6,20 @@
  * (cockpit, kiosk, dashboard, Mission Control, Android, the TUI) renders the
  * same rule; `fixtures/follow-prompt-cases.json` is the shared test table.
  *
- * Action transport: `resume` writes `operator_resume_seq + 1` to the follow-me
- * config; `redesignate` is the click-a-box designate flow; `rth` and `land` go
- * to the pilot; `stop` writes `active = false`.
+ * Action transport: `confirm` designates the candidate the follow found
+ * (`candidate_track_id`); `resume` writes `operator_resume_seq + 1` to the
+ * follow-me config; `redesignate` is the click-a-box designate flow; `rth` and
+ * `land` go to the pilot; `stop` writes `active = false`.
  *
  * @license GPL-3.0-only
  */
 
 import type { FollowState } from "./nav-types";
 
-export type FollowPromptAction = "resume" | "redesignate" | "rth" | "land" | "stop";
+export type FollowPromptAction = "confirm" | "resume" | "redesignate" | "rth" | "land" | "stop";
 
 /** Every action, in the order a prompt lists them. */
-export const FOLLOW_PROMPT_ACTIONS: readonly FollowPromptAction[] = ["resume", "redesignate", "rth", "land", "stop"];
+export const FOLLOW_PROMPT_ACTIONS: readonly FollowPromptAction[] = ["confirm", "resume", "redesignate", "rth", "land", "stop"];
 
 export interface FollowPrompt {
   titleKey: "follow.prompt.await_title";
@@ -34,6 +35,7 @@ const BODY: Readonly<Record<string, FollowPrompt["bodyKey"]>> = {
   "predictive-search-off": "follow.prompt.await_body.predictive_search_off",
   "no-range": "follow.prompt.await_body.no_range",
   "camera-lost": "follow.prompt.await_body.camera_lost",
+  "confirm-subject": "follow.prompt.await_body.confirm_subject",
 };
 
 /** Hold reasons a resumed search cannot work from: no prediction left
@@ -45,14 +47,16 @@ const NO_RESUME: readonly string[] = ["no-range", "camera-lost"];
  * `holding-await-operator`. Resume is not offered in strict re-acquire (a
  * resumed search gives up again at once), when there is no prediction left
  * to search from (`no-range`), nor while the follow camera sends no frames
- * (`camera-lost`).
+ * (`camera-lost`). Confirm is offered only while the follow names a likely
+ * match with its box.
  */
 export function followPrompt(s: FollowState): FollowPrompt | null {
   if (s.phase !== "holding-await-operator") return null;
   const canResume = s.reacquireMode !== "strict" && !NO_RESUME.includes(s.holdReason ?? "");
+  const canConfirm = s.holdReason === "confirm-subject" && s.candidateTrackId !== null && s.candidateBbox !== null;
   return {
     titleKey: "follow.prompt.await_title",
     bodyKey: BODY[s.holdReason ?? ""] ?? "follow.prompt.await_body.lock_lost",
-    actions: canResume ? FOLLOW_PROMPT_ACTIONS : FOLLOW_PROMPT_ACTIONS.filter((a) => a !== "resume"),
+    actions: FOLLOW_PROMPT_ACTIONS.filter((a) => (a === "resume" ? canResume : a === "confirm" ? canConfirm : true)),
   };
 }

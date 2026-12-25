@@ -119,7 +119,7 @@ mod tests {
     use super::*;
 
     fn live(rssi: f64) -> Value {
-        json!({"state": "active", "packets_received": 339, "rssi_dbm": rssi, "snr_db": 20.0,
+        json!({"state": "connected", "packets_received": 339, "rssi_dbm": rssi, "snr_db": 20.0,
                "loss_percent": 0.5, "bitrate_kbps": 8000})
     }
 
@@ -141,7 +141,10 @@ mod tests {
         let mut ring = LinkHistory::default();
         let t0 = 1_000_000_000_000;
         ring.push(t0, &live(-50.0));
-        ring.push(t0 + 1, &json!({"state": "active", "packets_received": 0}));
+        ring.push(
+            t0 + 1,
+            &json!({"state": "connected", "packets_received": 0}),
+        );
         ring.push(t0 + 2, &json!({"state": "stale", "packets_received": 10}));
         assert_eq!(ring.window(t0 + 3, 60)["count"], json!(1));
         // Past the window the sample is out of a 60 s read, and past the ring's

@@ -31,6 +31,8 @@ import type { DesignatedRef } from "@ados/web-shared/hud/target-state.ts";
 export interface Stamped<T> {
   data: T;
   at: number;
+  /** The drone's own stamp, when the frame carries one. */
+  tsMs?: number;
 }
 
 /** A parsed nav-stream frame. */
@@ -40,7 +42,7 @@ export type NavFrame =
   | { kind: "nav"; data: NavState }
   | { kind: "follow"; data: FollowState }
   | { kind: "map"; data: MapStatus }
-  | { kind: "follow_event"; data: FollowEvent }
+  | { kind: "follow_event"; data: FollowEvent; tsMs?: number }
   | { kind: "pilot"; data: PilotState; raw: unknown };
 
 export type NavLinkState = "idle" | "connected" | "reconnecting" | "closed";
@@ -109,9 +111,10 @@ const EMPTY = {
  * it on the agent); a `follow.lost` that holds for the operator keeps the
  * designation (searching again seeks the same subject; picking a target
  * replaces it), and any other `follow.lost` or a `follow.stopped` clears it.
+ * An event a status poll serves again (the same drone stamp) changes nothing.
  */
 export function reduceNavFrame(
-  s: Pick<NavStreamState, "trail" | "designated">,
+  s: Pick<NavStreamState, "trail" | "designated"> & Partial<Pick<NavStreamState, "event">>,
   frame: NavFrame,
   at: number,
 ): Partial<NavStreamState> {
@@ -132,13 +135,14 @@ export function reduceNavFrame(
     case "pilot":
       return { pilot: { data: frame.data, at }, pilotRaw: frame.raw };
     case "follow_event": {
-      const ev = frame.data;
-      if (ev.topic === "follow.reacquired") {
-        const designated = s.designated ? { ...s.designated, trackId: ev.trackId } : s.designated;
-        return { event: { data: ev, at }, designated };
+      const { data, tsMs } = frame;
+      if (tsMs !== undefined && s.event?.tsMs === tsMs) return {};
+      const event = { data, at, ...(tsMs !== undefined ? { tsMs } : {}) };
+      if (data.topic === "follow.reacquired") {
+        return { event, designated: s.designated ? { ...s.designated, trackId: data.trackId } : s.designated };
       }
-      if (ev.topic === "follow.lost" && ev.awaitingOperator) return { event: { data: ev, at } };
-      return { event: { data: ev, at }, designated: null };
+      if (data.topic === "follow.lost" && data.awaitingOperator) return { event };
+      return { event, designated: null };
     }
   }
 }

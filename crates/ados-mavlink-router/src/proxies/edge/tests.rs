@@ -1,5 +1,45 @@
 use super::*;
 
+/// A client's frames that find no flight controller are counted against the
+/// edge they came in on, frame by frame.
+#[tokio::test]
+async fn client_frames_without_a_flight_controller_are_counted() {
+    use crate::config::MavlinkConfig;
+    use crate::param_cache::ParamCache;
+    use crate::state::VehicleState;
+    use ados_protocol::mavlink::ardupilotmega::{MavMessage, PARAM_REQUEST_LIST_DATA};
+    use ados_protocol::mavlink::{serialize_v2, MavHeader};
+    use tokio::sync::Mutex;
+
+    let dir = tempfile::tempdir().unwrap();
+    let fc = FcConnection::new(
+        MavlinkConfig::default(),
+        Arc::new(Mutex::new(VehicleState::default())),
+        Arc::new(Mutex::new(ParamCache::new(dir.path().join("params.json")))),
+    );
+    let header = MavHeader {
+        system_id: 255,
+        component_id: 190,
+        sequence: 0,
+    };
+    let request = MavMessage::PARAM_REQUEST_LIST(PARAM_REQUEST_LIST_DATA {
+        target_system: 1,
+        target_component: 1,
+    });
+    let frame = serialize_v2(header, &request).unwrap();
+    let mut framer = ClientFramer::default();
+    let link = ClientLink {
+        edge: Edge::Tcp,
+        origin: ClientOrigin::Trusted,
+        ep: None,
+        id: crate::follow_beacon::LinkId::Tcp(1),
+    };
+    forward_client_bytes(&fc, &mut framer, &[frame.clone(), frame].concat(), link).await;
+    let counts = fc.undelivered().to_value();
+    assert_eq!(counts["tcp"], 2);
+    assert_eq!(counts["ws"], 0);
+}
+
 #[test]
 fn udp_refused_peer_one_warn() {
     let mut cache = UdpVerdicts::new(Duration::from_secs(2), 64);

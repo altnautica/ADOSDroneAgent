@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use ados_protocol::pairing_posture::Access;
 
 use crate::connection::{ClientFramer, ClientOrigin, FcConnection};
+use crate::edge_counts::Edge;
 
 pub(super) use ados_protocol::ipc::supervise::{bind_until, AcceptErrors};
 
@@ -66,33 +67,47 @@ impl Drop for ListeningGuard {
     }
 }
 
+/// The client connection [`forward_client_bytes`] writes for.
+pub(super) struct ClientLink<'a> {
+    /// The edge its undelivered frames are counted against.
+    pub(super) edge: Edge,
+    pub(super) origin: ClientOrigin,
+    /// Its route endpoint, with route-aware forwarding on.
+    pub(super) ep: Option<&'a crate::routing::Endpoint>,
+    /// The router's id for the connection: its follow beacons are judged as
+    /// coming from it.
+    pub(super) id: crate::follow_beacon::LinkId,
+}
+
 /// Forward a client's bytes toward the FC: whole frames only, batched, for a
 /// MAVLink FC; raw for an MSP FC, which does not speak MAVLink. With
-/// route-aware forwarding on, `ep` names the client: each batch is learned
-/// and handed to the other clients. `link` is the router's id for this
-/// connection: each batch's follow beacons are judged as coming from it.
+/// route-aware forwarding on, each batch is learned and handed to the other
+/// clients.
 pub(super) async fn forward_client_bytes(
     fc: &FcConnection,
     framer: &mut ClientFramer,
     data: &[u8],
-    origin: ClientOrigin,
-    ep: Option<&crate::routing::Endpoint>,
-    link: crate::follow_beacon::LinkId,
+    link: ClientLink<'_>,
 ) {
+    let caller = (link.origin, link.id);
     if fc.is_msp_fc() {
-        let _ = fc.send_client_bytes(data, origin, None).await;
+        if !fc.send_client_bytes(data, caller, None).await {
+            fc.note_undelivered(link.edge, data);
+        }
         return;
     }
     let beacon = crate::follow_beacon::BeaconLink {
-        origin: crate::follow_beacon::Origin::of_proxy(origin),
-        id: link,
+        origin: crate::follow_beacon::Origin::of_proxy(link.origin),
+        id: link.id,
     };
     for batch in framer.push(data) {
         crate::follow_beacon::observe(beacon, &batch, fc.clock().now_ns());
-        if let Some(ep) = ep {
+        if let Some(ep) = link.ep {
             fc.routes().ingress(ep, &batch);
         }
-        let _ = fc.send_client_bytes(&batch, origin, None).await;
+        if !fc.send_client_bytes(&batch, caller, None).await {
+            fc.note_undelivered(link.edge, &batch);
+        }
     }
 }
 

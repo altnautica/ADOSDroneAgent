@@ -45,6 +45,7 @@ async fn harness(granted: &[&str]) -> Harness {
                 mesh_role: dir.path().join("mesh-role"),
                 board_sidecar: dir.path().join("board.json"),
                 camera_state: dir.path().join("camera-state.json"),
+                pairing_json: dir.path().join("pairing.json"),
             }),
     );
     let server = PluginIpcServer::new(dir.path(), issuer.clone(), Arc::new(EventBus::new()), host);

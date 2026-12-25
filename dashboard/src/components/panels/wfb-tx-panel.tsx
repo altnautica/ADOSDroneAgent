@@ -13,7 +13,7 @@ import { useWfb, WFB_POLL_MS } from "@/hooks/use-wfb";
 import { liveData } from "@ados/web-shared/ui/freshness.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 import { radioPathLabel } from "@ados/web-shared/radio-path.ts";
-import { wfbStale, wfbStateBadge } from "@/lib/wfb-state";
+import { wfbAdapterMissing, wfbStale, wfbStateBadge } from "@/lib/wfb-state";
 import { fmtBitrate, fmtNum } from "@ados/web-shared/format.ts";
 import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
 
@@ -38,8 +38,7 @@ export function WfbTxPanel() {
   const bitrate = w?.bitrate_kbps ?? null;
   const restarts = w?.restart_count ?? 0;
 
-  const adapterMissing =
-    state === "disabled" || (state === "error" && !iface);
+  const adapterMissing = wfbAdapterMissing(state);
 
   const badge = wfbStateBadge(state);
 

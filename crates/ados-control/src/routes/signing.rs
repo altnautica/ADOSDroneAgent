@@ -1,6 +1,6 @@
 //! MAVLink v2 signing capability + state read routes.
 //!
-//! The agent never holds a signing key. These read routes let the GCS detect
+//! These read routes let the GCS detect
 //! whether the connected FC supports MAVLink v2 signing and read the
 //! observational signed-frame counters. Capability reads the vehicle-state
 //! snapshot the MAVLink service publishes on `/run/ados/state.sock` (held by the
@@ -12,23 +12,24 @@
 //!   exposes no `SIGNING_*` parameter, so support is decided by the autopilot
 //!   family, not by the param tree. Any other firmware reports unsupported with a
 //!   specific reason enum.
-//! - **`/api/mavlink/signing/counters`** reports signed-frame counters. The agent
-//!   validates nothing (it holds no key); the counters would only confirm signed
-//!   frames are transiting. No process on the node observes frames for signing
-//!   today, so nothing is measured and the route says so: `observed: false` with
-//!   every count `null`. A zero would read as "measured, and no signed frame was
-//!   seen", which is a different and usually false claim.
+//! - **`/api/mavlink/signing/counters`** reports signed-frame counters. No
+//!   process on the node counts signed frames, so nothing is measured and the
+//!   route says so: `observed: false` with every count `null`. A zero would read
+//!   as "measured, and no signed frame was seen", which is a different and
+//!   usually false claim.
 //!
 //! There is no signing-enforcement flag to read or set: ArduPilot has no
 //! `SIGNING_*` parameter. Once its store holds a key it rejects unsigned traffic
 //! on every link but channel 0 (normally USB), and it reports nothing about it.
 //!
-//! The agent never signs, so once the FC holds a key, the agent's own frames
-//! (stream-rate requests, the parameter sweep, swarm setpoints) are dropped on
-//! any link but channel 0. Capability carries the MAVLink service's
-//! `agent_commands_unsigned_rejected_risk` observation for that case: `true`
-//! when the FC answers signed on a serial link other than its USB port,
-//! `false` when it does not, `null` when there is no serial link to judge.
+//! The agent's own frames (stream-rate requests, the parameter sweep, swarm
+//! setpoints, the commands this front and the pilot send) are signed only while
+//! the node holds the key (`mavlink.agent_signing`); otherwise an FC that holds
+//! one drops them on any link but channel 0. Capability carries the MAVLink
+//! service's `agent_commands_unsigned_rejected_risk` observation for that case:
+//! `true` when the FC answers signed on a serial link other than its USB port
+//! and the node does not hold that key, `false` when not, `null` when there is
+//! no serial link to judge.
 //!
 //! With no agent running (an empty snapshot), capability reports
 //! `fc_not_connected` and counters report unmeasured, each a valid,

@@ -1,22 +1,17 @@
 //! Helpers for the LAN and Unix edges: request keying, the canonical request
-//! target, the proxied-WebSocket scope table, the unreadable-config refusal,
-//! the live CORS allow-list and the Unix-edge on-box stamp.
+//! target, the proxied-WebSocket scope table, the unreadable-config refusal
+//! and the Unix-edge on-box stamp.
 
 use std::fmt::Write as _;
 use std::net::IpAddr;
-use std::sync::Arc;
 
 use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use tower_http::cors::AllowOrigin;
 
 use crate::auth::PeerKey;
-use crate::config::default_cors_origins;
-use crate::security_state::{
-    SecurityState, SecurityView, CONFIG_UNREADABLE_CODE, CONFIG_UNREADABLE_MESSAGE,
-};
+use crate::security_state::{CONFIG_UNREADABLE_CODE, CONFIG_UNREADABLE_MESSAGE};
 
 use super::ONBOX_HEADER;
 
@@ -100,47 +95,6 @@ pub(super) fn proxied_ws_scope(path: &str) -> Option<&'static str> {
         .map(|(_, scope)| *scope)
 }
 
-/// The CORS allow-list read per request from the live security posture, so a
-/// `security.api.cors_origins*` write applies without a restart. While the
-/// config is unreadable only the default origins are allowed. A page served
-/// over HTTPS from a tailnet name ([`is_tailnet_origin`]) is allowed too: an
-/// operator may serve Mission Control from their own tailnet.
-pub(super) fn live_cors_origins(security: Arc<SecurityState>) -> AllowOrigin {
-    AllowOrigin::predicate(move |origin: &HeaderValue, _parts| {
-        if origin.to_str().is_ok_and(is_tailnet_origin) {
-            return true;
-        }
-        let allowed = match security.current() {
-            SecurityView::Known(cfg) => cfg.security.api.effective_cors_origins(),
-            SecurityView::Unreadable => default_cors_origins(),
-        };
-        allowed.iter().any(|o| o.as_bytes() == origin.as_bytes())
-    })
-}
-
-/// Whether `origin` is an HTTPS origin on a Tailscale name: `https://`, then
-/// one or more lowercase DNS labels ending in `.ts.net`, then an optional port.
-/// The Python half allows the same origins (`TAILNET_ORIGIN_REGEX`).
-pub(crate) fn is_tailnet_origin(origin: &str) -> bool {
-    let Some(rest) = origin.strip_prefix("https://") else {
-        return false;
-    };
-    let host = match rest.rsplit_once(':') {
-        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,
-        _ => rest,
-    };
-    let Some(name) = host.strip_suffix(".ts.net") else {
-        return false;
-    };
-    !name.is_empty()
-        && name.split('.').all(|label| {
-            !label.is_empty()
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
-}
-
 /// The Unix-edge middleware: every caller on the operator socket is on-box, so
 /// any client-supplied `x-ados-onbox` is replaced with `1`. The residual
 /// WebSocket auth then extends the same on-box trust the native routes do.
@@ -192,27 +146,5 @@ mod tests {
             assert_eq!(proxied_ws_scope(path), Some(*scope));
         }
         assert_eq!(proxied_ws_scope("/api/status"), None);
-    }
-
-    #[test]
-    fn https_tailnet_origins_are_recognised() {
-        for ok in [
-            "https://drone-1.example-tailnet.ts.net",
-            "https://gcs.example-tailnet.ts.net:8443",
-        ] {
-            assert!(is_tailnet_origin(ok), "{ok}");
-        }
-        for bad in [
-            "http://drone-1.example-tailnet.ts.net",
-            "https://ts.net",
-            "https://.ts.net",
-            "https://drone-1.example-tailnet.ts.net.example.com",
-            "https://example.com",
-            "https://drone_1.example-tailnet.ts.net",
-            "https://drone-1.example-tailnet.ts.net/path",
-            "https://drone-1..ts.net",
-        ] {
-            assert!(!is_tailnet_origin(bad), "{bad}");
-        }
     }
 }

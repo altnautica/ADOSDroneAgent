@@ -15,6 +15,7 @@ use ratatui::Frame;
 use crate::app::Core;
 use crate::model::autonomy::detection::{DepthLayer, Detection};
 use crate::model::autonomy::{health_tone, Autonomy, Tone};
+use crate::model::nav_source;
 use crate::model::spec_text::{has_spec_text, spec_text};
 use crate::theme::Theme;
 use crate::ui::widgets::{kv, kv_text, panel};
@@ -247,19 +248,16 @@ pub fn lines(core: &Core, a: &Autonomy, det: Option<&Detection>) -> Vec<Line<'st
     }
     if let Some(nav) = &a.nav {
         let health = nav.extnav_health.as_deref().unwrap_or("unknown");
-        // The pilot's own verdict first, else Navigation's reason on a
-        // degraded or lost pose: a crit word, never a calm "degraded".
+        // The pilot's own verdict first, else a reason from Navigation the
+        // pilot stops on: a crit word, never a calm "degraded".
         let unverified = a
             .pilot
             .as_ref()
             .filter(|p| !p.stale)
             .and_then(|p| p.position_unverified.as_ref())
             .map(|p| p.detail.as_deref().unwrap_or(&p.reason))
-            .or(nav
-                .health_reason
-                .as_deref()
-                .filter(|_| matches!(health, "degraded" | "lost")))
-            .map(crate::model::nav_source::unverified_word);
+            .or_else(|| nav_source::unverifying_reason(nav))
+            .map(nav_source::unverified_word);
         let quality = unverified.map_or_else(
             || spec_or_dash(&format!("nav_source.q.{health}")),
             |k| spec_text(k, &[]),

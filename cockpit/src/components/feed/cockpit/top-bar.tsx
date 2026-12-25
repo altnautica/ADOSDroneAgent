@@ -1,10 +1,10 @@
 // The cockpit top bar (cockpit spec `layout.json` zone `top_bar`), one row
 // that never scrolls: the flight-state chip, the status pill, battery
 // (percent, time left and the RTL-reserve marker), link, navigation source,
-// the controller, the layer-level button with its layer menu, Menu, and STOP
-// at the right end. When the row runs out of room items move into the Menu in
-// the spec's order (`TOP_BAR_OVERFLOW`); the chip, the pill, battery, Menu
-// and STOP stay, and with every movable item gone the chip and the pill
+// the controller, Stop swarm on a node in a swarm, the layer-level button with
+// its layer menu, Menu, and STOP at the right end. When the row runs out of
+// room items move into the Menu in the spec's order (`TOP_BAR_OVERFLOW`); the
+// chip, the pill, battery, Menu and STOP stay, and with every movable item gone the chip and the pill
 // truncate with an ellipsis. Every control's hit area is at least
 // `touch_target.min` (`HIT_AREA`), whatever its drawn size.
 
@@ -17,6 +17,7 @@ import { VerdictChip } from "@/components/shell/status-strip";
 import { linkDiagView } from "@/lib/link-diag";
 import { useNodeIdentity } from "@ados/web-shared/use-profile.ts";
 import { StatusPill } from "@/components/feed/cockpit/status-pill";
+import { SwarmStopButton } from "@/components/feed/cockpit/swarm-stop";
 import { NavSourceChip } from "@/components/feed/nav-source-chip";
 import { Overlay } from "@/components/ui/overlay";
 import { padStatusText, usePadStatus } from "@/hooks/use-gamepad";
@@ -39,6 +40,7 @@ import {
   vehicleFrameAgeMs,
 } from "@/lib/flight-layout";
 import { enterFlightFullscreen, exitFlightFullscreen } from "@/lib/fullscreen";
+import { isInstrumentStale } from "@/lib/hud-geometry";
 import { isKiosk } from "@/lib/kiosk";
 import { useChromeScale } from "@/lib/ui-scale";
 import { fmtClock } from "@/lib/safety-band";
@@ -58,9 +60,9 @@ import { useTopBarStore } from "@/stores/top-bar-store";
 
 const levelLabel = (level: string) => specText(`cockpit.level.${level}`);
 
-function Item({ icon: Icon, label, zone, children }: { icon?: LucideIcon; label: string; zone: string; children?: ReactNode }) {
+function Item({ icon: Icon, label, zone, stale = false, children }: { icon?: LucideIcon; label: string; zone: string; stale?: boolean; children?: ReactNode }) {
   return (
-    <span className="flex shrink-0 items-center gap-[6px] whitespace-nowrap" aria-label={label} data-zone={zone}>
+    <span className="flex shrink-0 items-center gap-[6px] whitespace-nowrap" aria-label={label} data-zone={zone} data-stale={stale || undefined}>
       {Icon ? <Icon className="chrome-icon chrome-dim" aria-hidden /> : null}
       {children}
     </span>
@@ -68,17 +70,20 @@ function Item({ icon: Icon, label, zone, children }: { icon?: LucideIcon; label:
 }
 
 /** Battery: percent, time left to the reserve, and a bar with the reserve
- *  marker. */
+ *  marker. A dimmed dash once the vehicle telemetry goes stale. */
 function BatteryItem({ compact }: { compact: boolean }) {
   const battery = useStatusStore((s) => s.battery);
   const telemetry = useFlightStore((s) => s.telemetry);
-  const r = batteryReading(battery, telemetry);
+  const live = useFlightStore((s) => s.live);
+  const lastLiveAt = useFlightStore((s) => s.lastLiveAt);
+  const stale = isInstrumentStale(useNow(500, "monotonic"), lastLiveAt, live);
+  const r = stale ? null : batteryReading(battery, telemetry);
   const reserve = battery?.thresholds?.reserve_percent;
   const reservePct = typeof reserve === "number" && reserve > 0 && reserve < 100 ? reserve : null;
   const label = specText("cockpit.status.source.battery");
   if (!r) {
     return (
-      <Item label={label} zone="battery">
+      <Item label={label} zone="battery" stale={stale}>
         <span className="chrome-dim">{specText("cockpit.battery.none")}</span>
       </Item>
     );
@@ -389,6 +394,7 @@ export function TopBar({ compact = false }: { compact?: boolean }) {
         ) : null}
         {!moved.has("controller") ? <ControllerItem /> : null}
       </div>
+      <SwarmStopButton compact={compact || hiddenCount > 0} />
       {!moved.has("layer_button") ? <LayerButton withLabel={!compact} /> : null}
       {isKiosk() ? null : <FullscreenButton />}
       <button

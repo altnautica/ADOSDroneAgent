@@ -66,7 +66,7 @@ fn profile_label(p: &str) -> &str {
 fn change_notes(current: &str, target: &str) -> Vec<&'static str> {
     if current == target {
         return vec![
-            "ados-supervisor restarts to apply the role. This session may disconnect for a few seconds.",
+            "The agent restarts to apply the role. This session may disconnect for a few seconds.",
         ];
     }
     let mut notes = vec![

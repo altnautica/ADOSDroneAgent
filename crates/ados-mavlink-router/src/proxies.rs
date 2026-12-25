@@ -24,8 +24,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
+use ados_protocol::node_host::host_is_own;
 use ados_protocol::pairing_posture::{
-    classify_caller, data_plane_access, load_pairing, Access, CallerClass, Pairing,
+    classify_caller, data_plane_access, load_pairing, local_addr_toward, Access, Arrival,
+    CallerClass, Pairing, FORWARDED_HEADERS,
 };
 use ados_protocol::shutdown::Shutdown;
 use ados_protocol::tailnet::own_tailnet_addrs;
@@ -37,15 +39,18 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio_tungstenite::tungstenite::handshake::server::{
     ErrorResponse, Request as HandshakeRequest, Response as HandshakeResponse,
 };
-use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL;
-use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
+use tokio_tungstenite::tungstenite::http::header::{HOST, SEC_WEBSOCKET_PROTOCOL};
+use tokio_tungstenite::tungstenite::http::{HeaderMap, HeaderValue, StatusCode};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::connection::{ClientFramer, ClientOrigin, FcConnection};
-use crate::lagged::Edge;
+use crate::edge_counts::Edge;
 pub use edge::ListenFlag;
-use edge::{bind_until, forward_client_bytes, AcceptErrors, ListeningGuard, UdpPeers, UdpVerdicts};
+use edge::{
+    bind_until, forward_client_bytes, AcceptErrors, ClientLink, ListeningGuard, UdpPeers,
+    UdpVerdicts,
+};
 
 /// The data-path auth header a paired GCS presents to the direct WebSocket
 /// proxy, matching the HTTP control surface's `X-ADOS-Key`.
@@ -115,3 +120,6 @@ pub use ws::*;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod origin_tests;

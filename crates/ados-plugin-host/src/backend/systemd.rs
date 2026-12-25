@@ -65,7 +65,7 @@ pub fn render_systemd(spec: &UnitSpec) -> String {
 Description={description}
 After=ados-supervisor.service {PLUGIN_HOST_UNIT}
 Requires={PLUGIN_HOST_UNIT}
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # No start rate limit: a plugin whose host socket is not up yet must keep
 # retrying rather than land in a failed state an operator has to clear by hand.
 StartLimitIntervalSec=0

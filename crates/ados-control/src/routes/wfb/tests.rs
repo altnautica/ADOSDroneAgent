@@ -39,7 +39,7 @@ fn base_block_is_the_config_default_for_an_empty_config() {
     // The 29-field key set, pinned as a whole so a field cannot appear or
     // vanish from the served body unnoticed.
     let want = json!({
-        "state": "disabled",
+        "state": "absent",
         "interface": "",
         // Configured values, seeded from the schema defaults the radio runs at;
         // never measurements.
@@ -107,9 +107,9 @@ fn finalize_derives_frequency_bandwidth_and_bitrate_mbps() {
 }
 
 #[test]
-fn finalize_unknown_channel_leaves_freq_bandwidth_untouched_and_zero_bitrate() {
+fn finalize_unknown_channel_leaves_freq_bandwidth_untouched_and_no_bitrate() {
     // An unknown channel does not re-derive freq/bandwidth (stay as merged in),
-    // and a zero/absent bitrate yields a 0.0 shim.
+    // and a bitrate nobody measured stays null rather than reading as zero.
     let mut merged = Map::new();
     merged.insert("actual_channel".to_string(), json!(7)); // not a standard WFB channel
     merged.insert("frequency_mhz".to_string(), json!(2442));
@@ -117,7 +117,7 @@ fn finalize_unknown_channel_leaves_freq_bandwidth_untouched_and_zero_bitrate() {
     let out = finalize_wfb_status(merged);
     assert_eq!(out["frequency_mhz"], json!(2442));
     assert_eq!(out["bandwidth_mhz"], json!(40));
-    assert_eq!(out["bitrate_mbps"], json!(0.0));
+    assert_eq!(out["bitrate_mbps"], Value::Null);
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn derive_merges_body_over_base_and_keeps_live_reg_domain() {
     // `regulatory_domain`), so the base's live `regulatory_domain` survives.
     let cfg = WfbStatusConfig::default();
     let mut detail = Map::new();
-    detail.insert("state".to_string(), json!("active"));
+    detail.insert("state".to_string(), json!("connected"));
     detail.insert("actual_channel".to_string(), json!(149));
     detail.insert("rssi_dbm".to_string(), json!(-55.0));
     detail.insert("bitrate_kbps".to_string(), json!(8000));
@@ -134,7 +134,7 @@ fn derive_merges_body_over_base_and_keeps_live_reg_domain() {
                                                           // A fresh ts_us so the staleness flip does not fire.
     let ts_us = now_unix_micros();
     let out = derive_wfb_status(&detail, ts_us, &cfg);
-    assert_eq!(out["state"], json!("active"));
+    assert_eq!(out["state"], json!("connected"));
     assert_eq!(out["rssi_dbm"], json!(-55.0));
     assert_eq!(out["frequency_mhz"], json!(5745));
     assert_eq!(out["bandwidth_mhz"], json!(20));
@@ -149,7 +149,7 @@ fn derive_merges_body_over_base_and_keeps_live_reg_domain() {
 fn derive_flips_state_to_stale_for_an_old_event() {
     let cfg = WfbStatusConfig::default();
     let mut detail = Map::new();
-    detail.insert("state".to_string(), json!("active"));
+    detail.insert("state".to_string(), json!("connected"));
     detail.insert("actual_channel".to_string(), json!(36));
     // An event 20 s old (> the 10 s threshold) flips to "stale".
     let ts_us = now_unix_micros() - 20_000_000;
@@ -259,7 +259,7 @@ fn build_status_from_an_absent_sidecar_is_the_finalized_base() {
     let out = build_status_from_stats_file_at(&cfg, &stats);
     // The bare base carries the 28 keys with no `bitrate_mbps` shim (the
     // absent-file path skips finalize).
-    assert_eq!(out["state"], json!("disabled"));
+    assert_eq!(out["state"], json!("absent"));
     assert_eq!(out["channel"], json!(149));
     assert!(out.get("bitrate_mbps").is_none());
 }

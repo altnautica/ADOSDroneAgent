@@ -147,7 +147,9 @@ class WfbConfig(BaseModel):
     # When the preset is left at the default "conservative", the
     # manager respects whatever values are explicitly set on
     # mcs_index / fec_k / fec_n above (so an existing rig with custom
-    # values is unaffected by adding the preset field).
+    # values is unaffected by adding the preset field). While
+    # adaptive_bitrate_enabled is on, its ladder sets the FEC ratio and a
+    # preset's own only lasts until the first tick.
     wfb_link_preset: Literal[
         "conservative", "balanced", "aggressive"
     ] = "conservative"
@@ -197,10 +199,10 @@ class WfbConfig(BaseModel):
     # to the operator (one ~300 ms freeze per minute of flight)
     # without sitting on a degraded channel for too long.
     hop_period_seconds: int = Field(default=60, ge=5, le=3600)
-    # Reactive hop thresholds. The supervisor triggers an
-    # off-schedule migration when the live link quality sample
-    # crosses either threshold AND the link has been stable on
-    # the current channel for at least 30 s.
+    # Reactive hop thresholds. The supervisor leaves the channel when it is
+    # interfered with: loss above the first threshold while the signal is at
+    # or above the second, in three reports in a row, and 30 s after the last
+    # attempt. Loss under a weaker signal is range, which no channel cures.
     hop_loss_threshold_percent: float = Field(default=10.0, ge=0, le=100)
     hop_rssi_threshold_dbm: float = Field(default=-75.0, ge=-100, le=0)
     # Rotate to a quieter channel on a timer as well as on degradation.
@@ -245,7 +247,8 @@ class WfbConfig(BaseModel):
     aux_rx_port: int = Field(default=5603, ge=0, le=U16_MAX)
     aux_fec_k: int = Field(default=1, ge=0, le=U8_MAX)
     aux_fec_n: int = Field(default=2, ge=0, le=U8_MAX)
-    # MCS of the aux link; unset means `mcs_index`.
+    # MCS of the aux link; unset means the fixed control rate, MCS 1, whatever
+    # the video runs on.
     aux_mcs_index: int | None = Field(default=None, ge=0, le=U8_MAX)
     # Status and identity frames the cloud relay publishes over the aux link.
     aux_status_enabled: bool = True

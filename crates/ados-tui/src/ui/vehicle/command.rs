@@ -9,8 +9,8 @@ use crate::model::route_check::{place_command, place_label};
 use crate::model::spec_text::spec_text;
 use crate::worker::{Purpose, Request, Route};
 
-/// The command route a stall or place action goes out on.
-const COMMAND_PATH: &str = "/api/command";
+/// The command route a stall, place or swarm action goes out on.
+pub(super) const COMMAND_PATH: &str = "/api/command";
 /// The reply tag of a stall action.
 pub(super) const STALL_TAG: &str = "stall";
 /// The reply tag of a place-class change.

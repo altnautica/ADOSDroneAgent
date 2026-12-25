@@ -2,11 +2,14 @@
 
 The UI section is a config write the display service picks up on its next
 paint. The WFB section retunes the radio live through the native control
-surface's routes and writes the config-only leaves for the next restart.
+surface's routes and writes the config-only leaves for the next restart;
+:func:`restore_live_radio` puts the radio back when a batch is undone.
 """
 
 from __future__ import annotations
 
+import time
+from collections.abc import Mapping
 from typing import Any
 
 import httpx
@@ -18,6 +21,19 @@ from ados.setup.models import SetupActionResult, UiApplyRequest, WfbApplyRequest
 #: The native control surface's trusted on-box socket.
 CONTROL_SOCK = ADOS_RUN_DIR / "control.sock"
 _NATIVE_TIMEOUT_S = 10.0
+
+#: The live radio settings, in the order they are applied: field name to
+#: ``(method, route, success status)`` on the native control surface.
+_LIVE_ROUTES: dict[str, tuple[str, str, int]] = {
+    "channel": ("POST", "/api/wfb/channel", 202),
+    "tx_power_dbm": ("PUT", "/api/wfb/tx-power", 200),
+}
+#: The native route's answer when the radio took a request and stayed silent,
+#: so the change may still have happened.
+_UNANSWERED = 504
+#: A hop takes a 3 s countdown and a retune, and the radio serves the next
+#: request only after it.
+_HOP_SETTLE_S = 4.0
 
 
 def apply_ui(
@@ -81,11 +97,13 @@ def apply_ui(
 
 
 def _native_call(
-    client: httpx.Client, method: str, path: str, body: dict[str, object]
+    client: httpx.Client, method: str, path: str, body: dict[str, object] | None = None
 ) -> tuple[int, object]:
     """One request to the native control surface: ``(status, decoded body)``."""
     try:
         resp = client.request(method, path, json=body)
+    except httpx.ReadTimeout as exc:
+        return _UNANSWERED, {"detail": f"control surface did not answer: {exc}"}
     except httpx.HTTPError as exc:
         return 503, {"detail": f"control surface unreachable: {exc}"}
     try:
@@ -99,6 +117,58 @@ def _control_transport() -> httpx.BaseTransport:
     return httpx.HTTPTransport(uds=str(CONTROL_SOCK))
 
 
+def _native_client() -> httpx.Client:
+    return httpx.Client(
+        transport=_control_transport(),
+        base_url="http://ados-control",
+        timeout=_NATIVE_TIMEOUT_S,
+    )
+
+
+def _operating_channel(client: httpx.Client, configured: int) -> int:
+    """The channel the radio is on now: a hop leaves the configured one behind.
+
+    The configured channel when the radio does not say."""
+    _, status = _native_call(client, "GET", "/api/wfb")
+    live = status.get("operating_channel") if isinstance(status, dict) else None
+    return live if isinstance(live, int) and live > 0 else configured
+
+
+def radio_changes(data: Mapping[str, Any]) -> list[str]:
+    """The live radio settings a WFB section's ``data`` says the radio took, or
+    may have taken."""
+    native = data.get("native") or {}
+    return [
+        field
+        for field, (_, _, success) in _LIVE_ROUTES.items()
+        if field in native and native[field]["status"] in (success, _UNANSWERED)
+    ]
+
+
+def restore_live_radio(data: Mapping[str, Any], *, force: bool, applied_s_ago: float) -> str | None:
+    """Undo the live radio changes a WFB section's ``data`` records.
+
+    Every setting in :func:`radio_changes` is set back to ``data["previous"]``
+    through the route that changed it. ``applied_s_ago`` is how long ago the
+    section ran. Returns why the radio is not back where it was, or ``None``
+    when every setting was put back.
+    """
+    changed = radio_changes(data)
+    if not changed:
+        return None
+    if "channel" in changed:
+        time.sleep(max(0.0, _HOP_SETTLE_S - applied_s_ago))
+    problems: list[str] = []
+    with _native_client() as client:
+        for field in reversed(changed):
+            method, path, success = _LIVE_ROUTES[field]
+            body = {field: data["previous"][field], "force": force}
+            status, answer = _native_call(client, method, path, body)
+            if status != success:
+                problems.append(f"{field} not restored ({status}): {answer}")
+    return "; ".join(problems) or None
+
+
 def apply_wfb(
     runtime: Any,
     request: WfbApplyRequest | None,
@@ -110,8 +180,10 @@ def apply_wfb(
     ``channel`` and ``tx_power_dbm`` go through the native routes over the
     control socket (``POST /api/wfb/channel``, ``PUT /api/wfb/tx-power``), so
     the radio is retuned live and the native validation, armed interlock and
-    persistence apply; their answers are returned under ``data["native"]``.
-    ``force`` is the caller's armed override, already checked by the caller.
+    persistence apply; their answers are returned under ``data["native"]`` and
+    what the radio was set to before under ``data["previous"]``, also when a
+    later step of the section fails.
+    ``force`` is the caller's armed override, which the native routes judge.
     ``mcs_index`` and ``topology`` have no native route and are written to
     config; they take effect on a restart (``data["restart_required"]``).
     """
@@ -152,43 +224,40 @@ def apply_wfb(
         if str(getattr(wfb, "topology", "")) != new_topo:
             values["video.wfb.topology"] = new_topo
 
-    calls: list[tuple[str, str, str, dict[str, object], int]] = []
-    if request.channel is not None and int(getattr(wfb, "channel", 0)) != int(request.channel):
-        body: dict[str, object] = {"channel": int(request.channel), "force": force}
-        calls.append(("channel", "POST", "/api/wfb/channel", body, 202))
-    if request.tx_power_dbm is not None and int(getattr(wfb, "tx_power_dbm", 0)) != int(
-        request.tx_power_dbm
-    ):
-        body = {"tx_power_dbm": int(request.tx_power_dbm), "force": force}
-        calls.append(("tx_power_dbm", "PUT", "/api/wfb/tx-power", body, 200))
+    configured = {field: int(getattr(wfb, field, 0)) for field in _LIVE_ROUTES}
+    wanted = {
+        field: int(value)
+        for field in _LIVE_ROUTES
+        if (value := getattr(request, field)) is not None and int(value) != configured[field]
+    }
 
-    native: dict[str, object] = {}
+    data: dict[str, object] = {}
     changed_fields: list[str] = []
-    if calls:
-        with httpx.Client(
-            transport=_control_transport(),
-            base_url="http://ados-control",
-            timeout=_NATIVE_TIMEOUT_S,
-        ) as client:
-            for field_name, method, path, body, expected in calls:
-                status, answer = _native_call(client, method, path, body)
-                native[field_name] = {"status": status, "body": answer}
-                if status != expected:
+    if wanted:
+        native: dict[str, object] = {}
+        previous = {field: configured[field] for field in wanted}
+        data.update(native=native, previous=previous, fields=changed_fields)
+        with _native_client() as client:
+            if "channel" in wanted:
+                previous["channel"] = _operating_channel(client, configured["channel"])
+            for field, value in wanted.items():
+                method, path, success = _LIVE_ROUTES[field]
+                status, answer = _native_call(client, method, path, {field: value, "force": force})
+                native[field] = {"status": status, "body": answer}
+                if status != success:
                     return SetupActionResult(
                         ok=False,
-                        message=f"WFB {field_name} refused ({status}): {answer}",
-                        data={"native": native, "fields": changed_fields},
+                        message=f"WFB {field} refused ({status}): {answer}",
+                        data=data,
                     )
-                changed_fields.append(field_name)
+                changed_fields.append(field)
 
     failed = persist_config(runtime, values, what="WFB settings")
     if failed is not None:
-        return failed
+        return SetupActionResult(ok=False, message=failed.message, data=data)
     changed_fields += [path.rsplit(".", 1)[-1] for path in values]
 
-    data: dict[str, object] = {"changed": bool(changed_fields), "fields": changed_fields}
-    if native:
-        data["native"] = native
+    data.update(changed=bool(changed_fields), fields=changed_fields)
     if values:
         data["restart_required"] = True
     if changed_fields:

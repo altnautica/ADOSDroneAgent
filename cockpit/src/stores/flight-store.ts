@@ -20,9 +20,8 @@ export interface FlightState {
   live: boolean;
   /** The readings came over the radio from another node. */
   relayed: boolean;
-  /** Where the vehicle was when it last armed: the autopilot sets home at
-   *  arming, and the vehicle snapshot carries no home position of its own.
-   *  Null until an arming transition has been seen with a position fix. */
+  /** The flight controller's home when the agent sends it, else where the
+   *  vehicle was at an arming seen live. Null until either is known. */
   home: HomePoint | null;
   /** `performance.now()` of the last poll that carried live telemetry, or null
    *  when the vehicle has not been live this session. */

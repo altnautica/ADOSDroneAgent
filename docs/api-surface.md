@@ -38,7 +38,6 @@ limiter, pairing gate, MCP-scope admission.
 | GET | `/api/diag/storage` |  |
 | GET | `/api/diag/video` |  |
 | GET | `/api/fleet/enrollment` |  |
-| GET | `/api/fleet/peers` |  |
 | GET | `/api/logs` |  |
 | GET | `/api/logs/stream` |  |
 | GET | `/api/mavlink/ports` |  |
@@ -99,7 +98,10 @@ limiter, pairing gate, MCP-scope admission.
 | POST | `/api/services/{name}/restart` |  |
 | GET | `/api/status` |  |
 | GET | `/api/status/full` |  |
+| POST | `/api/swarm/directive` |  |
 | GET | `/api/swarm/neighbors` |  |
+| POST | `/api/swarm/resume` |  |
+| POST | `/api/swarm/stop` |  |
 | GET | `/api/system` |  |
 | GET | `/api/telemetry` |  |
 | GET | `/api/time` |  |
@@ -285,7 +287,7 @@ limiter, pairing gate, MCP-scope admission.
 | DELETE | `/whep/{session_id}` |  |
 | PATCH | `/whep/{session_id}` |  |
 
-260 native routes.
+262 native routes.
 
 ## Residual — FastAPI behind the front's proxy, same :8080
 

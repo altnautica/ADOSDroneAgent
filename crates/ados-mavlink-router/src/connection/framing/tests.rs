@@ -323,23 +323,64 @@ fn known_id_with_bad_crc_is_dropped_and_next_frame_parses() {
 }
 
 #[test]
-fn unknown_id_frame_split_across_reads_is_reassembled() {
+fn an_unknown_id_frame_waits_for_the_start_byte_that_follows_it() {
     let unknown = v2_unknown_frame(0xFF_FFF0, &[7; 20], true);
+    let hb = heartbeat_frame();
     for split in [1, 2, 9, 12, unknown.len() - 1] {
         let mut buf = unknown[..split].to_vec();
         assert!(extract_frames(&mut buf).is_empty());
         assert_eq!(buf.len(), split);
         buf.extend_from_slice(&unknown[split..]);
+        assert!(
+            extract_frames(&mut buf).is_empty(),
+            "nothing follows it yet"
+        );
+        assert_eq!(buf, unknown);
+        buf.push(hb[0]);
         assert_eq!(extract_frames(&mut buf), vec![Bytes::from(unknown.clone())]);
-        assert!(buf.is_empty());
+        buf.extend_from_slice(&hb[1..]);
+        assert_eq!(extract_frames(&mut buf), vec![Bytes::from(hb.clone())]);
     }
 }
 
 #[test]
-fn garbage_prefix_before_unknown_id_frame_is_skipped() {
+fn an_unknown_id_frame_followed_by_anything_else_is_not_a_frame() {
+    let hb = heartbeat_frame();
+    let mut buf = v2_unknown_frame(0xFF_FFF0, &[1, 2, 3], false);
+    buf.push(0x11);
+    buf.extend_from_slice(&hb);
+    assert_eq!(extract_frames(&mut buf), vec![Bytes::from(hb)]);
+}
+
+#[test]
+fn a_start_byte_in_a_damaged_payload_does_not_swallow_the_frames_behind_it() {
+    // What is left of a damaged frame reads as an unknown message of 40 bytes,
+    // which would reach into the second good frame.
+    let hb = heartbeat_frame();
+    let mut buf = v2_unknown_frame(0xFF_FFF0, &[0x11; 40], false);
+    buf.truncate(15);
+    for _ in 0..4 {
+        buf.extend_from_slice(&hb);
+    }
+    let frames = extract_frames(&mut buf);
+    assert_eq!(frames.len(), 4);
+    assert!(frames.iter().all(|f| f == &hb));
+}
+
+#[test]
+fn an_unknown_id_header_with_an_undefined_flag_is_not_a_frame() {
+    let hb = heartbeat_frame();
+    let mut buf = v2_unknown_frame(0xFF_FFF0, &[1, 2, 3], false);
+    buf[2] = 0x04;
+    buf.extend_from_slice(&hb);
+    assert_eq!(extract_frames(&mut buf), vec![Bytes::from(hb)]);
+}
+
+#[test]
+fn a_clients_unknown_id_frame_is_complete_at_the_end_of_its_write() {
     let unknown = v2_unknown_frame(0xFF_FFF0, &[1, 2], false);
     let mut buf = vec![0x00, 0x11, 0x22, 0x7F];
     buf.extend_from_slice(&unknown);
-    assert_eq!(extract_frames(&mut buf), vec![Bytes::from(unknown)]);
+    assert_eq!(extract_client_frames(&mut buf), vec![Bytes::from(unknown)]);
     assert!(buf.is_empty());
 }

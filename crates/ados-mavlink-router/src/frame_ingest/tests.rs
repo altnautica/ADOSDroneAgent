@@ -58,8 +58,8 @@ fn ingested(payload: Vec<u8>) -> InboundCommand {
 /// The tests' relayed projection. Spelled with the full path because this
 /// module's test scope also imports tokio's `Mutex` for the FC state, and
 /// the two are distinct types.
-fn relayed() -> Arc<std::sync::Mutex<RelayedVehicle>> {
-    Arc::new(std::sync::Mutex::new(RelayedVehicle::default()))
+fn relayed() -> Arc<std::sync::Mutex<RelayedVehicles>> {
+    Arc::new(std::sync::Mutex::new(RelayedVehicles::default()))
 }
 
 fn connection() -> Arc<FcConnection> {
@@ -197,9 +197,11 @@ async fn publishing_never_claims_a_flight_controller_is_attached() {
 
     publish(&fc, &counters, &relayed, decodable_heartbeat());
 
-    assert!(
-        relayed.lock().unwrap().is_fresh(Instant::now()),
-        "the projection is populated, so this is the confusable case"
+    let shown = relayed.lock().unwrap().to_wire(Instant::now());
+    assert_eq!(
+        shown.expect("the projection is populated")["fresh"],
+        true,
+        "which is the confusable case"
     );
     assert!(!fc.transport_open(), "no transport was opened");
     assert!(!fc.mavlink_alive(), "no local link came alive");

@@ -226,7 +226,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<GroundStationStat
     // requests, so the front holds the one recorder behind a `OnceLock` for the
     // life of the process. The surface therefore reported a known-false value
     // while a capture was running.
-    let (recording_active, recording_filename) =
+    let recorder =
         crate::routes::gs_recording::recording_view(&crate::routes::gs_recording::recorder()).await;
 
     // The radio link view, with why the ground station is re-pairing, if it is
@@ -270,7 +270,7 @@ pub async fn get_status(State(state): State<AppState>) -> Json<GroundStationStat
         // `/api/v1/setup/profile` keeps `ground_station`: that is a different
         // enum — an operator's install-time choice, not the runtime profile.)
         profile: "ground-station",
-        recording: recording_active,
+        recording: recorder.recording,
         // Relay-proxy lane health. Null on a node that never built a proxy
         // (no aux egress), which is itself the answer an operator needs.
         relay_proxy: match &state.aux_rpc_proxy {
@@ -290,8 +290,9 @@ pub async fn get_status(State(state): State<AppState>) -> Json<GroundStationStat
         // holds the uplink; null while the radio service is not reporting.
         uplink: crate::routes::ground_station_uplink::uplink_view(&state.paths.run_dir),
         video: VideoRecording {
-            recording: recording_active,
-            recording_filename,
+            capturing: recorder.capturing,
+            recording: recorder.recording,
+            recording_filename: recorder.current_filename,
         },
     })
 }

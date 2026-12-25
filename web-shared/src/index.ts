@@ -22,14 +22,13 @@ export { HLS_MAX_FATAL_NETWORK_ERRORS, startHls, type HlsResult, type HlsSession
 export {
   VIDEO_NO_FRAME_MS,
   createVideoTransport,
-  defaultDialer,
-  defaultFrameWatcher,
   type TransportKind,
   type VideoFeedState,
   type VideoTransport,
   type VideoTransportOptions,
   type VideoTransportSnapshot,
 } from "./video-transport";
+export { defaultDialer, defaultFrameWatcher } from "./video-transport-browser";
 export { useVideoTransport, type UseVideoTransportOptions } from "./use-video-transport";
 export { readInboundVideo, videoStatsBetween, type InboundVideoCounters, type VideoStats, type VideoStatsSample } from "./video-stats";
 export {

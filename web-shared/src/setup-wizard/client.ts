@@ -6,7 +6,7 @@
 //   POST /api/v1/fc-setup/{wizard}/steps/{step}/actions/{id} {args?} -> {ok, step}
 //   POST /api/v1/fc-setup/{wizard}/steps/{step}/run          -> {ok, step}
 //   POST /api/v1/fc-setup/{wizard}/abort                     -> {ok, wizard}
-//   POST /api/v1/fc-setup/revert {snapshot}                  -> {ok, restored}
+//   POST /api/v1/fc-setup/revert {snapshot}                  -> {ok, writes, snapshot} once begun
 //   WS   /api/v1/fc-setup/stream                             step/wizard frames, 5 Hz while running
 // A refusal is HTTP 409/422 with `{ok:false, err:"<msg_key>"}`; a node with no
 // setup engine (no pilot service, e.g. a ground station) answers 503.
@@ -135,7 +135,8 @@ export function rerunStep(t: SetupTransport, wizard: string, step: string): Prom
   return postStep(t, fcSetupUrls.run(wizard, step), {});
 }
 
-export async function revertToSnapshot(t: SetupTransport, snapshot: string): Promise<number> {
-  const body = (await t.post(fcSetupUrls.revert(), { snapshot })) as { restored?: unknown } | null;
-  return typeof body?.restored === "number" ? body.restored : 0;
+/** Begin restoring a snapshot; `SetupStatus.revert` follows it to its end. */
+export async function revertToSnapshot(t: SetupTransport, snapshot: string): Promise<true> {
+  await t.post(fcSetupUrls.revert(), { snapshot });
+  return true;
 }

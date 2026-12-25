@@ -28,11 +28,19 @@ fn attitude_frame(system_id: u8, roll: f32, pitch: f32) -> Vec<u8> {
 }
 
 fn heartbeat_frame(system_id: u8) -> Vec<u8> {
+    vehicle_heartbeat(system_id, false)
+}
+
+fn vehicle_heartbeat(system_id: u8, armed: bool) -> Vec<u8> {
     let msg = MavMessage::HEARTBEAT(HEARTBEAT_DATA {
         custom_mode: 0,
         mavtype: MavType::MAV_TYPE_QUADROTOR,
         autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
-        base_mode: MavModeFlag::empty(),
+        base_mode: if armed {
+            MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED
+        } else {
+            MavModeFlag::empty()
+        },
         system_status: MavState::MAV_STATE_STANDBY,
         mavlink_version: 3,
     });
@@ -62,7 +70,7 @@ fn gcs_heartbeat_frame() -> Vec<u8> {
 fn a_relayed_attitude_frame_becomes_readable_vehicle_state() {
     // The whole point: frames that were previously published and forgotten
     // now produce a reading a surface can render.
-    let mut v = RelayedVehicle::default();
+    let mut v = RelayedVehicles::default();
     let now = Instant::now();
 
     assert!(v.apply_frame(&heartbeat_frame(1), TS, now));
@@ -88,7 +96,7 @@ fn only_the_vehicle_feeds_the_relayed_reading() {
     // telemetry radio. It must not disarm the relayed vehicle or replace
     // its system id, and telemetry before the vehicle's HEARTBEAT has no
     // vehicle to belong to.
-    let mut v = RelayedVehicle::default();
+    let mut v = RelayedVehicles::default();
     let now = Instant::now();
     assert!(!v.apply_frame(&attitude_frame(1, 0.25, -0.1), TS, now));
     assert!(v.apply_frame(&heartbeat_frame(7), TS, now));
@@ -115,7 +123,7 @@ fn the_wire_shape_matches_what_the_control_surface_reads() {
     // it did before this existed, and the cockpit would go back to a dead
     // horizon with no test failing anywhere. So the names are pinned, and
     // this test is the thing that fails instead.
-    let mut v = RelayedVehicle::default();
+    let mut v = RelayedVehicles::default();
     let now = Instant::now();
     v.apply_frame(&heartbeat_frame(1), TS, now);
     v.apply_frame(&attitude_frame(1, 0.25, -0.1), TS, now);
@@ -150,21 +158,19 @@ fn the_wire_shape_matches_what_the_control_surface_reads() {
 fn a_node_that_has_never_relayed_a_vehicle_has_no_snapshot_at_all() {
     // Absent, not present-and-zeroed: a zeroed attitude is a lie that reads
     // as a level aircraft.
-    let v = RelayedVehicle::default();
+    let v = RelayedVehicles::default();
     assert!(v.to_wire(Instant::now()).is_none());
-    assert!(v.age(Instant::now()).is_none());
-    assert!(!v.is_fresh(Instant::now()));
 }
 
 #[test]
 fn a_quiet_lane_goes_stale_rather_than_holding_its_last_reading() {
-    let mut v = RelayedVehicle::default();
+    let mut v = RelayedVehicles::default();
     let start = Instant::now();
     v.apply_frame(&heartbeat_frame(1), TS, start);
 
-    assert!(v.is_fresh(start + Duration::from_millis(500)));
+    let soon = v.to_wire(start + Duration::from_millis(500)).unwrap();
+    assert_eq!(soon["fresh"], true);
     let past = start + RELAYED_STALE_AFTER + Duration::from_millis(1);
-    assert!(!v.is_fresh(past));
 
     // The snapshot still exists (the vehicle was seen) but says so honestly.
     let wire = v.to_wire(past).unwrap();
@@ -174,7 +180,7 @@ fn a_quiet_lane_goes_stale_rather_than_holding_its_last_reading() {
 
 #[test]
 fn a_heartbeat_carries_mode_and_arming_through() {
-    let mut v = RelayedVehicle::default();
+    let mut v = RelayedVehicles::default();
     let now = Instant::now();
     v.apply_frame(&heartbeat_frame(7), TS, now);
 
@@ -189,7 +195,7 @@ fn a_heartbeat_carries_mode_and_arming_through() {
 fn a_message_this_projection_does_not_read_is_skipped_not_counted_as_broken() {
     // An unread message id must not inflate the undecodable counter, or a
     // healthy lane reads as a corrupt one.
-    let mut v = RelayedVehicle::default();
+    let mut v = RelayedVehicles::default();
     let now = Instant::now();
     // Message id 22 (PARAM_VALUE) is deliberately excluded.
     let mut frame = heartbeat_frame(1);
@@ -197,14 +203,13 @@ fn a_message_this_projection_does_not_read_is_skipped_not_counted_as_broken() {
 
     assert!(!v.apply_frame(&frame, TS, now));
     assert_eq!(v.frames_undecodable(), 0);
-    assert_eq!(v.frames_decoded(), 0);
     assert!(v.to_wire(now).is_none());
 }
 
 #[test]
 fn a_corrupt_frame_of_a_read_id_is_counted_as_undecodable() {
     // Truncating a frame whose id we DO read is the real corruption signal.
-    let mut v = RelayedVehicle::default();
+    let mut v = RelayedVehicles::default();
     let now = Instant::now();
     let full = attitude_frame(1, 0.1, 0.1);
     let truncated = &full[..full.len() - 3];
@@ -212,17 +217,69 @@ fn a_corrupt_frame_of_a_read_id_is_counted_as_undecodable() {
 
     assert!(!v.apply_frame(truncated, TS, now));
     assert_eq!(v.frames_undecodable(), 1);
-    assert_eq!(v.frames_decoded(), 1);
+    assert_eq!(v.to_wire(now).unwrap()["frames_decoded"], 1);
     // One bad frame does not latch the lane shut.
     assert!(v.apply_frame(&full, TS, now));
-    assert_eq!(v.frames_decoded(), 2);
+    assert_eq!(v.to_wire(now).unwrap()["frames_decoded"], 2);
 }
 
 #[test]
 fn garbage_never_reaches_the_parser() {
-    let mut v = RelayedVehicle::default();
+    let mut v = RelayedVehicles::default();
     let now = Instant::now();
     assert!(!v.apply_frame(b"not a frame", TS, now));
     assert!(!v.apply_frame(&[], TS, now));
     assert_eq!(v.frames_undecodable(), 0);
+}
+
+#[test]
+fn two_drones_keep_their_own_readings_and_the_shown_one_stays() {
+    let mut v = RelayedVehicles::default();
+    let start = Instant::now();
+    v.apply_frame(&vehicle_heartbeat(1, false), TS, start);
+    v.apply_frame(&vehicle_heartbeat(2, true), TS, start);
+    v.apply_frame(&attitude_frame(1, 0.25, 0.0), TS, start);
+    v.apply_frame(&attitude_frame(2, 0.9, 0.0), TS, start);
+
+    let wire = v.to_wire(start).unwrap();
+    assert_eq!(wire["system_id"], 1);
+    assert_eq!(wire["vehicle"]["armed"], false);
+    let roll = wire["vehicle"]["attitude"]["roll"].as_f64().unwrap();
+    assert!((roll - 0.25).abs() < 1e-6, "the other drone's roll: {roll}");
+    let others = wire["others"].as_array().unwrap();
+    assert_eq!(others.len(), 1);
+    assert_eq!(others[0]["system_id"], 2);
+    assert_eq!(others[0]["fresh"], true);
+    assert_eq!(others[0]["vehicle"]["armed"], true);
+    assert_eq!(others[0]["vehicle"]["last_heartbeat"], TS);
+
+    // Drone 1 goes quiet: the one still heard is shown, and the quiet one
+    // stays listed as such rather than being forgotten.
+    let later = start + RELAYED_STALE_AFTER;
+    v.apply_frame(&vehicle_heartbeat(2, true), TS, later);
+    let wire = v.to_wire(later).unwrap();
+    assert_eq!(wire["system_id"], 2);
+    assert_eq!(wire["fresh"], true);
+    assert_eq!(wire["others"][0]["system_id"], 1);
+    assert_eq!(wire["others"][0]["fresh"], false);
+}
+
+/// The router writes the snapshot and the armed interlock reads it, in two
+/// crates with no compiler between them: a drone that is not the shown one
+/// still counts as flying.
+#[test]
+fn the_armed_interlock_sees_every_relayed_drone() {
+    use ados_protocol::armed::judgement::VehicleArmed;
+    let mut v = RelayedVehicles::default();
+    let now = Instant::now();
+    v.apply_frame(&vehicle_heartbeat(1, false), TS, now);
+    let snapshot = |v: &RelayedVehicles| {
+        Some((
+            now,
+            json!({ "armed": false, "relayed_vehicle": v.to_wire(now) }),
+        ))
+    };
+    assert!(!VehicleArmed::default().link_carries_armed(true, snapshot(&v), now));
+    v.apply_frame(&vehicle_heartbeat(2, true), TS, now);
+    assert!(VehicleArmed::default().link_carries_armed(true, snapshot(&v), now));
 }

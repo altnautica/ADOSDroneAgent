@@ -3,7 +3,7 @@
 
 import type { BindSession } from "@/lib/bind-phase";
 import { isArmedRefusal, radioWriteBlock, type ArmedReading } from "@ados/web-shared/api/radio-gate.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
 
 const UNPAIR_PATHS = { owner: "/api/pairing/unpair", rf: "/api/wfb/pair/unpair" } as const;
@@ -21,7 +21,7 @@ export async function unpair(
 ): Promise<"done" | "armed" | "armedUnknown"> {
   const path = UNPAIR_PATHS[target];
   try {
-    await withArmedRetry((force) => apiFetch(force ? `${path}?force=1` : path, { method: "POST", body: {} }), confirm);
+    await withArmedRetry((force) => apiFetch(force ? `${path}?force=1` : path, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: {} }), confirm);
     return "done";
   } catch (err) {
     if (!isArmedRefusal(err)) throw err;

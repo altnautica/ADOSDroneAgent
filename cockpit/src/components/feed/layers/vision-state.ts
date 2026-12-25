@@ -2,7 +2,7 @@
 // card shows, how a restart of the vision unit resolves, and a layer row's
 // live status.
 
-import { apiFetch, ApiError } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, ApiError, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import { HIDE_AFTER_MS } from "@ados/web-shared/hud/layer-engine.ts";
 import type { VisionEngineStatus } from "@/stores/layer-chips-store";
 
@@ -71,7 +71,7 @@ export function engineCardState(i: {
  *  restart that unit through its API) or throws the failure. */
 export async function restartVisionUnit(): Promise<"ok" | "refused"> {
   try {
-    const r = await apiFetch<{ status?: string; message?: string }>("/api/services/ados-vision/restart", { method: "POST", body: {} });
+    const r = await apiFetch<{ status?: string; message?: string }>("/api/services/ados-vision/restart", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: {} });
     if (r?.status === "ok") return "ok";
     if (typeof r?.message === "string" && r.message.startsWith("Unknown service")) return "refused";
     throw new Error(r?.message ?? "restart failed");

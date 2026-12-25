@@ -19,7 +19,6 @@ def test_registry_covers_the_migrated_routes():
     }
     wave1 = {
         "fleet-enrollment",
-        "fleet-peers",
         "params",
         "services",
         "signing-capability",

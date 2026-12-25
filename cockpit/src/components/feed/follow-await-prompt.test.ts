@@ -12,14 +12,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as Skills from "@/lib/skills";
 
-const { putPluginConfig, sendPilotAction, gate } = vi.hoisted(() => ({
+const { putPluginConfig, designateTarget, sendPilotAction, gate } = vi.hoisted(() => ({
   putPluginConfig: vi.fn<(...args: unknown[]) => Promise<unknown>>(() => Promise.resolve({})),
+  designateTarget: vi.fn<(...args: unknown[]) => Promise<unknown>>(() => Promise.resolve({ designated: true, track_id: 14 })),
   sendPilotAction: vi.fn<(...args: unknown[]) => Promise<{ ok: boolean }>>(() => Promise.resolve({ ok: true })),
   // Open: every skill gate passes, as on an armed drone with a fresh link.
   // Closed: the real gates read this test's empty stores.
   gate: { open: true },
 }));
-vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), putPluginConfig }));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  putPluginConfig,
+  designateTarget,
+}));
 vi.mock("@/lib/pilot-link", async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), sendPilotAction }));
 vi.mock("@/lib/skills", async (importOriginal) => {
   const real = await importOriginal<typeof Skills>();
@@ -36,6 +41,7 @@ import { widthClassFor, type WidthClass } from "@/lib/cockpit-layout";
 import { parseFollowState } from "@ados/web-shared/hud/nav-types.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
+import { useDetectionsStore } from "@/stores/detections-store";
 import { useNavStreamStore } from "@/stores/nav-stream-store";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -98,6 +104,29 @@ describe("FollowAwaitPrompt", () => {
     expect(text).toContain(specText("follow.prompt.await_title"));
     expect(text).toContain(specText("follow.prompt.await_body.search_exhausted"));
     for (const a of ["resume", "redesignate", "rth", "land", "stop"]) expect(text).toContain(specText(`follow.prompt.action.${a}`));
+  });
+
+  it("confirms the likely match by locking its own track", async () => {
+    const live = { x: 40, y: 30, width: 20, height: 60 };
+    useDetectionsStore.getState().setBatch({
+      modelId: "m",
+      cameraId: "main",
+      frameId: 1,
+      tsMs: 1,
+      frameWidth: 640,
+      frameHeight: 360,
+      detections: [{ bbox: live, classLabel: "person", confidence: 0.8, trackId: 14 }],
+    });
+    setFollow({
+      ...AWAITING,
+      hold_reason: "confirm-subject",
+      candidate_track_id: 14,
+      candidate_bbox: { camera_id: "main", frame_w: 640, frame_h: 360, x: 10, y: 30, w: 20, h: 60 },
+    });
+    await mount("medium");
+    await act(async () => button(specText("follow.prompt.action.confirm")).click());
+    expect(designateTarget).toHaveBeenCalledWith("main", live, expect.objectContaining({ trackId: 14 }));
+    expect(putPluginConfig).not.toHaveBeenCalled();
   });
 
   it("offers no search-again in strict re-acquire", async () => {

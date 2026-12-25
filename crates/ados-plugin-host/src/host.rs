@@ -229,13 +229,15 @@ pub trait HostServices: FlightServices + Send + Sync + 'static {
     ) -> impl Future<Output = Result<HostResult, HostError>> + Send;
 
     /// Read the node facts ([`ados_protocol::node_info::NodeInfo`]): profile,
-    /// board, ground-station role, camera readiness and main-stream geometry.
-    /// Takes no arguments. Gated at the dispatch level on `node.info.read`.
-    /// Async because the sources are read off disk.
+    /// board, ground-station role, camera readiness, main-stream geometry and,
+    /// for a plugin holding `vision.frame.read`, the main stream's RTSP
+    /// password. Takes no arguments. Gated at the dispatch level on
+    /// `node.info.read`. Async because the sources are read off disk.
     fn node_info(
         &self,
         plugin_id: &str,
         args: &Value,
+        granted_caps: &std::collections::BTreeSet<String>,
     ) -> impl Future<Output = Result<HostResult, HostError>> + Send;
 
     /// Publish one of the plugin's declared listen ports over mDNS

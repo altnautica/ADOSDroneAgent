@@ -23,9 +23,10 @@ import "@ados/web-shared/i18n.ts";
 import type { WfbPair } from "@ados/web-shared/api/pair-view.ts";
 import type { WfbStatus } from "@ados/web-shared/api/types.ts";
 import { linkKeyStatusView } from "@ados/web-shared/link-key-status.ts";
+import { wfbStateLabel } from "@ados/web-shared/state-labels.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { UplinkHandoverSection } from "./uplink-handover-section";
-import { linkStateKey, linkTone, regionLabelKey } from "./link-state";
+import { linkTone, regionLabelKey } from "./link-state";
 import { VideoReceiveSection } from "./video-receive-section";
 
 interface HistorySample {
@@ -117,7 +118,7 @@ export function LinkScreen() {
               <VerdictChip view={diag} />
             ) : (
               <span className={cn("text-[0.85rem]", tone === "ok" ? "text-ok" : tone === "err" ? "text-err" : "text-warn")}>
-                {w?.state ? t(linkStateKey(w.state)) : DASH}
+                {w?.state ? wfbStateLabel(w.state) : DASH}
               </span>
             )}
             <StaleBadge stale={wfb.stale} />

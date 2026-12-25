@@ -11,6 +11,7 @@
 //! `schemas/api/status-full.schema.json` and is the source of the generated
 //! TypeScript `StatusFull` type.
 
+use ados_protocol::wfb_status::RadioBlock;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -73,7 +74,7 @@ pub struct StatusFullResponse {
     pub(crate) video: Value,
     pub(crate) telemetry: Value,
     pub(crate) mesh: Value,
-    pub(crate) radio: Value,
+    pub(crate) radio: RadioBlock,
     pub(crate) profile: String,
     pub(crate) role: Option<String>,
     #[serde(rename = "runtimeMode")]

@@ -1,23 +1,25 @@
 //! `PUT /api/config`: one key, or several judged together and written once.
 
 use std::path::Path;
-use std::time::Duration;
 
 use ados_config::schema::{self, coerce, validate};
-use ados_config::side_effects;
+use ados_config::store::{section_path, update_config};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use serde_norway::{Mapping, Value as Yaml};
 
-use ados_control_core::config_store::{section_path, update_config};
 use ados_control_core::routes::{detail, error};
 use ados_control_core::state::AppState;
 
+use super::effects::{run_side_effects, Recorded, Reply};
 use super::fleet::{fleet_write, FleetWrite};
-use super::{refused_by, REDACTED_SENTINEL, SECRET_PATHS};
+use super::{
+    refused_by, swarm_motion_locked, REDACTED_SENTINEL, SECRET_PATHS, SWARM_MOTION_LOCKED,
+};
 
 /// The `PUT /api/config` body for one key: a dotted key and a scalar value.
 ///
@@ -56,8 +58,9 @@ pub enum ConfigWrite {
     One(ConfigUpdate),
 }
 
-/// `PUT /api/config` → `{status, key, value, persisted[, persist_error]}` for
-/// one key, `{status, changes, persisted[, persist_error]}` for several.
+/// `PUT /api/config` → `{status, key, value, persisted, applied[,
+/// side_effect_failures]}` for one key, `{status, changes, persisted, applied[,
+/// side_effect_failures]}` for several.
 pub async fn put_config(
     State(state): State<AppState>,
     Json(update): Json<ConfigWrite>,
@@ -67,66 +70,18 @@ pub async fn put_config(
     // The blocking pass writes the file and the markers and records the unit
     // commands; the commands then run here as bounded async probes, so a wedged
     // `systemctl` never holds a reactor or blocking-pool thread.
-    let issued: std::sync::Arc<std::sync::Mutex<Vec<Vec<String>>>> = Default::default();
-    let record = std::sync::Arc::clone(&issued);
+    let recorded = Recorded::default();
+    let record = recorded.clone();
     let write = move || {
-        let run = move |program: &str, args: &[&str]| {
-            let mut cmd = vec![program.to_string()];
-            cmd.extend(args.iter().map(|a| a.to_string()));
-            record.lock().unwrap_or_else(|p| p.into_inner()).push(cmd);
-            true
-        };
+        let run = |program: &str, args: &[&str]| record.note(program, args);
         match &update {
             ConfigWrite::One(one) => put_config_at(&path, &run_dir, one, &run),
             ConfigWrite::Many(many) => put_changes_at(&path, &run_dir, &many.changes, &run),
         }
     };
-    let resp = match tokio::task::spawn_blocking(write).await {
-        Ok(resp) => resp,
-        Err(e) => return detail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
-    };
-    let commands = std::mem::take(&mut *issued.lock().unwrap_or_else(|p| p.into_inner()));
-    for cmd in commands {
-        if restarts_this_process(&cmd) {
-            tokio::spawn(async move {
-                tokio::time::sleep(REPLY_GRACE).await;
-                issue(&cmd).await;
-            });
-        } else {
-            issue(&cmd).await;
-        }
-    }
-    resp
-}
-
-/// How long a restart of this process waits, so the answer to the write that
-/// asked for it reaches the caller first.
-const REPLY_GRACE: Duration = Duration::from_millis(200);
-
-const THIS_UNIT: &str = "ados-control.service";
-
-/// Whether a side-effect command restarts the control front itself.
-pub(super) fn restarts_this_process(cmd: &[String]) -> bool {
-    let label = ados_protocol::launchd::unit_to_label(THIS_UNIT);
-    cmd.last().is_some_and(|target| {
-        target == THIS_UNIT || target.rsplit_once('/').is_some_and(|(_, job)| job == label)
-    })
-}
-
-/// Run one side-effect command as a bounded probe.
-async fn issue(cmd: &[String]) {
-    let Some((program, args)) = cmd.split_first() else {
-        return;
-    };
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    if !ados_control_core::probe::status_only(
-        program,
-        &args,
-        ados_control_core::probe::PROBE_TIMEOUT,
-    )
-    .await
-    {
-        tracing::warn!(command = %cmd.join(" "), "config side-effect command failed");
+    match tokio::task::spawn_blocking(write).await {
+        Ok(reply) => recorded.run_into(reply).await.into_response(),
+        Err(e) => detail(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
@@ -146,6 +101,8 @@ enum Refusal {
         field: String,
         message: String,
     },
+    /// A swarm mode that `swarm.experimental_motion` locks.
+    SwarmMotionLocked,
     /// The config on disk could not be read.
     Unreadable(String),
 }
@@ -186,6 +143,15 @@ impl Refusal {
                 json!({ "code": "E_VALIDATION", "key": key, "messages": messages }),
             ),
             Self::Rule { field, message } => invalid(&field, &message),
+            Self::SwarmMotionLocked => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({
+                    "error": SWARM_MOTION_LOCKED,
+                    "field": key,
+                    "message": "formation and flocking are locked: swarm.experimental_motion is off",
+                })),
+            )
+                .into_response(),
             Self::Unreadable(e) => detail(StatusCode::SERVICE_UNAVAILABLE, e),
         }
     }
@@ -248,6 +214,13 @@ fn check_all<'a>(
         let (field, message) = (rule.field.to_string(), rule.message.to_string());
         return Err((first, Refusal::Rule { field, message }));
     }
+    // Judged on what this write asks for: turning the key off, or writing
+    // anything else, stays possible while a locked mode is stored.
+    if let Some((key, _)) = changes.iter().find(|(key, _)| *key == "swarm.mode") {
+        if swarm_motion_locked(&next) {
+            return Err((key, Refusal::SwarmMotionLocked));
+        }
+    }
     let mut fleet = None;
     for (key, _) in changes {
         let judged = fleet_write(config_path, key, fleet_id, &config, &next);
@@ -260,74 +233,105 @@ fn check_all<'a>(
     Ok(Judged { values, fleet })
 }
 
+impl Judged {
+    /// Put the write into the raw document `root`.
+    fn write_into(&self, changes: &[(&str, &Value)], root: &mut Mapping) -> Result<(), String> {
+        for ((key, _), value) in changes.iter().zip(&self.values) {
+            let yaml = serde_norway::to_value(value).map_err(|e| e.to_string())?;
+            let mut parents: Vec<&str> = key.split('.').collect();
+            let last = parents.pop().unwrap_or_default();
+            section_path(root, &parents).insert(Yaml::String(last.to_string()), yaml);
+        }
+        if let Some(f) = self.fleet {
+            // Both halves of the address, as the bind writes them.
+            ados_supervisor::bind::keys::apply_fleet_fields(root, f.identity);
+        }
+        Ok(())
+    }
+}
+
+fn pairs_of(changes: &[ConfigChange]) -> Vec<(&str, &Value)> {
+    changes.iter().map(|c| (c.key.as_str(), &c.value)).collect()
+}
+
+/// Put `write` into the raw document `root` as the route would store it; false
+/// when the route refuses it.
+pub(super) fn merge_document(config_path: &Path, write: &ConfigWrite, root: &mut Mapping) -> bool {
+    let (changes, fleet_id) = match write {
+        ConfigWrite::One(one) => (vec![(one.key.as_str(), &one.value)], one.fleet_id),
+        ConfigWrite::Many(many) => (pairs_of(&many.changes), None),
+    };
+    check_all(config_path, &changes, fleet_id)
+        .is_ok_and(|judged| judged.write_into(&changes, root).is_ok())
+}
+
+/// What a stored write came to.
+#[derive(Default)]
+struct Landed {
+    /// A radio restart onto a new fleet address is now owed.
+    radio_restart: bool,
+    /// The side effects that failed.
+    failures: Vec<String>,
+}
+
 /// Write the judged values once and run the side effects of the whole write.
-/// `Ok(true)` when a radio restart onto a new fleet address is now owed.
 fn persist(
     config_path: &Path,
     run_dir: &Path,
     changes: &[(&str, &Value)],
-    values: &[Value],
-    fleet: Option<FleetWrite>,
+    judged: &Judged,
     run: &dyn Fn(&str, &[&str]) -> bool,
-) -> Result<bool, String> {
-    let mut entries = Vec::with_capacity(changes.len());
-    for ((key, _), value) in changes.iter().zip(values) {
-        let yaml = serde_norway::to_value(value).map_err(|e| e.to_string())?;
-        entries.push((*key, yaml));
-    }
+) -> Result<Landed, String> {
     let write = update_config(config_path, |root| {
         let before = root.clone();
-        for (key, yaml) in entries {
-            let mut parents: Vec<&str> = key.split('.').collect();
-            let last = parents.pop().unwrap_or_default();
-            section_path(root, &parents)
-                .insert(serde_norway::Value::String(last.to_string()), yaml);
-        }
-        if let Some(f) = fleet {
-            // Both halves of the address, as the bind writes them.
-            ados_supervisor::bind::keys::apply_fleet_fields(root, f.identity);
-        }
+        judged.write_into(changes, root)?;
         Ok((before, root.clone()))
     })
     .map_err(|e| e.to_string())?;
     if !write.wrote {
-        return Ok(false);
+        return Ok(Landed::default());
     }
     let (before, after) = write.value;
-    run_side_effects(config_path, before, after, run);
-    let Some(f) = fleet.filter(|f| f.usable) else {
-        return Ok(false);
-    };
-    // The address is on disk; the radio moves onto it when the vehicle is
-    // disarmed, and status says so until it has.
-    crate::routes::radio_fleet_apply::mark_pending(
-        run_dir,
-        f.identity.fleet_id,
-        f.identity.fleet_slot,
-        crate::routes::radio_fleet_apply::radio_unit(f.ground_station),
-    );
-    Ok(true)
+    let failures = run_side_effects(config_path, before, after, run);
+    let fleet = judged.fleet.filter(|f| f.usable);
+    if let Some(f) = fleet {
+        // The address is on disk; the radio moves onto it when the vehicle is
+        // disarmed, and status says so until it has.
+        crate::routes::radio_fleet_apply::mark_pending(
+            run_dir,
+            f.identity.fleet_id,
+            f.identity.fleet_slot,
+            crate::routes::radio_fleet_apply::radio_unit(f.ground_station),
+        );
+    }
+    Ok(Landed {
+        radio_restart: fleet.is_some(),
+        failures,
+    })
 }
 
-/// Finish the answer `body` (what was asked) with how the write went. The route
-/// has no live-apply leg, so a value that did not reach the file took no effect
-/// at all: that is a server error, not a success.
-fn answer(mut body: Value, written: Result<bool, String>) -> Response {
+/// Finish the answer `body` (what was asked) with how the write went. A value
+/// that did not reach the file took no effect at all: that is a server error,
+/// not a success.
+fn answer(mut body: Value, written: Result<Landed, String>) -> Reply {
     match written {
-        Ok(radio_restart) => {
+        Ok(landed) => {
             body["status"] = json!("ok");
             body["persisted"] = json!(true);
-            if radio_restart {
+            if landed.radio_restart {
                 body["radio_restart"] = json!("pending");
             }
-            Json(body).into_response()
+            Reply::Stored {
+                body,
+                failures: landed.failures,
+            }
         }
         Err(e) => {
             tracing::warn!(error = %e, "config write failed");
             body["status"] = json!("error");
             body["persisted"] = json!(false);
             body["persist_error"] = json!(e);
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(body)).into_response()
+            Reply::Refused((StatusCode::INTERNAL_SERVER_ERROR, Json(body)).into_response())
         }
     }
 }
@@ -340,15 +344,15 @@ pub(crate) fn put_config_at(
     run_dir: &Path,
     update: &ConfigUpdate,
     run: &dyn Fn(&str, &[&str]) -> bool,
-) -> Response {
+) -> Reply {
     let key = update.key.as_str();
     let changes = [(key, &update.value)];
-    let Judged { values, fleet } = match check_all(config_path, &changes, update.fleet_id) {
-        Ok(checked) => checked,
-        Err((key, refusal)) => return refusal.single(key),
+    let judged = match check_all(config_path, &changes, update.fleet_id) {
+        Ok(judged) => judged,
+        Err((key, refusal)) => return Reply::Refused(refusal.single(key)),
     };
-    let written = persist(config_path, run_dir, &changes, &values, fleet, run);
-    let mut body = json!({ "key": key, "value": values[0] });
+    let written = persist(config_path, run_dir, &changes, &judged, run);
+    let mut body = json!({ "key": key, "value": judged.values[0] });
     if let (Some(fleet_id), Ok(_)) = (update.fleet_id, &written) {
         body["fleet_id"] = json!(fleet_id);
     }
@@ -361,54 +365,27 @@ pub(crate) fn put_changes_at(
     run_dir: &Path,
     changes: &[ConfigChange],
     run: &dyn Fn(&str, &[&str]) -> bool,
-) -> Response {
+) -> Reply {
     if changes.is_empty() {
-        return invalid("changes", "changes must name at least one key");
+        return Reply::Refused(invalid("changes", "changes must name at least one key"));
     }
-    let pairs: Vec<(&str, &Value)> = changes.iter().map(|c| (c.key.as_str(), &c.value)).collect();
+    let pairs = pairs_of(changes);
     if let Some((_, (key, _))) = pairs
         .iter()
         .enumerate()
         .find(|(i, (key, _))| pairs[..*i].iter().any(|(seen, _)| seen == key))
     {
-        return invalid(key, &format!("{key} is listed twice"));
+        return Reply::Refused(invalid(key, &format!("{key} is listed twice")));
     }
-    let Judged { values, fleet } = match check_all(config_path, &pairs, None) {
-        Ok(checked) => checked,
-        Err((key, refusal)) => return refusal.in_batch(key),
+    let judged = match check_all(config_path, &pairs, None) {
+        Ok(judged) => judged,
+        Err((key, refusal)) => return Reply::Refused(refusal.in_batch(key)),
     };
-    let written = persist(config_path, run_dir, &pairs, &values, fleet, run);
+    let written = persist(config_path, run_dir, &pairs, &judged, run);
     let wrote: Vec<Value> = pairs
         .iter()
-        .zip(values)
+        .zip(&judged.values)
         .map(|((key, _), value)| json!({ "key": key, "value": value }))
         .collect();
     answer(json!({ "changes": wrote }), written)
-}
-
-/// Mirror a landed write onto the markers and units. A document that does not
-/// convert to JSON (a non-string YAML key) is skipped rather than read as
-/// empty, which would remove every marker.
-fn run_side_effects(
-    config_path: &Path,
-    before: serde_norway::Mapping,
-    after: serde_norway::Mapping,
-    run: &dyn Fn(&str, &[&str]) -> bool,
-) {
-    let as_json = |m| serde_json::to_value(serde_norway::Value::Mapping(m));
-    let (Ok(old), Ok(new)) = (as_json(before), as_json(after)) else {
-        tracing::warn!("config side effects skipped: the document has a non-string key");
-        return;
-    };
-    let etc_dir = config_path.parent().unwrap_or(Path::new("."));
-    let report = side_effects::apply(&old, &new, etc_dir, run);
-    if !report.failures.is_empty() {
-        tracing::warn!(failures = ?report.failures, "config side effects partly failed");
-    } else if !report.commands.is_empty() || !report.markers_changed.is_empty() {
-        tracing::info!(
-            markers = ?report.markers_changed,
-            commands = ?report.commands,
-            "config side effects applied"
-        );
-    }
 }

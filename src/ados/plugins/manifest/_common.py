@@ -58,6 +58,13 @@ STANDARD_RESOURCE_CEILINGS: dict[str, int] = {
 """Per-field ceilings for the ``standard`` resource class. The ``heavy``
 class is bounded only by the field limits on :class:`ResourceLimits`."""
 
+AGENT_TCP_PORTS: frozenset[int] = frozenset(
+    {5760, 8080, 8082, 8090, 8443, 8554, 8765, 8888, 8889, 9996, 9997, 9998, 9999}
+)
+"""TCP ports the agent itself listens on. A plugin may not declare one: it could
+then reach that listener on loopback, where the agent trusts its peer. The same
+set as ``loopback_guard::agent_tcp_ports`` in the plugin host."""
+
 
 def _plugin_leaf(plugin_id: str) -> str:
     """Last dot-segment of a plugin id (``com.example.navigation`` ->

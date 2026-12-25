@@ -27,7 +27,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use ados_control_core::config_store::{section, section_path, update_config};
+use ados_config::store::{section, section_path, update_config};
 use ados_control_core::state::AppState;
 use ados_protocol::paths::supervisor_sock;
 

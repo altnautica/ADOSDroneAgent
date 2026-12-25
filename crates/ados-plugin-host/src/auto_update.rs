@@ -8,11 +8,11 @@
 //!   installed version was, for a plugin that is not pinned and has auto-update
 //!   on. The archive is downloaded (it must be pinned by sha256), parsed, and
 //!   every check below runs on the manifest inside it, the one that would be
-//!   installed, never on the registry's copy. Its signer is verified before the
-//!   running version is touched, then it goes through the supervisor's
-//!   install, so the signature, compatibility and downgrade gates all apply;
-//!   the prior grants are restored and the plugin is re-enabled. A refused
-//!   archive rolls back to the still-installed old version.
+//!   installed, never on the registry's copy. Its signer and every install gate
+//!   are checked and its payloads are downloaded while the running version
+//!   keeps running; only then is it replaced, the prior grants are restored and
+//!   the plugin is started. A refused archive or a failed download leaves the
+//!   running version untouched.
 //! * **notify**: a major bump, a permission change, a change to what the
 //!   plugin can run (risk, declared services, spawn allowlist, binaries,
 //!   payload files), a board the new version drops, or a different signer
@@ -23,27 +23,31 @@
 //! * **skipped**: pinned or auto-update off (a newer version is still recorded
 //!   as `update_available`), nothing newer, or no registry row (either clears
 //!   it).
-//!   The whole cycle is also deferred while the vehicle counts as armed
-//!   (unknown or stale state counts as armed): an update stops the plugin,
-//!   and a plugin feeding pose or setpoints must not stop in the air. The
-//!   deferred cycle is rechecked every [`ENABLE_RETRY_INTERVAL`].
+//! * **deferred**: the vehicle counts as armed (unknown or stale state counts
+//!   as armed) before the cycle, after a download, or at the moment the running
+//!   version would stop. An update stops the plugin, and a plugin feeding pose
+//!   or setpoints must not stop in the air. The cycle is rechecked every
+//!   [`RESUME_INTERVAL`].
 //! * **failed**: registry, download, archive, install or enable error,
 //!   recorded on the install so the GCS shows it. The next daily check
-//!   retries. When the update stopped the plugin and it could not be started
-//!   again, the install is marked `reenable_pending` and the loop retries the
-//!   enable every [`ENABLE_RETRY_INTERVAL`] until it succeeds or the operator
-//!   enables, disables or removes the plugin.
+//!   retries.
+//!
+//! An update that has stopped the running version is recorded on the install
+//! as `update_in_progress` with the grants the plugin held. One that is cut
+//! short there (a version that does not start, a crash, a power loss) is
+//! completed by the loop every [`RESUME_INTERVAL`], across restarts, until a
+//! version runs or the operator enables, disables or removes the plugin.
 //!
 //! The engine is transport-free: the registry query and the archive download
 //! go through [`UpdateSource`] ([`crate::registry::RegistryUpdateSource`] on a
-//! node). A cycle is planned under the supervisor
-//! lock ([`plan_cycle`]), each archive is fetched without it
-//! ([`fetch_planned`]), and the install re-takes it ([`install_planned`]), so
-//! a large download never blocks another lifecycle call.
+//! node). A cycle is planned, each archive is checked and each update is
+//! installed under the supervisor lock; the archive and payload downloads
+//! between those steps run without it, so a large download never blocks
+//! another lifecycle call.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ados_protocol::armed::ArmedProbe;
@@ -51,15 +55,20 @@ use serde_json::{json, Value};
 use tokio::sync::watch;
 
 use crate::archive::{parse_archive_bytes, ArchiveContents};
+use crate::errors::LifecycleError;
 use crate::manifest::{BoardId, PluginManifest};
-use crate::state::{self, now_ms, PluginInstall, PluginStatus};
-use crate::supervisor::{PluginSupervisor, SIGNER_CHANGE_REASON};
+use crate::state::{now_ms, PluginInstall, PluginStatus};
+use crate::supervisor::{
+    CheckedInstall, PayloadFetcher, PluginSupervisor, PreparedInstall, SIGNER_CHANGE_REASON,
+};
 
 mod install;
 mod notice;
 
-pub use install::{check_one, fetch_planned, install_planned, retry_pending_enables};
-use install::{conclude_stop, stamp_check};
+pub use install::resume_updates;
+use install::{
+    approve_fetched, conclude_stop, fetch_payloads, fetch_planned, install_ready, stamp_check,
+};
 use notice::{notice, signer_change_notice};
 
 /// The fixed interval between checks. A failed check waits for the next one;
@@ -69,9 +78,9 @@ pub const DAILY_INTERVAL: Duration = Duration::from_secs(24 * 3600);
 /// Delay before the first check, so it does not race the rest of boot.
 pub const FIRST_CHECK_DELAY: Duration = Duration::from_secs(60);
 
-/// The fixed interval between attempts to start a plugin an update left
-/// stopped. There is no attempt cap.
-pub const ENABLE_RETRY_INTERVAL: Duration = Duration::from_secs(60);
+/// The fixed interval between attempts to complete an update that was cut
+/// short, and between rechecks of a deferred cycle. There is no attempt cap.
+pub const RESUME_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The newest published version of a plugin, as the registry reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +115,8 @@ pub enum Outcome {
     Notify,
     Skipped,
     Failed,
+    /// The vehicle counts as armed; nothing was touched.
+    Deferred,
 }
 
 /// The newest version row out of a registry `{plugin, versions}` payload
@@ -156,21 +167,35 @@ struct CodeSurface {
 /// One install a cycle will check: a snapshot of its record, taken under the
 /// supervisor lock.
 #[derive(Debug, Clone)]
-pub struct PlannedUpdate {
-    pub install: PluginInstall,
+struct PlannedUpdate {
+    install: PluginInstall,
 }
 
 /// A planned update's newer archive, downloaded and parsed without the lock.
-#[derive(Debug)]
-pub struct FetchedArchive {
-    pub install: PluginInstall,
-    pub row: VersionRow,
-    pub contents: ArchiveContents,
+struct FetchedArchive {
+    install: PluginInstall,
+    row: VersionRow,
+    contents: ArchiveContents,
 }
 
-/// Why a planned update ended before there was an archive to install.
-#[derive(Debug)]
-pub enum FetchStop {
+/// An update that passed every check, with what its payloads need to be
+/// downloaded without the lock.
+struct ApprovedUpdate {
+    install: PluginInstall,
+    row: VersionRow,
+    checked: CheckedInstall,
+    payloads: PayloadFetcher,
+}
+
+/// An update with everything it needs on disk.
+struct ReadyUpdate {
+    install: PluginInstall,
+    row: VersionRow,
+    prepared: PreparedInstall,
+}
+
+/// Why a planned update ended before it was ready to install.
+enum FetchStop {
     Skipped,
     /// The registry has nothing newer (or no row): clears `update_available`.
     Current,
@@ -189,7 +214,7 @@ pub enum FetchStop {
 }
 
 /// The enabled installs to check this cycle. Runs under the supervisor lock.
-pub fn plan_cycle(supervisor: &mut PluginSupervisor) -> Vec<PlannedUpdate> {
+fn plan_cycle(supervisor: &mut PluginSupervisor) -> Vec<PlannedUpdate> {
     if let Err(e) = supervisor.refresh() {
         tracing::warn!(error = %e, "auto_update_state_unreadable");
         return Vec::new();
@@ -204,66 +229,69 @@ pub fn plan_cycle(supervisor: &mut PluginSupervisor) -> Vec<PlannedUpdate> {
         .collect()
 }
 
-/// One pass over every enabled install by a single-owner caller. Every
-/// checked install gets its check time stamped, whatever the outcome. While
-/// `probe` says the vehicle counts as armed nothing is checked and the result
-/// is empty.
+/// One pass over every enabled install. Every checked install gets its check
+/// time stamped, whatever the outcome. `None` when the vehicle counts as
+/// armed, before the cycle or by the time an update would be installed: the
+/// caller rechecks soon instead of a day later.
 pub fn run_cycle(
-    supervisor: &mut PluginSupervisor,
-    source: &dyn UpdateSource,
-    board: Option<&BoardId>,
-    probe: &dyn ArmedProbe,
-) -> Vec<(String, Outcome)> {
-    if probe.treated_as_armed() {
-        tracing::warn!("plugin_auto_update_deferred_armed");
-        return Vec::new();
-    }
-    plan_cycle(supervisor)
-        .into_iter()
-        .map(|planned| {
-            let outcome = check_one(supervisor, &planned.install, source, board);
-            stamp_check(supervisor, &planned.install.plugin_id);
-            (planned.install.plugin_id, outcome)
-        })
-        .collect()
-}
-
-/// One pass over a supervisor shared with other callers: planned under the
-/// lock, each archive fetched without it, each install under it again.
-/// `None` when the vehicle counts as armed, before the cycle or before any
-/// install it would make: the caller rechecks soon instead of a day later.
-pub fn run_cycle_shared(
     supervisor: &Mutex<PluginSupervisor>,
     source: &dyn UpdateSource,
     board: Option<&BoardId>,
-    probe: &dyn ArmedProbe,
+    armed: &dyn ArmedProbe,
 ) -> Option<Vec<(String, Outcome)>> {
-    let lock = || supervisor.lock().unwrap_or_else(|p| p.into_inner());
-    if probe.treated_as_armed() {
+    if armed.treated_as_armed() {
         tracing::warn!("plugin_auto_update_deferred_armed");
         return None;
     }
-    let plans = plan_cycle(&mut lock());
+    let plans = plan_cycle(&mut lock(supervisor));
     let mut results = Vec::with_capacity(plans.len());
     for planned in plans {
-        let fetched = fetch_planned(&planned, source);
-        if fetched.is_ok() && probe.treated_as_armed() {
-            tracing::warn!(plugin_id = %planned.install.plugin_id, "plugin_auto_update_deferred_armed");
+        let outcome = update_one(supervisor, &planned, source, board, armed);
+        let id = planned.install.plugin_id;
+        if outcome == Outcome::Deferred {
+            tracing::warn!(plugin_id = %id, "plugin_auto_update_deferred_armed");
             return None;
         }
-        let mut guard = lock();
-        let id = planned.install.plugin_id;
-        let outcome = match fetched {
-            Ok(fetched) => install_planned(&mut guard, fetched, board),
-            Err(stop) => conclude_stop(&mut guard, &id, stop),
-        };
-        stamp_check(&mut guard, &id);
+        stamp_check(&mut lock(supervisor), &id);
         results.push((id, outcome));
     }
     Some(results)
 }
 
-/// Retry pending enables every [`ENABLE_RETRY_INTERVAL`], and run the check
+fn lock(supervisor: &Mutex<PluginSupervisor>) -> MutexGuard<'_, PluginSupervisor> {
+    supervisor.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Take one planned update as far as it goes, holding the supervisor for the
+/// checks and the install but for neither download.
+fn update_one(
+    supervisor: &Mutex<PluginSupervisor>,
+    planned: &PlannedUpdate,
+    source: &dyn UpdateSource,
+    board: Option<&BoardId>,
+    armed: &dyn ArmedProbe,
+) -> Outcome {
+    let id = &planned.install.plugin_id;
+    let fetched = match fetch_planned(planned, source) {
+        Ok(fetched) => fetched,
+        Err(stop) => return conclude_stop(&mut lock(supervisor), id, stop),
+    };
+    if armed.treated_as_armed() {
+        return Outcome::Deferred;
+    }
+    let approved = approve_fetched(&mut lock(supervisor), fetched, board);
+    let approved = match approved {
+        Ok(approved) => approved,
+        Err(outcome) => return outcome,
+    };
+    let ready = match fetch_payloads(approved) {
+        Ok(ready) => ready,
+        Err(stop) => return conclude_stop(&mut lock(supervisor), id, stop),
+    };
+    install_ready(&mut lock(supervisor), ready, armed)
+}
+
+/// Complete interrupted updates every [`RESUME_INTERVAL`], and run the check
 /// once after [`FIRST_CHECK_DELAY`] and then every [`DAILY_INTERVAL`], until
 /// `shutdown` turns true. A cycle whose source is not ready (registry
 /// unreachable) or that is deferred because the vehicle counts as armed keeps
@@ -277,7 +305,7 @@ pub async fn run_daily_loop(
 ) {
     let mut next_cycle = tokio::time::Instant::now() + FIRST_CHECK_DELAY;
     loop {
-        let wake = next_cycle.min(tokio::time::Instant::now() + ENABLE_RETRY_INTERVAL);
+        let wake = next_cycle.min(tokio::time::Instant::now() + RESUME_INTERVAL);
         tokio::select! {
             _ = tokio::time::sleep_until(wake) => {}
             _ = shutdown.changed() => {
@@ -295,13 +323,12 @@ pub async fn run_daily_loop(
         // The readiness probe can resolve and dial, so it runs on the blocking
         // pool with the cycle.
         let joined = tokio::task::spawn_blocking(move || {
-            retry_pending_enables(&mut sup.lock().unwrap_or_else(|p| p.into_inner()));
+            resume_updates(&mut lock(&sup), probe.treated_as_armed());
             let run_cycle_now = cycle_due && src.ready();
             if cycle_due && !run_cycle_now {
                 tracing::debug!("auto_update_skip_registry_unreachable");
             }
-            run_cycle_now
-                .then(|| run_cycle_shared(&sup, src.as_ref(), board.as_ref(), probe.as_ref()))
+            run_cycle_now.then(|| run_cycle(&sup, src.as_ref(), board.as_ref(), probe.as_ref()))
         })
         .await;
         // Deferred (armed) or not run (registry unreachable): the cycle keeps

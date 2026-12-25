@@ -22,6 +22,7 @@ from ados.sdk.vision import (
     POSE_COVARIANCE_LEN,
     VIO_COMPONENT_ID,
     BoundingBox,
+    CameraPose,
     Detection,
     DetectionBatch,
     DetectionHead,
@@ -262,8 +263,8 @@ def test_detection_batch_carries_frame_size_both_ways():
     assert DetectionBatch.from_msgpack(produced.to_msgpack()) == produced
 
 
-def test_detection_batch_camera_geometry_and_sensor_time_both_ways():
-    # The engine stamps the batch's camera roster geometry and, for a
+def test_detection_batch_camera_pose_and_sensor_time_both_ways():
+    # The engine stamps the camera's pose at the frame's exposure and, for a
     # simulated frame, its simulation time; both are omitted when absent.
     bare = {
         "v": 3,
@@ -275,24 +276,62 @@ def test_detection_batch_camera_geometry_and_sensor_time_both_ways():
     }
     batch = DetectionBatch.from_dict(bare)
     assert batch.ts_sensor_ms is None
-    assert batch.hfov_deg is None
-    assert batch.mount_pitch_deg is None
+    assert batch.camera_pose is None
     raw = _unpack(batch.to_msgpack())
-    for key in ("ts_sensor_ms", "hfov_deg", "mount_pitch_deg"):
+    for key in ("ts_sensor_ms", "camera_pose"):
         assert key not in raw
 
     rust_shaped = {
         **bare,
         "ts_sensor_ms": 42_123,
-        "hfov_deg": 87.0,
-        "mount_pitch_deg": -15.0,
+        "camera_pose": {
+            "camera_id": "front",
+            "stamp_ns": 9_000_000_000,
+            "calibrated": True,
+            "gimbal": True,
+            "stabilised": True,
+            "yaw_frame": "earth",
+            "pitch_deg": -15.0,
+            "yaw_deg": 40.0,
+            "hfov_deg": 43.5,
+            "zoom": 2.0,
+        },
     }
     batch = DetectionBatch.from_dict(rust_shaped)
     assert batch.ts_sensor_ms == 42_123
-    assert batch.hfov_deg == 87.0
-    assert batch.mount_pitch_deg == -15.0
+    pose = batch.camera_pose
+    assert pose is not None and pose.usable
+    assert (pose.pitch_deg, pose.yaw_deg, pose.hfov_deg) == (-15.0, 40.0, 43.5)
     assert _unpack(batch.to_msgpack()) == rust_shaped
     assert DetectionBatch.from_msgpack(batch.to_msgpack()) == batch
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        {"calibrated": False},
+        {"pitch_deg": None},
+        {"yaw_deg": None},
+        {"hfov_deg": None, "zoom": None},
+    ],
+)
+def test_a_camera_pose_with_anything_unknown_is_not_usable(missing):
+    known = {
+        "camera_id": "main",
+        "stamp_ns": 1,
+        "calibrated": True,
+        "gimbal": False,
+        "stabilised": False,
+        "yaw_frame": "vehicle",
+        "pitch_deg": -20.0,
+        "yaw_deg": 0.0,
+        "hfov_deg": 70.0,
+        "zoom": 1.0,
+    }
+    assert CameraPose.from_dict(known).usable
+    assert not CameraPose.from_dict({**known, **missing}).usable
+    with pytest.raises(ValueError):
+        CameraPose.from_dict({**known, "yaw_frame": "moon"})
 
 
 def test_detection_multi_object_track_fields_both_ways():
@@ -917,6 +956,29 @@ async def test_designate_track_sends_under_correct_cap():
     assert args["class_label"] == "person"
     assert args["confidence"] == 0.8
     assert out == {"designated": True, "track_id": 5, "camera_id": "uvc-0"}
+
+
+async def test_a_continued_designation_says_so_on_the_wire_and_a_plain_one_does_not():
+    ipc = _ipc({"vision.track.designate"})
+    ipc.set_response("vision.designate_track", {"designated": True, "continued": True})
+    client = VisionClient(ipc)
+    box = BoundingBox(10.0, 20.0, 30.0, 40.0)
+    await client.designate_track("main", box)
+    assert "continue" not in ipc.requests[-1][1]
+    out = await client.designate_track("main", box, continues=True)
+    assert ipc.requests[-1][1]["continue"] is True
+    assert out["continued"] is True
+
+
+def test_a_crop_batch_names_the_window_it_covers():
+    window = BoundingBox(100.0, 50.0, 320.0, 320.0)
+    batch = DetectionBatch(
+        model_id="m", camera_id="main", frame_id=1, ts_ms=5, crop_window=window
+    )
+    assert DetectionBatch.from_msgpack(batch.to_msgpack()).crop_window == window
+    whole = DetectionBatch(model_id="m", camera_id="main", frame_id=1, ts_ms=5)
+    assert "crop_window" not in whole.to_dict()
+    assert DetectionBatch.from_msgpack(whole.to_msgpack()).crop_window is None
 
 
 async def test_designate_track_denied_without_cap():

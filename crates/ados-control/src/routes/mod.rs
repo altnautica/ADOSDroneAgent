@@ -57,6 +57,7 @@ pub mod video_config_write;
 pub mod video_profile;
 pub mod video_snapshot;
 pub mod video_status;
+pub(crate) mod video_streams;
 pub mod vision;
 pub mod vision_detections;
 pub mod vision_detector;

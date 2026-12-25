@@ -29,9 +29,9 @@
 //!   empty recording block (no in-process recorder on this daemon).
 //! - **`telemetry`** — the vehicle-state snapshot with the four runtime-only
 //!   extras stripped, identical to `/api/telemetry`.
-//! - **`radio`** — the forward-compatible heartbeat radio block, in the camelCase
-//!   shape the GCS reads, built from the same WFB status view the video gate uses
-//!   so the two can never disagree about the link.
+//! - **`radio`** — the typed [`ados_protocol::wfb_status::RadioBlock`], built from
+//!   the same WFB status view the video gate uses so the two can never disagree
+//!   about the link.
 //! - **`mesh`** — populated only on a ground-station-profile node with a non-direct
 //!   role; an empty object otherwise so clients can feature-detect cheaply.
 //! - **`profile`/`role`/`runtimeMode`** — the resolved wire-form profile + role
@@ -148,8 +148,8 @@ pub async fn get_full_status(State(state): State<AppState>) -> Json<StatusFullRe
     // --- Telemetry (vehicle state minus the four runtime-only extras) ---
     let telemetry = crate::routes::status::project_telemetry(snapshot);
 
-    // --- Radio (camelCase heartbeat block) ---
-    let radio = radio_to_camel(build_radio_block(wfb_status.as_ref()));
+    // --- Radio ---
+    let radio = build_radio_block(wfb_status.as_ref());
 
     // --- Mesh (ground-station profile, non-direct role only) ---
     let mesh = build_mesh_block(&config_profile).await;
@@ -341,5 +341,7 @@ fn router_status_extras(snapshot: Option<&Value>) -> Vec<(String, Value)> {
         .collect()
 }
 
+#[cfg(test)]
+mod golden_tests;
 #[cfg(test)]
 mod tests;

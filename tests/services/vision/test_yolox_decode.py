@@ -22,6 +22,7 @@ np = pytest.importorskip("numpy", reason="requires the `vision` extra (numpy)")
 from ados.services.vision import sidecar_protocol as proto  # noqa: E402
 from ados.services.vision.yolo_decode import (  # noqa: E402
     LETTERBOX_FILL,
+    HeadShapeError,
     Letterbox,
     decode_yolo_detections,
     letterbox_rgb24_nhwc,
@@ -97,10 +98,26 @@ def test_channels_last_heads_decode_the_same():
     assert _decode(nhwc) == _decode(outs)
 
 
-def test_a_head_of_the_wrong_shape_decodes_to_nothing():
-    assert _decode([np.zeros((1, 6, 8400), dtype=np.float32)]) == []
-    assert _decode([np.zeros((1, 3, 80, 80), dtype=np.float32)]) == []
-    assert _decode([]) == []
+@pytest.mark.parametrize(
+    "shape",
+    [
+        (1, 6, 8400),
+        (1, 3, 80, 80),
+        # Two classes where the labels name one.
+        (1, 7, 80, 80),
+        # The grid of a 416 px input.
+        (1, 6, 52, 52),
+    ],
+)
+def test_a_head_of_the_wrong_shape_is_an_error(shape):
+    with pytest.raises(HeadShapeError):
+        _decode([np.zeros(shape, dtype=np.float32)])
+
+
+def test_a_grid_smaller_than_its_channels_is_not_taken_for_channels_last():
+    # 80 classes: 85 channels over an 80x80 grid.
+    heads = [np.zeros((1, 85, SIZE // s, SIZE // s), dtype=np.float32) for s in STRIDES]
+    assert yolox_rows(np, heads, SIZE, SIZE, 80).shape == (8400, 85)
 
 
 def test_overlapping_cells_reduce_to_the_best_one():
@@ -177,6 +194,14 @@ def test_rknn_infer_letterboxes_a_camera_frame_and_returns_frame_pixels(tmp_path
     (det,) = resp["detections"]
     assert det["bbox"]["x"] == pytest.approx(100.0)
     assert det["bbox"]["y"] == pytest.approx(190.0)
+
+    # The same file registered with the wrong labels is an error the engine
+    # sees, not a detector that finds nothing.
+    two = proto.LoadModelRequest("two", str(model), SIZE, SIZE, "rgb24", ["a", "b"], "yolox")
+    backend.load_model(two)
+    resp = backend.infer(proto.InferRequest("two", frame, 1280, 720, "rgb24"))
+    assert resp["status"] == proto.STATUS_ERROR
+    assert "7 channels" in resp["error"]
 
 
 # ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ use ados_radio::config::{link_id, DEFAULT_FLEET_ID, FIRST_DRONE_SLOT, SLOT_GROUN
 use ados_supervisor::bind::keys::apply_pair_fields;
 use ados_supervisor::bind::BindRole;
 use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use serde_norway::{Mapping, Value};
 
 use crate::routes::config_rw::{put_config_at, ConfigUpdate};
@@ -200,7 +201,7 @@ async fn enrol_and_deliver(
         Some(ground_fleet),
         "the fleet id rides along"
     );
-    let resp = put_config_at(cfg, run_dir, &update, &|_, _| true);
+    let resp = put_config_at(cfg, run_dir, &update, &|_, _| true).into_response();
     assert_eq!(resp.status(), StatusCode::OK);
     slot
 }

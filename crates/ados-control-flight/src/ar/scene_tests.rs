@@ -57,7 +57,7 @@ fn main_cam() -> Vec<CameraIn> {
         id: "main".into(),
         frame_w: 1280,
         frame_h: 720,
-        camera: camera_model(1280, 720, Some(90.0), Some(-10.0), None),
+        camera: camera_image(1280, 720, Some(CameraPose::fixed("main", 1, -10.0, 90.0))),
     }]
 }
 
@@ -204,10 +204,11 @@ fn only_demanded_cameras_and_layers_are_built() {
     assert_eq!(f["cameras"], json!({}));
     let f = build(&s, &main_cam(), &demand(&["ar_motion"]));
     assert!(items(&f).iter().all(|i| i["t"] != "wp" && i["t"] != "home"));
-    let mut no_fov = main_cam();
-    no_fov[0].camera = None;
-    let f = build(&s, &no_fov, &demand(&["ar_route"]));
-    assert_eq!(f["cameras"]["main"]["reason"], "no_fov");
+    let mut unset = main_cam();
+    unset[0].camera = Err("not_calibrated");
+    let f = build(&s, &unset, &demand(&["ar_route"]));
+    assert_eq!(f["cameras"]["main"]["reason"], "not_calibrated");
+    assert_eq!(f["cameras"]["main"]["items"], json!([]));
 }
 
 #[test]
@@ -419,11 +420,7 @@ fn level_view() -> View {
         &Camera {
             w: 1280.0,
             h: 720.0,
-            hfov: 90f64.to_radians(),
-            aim: Aim::Body {
-                tilt_down: 0.0,
-                yaw: 0.0,
-            },
+            pose: CameraPose::fixed("main", 1, 0.0, 90.0),
         },
         &Pose {
             ned: [0.0, 0.0, -10.0],
@@ -432,6 +429,7 @@ fn level_view() -> View {
             yaw: 0.0,
         },
     )
+    .unwrap()
 }
 
 /// The `fsearch` polygon for a round search area of radius `r` at `center`.

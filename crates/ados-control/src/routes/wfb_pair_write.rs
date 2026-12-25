@@ -38,7 +38,7 @@
 //!
 //! ## Persist and the reported outcome
 //!
-//! The persist goes through the shared config store (`crate::config_store`):
+//! The persist goes through the shared config store (`ados_config::store`):
 //! locked, owner-only, and never over a document it could not read or parse.
 //! The route reports what actually happened: every `200` body carries
 //! `applied` (whether the change will take effect), and a persist or
@@ -63,7 +63,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use ados_control_core::config_store::{section_path, update_config, ConfigWriteError};
+use ados_config::store::{section_path, update_config, ConfigWriteError};
 use ados_control_core::state::AppState;
 
 // ---------------------------------------------------------------------------

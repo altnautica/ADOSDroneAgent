@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ados_protocol::ipc::IpcBroadcast;
+use ados_protocol::service_notify::{self, LoopWatchdog};
 use ados_protocol::shutdown::Shutdown;
 use tokio::sync::Mutex;
 
@@ -32,6 +33,14 @@ use startup::{proxy_posture, MAVLINK_QUEUE_DEPTH, STATE_QUEUE_DEPTH};
 
 /// The spawned service tasks, joined at shutdown.
 type Tasks = Vec<tokio::task::JoinHandle<()>>;
+
+/// The loops the unit's watchdog listens to: the 1 Hz heartbeat towards the FC,
+/// the 10 Hz state publish and the client-command pump. The ping stops when any
+/// one of them does.
+const HEARTBEAT_LOOP: u32 = 0;
+const STATE_LOOP: u32 = 1;
+const COMMAND_LOOP: u32 = 2;
+const WATCHED_LOOPS: u32 = 3;
 
 /// Run the service to completion on a multi-threaded runtime.
 pub fn run() -> ExitCode {
@@ -138,11 +147,20 @@ async fn serve() {
 
     let started = Instant::now();
     let mut tasks: Tasks = Vec::new();
+    let watchdog = LoopWatchdog::from_env(WATCHED_LOOPS);
 
-    tasks::spawn_core(&cfg, &fc, &cancel, &dir, &mut tasks);
+    tasks::spawn_core(&cfg, &fc, &cancel, &dir, &watchdog, &mut tasks);
     wiring::ipc::spawn_fc_to_mavlink(&fc, &mavlink_ipc, &cancel, &mut tasks);
     let aux = wiring::aux_link::spawn(&cfg, &fc, &cancel, &dir, &mut tasks).await;
-    wiring::ipc::spawn_command_pumps(&fc, inbound, &msp_ipc, msp_inbound, &cancel, &mut tasks);
+    wiring::ipc::spawn_command_pumps(
+        &fc,
+        inbound,
+        &msp_ipc,
+        msp_inbound,
+        &watchdog,
+        &cancel,
+        &mut tasks,
+    );
 
     // The proxy posture, shared by the state publish (which reads the live
     // listening flags) and the proxy tasks (which set them).
@@ -159,11 +177,13 @@ async fn serve() {
         started,
         &aux,
         &posture,
+        &watchdog,
         &cancel,
         &mut tasks,
     );
     wiring::proxies::spawn(&cfg, &fc, &posture, &cancel, &mut tasks);
 
+    service_notify::ready();
     tracing::info!("mavlink_router_ready");
     signals::wait_for_shutdown().await;
     tracing::info!("mavlink_router_stopping");

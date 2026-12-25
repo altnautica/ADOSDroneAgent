@@ -158,6 +158,7 @@ export function SystemScreen({ dispatch }: { dispatch: (action: ScreenAction) =>
   const inventory = services.data;
   // Null while neither the recorder nor the status has said: never "idle".
   const isRecording = recording.data?.recording ?? status?.recording ?? null;
+  const recordingWaits = isRecording === true && recording.data?.capturing === false;
 
   const restart = async (name: string) => {
     if (restarting) return;
@@ -326,9 +327,13 @@ export function SystemScreen({ dispatch }: { dispatch: (action: ScreenAction) =>
                 )
               ) : (
                 <div className="flex items-center gap-[0.5rem]">
-                  <Dot tone={isRecording ? "err" : "muted"} />
+                  <Dot tone={recordingWaits ? "warn" : isRecording ? "err" : "muted"} />
                   <span className="flex-1 truncate text-[0.85rem] text-surface-foreground">
-                    {isRecording ? (recording.data?.filename ?? t("cockpit.system.recordingNow")) : t("cockpit.system.recordingIdle")}
+                    {recordingWaits
+                      ? t("cockpit.system.recordingWaits")
+                      : isRecording
+                        ? (recording.data?.filename ?? t("cockpit.system.recordingNow"))
+                        : t("cockpit.system.recordingIdle")}
                   </span>
                   <ActionButton
                     label={isRecording ? t("cockpit.system.stop") : t("cockpit.system.record")}

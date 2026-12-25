@@ -15,7 +15,7 @@
 import type { FlightCommand } from "@/lib/api";
 import { BUILTINS, type BuiltinConfirm } from "@/lib/cockpit-spec";
 import { fcFailsafeForPause, type FcView } from "@/lib/fc-failsafe";
-import type { VehicleClass } from "@ados/web-shared/hud/cockpit-frames.ts";
+import type { PilotState, VehicleClass } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 
 export type SkillCategory = "flight" | "behavior" | "camera" | "navigation" | "utility";
@@ -190,6 +190,9 @@ export interface PilotView {
   vehicleClass: VehicleClass | null;
   /** The flight controller is in its own failsafe return or landing. */
   fcFailsafe?: boolean;
+  /** The pilot flies this flight controller's firmware (`pilotFliesFirmware`);
+   *  on another it refuses every flight action. */
+  fliesFirmware: boolean;
   /** The pilot state is younger than `PILOT_FRESH_MS`. */
   fresh: boolean;
 }
@@ -239,18 +242,28 @@ export interface SkillState {
 /** Plugin state older than this dims the skill ("last seen n s"). */
 export const STATE_FRESH_MS = 3000;
 
+/** Whether the pilot flies the flight controller's firmware: its `firmware`
+ *  readiness item is reported and ok. */
+export function pilotFliesFirmware(pilot: Pick<PilotState, "readiness"> | null): boolean {
+  return pilot?.readiness.some((r) => r.id === "firmware" && r.ok) ?? false;
+}
+
 /** How a built-in would be sent right now: to the pilot, over
  *  `POST /api/command`, or not at all. */
 export function builtinRoute(skill: Skill, ctx: SkillContext): "pilot" | "command" | null {
   const b = skill.builtin;
   if (!b) return null;
   const commandOk = b.command !== null && ctx.fcConnected;
+  const pilot = ctx.pilotLinkOpen ? (ctx.pilot ?? null) : null;
   // A stalled pilot (state older than its freshness window) loses the route
   // to `POST /api/command` while the FC link is live: RTH, Land and Kill must
-  // not depend on a pilot that stopped answering.
-  if (ctx.pilot && ctx.pilotLinkOpen && (ctx.pilot.fresh || !commandOk)) return "pilot";
+  // not depend on a pilot that stopped answering. So does a pilot that does
+  // not fly this firmware, which would only refuse.
+  if (pilot?.fliesFirmware && (pilot.fresh || !commandOk)) return "pilot";
   if (commandOk) return "command";
-  return null;
+  // With no FC path the pilot still answers, if only to say why not. A
+  // take-off it cannot fly is not offered at all.
+  return pilot && skill.id !== "takeoff" ? "pilot" : null;
 }
 
 function disabled(reason: string): SkillState {

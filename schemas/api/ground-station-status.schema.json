@@ -248,6 +248,10 @@
     "VideoRecording": {
       "description": "The recorder state, mirrored under `video`.",
       "properties": {
+        "capturing": {
+          "description": "Whether video is being written right now; false while a wanted recording\nwaits for the stream or for free space.",
+          "type": "boolean"
+        },
         "recording": {
           "type": "boolean"
         },
@@ -259,6 +263,7 @@
         }
       },
       "required": [
+        "capturing",
         "recording",
         "recording_filename"
       ],

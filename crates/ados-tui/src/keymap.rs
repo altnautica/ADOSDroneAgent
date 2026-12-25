@@ -55,6 +55,10 @@ pub enum PageKeys {
     /// The Vehicle tab while a fresh, disarmed pilot reports its airframe
     /// balance check failing: "I rebalanced it" clears what it learned.
     Airframe,
+    /// The Vehicle tab while this node is in a swarm: Stop swarm.
+    Swarm,
+    /// The Vehicle tab while a swarm stop is in force: Resume swarm.
+    SwarmStopped,
 }
 
 /// Every user command.
@@ -155,6 +159,9 @@ pub enum Command {
     PlaceClass,
     // the airframe balance check
     AirframeReset,
+    // the swarm stop
+    SwarmStop,
+    SwarmResume,
 }
 
 /// A key: its code and the modifiers that must be held. SHIFT is ignored for
@@ -337,6 +344,8 @@ pub const BINDINGS: &[Binding] = &[
     b(Page(P::ReturnStall), ch('l'), C::StallLand, "l", Some("land"), "Land here"),
     b(Page(P::Place), ch('c'), C::PlaceClass, "c", Some("place"), "Switch the place class (open / confined)"),
     b(Page(P::Airframe), ch('b'), C::AirframeReset, "b", Some("rebalanced"), "I rebalanced it: clear the learned airframe balance"),
+    b(Page(P::Swarm), ch('S'), C::SwarmStop, "S", Some("stop swarm"), "Stop the swarm on every drone and pause this one, at once"),
+    b(Page(P::SwarmStopped), ch('R'), C::SwarmResume, "R", Some("resume swarm"), "Resume the swarm (asks first)"),
     // --- lists -------------------------------------------------------------
     b(List, kp(K::Up), C::Up, "↑↓", Some("move"), "Move"),
     b(List, ch('k'), C::Up, "k", None, "Move up"),

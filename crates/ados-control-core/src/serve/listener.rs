@@ -188,12 +188,31 @@ pub async fn bind_proxy_protocol() -> std::io::Result<TcpListener> {
 /// with a PROXY v2 header within [`PROXY_HEADER_TIMEOUT`]; its source becomes
 /// the peer and its destination the local address, so the edge classifies the
 /// tailnet caller from its real addresses instead of from loopback. A
-/// connection without a valid header is closed before any request is read.
+/// connection without a valid header is closed before any request is read, and
+/// so is one whose header does not name a tailnet client reaching one of this
+/// node's own tailnet addresses: any local process can open this port and write
+/// whatever addresses it likes.
 ///
 /// Handshakes in progress are capped at [`MAX_REMOTE_LOOPBACK_CONNS`]; past the
 /// header the connection is counted against its real caller under the same
 /// caps as the LAN front.
 pub async fn serve_proxy_protocol(listener: TcpListener, app: Router, stop: oneshot::Receiver<()>) {
+    serve_proxied(
+        listener,
+        app,
+        ados_protocol::tailnet::own_tailnet_addrs,
+        stop,
+    )
+    .await;
+}
+
+/// [`serve_proxy_protocol`] over a given source of the node's tailnet addresses.
+pub(super) async fn serve_proxied(
+    listener: TcpListener,
+    app: Router,
+    own_addrs: fn() -> Vec<std::net::IpAddr>,
+    stop: oneshot::Receiver<()>,
+) {
     tokio::pin!(stop);
     let total = Arc::new(Semaphore::new(MAX_TCP_CONNECTIONS));
     let handshakes = Arc::new(Semaphore::new(MAX_REMOTE_LOOPBACK_CONNS));
@@ -234,6 +253,18 @@ pub async fn serve_proxy_protocol(listener: TcpListener, app: Router, stop: ones
                             return;
                         }
                     };
+                    if !ados_protocol::tailnet::is_tailnet_caller(
+                        header.source.ip(),
+                        Some(header.destination.ip()),
+                        &own_addrs(),
+                    ) {
+                        tracing::warn!(
+                            source = %header.source,
+                            destination = %header.destination,
+                            "proxy_protocol_not_tailnet_refused"
+                        );
+                        return;
+                    }
                     let (key, cap) = conn_key(header.source.ip());
                     let Some(slot) = counts.acquire(key, cap, &total) else {
                         tracing::debug!(peer = %header.source, "control tcp connection cap reached");

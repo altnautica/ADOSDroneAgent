@@ -27,6 +27,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "`GET /recording/list`: whether a capture is in flight, its file, and the\non-disk recordings newest first.",
   "properties": {
+    "capturing": {
+      "description": "Whether video is being written right now; false while a wanted recording\nwaits for the stream or for free space.",
+      "type": "boolean"
+    },
     "current_filename": {
       "description": "The in-flight capture's file; `null` while nothing records.",
       "type": [
@@ -45,6 +49,7 @@
     }
   },
   "required": [
+    "capturing",
     "current_filename",
     "items",
     "recording"

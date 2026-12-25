@@ -3,7 +3,7 @@
 // Profile-gated on the agent (they 404 on a drone / workstation), so the
 // Cellular page only calls them once it knows the node is a ground station.
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 
 // GET /api/v1/ground-station/modem-status — mmcli-backed presence + facts. A
 // missing modem / no ModemManager reports present:false with a reason; a
@@ -60,6 +60,7 @@ export function getModemView() {
 export function setModem(update: ModemUpdate) {
   return apiFetch<ModemView>("/api/v1/ground-station/network/modem", {
     method: "PUT",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: update,
   });
 }

@@ -120,6 +120,8 @@ struct LeaseAcq {
     holder: Holder,
     #[serde(default = "motion")]
     kind: String,
+    #[serde(default)]
+    activated_ms: Option<u64>,
 }
 fn motion() -> String {
     "motion".to_owned()
@@ -186,6 +188,7 @@ pub fn decode_request(body: &[u8]) -> Result<Request, PilotWireError> {
             Request::LeaseAcquire {
                 holder: l.holder,
                 kind: l.kind,
+                activated_ms: l.activated_ms,
             }
         }
         "lease.release" => Request::LeaseRelease {
@@ -208,7 +211,7 @@ pub fn decode_request(body: &[u8]) -> Result<Request, PilotWireError> {
             }
         }
         "subscribe" => Request::Subscribe,
-        "swarm.goal" => {
+        super::SWARM_GOAL_OP => {
             let g: SwarmReq = field(&op, value)?;
             Request::SwarmGoal {
                 vn: g.vn,
@@ -246,6 +249,8 @@ pub fn encode_request(req: &Request) -> Result<Vec<u8>, PilotWireError> {
     struct LeaseAcqRef<'a> {
         holder: &'a Holder,
         kind: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        activated_ms: Option<u64>,
     }
     #[derive(Serialize)]
     struct LeaseRelRef {
@@ -280,9 +285,18 @@ pub fn encode_request(req: &Request) -> Result<Vec<u8>, PilotWireError> {
         Request::Hb { src } => encode_op("hb", &SrcRef { src }),
         Request::Bye { src } => encode_op("bye", &SrcRef { src }),
         Request::Action(a) => encode_op("action", a),
-        Request::LeaseAcquire { holder, kind } => {
-            encode_op("lease.acquire", &LeaseAcqRef { holder, kind })
-        }
+        Request::LeaseAcquire {
+            holder,
+            kind,
+            activated_ms,
+        } => encode_op(
+            "lease.acquire",
+            &LeaseAcqRef {
+                holder,
+                kind,
+                activated_ms: *activated_ms,
+            },
+        ),
         Request::LeaseRelease { lease_id } => encode_op(
             "lease.release",
             &LeaseRelRef {
@@ -298,7 +312,7 @@ pub fn encode_request(req: &Request) -> Result<Vec<u8>, PilotWireError> {
         ),
         &Request::Goto { n, e, d, yaw } => encode_op("goto", &GotoReq { n, e, d, yaw }),
         &Request::SwarmGoal { vn, ve, vd, yaw } => {
-            encode_op("swarm.goal", &SwarmReq { vn, ve, vd, yaw })
+            encode_op(super::SWARM_GOAL_OP, &SwarmReq { vn, ve, vd, yaw })
         }
         Request::Subscribe => encode_op("subscribe", &()),
         Request::ViewDemand(v) => encode_op("view_demand", v),

@@ -34,7 +34,7 @@ import {
   type InstallRow,
 } from "@ados/web-shared/plugin-catalog.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import {
   disablePlugin,
   enablePlugin,
@@ -66,7 +66,7 @@ export function ExtensionsScreen() {
     LIST_POLL_MS,
   );
   const catalog = useResource(
-    useCallback((s: AbortSignal) => apiFetch<CatalogResponse>("/api/v1/plugins/catalog", { signal: s }), []),
+    useCallback((s: AbortSignal) => apiFetch<CatalogResponse>("/api/v1/plugins/catalog", { signal: s, timeoutMs: SLOW_TIMEOUT_MS }), []),
     CATALOG_POLL_MS,
     { enabled: tab === 2 },
   );

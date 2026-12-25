@@ -236,7 +236,7 @@ pub async fn watch_tailnet_for_video() {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
-        let mut now = ados_protocol::tailnet::read_tailnet_addrs(&path);
+        let mut now = ados_protocol::tailnet::read_own_tailnet(&path).addrs;
         now.sort();
         if tailnet_changed(last.as_deref(), &now) && video_running().await {
             let outcome = ados_control_core::service_control::restart_unit(VIDEO_UNIT).await;

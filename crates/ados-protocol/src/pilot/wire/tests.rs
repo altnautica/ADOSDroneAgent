@@ -218,7 +218,9 @@ fn every_client_op_decodes() {
     );
     match decode_json(json!({"op": "lease.acquire", "holder": {"plugin_id": "p", "skill_id": "s"}}))
     {
-        Request::LeaseAcquire { kind, .. } => assert_eq!(kind, "motion"),
+        Request::LeaseAcquire {
+            kind, activated_ms, ..
+        } => assert_eq!((kind.as_str(), activated_ms), ("motion", None)),
         other => panic!("{other:?}"),
     }
     assert_eq!(
@@ -606,4 +608,28 @@ fn goal_status_states_are_kebab_case_on_the_wire() {
     assert_eq!(op, "goal.status");
     let back: GoalStatus = serde_json::from_value(v).unwrap();
     assert_eq!(back, s);
+}
+
+#[test]
+fn a_lease_request_carries_when_its_skill_was_switched_on() {
+    let request = |activated_ms| Request::LeaseAcquire {
+        holder: Holder {
+            plugin_id: "com.example.follow".into(),
+            skill_id: "follow-me".into(),
+        },
+        kind: "motion".into(),
+        activated_ms,
+    };
+    for at in [Some(1_234_567), None] {
+        let body = encode_request(&request(at)).unwrap();
+        assert_eq!(decode_request(&body).unwrap(), request(at));
+        // An unknown time is left out, not sent as null.
+        let (_, map) = peek_op(&body).unwrap();
+        let sent = map
+            .as_map()
+            .unwrap()
+            .iter()
+            .any(|(k, _)| k.as_str() == Some("activated_ms"));
+        assert_eq!(sent, at.is_some());
+    }
 }

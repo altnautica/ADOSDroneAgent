@@ -17,7 +17,7 @@
 // which falls back to the PIN. Any other answer keeps it (it is the pairing
 // key, the reach is on-box, or the check could not tell).
 
-import { apiFetch, raiseAuthChallenge } from "../api-fetch";
+import { apiFetch, raiseAuthChallenge, SLOW_TIMEOUT_MS } from "../api-fetch";
 import { getApiKey, setApiKey } from "../api-key";
 import i18n from "../i18n";
 
@@ -48,7 +48,7 @@ export interface RotatedApiKey {
 /** `POST /api/v1/security/api-key/rotate`. Stores the new key for this
  *  browser, then returns it so the caller can show it once. */
 export async function rotateApiKey(): Promise<RotatedApiKey> {
-  const res = await apiFetch<Partial<RotatedApiKey> | null>(API_KEY_ROTATE_PATH, { method: "POST" });
+  const res = await apiFetch<Partial<RotatedApiKey> | null>(API_KEY_ROTATE_PATH, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS });
   const key = typeof res?.api_key === "string" ? res.api_key.trim() : "";
   if (!key) throw new Error(i18n.t("cockpit.settingsSections.security.rotateNoKey"));
   setApiKey(key);
@@ -77,7 +77,7 @@ async function keyStillAccepted(key: string): Promise<boolean> {
  *  keeps working. When the panel's own stored key no longer authorizes, it is
  *  dropped and the access gate is raised so the panel falls back to the PIN. */
 export async function clearApiKey(): Promise<ClearedApiKey> {
-  await apiFetch<{ ok: boolean }>(API_KEY_PATH, { method: "DELETE" });
+  await apiFetch<{ ok: boolean }>(API_KEY_PATH, { method: "DELETE", timeoutMs: SLOW_TIMEOUT_MS });
   rotatedKey = null;
   const held = getApiKey();
   if (!held || (await keyStillAccepted(held))) return { ok: true, droppedStoredKey: false };
@@ -90,5 +90,5 @@ export async function clearApiKey(): Promise<ClearedApiKey> {
 /** `POST /api/dashboard/pin/clear`: reset the dashboard PIN. Live sessions end
  *  when the next PIN is set; until then the access splash offers a first set. */
 export function clearDashboardPin(): Promise<{ ok: boolean }> {
-  return apiFetch<{ ok: boolean }>(PIN_CLEAR_PATH, { method: "POST" });
+  return apiFetch<{ ok: boolean }>(PIN_CLEAR_PATH, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS });
 }

@@ -77,7 +77,10 @@ export function FollowStrip({
             data-zone="follow_range"
             className={cn("flex h-[48px] min-w-0 shrink items-center gap-[6px] rounded-[var(--fs-radius-sm)] px-[8px] font-mono hover:bg-white/10", m.stale && "opacity-50")}
           >
-            <span className="truncate">{compactFollowLine(m)}</span>
+            <span className="truncate">
+              {compactFollowLine(m)}
+              {m.hold ? <span className="text-hud-warn"> · {m.hold}</span> : null}
+            </span>
             <ChevronDown className={cn("h-[14px] w-[14px] shrink-0 transition-transform duration-150", panelOpen && "rotate-180")} aria-hidden />
           </button>
           <FollowRail

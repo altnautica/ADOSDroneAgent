@@ -76,7 +76,7 @@ fn write_state(state_path: &Path, status: PluginStatus, granted: &[&str]) {
         pinned_version: None,
         last_update_check_at: None,
         last_update_attempt: None,
-        reenable_pending: false,
+        update_in_progress: None,
         update_available: None,
         model_status: None,
         service_status: None,

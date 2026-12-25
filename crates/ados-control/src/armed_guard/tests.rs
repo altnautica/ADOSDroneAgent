@@ -10,6 +10,8 @@ use axum::routing::post;
 use axum::Router;
 use tower::util::ServiceExt;
 
+mod config_effects;
+
 /// A ground station's state snapshot: its own (absent) FC disarmed at the top
 /// level, and the relayed drone as `(fresh, armed)`.
 pub(crate) fn gs_state(relayed: Option<(bool, bool)>) -> serde_json::Value {

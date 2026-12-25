@@ -388,7 +388,7 @@ export function ConfigEnumField<T extends string>({
 }: {
   configKey: string;
   value: T | undefined;
-  options: ReadonlyArray<{ value: T; label: string; description?: string }>;
+  options: ReadonlyArray<{ value: T; label: string; description?: string; disabled?: boolean }>;
   columns?: 1 | 2 | 3;
   disabled?: boolean;
 }) {

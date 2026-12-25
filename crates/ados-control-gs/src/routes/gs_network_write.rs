@@ -53,7 +53,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use ados_control_core::config_store::{section, section_path, update_config};
+use ados_config::store::{section, section_path, update_config};
 use ados_control_core::state::AppState;
 
 mod ap;

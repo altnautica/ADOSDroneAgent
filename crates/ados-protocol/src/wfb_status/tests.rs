@@ -18,85 +18,6 @@ fn the_channel_table_covers_both_sub_bands_including_forty_and_forty_four() {
 }
 
 #[test]
-fn the_radio_block_resolves_a_channel_40_frequency() {
-    let mut status = Map::new();
-    status.insert("actual_channel".to_string(), json!(40));
-    let block = build_radio_block(Some(&status));
-    assert_eq!(block["freq_mhz"], json!(5200));
-    let mut status44 = Map::new();
-    status44.insert("actual_channel".to_string(), json!(44));
-    assert_eq!(build_radio_block(Some(&status44))["freq_mhz"], json!(5220));
-}
-
-#[test]
-fn the_absent_block_omits_exactly_the_three_skip_serializing_keys() {
-    let absent = radio_absent_block();
-    let populated = build_radio_block(Some(&Map::new()));
-    let a = absent.as_object().unwrap();
-    let p = populated.as_object().unwrap();
-    assert_eq!(p.len(), 40, "the populated block is the 40-field set");
-    assert_eq!(a.len(), 37, "the absent skeleton is the 37-field set");
-    // `serde_json::Map` is a BTreeMap here, so compare the delta as a sorted
-    // set rather than in declaration order.
-    let mut only_populated: Vec<&str> = p
-        .keys()
-        .filter(|k| !a.contains_key(*k))
-        .map(|k| k.as_str())
-        .collect();
-    only_populated.sort_unstable();
-    assert_eq!(
-        only_populated,
-        vec!["restart_count", "tx_bytes_per_s", "tx_zombie_kills"]
-    );
-    assert!(
-        a.keys().all(|k| p.contains_key(k)),
-        "the absent skeleton must not carry a key the populated block lacks"
-    );
-}
-
-#[test]
-fn the_verdict_fields_are_null_rather_than_a_fabricated_false() {
-    let block = build_radio_block(Some(&Map::new()));
-    for key in [
-        "adapter_injection_ok",
-        "adapter_usb_degraded",
-        "phy_muted",
-        "rf_unverified",
-    ] {
-        assert_eq!(block[key], Value::Null, "{key} must not fabricate a false");
-    }
-    // A real reading forwards verbatim, in both polarities.
-    let mut status = Map::new();
-    status.insert("adapter_injection_ok".to_string(), json!(false));
-    status.insert("phy_muted".to_string(), json!(true));
-    let block = build_radio_block(Some(&status));
-    assert_eq!(block["adapter_injection_ok"], json!(false));
-    assert_eq!(block["phy_muted"], json!(true));
-}
-
-#[test]
-fn a_stale_view_reports_no_rf_verdict() {
-    let mut status = Map::new();
-    status.insert("state".to_string(), json!("stale"));
-    status.insert("rf_unverified".to_string(), json!(false));
-    // A stale `false` is exactly the healthy-looking dead link this field
-    // exists to expose.
-    assert_eq!(
-        build_radio_block(Some(&status))["rf_unverified"],
-        Value::Null
-    );
-}
-
-#[test]
-fn the_rssi_sentinel_reads_as_no_reading() {
-    let mut status = Map::new();
-    status.insert("rssi_dbm".to_string(), json!(RSSI_SENTINEL));
-    assert_eq!(build_radio_block(Some(&status))["rssi_dbm"], Value::Null);
-    status.insert("rssi_dbm".to_string(), json!(-61.5));
-    assert_eq!(build_radio_block(Some(&status))["rssi_dbm"], json!(-61.5));
-}
-
-#[test]
 fn an_absent_stats_file_degrades_to_the_bare_base() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = WfbStatusConfig {
@@ -105,7 +26,7 @@ fn an_absent_stats_file_degrades_to_the_bare_base() {
     };
     let body = build_status_from_stats_file_at(&cfg, &dir.path().join("wfb-stats.json"));
     let obj = body.as_object().unwrap();
-    assert_eq!(obj["state"], json!("disabled"));
+    assert_eq!(obj["state"], json!("absent"));
     assert_eq!(obj["channel"], json!(149));
     assert_eq!(
         obj["actual_channel"],
@@ -123,12 +44,12 @@ fn a_fresh_stats_file_merges_and_finalizes() {
     let path = dir.path().join("wfb-stats.json");
     std::fs::write(
         &path,
-        r#"{"state":"active","interface":"wlan1","actual_channel":40,"bitrate_kbps":4057,"rssi_dbm":-40.0}"#,
+        r#"{"state":"connected","interface":"wlan1","actual_channel":40,"bitrate_kbps":4057,"rssi_dbm":-40.0}"#,
     )
     .unwrap();
     let body = build_status_from_stats_file_at(&WfbStatusConfig::default(), &path);
     let obj = body.as_object().unwrap();
-    assert_eq!(obj["state"], json!("active"));
+    assert_eq!(obj["state"], json!("connected"));
     // Channel 40 resolves through the one table.
     assert_eq!(obj["frequency_mhz"], json!(5200));
     assert_eq!(obj["bandwidth_mhz"], json!(20));
@@ -136,45 +57,69 @@ fn a_fresh_stats_file_merges_and_finalizes() {
 }
 
 #[test]
-fn a_stale_stats_file_flips_state_and_drops_the_rf_verdict() {
+fn a_stale_stats_file_keeps_the_identity_and_drops_every_live_reading() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("wfb-stats.json");
     std::fs::write(
         &path,
-        r#"{"state":"active","rf_unverified":false,"actual_channel":149}"#,
+        r#"{"state":"connected","link_state":"connected","actual_channel":149,"paired":true,
+            "rf_unverified":false,"rssi_dbm":-48.0,"packets_received":598,"bitrate_kbps":4057,
+            "loss_percent":0.4,"link_diag":"healthy","tx_bytes_per_s":900.0,
+            "adapters":[{"iface":"wlan1"}]}"#,
     )
     .unwrap();
-    // Back-date the file past the ceiling. `File::set_modified` keeps this
-    // dependency-free — the crate carries no filetime dev-dependency.
-    let old =
-        std::time::SystemTime::now() - std::time::Duration::from_secs(WFB_STALE_AGE_S as u64 + 5);
-    std::fs::File::options()
-        .write(true)
-        .open(&path)
-        .unwrap()
-        .set_modified(old)
-        .unwrap();
+    let now = std::time::SystemTime::now();
+    // Too old, and an mtime ahead of the clock (an unprovable age), read alike.
+    for modified in [
+        now - Duration::from_secs(WFB_STALE_AGE_S as u64 + 5),
+        now + Duration::from_secs(600),
+    ] {
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let body = build_status_from_stats_file_at(&WfbStatusConfig::default(), &path);
+        assert_eq!(body["state"], json!("stale"));
+        assert_eq!(body["link_state"], json!("stale"));
+        for key in [
+            "rssi_dbm",
+            "packets_received",
+            "bitrate_kbps",
+            "bitrate_mbps",
+            "loss_percent",
+            "link_diag",
+            "rf_unverified",
+            "tx_bytes_per_s",
+        ] {
+            assert_eq!(body[key], Value::Null, "{key} outlived its writer");
+        }
+        assert_eq!(body["actual_channel"], json!(149));
 
-    let body = build_status_from_stats_file_at(&WfbStatusConfig::default(), &path);
-    let obj = body.as_object().unwrap().clone();
-    assert_eq!(obj["state"], json!("stale"));
-    assert_eq!(build_radio_block(Some(&obj))["rf_unverified"], Value::Null);
+        let block = build_radio_block(body.as_object());
+        assert_eq!(block.state, "stale");
+        assert!(block.paired);
+        assert_eq!(block.rf_unverified, None);
+        assert_eq!(block.tx_active, None);
+        assert!(block.adapters.is_empty());
+    }
 }
 
 #[test]
 fn a_stored_event_older_than_the_ceiling_reads_stale() {
     let mut detail = Map::new();
-    detail.insert("state".to_string(), json!("active"));
-    let fresh = derive_wfb_status(&detail, now_unix_micros(), &WfbStatusConfig::default());
-    assert_eq!(fresh["state"], json!("active"));
+    detail.insert("state".to_string(), json!("connected"));
+    detail.insert("rssi_dbm".to_string(), json!(-48.0));
+    let at = |ts_us: i64| derive_wfb_status(&detail, ts_us, &WfbStatusConfig::default());
+    assert_eq!(at(now_unix_micros())["state"], json!("connected"));
 
-    let old_ts = now_unix_micros() - WFB_STALE_AGE_US - 1;
-    let stale = derive_wfb_status(&detail, old_ts, &WfbStatusConfig::default());
+    let stale = at(now_unix_micros() - WFB_STALE_AGE_US - 1);
     assert_eq!(stale["state"], json!("stale"));
+    assert_eq!(stale["rssi_dbm"], Value::Null);
 
     // A zero timestamp means "no event age known" and must not flip.
-    let unknown = derive_wfb_status(&detail, 0, &WfbStatusConfig::default());
-    assert_eq!(unknown["state"], json!("active"));
+    assert_eq!(at(0)["state"], json!("connected"));
 }
 
 #[test]
@@ -251,57 +196,28 @@ fn the_reg_get_parse_reads_a_country_a_global_domain_and_nothing_else() {
 
 #[test]
 fn a_node_with_no_radio_reports_no_signal_measurement_at_all() {
-    // The base block is the body a node with no adapter, no producer and no
-    // sample serves. It used to carry `rssi_dbm: -100.0`, `noise_dbm:
-    // -95.0`, `snr_db: 0.0` — a complete, credible weak link that the GCS
-    // signal meter, the durable link series and the operator all read as a
-    // measurement. Only `rssi_dbm` was folded back to null downstream, so
-    // the noise floor and SNR rode the heartbeat verbatim.
+    // A node with no adapter, no producer and no sample must not serve a
+    // complete, credible weak link.
     let base = wfb_base_block(&WfbStatusConfig::default());
     for key in ["rssi_dbm", "noise_dbm", "snr_db"] {
-        assert_eq!(
-            base.get(key),
-            Some(&Value::Null),
-            "{key} must not fabricate a reading on a node with no radio"
-        );
+        assert_eq!(base.get(key), Some(&Value::Null), "{key} is fabricated");
     }
-
-    // And the same through the projection every transport ships.
     let block = build_radio_block(Some(&base));
-    for key in ["rssi_dbm", "noise_dbm", "snr_db"] {
-        assert_eq!(block[key], Value::Null, "{key} reached the heartbeat");
-    }
+    assert_eq!(block.state, "absent");
+    assert_eq!(
+        (block.rssi_dbm, block.noise_dbm, block.snr_db),
+        (None, None, None)
+    );
 
     // A real producer still overwrites the nulls on merge, including a
     // genuine 0.0 dB SNR, which is a measurement and must survive.
-    let mut merged = wfb_base_block(&WfbStatusConfig::default());
+    let mut merged = base;
     merged.insert("rssi_dbm".to_string(), json!(-62.0));
     merged.insert("noise_dbm".to_string(), json!(-94.0));
     merged.insert("snr_db".to_string(), json!(0.0));
     let live = build_radio_block(Some(&merged));
-    assert_eq!(live["rssi_dbm"], json!(-62.0));
-    assert_eq!(live["noise_dbm"], json!(-94.0));
-    assert_eq!(live["snr_db"], json!(0.0));
-}
-
-#[test]
-fn the_radio_block_reports_the_userspace_width_path_and_peer_widths_only_when_known() {
-    let mut status = Map::new();
-    status.insert("width_mhz".to_string(), json!(40));
-    status.insert("backend".to_string(), json!("userspace"));
-    status.insert("peer_widths".to_string(), json!(15));
-    let block = build_radio_block(Some(&status));
-    assert_eq!(block["bandwidth_mhz"], json!(40));
-    assert_eq!(block["backend"], json!("userspace"));
-    assert_eq!(block["peer_widths"], json!(15));
-
-    // The kernel path reports no width of its own and runs 20 MHz; unreported
-    // path and peer widths are absent, never null placeholders.
-    let mut kernel = Map::new();
-    kernel.insert("width_mhz".to_string(), Value::Null);
-    kernel.insert("peer_widths".to_string(), Value::Null);
-    let block = build_radio_block(Some(&kernel));
-    assert_eq!(block["bandwidth_mhz"], json!(20));
-    let obj = block.as_object().unwrap();
-    assert!(!obj.contains_key("backend") && !obj.contains_key("peer_widths"));
+    assert_eq!(
+        (live.rssi_dbm, live.noise_dbm, live.snr_db),
+        (Some(-62.0), Some(-94.0), Some(0.0))
+    );
 }

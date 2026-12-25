@@ -27,7 +27,7 @@ class ProfileChoiceRequest(BaseModel):
         default=False,
         description=(
             "When true and the profile actually changed, dispatch a "
-            "non-blocking ados-supervisor restart so the new profile's "
+            "non-blocking agent restart so the new profile's "
             "services come up without operator follow-up."
         ),
     )
@@ -37,8 +37,9 @@ class ApplyRequest(BaseModel):
     """Combined batch-apply payload sent by the settings sheet.
 
     Each field is optional. The route iterates the present sections in
-    a fixed dependency order, calls each section's setter, and rolls
-    back completed sections in reverse order on the first failure.
+    a fixed dependency order, calls each section's setter, and undoes
+    the applied sections on the first failure. ``force`` is the armed
+    override the control surface's interlock reads.
     """
 
     profile: ProfileChoiceRequest | None = None
@@ -48,6 +49,7 @@ class ApplyRequest(BaseModel):
     regulatory: RegulatoryApplyRequest | None = None
     display: DisplayInstallRequest | None = None
     advanced: AdvancedApplyRequest | None = None
+    force: bool = False
 
 
 class ApplyResultSection(BaseModel):
@@ -60,13 +62,15 @@ class ApplyResponse(BaseModel):
     """Per-section apply outcome.
 
     ``overall`` is True only when every present section returned ok.
-    ``rolled_back`` lists sections that succeeded and were then
-    reverted because a later section failed.
+    ``rolled_back`` lists the sections whose changes were undone because
+    a section failed. ``rollback_failed`` names each section that is
+    still changed, with the reason.
     """
 
     overall: bool
     sections: dict[str, ApplyResultSection] = Field(default_factory=dict)
     rolled_back: list[str] = Field(default_factory=list)
+    rollback_failed: dict[str, str] = Field(default_factory=dict)
 
 
 class CloudflareVerifyResponse(BaseModel):

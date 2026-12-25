@@ -5,10 +5,11 @@
 // sets read once per FC link, and Navigation's `plugin.navigation.state` from the nav
 // stream. A tap opens the source-set popover (its own lazy chunk).
 
-import { lazy, Suspense, useState } from "react";
+import { lazy, useState } from "react";
 import { Compass, Satellite, ScanLine, Waves } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+import { LazyOverlay } from "@/components/ui/lazy-overlay";
 import { useNavSource } from "@/hooks/use-nav-source";
 import { useWidthClass } from "@/hooks/use-width-class";
 import { CHROME_TOKENS } from "@/lib/chrome-tokens";
@@ -64,9 +65,9 @@ export function NavSourceChip() {
         {showWord ? <span className="font-semibold">{text.word}</span> : null}
       </button>
       {open ? (
-        <Suspense fallback={null}>
+        <LazyOverlay onClose={() => setOpen(false)}>
           <NavSourcePopover result={result} nav={freshNav} params={params} onClose={() => setOpen(false)} />
-        </Suspense>
+        </LazyOverlay>
       ) : null}
     </>
   );

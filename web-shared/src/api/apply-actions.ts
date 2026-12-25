@@ -3,12 +3,14 @@
 //
 // /api/v1/setup/apply accepts ApplyRequest with optional sections:
 // profile, network, display, advanced. Response is per-section
-// ok/message + an `overall` flag and the list of sections that were
-// rolled back when a later section failed.
+// ok/message + an `overall` flag, the sections undone when one failed, and
+// the ones the agent could not undo.
 
 import { z } from "zod";
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
+import i18n from "../i18n";
+import { toast } from "./toast";
 import type { Profile } from "./types";
 
 // ---- request shapes ------------------------------------------------
@@ -58,27 +60,40 @@ export interface ApplyResponse {
   overall: boolean;
   sections: Record<string, ApplyResultSection>;
   rolled_back: string[];
+  /** Sections still changed after a failure, each with the reason. */
+  rollback_failed: Record<string, string>;
 }
 
 export function postApply(payload: ApplyPayload) {
   return apiFetch<ApplyResponse>("/api/v1/setup/apply", {
     method: "POST",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: payload,
   });
 }
 
 // The PUT /api/config response. The handler returns HTTP 200 even for soft
 // failures: an unknown key or a bad value comes back as `{error}`, and a failed
-// disk write as `{persisted: false, persist_error}`. Curated pages must inspect
-// these, not just the HTTP status.
+// disk write as `{persisted: false, persist_error}`. A stored value that a
+// service did not take is `{applied: false, side_effect_failures}`. Curated
+// pages must inspect these, not just the HTTP status.
 export interface ConfigWriteResult {
   status?: string;
   key?: string;
   value?: unknown;
   persisted?: boolean;
   persist_error?: string;
+  applied?: boolean;
+  side_effect_failures?: string[];
   error?: string;
   ok?: boolean;
+}
+
+/** Tell the operator when a stored value did not take effect. The value stands,
+ *  so this is not a failed write and no page rolls back. */
+export function warnNotApplied(res: ConfigWriteResult): void {
+  if (res.applied !== false) return;
+  toast.err(i18n.t("common.savedNotApplied", { reason: (res.side_effect_failures ?? []).join("; ") }));
 }
 
 // A single dot-path config write (the same PUT /api/config the GCS uses) that
@@ -96,12 +111,14 @@ export async function putConfigChecked(
 ): Promise<ConfigWriteResult> {
   const res = await apiFetch<ConfigWriteResult>("/api/config", {
     method: "PUT",
+    timeoutMs: SLOW_TIMEOUT_MS,
     body: opts.force ? { key, value, force: true } : { key, value },
   });
   if (res.error) throw new Error(res.error);
   if (res.persisted === false) {
     throw new Error(res.persist_error || "The change was not saved to disk.");
   }
+  warnNotApplied(res);
   return res;
 }
 

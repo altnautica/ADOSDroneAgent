@@ -12,10 +12,14 @@ import { useConfig } from "@/hooks/use-config";
 import {
   FORMATIONS,
   FORMATION_LABEL,
+  SWARM_KEYS,
   SWARM_MODES,
+  returnOrderOk,
   separationOrderOk,
+  swarmModeLocked,
   type SwarmBlock,
 } from "@ados/web-shared/settings/swarm.ts";
+import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 function SwarmSection() {
@@ -30,16 +34,21 @@ function SwarmSection() {
       })),
     [t],
   );
+  const swarm = config.data?.swarm as SwarmBlock | undefined;
+  const experimentalMotion = swarm?.experimental_motion;
   const modeOptions = useMemo(
     () =>
-      SWARM_MODES.map((value) => ({
-        value,
-        label: t(`settingsMore.swarm.mode.${value}`),
-        description: t(`settingsMore.swarm.mode.${value}Desc`),
-      })),
-    [t],
+      SWARM_MODES.map((value) => {
+        const disabled = swarmModeLocked(value, experimentalMotion);
+        return {
+          value,
+          label: t(`settingsMore.swarm.mode.${value}`),
+          description: disabled ? specText("refusal.swarm_motion_locked") : t(`settingsMore.swarm.mode.${value}Desc`),
+          disabled,
+        };
+      }),
+    [t, experimentalMotion],
   );
-  const swarm = config.data?.swarm as SwarmBlock | undefined;
 
   if (!swarm) {
     return (
@@ -95,6 +104,7 @@ function SwarmSection() {
       </Card>
 
       <SeparationCard swarm={swarm} />
+      <ReturnHeightsCard swarm={swarm} />
       <FlockCard swarm={swarm} />
     </CardGrid>
   );
@@ -126,6 +136,40 @@ function SeparationCard({ swarm }: { swarm: SwarmBlock }) {
           hint={t("settingsMore.swarm.separation.hardHint")}
           value={hard}
           check={(n) => (separationOrderOk(radius, n) ? null : orderError)}
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The return height each slot gets; the highest is never below the first. */
+function ReturnHeightsCard({ swarm }: { swarm: SwarmBlock }) {
+  const { t } = useTranslation();
+  const { base_m: base, step_m: step, max_m: max } = swarm.return_heights ?? {};
+  const orderError = t("settingsMore.swarm.returnHeights.order");
+  return (
+    <Card>
+      <CardContent className="pt-4 space-y-5">
+        <SettingHead title={t("settingsMore.swarm.returnHeights.title")} help={t("settingsMore.swarm.returnHeights.hint")} />
+        <ConfigNumberField
+          configKey={SWARM_KEYS.returnBase}
+          id="swarm-return-base"
+          label={t("settingsMore.swarm.returnHeights.baseLabel")}
+          value={base}
+          check={(n) => (returnOrderOk(n, max) ? null : orderError)}
+        />
+        <ConfigNumberField
+          configKey={SWARM_KEYS.returnStep}
+          id="swarm-return-step"
+          label={t("settingsMore.swarm.returnHeights.stepLabel")}
+          value={step}
+        />
+        <ConfigNumberField
+          configKey={SWARM_KEYS.returnMax}
+          id="swarm-return-max"
+          label={t("settingsMore.swarm.returnHeights.maxLabel")}
+          value={max}
+          check={(n) => (returnOrderOk(base, n) ? null : orderError)}
         />
       </CardContent>
     </Card>

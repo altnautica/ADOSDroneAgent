@@ -76,6 +76,19 @@ describe("resolveTargets — test vectors", () => {
     expect(r.items[0].topTag?.text).toBe("PERSON #12");
   });
 
+  it("marks the subject the follow reports, whoever designated it", () => {
+    // A reload or a second screen: this surface designated nothing.
+    const other = det({ trackId: 9, bbox: { x: 100, y: 300, width: 80, height: 160 } });
+    const kinds = (over: Partial<ResolveInput>) =>
+      Object.fromEntries(resolveTargets(input(over, [det(), other])).items.map((i) => [i.trackId, i.kind]));
+    expect(kinds({ follow: following })).toEqual({ 12: "FOLLOWING", 9: "TRACKED" });
+    // This screen last designated someone else: the glyph stays on the follow's own.
+    expect(kinds({ follow: following, designated: { ...designated12, trackId: 9 } })).toEqual({ 12: "FOLLOWING", 9: "LOCKED" });
+    // Track ids repeat across cameras: another camera's subject is not this one.
+    const belly = follow({ phase: "following", track_id: 12, target_bbox: { camera_id: "belly" } });
+    expect(kinds({ follow: belly })).toEqual({ 12: "TRACKED", 9: "TRACKED" });
+  });
+
   it("T4 lost track is not drawn", () => {
     const r = resolveTargets(input({}, [det({ lockState: "lost" })]));
     expect(r.items).toHaveLength(0);

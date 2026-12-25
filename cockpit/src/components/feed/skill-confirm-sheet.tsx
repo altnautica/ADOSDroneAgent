@@ -14,12 +14,14 @@ import { ShieldAlert } from "lucide-react";
 import { NumberSettingRow } from "@/components/ui/number-setting-row";
 import { Sheet } from "@/components/ui/sheet";
 import { panelLongPressCompletes } from "@/hooks/use-buttons";
+import { useFreshPilot } from "@/hooks/use-pilot";
 import { useSkillContext } from "@/hooks/use-skill-context";
 import { LAUNCH } from "@/lib/cockpit-flow";
 import { executeSkill } from "@/lib/skill-runner";
 import { resolveSkillState } from "@/lib/skills";
 import { stopHoldText, stopSheetBody, stopSheetTitle } from "@/lib/stop-sheet";
 import { cn } from "@ados/web-shared/ui/cn.ts";
+import { landActionKeys } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { hasSpecText, specText } from "@ados/web-shared/hud/spec-text.ts";
 import { useConfirmStore } from "@/stores/confirm-store";
 
@@ -37,6 +39,7 @@ function ConfirmSheet() {
   const setAltitude = useConfirmStore((s) => s.setAltitude);
   const setHeld = useConfirmStore((s) => s.setHeld);
   const ctx = useSkillContext();
+  const pilot = useFreshPilot();
 
   const { skill, altitudeM } = pending;
   const holdMs = skill.confirm.ms;
@@ -115,7 +118,9 @@ function ConfirmSheet() {
   const shownProgress = holding ? progress : 0;
   const danger = skill.confirm.kind === "hold_confirm";
   // A builtin's spec body (`confirm.<id>.message`); a plugin skill has none.
-  const messageKey = `confirm.${skill.id}.message`;
+  // Land says so when it does not land where it is.
+  const landWords = landActionKeys(skill.id === "land" ? pilot?.landAction : null);
+  const messageKey = landWords?.message ?? `confirm.${skill.id}.message`;
   const message = !danger && hasSpecText(messageKey) ? specText(messageKey) : null;
 
   const confirmControl = (
@@ -151,7 +156,7 @@ function ConfirmSheet() {
       title={
         <span className="flex items-center gap-[0.4rem]" data-testid={danger ? "stop-sheet-title" : undefined}>
           {danger ? <ShieldAlert className="h-[1.2rem] w-[1.2rem] text-err" aria-hidden /> : null}
-          {danger ? stopSheetTitle() : skill.label}
+          {danger ? stopSheetTitle() : landWords ? specText(landWords.label) : skill.label}
         </span>
       }
       onDismiss={cancel}

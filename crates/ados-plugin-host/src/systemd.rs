@@ -39,7 +39,7 @@ use crate::backend::UnitSpec;
 use crate::errors::SupervisorError;
 use crate::manifest::{bin_reference, host_arch_os, AgentIsolation, AgentRuntime, PluginManifest};
 use crate::plugin_account::{id_hash8, plugin_user_for};
-use crate::sandbox::{capture_root_bind, fc_port_exclusion, sandbox_directives};
+use crate::sandbox::sandbox_directives;
 use crate::server::{plugin_socket_dir, plugin_socket_path};
 use crate::supervisor::Paths;
 use crate::token_secret::{plugin_data_dir, token_credential_path};
@@ -227,11 +227,10 @@ pub fn build_unit_spec(
     spec.resources = agent.resources_for(profile).clone();
     // The capability-backed half of the sandbox: these lines change with the
     // operator's grants, which is why a grant or revoke re-renders the unit.
-    spec.sandbox_directives = sandbox_directives(granted, loopback_guard_active, &[], &[]);
+    spec.sandbox_directives =
+        sandbox_directives(&paths.run_dir, granted, loopback_guard_active, &[], &[]);
     spec.sandbox_directives
-        .extend(fc_port_exclusion(granted, fc_serial_port().as_deref()));
-    spec.sandbox_directives
-        .extend(capture_root_bind(granted, capture_root().as_deref()));
+        .extend(host_path_directives(&paths.run_dir, granted));
     Ok(Some(spec))
 }
 
@@ -419,6 +418,7 @@ pub const HARDENING_DIRECTIVES: &[&str] = &[
 mod tests {
     use super::*;
     use crate::backend::render_systemd;
+    use crate::sandbox::fc_port_exclusion;
 
     /// The production layout, independent of the test process environment.
     fn fhs() -> Paths {
@@ -519,7 +519,7 @@ mod tests {
 Description=ADOS plugin com.example.rustplug
 After=ados-supervisor.service ados-plugin-host.service
 Requires=ados-plugin-host.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # No start rate limit: a plugin whose host socket is not up yet must keep
 # retrying rather than land in a failed state an operator has to clear by hand.
 StartLimitIntervalSec=0

@@ -130,6 +130,7 @@ impl DownlinkStats {
 /// aux frame goes down as these alone.
 const GROUND_FIELDS: &[(&str, Option<&[&str]>)] = &[
     ("op", None),
+    ("actions", None),
     ("owner", None),
     ("owner_label", None),
     ("skill", None),

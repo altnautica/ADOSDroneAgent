@@ -18,7 +18,7 @@
 //! on the same host do not corrupt the file. The auto-update fields default
 //! safely so older state files load clean.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -91,11 +91,12 @@ pub struct PluginInstall {
     pub last_update_check_at: Option<i64>,
     #[serde(default)]
     pub last_update_attempt: Option<serde_json::Value>,
-    /// An auto-update stopped this plugin and could not start it again. The
-    /// update loop keeps retrying the enable until it succeeds or the operator
-    /// enables, disables or removes the plugin.
+    /// An auto-update is replacing this plugin, or was cut short doing it. Set
+    /// before the running version stops and cleared once a version runs again
+    /// with these grants; until then the update loop completes it, across
+    /// restarts, unless the operator enables, disables or removes the plugin.
     #[serde(default)]
-    pub reenable_pending: bool,
+    pub update_in_progress: Option<UpdateInProgress>,
     /// The plugin's resolved model-delivery status, one entry per declared model
     /// (`{state, model_id, runtime, path, reason}`). Written by the Python
     /// resolver on install/configure; the Rust host reads it to serve
@@ -122,6 +123,13 @@ pub struct PluginInstall {
     /// an install replaces the record.
     #[serde(default)]
     pub update_available: Option<UpdateAvailable>,
+}
+
+/// An update that has not completed: the permissions the plugin held when it
+/// began, which the replaced record does not carry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateInProgress {
+    pub grants: BTreeSet<String>,
 }
 
 /// A newer version the registry publishes for an install.
@@ -405,7 +413,6 @@ pub fn filter_permissions_against_manifest(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeSet;
 
     fn sample() -> PluginInstall {
         PluginInstall {
@@ -424,7 +431,7 @@ mod tests {
             pinned_version: None,
             last_update_check_at: None,
             last_update_attempt: None,
-            reenable_pending: false,
+            update_in_progress: None,
             update_available: None,
             model_status: None,
             service_status: None,

@@ -23,7 +23,7 @@ function controller(over: Partial<FcSetupController>): FcSetupController {
     abort: async () => undefined,
     action: async () => undefined,
     rerun: async () => true,
-    revert: async () => null,
+    revert: async () => undefined,
     ...over,
   };
 }
@@ -56,6 +56,7 @@ function status(ground: Partial<Wizard>): SetupStatus {
     vehicle_class: "multirotor",
     running: null,
     report: null,
+    revert: null,
     wizards: [{ id: "ground", state: "not_started", available: true, blockers: [], completed_at: null, steps: [], ...ground }],
   };
 }

@@ -1,3 +1,4 @@
+use super::rates::STREAM_GROUPS;
 use super::*;
 use crate::config::MavlinkConfig;
 use crate::param_cache::ParamCache;
@@ -60,8 +61,18 @@ impl AsyncWrite for CapturingWriter {
     }
 }
 
-/// Run one `tick_streams` on an open link and return the MAVLink message ids
-/// it wrote, in order.
+/// Tick the stream cadence until everything it queued has gone out.
+pub(super) async fn tick_streams_out(conn: &FcConnection) {
+    loop {
+        conn.tick_streams().await;
+        if conn.sched.stream_queue.lock().unwrap().is_empty() {
+            return;
+        }
+    }
+}
+
+/// Request the stream table on an open link and return the MAVLink message ids
+/// written, in order.
 async fn stream_request_message_ids(legacy_stream_request: bool) -> Vec<u32> {
     let state = std::sync::Arc::new(Mutex::new(VehicleState::default()));
     let params = std::sync::Arc::new(Mutex::new(ParamCache::new("/tmp/ados-test-params.json")));
@@ -75,7 +86,7 @@ async fn stream_request_message_ids(legacy_stream_request: bool) -> Vec<u32> {
     conn.connected.store(true, Ordering::Relaxed);
     *conn.io.writer.lock().await = Some(Box::pin(CapturingWriter(tx)));
 
-    conn.tick_streams().await;
+    tick_streams_out(&conn).await;
 
     // Drop the writer so the channel closes and the drain terminates.
     *conn.io.writer.lock().await = None;

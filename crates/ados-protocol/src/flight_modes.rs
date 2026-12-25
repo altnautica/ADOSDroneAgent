@@ -18,6 +18,11 @@
 //! PX4 packs its mode into `custom_mode` differently and is keyed on
 //! `HEARTBEAT.autopilot` ([`MAV_AUTOPILOT_PX4`]), not on MAV_TYPE.
 
+use crate::pilot::VehicleClass;
+
+/// `HEARTBEAT.autopilot` for ArduPilot (`MAV_AUTOPILOT_ARDUPILOTMEGA`).
+pub const MAV_AUTOPILOT_ARDUPILOT: i64 = 3;
+
 /// `HEARTBEAT.autopilot` for PX4 (`MAV_AUTOPILOT_PX4`). Any other autopilot
 /// value is decoded and encoded through the ArduPilot tables below.
 pub const MAV_AUTOPILOT_PX4: i64 = 12;
@@ -189,6 +194,72 @@ impl ArduPilotFirmware {
     }
 }
 
+/// How long the flight controller has to show a commanded mode that carries a
+/// [`ModeOrder::fallback`] before the fallback is commanded instead.
+pub const MODE_CONFIRM_MS: u64 = 1000;
+
+/// An ArduPilot mode to command, and the one to command when the vehicle has
+/// not entered it within [`MODE_CONFIRM_MS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeOrder {
+    pub mode: u32,
+    pub fallback: Option<u32>,
+}
+
+impl ModeOrder {
+    const fn only(mode: u32) -> Self {
+        Self {
+            mode,
+            fallback: None,
+        }
+    }
+}
+
+/// The return home of an ArduPilot vehicle. A multirotor flies SMART_RTL back
+/// along its flown path, never the straight line of an RTL through whatever
+/// it flew around, and lands in place when it has no path to retrace. A plane,
+/// a QuadPlane and a rover run RTL.
+pub const fn return_mode(class: VehicleClass) -> ModeOrder {
+    match class {
+        VehicleClass::Multirotor => ModeOrder {
+            mode: 21,
+            fallback: Some(9),
+        },
+        VehicleClass::Fixedwing | VehicleClass::Vtol | VehicleClass::Surface => ModeOrder::only(11),
+    }
+}
+
+/// The position hold of an ArduPilot vehicle: LOITER on Copter and Plane,
+/// QLOITER on a QuadPlane, HOLD on Rover.
+pub const fn hold_mode(class: VehicleClass) -> ModeOrder {
+    ModeOrder::only(match class {
+        VehicleClass::Multirotor => 5,
+        VehicleClass::Fixedwing => 12,
+        VehicleClass::Vtol => 19,
+        VehicleClass::Surface => 4,
+    })
+}
+
+/// The landing of an ArduPilot vehicle: LAND on Copter, QLAND on a QuadPlane.
+/// A plane cannot land without a runway approach, so it returns; a rover is
+/// down already, so it holds.
+pub const fn land_mode(class: VehicleClass) -> ModeOrder {
+    match class {
+        VehicleClass::Multirotor => ModeOrder::only(9),
+        VehicleClass::Fixedwing => return_mode(class),
+        VehicleClass::Vtol => ModeOrder::only(20),
+        VehicleClass::Surface => hold_mode(class),
+    }
+}
+
+/// The mode the companion computer flies the vehicle in: GUIDED.
+pub const fn guided_mode(class: VehicleClass) -> u32 {
+    match class {
+        VehicleClass::Multirotor => 4,
+        VehicleClass::Fixedwing | VehicleClass::Vtol | VehicleClass::Surface => 15,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,6 +348,47 @@ mod tests {
         assert_eq!(ArduPilotFirmware::from_banner(""), None);
         for fw in ALL {
             assert_eq!(ArduPilotFirmware::from_name(fw.as_str()), Some(fw));
+        }
+    }
+
+    /// Each class's safe modes by the name its own firmware gives them.
+    #[test]
+    fn safe_modes_name_the_right_mode_on_each_class() {
+        use VehicleClass::{Fixedwing, Multirotor, Surface, Vtol};
+        let (copter, plane) = (ArduPilotFirmware::Copter, ArduPilotFirmware::Plane);
+        let rover = ArduPilotFirmware::Rover;
+        for (class, fw, order, mode, fallback) in [
+            (
+                Multirotor,
+                copter,
+                return_mode as fn(_) -> _,
+                "SMART_RTL",
+                Some("LAND"),
+            ),
+            (Fixedwing, plane, return_mode, "RTL", None),
+            (Vtol, plane, return_mode, "RTL", None),
+            (Multirotor, copter, hold_mode, "LOITER", None),
+            (Fixedwing, plane, hold_mode, "LOITER", None),
+            (Vtol, plane, hold_mode, "QLOITER", None),
+            (Multirotor, copter, land_mode, "LAND", None),
+            (Fixedwing, plane, land_mode, "RTL", None),
+            (Vtol, plane, land_mode, "QLAND", None),
+            (Surface, rover, return_mode, "RTL", None),
+            (Surface, rover, hold_mode, "HOLD", None),
+            (Surface, rover, land_mode, "HOLD", None),
+        ] {
+            let o: ModeOrder = order(class);
+            assert_eq!(fw.mode_name(o.mode), Some(mode), "{class:?}");
+            assert_eq!(
+                o.fallback.and_then(|m| fw.mode_name(m)),
+                fallback,
+                "{class:?}"
+            );
+            assert_eq!(
+                fw.mode_name(guided_mode(class)),
+                Some("GUIDED"),
+                "{class:?}"
+            );
         }
     }
 }

@@ -36,7 +36,8 @@ cargo test [-p <crate>]
 cargo build --release --all-features
 
 # The two long simulation suites are `test = false`; plain `cargo test` skips
-# them. Run them when you touch the pilot or the planner (CI runs them weekly):
+# them. Run them when you touch the pilot or the planner (CI runs them for a
+# change to what they are built from, on every release tag and weekly):
 CARGO_PROFILE_DEV_OPT_LEVEL=3 cargo test -p ados-pilot --test dst
 CARGO_PROFILE_DEV_OPT_LEVEL=3 cargo test -p ados-planning --test forest
 ```

@@ -95,6 +95,24 @@ describe("pollNavStatus", () => {
     expect(urls).toEqual([`/api/v1/nav/status?view=${encodeURIComponent("main:ar,depth")}`]);
   });
 
+  it("tells a follow event once, however often it is served again, and never an old one", async () => {
+    const stopped = (ts_ms: number, age_ms: number) => ({
+      follow_event: { ts_ms, age_ms, topic: "follow.stopped", data: { reason: "link-loss" } },
+    });
+    const target = { cameraId: "main", trackId: 4, bbox: { x: 0, y: 0, width: 1, height: 1 } };
+    body = stopped(50, 200);
+    await pollNavStatus(undefined, () => 10_000);
+    expect(useNavStreamStore.getState().event).toMatchObject({ data: { reason: "link-loss" }, at: 9_800 });
+    // A target picked since stays picked when the same event is served again.
+    useNavStreamStore.getState().designate(target);
+    body = stopped(50, 900);
+    await pollNavStatus(undefined, () => 10_700);
+    expect(useNavStreamStore.getState().designated).toBe(target);
+    body = stopped(60, 60_000);
+    await pollNavStatus(undefined, () => 11_000);
+    expect(useNavStreamStore.getState().designated).toBe(target);
+  });
+
   it("resolves false on a failed read", async () => {
     vi.stubGlobal("fetch", async () => new Response("", { status: 502 }));
     expect(await pollNavStatus()).toBe(false);

@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::command::{PilotCommand, ShadowCommand};
+use super::mission::{Mission, MissionStall};
 use super::rc::RcReceiver;
 use super::readiness::Readiness;
 use super::reserve::{BatteryReserve, OverheadAhead, ReturnRoute};
@@ -100,6 +101,22 @@ pub enum VehicleClass {
     Multirotor,
     Fixedwing,
     Vtol,
+    /// A rover, boat or submarine. The pilot does not fly it: its flight
+    /// controller drives it in its own modes.
+    Surface,
+}
+
+/// What the Land action does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LandAction {
+    /// Lands where it is.
+    Land,
+    /// A plane starts the landing sequence of the mission on its FC.
+    LandingSequence,
+    /// A plane with no landing in its mission returns home and circles there:
+    /// it does not come down.
+    ReturnCircle,
 }
 
 /// The skill that holds the motion lease.
@@ -108,90 +125,6 @@ pub struct SkillRef {
     pub plugin_id: String,
     pub skill_id: String,
     pub label: String,
-}
-
-/// FC mission state, computed by the router (`mission` of the vehicle state)
-/// and copied here. `seq`, `total` and `age_ms` are null until the FC has
-/// reported MISSION_CURRENT, as on the router's wire.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Mission {
-    pub state: String,
-    pub seq: Option<u32>,
-    pub total: Option<u32>,
-    pub item_reached: Option<u32>,
-    pub id: Option<u32>,
-    pub source: String,
-    pub age_ms: Option<u64>,
-    pub landing_seq: bool,
-    /// The active item's target, from the router's mirror at `seq`: the item
-    /// position in the FC's local NED frame when it has one. Omitted while
-    /// the mirror holds no item at `seq`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<MissionTarget>,
-    /// Items the pilot skipped this mission (coverage gaps to re-fly),
-    /// oldest first. Omitted while empty.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub gaps: Vec<MissionGap>,
-}
-
-/// The mission item the FC flies now.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MissionTarget {
-    pub seq: u32,
-    /// MAV_CMD of the item.
-    pub cmd: u16,
-    /// The item position in the FC's local NED frame, metres; `None` for an
-    /// item without a position (DELAY, DO_*), a zero position (hold here), a
-    /// terrain-relative altitude or before the vehicle's own global position
-    /// is known.
-    #[serde(default)]
-    pub ned: Option<[f64; 3]>,
-    /// A loiter item's radius, metres (`None` for other items).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub radius_m: Option<f64>,
-}
-
-/// One skipped mission item.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MissionGap {
-    pub seq: u32,
-    /// `stall_timeout` (skipped after the countdown), `stall_operator`, or
-    /// skipped at once as proven unreachable: `unreachable_inside_obstacle`
-    /// (the waypoint lies inside a seen obstacle) or `unreachable_no_path`
-    /// (no route to it within 200 m, unknown space counted passable).
-    pub reason: String,
-    /// Wall-clock epoch ms of the skip.
-    pub at_ms: u64,
-}
-
-/// A mission or return that stopped making progress: the vehicle holds and
-/// the operator chooses. Persistent while it lasts (the banner is a 3 s slot).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MissionStall {
-    /// `mission` (no progress to a waypoint) or `return` (a blocked return).
-    pub kind: String,
-    /// The mission item stalled on; `None` for a return.
-    #[serde(default)]
-    pub seq: Option<u32>,
-    /// The item's label as the plan shows it; `None` for a return.
-    #[serde(default)]
-    pub wp_label: Option<String>,
-    /// Wall-clock epoch ms the stall was raised.
-    pub since_ms: u64,
-    /// Seconds until the automatic action: the skip for a mission, the
-    /// landing for a return. `None`: no countdown, the vehicle holds until
-    /// the operator answers.
-    #[serde(default)]
-    pub skip_in_s: Option<f64>,
-    /// Seconds until the vehicle returns home along its flown path
-    /// (SmartRTL) on its own: a mission held for the operator in a confined
-    /// place that no operator has answered. On a position the pilot does not
-    /// vouch for at that moment it lands in place instead. `None`: no such
-    /// countdown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub return_in_s: Option<f64>,
-    /// The no-progress window that raised it, seconds.
-    pub window_s: f64,
 }
 
 /// The surface whose sticks are accepted.
@@ -262,6 +195,21 @@ pub struct FcStatusText {
     pub severity: u8,
     pub text: String,
     pub age_ms: u64,
+}
+
+/// What became of an operator action sent with an id. A surface behind a
+/// lossy link repeats the action, under the same id, until it reads this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionEcho {
+    /// The id the action was sent with.
+    pub id: String,
+    /// Whether it was done; `None` (JSON `null`) while it waits on the flight
+    /// controller.
+    #[serde(default)]
+    pub ok: Option<bool>,
+    /// Why it was refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub err: Option<String>,
 }
 
 /// The pilot does not trust the EKF's horizontal position: the Navigation
@@ -380,8 +328,9 @@ pub struct PilotState {
     pub surface_ops: Vec<String>,
     /// Height above ground in metres, `None` without a source.
     pub agl_m: Option<f64>,
-    /// `rangefinder` (fresh downward reading) or `home` (EKF height above
-    /// the take-off point).
+    /// `rangefinder` (a valid downward reading now), `held` (the ground level
+    /// the last reading gave, kept through a dropout) or `ekf` (EKF height
+    /// above the take-off point, before any valid reading this flight).
     pub agl_source: Option<String>,
     /// FC STATUSTEXT at WARNING or worse from the last 30 s, newest first.
     pub statustext: Vec<FcStatusText>,
@@ -391,6 +340,15 @@ pub struct PilotState {
     /// mode. Omitted while false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fc_failsafe: bool,
+    /// The pilot refuses a ground station's redirected reposition: the
+    /// operator's Pause, Land or Return stands until another operator
+    /// action, or the vehicle is not a multirotor. Omitted while false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub goto_held: bool,
+    /// The operator actions received in the last seconds, newest first;
+    /// omitted while none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<ActionEcho>,
     /// Why the FC flies `fc_failsafe`, as the `pilot.banner.cause.<code>`
     /// code: `rc_or_failsafe` (the FC reports RC input) or `fc`. `None`
     /// unless `fc_failsafe`.
@@ -402,6 +360,11 @@ pub struct PilotState {
     /// battery recovers or the vehicle is on the ground. Omitted while none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub low_battery_action: Option<String>,
+    /// What the Land action does on this vehicle now ([`LandAction`]).
+    /// Omitted while the FC is not heard, and on a vehicle the pilot does not
+    /// fly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land_action: Option<LandAction>,
     /// The charge a low-battery return home needs, every tick airborne;
     /// omitted on the ground.
     #[serde(default, skip_serializing_if = "Option::is_none")]

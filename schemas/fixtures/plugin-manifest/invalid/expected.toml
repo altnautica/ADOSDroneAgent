@@ -191,6 +191,9 @@ rule = "a service bin: names a binaries key"
 [service-empty-profiles]
 rule = "service profiles is non-empty when present"
 
+[service-port-agent-owned]
+rule = "a service port is not one the agent listens on"
+
 [service-port-duplicate]
 rule = "service ports are unique"
 

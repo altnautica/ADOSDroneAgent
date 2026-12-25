@@ -80,24 +80,21 @@ describe("chip inputs", () => {
 describe("bottom row AGL", () => {
   it("reads the pilot kind's agl_m, falling back to the follow kind", () => {
     const rng = { ...pilot, aglM: 4.2, aglSource: "rangefinder" as const };
-    expect(bottomRowAgl(rng, { aglM: 9, aglSource: "rng" })).toEqual({ m: 4.2, mark: null });
-    expect(bottomRowAgl({ ...pilot, aglM: null }, { aglM: 9, aglSource: "rng" })).toEqual({ m: 9, mark: null });
+    expect(bottomRowAgl(rng, { aglM: 9, aglSource: "rangefinder" })).toEqual({ m: 4.2, mark: null });
+    expect(bottomRowAgl({ ...pilot, aglM: null }, { aglM: 9, aglSource: "rangefinder" })).toEqual({ m: 9, mark: null });
     expect(bottomRowAgl(null, null)).toEqual({ m: null, mark: null });
   });
 
-  it("marks a height above home as HOME and a barometric one as BARO, never as a measured AGL", () => {
-    // Above the rangefinder's 8 m the pilot kind switches to the EKF height
-    // above home: the same value, now marked.
-    const below = bottomRowAgl({ ...pilot, aglM: 7.9, aglSource: "rangefinder" }, null);
-    const above = bottomRowAgl({ ...pilot, aglM: 8.4, aglSource: "home" }, null);
-    expect(below).toEqual({ m: 7.9, mark: null });
-    expect(above).toEqual({ m: 8.4, mark: "HOME" });
-    expect(bottomRowAgl({ ...pilot, aglM: null }, { aglM: 12, aglSource: "baro" })).toEqual({ m: 12, mark: "BARO" });
+  it("marks a held ground and a height above home, never as a measured AGL", () => {
+    expect(bottomRowAgl({ ...pilot, aglM: 7.9, aglSource: "held" }, null)).toEqual({ m: 7.9, mark: "held" });
+    expect(bottomRowAgl({ ...pilot, aglM: 8.4, aglSource: "ekf" }, null)).toEqual({ m: 8.4, mark: "ekf" });
+    expect(bottomRowAgl({ ...pilot, aglM: 8.4, aglSource: null }, null)).toEqual({ m: 8.4, mark: "ekf" });
+    expect(bottomRowAgl({ ...pilot, aglM: null }, { aglM: 12, aglSource: "held" })).toEqual({ m: 12, mark: "held" });
   });
 
   it("reads the marks from the spec", () => {
-    expect(aglMarkText("HOME")).toBe("HOME");
-    expect(aglMarkText("BARO")).toBe("BARO");
+    expect(aglMarkText("ekf")).toBe("HOME");
+    expect(aglMarkText("held")).toBe("HELD");
     expect(aglMarkText(null)).toBeNull();
   });
 });

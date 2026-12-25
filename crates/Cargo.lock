@@ -79,6 +79,8 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
  "tracing",
 ]
 
@@ -126,6 +128,7 @@ dependencies = [
  "ados-swarmbus",
  "ados-tailscale",
  "ados-video",
+ "ados-vision-models",
  "anyhow",
  "axum",
  "bytes",
@@ -200,22 +203,19 @@ version = "0.128.1"
 dependencies = [
  "ados-control-core",
  "ados-protocol",
+ "ados-vision-models",
  "axum",
  "hex",
  "http",
  "parking_lot",
- "reqwest",
  "rmpv",
- "rustls",
  "schemars",
  "serde",
  "serde_json",
  "serde_norway",
- "sha2 0.11.1",
  "tempfile",
  "tokio",
  "tracing",
- "webpki-roots 0.26.11",
 ]
 
 [[package]]
@@ -493,6 +493,7 @@ dependencies = [
  "ados-protocol",
  "ados-tailscale",
  "ados-term",
+ "ados-vision-models",
  "anyhow",
  "getrandom 0.4.3",
  "hex",
@@ -627,7 +628,6 @@ dependencies = [
  "rmpv",
  "serde",
  "serde_json",
- "sha2 0.11.1",
  "socket2 0.5.10",
  "tempfile",
  "time",
@@ -685,6 +685,7 @@ dependencies = [
  "ados-pilot",
  "ados-planning",
  "ados-protocol",
+ "ados-swarm",
  "ados-time",
  "base64 0.23.1",
  "libm",
@@ -953,9 +954,10 @@ dependencies = [
 
 [[package]]
 name = "ados-swarm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1099,6 +1101,28 @@ dependencies = [
  "tracing-journald",
  "tracing-subscriber",
  "zune-jpeg",
+]
+
+[[package]]
+name = "ados-vision-models"
+version = "0.128.1"
+dependencies = [
+ "ados-config",
+ "ados-protocol",
+ "ados-vision-engine",
+ "axum",
+ "hex",
+ "reqwest",
+ "rustls",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.11.1",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]

@@ -38,6 +38,11 @@ LETTERBOX_FILL = 114
 _MAX_LOG_SIZE = 15.0
 
 
+class HeadShapeError(ValueError):
+    """The model's outputs are not what its head, its labels or its input size
+    say: the model was registered with the wrong description."""
+
+
 class Letterbox(NamedTuple):
     """A frame fitted into the model input with its aspect kept and centred:
     input pixel = frame pixel * ``scale`` + pad."""
@@ -90,20 +95,22 @@ def decode_yolo_detections(
     detections in source-frame pixels. Confidence is the best class score
     (``yolov8``) or ``objectness x best class score`` (``yolov5``, ``yolox``).
     A single-tensor head delivered as ``(anchors, features)`` is transposed
-    automatically."""
+    automatically. Raises :class:`HeadShapeError` when the outputs do not fit
+    the head, the labels or the input size: read anyway, they would be a
+    detector that finds nothing, or nonsense."""
     if not outputs:
-        return []
-    n_classes = max(len(class_labels), 1)
+        raise HeadShapeError("the runtime returned no output")
+    n_classes = len(class_labels)
     kind = str(head).lower()
     if kind == "yolox":
-        arr = yolox_rows(np, outputs, input_w, input_h)
+        arr = yolox_rows(np, outputs, input_w, input_h, n_classes)
     else:
         arr = np.asarray(outputs[0], dtype=np.float32)
         # Drop leading singleton batch dims: (1, F, A) -> (F, A).
         while arr.ndim > 2 and arr.shape[0] == 1:
             arr = arr[0]
-    if arr is None or arr.ndim != 2:
-        return []
+        if arr.ndim != 2:
+            raise HeadShapeError(f"output of shape {tuple(arr.shape)} is not a {kind} head")
 
     if kind in ("yolov5", "yolo5", "v5", "yolox"):
         centers, scores, classes = _decode_v5(np, arr, n_classes, conf_threshold)
@@ -150,25 +157,38 @@ def decode_yolo_detections(
     return out
 
 
-def yolox_rows(np: Any, outputs: list[Any], input_w: int, input_h: int) -> Any:
+def yolox_rows(
+    np: Any, outputs: list[Any], input_w: int, input_h: int, n_classes: int = 0
+) -> Any:
     """The per-stride YOLOX heads as one ``(cells, 5+nc)`` array of
     ``[cx, cy, w, h, objectness, class_scores...]`` in input pixels, the
-    cells of each output row-major (the order YOLOX's own decoder uses), or
-    ``None`` when an output is not a ``[1, 5+nc, H, W]`` grid of this input.
-    An output delivered channels-last (``[1, H, W, 5+nc]``) is accepted."""
+    cells of each output row-major (the order YOLOX's own decoder uses). An
+    output delivered channels-last (``[1, H, W, 5+nc]``) is accepted. Raises
+    :class:`HeadShapeError` for an output that is not a grid of this input
+    with ``5 + n_classes`` channels (``0``: any class count, the same in every
+    output)."""
     rows = []
-    feat = None
+    feat = 5 + n_classes if n_classes else None
     for out in outputs:
         arr = np.asarray(out, dtype=np.float32)
+        shape = tuple(arr.shape)
         while arr.ndim > 3 and arr.shape[0] == 1:
             arr = arr[0]
         if arr.ndim != 3:
-            return None
-        if arr.shape[0] > arr.shape[2]:
+            raise HeadShapeError(f"output of shape {shape} is not a yolox grid")
+        last = arr.shape[0] > arr.shape[2] if feat is None else arr.shape[0] != feat
+        if last:
             arr = arr.transpose(2, 0, 1)
         c, h, w = arr.shape
         if c < 6 or h == 0 or w == 0 or (feat is not None and c != feat):
-            return None
+            want = "at least 6" if feat is None else str(feat)
+            raise HeadShapeError(
+                f"output of shape {shape} is not a yolox grid: {want} channels expected"
+            )
+        if input_w % w or input_h % h:
+            raise HeadShapeError(
+                f"output of shape {shape} is no grid of a {input_w}x{input_h} input"
+            )
         feat = c
         sx, sy = input_w / w, input_h / h
         cells = arr.reshape(c, h * w).T
@@ -186,35 +206,32 @@ def yolox_rows(np: Any, outputs: list[Any], input_w: int, input_h: int) -> Any:
                 axis=1,
             )
         )
-    if not rows:
-        return None
     return np.concatenate(rows, axis=0).astype(np.float32)
 
 
-def _empty_decode(np: Any) -> tuple[Any, Any, Any]:
-    """The no-detection result shape: zero-row centers/scores/classes arrays."""
-    return (
-        np.empty((0, 4), dtype=np.float32),
-        np.empty((0,), dtype=np.float32),
-        np.empty((0,), dtype=np.int64),
+def _misfit(head: str, arr: Any, want: int, n_classes: int) -> HeadShapeError:
+    return HeadShapeError(
+        f"output of shape {tuple(arr.shape)} is not a {head} head: "
+        f"{n_classes} classes need an axis of {want}"
     )
 
 
 def _decode_v8(np: Any, arr: Any, n_classes: int, conf_threshold: float) -> tuple[Any, Any, Any]:
-    """Decode the transposed YOLOv8 head ``(4+nc, anchors)`` (no objectness)."""
+    """Decode the transposed YOLOv8 head ``(4+nc, anchors)`` (no objectness).
+    ``n_classes`` is 0 when no labels name the classes."""
     feat_len = 4 + n_classes
-    if arr.shape[0] == feat_len:
+    if n_classes and arr.shape[0] == feat_len:
         feat = arr
-    elif arr.shape[1] == feat_len:
+    elif n_classes and arr.shape[1] == feat_len:
         feat = arr.T
+    elif n_classes:
+        raise _misfit("yolov8", arr, feat_len, n_classes)
     else:
         # Unknown class count: take the short axis as the feature axis.
         feat = arr if arr.shape[0] <= arr.shape[1] else arr.T
     if feat.shape[0] < 5:
-        return _empty_decode(np)
-    cls = feat[4 : 4 + n_classes, :]
-    if cls.shape[0] == 0:
-        return _empty_decode(np)
+        raise HeadShapeError(f"a yolov8 output of shape {tuple(arr.shape)} holds no class scores")
+    cls = feat[4:, :]
     best = cls.argmax(axis=0)
     conf = cls.max(axis=0)
     mask = conf >= conf_threshold
@@ -227,21 +244,22 @@ def _decode_v8(np: Any, arr: Any, n_classes: int, conf_threshold: float) -> tupl
 
 
 def _decode_v5(np: Any, arr: Any, n_classes: int, conf_threshold: float) -> tuple[Any, Any, Any]:
-    """Decode the legacy YOLOv5 head ``(anchors, 5+nc)`` (with objectness)."""
+    """Decode the legacy YOLOv5 head ``(anchors, 5+nc)`` (with objectness).
+    ``n_classes`` is 0 when no labels name the classes."""
     row_len = 5 + n_classes
-    if arr.shape[1] == row_len:
+    if n_classes and arr.shape[1] == row_len:
         rows = arr
-    elif arr.shape[0] == row_len:
+    elif n_classes and arr.shape[0] == row_len:
         rows = arr.T
+    elif n_classes:
+        raise _misfit("yolov5", arr, row_len, n_classes)
     else:
         # Unknown class count: take the long axis as the anchor axis.
         rows = arr if arr.shape[0] >= arr.shape[1] else arr.T
     if rows.shape[1] < 6:
-        return _empty_decode(np)
+        raise HeadShapeError(f"a yolov5 output of shape {tuple(arr.shape)} holds no class scores")
     obj = rows[:, 4]
-    cls = rows[:, 5 : 5 + n_classes]
-    if cls.shape[1] == 0:
-        return _empty_decode(np)
+    cls = rows[:, 5:]
     best = cls.argmax(axis=1)
     conf = obj * cls.max(axis=1)
     mask = conf >= conf_threshold

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "An order this node issued.",
+  "properties": {
+    "epoch": {
+      "description": "The epoch it was issued under. A slot holds it once its beacon reports this\nepoch or a later one.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "ok": {
+      "description": "Always true.",
+      "type": "boolean"
+    },
+    "on_air": {
+      "description": "Whether this node could broadcast it: a fleet key and an open radio.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ok",
+    "epoch",
+    "on_air"
+  ],
+  "title": "SwarmOrderIssued",
+  "type": "object"
+}

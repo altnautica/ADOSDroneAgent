@@ -428,23 +428,44 @@ fn ws_proxy_enforce_auth_reads_explicit_true() {
 }
 
 #[test]
-fn source_defaults_to_auto_and_reads_explicit() {
+fn auto_ignores_the_serial_port_and_an_unset_source_follows_it() {
     let dir = tempfile::tempdir().unwrap();
-    // Missing file and an omitted field both default to "auto".
+    let cfg = dir.path().join("config.yaml");
+    let load = |body: &str| {
+        write(&cfg, body);
+        let c = MavlinkConfig::load_from(&cfg);
+        (c.source.clone(), c.fc_target().to_string())
+    };
+    let pair = |source: &str, target: &str| (source.to_string(), target.to_string());
+
+    // The operator chose Auto: a port left from an earlier choice is not used.
+    for port in ["/dev/ttyACM0", "tcp:127.0.0.1:5760"] {
+        assert_eq!(
+            load(&format!(
+                "mavlink:\n  source: auto\n  serial_port: {port}\n"
+            )),
+            pair("auto", "")
+        );
+    }
+    // A file that names only the port means that port.
+    assert_eq!(
+        load("mavlink:\n  serial_port: /dev/ttyACM0\n"),
+        pair("serial", "/dev/ttyACM0")
+    );
+    assert_eq!(
+        load("mavlink:\n  serial_port: udp:127.0.0.1:14550\n"),
+        pair("udp", "udp:127.0.0.1:14550")
+    );
+    assert_eq!(load("mavlink: {}\n"), pair("auto", ""));
+    // An explicit source is read as written.
+    assert_eq!(
+        load("mavlink:\n  source: tcp\n  serial_port: tcp:127.0.0.1:5760\n"),
+        pair("tcp", "tcp:127.0.0.1:5760")
+    );
     assert_eq!(
         MavlinkConfig::load_from(&dir.path().join("nope.yaml")).source,
         "auto"
     );
-    let cfg = dir.path().join("config.yaml");
-    write(&cfg, "mavlink:\n  serial_port: /dev/ttyACM0\n");
-    assert_eq!(MavlinkConfig::load_from(&cfg).source, "auto");
-    // An explicit value is read verbatim.
-    let cfg2 = dir.path().join("config2.yaml");
-    write(
-        &cfg2,
-        "mavlink:\n  source: serial\n  serial_port: /dev/ttyACM0\n",
-    );
-    assert_eq!(MavlinkConfig::load_from(&cfg2).source, "serial");
 }
 
 #[test]

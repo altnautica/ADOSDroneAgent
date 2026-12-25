@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
+from pathlib import Path
 
 from pydantic import BaseModel, Field
+
+from ados.core._paths_generated import run_path
 
 DEFAULT_CORS_ORIGINS: list[str] = [
     "http://localhost:4000",
@@ -17,10 +22,27 @@ DEFAULT_CORS_ORIGINS: list[str] = [
     "https://command.altnautica.com",
 ]
 
-# Any HTTPS origin on a Tailscale name, so an operator may serve Mission Control
-# from their own tailnet. The Rust half allows the same origins
-# (`is_tailnet_origin` in ados-control-core).
-TAILNET_ORIGIN_REGEX = r"https://([a-z0-9-]+\.)+ts\.net(:[0-9]+)?"
+
+def is_own_tailnet_origin(origin: str, status_path: Path | None = None) -> bool:
+    """Whether ``origin`` is an HTTPS page on a name in this node's own tailnet.
+
+    An operator may serve Mission Control from their own tailnet. Anyone can
+    publish a page on a tailnet name of their own, so the suffix must be the one
+    in the ``tailscale-status`` sidecar, read per call so a login applies without
+    a restart. The Rust half allows the same origins (``OwnTailnet::owns_origin``).
+    """
+    if not origin.startswith("https://"):
+        return False
+    try:
+        status = json.loads((status_path or run_path("tailscale-status")).read_bytes())
+    except (OSError, ValueError):
+        return False
+    suffix = status.get("tailnet") if isinstance(status, dict) else None
+    suffix = suffix.strip(".").lower() if isinstance(suffix, str) else ""
+    if not suffix:
+        return False
+    pattern = rf"https://([a-z0-9-]+\.)+{re.escape(suffix)}(:[0-9]+)?"
+    return re.fullmatch(pattern, origin) is not None
 
 
 class ApiSecurityConfig(BaseModel):

@@ -14,30 +14,36 @@
 //!
 //! # Data in
 //!
-//! `/run/ados/swarm.sock` publishes the neighbour table as newline JSON at the
-//! 2 Hz beacon rate. This loop runs at 10 Hz against the LAST payload,
-//! dead-reckoning each neighbour forward by its age plus the time since that
-//! payload arrived. That predict/correct split is exactly why a 2 Hz beacon can
-//! drive a 10 Hz controller: the loop never sees a staircase, and the correction
-//! arrives before the prediction has drifted.
+//! `/run/ados/swarm.sock` publishes the neighbour table and the fleet orders
+//! ([`SwarmTable`]) as newline JSON whenever a beacon lands. This loop runs at
+//! 10 Hz against the LAST table, dead-reckoning each neighbour forward by its age
+//! plus the time since that table arrived. That predict/correct split is exactly
+//! why a 2 Hz beacon can drive a 10 Hz controller: the loop never sees a
+//! staircase, and the correction arrives before the prediction has drifted.
+//!
+//! An airborne neighbour that goes silent stays in the table as a ghost and is
+//! kept clear of, by more the longer it is silent. A table not authenticated under
+//! a bound fleet key yields nobody to steer by and no directive, because any of its
+//! rows could be forged.
 //!
 //! # Data out
 //!
 //! Two things, both consumed elsewhere:
 //!
 //! * The setpoint, straight to the FC, only while it reports GUIDED.
-//! * The active precedence level and the emergency condition, published in this
-//!   router's state snapshot as `swarm_precedence` / `swarm_emergency`, which
-//!   `ados_swarmbus::vehicle::beacon_from_state` folds into the outgoing beacon.
+//! * The active precedence level, the emergency condition and what this node takes
+//!   part in, published in this router's state snapshot under the
+//!   `payload` keys, which `ados_swarmbus::vehicle::beacon_from_state` folds into
+//!   the outgoing beacon.
 //!   That is how a neighbour — and the operator screen — learns which layer is
 //!   ACTUALLY flying this aircraft rather than which one it was told to.
 //!
 //! # What it never does
 //!
 //! No failsafe of its own, and none of ArduPilot's replaced. When the swarm is
-//! disabled, the vehicle is disarmed, the FC is out of GUIDED, the neighbour
-//! table has been empty for `NEIGHBOR_STALE`, or the autopilot has not yet
-//! named its own system id in a HEARTBEAT, this loop emits NOTHING and the FC
+//! disabled, the vehicle is disarmed or on the ground, the FC is out of GUIDED, the
+//! neighbour table has been empty for `NEIGHBOR_STALE`, or the autopilot has not
+//! yet named its own system id in a HEARTBEAT, this loop emits NOTHING and the FC
 //! holds on its own terms. Setpoints are addressed to that latched id, never
 //! to a conventional 1/1: a fleet drone flies with its slot as its system id.
 //!
@@ -50,12 +56,19 @@
 //! beacon shows a human is flying. Where no sidecar exists (a drone, which runs
 //! no arbiter) the loop keeps the gates above alone.
 //!
+//! With the pilot owning motion, it takes the setpoints and answers each one.
+//! While it refuses them the loop goes on asking, and publishes `operator` (the
+//! operator took the vehicle) or `hold` with no behaviour, never the level it
+//! would like to fly.
+//!
 //! # Signed flight controllers
 //!
-//! This router does not sign. When the FC answers signed on a link where it
-//! enforces signing, every setpoint would be dropped by the autopilot while the
-//! counters said it was sent, so the layer is not eligible while
-//! `agent_commands_unsigned_rejected_risk` is set (logged once per episode).
+//! Setpoints are signed only while the agent holds the key
+//! ([`crate::signing`]). When the FC answers signed on a link where it enforces
+//! signing and the agent cannot sign for it, every setpoint would be dropped by
+//! the autopilot while the counters said it was sent, so the layer is not
+//! eligible while `agent_commands_unsigned_rejected_risk` is set (logged once
+//! per episode).
 //!
 //! # Config changes
 //!
@@ -68,7 +81,7 @@
 //! engaged hard-separation latch alone.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -77,16 +90,16 @@ use ados_protocol::mavlink::{GuidedSetpoint, SetpointKind as WireSetpointKind};
 use ados_protocol::shutdown::Shutdown;
 use ados_swarm::{
     ControlOutcome, ModePrecedence, NeighborFix, OwnState, Setpoint, SwarmControlConfig,
-    SwarmController, CONTROL_PERIOD,
+    SwarmController, SwarmMode, SwarmTable, CONTROL_PERIOD,
 };
-use serde_json::Value;
 use tokio::sync::{watch, Mutex};
 
 use super::FcConnection;
 use crate::clock::RouterClock;
+use crate::pilot_link::SwarmRefusal;
 use crate::state::VehicleState;
 
-/// Largest swarm payload accepted. A 24-drone table is under 9 KB; this is a
+/// Largest swarm payload accepted. A 24-drone table is under 20 KB; this is a
 /// generous bound that still refuses a runaway writer.
 const MAX_SWARM_LINE: usize = 64 * 1024;
 
@@ -105,6 +118,11 @@ pub struct SwarmSetpointStatus {
     /// The active precedence level, as a `ModePrecedence` discriminant.
     precedence: AtomicU8,
     emergency: AtomicBool,
+    /// The behaviour taken part in, as its wire code, and the table flown.
+    behaviour: AtomicU8,
+    table_hash: AtomicU32,
+    /// The return height this node's slot gives it, decimetres, 0 for none.
+    return_layer_dm: AtomicU32,
     setpoints_emitted: AtomicU64,
     ticks_suppressed: AtomicU64,
     hard_engagements: AtomicU64,
@@ -125,6 +143,33 @@ impl SwarmSetpointStatus {
     /// Whether the separation layer has taken the vehicle — beacon status bit 2.
     pub fn emergency(&self) -> bool {
         self.emergency.load(Ordering::Relaxed)
+    }
+
+    /// The behaviour this node takes part in and the hash of the table it flies, 0
+    /// for none.
+    pub fn membership(&self) -> (SwarmMode, u32) {
+        let mode = SwarmMode::from_code(self.behaviour.load(Ordering::Relaxed));
+        (
+            mode.unwrap_or_default(),
+            self.table_hash.load(Ordering::Relaxed),
+        )
+    }
+
+    fn set_membership(&self, (mode, table_hash): (SwarmMode, u32)) {
+        self.behaviour.store(mode.as_code(), Ordering::Relaxed);
+        self.table_hash.store(table_hash, Ordering::Relaxed);
+    }
+
+    /// The height above home this node's slot returns at, metres. `None` while the
+    /// layer does not run, or the block leaves the slot without one.
+    pub fn return_layer_m(&self) -> Option<f64> {
+        let dm = self.return_layer_dm.load(Ordering::Relaxed);
+        (dm > 0).then(|| f64::from(dm) / 10.0)
+    }
+
+    fn set_return_layer(&self, height_m: Option<f64>) {
+        let dm = height_m.map_or(0, |m| (m * 10.0).round() as u32);
+        self.return_layer_dm.store(dm, Ordering::Relaxed);
     }
 
     pub fn setpoints_emitted(&self) -> u64 {
@@ -156,6 +201,7 @@ impl SwarmSetpointStatus {
         self.precedence
             .store(ModePrecedence::Hold as u8, Ordering::Relaxed);
         self.emergency.store(false, Ordering::Relaxed);
+        self.set_membership((SwarmMode::Hold, 0));
     }
 
     /// A human holds the PIC claim: nothing is flown from here, and the beacon
@@ -164,6 +210,15 @@ impl SwarmSetpointStatus {
         self.precedence
             .store(ModePrecedence::Operator as u8, Ordering::Relaxed);
         self.emergency.store(false, Ordering::Relaxed);
+        self.set_membership((SwarmMode::Hold, 0));
+    }
+
+    /// The pilot owns motion and refuses the layer's goals.
+    fn refused(&self, why: SwarmRefusal) {
+        match why {
+            SwarmRefusal::Operator => self.stand_down_for_operator(),
+            SwarmRefusal::Held => self.stand_down(),
+        }
     }
 }
 
@@ -250,17 +305,16 @@ fn signing_holds(fc: &FcConnection, status: &SwarmSetpointStatus) -> bool {
 struct LiveSwarm {
     cfg: SwarmControlConfig,
     controller: SwarmController,
-    slots: Vec<u8>,
+    /// Reused every tick: this runs at 10 Hz on a board that also encodes video.
+    fixes: Vec<NeighborFix>,
 }
 
 impl LiveSwarm {
     fn new(cfg: SwarmControlConfig) -> Self {
-        let slots = vec![cfg.fleet_slot];
-        let controller = SwarmController::new(&cfg, &slots);
         Self {
+            controller: SwarmController::new(&cfg),
             cfg,
-            controller,
-            slots,
+            fixes: Vec::new(),
         }
     }
 
@@ -275,28 +329,25 @@ impl LiveSwarm {
             formation = %cfg.default_formation,
             "swarm_setpoint_reconfigured"
         );
-        // The next tick regenerates the table for the visible fleet.
-        self.slots = vec![cfg.fleet_slot];
-        self.controller.apply_config(&cfg, &self.slots);
+        self.controller.apply_config(&cfg);
         self.cfg = cfg;
     }
 
-    /// One control tick. `own.slot` is overwritten with this node's slot.
-    fn tick(&mut self, mut own: OwnState, fixes: &[NeighborFix], now: Instant) -> ControlOutcome {
-        // Re-generate the formation table when the visible fleet changes. A table
-        // sized for a drone that has gone home leaves a permanent hole in the shape.
-        let heard = self.cfg.visible_slots(fixes.iter().map(|f| f.slot));
-        if heard != self.slots {
-            self.slots = heard;
-            self.controller.set_formation(
-                self.cfg.formation_name(),
-                &self.slots,
-                self.cfg.spacing_m(),
-                self.controller.formation_anchor(),
-            );
+    /// One control tick against the last table and how long ago it arrived.
+    /// `own.slot` is overwritten with this node's slot.
+    fn tick(
+        &mut self,
+        mut own: OwnState,
+        table: Option<(&SwarmTable, Duration)>,
+        now: Instant,
+    ) -> ControlOutcome {
+        self.fixes.clear();
+        if let Some((table, held)) = table {
+            table.fixes(held, &mut self.fixes);
+            self.controller.set_orders(table.orders(held));
         }
         own.slot = self.cfg.fleet_slot;
-        self.controller.tick(&own, fixes, now)
+        self.controller.tick(&own, &self.fixes, now)
     }
 }
 
@@ -339,7 +390,7 @@ pub async fn run(
             "swarm_setpoint_started"
         );
 
-        let (tx, rx) = watch::channel::<Option<(Value, Instant)>>(None);
+        let (tx, rx) = watch::channel::<Option<(SwarmTable, Instant)>>(None);
         let reader = tokio::spawn(read_swarm_socket(
             swarm_sock.clone(),
             tx,
@@ -361,6 +412,7 @@ pub async fn run(
             LoopExit::Cancelled => return,
             LoopExit::Ineligible(next) => {
                 status.stand_down();
+                status.set_return_layer(None);
                 tracing::info!("swarm_setpoint_stopped");
                 cfg = next;
             }
@@ -372,7 +424,6 @@ mod control;
 use control::*;
 
 pub(crate) mod payload;
-use payload::fixes_from_payload;
 
 /// Load the `swarm:` block plus this node's `video.wfb.fleet_slot`.
 ///

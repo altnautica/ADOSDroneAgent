@@ -19,6 +19,8 @@ use axum::routing::get;
 use axum::Router;
 use tower::Service;
 
+use ados_protocol::pairing_posture::Arrival;
+
 use super::auth::{PairingState, PeerRateLimiter, RateLimiter, MAX_TRACKED_PEERS};
 use super::{tcp_edge, EdgeAuth, TcpPeer};
 
@@ -36,6 +38,11 @@ fn paired_edge(dir: &Path) -> Router {
     let mut f = std::fs::File::create(&path).unwrap();
     f.write_all(format!(r#"{{"paired": true, "api_key": "{KEY}"}}"#).as_bytes())
         .unwrap();
+    edge_over(path)
+}
+
+/// An edge over a stub `/v1/query` route with the pairing file at `path`.
+fn edge_over(path: std::path::PathBuf) -> Router {
     let edge = EdgeAuth {
         pairing: Arc::new(PairingState::with_path(path)),
         rate: Arc::new(RateLimiter::new(AUTH_CAPACITY, LONG_WINDOW)),
@@ -55,15 +62,21 @@ fn peer(n: u32) -> IpAddr {
 }
 
 async fn send(app: &Router, from: IpAddr, key: Option<&str>) -> StatusCode {
+    let key = key.map(|k| ("X-ADOS-Key", k));
+    send_with(app, from, key.as_slice()).await
+}
+
+async fn send_with(app: &Router, from: IpAddr, headers: &[(&str, &str)]) -> StatusCode {
     let mut builder = http::Request::builder().uri("/v1/query");
-    if let Some(k) = key {
-        builder = builder.header("X-ADOS-Key", k);
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
     }
     let mut req = builder.body(Body::empty()).unwrap();
-    req.extensions_mut().insert(TcpPeer {
-        peer: from,
+    req.extensions_mut().insert(TcpPeer(Arrival {
+        peer: Some(from),
         local: Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10))),
-    });
+        on_lifeline_link: false,
+    }));
     let mut app = app.clone();
     app.call(req).await.unwrap().status()
 }
@@ -127,4 +140,23 @@ async fn a_spent_authorized_budget_still_answers_bad_keys_with_401() {
         send(&app, peer(3), Some("wrong")).await,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// A website open on an unpaired node's computer reads no logs, by its own origin or through a
+/// name rebound to this node; the local tools beside it still do.
+#[tokio::test]
+async fn a_website_on_this_computer_reads_no_logs() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = edge_over(dir.path().join("absent.json"));
+    let local = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let here = ("host", "127.0.0.1:8090");
+    assert_eq!(
+        send_with(&app, local, &[here, ("origin", "https://example.com")]).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send_with(&app, local, &[("host", "rebound.example.com:8090")]).await,
+        StatusCode::MISDIRECTED_REQUEST
+    );
+    assert_eq!(send_with(&app, local, &[here]).await, StatusCode::OK);
 }

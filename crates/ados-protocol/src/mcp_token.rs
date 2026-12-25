@@ -111,7 +111,7 @@ pub fn scope_allows_class(required: ScopeClass, granted: &[String]) -> bool {
 
 /// HKDF-SHA256 to 32 bytes = HMAC(HMAC(salt, ikm), info || 0x01). One expand block
 /// suffices because the output length equals the SHA-256 block (32 bytes).
-fn hkdf_sha256_32(salt: &[u8], ikm: &[u8], info: &[u8]) -> [u8; 32] {
+pub fn hkdf_sha256_32(salt: &[u8], ikm: &[u8], info: &[u8]) -> [u8; 32] {
     let mut extract = HmacSha256::new_from_slice(salt).expect("HMAC accepts any key length");
     extract.update(ikm);
     let prk = extract.finalize().into_bytes();

@@ -2,16 +2,18 @@
 //! out to the MSP socket, and client commands from both sockets into the FC.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use ados_protocol::frame::{encode_frame, MAVLINK_MAX_FRAME};
 use ados_protocol::ipc::{InboundCommand, IpcBroadcast};
 use ados_protocol::mavlink_socket::encode_record;
+use ados_protocol::service_notify::LoopWatchdog;
 use ados_protocol::shutdown::Shutdown;
 use tokio::sync::mpsc;
 
 use super::super::Tasks;
-use crate::connection::{ClientOrigin, ConnFramers, FcConnection};
-use crate::lagged::Edge;
+use crate::connection::{Caller, ClientOrigin, ConnFramers, FcConnection};
+use crate::edge_counts::Edge;
 
 // FC frames -> MAVLink socket clients. The socket contract is 4-byte
 // big-endian length-prefixed in both directions (the inbound reader decodes
@@ -54,6 +56,7 @@ pub(in crate::daemon) fn spawn_command_pumps(
     mut inbound: mpsc::Receiver<InboundCommand>,
     msp_ipc: &Arc<IpcBroadcast>,
     mut msp_inbound: mpsc::Receiver<InboundCommand>,
+    watchdog: &LoopWatchdog,
     cancel: &Shutdown,
     tasks: &mut Tasks,
 ) {
@@ -61,9 +64,13 @@ pub(in crate::daemon) fn spawn_command_pumps(
     {
         let fc = fc.clone();
         let cancel = cancel.clone();
+        let watchdog = watchdog.clone();
         let route_eps = fc.routes().enabled().then(|| fc.routes().register("ipc"));
         tasks.push(tokio::spawn(async move {
             let mut framers = ConnFramers::default();
+            // The pump waits for clients; this is the pass it makes without one.
+            let mut alive = tokio::time::interval(Duration::from_secs(2));
+            alive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     cmd = inbound.recv() => match cmd {
@@ -74,7 +81,7 @@ pub(in crate::daemon) fn spawn_command_pumps(
                         // way, which it now says so the reading is its own
                         // rather than the socket's.
                         Some(InboundCommand { payload, peer }) => {
-                            let origin = ClientOrigin::from_ipc_peer(&peer);
+                            let caller = Caller::of_ipc(&peer);
                             let beacon = crate::follow_beacon::BeaconLink {
                                 origin: crate::follow_beacon::Origin::of_ipc(&peer),
                                 id: crate::follow_beacon::LinkId::Ipc(peer.conn),
@@ -84,11 +91,15 @@ pub(in crate::daemon) fn spawn_command_pumps(
                                 if let Some(ep) = &route_eps {
                                     fc.routes().ingress(ep, &batch);
                                 }
-                                let _ = fc.send_client_bytes(&batch, origin, peer.injector.as_ref()).await;
+                                let injector = peer.injector.as_ref();
+                                if !fc.send_client_bytes(&batch, caller, injector).await {
+                                    fc.note_undelivered(Edge::Ipc, &batch);
+                                }
                             }
                         }
                         None => break,
                     },
+                    _ = alive.tick() => watchdog.beat(super::super::COMMAND_LOOP),
                     _ = cancel.wait() => break,
                 }
             }
@@ -123,9 +134,8 @@ pub(in crate::daemon) fn spawn_command_pumps(
         }));
     }
 
-    // MSP socket client commands -> FC. The GCS->FC path is protocol-agnostic, so
-    // the received bytes are written verbatim to the FC (no MSP parse), identical
-    // to the MAVLink socket's inbound path.
+    // MSP socket client commands -> FC. The received bytes go to the FC as they
+    // are (no MSP parse here), like the MAVLink socket's inbound path.
     {
         let fc = fc.clone();
         let cancel = cancel.clone();
@@ -137,7 +147,9 @@ pub(in crate::daemon) fn spawn_command_pumps(
                         Some(InboundCommand { payload, peer }) => {
                             let origin = ClientOrigin::from_ipc_peer(&peer);
                             for batch in visor_frames(&fc, &mut framers, peer.conn, payload) {
-                                fc.send_client_raw(&batch, origin, peer.injector.as_ref()).await;
+                                if !fc.send_client_raw(&batch, origin, peer.injector.as_ref()).await {
+                                    fc.note_undelivered(Edge::Msp, &batch);
+                                }
                             }
                         }
                         None => break,

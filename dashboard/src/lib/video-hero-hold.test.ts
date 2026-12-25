@@ -38,6 +38,7 @@ describe("the Video panel's hero hold", () => {
       method: "POST",
       body: { profile: "hero", holder: LEASE_OWNER, lease_s: 30 },
       skipAuthSignal: true,
+      timeoutMs: 12_000,
     });
 
     page.visibilityState = "hidden";

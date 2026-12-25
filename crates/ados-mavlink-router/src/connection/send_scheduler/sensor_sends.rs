@@ -4,6 +4,7 @@
 use ados_protocol::mavlink::ardupilotmega::{GPS_RTCM_DATA_DATA, TIMESYNC_DATA};
 
 use super::*;
+use crate::connection::Caller;
 
 impl FcConnection {
     /// Send a TIMESYNC request (`tc1 = 0`, `ts1 = ts1_ns`) to the local FC.
@@ -25,8 +26,6 @@ impl FcConnection {
         else {
             return false;
         };
-        let frame = self.agent_signing().sign(frame);
-        self.send_client_bytes(&frame, ClientOrigin::Trusted, None)
-            .await
+        self.send_client_bytes(&frame, Caller::router(), None).await
     }
 }

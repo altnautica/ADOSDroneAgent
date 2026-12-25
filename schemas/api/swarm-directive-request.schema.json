@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "SwarmGoalPoint": {
+      "description": "A point every aircraft of the fleet measures from the same place.",
+      "properties": {
+        "alt_msl_m": {
+          "description": "Altitude above mean sea level, metres.",
+          "format": "double",
+          "type": "number"
+        },
+        "lat": {
+          "description": "Latitude, degrees.",
+          "format": "double",
+          "type": "number"
+        },
+        "lon": {
+          "description": "Longitude, degrees.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon",
+        "alt_msl_m"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The `POST /api/swarm/directive` body.",
+  "properties": {
+    "formation": {
+      "description": "`line`, `column`, `wedge`, `grid` or `circle`. The line when omitted.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "goal": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SwarmGoalPoint"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Where the group goes. It keeps its place when omitted."
+    },
+    "mode": {
+      "description": "`hold`, `flocking` or `formation`.",
+      "type": "string"
+    },
+    "slots": {
+      "description": "The drone slots it is for.",
+      "items": {
+        "format": "uint8",
+        "maximum": 255,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "spacing_m": {
+      "description": "The formation spacing, metres.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "ttl_s": {
+      "description": "How long it holds without being issued again, 5 to 600 seconds.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "mode",
+    "slots",
+    "ttl_s"
+  ],
+  "title": "SwarmDirectiveRequest",
+  "type": "object"
+}

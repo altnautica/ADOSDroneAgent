@@ -80,7 +80,7 @@ describe("home status card", () => {
   });
 
   it("builds the link-loss, AGL, sticks and time-to-reserve lines from the shared rules", () => {
-    const pilot = parsePilotState({ ...raw, link_loss_in_s: 3.4, link_loss_action: "rth", agl_m: 4.12, agl_source: "home" });
+    const pilot = parsePilotState({ ...raw, link_loss_in_s: 3.4, link_loss_action: "rth", agl_m: 4.12, agl_source: "ekf" });
     const lines = homeStatusLines({
       ...base,
       pilot,
@@ -125,8 +125,8 @@ describe("home status card", () => {
   });
 
   it("hides the link-loss, AGL and sticks lines once the pilot frame is stale", () => {
-    const pilot = { ...raw, link_loss_in_s: 3.4, link_loss_action: "rth", agl_m: 4.12, agl_source: "home" };
-    const follow = { active: true, phase: "tracking", agl_m: 6.0, agl_source: "rng" };
+    const pilot = { ...raw, link_loss_in_s: 3.4, link_loss_action: "rth", agl_m: 4.12, agl_source: "ekf" };
+    const follow = { active: true, phase: "tracking", agl_m: 6.0, agl_source: "rangefinder" };
     // Received at 10 s; the agent had kept the pilot frame 1.5 s already.
     const body = { pilot: { age_ms: 1_500, data: pilot }, follow: { age_ms: 1_500, data: follow } };
     const at = (now: number) => homeStatusLines({ ...base, ...freshNavFrames(body, 10_000, now) });

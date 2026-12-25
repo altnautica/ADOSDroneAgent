@@ -138,15 +138,6 @@
     {
       "method": "GET",
       "notes": null,
-      "path": "/api/fleet/peers",
-      "public": false,
-      "relay_forbidden": false,
-      "served_by": "native",
-      "websocket": false
-    },
-    {
-      "method": "GET",
-      "notes": null,
       "path": "/api/logs",
       "public": false,
       "relay_forbidden": false,
@@ -703,9 +694,36 @@
       "websocket": false
     },
     {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/swarm/directive",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
       "method": "GET",
       "notes": null,
       "path": "/api/swarm/neighbors",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/swarm/resume",
+      "public": false,
+      "relay_forbidden": false,
+      "served_by": "native",
+      "websocket": false
+    },
+    {
+      "method": "POST",
+      "notes": null,
+      "path": "/api/swarm/stop",
       "public": false,
       "relay_forbidden": false,
       "served_by": "native",

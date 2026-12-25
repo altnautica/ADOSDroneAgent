@@ -1,7 +1,7 @@
 // The agent's own services: the inventory (`GET /api/services`) and a restart
 // (`POST /api/services/{name}/restart`).
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 
 export interface ServiceEntry {
   name: string;
@@ -60,6 +60,6 @@ export function restartVerdict(body: unknown): RestartVerdict {
  *  vehicle among the reasons). */
 export async function restartService(name: string): Promise<RestartVerdict> {
   return restartVerdict(
-    await apiFetch<unknown>(`/api/services/${encodeURIComponent(name)}/restart`, { method: "POST", body: {} }),
+    await apiFetch<unknown>(`/api/services/${encodeURIComponent(name)}/restart`, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: {} }),
   );
 }

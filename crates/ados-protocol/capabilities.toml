@@ -983,9 +983,10 @@ required_cap = "flight.rate_setpoint"
 
 # ---- pilot motion lease ----
 # Take, use and give back the ADOS pilot's single motion lease. The host stamps
-# the plugin id onto the holder, delivers `flight.sticks`,
-# `flight.goal.status` and `flight.lease.revoked` events only to the holder,
-# and releases the lease when the plugin stops.
+# the plugin id and the operator's switch-on time onto the request, delivers
+# `flight.sticks`, `flight.goal.status` and `flight.lease.revoked` events only
+# to the holder, and releases the lease when the plugin stops. The pilot's
+# height above ground (`flight.height`) goes to every subscriber.
 [[method]]
 id = "flight.lease.acquire"
 required_cap = "flight.motion"

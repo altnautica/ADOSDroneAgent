@@ -6,6 +6,104 @@ the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The MAVLink router publishes where every camera points and how wide it sees (`camera.pose.v1`), from the camera list, the gimbal's reported attitude and the camera's reported zoom. The vision engine and the AR overlay both read it at the time of the frame, so a target on a turned gimbal or a zoomed lens is placed where it is. A gimbal or a zoom that stops reporting is treated as unknown, never as the mount or the wide lens.
+- `/api/status` counts the client frames that never reached the flight controller, per connection (`client_frames_undelivered`), and the agent's own commands the flight controller never acknowledged (`fc_command_acks_missing`). A rising count points at a lossy link.
+- **A fleet stop.** `POST /api/swarm/stop` stops the swarm on every aircraft from any node, and `POST /api/swarm/resume` releases it. The order is passed on from drone to drone, survives a restart, and `GET /api/swarm/neighbors` shows which slots hold it (`stop_latched`, `stop_epoch`).
+- The cockpit of a node in a swarm has **Stop swarm** in its top bar. It stops the swarm, pauses every drone the node reaches, and shows for each slot whether that is confirmed.
+- Terminal UI: while a drone is in a swarm its Vehicle tab has **Stop swarm** (`S`, sent at once). It stops the swarm, pauses this drone and says for each slot whether the stop is confirmed. **Resume swarm** (`R`) asks first.
+- `POST /api/swarm/directive` sends the slots it names on one behaviour, formation and goal, authenticated under the fleet key, for 5 to 600 seconds.
+- `swarm.return_heights` gives each fleet slot its own return height. `GET /api/swarm/neighbors` reports it beside the height each autopilot returns at (`return_alt_m`). The Swarm settings page of the dashboard and the cockpit sets it.
+
+### Changed
+- **A camera is calibrated only with both `fov_deg` and `mount_pitch_deg` set.** Without them nothing it sees is placed on the ground, Follow-Me refuses it, and the AR overlay stays off. The agent used to assume a lens and a level mount. `GET /api/video/roster` says `calibrated` per camera.
+- The vision engine's frame tap keeps the camera's shape: `video.vision.width` sets the size and the height follows the source. `video.vision.height` is gone. A 16:9 picture used to be stretched to 4:3, which moved a person 23 m away to about 33 m.
+- `vision.detection` batches carry `camera_pose` in place of `hfov_deg` and `mount_pitch_deg`: where the camera pointed when the frame was exposed. The vision engine fills it in, also for batches a plugin publishes.
+- `vision.depth.v2` frames are published only for a camera fixed to the airframe.
+- A drone and a ground station name the state of the radio link with the same words, and `/api/status/full` carries more of what the radio measures: error correction, link tier, link diagnosis, adapters and region.
+- **Swarm formation and flocking are locked.** Both hold unless `swarm.experimental_motion` is on (off by default), and setting either mode without it is refused with `swarm_motion_locked`.
+- The swarm layer commands at most 2.5 m/s, a speed the aircraft can brake from within the distance it keeps to its neighbours.
+- The link stops hopping for the wrong reason. A drone changes channel only when it loses packets while the signal is strong, three reports in a row; loss at the edge of range no longer starts a scan and a hop. `video.wfb.hop_rssi_threshold_dbm` is now the weakest signal at which loss counts as interference.
+- The control and auxiliary radio lanes always run at one low, robust rate (MCS 1). They used to follow the video's rate up, so commands and link reports were lost first on a fading link. `video.wfb.aux_mcs_index` still sets another rate for the auxiliary lane.
+- The video bitrate is held to 60 % of what the radio channel can carry after error correction, so a 5 or 10 MHz channel is no longer offered more than it fits.
+- While the automatic link tier is on it also owns the error-correction ratio. A preset sets the modulation then; pin a manual tier to fix the ratio.
+- **The pilot flies ArduPilot only.** On PX4 and any other firmware it refuses every flight action except disarm and kill with `firmware_unsupported`, and the flight controller flies. It used to send ArduPilot mode numbers, which PX4 reads as other modes.
+- **A VTOL is flown by its flight controller.** Land commands QLAND and Pause QLOITER; the sticks, Fly Here and follow are refused with `vehicle_class`, because ArduPlane ignores the setpoints they fly on.
+- **Autonomy does not take the vehicle back.** After Pause, Land, Return, a stick takeover or a mode change on the transmitter, a skill flies again only once it is switched on again (`operator_hold`), and the swarm only after `swarm_resume`. A ground station's reposition does not undo a Pause, Land or Return either.
+- A landing holds its descent while a person is close. Land pressed again, or a battery failsafe, lands anyway.
+- `mavlink.source: auto` ignores a `mavlink.serial_port` left over from an earlier choice and searches for the flight controller.
+- `PUT /api/config` says whether a stored value took effect: `applied` is false, and `side_effect_failures` names what failed, when a service could not be started, stopped or restarted. The dashboard, the cockpit, the terminal and Mission Control show it.
+- **Object tracking is on whenever a detector is configured.** `vision.tracker_enabled` is now unset by default; set it to `false` to turn tracking off. With tracking off a designation is refused with `tracker_off`, and `/api/vision/status` reports `tracker_enabled`.
+- `POST /api/vision/designate` takes the `track_id` of the person picked and locks onto them where they are now. A track that left the picture is refused with `track_gone`.
+- `vision.backend: auto` follows the board the agent detected. An `.onnx` detector on an NPU board runs on the CPU, and a board whose NPU has no models, such as an RK3566, uses the CPU too.
+- A follow behaviour that holds the flight lease and finds the operator's subject again within 30 seconds continues the operator's choice, with the height learned for that person.
+- **Every node of a swarm must be updated together.** The swarm beacon carries more (whether the aircraft flies, what it takes part in, the orders it holds) and nodes on the older version are not heard. In `GET /api/swarm/neighbors`, `alt_m` is now `alt_msl_m`, the altitude above mean sea level.
+- Swarm members keep the distance their braking needs. The closing speed follows from the autopilot's own acceleration limit, its delay and the age of the neighbour's beacon.
+- An aircraft that goes silent in flight stays in the neighbour table as a ghost, and the others keep clear of where it was last heard. It used to vanish after 3 seconds.
+- **The pilot keeps clear of the swarm's other aircraft in every kind of flight it flies itself**: sticks, hold, Fly Here, a skill and the swarm. Each is kept `swarm.separation.hard_m` off, and further the longer it has been silent, unless it is higher or lower by that much. They show on the map as aircraft. Sticks with avoidance off, and modes the flight controller flies itself, do not avoid them.
+- A launch next to an armed aircraft of the swarm is refused with `aircraft_near`, and a descent onto one waits (`aircraft-near`) until it has moved or Land is pressed again.
+- A swarm member told to return climbs to the height of its slot first and then flies the autopilot's RTL. The same height is written to the autopilot (`RTL_ALT`) on the ground, and the autopilot's own value comes back when the vehicle leaves the swarm. A climb that something blocks falls back to SmartRTL.
+- The swarm beacon says the swarm flies a drone only while its pilot accepts the swarm's goals.
+
+### Fixed
+- A ground station that receives a drone reports its link as `connected`. It used to say `active`, which Mission Control read as "no radio", so the drone's video never appeared.
+- A paired ground station says it is paired, and with which drone, in `/api/status/full`.
+- When the radio or video service stops reporting, its last signal, loss and bitrate are no longer shown as current, and its cameras are no longer "Live". The link reads `stale`.
+- The automatic link tier keeps its place when the radio restarts. A restart on a weak link used to return to full bitrate and lose the picture again.
+- The link tier holds when the ground station's reports stop, instead of climbing back without proof that anything arrives. A backed-up transmit queue counts as a bad link even when the reports look clean, and heavy use of error correction lowers the bitrate before the picture breaks up.
+- A radio with nothing to send on its control lane is no longer restarted as stuck, and the video transmitter is restarted only when it stops reading its queue.
+- A hop the ground station does not answer is not repeated for 30 seconds, and equally quiet channels are tried in turn.
+- A ground station follows a channel change of a drone whose camera is off. It used to go back after five seconds without video and leave the drone alone on the new channel.
+- A drone already on its home channel no longer restarts its radio when the ground station goes quiet.
+- Ground station video comes back with its first picture after an outage. The media server used to stop listening for five seconds of every fifteen while no video arrived, and held the picture for up to 64 packets at every loss.
+- With several drones, the link figures, the bitrate feedback and the video watchdog follow the drone on screen. They followed the lowest-numbered drone, whichever one was shown.
+- One receiver process that dies on a ground station is started again on its own, without interrupting the other drones.
+- Relay and receiver ground stations work: a relay forwards what it hears, a receiver uses its own radio beside the relays, and both tune to the drone's channel through the same regulatory check as a single ground station. A relay reads as connected only once its forwarder stays up.
+- A ground station keeps the readings of its drones apart, and refuses risky changes while any one of them is armed.
+- **MAVLink never reaches a Betaflight or iNav board.** Its bytes could open the board's command line or restart it into the bootloader. MSP and console traffic pass unchanged.
+- Land ends a running launch: the drone no longer climbs on into the mission. Fly Here after Land flies to the point and holds instead of landing there.
+- Land without a position or a measured height above the ground is handed to the flight controller's own landing, and so is a landing that loses its position on the way down.
+- Pause on a plane holds its heading and height. It used to turn north and descend.
+- With several people near, the drone keeps its distance from all of them at once, whichever was seen last. People, obstacles and the geofence limit every kind of flight together: sticks, holds, landings, Fly Here, follow and swarm.
+- The height above the ground is held through a rangefinder dropout. The drone used to fall back to its height above home, which over higher ground read as room to descend. Once it has flown too far without a reading, an autonomous flight no longer descends.
+- Temporary flight controller values that setup writes, such as `THR_MAX` 0 on a plane, are put back after the agent restarts, even in flight. The drone does not read as ready until they are.
+- Setup checks a reversed DShot motor. It asks for the ESC type when none is set, spins the motor again after the restart, and is done only when the direction is confirmed; otherwise it says to swap two wires.
+- Settings changes made at the same moment no longer overwrite each other: every part of the agent writes `config.yaml` under one lock, and none replaces a file it could not read.
+- **Settings that restart a link are refused while armed.** Changing the RC transmitter lane, the access point, LAN sharing on a ground station, the radio's MCS index or the regulatory region through `PUT /api/config` cut or retuned a link in flight. The agent now works out what a write would restart and refuses it with `E_ARMED`; `force` still overrides.
+- A setup batch that fails puts the radio back. `POST /api/v1/setup/apply` restored the saved channel and power but left the radio on the new ones. The radio is now changed after every other setting that can be undone, returned to the channel and power it was on, and named in `rollback_failed` when that did not work.
+- Setup works on a node without a flight controller. It was refused as if a vehicle were armed. `?force=1` is honoured there too.
+- An automatic plugin update downloads everything it needs before it stops the plugin. A download that fails leaves the running version in place, and arming the vehicle during the download puts the update off. An update cut short by a restart is finished, with the plugin's permissions, when the agent is back.
+- An inference request runs on the frame as the camera published it. A plugin that described the frame wrongly could make the detector read it with the wrong size or layout.
+- **A new install on a board with an NPU gets its person detector.** The step that downloads and selects it failed on every fresh node, so vision had no model. It now runs before the first start, also on boards that detect on the CPU, and turns on the camera feed the detector reads. A download that fails is tried again on the next install and no longer leaves vision off.
+- A fresh install on an NPU board keeps the node name, profile and region the installer chose. They were lost when the vision step wrote the settings file first.
+- Selecting a detector with `PUT /api/vision/detector` also sets its output layout, labels and input size, and clears those of the model before it. A model that did not match them found nothing without saying so; the NPU service now reports the mismatch.
+- People beside a followed subject keep their number. While the detector looked only around the subject, everyone else was counted as missed, so a bystander never got one and the pilot did not see them.
+- A person who is partly hidden, and scores too low to be drawn, keeps the number they had.
+- An NPU that stops answering no longer freezes detection. Its service restarts itself after two seconds, the node reads as unable to detect meanwhile, and a locked subject is shown as uncertain and then lost instead of staying as it last was.
+- **An interrupted upgrade no longer leaves a mix of two versions.** A power cut or a killed installer used to leave new binaries beside old ones, and running the upgrade again overwrote the last copy of the old ones. The installer now records every change before it makes it, and the next run first puts the previous version back: binaries, agent package, configuration files and systemd units.
+- An upgrade that fails goes back to the previous version from any step, also when only the agent package had been replaced.
+- The services come back when the installer dies while it restarts them.
+- The installer checks that the release exists before it changes anything.
+- Installing the version that is already there keeps the copy of the one before it.
+- Two installers cannot run on one node at the same time.
+
+### Removed
+- `GET /api/fleet/peers`. It always answered an empty list.
+
+### Security
+- A website open in a browser on the node's own computer no longer counts as the local operator. On the control API, the MAVLink WebSocket and the log query port such a page needs the pairing key or a ticket, like any other remote caller. Pages served from this computer (the cockpit, the dashboard, the HDMI kiosk, the desktop app) are unaffected, and the hosted Mission Control can still pair a ground station on the same computer.
+- A request addressed to a name that is not the node's is refused with `421`. Reach the node by its IP address, hostname, `.local` name or tailnet name; the hostname of a configured Cloudflare tunnel still works.
+- Pages on a tailnet name are allowed to call the node only from the node's own tailnet.
+- An IPv6 link-local peer reaches an unpaired node without a PIN only over its hotspot or USB interface.
+- The tailnet HTTPS listener closes a connection that does not come from a tailnet client.
+- A plugin that declares a listen port the agent itself uses is refused.
+- The media server is updated to mediamtx 1.22.1, and its control API needs a password that changes on every start. Before, any web page open on the node's own computer could call that API and run commands. Local tools that query `127.0.0.1:9997` now sign in as `ados` with the password in `/run/ados/mediamtx-api.key`.
+- Reading a node's video over RTSP (`:8554`) from another machine needs a password derived from the pairing key, and a node that is not paired serves none. Sign in as `viewer`; the video pipeline documentation shows how to print the password. Programs on the node itself read it as before. `node.info` gives the password to a plugin that holds `vision.frame.read`.
+- A recorded radio session can no longer be replayed to a drone or a ground station: each start of a transmitter counts up, and a receiver refuses a session older than the newest it accepted. An end put back on an older version is refused until the two are paired again.
+- `config.yaml` stays readable by its owner only. A setting saved by the pilot used to make it readable by every user on the node.
+- A parked or returning drone no longer pulls a formation or a flock towards it, and drones that start from pads at different heights agree on their altitude. While the members do not hold the same directive, the whole group holds position.
+- A drone that lands or goes silent no longer moves the others' places in a formation.
+
 ## [0.128.1] - 2026-12-23
 
 ### Changed

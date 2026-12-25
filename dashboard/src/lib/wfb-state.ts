@@ -1,28 +1,36 @@
 import type { BadgeVariant } from "@/components/ui/badge";
+import type { RadioLinkState } from "@ados/web-shared/agent-api.generated.ts";
 import { wfbStateLabel } from "@ados/web-shared/state-labels.ts";
 
-/** The WFB state badge, labelled through `wfbStateLabel`. `stale` is a known state: a warning, with the
- *  panel's values dimmed (`wfbStale`). */
+const VARIANT: Record<RadioLinkState, BadgeVariant> = {
+  connected: "success",
+  connecting: "info",
+  searching: "info",
+  binding: "info",
+  auto_pairing: "info",
+  degraded: "warning",
+  rf_unverified: "warning",
+  disconnected: "warning",
+  blocked_unpaired: "warning",
+  no_injection: "warning",
+  reg_blocked: "warning",
+  no_adapter: "warning",
+  stale: "warning",
+  unpaired: "neutral",
+  absent: "neutral",
+};
+
+/** The WFB state badge, labelled through `wfbStateLabel`; null while the agent
+ *  has not answered. `stale` also dims the panel's values (`wfbStale`). */
 export function wfbStateBadge(state: string): { label: string; variant: BadgeVariant } | null {
-  switch (state) {
-    case "active":
-    case "ready":
-      return { label: wfbStateLabel(state), variant: "success" };
-    case "connecting":
-    case "searching":
-      return { label: wfbStateLabel(state), variant: "info" };
-    case "deaf":
-    case "no_peer":
-      return { label: wfbStateLabel(state), variant: "warning" };
-    case "stale":
-      return { label: wfbStateLabel(state), variant: "warning" };
-    case "error":
-      return { label: wfbStateLabel(state), variant: "warning" };
-    case "disabled":
-      return { label: wfbStateLabel(state), variant: "neutral" };
-    default:
-      return state && state !== "unknown" ? { label: wfbStateLabel(state), variant: "neutral" } : null;
-  }
+  if (!state || state === "unknown") return null;
+  return { label: wfbStateLabel(state), variant: VARIANT[state as RadioLinkState] ?? "neutral" };
+}
+
+/** Whether there is no radio to describe: nothing reported one, or the scan
+ *  found no usable adapter. */
+export function wfbAdapterMissing(state: string): boolean {
+  return state === "absent" || state === "no_adapter";
 }
 
 /** Values from a stale link read are dimmed and toned neutral. */

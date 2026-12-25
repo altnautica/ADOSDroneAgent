@@ -189,3 +189,17 @@ fn a_keyframe_interval_past_the_ceiling_is_refused() {
     assert_eq!(e.invalid[0].id, "b");
     assert!(e.invalid[0].error.contains("keyframe_interval"));
 }
+
+#[test]
+fn a_malformed_network_source_is_refused_without_quoting_its_login() {
+    let e = camera_entries(
+        "cameras:\n  - { id: ok, source: 'rtsp://user:pass@cam.local/s?channel=1' }\n  - { id: hostless, source: 'rtsp://user:secret@/live' }\n  - { id: spaced, source: 'rtsp://user:secret@cam.local/li ve' }\n",
+    );
+    let ids: Vec<&str> = e.valid.iter().map(|(_, _, c)| c.id.as_str()).collect();
+    assert_eq!(ids, ["ok"]);
+    assert_eq!(e.invalid.len(), 2);
+    for bad in &e.invalid {
+        assert!(bad.error.starts_with("source: "), "{}", bad.error);
+        assert!(!bad.error.contains("secret"), "{}", bad.error);
+    }
+}

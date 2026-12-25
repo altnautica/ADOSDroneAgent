@@ -14,6 +14,7 @@ import { isValidFix, latLonToEN, type LatLon, type MapView } from "@/lib/minimap
 import type { VehicleState } from "@/lib/types";
 import { ackText } from "@/lib/mav-result";
 import { sendCommand, type CommandResponse } from "@/lib/api";
+import { pilotFliesFirmware } from "@/lib/skills";
 import { ApiError, errorDetail, isAuthChallenge } from "@ados/web-shared/api-fetch.ts";
 import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 import { hasSpecText, specText } from "@ados/web-shared/hud/spec-text.ts";
@@ -38,14 +39,15 @@ const DEG = Math.PI / 180;
  *  through the pilot (`pilot`) or straight to the flight controller (`fc`),
  *  the Launch sheet with a go-to on the ground, or nothing (a stale pilot
  *  state, or neither route takes a point now). Only a reported landed or
- *  disarmed state opens the Launch sheet; an unknown one is possibly
- *  airborne. */
+ *  disarmed state opens the Launch sheet, and only for a pilot that flies the
+ *  firmware; an unknown one is possibly airborne. */
 export type MapPickAction = "pilot" | "fc" | "launch" | null;
 
 export function mapPickAction(p: PilotState | null, pilotAgeMs: number, fc: FlyHereFc | null): MapPickAction {
   const { route } = flyHereOffered(p, pilotAgeMs, fc);
   if (route !== null) return route;
-  if (p !== null && pilotAgeMs < CHIP_STALE_AFTER_MS && (p.landed === true || p.armed === false)) return "launch";
+  const grounded = p !== null && (p.landed === true || p.armed === false);
+  if (grounded && pilotAgeMs < CHIP_STALE_AFTER_MS && pilotFliesFirmware(p)) return "launch";
   return null;
 }
 

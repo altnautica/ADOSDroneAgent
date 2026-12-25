@@ -3467,6 +3467,11 @@
           "title": "Enabled",
           "type": "boolean"
         },
+        "experimental_motion": {
+          "default": false,
+          "title": "Experimental Motion",
+          "type": "boolean"
+        },
         "flock": {
           "$ref": "#/$defs/SwarmFlockConfig",
           "default": {
@@ -3486,6 +3491,14 @@
           ],
           "title": "Mode",
           "type": "string"
+        },
+        "return_heights": {
+          "$ref": "#/$defs/SwarmReturnHeightsConfig",
+          "default": {
+            "base_m": 30,
+            "max_m": 120,
+            "step_m": 5
+          }
         },
         "separation": {
           "$ref": "#/$defs/SwarmSeparationConfig",
@@ -3546,6 +3559,34 @@
         }
       },
       "title": "SwarmFlockConfig",
+      "type": "object"
+    },
+    "SwarmReturnHeightsConfig": {
+      "description": "The height each slot returns at, so aircraft sent home together do\nnot cross at one height.\n\nSlot 1 gets ``base_m`` above its own home and each next slot ``step_m``\nmore, starting over at ``base_m`` past the highest one under ``max_m``.",
+      "properties": {
+        "base_m": {
+          "default": 30,
+          "maximum": 500,
+          "minimum": 5,
+          "title": "Base M",
+          "type": "integer"
+        },
+        "max_m": {
+          "default": 120,
+          "maximum": 500,
+          "minimum": 5,
+          "title": "Max M",
+          "type": "integer"
+        },
+        "step_m": {
+          "default": 5,
+          "maximum": 50,
+          "minimum": 1,
+          "title": "Step M",
+          "type": "integer"
+        }
+      },
+      "title": "SwarmReturnHeightsConfig",
       "type": "object"
     },
     "SwarmSeparationConfig": {
@@ -3829,7 +3870,6 @@
             "enabled": false,
             "format": "rgb24",
             "fps": 10,
-            "height": 480,
             "sink": "/run/ados/vision-tap-main.sock",
             "width": 640
           }
@@ -4189,9 +4229,16 @@
           }
         },
         "tracker_enabled": {
-          "default": false,
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
           "title": "Tracker Enabled",
-          "type": "boolean",
           "x-reboot": true,
           "x-restart": [
             "ados-vision"
@@ -4519,7 +4566,7 @@
       "type": "object"
     },
     "VisionTapConfig": {
-      "description": "The decoded-frame tap the video service feeds the vision engine.",
+      "description": "The decoded-frame tap the video service feeds the vision engine. The\nheight of its frames follows from ``width`` and the shape of the primary\ncamera's picture.",
       "properties": {
         "enabled": {
           "default": false,
@@ -4546,18 +4593,6 @@
           "maximum": 4294967295,
           "minimum": 0,
           "title": "Fps",
-          "type": "integer",
-          "x-reboot": true,
-          "x-restart": [
-            "ados-video",
-            "ados-vision"
-          ]
-        },
-        "height": {
-          "default": 480,
-          "maximum": 4294967295,
-          "minimum": 0,
-          "title": "Height",
           "type": "integer",
           "x-reboot": true,
           "x-restart": [
@@ -5676,6 +5711,7 @@
         "default_formation": "line",
         "default_spacing": 10,
         "enabled": false,
+        "experimental_motion": false,
         "flock": {
           "alignment": 60,
           "cohesion": 40,
@@ -5684,6 +5720,11 @@
           "separation_gain": 150
         },
         "mode": "hold",
+        "return_heights": {
+          "base_m": 30,
+          "max_m": 120,
+          "step_m": 5
+        },
         "separation": {
           "hard_m": 4,
           "radius_m": 8
@@ -5746,7 +5787,6 @@
           "enabled": false,
           "format": "rgb24",
           "fps": 10,
-          "height": 480,
           "sink": "/run/ados/vision-tap-main.sock",
           "width": 640
         },
@@ -5854,7 +5894,7 @@
         "subject": {
           "beacon_only_max_s": 60.0
         },
-        "tracker_enabled": false,
+        "tracker_enabled": null,
         "whole_frame_conf": 0.45
       }
     }

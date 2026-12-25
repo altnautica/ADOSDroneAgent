@@ -94,7 +94,7 @@ describe("landed state unknown", () => {
 });
 
 describe("pause during a flight controller failsafe", () => {
-  const fs = { armed: true, landed: false, vehicleClass: "multirotor" as const, fresh: true, fcFailsafe: true };
+  const fs = { armed: true, landed: false, vehicleClass: "multirotor" as const, fliesFirmware: true, fresh: true, fcFailsafe: true };
   const ctx: SkillContext = { fcConnected: true, live: true, armed: true, pilot: fs, pilotLinkOpen: true };
 
   it("is refused with the failsafe reason, toasted and never sent", () => {

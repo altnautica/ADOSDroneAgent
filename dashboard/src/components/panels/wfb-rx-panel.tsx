@@ -14,7 +14,7 @@ import { useWfb, WFB_POLL_MS } from "@/hooks/use-wfb";
 import { liveData } from "@ados/web-shared/ui/freshness.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 import { radioPathLabel } from "@ados/web-shared/radio-path.ts";
-import { wfbMeasured, wfbStale, wfbStateBadge } from "@/lib/wfb-state";
+import { wfbAdapterMissing, wfbMeasured, wfbStale, wfbStateBadge } from "@/lib/wfb-state";
 import { linkKeyStatusView } from "@ados/web-shared/link-key-status.ts";
 import { fmtBitrate, fmtNum, fmtDbm } from "@ados/web-shared/format.ts";
 import { StatRow } from "@ados/web-shared/ui/stat-row.tsx";
@@ -36,7 +36,7 @@ export function WfbRxPanel() {
   const freq = w?.frequency_mhz ?? null;
   const rssi = w?.rssi_dbm ?? null;
   // Nothing decoded: loss, SNR and rate are not measured (a dash, never 0.0%).
-  const measured = wfbMeasured(w as { packets_received?: number | null; link_diag?: string | null } | null);
+  const measured = wfbMeasured(w);
   const snr = measured ? (w?.snr_db ?? null) : null;
   const noise = w?.noise_dbm ?? null;
   const loss = measured && typeof w?.loss_percent === "number" ? w.loss_percent : null;
@@ -44,8 +44,7 @@ export function WfbRxPanel() {
   const fecFailed = w?.fec_failed ?? null;
   const bitrate = measured ? (w?.bitrate_kbps ?? null) : null;
   const restarts = w?.restart_count ?? 0;
-  const adapterMissing =
-    state === "disabled" || (state === "error" && !iface);
+  const adapterMissing = wfbAdapterMissing(state);
 
   const lossTone = loss == null || stale || loss < 1 ? undefined : loss < 5 ? "warn" : "err";
 

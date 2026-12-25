@@ -150,6 +150,13 @@
     "source_errors": {
       "items": true,
       "type": "array"
+    },
+    "tracker_enabled": {
+      "description": "Whether detections are tracked: off, none carries a track id and a\ndesignation is refused. Null when the engine does not say.",
+      "type": [
+        "boolean",
+        "null"
+      ]
     }
   },
   "required": [
@@ -163,7 +170,8 @@
     "model_count",
     "models",
     "npu_utilization_pct",
-    "source_errors"
+    "source_errors",
+    "tracker_enabled"
   ],
   "title": "VisionEngineStatus",
   "type": "object"

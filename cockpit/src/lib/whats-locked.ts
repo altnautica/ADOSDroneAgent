@@ -7,6 +7,7 @@
 
 import { classWord, FOLLOW_FRESH_MS, holdReasonWord, type DesignatedRef, type TargetDetection } from "@ados/web-shared/hud/target-state.ts";
 import type { FollowEvent, FollowState } from "@ados/web-shared/hud/nav-types.ts";
+import { followHoldText } from "@ados/web-shared/hud/follow-words.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 
 /** How long the chip keeps the re-acquired word. */
@@ -59,6 +60,8 @@ export function whatsLocked(i: WhatsLockedInput): WhatsLocked {
         return out(left !== null ? `${word} ${Math.max(0, Math.ceil(left))} s` : word, "coast");
       }
       case "holding": {
+        const named = followHoldText(f);
+        if (named) return out(`Holding · ${named}`, "warn");
         const reason = holdReasonWord(f.holdReason);
         return out(reason ? `Holding · ${reason.charAt(0)}${reason.slice(1).toLowerCase()}` : "Holding", "warn");
       }

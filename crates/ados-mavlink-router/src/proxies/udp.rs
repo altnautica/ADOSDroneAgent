@@ -123,8 +123,11 @@ pub async fn run_udp_proxy(
                         // A wildcard-bound UDP socket has no per-datagram local
                         // address; the route toward the sender names the
                         // interface it sits on.
-                        let local = ados_protocol::pairing_posture::local_addr_toward(addr.ip());
-                        raw_peer_verdict(&auth, addr.ip(), local)
+                        let arrival = Arrival {
+                            local: local_addr_toward(addr.ip()),
+                            ..Arrival::new(addr, None)
+                        };
+                        raw_peer_verdict(&auth, &arrival)
                     });
                     if let Some(suppressed) = admission.warn {
                         log_unauthorized_raw_peer(
@@ -145,7 +148,9 @@ pub async fn run_udp_proxy(
                     };
                     crate::follow_beacon::observe(beacon, &buf[..n], fc.clock().now_ns());
                     recv_eps.ingress(addr, &buf[..n]);
-                    let _ = fc.send_client_bytes(&buf[..n], origin, None).await;
+                    if !fc.send_client_bytes(&buf[..n], (origin, beacon.id), None).await {
+                        fc.note_undelivered(Edge::Udp, &buf[..n]);
+                    }
                 }
             }
             _ = cancel.wait() => {

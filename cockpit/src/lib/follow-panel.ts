@@ -19,6 +19,7 @@ import {
   type PhaseTone,
 } from "@ados/web-shared/hud/follow-chrome.ts";
 import { followHeightLine, overheadAheadLine, type FollowHeightLine } from "@ados/web-shared/hud/follow-height.ts";
+import { followHoldText } from "@ados/web-shared/hud/follow-words.ts";
 import { isRecoveryPhase, type FollowState } from "@ados/web-shared/hud/nav-types.ts";
 import type { OverheadAhead } from "@ados/web-shared/hud/pilot-fields.ts";
 import { FOLLOW_FRESH_MS, formatRange, rangeInterval } from "@ados/web-shared/hud/target-state.ts";
@@ -43,6 +44,9 @@ export interface FollowPanelModel {
   mode: string | null;
   /** `18 s · On the way · Behind a trunk or column` while recovering, else null. */
   recovery: string | null;
+  /** Why the follow holds, in the spec's words (the pilot's own reason when
+   *  it refused), else null. */
+  hold: string | null;
   /** `Flying under leaves: 3.9 m` and why, while the follow height is lowered. */
   height: FollowHeightLine | null;
   /** `Overhead clearance ahead: 3.9 m in 3 m`, while the pilot reports one. */
@@ -83,6 +87,7 @@ export function followPanelModel(f: FollowState | null, ageMs: number, overhead:
     latencyWarn: (v?.pipelineLatencyMs ?? 0) > LATENCY_WARN_MS,
     mode: v?.reacquireMode === "smart" || v?.reacquireMode === "strict" ? specText(`follow.mode.${v.reacquireMode}`) : null,
     recovery: v && isRecoveryPhase(v.phase) ? recoveryLine(v) : null,
+    hold: followHoldText(v),
     height: followHeightLine(v),
     overhead: overheadAheadLine(overhead),
     source: followSourceLine(v?.subjectSource),

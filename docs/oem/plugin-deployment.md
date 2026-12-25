@@ -162,10 +162,10 @@ The revocation file is plain JSON; any fleet config delivery channel works. Comm
 - Pushed via the cloud config channel as a one-off `update_plugin_revocations` command.
 - Manually placed by support engineers for a single device under repair.
 
-After updating the file, restart the supervisor so it re-reads the revocation set:
+After updating the file, restart the agent so it re-reads the revocation set:
 
 ```bash
-sudo systemctl restart ados-supervisor
+sudo systemctl restart ados.target
 ```
 
 Already-running plugin services receive a clean stop signal during reload; the supervisor refuses to restart any service whose plugin is now revoked.
@@ -284,7 +284,7 @@ A permission shown as `DENIED` blocks every call to that capability. Either gran
 If the plugin state file is corrupted (rare; the supervisor uses file locking):
 
 ```bash
-sudo systemctl stop ados-supervisor
+sudo systemctl stop ados.target
 sudo rm /var/ados/plugin-state.json
 sudo systemctl start ados-supervisor
 ```

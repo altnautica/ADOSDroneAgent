@@ -22,8 +22,9 @@ impl RealHost {
         if let (Some(pilot), Some(goal)) = (self.reachable_pilot(), legacy_goal(&setpoint)) {
             let pilot = Arc::clone(pilot);
             let plugin = _plugin_id.to_owned();
+            let activated_ms = self.activated_ms(_plugin_id);
             tokio::spawn(async move {
-                if !pilot.legacy_goal(&plugin, goal).await {
+                if !pilot.legacy_goal(&plugin, goal, activated_ms).await {
                     tracing::debug!(plugin, "legacy_setpoint_no_lease");
                 }
             });

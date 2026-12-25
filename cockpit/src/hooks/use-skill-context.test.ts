@@ -35,7 +35,7 @@ describe("the skill context's pilot freshness", () => {
   it("is fresh under 2000 ms and stale from 2000 ms", () => {
     vi.useFakeTimers();
     vi.setSystemTime(100_000);
-    const data = { armed: true, landed: false } as PilotState;
+    const data = { armed: true, landed: false, readiness: [] as PilotState["readiness"] } as PilotState;
     useNavStreamStore.setState({ pilot: { data, at: 100_000 - 1999 } });
     expect(skillContextNow().pilot?.fresh).toBe(true);
     useNavStreamStore.setState({ pilot: { data, at: 100_000 - 2000 } });

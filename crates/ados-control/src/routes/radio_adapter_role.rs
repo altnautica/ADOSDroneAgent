@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_norway::{Mapping, Value as Yaml};
 
-use ados_control_core::config_store::{section, update_config};
+use ados_config::store::{section, update_config};
 use ados_control_core::state::AppState;
 use ados_protocol::radio_adapters::AdapterRole;
 

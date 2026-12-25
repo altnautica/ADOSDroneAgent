@@ -23,7 +23,7 @@ import {
   type ProfileDraft,
   type ProfileForm,
 } from "@ados/web-shared/settings/profile.ts";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { postApply, profileChangeNoteKeys, profileFromStatus } from "@ados/web-shared/api/apply-actions.ts";
 import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
@@ -68,7 +68,7 @@ export function ProfileSection() {
 
   const redetect = () => {
     setRedetecting(true);
-    apiFetch("/api/v1/setup/profile/redetect", { method: "POST" })
+    apiFetch("/api/v1/setup/profile/redetect", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS })
       .then(() => toast.ok(t("settings.profile.redetectOk")))
       .catch((err: unknown) => toastActionError(err, residual))
       .finally(() => {

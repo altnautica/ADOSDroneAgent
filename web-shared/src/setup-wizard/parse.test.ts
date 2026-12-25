@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { fcSetupUrls } from "./client";
-import { needsFullStatus, parseAction, parseFrame, parseStep, setupNeeded } from "./parse";
+import { revertText } from "./overview";
+import { needsFullStatus, parseAction, parseFrame, parseStatus, parseStep, setupNeeded } from "./parse";
 import { formatValue, paramNote } from "./strings";
 
 const accel = {
@@ -60,12 +61,22 @@ describe("setup step parser ", () => {
   });
 
   it("asks for a full status read while the FC's identity is missing", () => {
-    const base = { uid: "fc", firmware: "ardupilot", firmware_version: null, vehicle_class: null, running: null, wizards: [], report: null };
+    const base = { uid: "fc", firmware: "ardupilot", firmware_version: null, vehicle_class: null, running: null, wizards: [], report: null, revert: null };
     expect(needsFullStatus(null)).toBe(true);
     // Read while the agent was restarting: no uid, or no firmware yet.
     expect(needsFullStatus({ ...base, uid: null })).toBe(true);
     expect(needsFullStatus({ ...base, firmware: null })).toBe(true);
     expect(needsFullStatus(base)).toBe(false);
+  });
+
+  it("follows a restore to its end, re-reading the status only while it runs", () => {
+    const at = (state: string, failed: string[] = []) =>
+      parseStatus({ uid: "fc", firmware: "ardupilot", wizards: [], revert: { snapshot: "a.param", state, failed } })!;
+    for (const state of ["writing", "restarting"]) expect(needsFullStatus(at(state))).toBe(true);
+    expect(needsFullStatus(at("done"))).toBe(false);
+    expect(revertText(at("failed", ["INS_GYRO_FILTER"]).revert!)).toContain("INS_GYRO_FILTER");
+    expect(revertText(at("failed").revert!)).not.toContain("{");
+    expect(at("bogus").revert).toBeNull();
   });
 
   it("lifts the profile's parameter rows out of args and words the backstop rows", () => {

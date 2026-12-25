@@ -1,6 +1,6 @@
-//! The moving obstacles the pilot tracks: people, vehicles and anything else
-//! its sensors see move, published on the pilot state so every surface can
-//! draw them.
+//! The moving obstacles the pilot tracks: people, vehicles, anything else its
+//! sensors see move, and the swarm's other aircraft, published on the pilot
+//! state so every surface can draw them.
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,10 @@ pub enum MoverKind {
     /// kept clear as a person is.
     #[default]
     Unknown,
+    /// Another aircraft of the swarm, where its own beacon places it. The
+    /// pilot keeps every one near its height at least the swarm's hard
+    /// separation off.
+    Aircraft,
 }
 
 /// Where the pilot learnt of a mover.
@@ -30,6 +34,8 @@ pub enum MoverSource {
     /// A small cluster of obstacle returns (scan or voxel map) seen moving.
     #[default]
     Scan,
+    /// The swarm's neighbour table.
+    Swarm,
 }
 
 /// One tracked mover in the FC's local NED frame, at the state's time (its
@@ -45,7 +51,8 @@ pub struct TrackedMover {
     pub ne: [f64; 2],
     /// North, east velocity, m/s.
     pub vel_ne: [f64; 2],
-    /// One-sigma horizontal uncertainty of `ne`, m.
+    /// One-sigma horizontal uncertainty of `ne`, m; for an aircraft, how far
+    /// it may have flown from `ne` since its beacon.
     pub sigma_m: f64,
     /// Since it was last measured, ms.
     pub age_ms: u64,

@@ -308,7 +308,7 @@ fn the_uplink_view_is_null_unless_the_radio_is_reporting() {
     assert_eq!(uplink_view(dir.path()), Value::Null);
     std::fs::write(
         dir.path().join(ados_protocol::paths::WFB_STATS_JSON),
-        json!({"state": "active", "uplink": {"state": "standby", "holder_name": "Ops phone"}})
+        json!({"state": "connected", "uplink": {"state": "standby", "holder_name": "Ops phone"}})
             .to_string(),
     )
     .unwrap();

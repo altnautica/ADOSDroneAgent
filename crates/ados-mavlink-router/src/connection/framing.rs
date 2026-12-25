@@ -8,9 +8,14 @@
 //! start-of-frame, so a dropped byte costs the damaged frame and nothing after
 //! it. A candidate whose id is outside the dialect has no known CRC_EXTRA, so
 //! its checksum cannot be checked; it is framed by its header length and
-//! forwarded verbatim (custom and newer-dialect messages must pass through).
+//! forwarded verbatim (custom and newer-dialect messages must pass through),
+//! but only when the byte after it starts another frame. Otherwise a start byte
+//! inside a damaged frame's payload would pass for the header of an unknown
+//! message and take the good frames behind it along.
 
-use ados_protocol::mavlink::{frame_total_len, is_stx, msg_id, MavMessage, Message};
+use ados_protocol::mavlink::{
+    frame_checksum_ok, frame_total_len, is_stx, msg_id, MavMessage, Message, IFLAG_SIGNED, STX_V2,
+};
 use bytes::Bytes;
 
 /// Count MSP frame-start sequences in a raw byte slice: MSPv1 `$M<` / `$M>`
@@ -42,9 +47,10 @@ pub(super) fn msg_id_known(msg_id: u32) -> bool {
 /// `buf`. Junk before the next magic byte is dropped. A known-id candidate
 /// whose checksum fails is skipped one byte at a time, so a start-of-frame byte
 /// inside a payload (after a UART overrun dropped a byte) cannot swallow the
-/// real frames that follow. An unknown-id candidate is forwarded as framed by
-/// its header length, since its checksum is unverifiable. Returns when the
-/// buffer holds only a partial frame.
+/// real frames that follow. An unknown-id candidate, whose checksum is
+/// unverifiable, is a frame only when another start-of-frame follows it, and
+/// waits in `buf` until that byte arrives. Returns when the buffer holds only a
+/// partial or waiting frame.
 ///
 /// Yields [`Bytes`] rather than `Vec<u8>` because each frame is immediately
 /// handed to every fan-out consumer — the IPC socket, the aux tee, the
@@ -57,6 +63,25 @@ pub(super) fn msg_id_known(msg_id: u32) -> bool {
 /// The walk advances a cursor and drains the consumed prefix once at the end,
 /// so a read carrying many frames costs one memmove rather than one per frame.
 pub(crate) fn extract_frames(buf: &mut Vec<u8>) -> Vec<Bytes> {
+    walk_frames(buf, false)
+}
+
+/// [`extract_frames`] for a client's lossless byte stream: an unknown-id frame
+/// at the end of the buffer is complete, so a client's single custom message is
+/// not held back until its next one.
+pub(crate) fn extract_client_frames(buf: &mut Vec<u8>) -> Vec<Bytes> {
+    walk_frames(buf, true)
+}
+
+/// Whether `rest` begins with a v2 header of an unknown message that sets an
+/// incompat flag MAVLink does not define: never a frame.
+fn undefined_header(rest: &[u8]) -> bool {
+    rest[0] == STX_V2
+        && msg_id(rest).is_some_and(|id| !msg_id_known(id))
+        && rest[2] & !IFLAG_SIGNED != 0
+}
+
+fn walk_frames(buf: &mut Vec<u8>, end_closes_frame: bool) -> Vec<Bytes> {
     let mut out = Vec::new();
     let mut start = 0usize;
     loop {
@@ -69,6 +94,10 @@ pub(crate) fn extract_frames(buf: &mut Vec<u8>) -> Vec<Bytes> {
             }
         }
         let rest = &buf[start..];
+        if undefined_header(rest) {
+            start += 1;
+            continue;
+        }
         let Some(total) = frame_total_len(rest) else {
             // Too few bytes to size the frame yet. Wait for more bytes.
             break;
@@ -78,8 +107,16 @@ pub(crate) fn extract_frames(buf: &mut Vec<u8>) -> Vec<Bytes> {
         }
         let candidate = &rest[..total];
         // `total` covers the full header, so the id is always present here.
-        let known = msg_id(candidate).is_some_and(msg_id_known);
-        if known && !ados_protocol::mavlink::frame_checksum_ok(candidate) {
+        let is_frame = if msg_id(candidate).is_some_and(msg_id_known) {
+            frame_checksum_ok(candidate)
+        } else {
+            match rest.get(total) {
+                Some(&next) => is_stx(next),
+                None if end_closes_frame => true,
+                None => break,
+            }
+        };
+        if !is_frame {
             // Not a frame: resume the search just past this start byte.
             start += 1;
             continue;

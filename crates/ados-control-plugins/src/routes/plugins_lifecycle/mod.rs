@@ -341,6 +341,9 @@ impl Refusal {
                 Self::new(12, "archive_invalid", e.0, StatusCode::BAD_REQUEST)
             }
             LifecycleError::Supervisor(e) => Self::from_supervisor_refusal(e.0),
+            LifecycleError::VehicleArmed => {
+                Self::new(19, "vehicle_armed", err.to_string(), StatusCode::CONFLICT)
+            }
             LifecycleError::Io(e) => Self::host_io(format!("state io error: {e}")),
         }
     }

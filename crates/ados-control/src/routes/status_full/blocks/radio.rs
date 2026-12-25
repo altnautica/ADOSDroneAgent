@@ -1,6 +1,7 @@
 //! WFB status view: the same store-first / sidecar-fallback read /api/wfb uses.
 
 use ados_control_core::state::AppState;
+use ados_control_core::wfb_pair_state::{self, PairStatus};
 use ados_protocol::paths;
 use serde_json::Map;
 use serde_json::Value;
@@ -11,8 +12,8 @@ use serde_json::Value;
 /// `/api/wfb` does: a fresh store row (the radio ships its full status body to
 /// the durable store as a `link.wfb_status` event each heartbeat), else the
 /// `/run/ados/wfb-stats.json` sidecar ([`crate::routes::wfb::choose_wfb_status`]).
-/// Returns the finalized `/api/wfb` body as a map, or `None` when no source has
-/// a usable body.
+/// Returns the finalized `/api/wfb` body as a map, with this node's pair identity
+/// where the writer reports none, or `None` when no source has a usable body.
 pub(crate) async fn wfb_status_view(state: &AppState) -> Option<Map<String, Value>> {
     let cfg = ados_config::wfb_status::load(&state.pairing_paths.config).unwrap_or_default();
     let store = latest_wfb_status(state).await;
@@ -22,8 +23,30 @@ pub(crate) async fn wfb_status_view(state: &AppState) -> Option<Map<String, Valu
         &state.paths.run_dir.join(paths::WFB_STATS_JSON),
         ados_protocol::wfb_status::now_unix_micros(),
     ) {
-        Value::Object(map) if !map.is_empty() => Some(map),
+        Value::Object(mut map) if !map.is_empty() => {
+            if !map.contains_key("paired") {
+                let paths = &state.pairing_paths;
+                let role = wfb_pair_state::bind_role(paths);
+                let pair = wfb_pair_state::status(&paths.config, &paths.wfb_key_dir, role);
+                insert_pair_identity(&mut map, &pair);
+            }
+            Some(map)
+        }
         _ => None,
+    }
+}
+
+/// Add the pair identity a drone's sidecar carries and a ground station's does
+/// not, so a paired ground station never reads as unpaired.
+pub(crate) fn insert_pair_identity(status: &mut Map<String, Value>, pair: &PairStatus) {
+    for (key, value) in [
+        ("paired", Value::Bool(pair.paired)),
+        ("paired_with_device_id", pair.peer.clone()),
+        ("paired_at", pair.paired_at.clone()),
+        ("public_key_fingerprint", pair.fingerprint.clone()),
+        ("auto_pair_enabled", Value::Bool(pair.auto_pair_enabled)),
+    ] {
+        status.insert(key.to_string(), value);
     }
 }
 
@@ -45,50 +68,4 @@ pub(crate) async fn latest_wfb_status(state: &AppState) -> Option<(Map<String, V
         .map(|v| v as i64)
         .unwrap_or(0);
     Some((detail.clone(), ts_us))
-}
-
-// ---------------------------------------------------------------------------
-// Radio block: the forward-compatible heartbeat radio block + camelCase remap.
-// ---------------------------------------------------------------------------
-
-/// Convert the snake_case radio block to the camelCase shape the GCS reads (the
-/// LAN-direct poll has no heartbeat remapper, so the conversion happens here). Each
-/// `a_b_c` key becomes `aBC`. `None` stays `None`.
-pub(crate) fn radio_to_camel(block: Value) -> Value {
-    let Value::Object(map) = block else {
-        return Value::Null;
-    };
-    let mut out = Map::new();
-    for (key, value) in map {
-        out.insert(snake_to_camel(&key), value);
-    }
-    Value::Object(out)
-}
-
-/// `a_b_c` → `aBC`: the head segment lower-cased verbatim, each later segment
-/// title-cased and concatenated.
-pub(crate) fn snake_to_camel(key: &str) -> String {
-    let mut parts = key.split('_');
-    let head = parts.next().unwrap_or("");
-    let mut out = String::with_capacity(key.len());
-    out.push_str(head);
-    for part in parts {
-        out.push_str(&title_case(part));
-    }
-    out
-}
-
-/// Title-case a single ASCII segment:
-/// first char upper, the rest lower. An empty segment stays empty.
-pub(crate) fn title_case(segment: &str) -> String {
-    let mut chars = segment.chars();
-    match chars.next() {
-        Some(first) => {
-            let mut out = String::with_capacity(segment.len());
-            out.extend(first.to_uppercase());
-            out.push_str(&chars.as_str().to_lowercase());
-            out
-        }
-        None => String::new(),
-    }
 }

@@ -127,19 +127,34 @@ describe("nextHome", () => {
     position: { lat, lon, alt_msl: 100, alt_rel: 0, heading: 0 },
   });
 
-  it("captures home at the arming edge", () => {
-    expect(nextHome(null, false, at(12.5, 77.5, true))).toEqual({ lat: 12.5, lon: 77.5 });
+  it("captures home at an arming edge seen live", () => {
+    expect(nextHome(null, false, true, at(12.5, 77.5, true))).toEqual({ lat: 12.5, lon: 77.5 });
   });
 
   it("keeps home while armed and after disarming", () => {
     const home = { lat: 1, lon: 2 };
-    expect(nextHome(home, true, at(3, 4, true))).toBe(home);
-    expect(nextHome(home, true, at(3, 4, false))).toBe(home);
+    expect(nextHome(home, true, true, at(3, 4, true))).toBe(home);
+    expect(nextHome(home, true, true, at(3, 4, false))).toBe(home);
+  });
+
+  it("does not move home to an aircraft first seen armed, or seen armed again after a gap", () => {
+    const home = { lat: 1, lon: 2 };
+    expect(nextHome(null, null, true, at(3, 4, true))).toBeNull();
+    expect(nextHome(home, null, true, at(3, 4, true))).toBe(home);
+    expect(nextHome(home, false, false, at(3, 4, true))).toBe(home);
   });
 
   it("never invents a home without a position fix", () => {
-    expect(nextHome(null, false, { armed: true })).toBeNull();
-    expect(nextHome(null, false, at(0, 0, true))).toBeNull();
+    expect(nextHome(null, false, true, { armed: true })).toBeNull();
+    expect(nextHome(null, false, true, at(0, 0, true))).toBeNull();
+  });
+
+  it("takes the flight controller's own home whenever the agent sends it", () => {
+    const reported = { ...at(3, 4, true), home: { lat_e7: 125000000, lon_e7: 775000000 } };
+    const home = nextHome(null, null, true, reported);
+    expect(home).toEqual({ lat: 12.5, lon: 77.5 });
+    // The same home keeps its identity, so nothing repaints for it.
+    expect(nextHome(home, true, true, reported)).toBe(home);
   });
 });
 

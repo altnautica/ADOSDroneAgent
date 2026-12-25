@@ -4,7 +4,7 @@ use tokio::net::UnixListener;
 
 /// A scripted pilot: answers `lease.acquire` with `lease_id` 7 (or `busy`),
 /// publishes state, and records every request.
-async fn fake_pilot(path: PathBuf, grant: bool) -> mpsc::Receiver<Request> {
+pub(crate) async fn fake_pilot(path: PathBuf, grant: bool) -> mpsc::Receiver<Request> {
     let listener = UnixListener::bind(&path).unwrap();
     let (tx, rx) = mpsc::channel(64);
     tokio::spawn(async move {
@@ -44,7 +44,7 @@ async fn fake_pilot(path: PathBuf, grant: bool) -> mpsc::Receiver<Request> {
     rx
 }
 
-async fn ready(client: &PilotClient) {
+pub(crate) async fn ready(client: &PilotClient) {
     for _ in 0..100 {
         if client.reachable() {
             return;
@@ -54,7 +54,7 @@ async fn ready(client: &PilotClient) {
     panic!("pilot never reachable");
 }
 
-async fn next_non_sub(rx: &mut mpsc::Receiver<Request>) -> Request {
+pub(crate) async fn next_non_sub(rx: &mut mpsc::Receiver<Request>) -> Request {
     loop {
         let r = tokio::time::timeout(Duration::from_secs(2), rx.recv())
             .await
@@ -82,7 +82,7 @@ async fn acquire_goal_and_holder_only_events() {
     ready(&client).await;
 
     let reply = client
-        .acquire("com.example.follow", "follow-me", "motion")
+        .acquire("com.example.follow", "follow-me", "motion", None)
         .await;
     assert_eq!(lease_id_of(&reply), Some(7));
     match next_non_sub(&mut rx).await {
@@ -124,7 +124,7 @@ async fn stopping_a_plugin_releases_its_lease() {
     let mut rx = fake_pilot(path.clone(), true).await;
     let client = PilotClient::spawn(path, Arc::new(EventBus::new()), Clock::wall());
     ready(&client).await;
-    client.acquire("p", "s", "motion").await;
+    client.acquire("p", "s", "motion", None).await;
     next_non_sub(&mut rx).await;
     client.release_plugin("p");
     assert_eq!(
@@ -140,7 +140,7 @@ async fn legacy_setpoints_take_and_return_an_implicit_lease() {
     let mut rx = fake_pilot(path.clone(), true).await;
     let client = PilotClient::spawn(path, Arc::new(EventBus::new()), Clock::wall());
     ready(&client).await;
-    assert!(client.legacy_goal("old.plugin", goal()).await);
+    assert!(client.legacy_goal("old.plugin", goal(), None).await);
     match next_non_sub(&mut rx).await {
         Request::LeaseAcquire { holder, .. } => assert_eq!(holder.skill_id, LEGACY_SKILL),
         other => panic!("{other:?}"),
@@ -163,7 +163,7 @@ async fn busy_pilot_and_absent_pilot_are_reported() {
     let _rx = fake_pilot(path.clone(), false).await;
     let client = PilotClient::spawn(path, Arc::new(EventBus::new()), Clock::wall());
     ready(&client).await;
-    let r = client.acquire("p", "s", "motion").await;
+    let r = client.acquire("p", "s", "motion", None).await;
     assert_eq!(get(&r, "err").and_then(Value::as_str), Some("busy"));
 
     let absent = PilotClient::spawn(
@@ -171,7 +171,7 @@ async fn busy_pilot_and_absent_pilot_are_reported() {
         Arc::new(EventBus::new()),
         Clock::wall(),
     );
-    let r = absent.acquire("p", "s", "motion").await;
+    let r = absent.acquire("p", "s", "motion", None).await;
     assert_eq!(
         get(&r, "err").and_then(Value::as_str),
         Some("pilot_unavailable")
@@ -196,7 +196,7 @@ async fn goal_status_reaches_only_the_holder() {
     let client = PilotClient::spawn(path, Arc::clone(&bus), Clock::wall());
     ready(&client).await;
     let reply = client
-        .acquire("com.example.follow", "follow-me", "motion")
+        .acquire("com.example.follow", "follow-me", "motion", None)
         .await;
     assert_eq!(lease_id_of(&reply), Some(7));
 
@@ -250,7 +250,7 @@ async fn the_overhead_report_reaches_only_the_holder() {
     let client = PilotClient::spawn(path, Arc::clone(&bus), Clock::wall());
     ready(&client).await;
     let reply = client
-        .acquire("com.example.follow", "follow-me", "motion")
+        .acquire("com.example.follow", "follow-me", "motion", None)
         .await;
     assert_eq!(lease_id_of(&reply), Some(7));
     let state = |v: serde_json::Value| rmpv::ext::to_value(v).unwrap();
@@ -282,4 +282,49 @@ async fn the_overhead_report_reaches_only_the_holder() {
     assert!((p["fly_under_agl_m"].as_f64().unwrap() - 3.87).abs() < 1e-6);
     assert!((p["ahead_m"].as_f64().unwrap() - 2.5).abs() < 1e-6);
     assert!(crate::handlers::FLIGHT_TOPICS_FOR_SUBSCRIBE.contains(&OVERHEAD_TOPIC));
+}
+
+#[tokio::test]
+async fn the_pilots_height_reaches_a_subscriber_without_a_lease() {
+    use crate::handlers::{is_subscribe_allowed, may_deliver, Event, SharedTopics};
+
+    let dir = tempfile::tempdir().unwrap();
+    let bus = Arc::new(EventBus::new());
+    let mut events = bus.subscribe();
+    let client = PilotClient::spawn(
+        dir.path().join("none.sock"),
+        Arc::clone(&bus),
+        Clock::wall(),
+    );
+    let shared = SharedTopics::default();
+    let state = |v: serde_json::Value| rmpv::ext::to_value(v).unwrap();
+    client.on_message(
+        "state",
+        state(serde_json::json!({"agl_m": 4.5, "agl_source": "held"})),
+    );
+    let ev = events.recv().await.unwrap();
+    assert_eq!(ev.topic, HEIGHT_TOPIC);
+    assert!(may_deliver("com.example.follow", &ev, &shared));
+    let p: serde_json::Value = rmpv::ext::from_value(ev.payload.clone()).unwrap();
+    assert_eq!(p, serde_json::json!({"agl_m": 4.5, "agl_source": "held"}));
+
+    // A pilot that knows no height says so.
+    client.on_message("state", state(serde_json::json!({"agl_m": null})));
+    let ev = events.recv().await.unwrap();
+    assert_eq!(get(&ev.payload, "agl_m"), Some(&Value::Nil));
+
+    // Only the host's own reading counts, and reading it takes flight.motion.
+    let spoofed = Event {
+        topic: HEIGHT_TOPIC.to_owned(),
+        timestamp_ms: 0,
+        publisher_plugin_id: "com.example.other".to_owned(),
+        payload: ev.payload.clone(),
+    };
+    assert!(!may_deliver("com.example.follow", &spoofed, &shared));
+    let allowed = |c: &[&str]| {
+        let caps = c.iter().map(|s| (*s).to_owned()).collect();
+        is_subscribe_allowed("p", HEIGHT_TOPIC, &caps, &shared)
+    };
+    assert!(allowed(&["event.subscribe", "flight.motion"]));
+    assert!(!allowed(&["event.subscribe"]));
 }

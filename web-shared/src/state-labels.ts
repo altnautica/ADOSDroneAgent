@@ -3,6 +3,7 @@
 
 import type { ParseKeys } from "i18next";
 
+import type { RadioLinkState } from "./agent-api.generated";
 import i18n from "./i18n";
 
 function pick(keys: Record<string, ParseKeys>, code: string | null | undefined): string {
@@ -41,20 +42,25 @@ export function serviceStateTone(state: string | null | undefined): "ok" | "warn
   }
 }
 
-const WFB: Record<string, ParseKeys> = {
-  active: "panels.state.wfb.active",
-  ready: "panels.state.wfb.ready",
+const WFB: Record<RadioLinkState, ParseKeys> = {
+  absent: "panels.state.wfb.absent",
+  disconnected: "panels.state.wfb.disconnected",
+  unpaired: "panels.state.wfb.unpaired",
+  auto_pairing: "panels.state.wfb.autoPairing",
+  binding: "panels.state.wfb.binding",
   connecting: "panels.state.wfb.connecting",
-  stale: "panels.state.wfb.stale",
-  error: "panels.state.wfb.error",
-  disabled: "panels.state.wfb.disabled",
-  // The ground receiver's own states and the link verdicts that name a cause.
   searching: "panels.state.wfb.searching",
-  deaf: "panels.state.wfb.deaf",
-  no_peer: "panels.state.wfb.noPeer",
+  connected: "panels.state.wfb.connected",
+  degraded: "panels.state.wfb.degraded",
+  rf_unverified: "panels.state.wfb.rfUnverified",
+  blocked_unpaired: "panels.state.wfb.blockedUnpaired",
+  no_injection: "panels.state.wfb.noInjection",
+  reg_blocked: "panels.state.wfb.regBlocked",
+  no_adapter: "panels.state.wfb.noAdapter",
+  stale: "panels.state.wfb.stale",
 };
 
-/** A WFB link state. */
+/** A WFB link state (`RadioLinkState`). */
 export function wfbStateLabel(state: string | null | undefined): string {
   return pick(WFB, state);
 }

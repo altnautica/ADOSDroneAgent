@@ -25,6 +25,7 @@ per-domain files alongside this barrel:
 * ``system.py`` — :class:`VisionConfig`,
   :class:`LoggingConfig`, :class:`PairingConfig`, :class:`DiscoveryConfig`,
   :class:`SwarmConfig`, :class:`SwarmFlockConfig`,
+  :class:`SwarmReturnHeightsConfig`,
   :class:`SwarmSeparationConfig`, :class:`SwarmTasksConfig`,
   :class:`UiConfig`
 * ``ground_station.py`` — ground-station-profile-only models
@@ -95,6 +96,7 @@ from .system import (
     SimulationConfig,
     SwarmConfig,
     SwarmFlockConfig,
+    SwarmReturnHeightsConfig,
     SwarmSeparationConfig,
     SwarmTasksConfig,
     UiConfig,
@@ -164,6 +166,7 @@ __all__ = [
     "SimulationConfig",
     "SwarmConfig",
     "SwarmFlockConfig",
+    "SwarmReturnHeightsConfig",
     "SwarmSeparationConfig",
     "SwarmTasksConfig",
     "UiConfig",

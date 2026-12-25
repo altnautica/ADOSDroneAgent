@@ -9,7 +9,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { ActionButton, EmptyNote, Row } from "@/components/ui/data";
 import { SettingRow } from "@/components/ui/setting-row";
 import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
-import { ApiError, apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { ApiError, apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import type { TailscaleStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
 import "@ados/web-shared/i18n.ts";
@@ -294,6 +294,7 @@ function TunnelTokenGroup() {
     try {
       const res = await apiFetch<SetupActionResult>("/api/v1/setup/remote-access/cloudflare", {
         method: "POST",
+        timeoutMs: SLOW_TIMEOUT_MS,
         body: req,
       });
       if (res?.ok) {

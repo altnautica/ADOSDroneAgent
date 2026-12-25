@@ -16,7 +16,9 @@
 //!   main-stream reader: the pipeline is publishing `main` right now, stamped
 //!   within the live window the video orchestrator re-stamps within;
 //! * the main stream's geometry through the video config's own primary-leg
-//!   resolution, the settings the primary encoder actually runs.
+//!   resolution, the settings the primary encoder actually runs;
+//! * the main stream's RTSP password through the node's pairing, for a plugin
+//!   that may read camera frames.
 //!
 //! An absent source is `null` on the wire, never a guess.
 
@@ -27,9 +29,11 @@ use ados_protocol::camera_state::{read_main_stream_live, CAMERA_STATE_LIVE_S};
 use ados_protocol::node_info::{
     BoardInfo, CameraInfo, GroundStationInfo, NodeInfo, StreamGeometry,
 };
+use ados_protocol::rtsp_read::RtspReadKey;
 use ados_video::config::RosterVideoConfig;
 
 use super::*;
+use crate::sandbox::VISION_FRAME_READ_CAP;
 
 /// Where `node.info` reads each fact from.
 #[derive(Debug, Clone)]
@@ -44,11 +48,14 @@ pub struct NodeInfoSources {
     pub board_sidecar: PathBuf,
     /// The video pipeline's camera-state sidecar.
     pub camera_state: PathBuf,
+    /// The node's pairing.
+    pub pairing_json: PathBuf,
 }
 
 impl NodeInfoSources {
     /// The production sources, honouring the overrides every daemon honours:
-    /// `ADOS_CONFIG`, `ADOS_PROFILE_CONF`, `ADOS_MESH_ROLE` and `ADOS_RUN_DIR`.
+    /// `ADOS_CONFIG`, `ADOS_PROFILE_CONF`, `ADOS_MESH_ROLE`, `ADOS_RUN_DIR` and
+    /// `ADOS_PAIRING_JSON`.
     pub fn from_env() -> Self {
         let config_yaml = ados_protocol::paths::config_path();
         Self {
@@ -57,11 +64,13 @@ impl NodeInfoSources {
             mesh_role: ados_config::mesh_role_path(),
             board_sidecar: ados_hal_probe::board_sidecar::sidecar_path(),
             camera_state: ados_protocol::paths::camera_state_json(),
+            pairing_json: ados_protocol::pairing_posture::pairing_json_path(),
         }
     }
 
     /// Read every fact, judging the camera sidecar's freshness against
-    /// `now_unix` (wall-clock seconds).
+    /// `now_unix` (wall-clock seconds). The RTSP password is left out: only
+    /// [`RealHost::read_node_info`] knows whether its caller may have it.
     pub fn read(&self, now_unix: f64) -> NodeInfo {
         let profile = ados_config::node_profile_at(&self.config_yaml, &self.profile_conf);
         let ready = read_main_stream_live(&self.camera_state, now_unix, CAMERA_STATE_LIVE_S);
@@ -73,6 +82,7 @@ impl NodeInfoSources {
             camera: CameraInfo {
                 ready,
                 main: main_stream(&self.config_yaml, &profile),
+                rtsp_read: None,
             },
             profile,
         }
@@ -112,14 +122,26 @@ fn main_stream(config_yaml: &Path, profile: &str) -> Option<StreamGeometry> {
 }
 
 impl RealHost {
-    /// Read the node facts off disk on the blocking pool and render the reply.
-    pub(super) async fn read_node_info(&self) -> Result<HostResult, HostError> {
+    /// Read the node facts off disk on the blocking pool and render the reply
+    /// for a plugin holding `granted_caps`.
+    pub(super) async fn read_node_info(
+        &self,
+        granted_caps: &BTreeSet<String>,
+    ) -> Result<HostResult, HostError> {
         let sources = self.node_info_sources.clone();
+        let reads_frames = granted_caps.contains(VISION_FRAME_READ_CAP);
         let now = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|d| d.as_secs_f64())
             .unwrap_or(0.0);
-        let info = tokio::task::spawn_blocking(move || sources.read(now))
+        let read = move || {
+            let mut info = sources.read(now);
+            if reads_frames {
+                info.camera.rtsp_read = RtspReadKey::load(&sources.pairing_json);
+            }
+            info
+        };
+        let info = tokio::task::spawn_blocking(read)
             .await
             .map_err(|e| HostError::Rpc(format!("node.info read failed: {e}")))?;
         serialize_reply(&info)

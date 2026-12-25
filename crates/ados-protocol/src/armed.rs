@@ -6,8 +6,8 @@
 //! vehicle-state snapshot says `armed: false` and is younger than
 //! [`ARMED_STATE_MAX_AGE`], or the vehicle is treated as armed. No state, a
 //! stale state, or a state without an `armed` field proves nothing, so each of
-//! those fails closed. On a ground station the vehicle is the drone it relays:
-//! see [`judgement`].
+//! those fails closed. On a ground station the vehicle is every drone it
+//! relays: see [`judgement`].
 //!
 //! [`StateSocketProbe`] keeps a live snapshot for a long-running service;
 //! [`read_state_snapshot`] reads one snapshot for a one-shot caller.
@@ -57,8 +57,8 @@ pub struct StateSocketProbe {
 
 impl StateSocketProbe {
     /// Start the reader task on the current tokio runtime and return the probe.
-    /// `ground_station` judges the relayed drone instead of this node's own
-    /// flight controller. The task reconnects every 2 s, with no cap, after a
+    /// `ground_station` judges the relayed drones instead of this node's
+    /// own flight controller. The task reconnects every 2 s, with no cap, after a
     /// connect or read failure, and ends when the last probe handle drops.
     pub fn spawn(state_socket: PathBuf, ground_station: bool) -> Arc<Self> {
         let probe = Arc::new(Self {

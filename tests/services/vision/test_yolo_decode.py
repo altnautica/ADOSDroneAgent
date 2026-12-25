@@ -20,7 +20,10 @@ import pytest
 # pytest run, which is how a full-suite green report silently excluded this file.
 np = pytest.importorskip("numpy", reason="requires the `vision` extra (numpy)")
 
-from ados.services.vision.yolo_decode import decode_yolo_detections  # noqa: E402
+from ados.services.vision.yolo_decode import (  # noqa: E402
+    HeadShapeError,
+    decode_yolo_detections,
+)
 
 LABELS = ["drone", "person"]
 
@@ -81,14 +84,12 @@ def test_yolov8_is_orientation_robust():
     assert {d["class_label"] for d in dets} == {"drone", "person"}
 
 
-def test_yolov8_misread_as_yolov5_does_not_match_the_correct_decode():
-    # The bug this guards: decoding a v8 tensor with the v5 layout gives a
-    # different (wrong) result. The v8 path is the contract; this proves the two
-    # layouts are not interchangeable, so the head field matters.
-    t = _yolov8_tensor()
-    v8 = _decode([t], "yolov8")
-    v5 = _decode([t], "yolov5")
-    assert v8 != v5
+def test_yolov8_read_as_yolov5_is_an_error():
+    # Decoding a v8 tensor with the v5 layout shifts every field by one and
+    # reads the first class score as objectness; the class count tells the two
+    # apart, so a wrong head never passes for a detector that finds nothing.
+    with pytest.raises(HeadShapeError):
+        _decode([_yolov8_tensor()], "yolov5")
 
 
 def test_yolov8_threshold_gate_drops_low_confidence():
@@ -132,6 +133,43 @@ def test_nms_collapses_overlapping_same_class_boxes():
     assert dets[0]["confidence"] == pytest.approx(0.90)
 
 
-def test_empty_outputs_decode_to_nothing():
-    assert _decode([], "yolov8") == []
+def test_a_frame_with_no_anchors_decodes_to_nothing():
     assert _decode([np.zeros((1, 6, 0), dtype=np.float32)], "yolov8") == []
+
+
+@pytest.mark.parametrize(
+    ("head", "shape"),
+    [
+        # Two labels: yolov8 needs an axis of 6, yolov5 one of 7.
+        ("yolov8", (1, 84, 8400)),
+        ("yolov8", (1, 7, 8400)),
+        ("yolov8", (6, 80, 80)),
+        ("yolov5", (1, 25200, 85)),
+    ],
+)
+def test_an_output_that_does_not_fit_the_labels_is_an_error(head, shape):
+    with pytest.raises(HeadShapeError):
+        _decode([np.zeros(shape, dtype=np.float32)], head)
+
+
+def test_a_runtime_that_returns_nothing_is_an_error():
+    with pytest.raises(HeadShapeError):
+        _decode([], "yolov8")
+
+
+def test_without_labels_the_classes_are_read_off_the_output():
+    # The features are the short axis: a real head has thousands of anchors.
+    padding = np.zeros((1, 6, 50), dtype=np.float32)
+    dets = decode_yolo_detections(
+        np,
+        [np.concatenate([_yolov8_tensor(), padding], axis=2)],
+        frame_w=640,
+        frame_h=640,
+        input_w=640,
+        input_h=640,
+        class_labels=[],
+        head="yolov8",
+        conf_threshold=0.25,
+        nms_iou=0.45,
+    )
+    assert {d["class_label"] for d in dets} == {"0", "1"}

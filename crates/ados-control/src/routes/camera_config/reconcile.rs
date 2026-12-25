@@ -1,5 +1,7 @@
 //! Reconciliation.
 
+use ados_config::camera_optics::is_calibrated;
+
 use super::*;
 
 /// True when a fingerprint carries no usable field (an empty `match: {}` the HAL
@@ -203,6 +205,8 @@ pub(super) fn build_roster(
             "match": match_value(match_val.as_ref()),
             "fov_deg": leg.fov_deg.map(Value::from).unwrap_or(Value::Null),
             "mount_pitch_deg": leg.mount_pitch_deg.map(Value::from).unwrap_or(Value::Null),
+            // Nothing seen by a camera that is not calibrated can be ranged.
+            "calibrated": is_calibrated(leg.fov_deg, leg.mount_pitch_deg),
             "calibration": opt_str(leg.calibration.as_deref()),
         }));
     }

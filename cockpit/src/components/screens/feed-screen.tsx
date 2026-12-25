@@ -7,14 +7,15 @@
 // picker, the follow strip, the flow overlays, the cockpit sheets and the
 // contextual tips (`tip-layer.tsx`). No shell
 // chrome is drawn around it; every other screen is behind the top bar's Menu.
-// The flight-telemetry poll, the extension-state poll, the pilot link, the
-// stick stream and the gimbal driver run only while the Feed is mounted.
+// The flight-telemetry poll, the extension-state poll, the stick stream and the
+// gimbal driver run only while the Feed is mounted; the pilot link is the
+// shell's and outlives it.
 //
 // Feed request budget with no extensions enabled (drone): /api/telemetry 5/s,
 // /api/status/full 1/s (shell), /api/v1/battery 0.2/s (shell), /api/wfb 0.1/s
 // (shell), /api/video/roster 1/30 s, /api/v1/sensors 0.5/s (camera health),
 // /api/plugins 0.2/s — about 7/s, plus
-// the pilot link (`WS /api/v1/pilot/stream`) and the nav stream. A node with a
+// the pilot link (`WS /api/v1/pilot/stream`, shell) and the nav stream. A node with a
 // vision path adds POST /api/vision/demand 0.5/s per shown target overlay.
 
 import { useEffect, useMemo, useRef, type CSSProperties } from "react";
@@ -29,6 +30,7 @@ import { ModeSheet } from "@/components/feed/cockpit/mode-sheet";
 import { PreflightSheet } from "@/components/feed/cockpit/preflight-sheet";
 import { AttitudeRadarCard, ObstacleRadarCard } from "@/components/feed/cockpit/radar-cards";
 import { TopBar } from "@/components/feed/cockpit/top-bar";
+import { ChangeTargetPrompt } from "@/components/feed/change-target-prompt";
 import { LandscapeGrid, PortraitGrid, type FeedSlots } from "@/components/feed/feed-layouts";
 import { FollowAwaitPrompt } from "@/components/feed/follow-await-prompt";
 import { FollowStrip } from "@/components/feed/follow-chrome";
@@ -73,12 +75,9 @@ import { effectiveLayers, pluginLayerId } from "@/lib/cockpit-view";
 import { mountablePanels } from "@/lib/extensions";
 import { cameraLabel, feedCameras, pickPipCamera, resolveLegVideoUrls } from "@/lib/feed-legs";
 import { labelPx, videoHasSource } from "@/lib/flight-layout";
-import { isKiosk } from "@/lib/kiosk";
 import { resolveActiveCameraId } from "@/lib/overlay-geometry";
-import { connectPilotLink, pilotLinkSource } from "@/lib/pilot-link";
 import { useFeedHeroHold } from "@/lib/stream-quality";
 import { useChromeScale } from "@/lib/ui-scale";
-import { isDemoMode } from "@/lib/utils";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useCockpitUiStore } from "@/stores/cockpit-ui-store";
 import { useCockpitViewStore } from "@/stores/cockpit-view-store";
@@ -155,13 +154,8 @@ export function FeedScreen() {
   const video = useFeedStore((s) => s.video);
   const statusVideo = useStatusStore((s) => s.status?.video);
 
-  // The operator link to the pilot and the stick stream, only on a node
-  // that flies and never in demo mode; the actions every binding fires
-  // through.
-  useEffect(() => {
-    const source = pilotLinkSource({ flies: flightNavCapable, groundStation, kiosk: isKiosk(), demo: isDemoMode() });
-    return source ? connectPilotLink(source) : undefined;
-  }, [flightNavCapable, groundStation]);
+  // The stick stream over the shell's pilot link, and the actions every
+  // binding fires through.
   usePilotInput();
   useEffect(() => registerCameraActions(groundStation), [groundStation]);
   useEffect(() => registerFeedActions(), []);
@@ -221,6 +215,7 @@ export function FeedScreen() {
             widthClass={widthClass}
             cameraYawOffsetDeg={cameras.find((c) => c.id === cameraId)?.role === "down" ? null : 0}
             holdDetection={localVisionCapable}
+            calibrated={roster.find((c) => c.id === cameraId)?.calibrated ?? null}
           />
         ) : null}
         <LayerStack cameraId={cameraId} videoWidth={video.width} videoHeight={video.height} videoState={video.state} fpsCap={m.overlayFpsCap ?? 0} />
@@ -240,7 +235,12 @@ export function FeedScreen() {
             />
           )
         : null,
-    followPrompt: <FollowAwaitPrompt widthClass={widthClass} />,
+    followPrompt: (
+      <>
+        <FollowAwaitPrompt widthClass={widthClass} />
+        <ChangeTargetPrompt widthClass={widthClass} />
+      </>
+    ),
     topBar: <TopBar compact={widthClass === "compact"} />,
     alerts: (
       <>

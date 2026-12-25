@@ -119,6 +119,33 @@ describe("resolveNavSource", () => {
     expect(r).toMatchObject({ label: "FLOW", set: 2 });
   });
 
+  it("Navigation reporting no health on an external-nav set reads lost", () => {
+    const ekf = { flags: 2 + 8, ageMs: 0 };
+    const params = { EK3_SRC1_POSXY: 6 };
+    const lost = { label: "EXT NAV", word: "LOST", tone: "crit" };
+    expect(run({ ekf, params, nav: nav({ activeSet: 1 }) })).toMatchObject(lost);
+    // Disengaged in flight, the EKF left on the set; and with the parameters unread.
+    expect(run({ ekf, params, nav: nav({ mode: "off" }) })).toMatchObject(lost);
+    expect(run({ ekf, nav: nav({}) })).toMatchObject(lost);
+  });
+
+  it("only the reasons the pilot stops on turn a degraded pose crit", () => {
+    const row = (healthReason: string, extnavHealth: "degraded" | "lost" = "degraded") =>
+      run({
+        ekf: { flags: 2 + 8, ageMs: 0 },
+        params: { EK3_SRC1_POSXY: 6 },
+        nav: nav({ extnavHealth, healthReason }),
+      });
+    for (const r of ["corridor_flow", "corridor_flow_unjudged", "map_warmup", "scan_unmatched", "pose_sigma_wide"]) {
+      expect(row(r), r).toMatchObject({ word: "DEGRADED", tone: "warn" });
+      expect(row(r, "lost"), r).toMatchObject({ word: "LOST", tone: "crit" });
+    }
+    expect(row("corridor_unmeasured")).toMatchObject({ word: "CORRIDOR", tone: "crit" });
+    for (const r of ["heading_unconfirmed", "imu_feed_stalled"]) {
+      expect(row(r), r).toMatchObject({ word: "UNVERIFIED", tone: "crit" });
+    }
+  });
+
   it("derived rows when params are unknown", () => {
     expect(run({ ekf: { flags: 2 + 16, ageMs: 0 }, gps: { fixType: 3, satellites: 9, hdop: 1 } })).toMatchObject({
       label: "GPS 3D·9",

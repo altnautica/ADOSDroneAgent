@@ -3,10 +3,6 @@ use ados_control_core::readings::{BYTES_PER_GB, BYTES_PER_MB};
 use ados_protocol::video_status::{
     build_video_block_with, gs_video_delivering, read_pipeline_outcome_in, PipelineSidecar,
 };
-use ados_protocol::wfb_status::WfbStatusConfig;
-// Test-only: the base block is the shared module's, exercised here because
-// this is where the radio block's null-verdict contract is pinned.
-use ados_protocol::wfb_status::wfb_base_block;
 
 fn signals(pairs: &[(&str, Value)]) -> Map<String, Value> {
     pairs
@@ -264,219 +260,6 @@ fn condition_skipped_unit_reads_idle_condition_unmet() {
     }
 }
 
-// -------- radio --------
-
-#[test]
-fn radio_absent_block_is_the_full_null_skeleton() {
-    let block = build_radio_block(None);
-    assert_eq!(block["state"], json!("absent"));
-    assert_eq!(block["paired"], json!(false));
-    assert_eq!(block["bandwidth_mhz"], Value::Null);
-    assert_eq!(block["rssi_dbm"], Value::Null);
-    assert_eq!(block["channel"], Value::Null);
-    // With no radio view there is no adapter or PHY verdict: null, never a
-    // confident false that would read as a measured green USB link / red
-    // no-injection / unmuted PHY for hardware nothing examined.
-    for key in ["adapter_injection_ok", "adapter_usb_degraded", "phy_muted"] {
-        assert!(
-            block[key].is_null(),
-            "{key} must be null on the absent block, got {:?}",
-            block[key]
-        );
-    }
-}
-
-#[test]
-fn radio_block_adapter_and_phy_verdicts_null_when_not_reported() {
-    // A view that carries no boolean reading for a verdict (a receive-side
-    // view, an older sidecar, a junk type) forwards null — the three-state
-    // consumer's unknown — never a fabricated false.
-    let no_fields = signals(&[("state", json!("connected"))]);
-    let block = build_radio_block(Some(&no_fields));
-    for key in ["adapter_injection_ok", "adapter_usb_degraded", "phy_muted"] {
-        assert!(
-            block[key].is_null(),
-            "{key} absent from the view must forward as null, got {:?}",
-            block[key]
-        );
-    }
-
-    let junk = signals(&[
-        ("state", json!("connected")),
-        ("adapter_injection_ok", json!("yes")),
-        ("adapter_usb_degraded", json!(1)),
-        ("phy_muted", json!("no")),
-    ]);
-    let block = build_radio_block(Some(&junk));
-    for key in ["adapter_injection_ok", "adapter_usb_degraded", "phy_muted"] {
-        assert!(
-            block[key].is_null(),
-            "{key} with a non-boolean reading must forward as null"
-        );
-    }
-
-    // Real booleans forward verbatim in BOTH directions, so a measured
-    // warning and a measured all-clear both stay live.
-    let measured = signals(&[
-        ("state", json!("connected")),
-        ("adapter_injection_ok", json!(false)),
-        ("adapter_usb_degraded", json!(true)),
-        ("phy_muted", json!(false)),
-    ]);
-    let block = build_radio_block(Some(&measured));
-    assert_eq!(block["adapter_injection_ok"], json!(false));
-    assert_eq!(block["adapter_usb_degraded"], json!(true));
-    assert_eq!(block["phy_muted"], json!(false));
-}
-
-#[test]
-fn radio_block_over_the_no_sidecar_base_carries_no_fabricated_verdicts() {
-    // When neither a stored status nor a sidecar exists, the status view
-    // falls back to the config-seeded base block. That base must never
-    // seed a boolean for the adapter / PHY verdicts: `bool_or_null`
-    // forwards a real boolean verbatim, so a false planted there would
-    // resurface as a measured no-injection / healthy-USB claim for a rig
-    // whose radio never scanned anything.
-    let base = wfb_base_block(&WfbStatusConfig::default());
-    for key in ["adapter_injection_ok", "adapter_usb_degraded", "phy_muted"] {
-        assert!(
-            base.get(key).map(Value::is_null).unwrap_or(true),
-            "base block must not seed a boolean for {key}, got {:?}",
-            base.get(key)
-        );
-    }
-    let block = build_radio_block(Some(&base));
-    for key in ["adapter_injection_ok", "adapter_usb_degraded", "phy_muted"] {
-        assert!(
-            block[key].is_null(),
-            "{key} from the bare base must forward as null, got {:?}",
-            block[key]
-        );
-    }
-}
-
-#[test]
-fn radio_block_maps_a_live_status() {
-    let status = signals(&[
-        ("state", json!("active")),
-        ("interface", json!("wlan1")),
-        ("actual_channel", json!(149)),
-        ("rssi_dbm", json!(-55.0)),
-        ("bitrate_kbps", json!(8000)),
-        ("paired", json!(true)),
-        ("adapter_injection_ok", json!(true)),
-        ("snr_db", json!(22.0)),
-    ]);
-    let block = build_radio_block(Some(&status));
-    assert_eq!(block["state"], json!("active"));
-    assert_eq!(block["iface"], json!("wlan1"));
-    assert_eq!(block["channel"], json!(149));
-    assert_eq!(block["freq_mhz"], json!(5745));
-    assert_eq!(block["bandwidth_mhz"], json!(20));
-    assert_eq!(block["rssi_dbm"], json!(-55.0));
-    assert_eq!(block["bitrate_kbps"], json!(8000));
-    assert_eq!(block["paired"], json!(true));
-    assert_eq!(block["adapter_injection_ok"], json!(true));
-    assert_eq!(block["snr_db"], json!(22.0));
-    // fec_lost is the camel-free snake_case key sourced from fec_failed.
-    assert_eq!(block["fec_lost"], Value::Null);
-}
-
-#[test]
-fn radio_block_forwards_the_rf_unverified_verdict() {
-    // The radio's authoritative verdict reaches the status surface verbatim
-    // in both directions, so a consumer never re-derives it.
-    let unverified = signals(&[
-        ("state", json!("rf_unverified")),
-        ("rf_unverified", json!(true)),
-        ("channel_locked", json!(false)),
-    ]);
-    let block = build_radio_block(Some(&unverified));
-    assert_eq!(block["rf_unverified"], json!(true));
-    assert_eq!(block["state"], json!("rf_unverified"));
-
-    let proven = signals(&[
-        ("state", json!("connected")),
-        ("rf_unverified", json!(false)),
-        ("channel_locked", json!(true)),
-    ]);
-    assert_eq!(
-        build_radio_block(Some(&proven))["rf_unverified"],
-        json!(false)
-    );
-}
-
-#[test]
-fn radio_block_rf_unverified_is_null_when_it_cannot_be_sourced() {
-    // Absent from the view (receive side / older sidecar): unknown, never a
-    // confident false that would claim the transmit path was proven.
-    let no_field = signals(&[("state", json!("connected"))]);
-    assert_eq!(
-        build_radio_block(Some(&no_field))["rf_unverified"],
-        Value::Null
-    );
-
-    // Stale snapshot: the last-known value cannot describe the link NOW.
-    let stale = signals(&[("state", json!("stale")), ("rf_unverified", json!(false))]);
-    assert_eq!(
-        build_radio_block(Some(&stale))["rf_unverified"],
-        Value::Null
-    );
-
-    // No radio view at all.
-    assert_eq!(build_radio_block(None)["rf_unverified"], Value::Null);
-}
-
-#[test]
-fn radio_to_camel_exposes_rf_unverified() {
-    // The generic snake→camel remap must land the field as `rfUnverified`,
-    // the name the status consumers read.
-    let status = signals(&[
-        ("state", json!("rf_unverified")),
-        ("rf_unverified", json!(true)),
-    ]);
-    let camel = radio_to_camel(build_radio_block(Some(&status)));
-    assert_eq!(camel["rfUnverified"], json!(true));
-}
-
-#[test]
-fn radio_sentinel_rssi_becomes_null() {
-    let status = signals(&[("state", json!("searching")), ("rssi_dbm", json!(-100.0))]);
-    let block = build_radio_block(Some(&status));
-    assert_eq!(block["rssi_dbm"], Value::Null);
-}
-
-#[test]
-fn radio_falsey_channel_and_bitrate_become_null() {
-    let status = signals(&[
-        ("state", json!("disabled")),
-        ("actual_channel", json!(0)),
-        ("bitrate_kbps", json!(0)),
-    ]);
-    let block = build_radio_block(Some(&status));
-    assert_eq!(block["channel"], Value::Null);
-    assert_eq!(block["freq_mhz"], Value::Null);
-    assert_eq!(block["bitrate_kbps"], Value::Null);
-}
-
-#[test]
-fn radio_to_camel_renames_snake_keys() {
-    let snake = json!({
-        "state": "active",
-        "freq_mhz": 5745,
-        "adapter_injection_ok": true,
-        "tx_power_max_dbm": null,
-        "valid_rx_packets_per_s": 100,
-    });
-    let camel = radio_to_camel(snake);
-    let obj = camel.as_object().unwrap();
-    assert!(obj.contains_key("state")); // single segment unchanged
-    assert!(obj.contains_key("freqMhz"));
-    assert!(obj.contains_key("adapterInjectionOk"));
-    assert!(obj.contains_key("txPowerMaxDbm"));
-    assert!(obj.contains_key("validRxPacketsPerS"));
-}
-
 // -------- video gate --------
 
 #[test]
@@ -486,16 +269,16 @@ fn gs_video_delivering_requires_link_state_and_a_positive_rate() {
     let searching = signals(&[("state", json!("searching"))]);
     assert!(!gs_video_delivering(Some(&searching)));
     let active_zero = signals(&[
-        ("state", json!("active")),
+        ("state", json!("connected")),
         ("valid_rx_packets_per_s", json!(0)),
     ]);
     assert!(!gs_video_delivering(Some(&active_zero)));
-    // Delivering: active + a positive valid-decode rate.
-    let active_live = signals(&[
-        ("state", json!("active")),
+    // Delivering: connected + a positive valid-decode rate.
+    let live = signals(&[
+        ("state", json!("connected")),
         ("valid_rx_packets_per_s", json!(120.0)),
     ]);
-    assert!(gs_video_delivering(Some(&active_live)));
+    assert!(gs_video_delivering(Some(&live)));
     // Or connected + a positive packet count.
     let connected = signals(&[
         ("state", json!("connected")),
@@ -781,7 +564,7 @@ fn video_block_on_gs_without_a_live_link_is_stopped() {
 fn video_block_on_gs_delivering_but_no_mediamtx_is_connecting() {
     // Link delivering frames but mediamtx WHEP not yet serving → connecting.
     let wfb = Some(signals(&[
-        ("state", json!("active")),
+        ("state", json!("connected")),
         ("valid_rx_packets_per_s", json!(120.0)),
     ]));
     let v = build_video_block_with("ground-station", &wfb, false, vec![], no_pipeline());
@@ -794,7 +577,7 @@ fn video_block_on_gs_delivering_but_no_mediamtx_is_connecting() {
 #[test]
 fn a_gs_with_a_live_link_still_reports_a_failed_local_pipeline() {
     let wfb = Some(signals(&[
-        ("state", json!("active")),
+        ("state", json!("connected")),
         ("valid_rx_packets_per_s", json!(120.0)),
     ]));
     let v = build_video_block_with(

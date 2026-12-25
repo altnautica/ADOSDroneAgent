@@ -38,6 +38,9 @@ export function RadioCardGroup<T extends string>({
     .filter(({ o }) => !o.disabled)
     .map(({ i }) => i);
 
+  // A picked option that is disabled takes no focus, so the first enabled one does.
+  const holdsTab = options.some((o) => o.value === value && !o.disabled);
+
   function focusIndex(i: number) {
     buttonsRef.current[i]?.focus();
   }
@@ -78,7 +81,7 @@ export function RadioCardGroup<T extends string>({
         const isFirstEnabled = enabledIndices[0] === i;
         const tabIndex = opt.disabled
           ? -1
-          : selected || (value == null && isFirstEnabled)
+          : selected || (!holdsTab && isFirstEnabled)
             ? 0
             : -1;
         return (

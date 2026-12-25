@@ -25,7 +25,7 @@ function wizard(state: Wizard["state"]): Wizard {
 }
 
 function status(uid: string | null, wizards: Wizard[]): SetupStatus {
-  return { uid, firmware: null, firmware_version: null, vehicle_class: null, running: null, wizards, report: null };
+  return { uid, firmware: null, firmware_version: null, vehicle_class: null, running: null, wizards, report: null, revert: null };
 }
 
 beforeEach(() => mem.clear());

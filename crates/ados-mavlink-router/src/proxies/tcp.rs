@@ -40,8 +40,8 @@ pub async fn run_tcp_proxy(
                     // refused connection is dropped before a single byte is
                     // read, so no client bytes ever reach the flight
                     // controller.
-                    let local = stream.local_addr().ok().map(|a| a.ip());
-                    let Some(origin) = admit_raw_peer(&auth, addr.ip(), local, port, RawEdge::Tcp) else {
+                    let arrival = Arrival::new(addr, stream.local_addr().ok());
+                    let Some(origin) = admit_raw_peer(&auth, addr.ip(), &arrival, port, RawEdge::Tcp) else {
                         // `stream` drops here, closing the connection.
                         continue;
                     };
@@ -51,7 +51,7 @@ pub async fn run_tcp_proxy(
                         origin,
                         auth.clone(),
                         addr.ip(),
-                        local,
+                        arrival,
                     ));
                 }
                 Err(e) => {
@@ -72,7 +72,7 @@ pub(super) async fn handle_tcp_client(
     mut origin: ClientOrigin,
     auth: ProxyAuth,
     peer: std::net::IpAddr,
-    local: Option<std::net::IpAddr>,
+    arrival: Arrival,
 ) {
     // Frames are small and time-critical: never hold one back for an ACK.
     let _ = stream.set_nodelay(true);
@@ -121,11 +121,16 @@ pub(super) async fn handle_tcp_client(
             read = rd.read(&mut buf) => match read {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    forward_client_bytes(&fc, &mut framer, &buf[..n], origin, route_ep.as_ref(), link)
-                        .await
+                    let client = ClientLink {
+                        edge: Edge::Tcp,
+                        origin,
+                        ep: route_ep.as_ref(),
+                        id: link,
+                    };
+                    forward_client_bytes(&fc, &mut framer, &buf[..n], client).await
                 }
             },
-            _ = recheck.tick() => match raw_peer_verdict(&auth, peer, local) {
+            _ = recheck.tick() => match raw_peer_verdict(&auth, &arrival) {
                 (Some(now), _) => origin = now,
                 (None, _) => {
                     tracing::warn!(peer = %peer, "tcp_proxy_session_revoked");

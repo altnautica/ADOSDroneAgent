@@ -11,7 +11,7 @@ from tests.api_runtime_utils import build_api_runtime
 
 @pytest.fixture
 def agent_app():
-    return build_api_runtime(state={"armed": False})
+    return build_api_runtime()
 
 
 @pytest.fixture
@@ -27,6 +27,7 @@ def test_apply_empty_body_returns_ok_with_no_sections(client) -> None:
     assert data["overall"] is True
     assert data["sections"] == {}
     assert data["rolled_back"] == []
+    assert data["rollback_failed"] == {}
 
 
 def test_apply_profile_only_applies_and_returns_ok(client, agent_app) -> None:
@@ -469,7 +470,7 @@ def _record_dispatch(monkeypatch) -> list[str]:
         return True, "queued"
 
     monkeypatch.setattr(profile_mod, "dispatch_profile_switch", switch)
-    monkeypatch.setattr(profile_mod, "_restart_supervisor", restart)
+    monkeypatch.setattr(profile_mod, "_restart_agent", restart)
     return calls
 
 

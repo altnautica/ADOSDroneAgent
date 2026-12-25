@@ -2,7 +2,7 @@
 // persisted primary, which drives RC input), the HDMI kiosk display, and
 // Bluetooth discovery and pairing. Replies are coerced defensively.
 
-import { apiFetch } from "../api-fetch";
+import { apiFetch, SLOW_TIMEOUT_MS } from "../api-fetch";
 
 const BASE = "/api/v1/ground-station";
 
@@ -120,22 +120,22 @@ export async function getDisplay(signal?: AbortSignal): Promise<DisplayConfig | 
 }
 /** Change the kiosk's display config; the answer is the stored config. */
 export async function putDisplay(update: DisplayUpdate): Promise<DisplayConfig | null> {
-  return parseDisplay(await apiFetch<unknown>(`${BASE}/display`, { method: "PUT", body: update }));
+  return parseDisplay(await apiFetch<unknown>(`${BASE}/display`, { method: "PUT", timeoutMs: SLOW_TIMEOUT_MS, body: update }));
 }
 export async function getPairedBt(signal?: AbortSignal): Promise<BtDevice[]> {
   return parseBtDevices(await apiFetch<unknown>(`${BASE}/bluetooth/paired`, { signal }));
 }
 export async function scanBt(): Promise<BtDevice[]> {
   return parseBtDevices(
-    await apiFetch<unknown>(`${BASE}/bluetooth/scan`, { method: "POST", body: { duration_s: BT_SCAN_SECONDS } }),
+    await apiFetch<unknown>(`${BASE}/bluetooth/scan`, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: { duration_s: BT_SCAN_SECONDS } }),
   );
 }
 export async function pairBt(mac: string): Promise<{ outcome: PairOutcome; error: string | null }> {
-  return pairOutcome(await apiFetch<unknown>(`${BASE}/bluetooth/pair`, { method: "POST", body: { mac } }));
+  return pairOutcome(await apiFetch<unknown>(`${BASE}/bluetooth/pair`, { method: "POST", timeoutMs: SLOW_TIMEOUT_MS, body: { mac } }));
 }
 /** Forget (unpair) a Bluetooth device. */
 export function forgetBt(mac: string): Promise<unknown> {
-  return apiFetch(`${BASE}/bluetooth/${encodeURIComponent(mac)}`, { method: "DELETE" });
+  return apiFetch(`${BASE}/bluetooth/${encodeURIComponent(mac)}`, { method: "DELETE", timeoutMs: SLOW_TIMEOUT_MS });
 }
 export function setPrimaryGamepad(deviceId: string): Promise<unknown> {
   return apiFetch(`${BASE}/gamepads/primary`, { method: "PUT", body: { device_id: deviceId } });

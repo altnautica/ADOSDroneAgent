@@ -4,7 +4,14 @@ import { followActionForKey, FOLLOW_ACTION_KEYS, runFollowAction, type FollowAct
 import { FOLLOW_PROMPT_ACTIONS } from "@ados/web-shared/hud/follow-prompt.ts";
 
 function deps(over: Partial<FollowActionDeps> = {}): FollowActionDeps {
-  return { put: vi.fn().mockResolvedValue({ ok: true }), flight: vi.fn(() => true), startPick: vi.fn(), seq: 0, ...over };
+  return {
+    put: vi.fn().mockResolvedValue({ ok: true }),
+    flight: vi.fn(() => true),
+    startPick: vi.fn(),
+    confirm: vi.fn().mockResolvedValue(true),
+    seq: 0,
+    ...over,
+  };
 }
 
 describe("runFollowAction", () => {
@@ -56,8 +63,8 @@ describe("runFollowAction", () => {
 describe("followActionForKey", () => {
   const plain = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
 
-  it("maps R, P, H, L and X to the prompt's actions", () => {
-    expect(FOLLOW_ACTION_KEYS).toEqual({ resume: "r", redesignate: "p", rth: "h", land: "l", stop: "x" });
+  it("maps C, R, P, H, L and X to the prompt's actions", () => {
+    expect(FOLLOW_ACTION_KEYS).toEqual({ confirm: "c", resume: "r", redesignate: "p", rth: "h", land: "l", stop: "x" });
     expect(followActionForKey({ ...plain, key: "r" }, FOLLOW_PROMPT_ACTIONS)).toBe("resume");
     expect(followActionForKey({ ...plain, key: "P" }, FOLLOW_PROMPT_ACTIONS)).toBe("redesignate");
     expect(followActionForKey({ ...plain, key: "h" }, FOLLOW_PROMPT_ACTIONS)).toBe("rth");

@@ -7,6 +7,7 @@
 import {
   ACTION_STYLES,
   CONFIRM_KINDS,
+  REVERT_STATES,
   STEP_STATES,
   WIZARD_STATES,
   type ActionStyle,
@@ -17,6 +18,7 @@ import {
   type SetupAction,
   type SetupFrame,
   type SetupReport,
+  type SetupRevert,
   type SetupSnapshot,
   type SetupStatus,
   type SetupStep,
@@ -201,6 +203,12 @@ export function parseReport(raw: unknown): SetupReport | null {
   };
 }
 
+function parseRevert(raw: unknown): SetupRevert | null {
+  if (!isObj(raw)) return null;
+  const state = oneOf(raw.state, REVERT_STATES);
+  return state ? { snapshot: str(raw.snapshot) ?? "", state, failed: strings(raw.failed) } : null;
+}
+
 /** The `GET /api/v1/fc-setup` body, or null when it is not one. */
 export function parseStatus(raw: unknown): SetupStatus | null {
   if (!isObj(raw) || !Array.isArray(raw.wizards)) return null;
@@ -216,6 +224,7 @@ export function parseStatus(raw: unknown): SetupStatus | null {
     running,
     wizards: raw.wizards.map(parseWizard).filter((w): w is Wizard => w !== null),
     report: parseReport(raw.report),
+    revert: parseRevert(raw.revert),
   };
 }
 
@@ -291,12 +300,17 @@ export function applyFrame(status: SetupStatus, frame: SetupFrame): SetupStatus 
   }
 }
 
+/** The restore is still writing, or the flight controller restarting. */
+export function revertRunning(status: SetupStatus | null): boolean {
+  return status?.revert?.state === "writing" || status?.revert?.state === "restarting";
+}
+
 /** Whether a stream frame should trigger a full status read: frames carry
- *  steps and wizards only, never the FC's identity, so a status read while
- *  the agent was still restarting (no uid or firmware yet) stays stale until
- *  read again. */
+ *  steps and wizards only, never the FC's identity or a restore's progress,
+ *  so a status read while the agent was still restarting (no uid or firmware
+ *  yet) or a restore was running stays stale until read again. */
 export function needsFullStatus(status: SetupStatus | null): boolean {
-  return !status || !status.uid || !status.firmware;
+  return !status || !status.uid || !status.firmware || revertRunning(status);
 }
 
 /** The step a wizard is on: the active one, else the first failed, else the

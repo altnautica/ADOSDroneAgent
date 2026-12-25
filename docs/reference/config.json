@@ -3088,6 +3088,16 @@
       "type": "boolean"
     },
     {
+      "default": false,
+      "description": "Experimental Motion",
+      "enum": null,
+      "key": "swarm.experimental_motion",
+      "maximum": null,
+      "minimum": null,
+      "secret": false,
+      "type": "boolean"
+    },
+    {
       "default": 60,
       "description": "Alignment",
       "enum": null,
@@ -3150,6 +3160,36 @@
       "minimum": null,
       "secret": false,
       "type": "string"
+    },
+    {
+      "default": 30,
+      "description": "Base M",
+      "enum": null,
+      "key": "swarm.return_heights.base_m",
+      "maximum": 500,
+      "minimum": 5,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": 120,
+      "description": "Max M",
+      "enum": null,
+      "key": "swarm.return_heights.max_m",
+      "maximum": 500,
+      "minimum": 5,
+      "secret": false,
+      "type": "integer"
+    },
+    {
+      "default": 5,
+      "description": "Step M",
+      "enum": null,
+      "key": "swarm.return_heights.step_m",
+      "maximum": 50,
+      "minimum": 1,
+      "secret": false,
+      "type": "integer"
     },
     {
       "default": 4,
@@ -3583,16 +3623,6 @@
       "description": "Fps",
       "enum": null,
       "key": "video.vision.fps",
-      "maximum": 4294967295,
-      "minimum": 0,
-      "secret": false,
-      "type": "integer"
-    },
-    {
-      "default": 480,
-      "description": "Height",
-      "enum": null,
-      "key": "video.vision.height",
       "maximum": 4294967295,
       "minimum": 0,
       "secret": false,
@@ -4638,14 +4668,14 @@
       "type": "number"
     },
     {
-      "default": false,
+      "default": null,
       "description": "Tracker Enabled",
       "enum": null,
       "key": "vision.tracker_enabled",
       "maximum": null,
       "minimum": null,
       "secret": false,
-      "type": "boolean"
+      "type": "boolean|null"
     },
     {
       "default": 0.45,

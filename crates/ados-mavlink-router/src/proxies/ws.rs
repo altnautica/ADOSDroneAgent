@@ -123,12 +123,12 @@ pub(super) async fn handle_ws_client(
     peer: SocketAddr,
     auth: WsProxyAuth,
 ) {
-    // Classify the caller from the peer and the handshake headers (a
-    // forwarding header makes it remote), resolve the posture, and (with
-    // enforcement on) reject an unauthorized connection at the handshake. With
-    // enforcement off the callback admits everything; the log happens after the
-    // handshake from the captured decision.
-    let local = stream.local_addr().ok().map(|a| a.ip());
+    // Refuse a handshake addressed to a name that is not this node's, classify
+    // the caller from how it arrived and the handshake headers, resolve the
+    // posture, and (with enforcement on) reject an unauthorized connection at
+    // the handshake. With enforcement off the callback admits every caller; the
+    // log happens after the handshake from the captured decision.
+    let arrival = Arrival::new(peer, stream.local_addr().ok());
     // Frames are small and time-critical: never hold one back for an ACK.
     let _ = stream.set_nodelay(true);
     let decision: Arc<StdMutex<Option<HandshakeDecision>>> = Arc::new(StdMutex::new(None));
@@ -137,8 +137,21 @@ pub(super) async fn handle_ws_client(
     let ws = tokio_tungstenite::accept_hdr_async_with_config(
         stream,
         move |req: &HandshakeRequest, mut response: HandshakeResponse| {
-            let (admit, access) = callback_auth.handshake_decision(peer.ip(), local, req.headers());
-            let session = callback_auth.ws_session(peer.ip(), local, req.headers(), access);
+            if !handshake_host_accepted(&arrival, req.headers()) {
+                tracing::warn!(
+                    peer = %peer,
+                    host = ?req.headers().get(HOST),
+                    "ws_proxy_foreign_host_refused"
+                );
+                let mut err = ErrorResponse::new(Some(
+                    "This name does not belong to this device. Use its IP address, its .local name or its tailnet name."
+                        .to_string(),
+                ));
+                *err.status_mut() = StatusCode::MISDIRECTED_REQUEST;
+                return Err(err);
+            }
+            let (admit, access) = callback_auth.handshake_decision(&arrival, req.headers());
+            let session = callback_auth.ws_session(&arrival, req.headers(), access);
             *callback_decision.lock().unwrap_or_else(|p| p.into_inner()) = Some(HandshakeDecision {
                 admit,
                 access,
@@ -261,7 +274,13 @@ pub(super) async fn handle_ws_client(
             msg = read.next() => match msg {
                 Some(Ok(Message::Binary(data))) => {
                     last_heard = TokioInstant::now();
-                    forward_client_bytes(&fc, &mut framer, &data, ws_origin, route_ep.as_ref(), link).await
+                    let client = ClientLink {
+                        edge: Edge::Ws,
+                        origin: ws_origin,
+                        ep: route_ep.as_ref(),
+                        id: link,
+                    };
+                    forward_client_bytes(&fc, &mut framer, &data, client).await
                 }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                 Some(Ok(_)) => last_heard = TokioInstant::now(),

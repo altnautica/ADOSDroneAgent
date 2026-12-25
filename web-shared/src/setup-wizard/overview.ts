@@ -6,7 +6,7 @@
 
 import type { ReadinessItem } from "../hud/cockpit-frames";
 import { formatValue, hasSetupText, optionText, setupText } from "./strings";
-import type { SetupStatus, SetupStep, Wizard, WizardState } from "./types";
+import type { SetupRevert, SetupStatus, SetupStep, Wizard, WizardState } from "./types";
 
 /** Flight-controller firmware names as their projects write them. */
 const FIRMWARE_NAMES: Readonly<Record<string, string>> = {
@@ -57,6 +57,13 @@ export interface SetupCard {
   /** Why the flight controller says this card needs attention now (a failing
    *  readiness item's message), or null. */
   flag: string | null;
+}
+
+/** A snapshot restore as one line: how far it is, or how it ended. */
+export function revertText(r: SetupRevert): string {
+  return r.state === "failed" && r.failed.length > 0
+    ? setupText("setup.wizard.revert.failed_params", { names: r.failed.join(", ") })
+    : setupText(`setup.wizard.revert.${r.state}`);
 }
 
 /** The blocker an operator abort leaves on the step it stopped. */

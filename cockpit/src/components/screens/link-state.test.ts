@@ -1,20 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { clockText } from "@/lib/clock-text";
-import { linkStateKey, linkTone, regionLabelKey } from "./link-state";
+import { linkTone, regionLabelKey } from "./link-state";
 import { videoReceiveView } from "@ados/web-shared/api/video-receive.ts";
 
 describe("link state mapping", () => {
-  it("renders the receiver's active state as connected", () => {
-    expect(linkTone("active")).toBe("ok");
-    expect(linkStateKey("active")).toBe("cockpit.link.state.connected");
-  });
-
-  it("maps every radio daemon state to a label, never unknown", () => {
-    for (const s of ["searching", "binding", "auto_pairing", "unpaired", "connecting", "disconnected"]) {
-      expect(linkStateKey(s)).not.toBe("cockpit.link.state.unknown");
-    }
+  it("reads only a connected link as healthy", () => {
+    expect(linkTone("connected")).toBe("ok");
     expect(linkTone("searching")).toBe("muted");
-    expect(linkStateKey("bogus")).toBe("cockpit.link.state.unknown");
+    expect(linkTone("reg_blocked")).toBe("err");
+    // The service stopped reporting: neither healthy nor a measured fault.
+    expect(linkTone("stale")).toBe("warn");
+    expect(linkTone("bogus")).toBe("err");
+    expect(linkTone(undefined)).toBe("err");
   });
 
   it("names the global regulatory domain Unrestricted", () => {

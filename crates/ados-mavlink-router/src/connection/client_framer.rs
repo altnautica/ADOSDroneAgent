@@ -11,7 +11,7 @@
 #[cfg(any(unix, test))]
 use std::collections::HashMap;
 
-use super::{extract_frames, FC_MAX_SINGLE_WRITE};
+use super::{extract_client_frames, FC_MAX_SINGLE_WRITE};
 
 /// Upper bound on a client's reassembly buffer. A client frame is at most 280
 /// bytes, so this only trips on a stream that is not MAVLink at all.
@@ -35,7 +35,7 @@ impl ClientFramer {
     /// frame stays buffered for the next call.
     pub(crate) fn push(&mut self, data: &[u8]) -> Vec<Vec<u8>> {
         self.buf.extend_from_slice(data);
-        let frames = extract_frames(&mut self.buf);
+        let frames = extract_client_frames(&mut self.buf);
         if self.buf.len() > CLIENT_BUF_CAP {
             self.buf.clear();
         }

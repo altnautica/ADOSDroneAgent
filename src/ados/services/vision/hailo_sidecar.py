@@ -44,7 +44,7 @@ from ados.services.vision.rknn_sidecar import (
     DEFAULT_NMS_IOU,
 )
 from ados.services.vision.sidecar_protocol import SidecarServer
-from ados.services.vision.yolo_decode import decode_yolo_detections
+from ados.services.vision.yolo_decode import HeadShapeError, decode_yolo_detections
 
 log = get_logger("vision-hailo")
 
@@ -167,7 +167,11 @@ class HailoBackend:
         except ImportError as exc:  # pragma: no cover - board has numpy
             return proto.error_response(f"numpy unavailable: {exc}")
 
-        detections = self._postprocess_yolo(np, outputs, req.width, req.height, loaded)
+        try:
+            detections = self._postprocess_yolo(np, outputs, req.width, req.height, loaded)
+        except HeadShapeError as exc:
+            log.error("hailo_output_misfit", model=req.model_id, error=str(exc))
+            return proto.error_response(str(exc))
         return proto.ok_response(detections)
 
     def dense(self, req: proto.DenseRequest) -> dict[str, Any]:

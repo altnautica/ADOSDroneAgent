@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ados_protocol::ipc::IpcBroadcast;
+use ados_protocol::service_notify::LoopWatchdog;
 use ados_protocol::shutdown::Shutdown;
 use ados_protocol::state::encode_v2;
 use tokio::sync::Mutex;
@@ -29,6 +30,7 @@ pub(in crate::daemon) fn spawn(
     started: Instant,
     aux: &AuxWiring,
     posture: &ProxyPosture,
+    watchdog: &LoopWatchdog,
     cancel: &Shutdown,
     tasks: &mut Tasks,
 ) {
@@ -90,6 +92,7 @@ pub(in crate::daemon) fn spawn(
         let relayed_vehicle = aux.relayed_vehicle.clone();
         let uplink_sender = aux.uplink_sender.clone();
         let proxy_posture = posture.clone();
+        let watchdog = watchdog.clone();
         let cancel = cancel.clone();
         tasks.push(tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_millis(100));
@@ -139,6 +142,7 @@ pub(in crate::daemon) fn spawn(
                             Ok(bytes) => state_ipc.broadcast(bytes.into()).await,
                             Err(e) => tracing::warn!(error = %e, "state_encode_failed"),
                         }
+                        watchdog.beat(super::super::STATE_LOOP);
                     }
                     _ = cancel.wait() => break,
                 }

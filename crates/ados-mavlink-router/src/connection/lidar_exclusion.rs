@@ -54,11 +54,11 @@ pub(super) fn drop_lidar_ports(
 
 impl FcConnection {
     /// The enumerated candidates without the rig's LiDAR port. A configured
-    /// `serial_port` is the operator's pin and is kept as configured. Runs on
+    /// port is the operator's pin and is kept as configured. Runs on
     /// the blocking pool: the rule reads the rig and the plugin config, and
     /// may probe a CP2102 port.
     pub(super) async fn without_lidar(&self, candidates: Vec<FcCandidate>) -> Vec<FcCandidate> {
-        if !self.cfg.serial_port.is_empty() || candidates.is_empty() {
+        if !self.cfg.fc_target().is_empty() || candidates.is_empty() {
             return candidates;
         }
         let profile = self.cfg.profile.clone();

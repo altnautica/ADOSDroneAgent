@@ -90,7 +90,7 @@ async fn the_list_shows_the_active_detector_and_the_installed_files() {
 /// built before (sorted keys).
 #[test]
 fn the_typed_bodies_match_the_untyped_bodies() {
-    use crate::vision_models::{CacheUsage, DownloadProgress, DownloadState, ModelInfo};
+    use ados_vision_models::{CacheUsage, DownloadProgress, DownloadState, ModelInfo};
     use serde_json::json;
 
     let progress = DownloadProgress {

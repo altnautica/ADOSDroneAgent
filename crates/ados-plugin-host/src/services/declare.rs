@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::loopback_guard::{agent_tcp_ports, DEFAULT_MAVLINK_WS_PORT};
+
 /// The services a manifest declares, validated. Only a subprocess agent half
 /// gets extra units; anything else declares none. A bare string element is the
 /// legacy shape and means `{name: s, command: s}`.
@@ -10,7 +12,7 @@ use super::*;
 /// `bin:` entry the manifest's `binaries` does not have, when it names an
 /// unknown profile, or when it declares TCP or UDP listen ports outside
 /// 1024..=65535, more than [`MAX_LISTEN_PORTS`] TCP or
-/// [`MAX_UDP_LISTEN_PORTS`] UDP, twice, or without the plugin declaring both
+/// [`MAX_UDP_LISTEN_PORTS`] UDP, twice, a TCP port the agent itself listens on, or without the plugin declaring both
 /// `network.listen` (the bind grant) and `network.outbound` (the inet socket
 /// families a listener needs).
 pub fn declared_services(manifest: &PluginManifest) -> Result<Vec<ServiceSpec>, SupervisorError> {
@@ -108,6 +110,7 @@ pub fn declared_services(manifest: &PluginManifest) -> Result<Vec<ServiceSpec>, 
                 &listen_ports,
                 MAX_LISTEN_PORTS,
                 "listen_ports",
+                &agent_tcp_ports(DEFAULT_MAVLINK_WS_PORT),
                 &declared,
             )?;
             validate_listen_ports(
@@ -115,6 +118,7 @@ pub fn declared_services(manifest: &PluginManifest) -> Result<Vec<ServiceSpec>, 
                 &udp_listen_ports,
                 MAX_UDP_LISTEN_PORTS,
                 "udp_listen_ports",
+                &[],
                 &declared,
             )?;
             let ready_check = ready_check
@@ -161,13 +165,14 @@ pub(super) fn normalize_service_profiles(
 }
 
 /// Validate one service's `label` port list (`listen_ports` for TCP,
-/// `udp_listen_ports` for UDP): 1024..=65535, no duplicates, at most `max`,
-/// and both `network.listen` and `network.outbound` declared.
+/// `udp_listen_ports` for UDP): 1024..=65535, none of the agent's own ports in
+/// `reserved`, no duplicates, at most `max`, and both `network.listen` and `network.outbound` declared.
 pub(super) fn validate_listen_ports(
     name: &str,
     ports: &[u16],
     max: usize,
     label: &str,
+    reserved: &[u16],
     declared: &BTreeSet<String>,
 ) -> Result<(), SupervisorError> {
     if ports.is_empty() {
@@ -183,6 +188,11 @@ pub(super) fn validate_listen_ports(
         if *port < 1024 {
             return Err(SupervisorError(format!(
                 "service {name}: {label} port {port} is outside 1024..=65535"
+            )));
+        }
+        if reserved.contains(port) {
+            return Err(SupervisorError(format!(
+                "service {name}: {label} port {port} belongs to the agent"
             )));
         }
         if !seen.insert(*port) {

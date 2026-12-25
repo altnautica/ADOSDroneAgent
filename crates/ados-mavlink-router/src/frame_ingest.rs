@@ -29,7 +29,7 @@
 //! station on the transports (which take raw frames) and invisible to every
 //! surface on the node itself (which read decoded vehicle state) — the on-box
 //! cockpit included, which rendered a healthy relayed aircraft as no aircraft.
-//! So alongside the republish, a frame also feeds a [`RelayedVehicle`]: a
+//! So alongside the republish, a frame also feeds a [`RelayedVehicles`]: a
 //! decoded reading kept deliberately separate from the attached-FC state, and
 //! stamped with its own provenance. See [`crate::relayed`] for why that
 //! separation is the whole design. The claim above is unchanged — the relayed
@@ -65,7 +65,7 @@ use ados_protocol::ipc::InboundCommand;
 use ados_protocol::mavlink::msg_id;
 
 use crate::connection::FcConnection;
-use crate::relayed::RelayedVehicle;
+use crate::relayed::RelayedVehicles;
 
 /// Inbound queue depth for the republish socket.
 ///
@@ -152,7 +152,7 @@ fn report(counters: &IngestCounters, last: IngestCountersSnapshot) -> IngestCoun
 /// `relayed` is the decoded projection of the vehicle on the other end of the
 /// lane. It is fed from the same frame that is republished, and it is a strictly
 /// additive read: the decode runs first only because the frame is then moved
-/// into the fan-out, and it cannot prevent the republish. [`RelayedVehicle::apply_frame`]
+/// into the fan-out, and it cannot prevent the republish. [`RelayedVehicles::apply_frame`]
 /// is total — an unreadable header, an id this projection does not read, and a
 /// frame this build's dialect cannot parse are each an early return, never a
 /// panic — and a poisoned lock is recovered rather than propagated. So every
@@ -160,7 +160,7 @@ fn report(counters: &IngestCounters, last: IngestCountersSnapshot) -> IngestCoun
 pub fn publish(
     fc: &Arc<FcConnection>,
     counters: &IngestCounters,
-    relayed: &Mutex<RelayedVehicle>,
+    relayed: &Mutex<RelayedVehicles>,
     frame: Vec<u8>,
 ) {
     if !is_mavlink_frame(&frame) {
@@ -210,7 +210,7 @@ pub async fn run(
     mut inbound: mpsc::Receiver<InboundCommand>,
     fc: Arc<FcConnection>,
     counters: Arc<IngestCounters>,
-    relayed: Arc<Mutex<RelayedVehicle>>,
+    relayed: Arc<Mutex<RelayedVehicles>>,
     cancel: Shutdown,
 ) {
     let mut last_report = IngestCountersSnapshot::default();

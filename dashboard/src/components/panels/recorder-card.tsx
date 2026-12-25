@@ -35,6 +35,7 @@ export function RecorderCard() {
   });
   const r = liveData(recorder, RECORDER_POLL_MS, now);
   const recording = r?.recording ?? null;
+  const waiting = recording === true && r?.capturing === false;
 
   async function toggle() {
     setBusy(true);
@@ -66,8 +67,8 @@ export function RecorderCard() {
           <>
             <StatRow
               label={t("video.recorder.state")}
-              value={recording === null ? DASH : t(recording ? "video.recorder.recording" : "video.recorder.idle")}
-              tone={recording ? "err" : undefined}
+              value={recording === null ? DASH : t(waiting ? "video.recorder.waiting" : recording ? "video.recorder.recording" : "video.recorder.idle")}
+              tone={waiting ? "warn" : recording ? "err" : undefined}
               mono={false}
             />
             <StatRow label={t("video.recorder.file")} value={r?.filename ?? DASH} />

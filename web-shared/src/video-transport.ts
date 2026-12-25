@@ -9,14 +9,13 @@
 //   - dial `order[0]`; a dial failure, a lost session or no first frame moves
 //     to the next transport (while recovering, see below, only a lost
 //     session does); when the last one fails the state is `failed` and
-//     the cascade restarts from the top after `retryMs`, doubling on each
-//     consecutive full failure up to `maxRetryMs` (reset by a presented frame),
-//     so a node with no video costs a few requests a minute, not a tight loop;
+//     the cascade restarts from the top after `retryMs`, always the same
+//     delay and for as long as the feed is wanted;
 //   - a feed that presented a frame within the last `recoverWindowMs` is
 //     recovering, not absent: a source outage ends with the agent's path
 //     coming back, and every dial is a cheap probe of whether it has (one
 //     the path cannot serve is refused at once), so the restart comes every
-//     `recoverRetryMs` without doubling, and a WHEP session that shows no
+//     `recoverRetryMs`, and a WHEP session that shows no
 //     first frame within `recoverFirstFrameMs` (the encoder sends a keyframe
 //     at least every second) counts as failed, so frames are back about a
 //     second after the path is. A WHEP dial refused or silent while
@@ -34,13 +33,14 @@
 //     trades WHEP for HLS;
 //   - while playing on a transport ranked below WHEP, WHEP is re-tried every
 //     `primaryRetryMs` on an off-screen element and adopted only once it
-//     presents a frame, so a viewer whose WHEP never works keeps its picture.
+//     presents a frame, so a viewer whose WHEP never works keeps its picture;
+//   - a hidden page presents no frames, so nothing counts as frozen there. A
+//     page hidden for `hiddenGraceMs` closes its session, so the node does not
+//     stream to a tab nobody sees, and dials again the moment it is shown.
 
-import { startHls } from "./hls";
 import i18n from "./i18n";
-import { jitterTunedReader } from "./jitter";
 import { videoStatsBetween, type InboundVideoCounters, type VideoStats, type VideoStatsSample } from "./video-stats";
-import { startWhep } from "./whep-session";
+import { defaultDialer, defaultFrameWatcher, defaultProbe } from "./video-transport-browser";
 
 export type TransportKind = "whep" | "hls";
 export type VideoFeedState = "connecting" | "live" | "frozen" | "failed";
@@ -78,6 +78,13 @@ export type TransportDialer = (
  *  `presentedFrames` count where the browser reports it. */
 export type FrameWatcher = (video: HTMLVideoElement, onFrame: (presentedFrames?: number) => void) => () => void;
 
+/** The part of the document the transport reads: whether the page is shown. */
+export interface PageVisibility {
+  readonly visibilityState: DocumentVisibilityState;
+  addEventListener: (type: "visibilitychange", cb: () => void) => void;
+  removeEventListener: (type: "visibilitychange", cb: () => void) => void;
+}
+
 export interface VideoTransportOptions {
   order: TransportKind[];
   whepUrl: string;
@@ -86,7 +93,6 @@ export interface VideoTransportOptions {
   noFrameMs?: number;
   firstFrameMs?: number;
   retryMs?: number;
-  maxRetryMs?: number;
   /** How long after the last presented frame the feed counts as recovering. */
   recoverWindowMs?: number;
   /** The restart delay while recovering. */
@@ -97,6 +103,8 @@ export interface VideoTransportOptions {
    *  session is re-dialled anyway. */
   decodeStallMs?: number;
   primaryRetryMs?: number;
+  /** How long a hidden page keeps its session. */
+  hiddenGraceMs?: number;
   onChange?: (snapshot: VideoTransportSnapshot) => void;
   /** The receive rates, once a second while a session plays; null on stop. */
   onStats?: (stats: VideoStats | null) => void;
@@ -104,6 +112,8 @@ export interface VideoTransportOptions {
   watchFrames?: FrameWatcher;
   /** An off-screen element for the background WHEP retry; null disables it. */
   createProbe?: () => HTMLVideoElement | null;
+  /** The page whose visibility gates the session; null: always shown. */
+  page?: PageVisibility | null;
 }
 
 export interface VideoTransport {
@@ -112,112 +122,39 @@ export interface VideoTransport {
   snapshot: () => VideoTransportSnapshot;
 }
 
-export const VIDEO_NO_FRAME_MS = 2500;
+/** No new frame for this long marks the picture frozen. */
+export const VIDEO_NO_FRAME_MS = 3000;
 /** A feed that presented a frame this recently is recovering (see the policy). */
 export const VIDEO_RECOVER_WINDOW_MS = 60_000;
 /** A decoder that shows nothing this long while bytes arrive is stuck. */
-export const VIDEO_DECODE_STALL_MS = 8000;
+export const VIDEO_DECODE_STALL_MS = 7000;
+/** The restart delay once every transport has failed. */
+export const VIDEO_RETRY_MS = 3000;
+/** A page hidden this long closes its session. */
+export const VIDEO_HIDDEN_GRACE_MS = 5000;
 /** The background WHEP retry while playing a lower-ranked transport. */
 export const VIDEO_PRIMARY_RETRY_MS = 10_000;
 const STATS_INTERVAL_MS = 1000;
-
-/** The part of a peer connection `watchPeerFailure` reads. */
-export interface PeerStateSource {
-  readonly connectionState: string;
-  readonly iceConnectionState: string;
-  addEventListener: (type: "connectionstatechange" | "iceconnectionstatechange", cb: () => void) => void;
-}
-
-/** Calls `onLost` once, when ICE or the peer connection reports `failed`
- *  (`disconnected` is transient and recovers on its own). */
-export function watchPeerFailure(pc: PeerStateSource, onLost: () => void): void {
-  let lost = false;
-  const check = () => {
-    if (lost || (pc.connectionState !== "failed" && pc.iceConnectionState !== "failed")) return;
-    lost = true;
-    onLost();
-  };
-  pc.addEventListener("connectionstatechange", check);
-  pc.addEventListener("iceconnectionstatechange", check);
-}
-
-/** The production dialer: a WHEP session reports a failed ICE or peer
- *  connection as lost and exposes its receiver counters, each reading also
- *  retuning the jitter buffer (`jitter.ts`); an HLS session reports hls.js
- *  giving up. */
-export const defaultDialer: TransportDialer = async (kind, url, video, onLost) => {
-  if (kind === "hls") return startHls(url, video, onLost);
-  const res = await startWhep(url, video);
-  if (!res.session) return res;
-  const { pc, close } = res.session;
-  watchPeerFailure(pc, onLost);
-  return { ok: res.ok, session: { close, inboundVideo: jitterTunedReader(pc) } };
-};
-
-type FrameCallbackVideo = HTMLVideoElement & {
-  requestVideoFrameCallback?: (cb: (now: number, meta?: { presentedFrames?: number }) => void) => number;
-  cancelVideoFrameCallback?: (handle: number) => void;
-};
-
-/** Frame progress from `requestVideoFrameCallback`, else `timeupdate`. */
-export const defaultFrameWatcher: FrameWatcher = (video, onFrame) => {
-  const v = video as FrameCallbackVideo;
-  if (typeof v.requestVideoFrameCallback === "function") {
-    let handle = 0;
-    let stopped = false;
-    const loop = (_now: number, meta?: { presentedFrames?: number }) => {
-      if (stopped) return;
-      onFrame(meta?.presentedFrames);
-      handle = v.requestVideoFrameCallback!(loop);
-    };
-    handle = v.requestVideoFrameCallback(loop);
-    return () => {
-      stopped = true;
-      v.cancelVideoFrameCallback?.(handle);
-    };
-  }
-  let last = -1;
-  const onTime = () => {
-    if (video.currentTime !== last) {
-      last = video.currentTime;
-      onFrame();
-    }
-  };
-  video.addEventListener("timeupdate", onTime);
-  video.addEventListener("loadeddata", onTime);
-  return () => {
-    video.removeEventListener("timeupdate", onTime);
-    video.removeEventListener("loadeddata", onTime);
-  };
-};
-
-function defaultProbe(): HTMLVideoElement | null {
-  if (typeof document === "undefined") return null;
-  const el = document.createElement("video");
-  el.muted = true;
-  el.playsInline = true;
-  el.autoplay = true;
-  return el;
-}
 
 export function createVideoTransport(opts: VideoTransportOptions): VideoTransport {
   const {
     order,
     video,
     noFrameMs = VIDEO_NO_FRAME_MS,
-    firstFrameMs = Math.max(8000, noFrameMs * 3),
-    retryMs = 3000,
-    maxRetryMs = 30_000,
+    firstFrameMs = 8000,
+    retryMs = VIDEO_RETRY_MS,
     recoverWindowMs = VIDEO_RECOVER_WINDOW_MS,
     recoverRetryMs = 1000,
     recoverFirstFrameMs = 3000,
     decodeStallMs = VIDEO_DECODE_STALL_MS,
     primaryRetryMs = VIDEO_PRIMARY_RETRY_MS,
+    hiddenGraceMs = VIDEO_HIDDEN_GRACE_MS,
     onChange,
     onStats,
     dial = defaultDialer,
     watchFrames = defaultFrameWatcher,
     createProbe = defaultProbe,
+    page = typeof document === "undefined" ? null : document,
   } = opts;
   const urlFor = (kind: TransportKind) => (kind === "whep" ? opts.whepUrl : opts.hlsUrl);
   const whepRank = order.indexOf("whep");
@@ -241,7 +178,6 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
   let lastLiveAt = 0;
   let sessionStartedAt = 0;
   let sawFrame = false;
-  let fullFailures = 0;
   /** Frames presented in this session: the element's own count, else ours. */
   let presentedFrames = 0;
   let prevSample: VideoStatsSample | null = null;
@@ -252,6 +188,9 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let primaryTimer: ReturnType<typeof setTimeout> | null = null;
   let probeGen = 0;
+  let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The page is hidden past the grace, or was from the start: nothing plays. */
+  let suspended = false;
 
   const emit = (patch: Partial<VideoTransportSnapshot>) => {
     const next = { ...snap, ...patch };
@@ -290,7 +229,6 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
     lastFrameAt = Date.now();
     lastLiveAt = lastFrameAt;
     sawFrame = true;
-    fullFailures = 0;
     presentedFrames = typeof presented === "number" ? presented : presentedFrames + 1;
     const w = video.videoWidth > 0 ? video.videoWidth : null;
     const h = video.videoHeight > 0 ? video.videoHeight : null;
@@ -328,7 +266,7 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
     stopFrames = watchFrames(video, onFrame);
     const tick = Math.max(100, Math.min(500, Math.floor(noFrameMs / 2)));
     watchdog = setInterval(() => {
-      if (myGen !== gen) return;
+      if (myGen !== gen || page?.visibilityState === "hidden") return;
       const now = Date.now();
       if (!sawFrame) {
         if (now - sessionStartedAt >= firstWait) failCurrent(myGen, i18n.t("video.error.noFrames"));
@@ -385,17 +323,13 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
     teardown();
     gen += 1;
     emit({ state: "failed", error, width: null, height: null });
-    // The doubling counts only the restarts after the recovery window, so it
-    // starts again from `retryMs` once the feed counts as absent.
-    let delay = recoverRetryMs;
-    if (!recovering()) {
-      delay = Math.min(maxRetryMs, retryMs * 2 ** fullFailures);
-      fullFailures += 1;
-    }
-    retryTimer = setTimeout(() => {
-      retryTimer = null;
-      if (running) void dialIndex(0);
-    }, delay);
+    retryTimer = setTimeout(
+      () => {
+        retryTimer = null;
+        if (running) void dialIndex(0);
+      },
+      recovering() ? recoverRetryMs : retryMs,
+    );
   }
 
   /** A freeze re-dials the transport it froze on; it never moves down. */
@@ -449,6 +383,30 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
     }, primaryRetryMs);
   }
 
+  const suspend = () => {
+    suspended = true;
+    gen += 1;
+    teardown();
+    onStats?.(null);
+    emit({ state: "connecting", error: null, width: null, height: null });
+  };
+
+  const onVisibility = () => {
+    clearTimeout(hiddenTimer ?? undefined);
+    hiddenTimer = null;
+    if (page?.visibilityState === "hidden") {
+      if (!suspended) hiddenTimer = setTimeout(suspend, hiddenGraceMs);
+      return;
+    }
+    if (suspended) {
+      suspended = false;
+      void dialIndex(0);
+      return;
+    }
+    // Shown again within the grace: the hidden time counts for no stall.
+    sessionStartedAt = lastFrameAt = Date.now();
+  };
+
   return {
     start() {
       if (running) return;
@@ -457,10 +415,15 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
         emit({ state: "failed", transport: null, error: "No video transport configured." });
         return;
       }
-      void dialIndex(0);
+      page?.addEventListener("visibilitychange", onVisibility);
+      suspended = page?.visibilityState === "hidden";
+      if (!suspended) void dialIndex(0);
     },
     stop() {
       running = false;
+      page?.removeEventListener("visibilitychange", onVisibility);
+      clearTimeout(hiddenTimer ?? undefined);
+      hiddenTimer = null;
       gen += 1;
       teardown();
       onStats?.(null);

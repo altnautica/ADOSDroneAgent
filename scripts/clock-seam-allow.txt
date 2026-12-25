@@ -42,11 +42,14 @@ allow crates/ados-mavlink-router/src/mission_mirror.rs tokio::time::interval( --
 allow crates/ados-plugin-host/src/pilot_client.rs tokio::time::timeout( -- a lease reply wait on the pilot socket is real time
 allow crates/ados-pilot/src/events.rs tokio::time::sleep( -- the events socket reconnect backoff is real time
 allow crates/ados-pilot/src/router_state.rs tokio::time::sleep( -- the router state socket reconnect backoff is real time
+allow crates/ados-pilot/src/runtime.rs tokio::time::interval( -- the service watchdog counts real time, also while the simulator is paused
+allow crates/ados-pilot/src/fleet_feed.rs tokio::time::sleep( -- the swarm socket reconnect backoff is real time
 allow crates/ados-pilot/src/world/source.rs thread::sleep -- the voxel map file is polled on its own thread at a fixed wall rate
 allow crates/ados-swarm/src/sim.rs Instant::now() -- the anchor of the simulated world's own Instant domain; every later read is the anchor plus its ticks
 allow crates/ados-swarmbus/src/schedule.rs SystemTime::now -- entropy for the beacon jitter when the OS random source fails, not a time
+allow crates/ados-swarmbus/src/service/command.rs tokio::time::timeout( -- how long a command client has to send its line is real time
 allow crates/ados-swarmbus/src/service/radio.rs tokio::time::sleep( -- the radio reopen and fleet key re-read pacing is real time
-allow crates/ados-swarmbus/src/service/replay.rs tokio::time::sleep( -- the replay window is written to disk at a fixed wall rate
+allow crates/ados-swarmbus/src/service/replay.rs tokio::time::sleep( -- the replay window and the fleet orders are written to disk at a fixed wall rate
 allow crates/ados-swarmbus/src/service/state_reader.rs tokio::time::sleep( -- the state socket reconnect pacing is real time
 allow crates/ados-vision-engine/src/engine/depth.rs Instant::now() -- the accelerator permit wait and the inference latency are real time
 allow crates/ados-vision-engine/src/engine/depth.rs tokio::time::sleep( -- the accelerator permit poll is real time
@@ -54,3 +57,4 @@ allow crates/ados-vision-engine/src/engine/models.rs Instant::now() -- inference
 allow crates/ados-vision-engine/src/engine/subject.rs mono_ns() -- the newest vehicle position is looked up on the host clock the range feed is stamped with
 allow crates/ados-vision-engine/src/engine/tracking.rs mono_ns() -- frame age and capture-to-publish latency are measured against host capture stamps
 allow crates/ados-vision-engine/src/engine/tracking.rs Instant::now() -- the tracker stage time is measured in real time
+allow crates/ados-vision-engine/src/engine/roster.rs mono_ns() -- camera poses are kept by the host clock they are stamped with; "now" there is a time on that clock

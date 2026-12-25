@@ -1,13 +1,8 @@
 //! The vision write routes (operator click-to-follow and detection leases) and
 //! the engine read-backs.
 //!
-//! `POST /api/vision/designate` locks the vision engine's single-object tracker
-//! for a camera onto a specific box (the box the operator clicked in the GCS),
-//! overriding the auto-lock. The route builds a `vision.designate_track` request
-//! and runs it against `/run/ados/vision.sock` through [`VisionIpcClient`]; an
-//! absent socket (vision disabled, or the engine not up) maps to a 503, the same
-//! shape the command route uses for a missing FC link, so a designate is never
-//! silently dropped.
+//! `POST /api/vision/designate` locks a camera's tracker onto the operator's
+//! pick (see `designation`).
 //!
 //! `POST /api/vision/demand` takes, renews or releases an operator surface's
 //! lease on one camera (`vision.request_detection`): `kind` is `detection`
@@ -32,95 +27,10 @@ use ados_control_core::ipc::VisionIpcClient;
 use ados_control_core::routes::detail;
 use ados_control_core::state::AppState;
 
+mod designation;
 mod wire;
+pub use designation::{designate, BboxBody, DesignateBody};
 pub use wire::*;
-
-/// A pixel-space box the operator picked (origin top-left, in the frame's own
-/// resolution), matching `ados_protocol::framebus::BoundingBox`.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct BboxBody {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
-}
-
-/// The `POST /api/vision/designate` body.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct DesignateBody {
-    /// The camera whose tracker to lock.
-    pub camera_id: String,
-    /// The box to lock onto.
-    pub bbox: BboxBody,
-    /// Optional label/confidence carried through to the seeded detection. The
-    /// operator's pick overrides the auto-lock regardless of confidence.
-    #[serde(default)]
-    pub class_label: Option<String>,
-    #[serde(default)]
-    pub confidence: Option<f32>,
-}
-
-fn mv(s: &str) -> Value {
-    Value::from(s)
-}
-
-fn f32v(v: f32) -> Value {
-    Value::F32(v)
-}
-
-/// `POST /api/vision/designate` — lock the camera's follow target onto a box.
-#[allow(clippy::result_large_err)]
-pub async fn designate(
-    State(_state): State<AppState>,
-    Json(req): Json<DesignateBody>,
-) -> Result<Json<Designated>, Response> {
-    let mut args = vec![
-        (mv("camera_id"), mv(&req.camera_id)),
-        (
-            mv("bbox"),
-            Value::Map(vec![
-                (mv("x"), f32v(req.bbox.x)),
-                (mv("y"), f32v(req.bbox.y)),
-                (mv("width"), f32v(req.bbox.width)),
-                (mv("height"), f32v(req.bbox.height)),
-            ]),
-        ),
-    ];
-    if let Some(label) = &req.class_label {
-        args.push((mv("class_label"), mv(label)));
-    }
-    if let Some(conf) = req.confidence {
-        args.push((mv("confidence"), f32v(conf)));
-    }
-
-    let client = VisionIpcClient::default_socket();
-    match client.designate_track(Value::Map(args)).await {
-        Ok(resp) => {
-            // The engine returns {designated, track_id, camera_id}. Project it
-            // into the JSON shape the GCS reads.
-            let map = resp.as_map().map(|m| m.to_vec()).unwrap_or_default();
-            let get = |key: &str| {
-                map.iter()
-                    .find(|(k, _)| k.as_str() == Some(key))
-                    .map(|(_, v)| v)
-            };
-            let designated = get("designated").and_then(|v| v.as_bool()).unwrap_or(false);
-            let track_id = get("track_id").and_then(|v| v.as_u64());
-            Ok(Json(Designated {
-                camera_id: req.camera_id,
-                designated,
-                track_id,
-            }))
-        }
-        // A bad request (the engine rejected it) is a 400; an unreachable engine
-        // (vision off / not up) is a 503 — a designate is never silently dropped.
-        Err(VisionError::Rpc(msg)) => Err(detail(StatusCode::BAD_REQUEST, msg)),
-        Err(e) => Err(detail(
-            StatusCode::SERVICE_UNAVAILABLE,
-            format!("vision engine unavailable: {e}"),
-        )),
-    }
-}
 
 /// The `POST /api/vision/demand` body.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -280,23 +190,18 @@ fn status_body(
     npu_util: Option<f64>,
     sidecar: Option<&VisionStatus>,
 ) -> VisionEngineStatus {
-    let field = |key: &str| -> Option<String> {
-        resp.as_map()
-            .and_then(|m| m.iter().find(|(k, _)| k.as_str() == Some(key)))
-            .and_then(|(_, v)| v.as_str())
-            .map(str::to_string)
+    let get = |key: &str| {
+        resp.as_map()?
+            .iter()
+            .find(|(k, _)| k.as_str() == Some(key))
+            .map(|(_, v)| v)
     };
+    let field = |key: &str| get(key).and_then(Value::as_str).map(str::to_string);
+    let flag = |key: &str| get(key).and_then(Value::as_bool);
     VisionEngineStatus {
         backend: field("backend"),
         backend_reason: field("backend_reason"),
-        backend_runtime_missing: resp
-            .as_map()
-            .and_then(|m| {
-                m.iter()
-                    .find(|(k, _)| k.as_str() == Some("backend_runtime_missing"))
-            })
-            .and_then(|(_, v)| v.as_bool())
-            .unwrap_or(false),
+        backend_runtime_missing: flag("backend_runtime_missing").unwrap_or(false),
         backend_state: field("backend_state").unwrap_or_else(|| "unavailable".into()),
         depth: sidecar.and_then(|s| s.depth.as_ref()).map(sidecar_json),
         detection: sidecar.and_then(|s| s.detection.as_ref()).map(sidecar_json),
@@ -307,6 +212,7 @@ fn status_body(
         source_errors: sidecar
             .map(|s| s.source_errors.iter().map(sidecar_json).collect())
             .unwrap_or_default(),
+        tracker_enabled: flag("tracker_enabled"),
     }
 }
 
@@ -573,6 +479,7 @@ mod tests {
                 Value::from("this build does not include the onnx inference runtime"),
             ),
             (Value::from("backend_runtime_missing"), Value::Boolean(true)),
+            (Value::from("tracker_enabled"), Value::Boolean(false)),
         ]);
         let body = status_body(
             &reply,
@@ -584,6 +491,7 @@ mod tests {
         assert_eq!(body["backend_state"], "unavailable");
         assert!(body["backend_reason"].as_str().unwrap().contains("onnx"));
         assert_eq!(body["backend_runtime_missing"], true);
+        assert_eq!(body["tracker_enabled"], false);
         assert_eq!(body["model_count"], 1);
         assert!(body["npu_utilization_pct"].is_null());
         // Model fields are snake_case, the form the GCS client reads.
@@ -609,6 +517,8 @@ mod tests {
         let body = status_body(&Value::Map(vec![]), Vec::new(), None, None);
         assert_eq!(body["backend_state"], "unavailable");
         assert!(body["backend"].is_null());
+        // An engine that does not say is not claimed to track.
+        assert!(body["tracker_enabled"].is_null());
     }
 
     #[tokio::test]

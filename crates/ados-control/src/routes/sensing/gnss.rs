@@ -21,7 +21,7 @@ use ados_rtcm as rtcm;
 use ados_sensorbus::{BusFrame, Kind, Origin};
 
 use super::{fresh_map, with_present, SensingPaths, FRESH};
-use ados_control_core::config_store::{section_path, update_config};
+use ados_config::store::{section_path, update_config};
 use ados_control_core::state::AppState;
 
 /// How long the GNSS service has to answer a base command.

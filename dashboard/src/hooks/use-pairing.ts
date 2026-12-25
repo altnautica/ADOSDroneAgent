@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 
 /** `GET /api/pairing/info`. A node has one owner: `owner_id`/`paired_at` are
  *  set only while paired. */
@@ -34,7 +34,7 @@ export function useUnpair() {
     // Unpairing cuts Mission Control off the vehicle: the agent refuses it
     // while armed unless forced (`withArmedRetry`).
     mutationFn: (force: boolean = false) =>
-      apiFetch(force ? "/api/pairing/unpair?force=1" : "/api/pairing/unpair", { method: "POST" }),
+      apiFetch(force ? "/api/pairing/unpair?force=1" : "/api/pairing/unpair", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["pairing-info"] }),
   });
 }
@@ -64,6 +64,7 @@ export function useDecidePhoneInvite() {
     mutationFn: ({ id, decision }: { id: string; decision: "approve" | "reject" }) =>
       apiFetch(`/api/v1/ground-station/wfb/invite/${encodeURIComponent(id)}/${decision}`, {
         method: "POST",
+        timeoutMs: SLOW_TIMEOUT_MS,
       }),
     onSettled: () => qc.invalidateQueries({ queryKey: ["phone-invites"] }),
   });

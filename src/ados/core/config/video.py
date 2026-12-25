@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ados.core.paths import RECORDINGS_DIR
 
 from ._bounds import U32_MAX
 from .wfb import WfbConfig
+
+_NETWORK_SCHEMES = ("rtsp://", "rtsps://", "http://", "https://")
 
 
 class CameraThumbnailProfile(BaseModel):
@@ -187,6 +190,27 @@ class CameraLeg(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
+    @field_validator("source")
+    @classmethod
+    def check_network_source(cls, value: str) -> str:
+        """Refuse a malformed network URL, as the native consumers do. The
+        message never quotes the URL, which may carry a password."""
+        url = value.strip()
+        if not url.startswith(_NETWORK_SCHEMES):
+            return value
+        if any(c.isspace() or not c.isprintable() for c in url):
+            raise ValueError("a network camera URL cannot contain whitespace or control characters")
+        try:
+            parts = urlsplit(url)
+            usable = bool(parts.hostname) and parts.port != 0
+        except ValueError:
+            usable = False
+        if not usable:
+            raise ValueError(
+                "a network camera URL needs a host and, when it names a port, a numeric one"
+            )
+        return value
+
 
 class RecordingConfig(BaseModel):
     enabled: bool = False
@@ -233,12 +257,13 @@ class UsbRecoveryConfig(BaseModel):
 
 
 class VisionTapConfig(BaseModel):
-    """The decoded-frame tap the video service feeds the vision engine."""
+    """The decoded-frame tap the video service feeds the vision engine. The
+    height of its frames follows from ``width`` and the shape of the primary
+    camera's picture."""
 
     enabled: bool = False
     fps: int = Field(default=10, ge=0, le=U32_MAX)
     width: int = Field(default=640, ge=0, le=U32_MAX)
-    height: int = Field(default=480, ge=0, le=U32_MAX)
     format: str = "rgb24"
     sink: str = "/run/ados/vision-tap-main.sock"
 

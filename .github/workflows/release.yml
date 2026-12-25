@@ -115,9 +115,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The flight simulation and the forest crossings, on the tagged tree. Pushes
+  # to main run them only when something they are built from changed, so a tag
+  # runs them whatever changed; a failure publishes nothing.
+  simulation:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/simulation.yml
+
   build:
     name: build + sign artifacts
-    needs: installer
+    needs: [installer, simulation]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Lift the signing secret into a job-level env so a step can refuse to run
@@ -228,22 +236,10 @@ jobs:
           # the ones in the nearest ancestor's rev release — provided nothing
           # the Rust workflow builds from changed between that commit and the
           # tag. Refuse otherwise rather than ship binaries from another tree.
-          # This list must equal rust.yml's `paths` filter, including every
-          # file the binaries compile in through include_str!.
-          RUST_PATHS=(
-            crates
-            src/ados/plugins/_capabilities_generated.py
-            src/ados/plugins/_dispatch_generated.py
-            src/ados/services/wfb/_wfb_tables_generated.py
-            src/ados/core/_contracts_generated.py
-            data/systemd
-            src/ados/hal/boards
-            src/ados/data/plugin-catalog.json
-            ':(glob)src/ados/plugins/builtin/**/manifest.yaml'
-            schemas/agent-config.schema.json
-            docs/api-surface.md
-            .github/workflows/rust.yml
-          )
+          # The paths are rust.yml's own pull-request filter, which holds every
+          # file the binaries compile in (scripts/check-rust-paths.py).
+          specs="$(python3 scripts/check-rust-paths.py --pathspecs)"
+          mapfile -t RUST_PATHS <<< "$specs"
           found=""
           for sha in $(git rev-list --max-count=200 HEAD); do
             if gh release view "rev-${sha}" >/dev/null 2>&1; then

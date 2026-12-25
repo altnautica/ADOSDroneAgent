@@ -24,9 +24,10 @@
 //!
 //! ## Wire format
 //!
-//! Fixed 20-byte big-endian record. Fixed-size and not msgpack because this
-//! rides a lossy radio lane at 1 Hz: a fixed record cannot be partially decoded
-//! into a plausible-but-wrong sample, and its size is knowable before the read.
+//! Fixed 21-byte big-endian record, with one optional field behind it.
+//! Fixed-size and not msgpack because this rides a lossy radio lane at 1 Hz: a
+//! fixed record cannot be partially decoded into a plausible-but-wrong sample,
+//! and its size is knowable before the read.
 //!
 //! ```text
 //! offset  size  field
@@ -38,12 +39,15 @@
 //!      8     4  packets_received  u32, this interval
 //!     12     4  fec_failed        u32, this interval
 //!     16     4  bitrate_kbps      u32, delivered
+//!     20     1  target_slot       u8
+//!     21     2  recovered_percent u16, hundredths; absent when not reported
 //! ```
 //!
 //! Trailing bytes are IGNORED, not rejected, so a later build may append fields
-//! without stranding an older peer mid-upgrade. A SHORT record is rejected: a
-//! truncated sample would decode as artificially low loss, which would push the
-//! ladder the wrong way on exactly the bad link that truncated it.
+//! without stranding an older peer mid-upgrade. A record shorter than the fixed
+//! part is rejected: a truncated sample would decode as artificially low loss,
+//! which would push the ladder the wrong way on exactly the bad link that
+//! truncated it.
 
 /// The framing version this build speaks.
 ///
@@ -54,8 +58,12 @@
 /// record and fall back to having no sample, which is the safe direction.
 pub const LINK_FEEDBACK_VERSION: u8 = 2;
 
-/// Encoded size of a v2 record.
+/// Encoded size of a v2 record without `recovered_percent`: the shortest a
+/// record may be.
 pub const LINK_FEEDBACK_LEN: usize = 21;
+
+/// Encoded size of a v2 record with `recovered_percent`.
+pub const LINK_FEEDBACK_FULL_LEN: usize = LINK_FEEDBACK_LEN + 2;
 
 /// Set when the sender had a real decode this interval. Clear means "I am
 /// listening and heard nothing", which is a materially different statement from
@@ -88,6 +96,10 @@ pub struct LinkFeedback {
     /// receives every record; this is what tells a drone whether the record is
     /// about its own link. A drone acts only on its own slot.
     pub target_slot: u8,
+    /// Percent of expected packets that FEC had to rebuild, 0.0–100.0. It rises
+    /// before `loss_percent` does. `None` from a receiver that does not report
+    /// it, or that heard nothing.
+    pub recovered_percent: Option<f64>,
 }
 
 /// Why a record could not be decoded.
@@ -100,21 +112,21 @@ pub enum LinkFeedbackError {
 }
 
 impl LinkFeedback {
-    /// Encode as a v1 record.
+    /// Encode as a v2 record.
     ///
     /// Saturating conversions throughout: a nonsense input (a wild RSSI from a
     /// driver glitch, a loss above 100) clamps to the representable edge rather
     /// than wrapping into a value of the opposite meaning.
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(LINK_FEEDBACK_LEN);
+        let percent = |v: f64| ((v.clamp(0.0, 100.0) * 100.0).round() as u16).to_be_bytes();
+        let mut out = Vec::with_capacity(LINK_FEEDBACK_FULL_LEN);
         out.push(LINK_FEEDBACK_VERSION);
         out.push(if self.has_measurement {
             FLAG_HAS_MEASUREMENT
         } else {
             0
         });
-        let loss = (self.loss_percent.clamp(0.0, 100.0) * 100.0).round() as u16;
-        out.extend_from_slice(&loss.to_be_bytes());
+        out.extend_from_slice(&percent(self.loss_percent));
         let rssi = self.rssi_dbm.clamp(-32768.0, 32767.0).round() as i16;
         out.extend_from_slice(&rssi.to_be_bytes());
         let snr = (self.snr_db.clamp(-3276.8, 3276.7) * 10.0).round() as i16;
@@ -123,11 +135,14 @@ impl LinkFeedback {
         out.extend_from_slice(&self.fec_failed.to_be_bytes());
         out.extend_from_slice(&self.bitrate_kbps.to_be_bytes());
         out.push(self.target_slot);
+        if let Some(recovered) = self.recovered_percent {
+            out.extend_from_slice(&percent(recovered));
+        }
         out
     }
 
-    /// Decode a v1 record. Trailing bytes are ignored; a short record is an
-    /// error.
+    /// Decode a v2 record. Trailing bytes are ignored; a record shorter than
+    /// [`LINK_FEEDBACK_LEN`] is an error.
     pub fn decode(buf: &[u8]) -> Result<Self, LinkFeedbackError> {
         if buf.len() < LINK_FEEDBACK_LEN {
             return Err(LinkFeedbackError::TooShort(buf.len()));
@@ -147,6 +162,10 @@ impl LinkFeedback {
             fec_failed: u32at(12),
             bitrate_kbps: u32at(16),
             target_slot: buf[20],
+            // More than all of them is not a reading.
+            recovered_percent: (buf.len() >= LINK_FEEDBACK_FULL_LEN)
+                .then(|| f64::from(u16at(21)) / 100.0)
+                .filter(|p| *p <= 100.0),
         })
     }
 }
@@ -184,6 +203,8 @@ pub struct LinkFeedbackSidecar {
     /// can prove it was the intended recipient rather than assuming it.
     #[serde(default)]
     pub target_slot: u8,
+    #[serde(default)]
+    pub recovered_percent: Option<f64>,
 }
 
 impl LinkFeedbackSidecar {
@@ -209,6 +230,7 @@ impl LinkFeedbackSidecar {
             bitrate_kbps: fb.bitrate_kbps,
             has_measurement: fb.has_measurement,
             target_slot: fb.target_slot,
+            recovered_percent: fb.recovered_percent,
         }
     }
 
@@ -260,6 +282,7 @@ mod tests {
             bitrate_kbps: 2242,
             has_measurement: true,
             target_slot: 1,
+            recovered_percent: Some(6.25),
         }
     }
 
@@ -274,11 +297,29 @@ mod tests {
         assert_eq!(got.fec_failed, 25);
         assert_eq!(got.bitrate_kbps, 2242);
         assert!(got.has_measurement);
+        assert_eq!(got.recovered_percent, Some(6.25));
+    }
+
+    #[test]
+    fn a_receiver_that_does_not_report_recovery_is_not_a_zero() {
+        let s = LinkFeedback {
+            recovered_percent: None,
+            ..sample()
+        };
+        let encoded = s.encode();
+        assert_eq!(encoded.len(), LINK_FEEDBACK_LEN);
+        assert_eq!(LinkFeedback::decode(&encoded), Ok(s));
+        // Nor is half the field, or a value that is no percentage.
+        for tail in [&[0x02][..], &[0xDE, 0xAD]] {
+            let mut odd = encoded.clone();
+            odd.extend_from_slice(tail);
+            assert_eq!(LinkFeedback::decode(&odd), Ok(s));
+        }
     }
 
     #[test]
     fn encodes_to_the_declared_length() {
-        assert_eq!(sample().encode().len(), LINK_FEEDBACK_LEN);
+        assert_eq!(sample().encode().len(), LINK_FEEDBACK_FULL_LEN);
     }
 
     #[test]

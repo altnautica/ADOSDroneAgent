@@ -25,8 +25,9 @@ import { mapToScreen } from "@ados/web-shared/hud/local-frame.ts";
 import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import type { VehicleState } from "@/lib/types";
 
+const FLIES = [{ id: "firmware", ok: true, severity: "block" as const, msg: "" }];
 const pilot = (over: Partial<PilotState>): PilotState =>
-  ({ controlMode: "ados", surfaceOps: ["goto"], armed: true, landed: false, positionUnverified: null, ...over }) as unknown as PilotState;
+  ({ controlMode: "ados", surfaceOps: ["goto"], armed: true, landed: false, positionUnverified: null, readiness: FLIES, ...over }) as unknown as PilotState;
 
 describe("fly here", () => {
   it("warns from the spec that the hold takes over a running mission or skill", () => {
@@ -47,13 +48,16 @@ describe("fly here", () => {
     expect(mapPickAction(null, 0, null)).toBeNull();
     // In the air without a surface goto: nothing to offer.
     expect(mapPickAction(pilot({ surfaceOps: [] }), 100, null)).toBeNull();
+    // On the ground under a firmware the pilot does not fly: no Launch sheet.
+    expect(mapPickAction(pilot({ armed: false, landed: true, readiness: [{ ...FLIES[0], ok: false }] }), 100, null)).toBeNull();
   });
 
   // The shared golden cases: a non-null route opens the Fly Here hold on
   // that route; otherwise a fresh pilot on the ground opens the Launch sheet
   // and anything else does nothing.
   it.each(flyHereCases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
-    const p = parsePilotState(c.input.pilot);
+    const parsed = parsePilotState(c.input.pilot);
+    const p = parsed && { ...parsed, readiness: FLIES };
     // Only a reported landed or disarmed state is the ground; unknown is possibly airborne.
     const ground = p !== null && c.input.pilot_age_ms < 2000 && (p.landed === true || p.armed === false);
     const action = c.expected.route ?? (ground ? "launch" : null);

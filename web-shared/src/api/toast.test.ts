@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../api-fetch";
+import { refusalText } from "../hud/refusal";
 import { onToast, toast, toastFromError, type ToastMessage } from "./toast";
 
 function capture(run: () => void): ToastMessage[] {
@@ -33,6 +34,12 @@ describe("the toast bus", () => {
     off();
     toast.ok("late");
     expect(seen).toEqual([]);
+  });
+
+  it("words a refused swarm mode as every surface does", () => {
+    const body = { error: "swarm_motion_locked", field: "swarm.mode", message: "formation and flocking are locked" };
+    const seen = capture(() => toastFromError(new ApiError("422 formation and flocking are locked", 422, body)));
+    expect(seen[0]).toMatchObject({ kind: "err", message: refusalText("swarm_motion_locked") });
   });
 
   it("turns an API refusal into a readable error without the status number", () => {

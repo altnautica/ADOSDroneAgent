@@ -208,7 +208,7 @@ def radio_status(as_json: bool) -> None:
         _print_status_table(data, bind)
     bind_state = _bind_session_state(bind)
     bind_active = bool(bind_state) and bind_state not in _BIND_TERMINAL_STATES
-    if (data.get("state") in ("absent", "disabled")) and not bind_active:
+    if data.get("state") == "absent" and not bind_active:
         raise click.exceptions.Exit(code=1)
 
 

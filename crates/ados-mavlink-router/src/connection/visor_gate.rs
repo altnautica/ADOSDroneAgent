@@ -232,8 +232,8 @@ impl FcConnection {
 
     /// The bytes of a client write that may reach the flight controller: on a
     /// visor whose flight controller speaks MAVLink, `data` without its
-    /// flight-action frames; elsewhere (and to an MSP board, which does not
-    /// parse MAVLink frames) `data` unchanged.
+    /// flight-action frames; elsewhere `data` unchanged. An MSP board gets no
+    /// MAVLink at all, which the writer itself sees to (`msp_gate`).
     pub(crate) fn visor_admit<'a>(&self, data: &'a [u8]) -> Cow<'a, [u8]> {
         if !self.is_visor() || self.is_msp_fc() {
             return Cow::Borrowed(data);

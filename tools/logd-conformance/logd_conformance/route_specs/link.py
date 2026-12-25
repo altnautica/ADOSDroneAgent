@@ -21,6 +21,7 @@ _WFB_STATUS_COMMON = [
     "reg_domain",
     "reg_verified",
     "enabled_channels",
+    "reg_posture",
     "rf_unverified",
     "adapter_chipset",
     "adapter_injection_ok",
@@ -47,9 +48,6 @@ _WFB_STATUS_COMMON = [
 # Air-side-only status keys (the transmit-plane truth: pair identity, the
 # adaptive-bitrate controller intent, the watchdog counters).
 _WFB_STATUS_DRONE_ONLY = [
-    "regPosture",
-    "pinnedRegion",
-    "regVerified",
     "fec_k",
     "fec_n",
     "restart_count",

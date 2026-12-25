@@ -1,6 +1,9 @@
 //! Scene inputs from the state snapshot, the camera roster and the view
 //! demand.
 
+use ados_protocol::camera_pose::{CameraPose, YawFrame};
+use ados_protocol::framebus::mono_ns;
+
 use super::*;
 
 pub(super) fn f(v: &Value, k: &str) -> Option<f64> {
@@ -9,19 +12,6 @@ pub(super) fn f(v: &Value, k: &str) -> Option<f64> {
 
 pub(super) fn arr(v: &Value) -> Option<Vec<f64>> {
     v.as_array()?.iter().map(Value::as_f64).collect()
-}
-
-/// The gimbal `(pitch_deg, yaw_deg, earth_frame)` while fresh.
-pub(super) fn gimbal_of(state: &Value) -> Option<(f64, f64, bool)> {
-    let g = state.get("gimbal")?;
-    if g.get("age_ms").and_then(Value::as_u64)? > FRESH_MS {
-        return None;
-    }
-    Some((
-        f(g, "pitch_deg")?,
-        f(g, "yaw_deg")?,
-        g.get("earth_frame")?.as_bool()?,
-    ))
 }
 
 /// The scene inputs from a state snapshot, the route of the mission it names
@@ -203,43 +193,23 @@ pub(super) fn recovery_from(follow: Option<&Value>) -> Option<RecoveryIn> {
     })
 }
 
-/// Cameras for the scene plus the models published for the pilot.
+/// Cameras for the scene plus the models published for the pilot, from where
+/// each served camera points (`pose_of`).
 pub fn cameras_from(
     roster: &[RosterCam],
-    gimbal: Option<(f64, f64, bool)>,
+    pose_of: impl Fn(&str) -> Option<CameraPose>,
     vehicle_yaw_deg: f64,
 ) -> (Vec<CameraIn>, BTreeMap<String, CameraModel>) {
     let mut cams = Vec::new();
     let mut models = BTreeMap::new();
     for r in roster {
-        let g = if r.primary { gimbal } else { None };
-        let camera = scene::camera_model(r.width, r.height, r.fov_deg, r.mount_pitch_deg, g);
-        if let Some(c) = camera {
-            let (tilt, yaw, stabilised) = match c.aim {
-                Aim::Body { tilt_down, yaw } => (tilt_down, yaw.to_degrees(), false),
-                Aim::Gimbal {
-                    tilt_down,
-                    yaw,
-                    earth,
-                } => {
-                    let y = yaw.to_degrees();
-                    (tilt_down, if earth { y - vehicle_yaw_deg } else { y }, true)
-                }
-            };
-            let hfov = c.hfov;
-            let vfov = 2.0 * ((hfov / 2.0).tan() * c.h / c.w).atan();
-            models.insert(
-                r.served_id.clone(),
-                CameraModel {
-                    frame_w: r.width,
-                    frame_h: r.height,
-                    hfov_deg: hfov.to_degrees(),
-                    vfov_deg: vfov.to_degrees(),
-                    tilt_down_deg: tilt.to_degrees(),
-                    yaw_deg: yaw,
-                    stabilised,
-                },
-            );
+        let camera = scene::camera_image(r.width, r.height, pose_of(&r.served_id));
+        if let Some(m) = camera
+            .as_ref()
+            .ok()
+            .and_then(|c| model_of(r, &c.pose, vehicle_yaw_deg))
+        {
+            models.insert(r.served_id.clone(), m);
         }
         cams.push(CameraIn {
             id: r.served_id.clone(),
@@ -251,6 +221,25 @@ pub fn cameras_from(
     (cams, models)
 }
 
+/// The model of a camera that points as `pose` says.
+fn model_of(r: &RosterCam, pose: &CameraPose, vehicle_yaw_deg: f64) -> Option<CameraModel> {
+    let hfov_deg = f64::from(pose.hfov_deg?);
+    let half_h = (hfov_deg.to_radians() / 2.0).tan() * f64::from(r.height) / f64::from(r.width);
+    let yaw_deg = f64::from(pose.yaw_deg?);
+    Some(CameraModel {
+        frame_w: r.width,
+        frame_h: r.height,
+        hfov_deg,
+        vfov_deg: 2.0 * half_h.atan().to_degrees(),
+        tilt_down_deg: -f64::from(pose.pitch_deg?),
+        yaw_deg: match pose.yaw_frame {
+            YawFrame::Vehicle => yaw_deg,
+            YawFrame::Earth => wrap_deg(yaw_deg - vehicle_yaw_deg),
+        },
+        stabilised: pose.stabilised,
+    })
+}
+
 /// The demanded AR layers per camera; cameras without an AR layer dropped.
 pub(super) fn ar_demand(demand: &ViewDemand) -> BTreeMap<String, BTreeSet<String>> {
     demand
@@ -259,4 +248,25 @@ pub(super) fn ar_demand(demand: &ViewDemand) -> BTreeMap<String, BTreeSet<String
         .filter(|(_, l)| l.contains("ar_route") || l.contains("ar_motion"))
         .map(|(c, l)| (c.clone(), l.clone()))
         .collect()
+}
+
+/// `d` degrees in −180..180.
+pub(super) fn wrap_deg(d: f64) -> f64 {
+    (d + 540.0).rem_euclid(360.0) - 180.0
+}
+
+/// `(pitch, yaw)` of the camera a gimbal carries, degrees.
+pub(super) fn gimbal_angles(cameras: &[CameraIn]) -> Option<(f64, f64)> {
+    let pose = cameras
+        .iter()
+        .filter_map(|c| c.camera.as_ref().ok())
+        .map(|c| &c.pose)
+        .find(|p| p.gimbal)?;
+    Some((pose.pitch_deg?.into(), pose.yaw_deg?.into()))
+}
+
+/// The host monotonic time, ns, of an `Instant` in the past: the clock camera
+/// poses are stamped on.
+pub(super) fn mono_ns_of(at: Instant) -> u64 {
+    mono_ns().saturating_sub(u64::try_from(at.elapsed().as_nanos()).unwrap_or(u64::MAX))
 }

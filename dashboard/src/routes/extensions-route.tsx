@@ -22,7 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { usePluginCatalog } from "@/hooks/use-plugin-catalog";
 import { useResource } from "@/hooks/use-resource";
 import { installName } from "@/lib/plugin-install-view";
-import { apiFetch } from "@ados/web-shared/api-fetch.ts";
+import { apiFetch, LONG_JOB_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import {
   parsePlugin,
   removePlugin,
@@ -65,7 +65,7 @@ export function ExtensionsRoute() {
     try {
       await apiFetch(
         `/api/plugins/${encodeURIComponent(plugin.plugin_id)}/${action}`,
-        { method: "POST" },
+        { method: "POST", timeoutMs: LONG_JOB_TIMEOUT_MS },
       );
       toast.ok(
         action === "enable"

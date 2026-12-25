@@ -13,6 +13,7 @@ fn conn_with(cfg: MavlinkConfig) -> std::sync::Arc<FcConnection> {
 #[test]
 fn pinned_fc_port_survives_when_distinct_from_the_crsf_pin() {
     let c = conn_with(MavlinkConfig {
+        source: "serial".into(),
         serial_port: "/dev/ttyACM0".into(),
         crsf_device: "/dev/ttyUSB0".into(),
         crsf_enabled: true,
@@ -31,6 +32,7 @@ fn crsf_pin_excludes_a_matching_configured_fc_port() {
     // that the device is the RC module; a contradictory FC config must not
     // open it.
     let c = conn_with(MavlinkConfig {
+        source: "serial".into(),
         serial_port: "/dev/ttyUSB0".into(),
         crsf_device: "/dev/ttyUSB0".into(),
         crsf_enabled: true,
@@ -45,6 +47,7 @@ fn disabled_lane_stale_pin_does_not_exclude_the_fc() {
     // operator's FC port. A disabled lane owns no device, so the pin must
     // not drop the flight controller.
     let c = conn_with(MavlinkConfig {
+        source: "serial".into(),
         serial_port: "/dev/ttyACM0".into(),
         crsf_device: "/dev/ttyACM0".into(),
         crsf_enabled: false,
@@ -60,6 +63,7 @@ fn every_crsf_module_port_is_excluded() {
     // Two RC modules on the lane: neither port may become the FC, and the
     // legacy pin stays excluded alongside them.
     let two_modules = |serial_port: &str| MavlinkConfig {
+        source: "serial".into(),
         serial_port: serial_port.into(),
         crsf_device: "/dev/ttyUSB0".into(),
         crsf_module_ports: vec!["/dev/ttyACM1".into(), "/dev/ttyACM2".into()],
@@ -164,6 +168,7 @@ fn a_mavlink_mode_lane_never_skips_a_silent_bridge_candidate() {
 #[test]
 fn no_pin_keeps_the_configured_port() {
     let c = conn_with(MavlinkConfig {
+        source: "serial".into(),
         serial_port: "/dev/ttyACM0".into(),
         ..MavlinkConfig::default()
     });

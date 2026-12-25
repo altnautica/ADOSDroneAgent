@@ -223,21 +223,28 @@ class VisionClient:
         *,
         class_label: str = "",
         confidence: float = 1.0,
+        continues: bool = False,
     ) -> dict[str, Any]:
         """Designate the engine's single follow target on ``camera_id`` (the
         operator's click-to-follow pick), overriding the auto-lock. Gated on
         ``vision.track.designate``. Returns the engine's response args
-        ``{designated: bool, track_id: int|None, camera_id: str}``."""
-        return await self._request(
-            DESIGNATE_TRACK,
-            "vision.track.designate",
-            {
-                "camera_id": camera_id,
-                "bbox": bbox.to_dict(),
-                "class_label": class_label,
-                "confidence": float(confidence),
-            },
-        )
+        ``{designated: bool, track_id: int|None, camera_id: str,
+        continued: bool}``.
+
+        ``continues=True`` says the box is the operator's subject seen again
+        after a loss, not a target of the plugin's own: the engine then keeps
+        what it knows of that subject (``continued`` is true). It does so only
+        while this plugin holds the motion lease and soon after the loss;
+        otherwise the designation is an ordinary one."""
+        args: dict[str, Any] = {
+            "camera_id": camera_id,
+            "bbox": bbox.to_dict(),
+            "class_label": class_label,
+            "confidence": float(confidence),
+        }
+        if continues:
+            args["continue"] = True
+        return await self._request(DESIGNATE_TRACK, "vision.track.designate", args)
 
     async def request_detection(self, camera_id: str, hold_s: float) -> dict[str, Any]:
         """Keep the engine's detector running on ``camera_id`` for ``hold_s``

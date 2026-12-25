@@ -1,8 +1,9 @@
 // The waiting-for-instructions prompt: while follow-me holds at its latched
 // point for the operator (`holding-await-operator`), a banner under the follow
-// strip names why and offers the actions `followPrompt` allows: search again,
-// pick a target, return home, land, stop following. Modal-free, so the video
-// and the columns stay live. It never takes focus on its own: R, P, H, L and
+// strip names why and offers the actions `followPrompt` allows: confirm the
+// likely match, search again, pick a target, return home, land, stop
+// following. Modal-free, so the video and the columns stay live. It never
+// takes focus on its own: C, R, P, H, L and
 // X answer only once the operator has put focus in it (a click, Tab, the
 // controller's UI navigation), and a key pressed anywhere else goes on to its
 // usual owner. Return home and land request the same built-in as the left
@@ -19,6 +20,7 @@ import { FOLLOW_ACTION_KEYS, followActionForKey, runFollowAction } from "@/lib/f
 import { railButtonPx } from "@/lib/follow-rail";
 import { requestSkill } from "@/lib/skill-runner";
 import { BUILTIN_SKILL_BY_ID } from "@/lib/skills";
+import { lockTarget } from "@/lib/target-actions";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 import { toast } from "@ados/web-shared/api/toast.ts";
 import { followPrompt, type FollowPromptAction } from "@ados/web-shared/hud/follow-prompt.ts";
@@ -55,8 +57,22 @@ export function FollowAwaitPrompt({ widthClass }: { widthClass: WidthClass }) {
     return opened;
   };
 
+  /** Lock the likely match the follow named, on its own track only. */
+  const confirm = async () => {
+    const box = fresh?.candidateBbox;
+    if (!box) return;
+    await lockTarget({
+      cameraId: box.cameraId,
+      trackId: fresh.candidateTrackId,
+      bbox: { x: box.x, y: box.y, width: box.w, height: box.h },
+      classLabel: "",
+      confidence: 0,
+      pickedAt: now,
+    });
+  };
+
   const run = (action: FollowPromptAction) => {
-    void runFollowAction(action, { put: putPluginConfig, flight, startPick, seq }).then((r) => {
+    void runFollowAction(action, { put: putPluginConfig, flight, startPick, confirm, seq }).then((r) => {
       if (!r.ok) toast.err(specText(`follow.prompt.action.${action}`), r.err);
     });
   };

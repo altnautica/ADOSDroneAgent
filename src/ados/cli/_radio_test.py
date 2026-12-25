@@ -35,7 +35,7 @@ def _read_kernel_log_tail() -> list[str]:
 def radio_test() -> None:
     _, status_data = _agent_http.request("GET", "/api/wfb")
     state = status_data.get("state")
-    if state == "absent" or state == "disabled":
+    if state == "absent":
         click.echo(
             click.style(
                 "No radio detected — plug in an RTL8812EU first.",

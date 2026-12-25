@@ -40,40 +40,62 @@ pub fn action_for(cmd: &str) -> Option<&'static str> {
         "placeclass_confined" => "place_class:confined",
         // "I rebalanced it": the pilot forgets the airframe it learned.
         "airframereset" => "airframe_reset",
+        // The operator hands the vehicle back to the swarm.
+        "swarmresume" => "swarm_resume",
         _ => return None,
     })
 }
 
-/// The live control mode from the nav hub's `pilot` kind, when fresh.
-fn live_control_mode(state: &AppState) -> Option<String> {
+/// What a fresh `pilot` kind says about who carries a command.
+struct LivePilot {
+    control_mode: String,
+    /// The pilot's `firmware` readiness item: it flies this flight controller.
+    firmware_ok: bool,
+}
+
+/// The pilot from the nav hub's `pilot` kind, when fresh.
+fn live_pilot(state: &AppState) -> Option<LivePilot> {
     let status = state.nav.status_body_for(None);
     let pilot = status.get("pilot")?;
     let age = pilot.get("age_ms").and_then(Value::as_u64)?;
     if age > STATE_FRESH_MS {
         return None;
     }
-    pilot
-        .get("data")?
-        .get("control_mode")?
-        .as_str()
-        .map(str::to_owned)
+    LivePilot::from_data(pilot.get("data")?)
 }
 
-/// Whether `action` goes to the pilot under the live control mode `mode`
-/// (`None`: no fresh pilot state). The flight primitives go only while the
-/// pilot owns motion (`ados`). A take-off (`launch`), the place class and the
-/// airframe reset go in every control mode, so long as the pilot is there:
-/// the pilot runs the take-off whoever flies after it, and the others are
-/// its ground settings.
-fn routes_to_pilot(action: &str, mode: Option<&str>) -> bool {
-    match mode {
-        None => false,
-        Some(m) => {
-            m == "ados"
-                || action == "launch"
-                || action == "airframe_reset"
-                || action.starts_with("place_class:")
-        }
+impl LivePilot {
+    fn from_data(data: &Value) -> Option<Self> {
+        let firmware_ok = data
+            .get("readiness")
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                items.iter().any(|i| {
+                    i.get("id").and_then(Value::as_str) == Some("firmware")
+                        && i.get("ok").and_then(Value::as_bool) == Some(true)
+                })
+            });
+        Some(Self {
+            control_mode: data.get("control_mode")?.as_str()?.to_owned(),
+            firmware_ok,
+        })
+    }
+}
+
+/// Whether `action` goes to the pilot (`None`: no fresh pilot state). The
+/// flight primitives go only while the pilot owns motion (`ados`). A take-off
+/// (`launch`) goes in every control mode, whoever flies after it, but only on
+/// a firmware the pilot flies: on any other the flight controller's own
+/// take-off stays reachable. The place class, the airframe reset and the swarm
+/// resume are the pilot's own, so they go to it in every control mode.
+fn routes_to_pilot(action: &str, pilot: Option<&LivePilot>) -> bool {
+    let Some(pilot) = pilot else {
+        return false;
+    };
+    match action {
+        "launch" => pilot.firmware_ok,
+        "airframe_reset" | "swarm_resume" => true,
+        _ => pilot.control_mode == "ados" || action.starts_with("place_class:"),
     }
 }
 
@@ -95,7 +117,7 @@ pub async fn via_pilot(
     args: Option<Value>,
 ) -> Option<Result<Json<CommandAnswer>, Response>> {
     let action = action_for(cmd)?;
-    if !routes_to_pilot(action, live_control_mode(state).as_deref()) {
+    if !routes_to_pilot(action, live_pilot(state).as_ref()) {
         return None;
     }
     let socket = state.paths.run_dir.join(ados_protocol::paths::PILOT_SOCK);
@@ -128,7 +150,9 @@ async fn send_action(
     action: &str,
     args: Option<Value>,
 ) -> std::io::Result<Value> {
-    let mut req = json!({"op": "action", "name": action, "src": "api", "id": "api"});
+    // No id: one connection carries one request and its answer, and the pilot
+    // takes a repeated id for the same press.
+    let mut req = json!({"op": "action", "name": action, "src": "api"});
     if let Some(args) = args {
         req["args"] = args;
     }
@@ -141,6 +165,17 @@ async fn send_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pilot(control_mode: &str, firmware_ok: bool) -> LivePilot {
+        LivePilot::from_data(&json!({
+            "control_mode": control_mode,
+            "readiness": [
+                {"id": "position", "ok": true},
+                {"id": "firmware", "ok": firmware_ok},
+            ],
+        }))
+        .expect("a pilot kind with a control mode")
+    }
 
     #[test]
     fn flight_primitives_map_to_pilot_actions() {
@@ -155,6 +190,7 @@ mod tests {
             Some("place_class:confined")
         );
         assert_eq!(action_for("airframereset"), Some("airframe_reset"));
+        assert_eq!(action_for("swarmresume"), Some("swarm_resume"));
         assert_eq!(action_for("mode"), None);
         assert_eq!(action_for("ekfsourceset"), None);
     }
@@ -162,8 +198,10 @@ mod tests {
     #[test]
     fn a_take_off_and_the_airframe_reset_reach_the_pilot_in_every_control_mode() {
         for mode in ["ados", "fc", "gcs"] {
-            assert!(routes_to_pilot("launch", Some(mode)), "{mode}");
-            assert!(routes_to_pilot("airframe_reset", Some(mode)), "{mode}");
+            let live = pilot(mode, true);
+            assert!(routes_to_pilot("launch", Some(&live)), "{mode}");
+            assert!(routes_to_pilot("airframe_reset", Some(&live)), "{mode}");
+            assert!(routes_to_pilot("swarm_resume", Some(&live)), "{mode}");
         }
         // No fresh pilot state: the raw path.
         assert!(!routes_to_pilot("launch", None));
@@ -175,17 +213,33 @@ mod tests {
     }
 
     #[test]
+    fn a_take_off_on_a_firmware_the_pilot_does_not_fly_stays_on_the_raw_path() {
+        for mode in ["ados", "fc_manual"] {
+            assert!(!routes_to_pilot("launch", Some(&pilot(mode, false))));
+        }
+        // No firmware item reported: not proven, so not the pilot's.
+        let unsaid = LivePilot::from_data(&json!({"control_mode": "ados"})).expect("pilot");
+        assert!(!routes_to_pilot("launch", Some(&unsaid)));
+        // The pilot's own settings still reach it, and it words the refusal.
+        assert!(routes_to_pilot(
+            "swarm_resume",
+            Some(&pilot("fc_manual", false))
+        ));
+    }
+
+    #[test]
     fn the_place_class_reaches_the_pilot_in_every_control_mode() {
         for mode in ["ados", "fc", "gcs"] {
+            let live = pilot(mode, true);
             assert!(
-                routes_to_pilot("place_class:confined", Some(mode)),
+                routes_to_pilot("place_class:confined", Some(&live)),
                 "{mode}"
             );
-            assert!(routes_to_pilot("place_class:open", Some(mode)), "{mode}");
+            assert!(routes_to_pilot("place_class:open", Some(&live)), "{mode}");
         }
         // A flight primitive only while the pilot owns motion.
-        assert!(routes_to_pilot("rth", Some("ados")));
-        assert!(!routes_to_pilot("rth", Some("fc")));
+        assert!(routes_to_pilot("rth", Some(&pilot("ados", true))));
+        assert!(!routes_to_pilot("rth", Some(&pilot("fc", true))));
         // No fresh pilot state: the raw path.
         assert!(!routes_to_pilot("place_class:open", None));
     }

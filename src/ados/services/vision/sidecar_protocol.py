@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import faulthandler
 import os
+import sys
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -59,6 +61,12 @@ OP_UNLOAD = "unload"
 # Response statuses.
 STATUS_OK = "ok"
 STATUS_ERROR = "error"
+
+# The longest a model may run on one frame, and take to load, before the
+# sidecar gives the device up for stuck. Shorter than the engine waits
+# (`RUN_TIMEOUT` and `LOAD_TIMEOUT` of its sidecar backend).
+RUN_DEADLINE_S = 2.0
+LOAD_DEADLINE_S = 15.0
 
 
 class ProtocolError(Exception):
@@ -446,11 +454,25 @@ class SidecarServer:
     Calls into the backend are serialised by one lock across every connection:
     the vendor runtimes are not thread-safe, and two clients must never run a
     load and an inference on the same runtime object at once.
+
+    A backend call that outlives its deadline ends the process: the device or
+    its runtime is stuck, nothing else frees it, and the service manager starts
+    a fresh sidecar, which the engine loads its models into again.
     """
 
-    def __init__(self, socket_path: str, backend: Backend, log: Any) -> None:
+    def __init__(
+        self,
+        socket_path: str,
+        backend: Backend,
+        log: Any,
+        *,
+        run_deadline_s: float = RUN_DEADLINE_S,
+        load_deadline_s: float = LOAD_DEADLINE_S,
+    ) -> None:
         self._socket_path = socket_path
         self._backend = backend
+        self._run_deadline_s = run_deadline_s
+        self._load_deadline_s = load_deadline_s
         self._backend_lock = threading.Lock()
         self._log = log
         self._server: asyncio.AbstractServer | None = None
@@ -525,8 +547,18 @@ class SidecarServer:
             return error_response(f"backend error: {exc}")
 
     def _call_locked(self, call: Any, req: Any) -> dict[str, Any]:
+        limit = (
+            self._load_deadline_s if isinstance(req, LoadModelRequest) else self._run_deadline_s
+        )
         with self._backend_lock:
-            result: dict[str, Any] = call(req)
+            # A stuck vendor call cannot be cancelled, and may hold the
+            # interpreter lock: this timer runs in a C thread and ends the
+            # process with every thread's stack on stderr.
+            faulthandler.dump_traceback_later(limit, exit=True, file=sys.__stderr__)
+            try:
+                result: dict[str, Any] = call(req)
+            finally:
+                faulthandler.cancel_dump_traceback_later()
             return result
 
     async def _safe_write(

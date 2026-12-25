@@ -123,6 +123,18 @@ export interface SetupReport {
   snapshots: SetupSnapshot[];
 }
 
+export const REVERT_STATES = ["writing", "restarting", "done", "failed"] as const;
+export type RevertState = (typeof REVERT_STATES)[number];
+
+/** A snapshot restore: the parameters written back, the flight controller
+ *  restarted, every value checked. `failed` names the parameters that did
+ *  not take their saved value. */
+export interface SetupRevert {
+  snapshot: string;
+  state: RevertState;
+  failed: string[];
+}
+
 export type VehicleClass = "multirotor" | "fixedwing" | "vtol";
 
 /** The whole `GET /api/v1/fc-setup` body for the connected FC. */
@@ -135,6 +147,9 @@ export interface SetupStatus {
   running: { wizard: string; step: string } | null;
   wizards: Wizard[];
   report: SetupReport | null;
+  /** The parameter snapshot being restored, or how the last restore ended;
+   *  null without one. */
+  revert: SetupRevert | null;
 }
 
 /** One `WS /api/v1/fc-setup/stream` frame. */

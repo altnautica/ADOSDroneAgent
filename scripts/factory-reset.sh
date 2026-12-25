@@ -42,9 +42,11 @@ if [ "${1:-}" != "--force" ]; then
     fi
 fi
 
-# Stop the supervisor first so it cannot restart what is stopped next, then
-# every agent unit, so no service rewrites a credential while it is wiped.
-systemctl stop ados-supervisor 2>/dev/null || true
+# Stop the agent as a whole first, supervisor included, so nothing restarts what
+# is stopped next, then
+# every unit outside that group, so no service rewrites a credential while it is
+# wiped.
+systemctl stop ados.target 2>/dev/null || true
 systemctl stop 'ados-*.service' 2>/dev/null || true
 
 # The last two steps can end the session this runs in; finish anyway.

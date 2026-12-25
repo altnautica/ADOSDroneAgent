@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn a_key_reads_its_text_and_an_unknown_key_reads_as_itself() {
-        assert_eq!(spec_text("agl.source.home", &[]), "HOME");
+        assert_eq!(spec_text("agl.source.ekf", &[]), "HOME");
         assert_eq!(spec_text("no.such.key", &[]), "no.such.key");
         assert!(has_spec_text("pilot.link_loss_action.rth"));
         assert!(!has_spec_text("pilot.link_loss_action."));

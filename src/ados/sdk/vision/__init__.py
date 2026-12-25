@@ -54,6 +54,7 @@ from ados.sdk.vision._ring import _map_ring as _map_ring
 from ados.sdk.vision._ring import _MappedRing as _MappedRing
 from ados.sdk.vision._ring import _RingResolver as _RingResolver
 from ados.sdk.vision._ring import _shm_dir as _shm_dir
+from ados.sdk.vision.camera_pose import CameraPose
 from ados.sdk.vision.client import VisionClient
 from ados.sdk.vision.detections import (
     BoundingBox,
@@ -104,6 +105,7 @@ __all__ = [
     "Keypoint",
     "Detection",
     "DetectionBatch",
+    "CameraPose",
     "Pose",
     "Odometry",
     "VisionClient",

@@ -70,19 +70,34 @@ export function isRelayed(t: VehicleState | null): boolean {
   return t?.telemetry_source === "relayed";
 }
 
-/** The home point after this sample: captured at the disarmed→armed edge
- *  (where the autopilot sets home) when the sample has a position fix, kept
- *  otherwise. */
+/**
+ * The home point after this sample. The flight controller's own home, when the
+ * agent sends it, is the answer. Without one, the position at an observed
+ * disarmed→armed edge (where the autopilot sets home) is; a vehicle first seen
+ * armed, or armed again after a telemetry gap, may be far from where it armed,
+ * so it moves nothing. `prevArmed` is the arm state of a live sample just
+ * before this one, null when there was none.
+ */
 export function nextHome(
   prevHome: HomePoint | null,
-  wasArmed: boolean,
+  prevArmed: boolean | null,
+  live: boolean,
   t: VehicleState | null,
 ): HomePoint | null {
-  const armed = t?.armed === true;
+  const { lat_e7, lon_e7 } = t?.home ?? {};
+  if (typeof lat_e7 === "number" && typeof lon_e7 === "number" && (lat_e7 !== 0 || lon_e7 !== 0)) {
+    const lat = lat_e7 / 1e7;
+    const lon = lon_e7 / 1e7;
+    return prevHome?.lat === lat && prevHome.lon === lon ? prevHome : { lat, lon };
+  }
   const lat = t?.position?.lat;
   const lon = t?.position?.lon;
-  if (armed && !wasArmed && Number.isFinite(lat) && Number.isFinite(lon) && !(lat === 0 && lon === 0)) {
-    return { lat: lat as number, lon: lon as number };
+  if (
+    live && t?.armed === true && prevArmed === false &&
+    typeof lat === "number" && typeof lon === "number" &&
+    Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0)
+  ) {
+    return { lat, lon };
   }
   return prevHome;
 }
@@ -111,7 +126,6 @@ export function nextArmedSince(
 export function startFlightTelemetryPoll(): () => void {
   let lastStamp: string | null = null;
   let lastStampMovedAt = 0;
-  let wasArmed = false;
 
   const stop = pollLoop(
     async (signal) => {
@@ -125,9 +139,9 @@ export function startFlightTelemetryPoll(): () => void {
         }
         const msSinceStampMoved = stamp == null ? null : nowMs - lastStampMovedAt;
         const prev = useFlightStore.getState();
-        const home = nextHome(prev.home, wasArmed, telemetry);
-        wasArmed = telemetry.armed === true;
         const live = isLive(telemetry, msSinceStampMoved);
+        const followsLive = prev.lastLiveAt !== null && nowMs - prev.lastLiveAt < LIVE_FRESH_MS;
+        const home = nextHome(prev.home, followsLive ? prev.armedAtLastLive : null, live, telemetry);
         useFlightStore.setState({
           telemetry,
           stale: false,

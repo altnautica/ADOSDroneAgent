@@ -78,7 +78,9 @@ use tower::Service;
 use ados_protocol::ipc::OperatorListener;
 use ados_protocol::logd::IngestFrame;
 #[cfg(unix)]
-use ados_protocol::pairing_posture::{classify_caller, CallerClass};
+use ados_protocol::node_host::host_is_own;
+#[cfg(unix)]
+use ados_protocol::pairing_posture::{classify_caller, Arrival, FORWARDED_HEADERS};
 
 use crate::writer::ControlMsg;
 
@@ -106,15 +108,11 @@ struct EdgeAuth {
     unauth_rate: Arc<PeerRateLimiter>,
 }
 
-/// Where a LAN-edge request came from: the TCP peer and the local address it
-/// reached. Attached to every request on the TCP listener so the auth layer can
+/// How a LAN-edge connection arrived. Attached to every request on the TCP listener so the auth layer can
 /// classify the caller; the Unix listener attaches none.
 #[cfg(unix)]
 #[derive(Clone, Copy, Debug)]
-struct TcpPeer {
-    peer: std::net::IpAddr,
-    local: Option<std::net::IpAddr>,
-}
+struct TcpPeer(Arrival);
 
 /// Build the `/v1` Router for a given app state. The same Router is served on
 /// both edges; the auth/rate-limit layer is added per edge by the caller.
@@ -182,24 +180,40 @@ async fn tcp_edge(State(edge): State<EdgeAuth>, request: Request, next: Next) ->
         .get("X-ADOS-Key")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
-    // Who is calling, from the accepted socket and the forwarding headers. A
-    // request with no recorded peer cannot be placed and is treated as remote.
-    let peer = request.extensions().get::<TcpPeer>().copied();
-    let caller = match peer {
-        Some(p) => classify_caller(
-            Some(p.peer),
-            p.local,
-            |h| request.headers().contains_key(h),
-            &ados_protocol::tailnet::own_tailnet_addrs(),
-        ),
-        None => CallerClass::Remote,
-    };
+    // Who is calling, from the accepted socket and the forwarding and origin
+    // headers. A request with no recorded peer cannot be placed and is treated
+    // as remote.
+    let arrival = request
+        .extensions()
+        .get::<TcpPeer>()
+        .map_or_else(Arrival::default, |p| p.0);
+    let headers = request.headers();
+    // A name that is not this node's is a page using a DNS record somebody else
+    // controls to read the logs. A forwarded request keeps the name its proxy was
+    // reached by, and is remote below.
+    let hosts = headers.get_all(axum::http::header::HOST);
+    if !FORWARDED_HEADERS.iter().any(|h| headers.contains_key(*h))
+        && !host_is_own(hosts.iter().map(|h| h.as_bytes()), arrival.local)
+    {
+        let body = serde_json::json!({
+            "error": {
+                "code": "wrong_host",
+                "message": "this name does not belong to this device"
+            }
+        });
+        return (StatusCode::MISDIRECTED_REQUEST, Json(body)).into_response();
+    }
+    let caller = classify_caller(
+        &arrival,
+        |h| headers.get(h).map(|v| v.as_bytes()),
+        &ados_protocol::tailnet::own_tailnet_addrs(),
+    );
     if !edge.pairing.authorize(&path, caller, presented.as_deref()) {
         // A request with no recorded peer shares one bucket under the
         // unspecified address rather than escaping the per-peer limit.
-        let ip = peer.map_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), |p| {
-            p.peer
-        });
+        let ip = arrival
+            .peer
+            .unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
         if !edge.unauth_rate.check(ip) {
             return rate_limited();
         }
@@ -414,10 +428,7 @@ async fn serve_tcp(listener: TcpListener, app: Router, stop: oneshot::Receiver<(
                 match accepted {
                     Ok((stream, peer)) => {
                         let app = app.clone();
-                        let tcp_peer = TcpPeer {
-                            peer: peer.ip(),
-                            local: stream.local_addr().ok().map(|a| a.ip()),
-                        };
+                        let tcp_peer = TcpPeer(Arrival::new(peer, stream.local_addr().ok()));
                         tokio::spawn(serve_conn(TokioIo::new(stream), app, Some(tcp_peer)));
                     }
                     Err(e) => {

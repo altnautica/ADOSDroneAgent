@@ -3,7 +3,8 @@
 use super::*;
 
 impl FcConnection {
-    /// Open the configured (or discovered) transport. A configured port that
+    /// Open the transport `mavlink.source` names (see
+    /// [`MavlinkConfig::fc_target`]). A configured target that
     /// starts with `tcp:` or `udp:` opens a network MAVLink transport; otherwise
     /// the serial discovery + baud-probe path runs. Returns the read/write halves
     /// plus the port label and (serial only) baud on success, and records in
@@ -39,14 +40,14 @@ impl FcConnection {
 
         // SITL / network transport: detected from the configured connection
         // string, never from serial discovery (baud is not meaningful here).
-        let configured = self.cfg.serial_port.trim();
+        let configured = self.cfg.fc_target();
         if let Some(spec) = parse_net_spec(configured) {
             return self.open_net(spec).await;
         }
 
         let candidates = self.without_lidar(self.candidate_ports()).await;
         // A configured baud skips the probe.
-        if self.cfg.baud_rate != 0 && !self.cfg.serial_port.is_empty() {
+        if self.cfg.baud_rate != 0 && !configured.is_empty() {
             for cand in candidates {
                 if let Some(stream) = open_serial(&cand.name, self.cfg.baud_rate) {
                     return Some(split_serial(stream, cand.name, self.cfg.baud_rate));
@@ -241,16 +242,17 @@ impl FcConnection {
     pub(super) fn candidate_ports(&self) -> Vec<FcCandidate> {
         let crsf_pins = self.crsf_pins();
         let is_crsf = |port: &str| crsf_pins.iter().any(|pin| same_device(port, pin));
-        if !self.cfg.serial_port.is_empty() {
-            if is_crsf(&self.cfg.serial_port) {
+        let configured = self.cfg.fc_target();
+        if !configured.is_empty() {
+            if is_crsf(configured) {
                 tracing::warn!(
-                    port = %self.cfg.serial_port,
+                    port = %configured,
                     "fc_serial_port_is_the_pinned_crsf_device_no_fc_candidates"
                 );
                 return Vec::new();
             }
             return vec![FcCandidate {
-                name: self.cfg.serial_port.clone(),
+                name: configured.to_string(),
                 usb: None,
             }];
         }

@@ -126,20 +126,32 @@ function unverifiedWord(reason: string | null): NavQuality {
   }
 }
 
+/** The Navigation reasons that make a degraded pose unverified, as the pilot
+ *  counts them (`position_check.rs`, `UNVERIFYING_DEGRADED_REASONS`), beside
+ *  any `imu_feed*`. Any other (a corridor flown on good flow, a map warming
+ *  up, a scan that matched nothing) is routine: the pilot flies on, and so
+ *  does the chip. */
+const UNVERIFYING_REASONS: Record<string, true> = {
+  corridor_unmeasured: true,
+  flow_disagrees: true,
+  ekf_flow_disagree: true,
+  heading_unconfirmed: true,
+};
+
 function extRow(flags: number, nav: NavState | null, activeSet: 1 | 2 | 3): NavSourceResult {
-  const h = nav?.extnavHealth ?? null;
-  // A reason from Navigation on a degraded or lost pose says why the
-  // position cannot be trusted: never just "DEGRADED".
-  const why = nav?.healthReason ?? null;
-  if (why !== null && (h === "degraded" || h === "lost")) {
-    return { kind: "ext", quality: unverifiedWord(why), tone: "crit", activeSet };
+  const row = (quality: NavQuality, tone: NavTone): NavSourceResult => ({ kind: "ext", quality, tone, activeSet });
+  // No Navigation to ask (another companion sends the pose): the flags speak.
+  if (nav === null) {
+    return flags & (EKF_FLAG.POS_H_ABS | EKF_FLAG.POS_H_REL) ? row("good", "good") : row("noFix", "crit");
   }
-  if (h === "good") return { kind: "ext", quality: "good", tone: "good", activeSet };
-  if (h === "degraded") return { kind: "ext", quality: "degraded", tone: "warn", activeSet };
-  if (h === "lost") return { kind: "ext", quality: "lost", tone: "crit", activeSet };
-  return flags & (EKF_FLAG.POS_H_ABS | EKF_FLAG.POS_H_REL)
-    ? { kind: "ext", quality: "good", tone: "good", activeSet }
-    : { kind: "ext", quality: "noFix", tone: "crit", activeSet };
+  if (nav.extnavHealth === "good") return row("good", "good");
+  const why = nav.healthReason;
+  if (why !== null && (UNVERIFYING_REASONS[why] === true || why.startsWith("imu_feed"))) {
+    return row(unverifiedWord(why), "crit");
+  }
+  // Navigation reporting no health has no pose: the EKF's flags only say it
+  // has not given up on the last one yet.
+  return nav.extnavHealth === "degraded" ? row("degraded", "warn") : row("lost", "crit");
 }
 
 function flowRow(flags: number, activeSet: 1 | 2 | 3): NavSourceResult {
@@ -180,7 +192,7 @@ function resolveSourceRow(input: NavSourceInput): NavSourceResult {
   if (f & EKF_FLAG.POS_H_ABS && (input.gps?.fixType ?? 0) >= 3) {
     return gpsRow(f, input.gps, activeSet);
   }
-  if (input.nav?.mode === "external_nav" && input.nav.extnavHealth !== null) {
+  if (input.nav?.mode === "external_nav") {
     return extRow(f, input.nav, activeSet);
   }
   if (f & EKF_FLAG.POS_H_REL) return extRow(f, input.nav, activeSet);

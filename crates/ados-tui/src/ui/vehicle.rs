@@ -7,10 +7,11 @@
 //! `POST /api/command`, which hands them to the pilot in ADOS control. While
 //! a fresh, disarmed pilot's airframe balance check fails, `b` ("I rebalanced
 //! it") asks the pilot to forget the airframe it learned (`airframereset`).
+//! While this node is in a swarm, `S` stops the swarm.
 
 use std::time::Instant;
 
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::Rect;
 use ratatui::text::Span;
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
@@ -28,7 +29,9 @@ use crate::model::mission_stall::{pilot_refusal_text, stall_view, StallAction};
 use crate::model::route_check::other_place_class;
 use crate::model::skill_detail::{skill_detail_from_state, skill_state_topic};
 use crate::model::spec_text::spec_text;
+use crate::model::swarm_stop::SWARM_NEIGHBORS_PATH;
 use crate::model::vehicle::{is_msp, Batteries, FcIdent, Telemetry, VehicleHistory};
+use crate::overlay::{OverlayResult, Ret};
 use crate::poll::{ResourceId, Sub};
 use crate::toast::ToastKind;
 use crate::worker::{Purpose, Reply};
@@ -44,8 +47,9 @@ mod pilot;
 mod read;
 mod readings;
 mod sensor_rows;
+mod swarm;
+mod trends;
 
-use chart::{line_chart, Trace};
 use read::Read;
 
 /// What the Vehicle tab shows for an MSP flight controller.
@@ -85,6 +89,7 @@ pub struct VehicleTab {
     seen: Option<Seen>,
     /// Whether the gimbal takes rate commands; `None` while unknown.
     gimbal: Option<bool>,
+    swarm: swarm::SwarmPanel,
 }
 
 impl VehicleTab {
@@ -114,45 +119,16 @@ impl VehicleTab {
             .as_ref()
             .is_some_and(|d| !d.detecting.is_empty())
     }
-
-    fn charts(&self, f: &mut Frame, area: Rect, core: &Core) {
-        let t = &core.theme;
-        let cols = Layout::horizontal([Constraint::Ratio(1, 4); 4]).split(area);
-        let title = |name: &str, v: Option<f64>, unit: &str| match v {
-            Some(v) => format!("{name} {v:.1} {unit}"),
-            None => name.to_string(),
-        };
-        let h = &self.hist;
-        let specs = [
-            (title("Altitude", h.alt.last(), "m"), &h.alt, t.accent()),
-            (title("Voltage", h.volts.last(), "V"), &h.volts, t.success()),
-            (title("Current", h.amps.last(), "A"), &h.amps, t.warning()),
-            (title("Remaining", h.pct.last(), "%"), &h.pct, t.info()),
-        ];
-        for ((name, ring, color), rect) in specs.into_iter().zip(cols.iter()) {
-            line_chart(
-                f,
-                *rect,
-                core,
-                &name,
-                "-2m",
-                &[Trace {
-                    name: "",
-                    ring,
-                    color,
-                }],
-            );
-        }
-    }
 }
 
 impl Tab for VehicleTab {
     fn ctx(&self, core: &Core) -> Vec<Ctx> {
-        let mut ctx = match self.fresh_stall(core).map(|s| s.kind.as_str()) {
+        let mut ctx = self.swarm.ctx();
+        ctx.extend(match self.fresh_stall(core).map(|s| s.kind.as_str()) {
             Some("return") => vec![Ctx::Page(PageKeys::ReturnStall)],
             Some(_) => vec![Ctx::Page(PageKeys::Stall)],
             None => Vec::new(),
-        };
+        });
         if self.place_offered(core).is_some() {
             ctx.push(Ctx::Page(PageKeys::Place));
         }
@@ -170,6 +146,7 @@ impl Tab for VehicleTab {
             Sub::every_ms(ResourceId::NavStatus, NAV_STATUS_PATH, 500),
             Sub::every_ms(ResourceId::VisionStatus, VISION_STATUS_PATH, 1000),
             Sub::every_ms(ResourceId::GimbalRate, GIMBAL_RATE_PATH, 10_000),
+            Sub::every_ms(ResourceId::SwarmNeighbors, SWARM_NEIGHBORS_PATH, 1000),
         ];
         // The newest batch only while a detector runs: with none running the
         // engine publishes nothing, and each read waits out its timeout on
@@ -204,6 +181,7 @@ impl Tab for VehicleTab {
             .filter(|s| s.error.is_none())
             .and_then(|s| s.value.as_ref());
         match id {
+            ResourceId::SwarmNeighbors => return self.swarm.on_read(core),
             ResourceId::VisionStatus => {
                 self.detection = good.and_then(Detection::from_status);
                 // A stopped detector's last count is not a current one.
@@ -320,6 +298,9 @@ impl Tab for VehicleTab {
     }
 
     fn on_command(&mut self, core: &mut Core, cmd: Command) -> bool {
+        if let Some(done) = self.swarm.on_command(core, cmd) {
+            return done;
+        }
         if cmd == Command::PlaceClass {
             // Only a fresh pilot that reports itself disarmed is asked.
             let Some(current) = self.place_offered(core) else {
@@ -351,7 +332,14 @@ impl Tab for VehicleTab {
         offered
     }
 
+    fn on_overlay(&mut self, core: &mut Core, ret: Ret, result: OverlayResult) {
+        self.swarm.on_overlay(core, &ret, &result);
+    }
+
     fn on_reply(&mut self, core: &mut Core, reply: Reply) {
+        if self.swarm.on_reply(core, &reply) {
+            return;
+        }
         let Purpose::Page {
             tag: STALL_TAG | PLACE_TAG | AIRFRAME_TAG,
             data,
@@ -398,7 +386,8 @@ impl Tab for VehicleTab {
         let hidden = self.hidden(core);
         let hidden = hidden.as_deref();
         let apart = layout::alerts_apart(area.width);
-        let pilot_rows = self.pilot_lines(core, apart);
+        let mut pilot_rows = self.pilot_lines(core, apart);
+        pilot_rows.extend(self.swarm.rows(core));
         let alert_rows = apart.then(|| {
             let alerts = self.alerts(core);
             pilot::alert_rows(core, &alerts, self.airframe_reset_offered(core))

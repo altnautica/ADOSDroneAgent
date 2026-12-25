@@ -234,3 +234,61 @@ fn sensorhub_transport_explicit_reads_only_named_transports() {
     assert!(!sensorhub_transport_explicit("tcp: "));
     assert!(!sensorhub_transport_explicit(""));
 }
+
+#[test]
+fn links_dropped_names_the_link_units_and_touches_nothing() {
+    let etc = tempfile::tempdir().unwrap();
+    let dropped =
+        |launchd, old: &Value, new: &Value| links_dropped_on(launchd, old, new, etc.path());
+    let off = crsf(json!({"enabled": false}));
+    let on = crsf(json!({"enabled": true, "device": "/dev/ttyACM1"}));
+    assert_eq!(
+        dropped(None, &off, &on),
+        ["ados-crsf.service", "ados-mavlink.service"]
+    );
+    assert!(!etc.path().join("crsf-enabled").exists(), "a dry run");
+
+    // `reset-failed` clears a record; only the restart and the stop count.
+    let hotspot = |on: bool| json!({"network": {"hotspot": {"enabled": on}}});
+    let marker = etc.path().join("hotspot-enabled");
+    std::fs::write(&marker, b"").unwrap();
+    assert_eq!(
+        dropped(None, &hotspot(true), &hotspot(false)),
+        ["ados-hostapd.service", "ados-dnsmasq-gs.service"]
+    );
+    assert!(marker.exists(), "a dry run");
+    std::fs::remove_file(&marker).unwrap();
+
+    let shared = |on: bool| json!({"host": {"share_on_lan": on}});
+    assert_eq!(
+        dropped(None, &shared(false), &shared(true)),
+        ["ados-mediamtx-gs.service"]
+    );
+    // On a Mac only the control front restarts, which carries no link.
+    assert!(dropped(Some(501), &shared(false), &shared(true)).is_empty());
+
+    let lora = json!({"lora": {"enabled": true}});
+    assert!(dropped(None, &json!({}), &lora).is_empty());
+}
+
+#[test]
+fn a_link_unit_is_known_by_either_service_managers_name() {
+    let router = Some("ados-mavlink.service");
+    assert_eq!(link_unit(None, "ados-mavlink.service"), router);
+    assert_eq!(link_unit(Some(501), "gui/501/co.ados.mavlink"), router);
+    assert_eq!(link_unit(Some(501), "gui/501/co.ados.control"), None);
+    assert_eq!(link_unit(None, "cloudflared"), None);
+}
+
+/// systemd refuses to reset a unit it has not loaded; that undoes nothing.
+#[test]
+fn a_refused_reset_is_not_a_failure() {
+    let etc = tempfile::tempdir().unwrap();
+    std::fs::write(etc.path().join("hotspot-enabled"), b"").unwrap();
+    let hotspot = |on: bool| json!({"network": {"hotspot": {"enabled": on}}});
+    let no_reset = |_: &str, args: &[&str]| !args.contains(&"reset-failed");
+    let report = apply(&hotspot(true), &hotspot(false), etc.path(), &no_reset);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    let report = apply(&hotspot(false), &hotspot(true), etc.path(), &|_, _| false);
+    assert_eq!(report.failures.len(), 2, "{:?}", report.failures);
+}

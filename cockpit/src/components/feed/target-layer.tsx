@@ -34,6 +34,7 @@ import { Menu, type MenuItem } from "@/components/ui/menu";
 import { useElementSize } from "@/hooks/use-element-size";
 import { useDetectionLease } from "@/hooks/use-detection-lease";
 import { useNow } from "@/hooks/use-now";
+import { useShownDesignation } from "@/hooks/use-shown-designation";
 import { useSkillContext } from "@/hooks/use-skill-context";
 import { CHROME_TOKENS } from "@/lib/chrome-tokens";
 import { Z, type WidthClass } from "@/lib/cockpit-layout";
@@ -41,9 +42,8 @@ import { computeRenderedRect, pickActiveBatch } from "@/lib/overlay-geometry";
 import { detectorNotice } from "@/lib/detection-lease";
 import { renderProfile } from "@/lib/render-profile";
 import { resolveSkillState } from "@/lib/skills";
-import { lockTarget, releaseTarget, runTargetAction, skillForConfigKey } from "@/lib/target-actions";
+import { pickTarget, releaseTarget, runTargetAction, skillForConfigKey, type CameraPick } from "@/lib/target-actions";
 import {
-  designatedFor,
   isDesignated,
   isVideoLost,
   nextGhost,
@@ -58,6 +58,7 @@ import { BoxEaser } from "@/lib/box-easer";
 import type { SmoothBox } from "@ados/web-shared/hud/box-smoothing.ts";
 import { cycleFocus, dragAccepted, dragFrameBox, dragScreenRect, dragStarted, DOUBLE_CLICK_MS, focusOrder } from "@ados/web-shared/hud/target-interaction.ts";
 import { layoutTargets, tagFontPx, type GhostSample, type GlyphLayout, type Point } from "@ados/web-shared/hud/target-layout.ts";
+import { pickFromBox } from "@ados/web-shared/hud/target-pick.ts";
 import {
   resolveTargets,
   type LastFollowRect,
@@ -93,6 +94,8 @@ const SMOOTHED: Partial<Record<TargetKind, true>> = {
 interface MenuState {
   anchor: { left: number; top: number; bottom: number };
   detection: TargetDetection;
+  /** When it opened (epoch ms): the age of the pick made from it. */
+  at: number;
 }
 
 export interface TargetLayerProps {
@@ -111,6 +114,9 @@ export interface TargetLayerProps {
   pip?: boolean;
   /** Hold this node's detection lease on the camera while mounted. */
   holdDetection?: boolean;
+  /** Whether this camera's field of view and mount pitch are set; null when
+   *  the roster does not say. */
+  calibrated?: boolean | null;
 }
 
 export function TargetLayer({
@@ -123,6 +129,7 @@ export function TargetLayer({
   cameraYawOffsetDeg,
   pip = false,
   holdDetection = false,
+  calibrated = null,
 }: TargetLayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chromeScale = useChromeScale();
@@ -148,6 +155,7 @@ export function TargetLayer({
   const fresh = stage !== "hidden" ? picked : null;
   const input = targetInputFor(multiStream, cameraId, fresh);
   const camera = input.cameraId ?? cameraId ?? "main";
+  const shown = useShownDesignation(camera);
   const videoLost = isVideoLost(videoState, demo);
   const detector = useDetectionLease(cameraId ?? "main", holdDetection);
   const notice = videoLost ? null : detectorNotice(detector);
@@ -258,7 +266,7 @@ export function TargetLayer({
     const d = g.item.detection;
     if (!d) return;
     const r = el.getBoundingClientRect();
-    setMenu({ anchor: { left: r.left, top: r.top, bottom: r.bottom }, detection: d });
+    setMenu({ anchor: { left: r.left, top: r.top, bottom: r.bottom }, detection: d, at: Date.now() });
   };
 
   const order = focusOrder(layouts);
@@ -317,45 +325,50 @@ export function TargetLayer({
   const finishDrag = () => {
     if (drag?.live && frameW > 0 && frameH > 0) {
       const box = dragFrameBox(dragScreenRect(drag.a, drag.b), rendered, frameW, frameH);
-      if (dragAccepted(box, frameW, frameH)) void lockTarget(camera, box);
+      if (dragAccepted(box, frameW, frameH)) {
+        void pickTarget({ ...pickFromBox(box, input.batch?.detections ?? []), cameraId: camera, pickedAt: Date.now() });
+      }
     }
     cancelDrag();
   };
 
-  const designatedDet = menu ? isDesignated(designated, camera, menu.detection) : false;
+  const designatedDet = menu ? isDesignated(shown, camera, menu.detection) : false;
   const menuItems: MenuItem[] = menu
     ? targetMenuEntries(menu.detection, designatedDet, extensions, (pluginId, configKey) => {
         const skill = skillForConfigKey(pluginId, configKey);
         return skill ? resolveSkillState(skill, ctx).enabled : true;
       }).map((entry): MenuItem => {
         const d = menu.detection;
-        const ref = designatedFor(camera, d);
+        const pick: CameraPick | null = d.bbox
+          ? {
+              cameraId: camera,
+              trackId: d.trackId ?? null,
+              bbox: d.bbox,
+              classLabel: d.classLabel,
+              confidence: d.confidence,
+              pickedAt: menu.at,
+            }
+          : null;
         if (entry.kind === "lock") {
           return {
             label: specText("target.lock"),
             icon: Lock,
-            enabled: ref !== null,
+            enabled: pick !== null,
             onSelect: () => {
-              if (ref) void lockTarget(camera, ref.bbox, { classLabel: d.classLabel, confidence: d.confidence, trackId: ref.trackId });
+              if (pick) void pickTarget(pick);
             },
           };
         }
         if (entry.kind === "release") {
-          return { label: specText("target.release"), icon: LockOpen, onSelect: () => void releaseTarget(ctx) };
+          return { label: specText("target.release"), icon: LockOpen, onSelect: () => void releaseTarget() };
         }
         const a = entry.action;
         return {
           label: a.label,
           icon: a.designate ? Crosshair : Puzzle,
-          enabled: ref !== null,
+          enabled: pick !== null,
           onSelect: () => {
-            if (ref) {
-              void runTargetAction(
-                a,
-                { cameraId: camera, bbox: ref.bbox, classLabel: d.classLabel, confidence: d.confidence, trackId: ref.trackId },
-                ctx,
-              );
-            }
+            if (pick) void runTargetAction(a, pick, ctx, calibrated);
           },
         };
       })
