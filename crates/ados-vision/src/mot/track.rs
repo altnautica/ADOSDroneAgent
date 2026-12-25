@@ -23,7 +23,7 @@ pub(super) struct Track {
     pub kf: ImageKf,
     /// This frame's predicted box.
     pub pred: Box4,
-    /// Consecutive frames with a measurement.
+    /// Measurements in a row, over the frames that looked at it.
     pub hits: u32,
     pub born_s: f64,
     pub last_seen_s: f64,
@@ -39,6 +39,9 @@ pub(super) struct Track {
     pub feat_n: u32,
     /// The detection index this track took on the current frame.
     pub det: Option<usize>,
+    /// A frame has gone by since the last measurement on which the detector
+    /// did not look where the track is: its box is only a prediction.
+    pub unwatched: bool,
     /// Marked for removal at the end of the frame.
     pub removed: bool,
 }
@@ -66,6 +69,7 @@ impl Track {
             feat: [0.0; FEAT_DIM],
             feat_n: 0,
             det: None,
+            unwatched: false,
             removed: false,
         }
     }
@@ -102,6 +106,7 @@ impl Track {
         self.kf_at_obs = self.kf;
         self.last_obs = b;
         self.last_seen_s = t;
+        self.unwatched = false;
         self.push_history(b.center());
         if let Some(p) = world {
             match &mut self.world {

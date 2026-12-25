@@ -276,16 +276,21 @@ fn dnsmasq_conf_is_byte_exact_with_0644_mode() {
     m.ensure_passphrase();
     m.write_config().unwrap();
 
-    let expected = "# ADOS Ground Station DHCP for wlan0\n\
+    let leases = ados_protocol::paths::run_path("dnsmasq-gs.leases");
+    let expected = format!(
+        "# ADOS Ground Station DHCP for wlan0\n\
 interface=wlan0\n\
 bind-interfaces\n\
 except-interface=lo\n\
 dhcp-range=192.168.4.10,192.168.4.100,12h\n\
 dhcp-option=3,192.168.4.1\n\
 dhcp-option=6,192.168.4.1\n\
+dhcp-leasefile={}\n\
 domain-needed\n\
 bogus-priv\n\
-no-resolv\n";
+no-resolv\n",
+        leases.display()
+    );
     let body = std::fs::read_to_string(dir.path().join("dnsmasq-gs.conf")).unwrap();
     assert_eq!(body, expected);
     let mode = std::fs::metadata(dir.path().join("dnsmasq-gs.conf"))

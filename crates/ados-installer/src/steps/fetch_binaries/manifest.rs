@@ -245,7 +245,8 @@ fn sidecar(path: &Path, ext: &str) -> PathBuf {
 mod tests {
     use super::*;
     use crate::binaries::{self, PREBUILT};
-    use crate::steps::fetch_binaries::tests::{fake_elf, sha256_sidecar_body};
+    use crate::rollback::transaction::Transaction;
+    use crate::steps::fetch_binaries::artifact_tests::{fake_elf, sha256_sidecar_body};
     use crate::steps::fetch_binaries::{base_or_default, install_one_at, AssetSource};
     use ados_term::progress::ProgressSink;
 
@@ -342,7 +343,6 @@ mod tests {
     fn asset_sha_mismatch_refused() {
         let root = tempfile::tempdir().unwrap();
         let dst = tempfile::tempdir().unwrap();
-        let scratch = tempfile::tempdir().unwrap();
         let video = PREBUILT.iter().find(|b| b.service == "ados-video").unwrap();
 
         // The release holds aarch64 bytes WITH a matching per-asset sidecar, so
@@ -372,9 +372,9 @@ mod tests {
             host_arch: "aarch64",
         };
         let err = install_one_at(
+            &mut Transaction::at(dst.path()),
             video,
             &dest,
-            scratch.path(),
             &ProgressSink::default(),
             &source,
         )

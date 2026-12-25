@@ -410,7 +410,6 @@ fn every_strict_sandbox_path_exists_before_its_unit_starts() {
         "/etc/systemd/system",
         "/sys/class/net",
         "/tmp",
-        "/var/lock",
         "/etc/ados",
         "/etc/ados/peripherals",
         "/run/ados",

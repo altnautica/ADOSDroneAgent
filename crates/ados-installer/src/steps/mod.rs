@@ -10,11 +10,12 @@
 //! The dependency chain (→ means "must run after"):
 //!
 //! ```text
-//!   preflight ── purge_residue, legacy_nat (independent, optional)
-//!       │
+//!   preflight ── upgrade_recovery (undo a run that never ended)
+//!       │      └─ purge_residue, legacy_nat (independent, optional)
 //!      deps
-//!       ├── venv_agent ── config_identity ─┐
-//!       ├── fetch_binaries ────────────────┤
+//!       ├── release_probe ── upgrade_open
+//!       │                        ├── venv_agent ── config_identity ─┐
+//!       │                        └── fetch_binaries ────────────────┤
 //!       └── dkms (optional)                │
 //!                                          │
 //!              systemd  ←── fetch_binaries + config_identity
@@ -22,7 +23,7 @@
 //!               start  ←── systemd + fetch_binaries
 //!                 │
 //!               health
-//!                 │
+//!                 ├── upgrade_commit
 //!             extensions (optional)
 //! ```
 
@@ -58,6 +59,7 @@ pub mod systemd;
 pub mod tailscale;
 pub mod tile_pack;
 pub mod ui_bundles;
+pub mod upgrade;
 pub mod venv_agent;
 pub mod watchdog;
 pub mod wfb_ng;
@@ -70,6 +72,9 @@ pub mod wifi_join;
 pub fn full_install_chain() -> Vec<Box<dyn Step>> {
     vec![
         Box::new(preflight::Preflight),
+        // Before anything else changes the node: an upgrade that was killed
+        // part-way is taken back to the build it started from.
+        Box::new(upgrade::Recover),
         Box::new(purge_residue::PurgeResidue),
         Box::new(legacy_nat::LegacyNat),
         Box::new(deps::Deps),
@@ -84,17 +89,24 @@ pub fn full_install_chain() -> Vec<Box<dyn Step>> {
         // Right after the packages land, before the venv / fetched binaries /
         // DKMS build ask for space: the downloaded .debs have no further use.
         Box::new(apt_reclaim::AptReclaim),
+        // The last two steps before the installed agent is touched: the release
+        // is there, and the installed build is saved.
+        Box::new(fetch_binaries::ReleaseProbe),
+        Box::new(upgrade::Open),
         Box::new(venv_agent::VenvAgent),
-        Box::new(npu_provision::NpuProvision),
-        Box::new(wfb_ng::WfbNg),
-        Box::new(fetch_binaries::FetchBinaries),
-        Box::new(radiod::Radiod),
-        Box::new(dkms::Dkms),
         Box::new(config_identity::ConfigIdentity),
         // Right after the config exists and before `systemd`/`start` bring any
         // unit up: migration is an install-time action, never a per-process
         // boot action, and no unit has loaded config yet at this point.
         Box::new(config_migrate::ConfigMigrate),
+        // After both and before `fetch_binaries`: it merges the vision
+        // settings into the written config, and the fetch picks the vision
+        // build by them.
+        Box::new(npu_provision::NpuProvision),
+        Box::new(wfb_ng::WfbNg),
+        Box::new(fetch_binaries::FetchBinaries),
+        Box::new(radiod::Radiod),
+        Box::new(dkms::Dkms),
         Box::new(network_mac_pin::NetworkMacPin),
         Box::new(wifi_join::WifiJoin),
         Box::new(rtl_regulatory::RtlRegulatory),
@@ -110,6 +122,7 @@ pub fn full_install_chain() -> Vec<Box<dyn Step>> {
         Box::new(systemd::Systemd),
         Box::new(start::Start),
         Box::new(health::Health),
+        Box::new(upgrade::Commit),
         // After health, so the plugin host (its sockets and its loopback guard)
         // and the control surface are up before the Reconstruct extension is
         // installed and enabled against them.
@@ -144,11 +157,23 @@ mod tests {
     fn full_chain_orders_cleanly() {
         let steps = full_install_chain();
         let order = topo_order(&steps).expect("the install chain must be a valid DAG");
-        assert_eq!(order.len(), 33);
+        assert_eq!(order.len(), 37);
 
         let pos = |id: &str| order.iter().position(|x| x == id).unwrap();
         // Spot-check the load-bearing edges.
         assert!(pos("preflight") < pos("deps"));
+        // The armed check covers the restart a recovery ends in, and nothing
+        // changes the node before the recovery is done.
+        assert_eq!(pos("preflight"), 0);
+        assert_eq!(pos("upgrade_recovery"), 1);
+        // The release is proven and the installed build saved before the agent
+        // package or any binary is replaced, and the transaction closes the
+        // moment the new build is healthy.
+        assert!(pos("deps") < pos("release_probe"));
+        assert!(pos("release_probe") < pos("upgrade_open"));
+        assert!(pos("upgrade_open") < pos("venv_agent"));
+        assert!(pos("upgrade_open") < pos("fetch_binaries"));
+        assert_eq!(pos("upgrade_commit"), pos("health") + 1);
         // The chrony drop-in is written once chrony itself may be installed.
         assert!(pos("deps") < pos("chrony_ados"));
         // The apt reclaim runs after the packages are installed and before the
@@ -167,6 +192,13 @@ mod tests {
         // The NPU runtime provisioning installs its wheel into the agent venv,
         // so it must run after the venv exists.
         assert!(pos("venv_agent") < pos("npu_provision"));
+        // It merges its settings into the node's config, so the config must be
+        // written first: a config it created itself would be left alone as an
+        // existing one, without the node's name, profile and region. The
+        // vision build is then fetched for the backend it chose.
+        assert!(pos("config_identity") < pos("npu_provision"));
+        assert!(pos("config_migrate") < pos("npu_provision"));
+        assert!(pos("npu_provision") < pos("fetch_binaries"));
         // The MAC pin runs after config (machine-id + /etc/ados exist) and
         // after the config migration, so interface-named overrides are already
         // translated to adapter keys before the reconcile sweeps stale links.
@@ -239,8 +271,8 @@ mod tests {
     /// A `--ref` pin is resolved in two places that must stay in this order: the
     /// venv step checks the source tree out at that revision and expands an
     /// abbreviated pin to its full object name against the clone's own object
-    /// store, and the binary fetch then addresses `rev-<full sha>`. Both declare
-    /// only `deps`, so nothing but the insertion order in
+    /// store, and the binary fetch then addresses `rev-<full sha>`. Neither
+    /// requires the other, so nothing but the insertion order in
     /// [`full_install_chain`] keeps them this way round — swap them and a
     /// pinned install with an abbreviated `--ref` asks GitHub for a release tag
     /// no commit prefix can name, which 404s every binary while the error blames

@@ -1,6 +1,6 @@
 [Unit]
 Description=ADOS I2C status OLED (ground-station profile)
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Read the agent's local REST API once it is up so the very first frame carries
 # real status. Best-effort: the renderer falls back to a placeholder when the
 # API is not answering yet, so this is an ordering hint, not a hard dependency.

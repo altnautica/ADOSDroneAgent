@@ -147,7 +147,7 @@ mod tests {
     #[test]
     fn returns_in_the_field_of_view_become_references_and_the_rest_do_not() {
         let map = DenseMap::new(4, 4, (0..16).map(|i| i as f32).collect()).unwrap();
-        let proj = CameraGeometry::default().projector(1.0);
+        let proj = CameraGeometry::fixed(70.0, 0.0).projector(1.0);
         // Bins every 10° all round: only those within ±35° of the nose are seen.
         let ranges: Vec<f32> = (0..36).map(|k| if k == 1 { 0.1 } else { 5.0 }).collect();
         let r = collect(
@@ -177,11 +177,7 @@ mod tests {
     #[test]
     fn a_belly_camera_takes_the_rangefinder_spot() {
         let map = DenseMap::new(2, 2, vec![0.1, 0.2, 0.3, 0.4]).unwrap();
-        let proj = CameraGeometry {
-            hfov_deg: 90.0,
-            pitch_down_deg: 90.0,
-        }
-        .projector(1.0);
+        let proj = CameraGeometry::fixed(90.0, 90.0).projector(1.0);
         let r = collect(
             &map,
             &proj,
@@ -198,11 +194,7 @@ mod tests {
     #[test]
     fn the_ground_below_gives_a_forward_camera_references_down_its_lower_image() {
         let map = DenseMap::new(4, 4, vec![1.0; 16]).unwrap();
-        let proj = CameraGeometry {
-            hfov_deg: 87.0,
-            pitch_down_deg: 15.0,
-        }
-        .projector(16.0 / 9.0);
+        let proj = CameraGeometry::fixed(87.0, 15.0).projector(16.0 / 9.0);
         let level = Ranging {
             scan: None,
             down_m: Some(4.0),

@@ -1,7 +1,7 @@
 [Unit]
 Description=ADOS Plugin Host
 After=ados-mavlink.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Keeps a box whose binary has not landed yet inactive rather than
 # restart-looping: with Restart=always and no start limit below, a missing
 # ExecStart target would exit 203/EXEC every few seconds forever. Condition*
@@ -45,6 +45,5 @@ SyslogIdentifier=ados-plugin-host
 
 [Install]
 # The native host owns the per-plugin sockets, so a routine install enables this
-# unit. Wanted by the supervisor (which it is PartOf) so the supervisor pulls it
-# up and a supervisor restart cycles it with the rest of the set.
+# unit. Wanted by the supervisor, so a boot that starts the supervisor starts it.
 WantedBy=ados-supervisor.service

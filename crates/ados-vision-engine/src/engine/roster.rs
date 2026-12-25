@@ -1,6 +1,6 @@
 //! What the engine knows of the camera roster: the cameras it is configured
-//! to capture, and each camera's `cameras[]` mount, stamped on its frames and
-//! detection batches.
+//! to capture, each camera's `cameras[]` mount, stamped on its frames, and
+//! where the camera pointed at a frame's exposure, stamped on its batches.
 
 use std::collections::HashMap;
 
@@ -53,17 +53,33 @@ impl VisionEngine {
             .unwrap_or_default()
     }
 
+    /// Stamp a batch a plugin published with where its camera pointed, whatever
+    /// the plugin claimed. A camera fixed to the airframe points the same way
+    /// at any time, so a batch timed on another machine's clock (a node that
+    /// detected on the video) is stamped with where it points now; a gimballed
+    /// one is stamped only at an exposure this host's clock can name.
+    pub fn stamp_camera_pose(&self, batch: &mut DetectionBatch) {
+        let exposed_ns = u64::try_from(batch.ts_ms).map_or(0, |ms| ms.saturating_mul(1_000_000));
+        batch.camera_pose = self
+            .camera_poses
+            .at(&batch.camera_id, exposed_ns)
+            .or_else(|| {
+                self.camera_poses
+                    .at(&batch.camera_id, ados_protocol::framebus::mono_ns())
+                    .filter(|p| !p.gimbal)
+            });
+    }
+
     /// The `vision.detection` batch of `model_id`'s `detections` on the frame
     /// `desc` names: the frame's capture times (host monotonic, and the
-    /// simulation clock for a simulated frame) and its camera's configured
-    /// mount.
+    /// simulation clock for a simulated frame) and where its camera pointed
+    /// when the frame was exposed.
     pub fn detection_batch(
         &self,
         model_id: &str,
         desc: &FrameDescriptor,
         detections: Vec<Detection>,
     ) -> DetectionBatch {
-        let mount = self.camera_mount(&desc.camera_id);
         DetectionBatch {
             v: VISION_DETECTION_VERSION,
             model_id: model_id.to_string(),
@@ -74,8 +90,7 @@ impl VisionEngine {
                 .ts_sensor_ns
                 .filter(|_| desc.timebase == TIMEBASE_SIM)
                 .map(|ns| (ns / 1_000_000) as i64),
-            hfov_deg: mount.fov_deg,
-            mount_pitch_deg: mount.mount_pitch_deg,
+            camera_pose: self.camera_pose_at(desc),
             // The vision frame's pixel size the boxes are in, so the overlay
             // scales to it.
             frame_width: desc.width,
@@ -86,3 +101,7 @@ impl VisionEngine {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "roster_tests.rs"]
+mod tests;

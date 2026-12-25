@@ -156,13 +156,6 @@ pub struct ServiceSpec {
     pub failure_times: VecDeque<Instant>,
     /// Last monitor-driven retry of a parked service (cooldown bound).
     pub last_retry_at: Option<Instant>,
-    /// Set when the adoption sweep promoted this row: the unit was brought up
-    /// by the installer (its `start --no-block` kick, or `WantedBy=` the
-    /// `multi-user.target`), not by this process. Sticky for the life of the
-    /// process, because systemd's restart of a dead unit does not change what
-    /// brings the unit up. Shutdown leaves an adopted unit to the service
-    /// manager (see `Supervisor::stop`).
-    pub adopted: bool,
 }
 
 impl ServiceSpec {
@@ -177,7 +170,6 @@ impl ServiceSpec {
             state: ServiceState::Stopped,
             failure_times: VecDeque::new(),
             last_retry_at: None,
-            adopted: false,
         }
     }
 

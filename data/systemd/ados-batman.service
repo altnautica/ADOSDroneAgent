@@ -4,7 +4,7 @@ Description=ADOS batman-adv local wireless mesh (ground-station mesh role)
 # lands instead of exiting 203/EXEC every RestartSec.
 ConditionFileIsExecutable=/opt/ados/bin/ados-groundlink
 After=systemd-networkd.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Runs only for the `relay` and `receiver` roles. The supervisor writes
 # /etc/ados/mesh/role on every transition and at boot; on a direct node the
 # bring-up exits 0 (never restarted), keeping the unit inactive.

@@ -96,9 +96,20 @@ impl Supervisor {
             }
         }
 
-        // Start the radio unit this node owns: the drone TX plane, or a direct
-        // ground station's receive plane.
-        if crate::hardware::has_wfb_adapter() {
+        self.start_radio_units(crate::hardware::has_wfb_adapter())
+            .await;
+    }
+
+    /// Start the radio unit this node owns when its adapter is present: the
+    /// drone TX plane, or a direct ground station's receive plane. The
+    /// userspace driver comes up first where the config selects it, whether or
+    /// not the adapter is plugged in yet: it is what finds the adapter, and the
+    /// radio unit has none to open until the driver's socket is there.
+    pub(super) async fn start_radio_units(&mut self, adapter_present: bool) {
+        if self.config.radio_driver_wanted {
+            self.start_service(RADIO_DRIVER_UNIT).await;
+        }
+        if adapter_present {
             if let Some(unit) = self.radio_unit() {
                 self.start_service(unit).await;
             }

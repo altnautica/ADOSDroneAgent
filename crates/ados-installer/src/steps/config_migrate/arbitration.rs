@@ -5,13 +5,11 @@
 //! station arbitrates between its injectors, so it gains the key when the
 //! config does not set it at all; an explicit value is the operator's and is
 //! kept. The edit is line-level, so comments and layout survive, and it runs
-//! under the shared config lock with a bounded wait.
+//! through the shared config writer, which waits for its lock with a bound.
 
-use std::fs::File;
 use std::path::Path;
-use std::time::{Duration, Instant};
 
-use super::{LOCK_RETRY, LOCK_WAIT_ATTEMPTS};
+use ados_config::store::update_config_text;
 
 const KEY: &str = "injector_arbitration:";
 
@@ -102,56 +100,21 @@ pub fn apply_to_body(body: &str, profile: &str) -> Option<String> {
     Some(joined)
 }
 
-/// Take the exclusive config lock, retrying [`LOCK_WAIT_ATTEMPTS`] times
-/// [`LOCK_RETRY`] apart. The lock releases when the returned file drops.
-pub(super) fn acquire_lock(lock_path: &Path) -> Result<File, String> {
-    if let Some(parent) = lock_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(lock_path)
-        .map_err(|e| e.to_string())?;
-    let deadline = Instant::now() + LOCK_RETRY * LOCK_WAIT_ATTEMPTS;
-    loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(file),
-            Err(std::fs::TryLockError::WouldBlock) => {
-                if Instant::now() >= deadline {
-                    return Err(format!(
-                        "config lock {} held for {}s",
-                        lock_path.display(),
-                        (LOCK_RETRY * LOCK_WAIT_ATTEMPTS).as_secs()
-                    ));
-                }
-                std::thread::sleep(LOCK_RETRY.min(Duration::from_millis(250)));
-            }
-            Err(std::fs::TryLockError::Error(e)) => return Err(e.to_string()),
-        }
-    }
-}
-
-/// Apply the policy for `profile` to the config at `config`, under the lock at
-/// `lock_path`. `Ok(true)` when the file changed; an absent config is left
+/// Apply the policy for `profile` to the config at `config`, through the shared
+/// config writer. `Ok(true)` when the file changed; an absent config is left
 /// alone.
-pub fn apply_policy(config: &Path, lock_path: &Path, profile: &str) -> Result<bool, String> {
-    if !config.is_file() {
-        return Ok(false);
+pub fn apply_policy(config: &Path, profile: &str) -> Result<bool, String> {
+    let changed = update_config_text(config, |body| {
+        Ok(body.and_then(|b| apply_to_body(b, profile)))
+    })
+    .map_err(|e| e.to_string())?;
+    if changed {
+        tracing::info!(
+            profile,
+            "applied the injector arbitration policy to the config"
+        );
     }
-    let _lock = acquire_lock(lock_path)?;
-    let body = std::fs::read_to_string(config).map_err(|e| e.to_string())?;
-    let Some(updated) = apply_to_body(&body, profile) else {
-        return Ok(false);
-    };
-    crate::env::write_atomic_durable(config, updated.as_bytes(), Some(0o600))
-        .map_err(|e| e.to_string())?;
-    tracing::info!(
-        profile,
-        "applied the injector arbitration policy to the config"
-    );
-    Ok(true)
+    Ok(changed)
 }
 
 #[cfg(test)]
@@ -222,11 +185,11 @@ mod tests {
             .unwrap();
         holder.lock().unwrap();
         let release = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(std::time::Duration::from_millis(300));
             drop(holder);
         });
 
-        assert_eq!(apply_policy(&config, &lock, "drone"), Ok(true));
+        assert_eq!(apply_policy(&config, "drone"), Ok(true));
         release.join().unwrap();
         assert!(!std::fs::read_to_string(&config)
             .unwrap()

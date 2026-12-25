@@ -3,15 +3,20 @@ Description=ADOS WFB-ng Link Manager
 # Its binary is profile-specific and fetched best-effort: skip cleanly until it
 # lands instead of exiting 203/EXEC every RestartSec.
 ConditionFileIsExecutable=/opt/ados/bin/ados-radio
-After=ados-mavlink.service
-PartOf=ados-supervisor.service
+# The driver comes up first where the node uses one: the radio has no adapter
+# until its socket is there.
+After=ados-mavlink.service ados-radiod.service
+PartOf=ados.target
 StartLimitIntervalSec=0
 
 [Service]
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are
 # observable per unit (the slice sets MemoryAccounting=yes).
 Slice=ados.slice
-Type=simple
+# Pings only while its loops keep passing, so a process that is up with a stuck
+# loop is restarted too.
+Type=notify
+WatchdogSec=30
 # The native radio transmit plane. The install verifies the binary is present
 # before this unit starts (a missing binary fails the install health gate), so
 # a normal boot runs it directly. There is no packaged fallback — the Python
@@ -31,12 +36,17 @@ ReadWritePaths=/var/ados /run/ados /dev /etc/ados
 # The original 30M cap was sized for the bare manager + wfb_tx subprocess.
 # Adding the hop supervisor (band scanner, control-port broadcaster) plus
 # the bitrate controller pushes steady-state memory past 29M, which puts
-# the cgroup into hard reclaim and stalls the asyncio loop — the periodic
+# the cgroup into hard reclaim and stalls its loops: the periodic
 # hop timer effectively stops firing because allocations queue. 96M gives
 # the supervisor's iw-scan output (~one channel-survey buffer) plus the
 # control-port broadcaster headroom without inviting unbounded growth.
 MemoryMax=96M
-CPUQuota=25%
+# A weight, not a quota: a quota stops the process for the rest of the period
+# once it is used up, whatever the box has to spare.
+CPUWeight=400
+# The last to be killed when the box runs out of memory: a lost picture is
+# recoverable in flight, a lost command link is not.
+OOMScoreAdjust=-500
 
 StandardOutput=journal
 StandardError=journal

@@ -36,10 +36,11 @@ use ados_protocol::framebus::BoundingBox;
 use ados_protocol::vision_status::DetectorBatchStatus;
 
 use super::batch_times::{BatchStats, BatchTimes};
+use super::passes::Found;
 use super::*;
 
 pub(super) mod window;
-pub(super) use window::{crop_to_frame, crop_window, merge_crop};
+pub(super) use window::{crop_to_frame, crop_window, merge_crop, searched, CROP_DUPLICATE_IOU};
 
 /// How early a whole-frame pass counts as due: half a 30 fps frame, as the
 /// detector's own pace (`perception_scheduler`).
@@ -303,7 +304,7 @@ impl VisionEngine {
         desc: &FrameDescriptor,
         frame: &[u8],
         pass: &CropPass,
-    ) -> Result<(Vec<Detection>, f32, Option<crate::backend::StageTimes>)> {
+    ) -> Result<(Found, f32, Option<crate::backend::StageTimes>)> {
         let p = self
             .run_pass(
                 &pass.model_id,
@@ -319,15 +320,22 @@ impl VisionEngine {
             self.record_timing(&p.key, p.latency_ms, now_ms).await;
         }
         let (iw, ih) = pass.input;
-        let found = crop_to_frame(
-            p.result?,
-            &pass.window,
-            desc.width,
-            desc.height,
-            iw,
-            ih,
-            &pass.class,
-        );
+        let in_frame = |boxes| {
+            crop_to_frame(
+                boxes,
+                &pass.window,
+                desc.width,
+                desc.height,
+                iw,
+                ih,
+                &pass.class,
+            )
+        };
+        let raw = p.result?;
+        let found = Found {
+            detections: in_frame(raw.detections),
+            weak: in_frame(raw.weak),
+        };
         let mut state = self.batch_state();
         let c = &mut state
             .cameras
@@ -335,7 +343,7 @@ impl VisionEngine {
             .or_default()
             .counts;
         c.runs += 1;
-        c.hits += u64::from(!found.is_empty());
+        c.hits += u64::from(!found.detections.is_empty());
         Ok((found, p.latency_ms, p.stages))
     }
 

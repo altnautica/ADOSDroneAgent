@@ -6,7 +6,7 @@
 //!   2. atomic 0600 write to the role's canonical key (`tx.key`/`rx.key`);
 //!   3. blake2b-8 fingerprint of the peer-public half (16 hex chars);
 //!   4. persist `video.wfb.{paired_with_device_id,paired_at,auto_pair_enabled}`
-//!      (+ the `ground_station.*` mirror on GS) under an flock + atomic rewrite;
+//!      (+ the `ground_station.*` mirror on GS) through `ados_config::store`;
 //!   5. drop the setup-complete sentinel; restart the normal wfb unit.
 //!
 //! Three invariants the Python comments call out, preserved here:
@@ -14,14 +14,14 @@
 //!     never gated on `peer_device_id` (a local bind carries no device-id;
 //!     gating left every local bind armed → the next boot re-bound and wiped the
 //!     fresh key → pairings evaporated across reboot);
-//!   - the config rewrite is flock-serialised + atomic + 0600 + euid-0 so a
-//!     non-locked writer racing a GCS PUT cannot silently lose a write;
+//!   - the config rewrite goes through the shared config writer
+//!     (`ados_config::store`), so racing another writer never loses a write;
 //!   - the key write is atomic (unique temp + fsync + chmod + rename + dir fsync).
 
 use std::path::Path;
 use std::sync::Arc;
 
-use ados_protocol::sidecar::write_atomic;
+use ados_config::store::{section, section_path, update_config};
 
 use serde_norway::{Mapping, Value};
 
@@ -86,40 +86,6 @@ pub fn read_public_fingerprint(path: &Path) -> Result<String, String> {
     })
 }
 
-/// Load the config mapping for a WRITE, distinguishing an absent file (a fresh
-/// start — Ok(empty)) from a present-but-unparseable one (Err). A present file
-/// that will not parse must NEVER be overwritten: a load-then-write over it would
-/// silently drop every existing key (WFB pairing, `agent.profile`, network). The
-/// caller aborts the write on Err rather than clobbering.
-fn try_load_config_mapping(path: &Path) -> Result<Mapping, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Mapping::new()),
-        Err(e) => return Err(format!("read failed: {e}")),
-    };
-    if text.trim().is_empty() {
-        return Ok(Mapping::new());
-    }
-    match serde_norway::from_str::<Value>(&text) {
-        Ok(Value::Mapping(m)) => Ok(m),
-        Ok(Value::Null) => Ok(Mapping::new()),
-        Ok(_) => Err("config root is not a mapping".to_string()),
-        Err(e) => Err(format!("config yaml is unparseable: {e}")),
-    }
-}
-
-/// Get (materialising if absent) the nested mapping at `key`, replacing a
-/// non-mapping value the way `_get_section` does.
-fn ensure_map<'a>(parent: &'a mut Mapping, key: &str) -> &'a mut Mapping {
-    let section = parent.entry(key.into()).or_insert(Value::Null);
-    if !section.is_mapping() {
-        *section = Value::Mapping(Mapping::new());
-    }
-    section
-        .as_mapping_mut()
-        .expect("the section was just made a mapping")
-}
-
 fn set_str(map: &mut Mapping, key: &str, val: &str) {
     map.insert(
         Value::String(key.to_string()),
@@ -153,7 +119,7 @@ pub fn apply_pair_fields(
             .flatten()
     });
     {
-        let wfb = ensure_map(ensure_map(root, "video"), "wfb");
+        let wfb = section_path(root, &["video", "wfb"]);
         match peer_device_id {
             Some(id) => set_str(wfb, "paired_with_device_id", id),
             None => {
@@ -178,7 +144,7 @@ pub fn apply_pair_fields(
     }
 
     if role == BindRole::Gs {
-        let gs = ensure_map(root, "ground_station");
+        let gs = section(root, "ground_station");
         match peer_device_id {
             Some(id) => {
                 set_str(gs, "paired_drone_id", id);
@@ -197,40 +163,17 @@ pub fn apply_pair_fields(
     }
 }
 
-/// flock guard for the config rewrite (Linux only).
-#[cfg(target_os = "linux")]
-fn acquire_config_lock(lock_path: &Path) -> Option<nix::fcntl::Flock<std::fs::File>> {
-    use std::os::unix::fs::OpenOptionsExt;
-    if let Some(parent) = lock_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        // The lock file is a flock target only; never truncate it (matches the
-        // Python `O_CREAT | O_WRONLY` open with no `O_TRUNC`).
-        .truncate(false)
-        .mode(0o600)
-        .open(lock_path)
-        .ok()?;
-    // Losing the lock is worse than racing (the rename is still atomic), so a
-    // failed lock falls through to the write with no guard — matches Python.
-    nix::fcntl::Flock::lock(file, nix::fcntl::FlockArg::LockExclusive).ok()
-}
-
-/// Load → mutate → atomically rewrite the config, serialised by an flock and
-/// gated on euid 0 (the file is 0600 root). Returns false (no write) for a
-/// non-root caller on Linux, matching `_save_config_dict`.
+/// Merge the pair state into the config document. False when nothing could be
+/// written (the reason is logged).
 pub fn persist_pair_state(
     config_path: &Path,
-    lock_path: &Path,
     role: BindRole,
     peer_device_id: Option<&str>,
     paired_at: Option<&str>,
     auto_pair_enabled: Option<bool>,
     fleet: Option<FleetIdentity>,
 ) -> bool {
-    rewrite_config(config_path, lock_path, |root| {
+    rewrite_config(config_path, |root| {
         apply_pair_fields(
             root,
             role,
@@ -245,7 +188,7 @@ pub fn persist_pair_state(
 /// Write the fleet addressing a ground station issued into
 /// `video.wfb.fleet_id` / `fleet_slot`. Pure.
 pub fn apply_fleet_fields(root: &mut Mapping, fleet: FleetIdentity) {
-    let wfb = ensure_map(ensure_map(root, "video"), "wfb");
+    let wfb = section_path(root, &["video", "wfb"]);
     wfb.insert(
         Value::String("fleet_id".to_string()),
         Value::Number(fleet.fleet_id.into()),
@@ -309,58 +252,22 @@ pub fn unissued_drone_fleet(root: &Mapping) -> Option<FleetIdentity> {
     })
 }
 
-/// Persist only the fleet addressing, under the same lock, root gate and
-/// atomic rewrite as [`persist_pair_state`].
-pub fn persist_fleet(config_path: &Path, lock_path: &Path, fleet: FleetIdentity) -> bool {
-    rewrite_config(config_path, lock_path, |root| {
-        apply_fleet_fields(root, fleet)
-    })
+/// Persist only the fleet addressing, the way [`persist_pair_state`] does.
+pub fn persist_fleet(config_path: &Path, fleet: FleetIdentity) -> bool {
+    rewrite_config(config_path, |root| apply_fleet_fields(root, fleet))
 }
 
-/// Load → `mutate` → atomically rewrite the config, serialised by an flock and
-/// gated on euid 0 (the file is 0600 root). False (no write) for a non-root
-/// caller on Linux or a present config that will not parse.
-fn rewrite_config(config_path: &Path, lock_path: &Path, mutate: impl FnOnce(&mut Mapping)) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        if !nix::unistd::geteuid().is_root() {
-            tracing::error!(
-                path = %config_path.display(),
-                euid = nix::unistd::geteuid().as_raw(),
-                "config_write_requires_root"
-            );
-            return false;
-        }
+/// Apply `mutate` through the shared config writer. False (logged, nothing
+/// written) when the document cannot be locked, read, parsed or written.
+fn rewrite_config(config_path: &Path, mutate: impl FnOnce(&mut Mapping)) -> bool {
+    let written = update_config(config_path, |root| {
+        mutate(root);
+        Ok(())
+    });
+    if let Err(e) = &written {
+        tracing::error!(error = %e, "config_write_failed");
     }
-
-    #[cfg(target_os = "linux")]
-    let _lock = acquire_config_lock(lock_path);
-    #[cfg(not(target_os = "linux"))]
-    let _ = lock_path;
-
-    let mut root = match try_load_config_mapping(config_path) {
-        Ok(m) => m,
-        Err(e) => {
-            tracing::error!(error = %e, path = %config_path.display(), "config_write_aborted_unparseable");
-            return false;
-        }
-    };
-    mutate(&mut root);
-
-    let body = match serde_norway::to_string(&Value::Mapping(root)) {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::error!(error = %e, path = %config_path.display(), "config_write_failed");
-            return false;
-        }
-    };
-    match write_atomic(config_path, body.as_bytes(), 0o600) {
-        Ok(()) => true,
-        Err(e) => {
-            tracing::error!(error = %e, path = %config_path.display(), "config_write_failed");
-            false
-        }
-    }
+    written.is_ok()
 }
 
 /// Persist an inbound 64-byte key file + pair state and prompt the normal wfb

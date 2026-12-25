@@ -7,6 +7,7 @@ use ados_term::progress::ProgressSink;
 
 use crate::ctx::Ctx;
 use crate::env;
+use crate::steps::fetch_binaries::plan_sources;
 
 use super::args::{
     git_checkout_detached_args, git_clone_args, git_deepen_args, git_fetch_rev_args,
@@ -160,6 +161,12 @@ pub(super) fn install_agent_edge(ctx: &mut Ctx) -> anyhow::Result<PathBuf> {
                 // place in the install that holds a git object store, and this
                 // step runs before `fetch_binaries`.
                 ctx.rev = Some(full);
+                // An abbreviated pin could not be probed before now. The
+                // installed package is still the old one.
+                if let Err(msg) = plan_sources(ctx, "venv_agent") {
+                    let _ = std::fs::remove_dir_all(&staging);
+                    anyhow::bail!(msg);
+                }
             }
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&staging);

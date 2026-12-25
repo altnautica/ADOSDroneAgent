@@ -1000,46 +1000,38 @@ async fn a_unit_the_installer_started_is_adopted_and_then_death_detected() {
     );
 }
 
+/// The replacement process after a crash finds the whole agent running, since
+/// nothing is `PartOf=` the supervisor. A `stop` or `restart` from it would
+/// drop the flight-controller link and the radio of an aircraft in the air;
+/// starts are safe, because starting an active unit does nothing.
 #[tokio::test(start_paused = true)]
-async fn shutdown_leaves_an_adopted_unit_to_the_service_manager() {
-    // Regression: `systemctl restart ados-supervisor` restarts every
-    // `PartOf=` unit, then this process's shutdown ran `systemctl stop` on
-    // every Running row, adopted ones included. The replacement process
-    // starts only its own rows and adopts only active ones, so ados-control
-    // (the operator's :8080) stayed down until someone started it by hand.
+async fn a_supervisor_that_comes_back_leaves_the_running_units_alone() {
+    let tmp = tempfile::tempdir().unwrap();
     let pm = Arc::new(MockProcessManager::new());
-    let bind = Arc::new(BindOrchestrator::new());
-    let mut sup = Supervisor::with_process_manager(cfg("drone"), bind, pm.clone());
-    assert!(sup.start_service("ados-mavlink").await);
-    sup.reconcile_services().await;
-    let adopted: Vec<&str> = sup
-        .services
-        .iter()
-        .filter(|s| s.adopted)
-        .map(|s| s.name)
-        .collect();
-    assert!(adopted.contains(&"ados-control"), "adopted={adopted:?}");
-
-    // Every unit reports stopped, so each tier's stop wait returns at once.
-    pm.deactivate_all();
-    sup.stop().await;
+    let (mut sup, _) = startup_gates::drone_with_capture_fixture(tmp.path(), pm.clone());
+    sup.start().await;
+    for _ in 0..3 {
+        sup.reconcile_services().await;
+        tokio::time::advance(Duration::from_secs(5)).await;
+    }
 
     let calls = pm.calls();
-    assert!(
-        calls.contains(&"stop:ados-mavlink".to_string()),
-        "a row this process started must still be torn down; calls={calls:?}"
-    );
-    for name in adopted {
-        assert!(
-            !calls.contains(&format!("stop:{name}")),
-            "shutdown stopped {name}, a unit systemd brings up and cycles; calls={calls:?}"
-        );
-    }
+    let disruptive: Vec<&String> = calls
+        .iter()
+        .filter(|c| {
+            ["stop:", "restart:", "try_restart:"]
+                .iter()
+                .any(|v| c.starts_with(v))
+        })
+        .collect();
+    assert!(disruptive.is_empty(), "{disruptive:?}");
+    let i = sup.index_of("ados-mavlink").unwrap();
+    assert_eq!(sup.services[i].state, ServiceState::Running);
 }
 
 #[tokio::test(start_paused = true)]
 async fn nothing_is_restarted_while_systemd_cycles_the_supervisor() {
-    // `systemctl stop|restart ados-supervisor` stops every PartOf= unit in
+    // Stopping or restarting `ados.target` stops every unit of the agent in
     // the same transaction, before this process gets SIGTERM. Read as deaths,
     // those stops were auto-restarted: after a `stop` the control front
     // outlived the supervisor, and a restart queued behind the supervisor's
@@ -1074,22 +1066,6 @@ async fn nothing_is_restarted_while_systemd_cycles_the_supervisor() {
             "{name}'s stop by the supervisor's own cycle was counted as a failure"
         );
     }
-
-    // The same transaction already restarts every PartOf= unit before the
-    // SIGTERM lands. A `systemctl stop` from the shutdown path then hits the
-    // fresh instance (ados-vision died in ExecStartPre and stayed failed) and
-    // costs every other unit a second start.
-    let before_stop = pm.calls().len();
-    sup.stop().await;
-    let stops: Vec<String> = pm.calls()[before_stop..]
-        .iter()
-        .filter(|c| c.starts_with("stop:"))
-        .cloned()
-        .collect();
-    assert!(
-        stops.is_empty(),
-        "shutdown stopped units systemd is already cycling; stops={stops:?}"
-    );
 }
 
 #[tokio::test(start_paused = true)]

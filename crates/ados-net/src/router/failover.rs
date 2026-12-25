@@ -149,31 +149,6 @@ pub fn validate_priority(priority_list: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Pick the next viable uplink below the current one. First tries strictly
-/// lower-priority entries below the current uplink; if none are available,
-/// falls back to any available uplink that is not the current one. Returns
-/// `None` when the current uplink is the only available option. Mirrors
-/// `failover.select_failover_target`.
-pub fn select_failover_target(
-    priority: &[String],
-    available: &[String],
-    current: Option<&str>,
-) -> Option<String> {
-    if let Some(cur) = current {
-        if let Some(current_idx) = priority.iter().position(|p| p == cur) {
-            for candidate in &priority[current_idx + 1..] {
-                if available.iter().any(|a| a == candidate) {
-                    return Some(candidate.clone());
-                }
-            }
-        }
-    }
-    available
-        .iter()
-        .find(|u| Some(u.as_str()) != current)
-        .cloned()
-}
-
 /// Return available uplinks ranked above the current one. Mirrors
 /// `failover.select_higher_priority`.
 pub fn select_higher_priority(
@@ -353,32 +328,6 @@ mod tests {
         let mixed = dir.path().join("mixed.json");
         std::fs::write(&mixed, br#"{"priority": ["eth0", 7]}"#).unwrap();
         assert_eq!(load_priority(&mixed), default_priority());
-    }
-
-    #[test]
-    fn select_failover_target_walks_below_then_falls_back() {
-        let prio = default_priority();
-        // From eth0 with wlan0_client + wwan0 available → next below is wlan0_client.
-        assert_eq!(
-            select_failover_target(&prio, &s(&["wlan0_client", "wwan0"]), Some("eth0")),
-            Some("wlan0_client".to_string())
-        );
-        // From wwan0, nothing below available but eth0 is → fall back to the
-        // first available that is not current.
-        assert_eq!(
-            select_failover_target(&prio, &s(&["eth0"]), Some("wwan0")),
-            Some("eth0".to_string())
-        );
-        // Only the current uplink available → None.
-        assert_eq!(
-            select_failover_target(&prio, &s(&["eth0"]), Some("eth0")),
-            None
-        );
-        // No current → first alternative.
-        assert_eq!(
-            select_failover_target(&prio, &s(&["wwan0", "usb0"]), None),
-            Some("wwan0".to_string())
-        );
     }
 
     #[test]

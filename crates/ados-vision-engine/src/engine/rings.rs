@@ -7,9 +7,11 @@ use anyhow::{anyhow, Result};
 use super::VisionEngine;
 use crate::ring::{FrameTiming, RingWriter};
 
-/// One camera's published surface: the ring writer it writes frames into.
+/// One camera's published surface: the ring writer it writes frames into, and
+/// the descriptor of the frame each slot holds.
 pub(super) struct CameraRing {
     pub(super) writer: RingWriter,
+    published: Vec<Option<FrameDescriptor>>,
 }
 
 /// How a camera ring is sized.
@@ -96,7 +98,8 @@ impl VisionEngine {
             let shm_name = format!("{}{camera_id}", crate::ring::RING_NAME_PREFIX);
             let writer = RingWriter::open_or_create(&shm_name, layout, budget)
                 .map_err(|e| anyhow!("ring open for {camera_id}: {e}"))?;
-            cams.insert(camera_id.to_string(), CameraRing { writer });
+            let published = vec![None; slots as usize];
+            cams.insert(camera_id.to_string(), CameraRing { writer, published });
         }
         Ok(())
     }
@@ -128,6 +131,7 @@ impl VisionEngine {
                 .map_err(|e| anyhow!("write frame for {camera_id}: {e}"))?;
             desc.hfov_deg = mount.fov_deg;
             desc.mount_pitch_deg = mount.mount_pitch_deg;
+            cr.published[desc.slot as usize] = Some(desc.clone());
             desc
         };
         // A send error just means no subscribers; that is fine.
@@ -163,6 +167,34 @@ impl VisionEngine {
                     desc.seq
                 )
             })
+    }
+
+    /// Read the frame `camera_id`, `slot` and `seq` name into `out`, and return
+    /// the descriptor it was published with. Errors when the camera has no ring
+    /// or the slot no longer holds that frame. For a caller whose word on the
+    /// frame's size and format is not taken.
+    pub async fn read_published_frame(
+        &self,
+        camera_id: &str,
+        slot: u32,
+        seq: u64,
+        out: &mut Vec<u8>,
+    ) -> Result<FrameDescriptor> {
+        let desc = {
+            let cams = self.cameras.lock().await;
+            let cr = cams
+                .get(camera_id)
+                .ok_or_else(|| anyhow!("no frame ring for camera {camera_id}"))?;
+            cr.published
+                .get(slot as usize)
+                .and_then(Option::as_ref)
+                .filter(|d| d.seq == seq)
+                .cloned()
+                .ok_or_else(|| anyhow!("ring slot {slot} no longer holds seq {seq} (torn/stale)"))?
+        };
+        out.reserve(desc.byte_len as usize);
+        self.read_frame_into(&desc, out).await?;
+        Ok(desc)
     }
 
     /// Whether `camera_id` has a frame ring, i.e. the engine captures it.

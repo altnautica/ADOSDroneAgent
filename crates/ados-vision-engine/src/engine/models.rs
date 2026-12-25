@@ -1,5 +1,8 @@
 //! Model registry, inference and capability resolution.
 
+use ados_vision::mot::MotConfig;
+
+use super::passes::Found;
 use super::*;
 
 impl VisionEngine {
@@ -231,21 +234,21 @@ impl VisionEngine {
         let min_conf = self.policy.confidence_threshold;
         let pass = self
             .run_model_core(
-                caller, model_id, frame, width, height, format, None, min_conf,
+                caller, model_id, frame, width, height, format, None, min_conf, min_conf,
             )
             .await?;
         if pass.result.is_ok() {
             let now_ms = self.now_ms() as i64;
             self.record_timing(&pass.key, pass.latency_ms, now_ms).await;
         }
-        pass.result
+        pass.result.map(|found| found.detections)
     }
 
     /// One pass of an engine model inside a detector batch, on the whole
     /// frame or on `window` of it (see [`LoadedModel::infer_window`]), with no
-    /// timing record: the batch records its own. A whole-frame pass keeps the
-    /// boxes at `vision.whole_frame_conf` or above, a window (the crop around
-    /// a designated subject) those at `vision.confidence_threshold`.
+    /// timing record: the batch records its own. A whole-frame pass publishes
+    /// the boxes at `vision.whole_frame_conf` or above, a window (the crop
+    /// around a designated subject) those at `vision.confidence_threshold`.
     pub(super) async fn run_pass(
         &self,
         model_id: &str,
@@ -259,16 +262,25 @@ impl VisionEngine {
             None => self.policy.whole_frame_conf,
             Some(_) => self.policy.confidence_threshold,
         };
+        // A person partly hidden or far off scores low but is still there: the
+        // tracker takes boxes far below the published threshold, to extend the
+        // tracks it holds.
+        let weak_from = if self.tracker_enabled {
+            min_conf.min(MotConfig::default().low_score)
+        } else {
+            min_conf
+        };
         self.run_model_core(
-            None, model_id, frame, width, height, format, window, min_conf,
+            None, model_id, frame, width, height, format, window, min_conf, weak_from,
         )
         .await
     }
 
     /// Run the model under the accelerator lease, on the whole frame or on
-    /// `window` of it resized to the model's input, keeping the detections at
-    /// `min_conf` or above. The outer error is a refusal (unknown, plugin-side
-    /// or unloaded model, closed lease).
+    /// `window` of it resized to the model's input, splitting the detections at
+    /// `min_conf` and dropping those below `weak_from` ([`Found`]). The outer
+    /// error is a refusal (unknown, plugin-side or unloaded model, closed
+    /// lease).
     #[allow(clippy::too_many_arguments)]
     async fn run_model_core(
         &self,
@@ -280,6 +292,7 @@ impl VisionEngine {
         format: FrameFormat,
         window: Option<&ados_protocol::framebus::BoundingBox>,
         min_conf: f32,
+        weak_from: f32,
     ) -> Result<Pass> {
         // Acquire the accelerator lease for the duration of the inference so two
         // models never contend for the shared NPU. The permit is held across the
@@ -333,12 +346,7 @@ impl VisionEngine {
             None => loaded.infer(frame, width, height, format),
             Some(w) => loaded.infer_window(frame, width, height, format, w, input.0, input.1),
         })
-        .map(|found| {
-            found
-                .into_iter()
-                .filter(|d| d.confidence >= min_conf)
-                .collect()
-        });
+        .map(|found| Found::split(found, min_conf, weak_from));
         Ok(Pass {
             key,
             latency_ms: t0.elapsed().as_secs_f32() * 1000.0,
@@ -354,5 +362,5 @@ pub(super) struct Pass {
     pub(super) key: String,
     pub(super) latency_ms: f32,
     pub(super) stages: Option<crate::backend::StageTimes>,
-    pub(super) result: Result<Vec<Detection>>,
+    pub(super) result: Result<Found>,
 }

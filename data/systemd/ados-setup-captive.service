@@ -4,7 +4,7 @@ Description=ADOS Captive Portal DNS + HTTP responder (first-boot only)
 # lands instead of exiting 203/EXEC every RestartSec.
 ConditionFileIsExecutable=/opt/ados/bin/ados-captive
 After=ados-hostapd.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Only run while setup is incomplete. Once the sentinel exists the unit
 # is skipped (shown inactive, condition unmet) instead of reporting a
 # spurious failed state on every already-configured boot.

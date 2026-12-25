@@ -1,9 +1,10 @@
 //! One camera's trackers: the single-object lock and the multi-object tracker.
 
 use ados_protocol::framebus::{BoundingBox, Detection, TrackState};
-use ados_vision::mot::{describe, Features, MotConfig, MultiObjectTracker, FEAT_DIM};
+use ados_vision::mot::{describe, Features, MotConfig, MultiObjectTracker, SearchArea, FEAT_DIM};
 use ados_vision::tracker::{SingleObjectTracker, TrackUpdate, TrackerConfig};
 
+use super::designate::CONTINUE_MAX_LOSS_MS;
 use super::subject::{Designation, DesignationOrigin};
 use super::tracking::bbox_iou;
 
@@ -23,8 +24,10 @@ pub(super) struct CameraTracks {
     bridge: Option<(u64, u32)>,
     /// This frame's appearance descriptors, reused across frames.
     features: Vec<Option<Features>>,
-    /// Who made the current designation.
+    /// Who made the last designation, kept through a loss.
     origin: Option<DesignationOrigin>,
+    /// When the designated subject was last measured (or designated), ADOS ms.
+    measured_ms: Option<u64>,
 }
 
 impl CameraTracks {
@@ -35,6 +38,7 @@ impl CameraTracks {
             bridge: None,
             features: Vec::new(),
             origin: None,
+            measured_ms: None,
         }
     }
 
@@ -55,16 +59,19 @@ impl CameraTracks {
             .map(|(_, w)| u64::from(w))
     }
 
+    /// Lock onto `target` by `origin`, at ADOS time `now_ms`.
     pub(super) fn designate(
         &mut self,
         target: &Detection,
         origin: DesignationOrigin,
+        now_ms: u64,
     ) -> Option<u64> {
         let bbox = target.bbox.as_ref()?;
         let sot = self.sot.designate(target)?;
         let id = self.mot.designate(bbox, &target.class_label);
         self.bridge = Some((sot, id));
         self.origin = Some(origin);
+        self.measured_ms = Some(now_ms);
         Some(u64::from(id))
     }
 
@@ -73,6 +80,7 @@ impl CameraTracks {
         self.mot.clear_designation();
         self.bridge = None;
         self.origin = None;
+        self.measured_ms = None;
     }
 
     /// The subject the multi-object tracker holds designated, and who
@@ -84,13 +92,35 @@ impl CameraTracks {
         })
     }
 
-    /// Advance the multi-object tracker, describing every box from `pixels`
-    /// while it holds a designated subject to re-identify.
+    /// Whether the camera tracks anything: a lock, or anyone with an id.
+    pub(super) fn holds_any(&self) -> bool {
+        self.sot.current_id().is_some() || self.mot.tracks().next().is_some()
+    }
+
+    /// The lock measured its designated subject, at ADOS time `now_ms`.
+    pub(super) fn note_measured(&mut self, now_ms: u64) {
+        self.measured_ms = Some(now_ms);
+    }
+
+    /// Whether a plugin may carry the operator's designation on at `now_ms`:
+    /// the last one was the operator's, and its subject was measured recently
+    /// enough to still be the one meant.
+    pub(super) fn continues_operator(&self, now_ms: u64) -> bool {
+        self.origin == Some(DesignationOrigin::Operator)
+            && self
+                .measured_ms
+                .is_some_and(|t| now_ms.saturating_sub(t) < CONTINUE_MAX_LOSS_MS)
+    }
+
+    /// Advance the multi-object tracker on boxes looked for in `area` (`None`:
+    /// the whole frame), describing every box from `pixels` while it holds a
+    /// designated subject to re-identify.
     pub(super) fn update_mot(
         &mut self,
         detections: &[Detection],
         pixels: Option<(&[u8], u32, u32)>,
         ts_ns: Option<u64>,
+        area: Option<&SearchArea<'_>>,
     ) {
         self.features.clear();
         if let (Some((frame, w, h)), Some(_)) = (pixels, self.mot.designated_id()) {
@@ -102,7 +132,7 @@ impl CameraTracks {
                     .then_some(f)
             }));
         }
-        self.mot.update(detections, &self.features, ts_ns);
+        self.mot.update_in(detections, &self.features, ts_ns, area);
     }
 
     /// Stamp this frame's tracking onto its detections. Every detection the

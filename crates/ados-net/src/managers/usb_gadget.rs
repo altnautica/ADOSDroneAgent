@@ -35,10 +35,15 @@ const STR_MANUFACTURER: &str = "ADOS Ground Station";
 const STR_PRODUCT: &str = "ADOS GS";
 const CONFIG_MAX_POWER: &str = "250"; // mA
 
-/// Render the usb0 dnsmasq conf body. EXACT line order matches the Python
-/// `_start_dnsmasq` conf; ends in a single trailing newline. The pid path is
-/// the canonical `DNSMASQ_USB0_PID`.
-pub fn render_usb_dnsmasq_conf(pid_path: &str) -> String {
+const DNSMASQ_CONF: &str = "dnsmasq-usb0.conf";
+const DNSMASQ_PID: &str = "dnsmasq-usb0.pid";
+const DNSMASQ_LEASES: &str = "dnsmasq-usb0.leases";
+
+/// Render the usb0 dnsmasq conf body, in a fixed line order ending in a single
+/// newline, with its pid and lease files under `dir`. The lease file is named
+/// because the distribution's default (`/var/lib/misc`) is read-only inside the
+/// daemon's sandbox, and dnsmasq exits when it cannot open it.
+pub fn render_usb_dnsmasq_conf(dir: &Path) -> String {
     let lines = [
         format!("interface={USB_INTERFACE}"),
         "bind-interfaces".to_string(),
@@ -50,7 +55,8 @@ pub fn render_usb_dnsmasq_conf(pid_path: &str) -> String {
         "no-resolv".to_string(),
         "no-hosts".to_string(),
         "log-dhcp".to_string(),
-        format!("pid-file={pid_path}"),
+        format!("dhcp-leasefile={}", dir.join(DNSMASQ_LEASES).display()),
+        format!("pid-file={}", dir.join(DNSMASQ_PID).display()),
         String::new(),
     ];
     lines.join("\n")
@@ -61,8 +67,8 @@ pub struct UsbGadgetManager {
     gadget_root: PathBuf,
     udc_dir: PathBuf,
     net_dir: PathBuf,
-    dnsmasq_conf_path: PathBuf,
-    dnsmasq_pid_path: PathBuf,
+    /// Where the usb0 dnsmasq keeps its conf, pid and lease files.
+    dnsmasq_dir: PathBuf,
     dnsmasq: Option<GroupChild>,
     bound: bool,
     /// True once `setup` brought usb0 up: the tethered host is owed a DHCP
@@ -77,8 +83,7 @@ impl UsbGadgetManager {
             PathBuf::from("/sys/kernel/config/usb_gadget"),
             PathBuf::from("/sys/class/udc"),
             PathBuf::from("/sys/class/net"),
-            crate::paths::dnsmasq_usb0_conf(),
-            crate::paths::dnsmasq_usb0_pid(),
+            ados_protocol::paths::run_dir(),
         )
     }
 
@@ -87,15 +92,13 @@ impl UsbGadgetManager {
         gadget_root: PathBuf,
         udc_dir: PathBuf,
         net_dir: PathBuf,
-        dnsmasq_conf_path: PathBuf,
-        dnsmasq_pid_path: PathBuf,
+        dnsmasq_dir: PathBuf,
     ) -> Self {
         Self {
             gadget_root,
             udc_dir,
             net_dir,
-            dnsmasq_conf_path,
-            dnsmasq_pid_path,
+            dnsmasq_dir,
             dnsmasq: None,
             bound: false,
             serving: false,
@@ -258,25 +261,25 @@ impl UsbGadgetManager {
 
     /// Write the conf and fork dnsmasq under a managed process group.
     async fn start_dnsmasq(&mut self) -> bool {
-        if let Some(parent) = self.dnsmasq_conf_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let conf = render_usb_dnsmasq_conf(&self.dnsmasq_pid_path.to_string_lossy());
-        if let Err(exc) = std::fs::write(&self.dnsmasq_conf_path, conf) {
+        let _ = std::fs::create_dir_all(&self.dnsmasq_dir);
+        let conf_path = self.dnsmasq_dir.join(DNSMASQ_CONF);
+        let conf = render_usb_dnsmasq_conf(&self.dnsmasq_dir);
+        if let Err(exc) = std::fs::write(&conf_path, conf) {
             error!(error = %exc, "dnsmasq_conf_write_failed");
             return false;
         }
-        let conf_arg = format!("--conf-file={}", self.dnsmasq_conf_path.to_string_lossy());
+        let conf_arg = format!("--conf-file={}", conf_path.display());
         let args = ["--keep-in-foreground".to_string(), conf_arg];
         let spec = Spec {
             program: "dnsmasq",
             args: &args,
             stdout: StdoutMode::Null,
-            stderr: StderrMode::Null,
+            // A dnsmasq that cannot start says why only here.
+            stderr: StderrMode::Inherit,
         };
         match GroupChild::spawn("dnsmasq", spec) {
             Ok(proc) => {
-                info!(pid = ?proc.pid(), conf = %self.dnsmasq_conf_path.display(), "usb_gadget_dnsmasq_started");
+                info!(pid = ?proc.pid(), conf = %conf_path.display(), "usb_gadget_dnsmasq_started");
                 self.dnsmasq = Some(proc);
                 true
             }
@@ -445,7 +448,7 @@ mod tests {
 
     #[test]
     fn dnsmasq_conf_is_byte_exact() {
-        let conf = render_usb_dnsmasq_conf("/run/ados/dnsmasq-usb0.pid");
+        let conf = render_usb_dnsmasq_conf(Path::new("/run/ados"));
         let expected = "interface=usb0\n\
 bind-interfaces\n\
 except-interface=lo\n\
@@ -456,6 +459,7 @@ dhcp-option=option:dns-server,192.168.7.1\n\
 no-resolv\n\
 no-hosts\n\
 log-dhcp\n\
+dhcp-leasefile=/run/ados/dnsmasq-usb0.leases\n\
 pid-file=/run/ados/dnsmasq-usb0.pid\n";
         assert_eq!(conf, expected);
     }
@@ -474,8 +478,7 @@ pid-file=/run/ados/dnsmasq-usb0.pid\n";
             gadget_root.clone(),
             udc_dir,
             dir.path().join("net"),
-            dir.path().join("dnsmasq-usb0.conf"),
-            dir.path().join("dnsmasq-usb0.pid"),
+            dir.path().to_path_buf(),
         );
         assert!(m.configfs_available());
         m.build_gadget_tree().unwrap();
@@ -529,8 +532,7 @@ pid-file=/run/ados/dnsmasq-usb0.pid\n";
             gadget_root,
             udc_dir,
             dir.path().join("net"),
-            dir.path().join("c.conf"),
-            dir.path().join("c.pid"),
+            dir.path().to_path_buf(),
         );
         assert!(m.build_gadget_tree().is_err());
     }
@@ -547,8 +549,7 @@ pid-file=/run/ados/dnsmasq-usb0.pid\n";
             gadget_root.clone(),
             udc_dir,
             dir.path().join("net"),
-            dir.path().join("c.conf"),
-            dir.path().join("c.pid"),
+            dir.path().to_path_buf(),
         );
         m.build_gadget_tree().unwrap();
         let gadget = gadget_root.join("ados_gs");
@@ -575,8 +576,7 @@ pid-file=/run/ados/dnsmasq-usb0.pid\n";
             dir.path().join("does-not-exist"),
             dir.path().join("udc"),
             dir.path().join("net"),
-            dir.path().join("c.conf"),
-            dir.path().join("c.pid"),
+            dir.path().to_path_buf(),
         );
         assert!(!m.configfs_available());
     }

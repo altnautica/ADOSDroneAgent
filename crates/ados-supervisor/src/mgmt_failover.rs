@@ -259,24 +259,17 @@ impl MgmtFailover {
         self.last_tick = Some(now);
 
         let candidates = detection::collect_candidates().await;
-        // Wired primaries: real, non-injection, non-virtual Ethernet interfaces.
-        let wired: Vec<&detection::IfaceCandidate> = candidates
-            .iter()
-            .filter(|c| c.transport == Transport::Ethernet && !c.is_injection && !c.is_virtual)
-            .collect();
-
-        // Read each wired interface's carrier, fold it into the sticky ever-up
-        // set, and decide whether a real management primary exists and is up. A
+        // Fold the carrier of each real wired interface into the sticky ever-up
+        // set, and decide whether a management primary exists and is up. A
         // port unplugged from boot (no carrier ever) never becomes a primary,
         // so a WiFi-managed rig does not flap into the heartbeat reach-back.
-        let mut present = std::collections::HashSet::with_capacity(candidates.len());
-        for c in &candidates {
-            present.insert(iface_identity(&c.name).await);
-        }
-        let mut wired_carriers: Vec<(String, bool)> = Vec::with_capacity(wired.len());
-        for c in &wired {
-            wired_carriers.push((iface_identity(&c.name).await, iface_carrier(&c.name).await));
-        }
+        let present: std::collections::HashSet<String> =
+            candidates.iter().map(|c| c.id.clone()).collect();
+        let wired_carriers: Vec<(String, bool)> = candidates
+            .iter()
+            .filter(|c| c.transport == Transport::Ethernet && !c.is_injection && !c.is_virtual)
+            .map(|c| (c.id.clone(), c.carrier))
+            .collect();
         let (has_primary, primary_up) =
             resolve_primary(&wired_carriers, &present, &mut self.ever_up);
 
@@ -292,14 +285,17 @@ impl MgmtFailover {
 
         // Only probe the WiFi fallback when the primary is down (keeps the
         // healthy path cheap). A usable reach-back has carrier + a routable
-        // lease so the heartbeat can egress.
+        // lease so the heartbeat can egress. The radio serving the node's own
+        // access point has both and reaches nothing.
         let mut wifi_available = false;
         let mut wifi_iface: Option<String> = None;
         if primary_down {
-            for c in candidates
-                .iter()
-                .filter(|c| c.transport == Transport::Wifi && !c.is_injection && !c.is_virtual)
-            {
+            for c in candidates.iter().filter(|c| {
+                c.transport == Transport::Wifi
+                    && !c.is_injection
+                    && !c.is_virtual
+                    && !c.is_access_point
+            }) {
                 let s = detection::collect_signals(&c.name).await;
                 if s.carrier && s.has_lease {
                     wifi_available = true;
@@ -419,29 +415,6 @@ fn failover_detail(
     }
     d.insert("reason".to_string(), MpVal::from(reason));
     d
-}
-
-/// True when an interface's carrier sysfs file reads up.
-#[cfg(target_os = "linux")]
-async fn iface_carrier(iface: &str) -> bool {
-    tokio::fs::read_to_string(format!("/sys/class/net/{}/carrier", iface))
-        .await
-        .map(|s| detection::parse_carrier(&s))
-        .unwrap_or(false)
-}
-
-/// A stable identity for an interface: the resolved bus path of its device
-/// (same for a USB NIC re-enumerating on the same port), else its MAC, else
-/// the name for a device-less virtual interface.
-#[cfg(target_os = "linux")]
-async fn iface_identity(iface: &str) -> String {
-    if let Ok(path) = tokio::fs::canonicalize(format!("/sys/class/net/{iface}/device")).await {
-        return path.to_string_lossy().into_owned();
-    }
-    match tokio::fs::read_to_string(format!("/sys/class/net/{iface}/address")).await {
-        Ok(mac) if !mac.trim().is_empty() => mac.trim().to_string(),
-        _ => iface.to_string(),
-    }
 }
 
 /// Seconds since the Unix epoch, or 0.

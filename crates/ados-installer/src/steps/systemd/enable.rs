@@ -3,10 +3,11 @@
 
 use super::*;
 
-/// Deploy every `ados-*.{service,slice,target,timer}` unit from the source
-/// `data/systemd` dir to `/etc/systemd/system`, rewriting the venv path. Returns
-/// the count deployed, or an error when the source dir is absent (Required: no
-/// units means no agent).
+/// Deploy every agent unit ([`crate::cycle::is_agent_unit`]: the services, the
+/// agent target and its slice) from the source `data/systemd` dir to
+/// `/etc/systemd/system`, rewriting the venv path. Returns the count deployed,
+/// or an error when the source dir is absent (Required: no units means no
+/// agent).
 pub(super) fn deploy_units(systemd_src: &Path) -> anyhow::Result<usize> {
     deploy_units_in(systemd_src, Path::new(SYSTEMD_DIR))
 }
@@ -14,7 +15,7 @@ pub(super) fn deploy_units(systemd_src: &Path) -> anyhow::Result<usize> {
 /// [`deploy_units`] against an injected unit dir. It never touches an enable
 /// link: the stale supervisor links go only once health passes
 /// ([`prune_stale_supervisor_wants`]).
-pub(super) fn deploy_units_in(systemd_src: &Path, systemd_dir: &Path) -> anyhow::Result<usize> {
+pub(crate) fn deploy_units_in(systemd_src: &Path, systemd_dir: &Path) -> anyhow::Result<usize> {
     let read = std::fs::read_dir(systemd_src)
         .map_err(|e| anyhow::anyhow!("cannot read {}: {e}", systemd_src.display()))?;
     let mut count = 0usize;
@@ -24,14 +25,7 @@ pub(super) fn deploy_units_in(systemd_src: &Path, systemd_dir: &Path) -> anyhow:
             Some(n) => n,
             None => continue,
         };
-        if !name.starts_with("ados-") {
-            continue;
-        }
-        if !(name.ends_with(".service")
-            || name.ends_with(".slice")
-            || name.ends_with(".target")
-            || name.ends_with(".timer"))
-        {
+        if !crate::cycle::is_agent_unit(name) {
             continue;
         }
         let body = std::fs::read_to_string(&path)
@@ -40,8 +34,10 @@ pub(super) fn deploy_units_in(systemd_src: &Path, systemd_dir: &Path) -> anyhow:
         // venv dir (identical today, but mirrors the bash sed for safety).
         let rewritten = body.replace("/opt/ados/venv", env::VENV_DIR);
         let dest = systemd_dir.join(name);
-        std::fs::write(&dest, rewritten)
+        // Whole or not at all: a node that loses power here has to boot.
+        write_atomic(&dest, rewritten)
             .map_err(|e| anyhow::anyhow!("write {} failed: {e}", dest.display()))?;
+        crate::fault::point();
         count += 1;
     }
     if count == 0 {
@@ -155,7 +151,8 @@ pub(super) fn install_run_dir_tmpfiles() {
     }
 }
 
-/// The run-dir tmpfiles body. `/run/ados/capture` is the capture-session
+/// The run-dir tmpfiles body, for a Linux node whatever this was built on.
+/// `/run/ados/capture` is the capture-session
 /// state dir: setgid and writable by [`ados_protocol::ipc::CAPTURE_GROUP`]
 /// only, so a sandboxed capture plugin (which joins that group with
 /// `capture.storage.write` and gets the dir bound into its sandbox) can create
@@ -172,12 +169,14 @@ pub(super) fn install_run_dir_tmpfiles() {
 /// later `systemd-tmpfiles --create` never takes it back from the writer the
 /// plugin host handed it to.
 pub(super) fn run_dir_tmpfiles_body() -> String {
+    let voxmap = ados_protocol::voxmap::voxmap_dir();
+    let voxmap = voxmap.file_name().unwrap_or_default().to_string_lossy();
     format!(
         "d /run/ados 0755 root root -\nd /run/ados/capture 2775 root {} -\n\
          d /run/ados/sensing 0755 root root -\nd /run/ados/capture-storage 0755 root root -\n\
-         d {} - - - -\n",
+         d {}/{voxmap} - - - -\n",
         ados_protocol::ipc::CAPTURE_GROUP,
-        ados_protocol::voxmap::voxmap_dir().display()
+        ados_protocol::paths::RUN_DIR_DEFAULT,
     )
 }
 
@@ -288,6 +287,33 @@ pub(super) fn install_logd_store_dir() {
         return;
     }
     set_mode(Path::new(DIR), 0o750);
+}
+
+/// The directories a sandboxed service writes into and does not create, given
+/// whether iptables-persistent and nft are on the node (pure).
+///
+/// Their units grant them with a `-`, so a node without one still starts, but
+/// the grant is resolved at the start: a directory that appears later stays
+/// read-only until the unit restarts. The nftables drop-in directory is made
+/// only where nftables carries the shared uplink. `/etc/iptables` never is: its
+/// existence is what selects the other backend.
+pub(super) fn service_write_dirs(iptables_persistent: bool, nft: bool) -> Vec<&'static str> {
+    let mut dirs = vec![ados_vision_models::DEFAULT_MODELS_DIR];
+    if nft && !iptables_persistent {
+        dirs.push("/etc/nftables.d");
+    }
+    dirs
+}
+
+/// Create [`service_write_dirs`] before any service starts.
+pub(super) fn provision_service_write_dirs() {
+    use crate::steps::wfb_ng::on_path;
+    let persistent = on_path("iptables") && Path::new("/etc/iptables").is_dir();
+    for dir in service_write_dirs(persistent, on_path("nft")) {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            tracing::warn!(error = %e, dir, "could not create a service directory");
+        }
+    }
 }
 
 /// Enable a unit only when its file is deployed; tolerate the not-found case.

@@ -1,4 +1,4 @@
-use super::detector::{parse_fetch_output, write_detector_block, FetchOutcome, FetchedDetector};
+use super::detector::enable_vision_config;
 use super::rknn::board_identity;
 use super::*;
 
@@ -96,9 +96,9 @@ fn non_npu_boards_do_not_match() {
     assert!(!is_npu_board("tegra234"));
     assert!(!is_npu_board(""));
     assert!(!is_npu_board("unknown"));
-    assert_eq!(board_accelerator("Raspberry Pi 4 Model B"), None);
-    assert_eq!(board_accelerator("rk3566"), None);
-    assert_eq!(board_accelerator(""), None);
+    assert_eq!(board_accelerator("Raspberry Pi 4 Model B", "none"), None);
+    assert_eq!(board_accelerator("rk3566", "none"), None);
+    assert_eq!(board_accelerator("", "none"), None);
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn every_orange_pi_5_hal_pattern_resolves_the_npu_detector_with_an_onnx_fallback
         "orange-pi-5",
         "Orange Pi 5 rockchip,rk3588s-orangepi-5 rockchip,rk3588",
     ]) {
-        let accel = board_accelerator(p);
+        let accel = board_accelerator(p, "none");
         assert_eq!(accel, Some(Accelerator::Rknn), "{p}");
         let accel = accel.unwrap();
         // A platform `.rknn` detector runs on the NPU sidecar with the default
@@ -141,7 +141,7 @@ fn every_jetson_orin_nano_hal_pattern_resolves_the_onnx_cuda_detector() {
         "NVIDIA Jetson Orin Nano Developer Kit nvidia,p3768-0000+p3767-0005 nvidia,tegra234",
     ]) {
         assert!(!is_npu_board(p), "{p}");
-        let accel = board_accelerator(p);
+        let accel = board_accelerator(p, "onnx");
         assert_eq!(accel, Some(Accelerator::Cuda), "{p}");
         let accel = accel.unwrap();
         // Every detector file a Jetson fetches is an ONNX one, run on the CUDA
@@ -157,7 +157,7 @@ fn every_jetson_orin_nano_hal_pattern_resolves_the_onnx_cuda_detector() {
     }
     // The Maxwell-era Jetson Nano is not the Orin: no CUDA provisioning for it.
     for p in hal_model_patterns("jetson-nano") {
-        assert_eq!(board_accelerator(&p), None, "{p}");
+        assert_eq!(board_accelerator(&p, "none"), None, "{p}");
     }
 }
 
@@ -193,130 +193,14 @@ fn read_yaml(path: &Path) -> serde_norway::Value {
     serde_norway::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-fn fetched(runtime: &str, id: &str, path: &str, labels: &[&str]) -> FetchedDetector {
-    FetchedDetector {
-        runtime: runtime.to_string(),
-        model_id: id.to_string(),
-        model_path: path.to_string(),
-        head: String::new(),
-        input: None,
-        labels: labels.iter().map(|s| s.to_string()).collect(),
-    }
-}
-
+/// A Rockchip board whose platform the registry has no `.rknn` file for runs
+/// the ONNX detector on the CPU, and the fetch step then installs the
+/// onnx-enabled vision build instead of the default (no-ONNX) one.
 #[test]
-fn write_detector_block_writes_and_preserves_other_keys() {
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("config.yaml");
-    std::fs::write(
-        &cfg,
-        "agent:\n  name: my-drone\nvision:\n  enabled: true\n  backend: rknn\n",
-    )
-    .unwrap();
-    let det = FetchedDetector {
-        head: "yolo5".to_string(),
-        input: Some((640, 640)),
-        ..fetched(
-            "rknn",
-            "com.example.coco",
-            "/opt/ados/models/coco.rknn",
-            &["person", "car"],
-        )
-    };
-    let wrote = write_detector_block(&cfg, &det).unwrap();
-    assert!(wrote, "a fresh config gets the detector block written");
-
-    let y = read_yaml(&cfg);
-    // Other keys survive.
-    assert_eq!(y["agent"]["name"].as_str(), Some("my-drone"));
-    assert_eq!(y["vision"]["enabled"].as_bool(), Some(true));
-    assert_eq!(y["vision"]["backend"].as_str(), Some("rknn"));
-    // The detector block is written with id/path/enabled/head/input/labels:
-    // a .rknn file does not describe its own head or input size.
-    let det = &y["vision"]["detector"];
-    assert_eq!(det["model_id"].as_str(), Some("com.example.coco"));
-    assert_eq!(
-        det["model_path"].as_str(),
-        Some("/opt/ados/models/coco.rknn")
-    );
-    assert_eq!(det["enabled"].as_bool(), Some(true));
-    assert_eq!(det["head"].as_str(), Some("yolo5"));
-    assert_eq!(det["input_width"].as_u64(), Some(640));
-    assert_eq!(det["input_height"].as_u64(), Some(640));
-    let classes = det["class_labels"].as_sequence().unwrap();
-    assert_eq!(classes.len(), 2);
-    assert_eq!(classes[0].as_str(), Some("person"));
-}
-
-#[test]
-fn write_detector_block_leaves_unnamed_head_and_input_to_the_engine() {
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("config.yaml");
-    assert!(write_detector_block(&cfg, &fetched("onnx", "m", "/m.onnx", &[])).unwrap());
-    let det = &read_yaml(&cfg)["vision"]["detector"];
-    assert!(det.get("head").is_none());
-    assert!(det.get("input_width").is_none());
-}
-
-#[test]
-fn write_detector_block_never_clobbers_a_configured_detector() {
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("config.yaml");
-    std::fs::write(
-        &cfg,
-        "vision:\n  detector:\n    model_id: operator-choice\n    model_path: /custom.rknn\n",
-    )
-    .unwrap();
-    let wrote =
-        write_detector_block(&cfg, &fetched("rknn", "auto-pick", "/auto.rknn", &[])).unwrap();
-    assert!(!wrote, "an already-configured detector is left untouched");
-    let y = read_yaml(&cfg);
-    assert_eq!(
-        y["vision"]["detector"]["model_id"].as_str(),
-        Some("operator-choice")
-    );
-}
-
-#[test]
-fn write_detector_block_creates_config_when_absent() {
-    let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("config.yaml");
-    let wrote = write_detector_block(&cfg, &fetched("rknn", "m", "/m.rknn", &[])).unwrap();
-    assert!(wrote);
-    assert!(cfg.exists());
-    let y = read_yaml(&cfg);
-    assert_eq!(y["vision"]["detector"]["model_id"].as_str(), Some("m"));
-}
-
-#[test]
-fn fetch_output_names_the_npu_detector_on_a_board_with_a_platform_file() {
-    let out = "some log line\nFETCHED\trknn\tperson_yolox_s_v1\t/opt/ados/models/vision/\
-               yolox_s_person_640_rk3588.rknn\tyolo5\t640x640\tperson\n";
-    let FetchOutcome::Fetched(det) = parse_fetch_output(out).unwrap() else {
-        panic!("expected a fetched detector");
-    };
-    assert_eq!(det.runtime, "rknn");
-    assert_eq!(det.model_id, "person_yolox_s_v1");
-    assert!(det.model_path.ends_with("_rk3588.rknn"));
-    assert_eq!(det.head, "yolo5");
-    assert_eq!(det.input, Some((640, 640)));
-    assert_eq!(det.labels, vec!["person".to_string()]);
-}
-
-#[test]
-fn a_rockchip_board_without_a_platform_file_resolves_the_onnx_cpu_detector() {
-    // The fetch reports the ONNX variant; the backend it returns is what the
-    // config names, and the fetch step then installs the onnx-enabled vision
-    // build for the board instead of the default (no-ONNX) build.
-    let out =
-        "FETCHED\tonnx\tperson_yolox_s_v1\t/m/yolox_s_person_640.onnx\tyolo5\t640x640\tperson";
-    let FetchOutcome::Fetched(det) = parse_fetch_output(out).unwrap() else {
-        panic!("expected a fetched detector");
-    };
-    assert_eq!(det.runtime, "onnx");
+fn an_onnx_fallback_on_a_rockchip_board_picks_the_onnx_vision_build() {
     for board in hal_model_patterns("rock-5c-lite") {
         assert!(
-            crate::binaries::wants_onnx_vision(&board, Some(&det.runtime)),
+            crate::binaries::wants_onnx_vision(&board, Some("onnx")),
             "{board}"
         );
         assert!(
@@ -326,31 +210,176 @@ fn a_rockchip_board_without_a_platform_file_resolves_the_onnx_cpu_detector() {
     }
 }
 
+/// Every board whose profile runs its detector on the CPU or a GPU through
+/// ONNX is provisioned a detector, and fetches the vision build that runs it.
 #[test]
-fn fetch_output_defers_and_rejects_malformed_results() {
-    assert_eq!(
-        parse_fetch_output("DEFERRED\n").unwrap(),
-        FetchOutcome::Deferred
-    );
-    // Wrong field count, unknown runtime, empty id/path, garbage.
-    for bad in [
-        "FETCHED\trknn\tm\t/m.rknn",
-        "FETCHED\thailo\tm\t/m.hef\t\t\t",
-        "FETCHED\tonnx\t\t/m.onnx\t\t\t",
-        "FETCHED\tonnx\tm\t\t\t\t",
-        "",
-        "Traceback (most recent call last):",
-    ] {
-        assert!(parse_fetch_output(bad).is_err(), "{bad:?}");
+fn every_onnx_inference_board_is_provisioned() {
+    let onnx: Vec<_> = ados_hal_probe::board_sidecar::load_profiles()
+        .into_iter()
+        .filter(|p| p.compute.local_inference.as_deref() == Some("onnx"))
+        .collect();
+    assert!(onnx.iter().any(|p| p.stem == "rpi5"));
+    for p in &onnx {
+        assert!(board_accelerator(&p.stem, "onnx").is_some(), "{}", p.stem);
+        assert!(
+            crate::binaries::board_prefers_onnx_vision(&p.stem),
+            "{}",
+            p.stem
+        );
     }
-    // An unparseable input size is left to the engine rather than failing.
-    let FetchOutcome::Fetched(det) =
-        parse_fetch_output("FETCHED\tonnx\tm\t/m.onnx\t\tsquare\t").unwrap()
-    else {
-        panic!("expected a fetched detector");
+    assert_eq!(board_accelerator("rpi5", "onnx"), Some(Accelerator::Cpu));
+    assert_eq!(Accelerator::Cpu.detector_backend("onnx"), "onnx");
+}
+
+/// The board fingerprint of a profile, as the HAL resolves it.
+fn fingerprint(stem: &str) -> BoardFingerprint {
+    let facts = ados_hal_probe::board_sidecar::HostFacts {
+        board_override: stem.to_string(),
+        ..Default::default()
     };
-    assert_eq!(det.input, None);
-    assert!(det.labels.is_empty());
+    resolve(&load_profiles(), &facts)
+}
+
+/// Serve `routes` (path, body) over HTTP on loopback for the test's lifetime.
+fn serve(listener: std::net::TcpListener, routes: Vec<(&'static str, Vec<u8>)>) {
+    use std::io::{BufRead, BufReader, Write};
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(mut conn) = conn else { return };
+            let mut lines = BufReader::new(conn.try_clone().unwrap()).lines();
+            let request = lines.next().unwrap().unwrap();
+            while lines.next().is_some_and(|l| !l.unwrap().is_empty()) {}
+            let path = request.split(' ').nth(1).unwrap();
+            let (status, body) = match routes.iter().find(|(p, _)| *p == path) {
+                Some((_, body)) => ("200 OK", body.as_slice()),
+                None => ("404 Not Found", &b""[..]),
+            };
+            let head = format!(
+                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            );
+            conn.write_all(head.as_bytes()).unwrap();
+            conn.write_all(body).unwrap();
+        }
+    });
+}
+
+/// A config whose registry and models are served on loopback, with `served`
+/// saying whether the model file itself is there.
+fn config_with_registry(dir: &Path, served: bool) -> std::path::PathBuf {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let registry = serde_json::json!({"models": [
+        {"id": "person_big", "task": "detection", "classes": ["person"],
+         "recommended_for": ["rknn"], "variants": [
+            {"runtime": "rknn", "platform": "rk3588", "head": "yolox",
+             "input_size": "640x640", "min_tops": 2.0,
+             "filename": "big_rk3588.rknn", "url": format!("{base}/big_rk3588.rknn")}]},
+        {"id": "person_small", "task": "detection", "classes": ["person"],
+         "recommended_for": ["onnx"], "variants": [
+            {"runtime": "onnx", "head": "yolo5", "input_size": "320x320", "min_tops": 0,
+             "filename": "small.onnx", "url": format!("{base}/small.onnx")}]},
+    ]});
+    let mut routes = vec![("/registry.json", registry.to_string().into_bytes())];
+    if served {
+        routes.push(("/big_rk3588.rknn", b"npu".to_vec()));
+        routes.push(("/small.onnx", b"cpu".to_vec()));
+    }
+    serve(listener, routes);
+    let cfg = dir.join("config.yaml");
+    std::fs::write(
+        &cfg,
+        format!(
+            "agent:\n  name: my-drone\nvision:\n  models_dir: '{}'\n  registry_url: {base}/registry.json\n",
+            dir.join("models").display()
+        ),
+    )
+    .unwrap();
+    cfg
+}
+
+#[test]
+fn a_fresh_board_gets_its_recommended_detector_and_vision_turned_on() {
+    for (stem, accel, backend, id, file, head, size) in [
+        (
+            "rock-5c-lite",
+            Accelerator::Rknn,
+            "rknn",
+            "person_big",
+            "big_rk3588.rknn",
+            "yolox",
+            640,
+        ),
+        (
+            "rpi5",
+            Accelerator::Cpu,
+            "onnx",
+            "person_small",
+            "small.onnx",
+            "yolo5",
+            320,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = config_with_registry(dir.path(), true);
+        let named = provision_vision(&cfg, &fingerprint(stem), stem, accel).unwrap();
+        assert_eq!(named, backend, "{stem}");
+        let y = read_yaml(&cfg);
+        assert_eq!(y["agent"]["name"].as_str(), Some("my-drone"));
+        assert_eq!(y["vision"]["enabled"].as_bool(), Some(true));
+        assert_eq!(y["vision"]["backend"].as_str(), Some(backend));
+        assert_eq!(y["video"]["vision"]["enabled"].as_bool(), Some(true));
+        let det = &y["vision"]["detector"];
+        assert_eq!(det["model_id"].as_str(), Some(id));
+        let path = dir.path().join("models").join(file);
+        assert_eq!(det["model_path"].as_str(), path.to_str());
+        assert!(path.is_file());
+        assert_eq!(det["head"].as_str(), Some(head));
+        assert_eq!(det["input_width"].as_u64(), Some(size));
+        assert_eq!(det["input_height"].as_u64(), Some(size));
+        assert_eq!(det["class_labels"][0].as_str(), Some("person"));
+    }
+}
+
+#[test]
+fn a_failed_model_fetch_still_turns_vision_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = config_with_registry(dir.path(), false);
+    let board = fingerprint("rock-5c-lite");
+    let err = provision_vision(&cfg, &board, "rock-5c-lite", Accelerator::Rknn).unwrap_err();
+    assert!(err.contains("person_big"), "{err}");
+    let y = read_yaml(&cfg);
+    assert_eq!(y["vision"]["enabled"].as_bool(), Some(true));
+    assert_eq!(y["vision"]["backend"].as_str(), Some("rknn"));
+    assert!(y["vision"].get("detector").is_none());
+}
+
+#[test]
+fn a_configured_detector_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    std::fs::write(
+        &cfg,
+        "vision:\n  backend: onnx\n  detector:\n    model_id: operator-choice\n    model_path: /custom.onnx\n",
+    )
+    .unwrap();
+    let board = fingerprint("rock-5c-lite");
+    let named = provision_vision(&cfg, &board, "rock-5c-lite", Accelerator::Rknn).unwrap();
+    assert_eq!(named, "onnx", "the operator's backend stays");
+    let y = read_yaml(&cfg);
+    let det = &y["vision"]["detector"];
+    assert_eq!(det["model_id"].as_str(), Some("operator-choice"));
+    assert_eq!(det["model_path"].as_str(), Some("/custom.onnx"));
+}
+
+#[test]
+fn an_unparseable_config_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    let corrupt = "agent:\n  name: n\nvision: [unclosed\n";
+    std::fs::write(&cfg, corrupt).unwrap();
+    assert!(enable_vision_config(&cfg, Some("rknn"), "rknn").is_err());
+    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), corrupt);
 }
 
 #[test]
@@ -363,4 +392,29 @@ fn urls_pin_the_toolkit_version_and_arch() {
     let lib = librknnrt_url();
     assert!(lib.contains("/v2.3.2/rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so"));
     assert!(lib.starts_with("https://"));
+}
+
+#[test]
+fn enabling_vision_picks_the_backend_and_keeps_other_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config.yaml");
+    std::fs::write(&cfg, "agent:\n  name: n\n").unwrap();
+    // No detector written and none named: the board's default.
+    assert_eq!(
+        enable_vision_config(&cfg, None, "onnx-cuda").unwrap(),
+        "onnx-cuda"
+    );
+    // A named backend is kept unless a detector was just written for another.
+    assert_eq!(
+        enable_vision_config(&cfg, None, "rknn").unwrap(),
+        "onnx-cuda"
+    );
+    assert_eq!(
+        enable_vision_config(&cfg, Some("onnx"), "rknn").unwrap(),
+        "onnx"
+    );
+    let y = read_yaml(&cfg);
+    assert_eq!(y["agent"]["name"].as_str(), Some("n"));
+    assert_eq!(y["vision"]["enabled"].as_bool(), Some(true));
+    assert_eq!(y["vision"]["backend"].as_str(), Some("onnx"));
 }

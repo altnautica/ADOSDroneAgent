@@ -213,17 +213,12 @@ async fn dispatch(req: &[u8], pm: &dyn ProcessManager) -> Value {
         }
     }
 
-    // Persist `cameras` under the config flock (0600, euid-0), merging by
+    // Persist `cameras` through the shared config writer, merging by
     // owner so this write preserves the other owners' legs, then restart the
     // video pipeline so it resolves + serves the new source list. A write that
     // names another owner's leg, or a plugin primary over the operator's, is
     // refused whole with nothing written.
-    match bind::keys::persist_video_cameras(
-        &ados_protocol::paths::config_path(),
-        &ados_config::config_lock_path(),
-        cameras,
-        owner,
-    ) {
+    match bind::keys::persist_video_cameras(&ados_protocol::paths::config_path(), cameras, owner) {
         bind::keys::CamerasPersist::Written => {}
         bind::keys::CamerasPersist::Refused(reason) => {
             return json!({"ok": false, "error": "E_ARGS", "reason": reason});

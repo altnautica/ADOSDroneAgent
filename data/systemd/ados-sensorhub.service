@@ -1,6 +1,6 @@
 [Unit]
 Description=ADOS Sensor Hub (USB IMU / trigger / GNSS co-processor)
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Runs when a hub is attached (the boot hardware probe and the hot-plug
 # ados-sensorhub udev rules keep the present marker in step with a
 # 1209:ad05 device) or the config names an explicit transport (the

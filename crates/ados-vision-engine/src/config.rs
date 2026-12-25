@@ -138,9 +138,10 @@ pub struct VisionConfig {
     /// inference-capable. Default off.
     #[serde(default)]
     pub mock_target: bool,
-    /// Run the engine-side single-object tracker between inference and publish so
-    /// every published detection carries a stable `track_id` + `lock_state`.
-    /// Default off: the engine publishes raw detections, exactly as before.
+    /// Track every detection between inference and publish, so it carries a
+    /// stable `track_id`, and hold the designated subject's lock. Default: on
+    /// when a detector is configured. Off, the engine publishes raw detections
+    /// and refuses a designation.
     #[serde(default)]
     pub tracker_enabled: bool,
     /// Build the tracker with appearance association so identity survives a
@@ -293,7 +294,7 @@ impl VisionConfig {
             #[serde(default)]
             mock_target: bool,
             #[serde(default)]
-            tracker_enabled: bool,
+            tracker_enabled: Option<bool>,
             #[serde(default)]
             reid_enabled: bool,
             #[serde(default)]
@@ -384,7 +385,9 @@ impl VisionConfig {
             shm_budget_mb: v.shm_budget_mb,
             backend: v.backend,
             mock_target: v.mock_target,
-            tracker_enabled: v.tracker_enabled,
+            // A detector without the tracker would name nobody: no track ids,
+            // so nothing to designate and nobody for the pilot to keep clear of.
+            tracker_enabled: v.tracker_enabled.unwrap_or(v.detector.is_some()),
             reid_enabled: v.reid_enabled,
             reid_model_id: v.reid_model_id,
             designate_camera: v.designate_camera,

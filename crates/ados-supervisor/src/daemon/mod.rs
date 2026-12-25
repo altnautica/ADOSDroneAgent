@@ -197,9 +197,8 @@ async fn serve() -> Result<()> {
 
     // A stop signal must not wait for a pass to finish: a pass can run the USB
     // rehome, the janitor and dozens of bounded systemctl calls, which together
-    // can outlast systemd's stop timeout and end in a SIGKILL with no ordered
-    // teardown. Every unit of in-flight work therefore races the signals, and
-    // the teardown below runs as soon as one arrives.
+    // can outlast systemd's stop timeout and end in a SIGKILL. Every unit of
+    // in-flight work therefore races the signals.
     let stopped_by = loop {
         tokio::select! {
             _ = tick.tick() => {
@@ -227,8 +226,9 @@ async fn serve() -> Result<()> {
     };
     tracing::info!(signal = stopped_by, "received stop signal");
 
-    // Stop the background tasks (auto-pair) before tearing down the services.
+    // Stop the background tasks (auto-pair). The agent's units keep running:
+    // they belong to `ados.target`, not to this process, so a supervisor that
+    // goes down or restarts in flight leaves the links up.
     let _ = shutdown_tx.send(true);
-    supervisor.stop().await;
     Ok(())
 }

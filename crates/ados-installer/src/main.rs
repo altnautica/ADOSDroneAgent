@@ -17,6 +17,7 @@ use ados_installer::env::{self, EnvInfo};
 use ados_installer::graph::run_graph;
 use ados_installer::journal::init_logging;
 use ados_installer::steps::full_install_chain;
+use ados_installer::steps::upgrade::clear_checkpoints;
 use ados_installer::ui::{groups::INSTALL_SPEC, groups::UNINSTALL_SPEC};
 use ados_installer::wizard::{self, WizardControl};
 use ados_installer::{report, status, uninstall};
@@ -293,29 +294,23 @@ fn run_install(mut args: Args, mode: RunMode) -> Result<ExitCode> {
         "install finished"
     );
 
-    // A required step failed after the fetch swapped binaries in or the systemd
-    // step rewrote the units: put every binary this run replaced and the units
-    // back and restart the units that run them, so the node is left on the
-    // build it was running instead of a half-applied upgrade. The exit stays
-    // non-zero below.
-    let units_changed = ados_installer::rollback::snapshots::read_run_snapshots(
-        std::path::Path::new(ados_installer::rollback::snapshots::RUN_RECORD),
-    )
-    .units
-    .is_some();
-    if status == "failed" && (!ctx.replaced_binaries.is_empty() || units_changed) {
-        let report = ados_installer::rollback::roll_back(&ctx.replaced_binaries);
+    // A required step failed on a node that already ran the agent: put back
+    // everything this run changed and move the services onto it, so the node is
+    // left on the build it was running instead of a half-applied upgrade. The
+    // exit stays non-zero below.
+    if status == "failed" && ctx.tx.is_open() {
+        let report = ados_installer::rollback::roll_back(&mut ctx.tx);
+        clear_checkpoints(&ctx);
         tracing::error!(
             restored = report.restored.len(),
-            no_previous = report.no_previous.len(),
             failed = report.failed.len(),
             restarted = %report.restarted.join(","),
-            "install failed after replacing binaries; rolled back: {}",
+            "upgrade failed; rolled back: {}",
             report.summary()
         );
         sink.sub_log(
             "fetch_binaries",
-            &format!("Rolled back service binaries: {}", report.summary()),
+            &format!("Rolled back the upgrade: {}", report.summary()),
         );
     }
 

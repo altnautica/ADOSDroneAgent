@@ -72,10 +72,9 @@ cameras:
     assert_eq!(c.cameras.len(), 1);
     assert_eq!(c.cameras[0].id, "cam_fl");
     assert_eq!(c.cameras[0].trigger_channel, Some(1));
-    assert_eq!(
-        c.tap_sink.as_deref(),
-        Some("/run/ados/vision-tap-main.sock")
-    );
+    // The config names no sink: the tap socket in this host's run dir.
+    let sink = ados_protocol::paths::run_path("vision-tap-main.sock");
+    assert_eq!(c.tap_sink.as_deref(), sink.to_str());
     assert!(c.sim.enabled());
     // No modelled latency written: the measured one stands in.
     assert_eq!(c.sim.latency_ms, None);
@@ -90,9 +89,34 @@ cameras:
 }
 
 #[test]
+fn the_tracker_follows_the_detector_unless_set() {
+    let load = |yaml: &str| {
+        let (_d, p) = write_tmp(yaml);
+        VisionConfig::load_from(&p).tracker_enabled
+    };
+    let det = "  detector:\n    model_id: p\n    model_path: /m/p.onnx\n";
+    assert!(load(&format!("vision:\n  enabled: true\n{det}")));
+    assert!(!load("vision:\n  enabled: true\n"));
+    assert!(!load(&format!("vision:\n  tracker_enabled: false\n{det}")));
+    assert!(load("vision:\n  tracker_enabled: true\n"));
+}
+
+#[test]
+fn auto_resolves_by_the_board_and_the_detector_file() {
+    let named = |yaml: &str, soc: &str| {
+        let (_d, p) = write_tmp(yaml);
+        VisionConfig::load_from(&p).backend_for(soc).to_string()
+    };
+    let onnx = "vision:\n  detector:\n    model_id: p\n    model_path: /m/p.onnx\n";
+    assert_eq!(named("vision: {}\n", "RK3588"), "rknn");
+    assert_eq!(named(onnx, "RK3588"), "onnx");
+    assert_eq!(named("vision:\n  backend: mock\n", "RK3588"), "mock");
+}
+
+#[test]
 fn tracker_and_reid_default_off_and_parse() {
     // A config with no tracker/reid keys leaves both off and the model ids
-    // unset — the engine publishes raw detections exactly as before.
+    // unset.
     let c = VisionConfig::default();
     assert!(!c.tracker_enabled);
     assert!(!c.reid_enabled);

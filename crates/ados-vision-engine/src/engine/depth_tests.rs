@@ -3,6 +3,7 @@ use crate::backend::{synthetic_depth, DenseMap, MockBackend};
 use crate::depth::feed::{Ranging, Scan};
 use crate::depth::{geometry::CameraGeometry, DepthProcessor};
 use crate::ring::FrameTiming;
+use ados_protocol::camera_pose::{CameraPose, CameraPoses};
 use ados_protocol::framebus::{DetectionHead, ModelKind};
 use ados_protocol::vision_depth::{decode_range_code, DepthRecord, ScaleSource};
 use ados_protocol::vision_depth_frame::{FRAME_COLS, FRAME_ROWS};
@@ -33,12 +34,14 @@ async fn engine_with_depth() -> Arc<VisionEngine> {
         model_id: Some(MODEL_ID.into()),
         unavailable: None,
         interval_ms: 500,
-        geometries: HashMap::new(),
     });
     e
 }
 
+/// One frame from `camera`, a level one 70 degrees wide.
 async fn frame_on(e: &VisionEngine, camera: &str) -> (FrameDescriptor, Vec<u8>) {
+    let level = CameraPose::fixed(camera, 1, 0.0, 70.0);
+    e.camera_poses().push_all(CameraPoses::new(vec![level]));
     let (w, h) = (64u32, 36u32);
     let data = vec![128u8; (w * h * 3) as usize];
     let desc = e
@@ -137,10 +140,10 @@ async fn a_depth_run_stands_aside_while_other_inference_waits() {
 }
 
 /// A planar scan that agrees with `map` (a synthetic scene) under
-/// `1 / Z = x`, seen by a default camera on 16:9 frames: the post 1.25 m
+/// `1 / Z = x`, seen by the level camera of [`frame_on`] on 16:9 frames: the post 1.25 m
 /// ahead-left, ground and background far.
 fn scan_for(map: &DenseMap) -> Scan {
-    let proj = CameraGeometry::default().projector(16.0 / 9.0);
+    let proj = CameraGeometry::fixed(70.0, 0.0).projector(16.0 / 9.0);
     let ranges_m = (0..360)
         .map(|k| {
             let a = (k as f32).to_radians();
@@ -209,7 +212,40 @@ async fn a_ranged_depth_lease_gets_paced_metric_frames_that_hold_their_fit_with_
     assert!(rx.try_recv().is_err());
 }
 
-/// One grid of `map` (a 16:9 frame, default camera) with and without a scan
+/// A depth frame's `pitch_down_deg` cannot say where a gimbal points, so none
+/// goes out; and a camera that is not calibrated is never scaled.
+#[tokio::test]
+async fn a_gimballed_or_uncalibrated_camera_gets_a_grid_and_no_metric_frame() {
+    let e = engine_with_depth().await;
+    let (desc, data) = frame_on(&e, "depthtest-pose").await;
+    let mut rx = e.subscribe_depth_frames();
+    e.request_demand(DemandKind::Depth, "depthtest-pose", "nav", 60_000, 0);
+    let fixed = CameraPose::fixed("depthtest-pose", 2, 0.0, 70.0);
+    let gimbal = CameraPose {
+        gimbal: true,
+        ..fixed.clone()
+    };
+    let uncalibrated = CameraPose {
+        calibrated: false,
+        stamp_ns: 3,
+        ..fixed
+    };
+    let mut now = 1_000;
+    for (pose, scale) in [
+        (gimbal, ScaleSource::Lidar),
+        (uncalibrated, ScaleSource::None),
+    ] {
+        e.camera_poses().push_all(CameraPoses::new(vec![pose]));
+        e.range_feed()
+            .set_scan(scan_for(&synthetic_depth(64, 64)), now);
+        let out = e.run_depth(&desc, &data, now).await.unwrap().unwrap();
+        assert_eq!(out.grid.scale_source, scale);
+        assert!(rx.try_recv().is_err());
+        now += 1_000;
+    }
+}
+
+/// One grid of `map` (a 16:9 frame, level camera) with and without a scan
 /// that agrees with `truth`.
 fn grids(map: &DenseMap, truth: &DenseMap) -> [ados_protocol::vision_depth::DepthGrid; 2] {
     let ranged = Ranging {
@@ -219,7 +255,16 @@ fn grids(map: &DenseMap, truth: &DenseMap) -> [ados_protocol::vision_depth::Dept
     };
     [ranged, Ranging::default()].map(|r| {
         DepthProcessor::default()
-            .process("main", map, 16.0 / 9.0, 1, 0, &r, false)
+            .process(
+                "main",
+                map,
+                Some(&CameraGeometry::fixed(70.0, 0.0)),
+                16.0 / 9.0,
+                1,
+                0,
+                &r,
+                false,
+            )
             .grid
     })
 }

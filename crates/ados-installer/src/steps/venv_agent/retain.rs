@@ -3,8 +3,8 @@
 //! Every successfully installed agent package is kept as its wheel under
 //! [`ROLLBACK_DIR`] (the verified release wheel on the stable channel, a wheel
 //! built from the installed tree on edge). Before an upgrade installs a new
-//! version, the retained wheel of the version it replaces is recorded as this
-//! run's wheel snapshot, so a failed run can reinstall it. Only the wheels of
+//! version, the retained wheel of the version it replaces is saved in the run's
+//! transaction, so a failed run can reinstall it. Only the wheels of
 //! the previous and the current version are kept.
 //!
 //! The file keeps its real wheel name (`ados_drone_agent-<ver>-py3-none-any.whl`)
@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::rollback::snapshots::{record_snapshot, KIND_WHEEL};
+use crate::rollback::transaction::Transaction;
 use ados_term::exec;
 
 /// File-name prefix of every agent wheel.
@@ -49,22 +49,25 @@ pub fn retained_wheel(dir: &Path, version: &str) -> Option<PathBuf> {
         .map(|(p, _)| p)
 }
 
-/// Record the retained wheel of `previous` (the version this run replaces) as
-/// the run's wheel snapshot in `record`. Logged when there is none to record.
-pub fn record_previous(dir: &Path, record: &Path, previous: Option<&str>) {
+/// Save the retained wheel of `previous` (the version this run replaces) in
+/// `tx`. Logged when there is none to save.
+pub fn record_previous(
+    dir: &Path,
+    tx: &mut Transaction,
+    previous: Option<&str>,
+) -> std::io::Result<()> {
     let Some(version) = previous else {
-        return;
+        return Ok(());
     };
     match retained_wheel(dir, version) {
-        Some(wheel) => {
-            if let Err(e) = record_snapshot(record, KIND_WHEEL, &wheel) {
-                tracing::warn!(error = %e, "agent wheel snapshot not recorded");
-            }
+        Some(wheel) => tx.record_wheel(&wheel),
+        None => {
+            tracing::warn!(
+                version,
+                "no retained wheel for the installed agent; a failed upgrade cannot restore it"
+            );
+            Ok(())
         }
-        None => tracing::info!(
-            version,
-            "no retained wheel for the installed agent; a failed upgrade cannot restore it"
-        ),
     }
 }
 
@@ -135,28 +138,28 @@ mod tests {
         );
         assert_eq!(wheel_version("ados_drone_agent-0.103.0.tar.gz"), None);
         assert_eq!(wheel_version("other-1.0.0-py3-none-any.whl"), None);
-        assert_eq!(wheel_version("this-run"), None);
+        assert_eq!(wheel_version("transaction.json"), None);
     }
 
     #[test]
-    fn the_previous_wheel_is_recorded_and_old_ones_pruned() {
+    fn the_previous_wheel_is_saved_and_old_ones_pruned() {
         let dir = tempfile::tempdir().unwrap();
-        let record = dir.path().join("this-run");
         let old = wheel(dir.path(), "0.101.0");
         let prev = wheel(dir.path(), "0.102.0");
         let cur = wheel(dir.path(), "0.103.0");
 
-        record_previous(dir.path(), &record, Some("0.102.0"));
-        assert_eq!(
-            crate::rollback::snapshots::read_run_snapshots(&record).wheel,
-            Some(prev.clone())
-        );
+        let mut tx = Transaction::at(dir.path());
+        tx.open(Some("0.102.0".into()), &[]).unwrap();
+        record_previous(dir.path(), &mut tx, Some("0.102.0")).unwrap();
+        let saved = tx.journal().unwrap().wheel.clone().unwrap();
+        assert_eq!(saved.file_name(), prev.file_name());
+        assert_eq!(std::fs::read_to_string(&saved).unwrap(), "0.102.0");
 
         prune(dir.path(), &["0.102.0", "0.103.0"]);
         assert!(!old.exists());
         assert!(prev.exists());
         assert!(cur.exists());
-        assert!(record.exists(), "the run record is not a wheel");
+        assert!(saved.exists(), "the saved copy is the transaction's");
     }
 
     #[test]

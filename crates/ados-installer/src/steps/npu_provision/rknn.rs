@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
+use ados_config::vision::rknn_platform;
 use ados_term::exec;
 
 use crate::net;
+use crate::steps::deps::python_version;
 use crate::steps::venv_agent::{venv_pip, venv_python};
 
 use super::set_mode;
@@ -25,31 +27,13 @@ const RKNN_RAW_BASE: &str = "https://raw.githubusercontent.com/airockchip/rknn-t
 /// runtime resolves `librknnrt` from the standard library path at load time.
 const LIBRKNNRT_DEST: &str = "/usr/lib/librknnrt.so";
 
-/// Board-model substrings that identify an NPU-class board the agent provisions
-/// the RKNN inference path for. Matched case-insensitively against the
-/// device-tree model string. The Rockchip RK3588/RK3582/RK3576 family and the
-/// boards built on them carry the 6-TOPS NPU the sidecar targets. Jetson boards
-/// are deliberately absent: they have no RKNN NPU, and their CUDA GPU is
-/// provisioned through the `onnx-cuda` backend instead (see `is_cuda_board`).
-const NPU_BOARD_SUBSTRINGS: &[&str] = &[
-    "rk3588",
-    "rk3582",
-    "rk3576",
-    "rock-5c",
-    "rock5c",
-    "rock 5c",
-    "orange-pi-5",
-    "orangepi5",
-    "orangepi 5",
-    "orange pi 5",
-];
-
-/// True when the board-model string names an NPU-class board. Case-insensitive
-/// substring match so a SoC string ("RK3588"), a board slug ("rock-5c-lite"),
-/// or a display name ("Radxa ROCK 5C") all resolve. Pure.
+/// True when the board string names a board the agent provisions the RKNN
+/// inference path for: a SoC string ("RK3588"), a board slug ("rock-5c-lite")
+/// or a display name ("Radxa ROCK 5C") all resolve. Jetson boards do not: they
+/// have no RKNN NPU, and their CUDA GPU is provisioned through the `onnx-cuda`
+/// backend instead (see `is_cuda_board`). Pure.
 pub fn is_npu_board(model: &str) -> bool {
-    let m = model.to_lowercase();
-    NPU_BOARD_SUBSTRINGS.iter().any(|k| m.contains(k))
+    rknn_platform(model).is_some()
 }
 
 /// Read the board string the NPU and vision-build decisions key on: the
@@ -126,23 +110,10 @@ pub fn librknnrt_url() -> String {
     )
 }
 
-/// Resolve the venv interpreter's `(major, minor)` by asking it. Returns `None`
-/// when the venv python cannot be run (it should exist — `venv_agent` ran first).
+/// The venv interpreter's `(major, minor)`. Returns `None` when the venv python
+/// cannot be run (it should exist: `venv_agent` ran first).
 fn venv_python_version() -> Option<(u32, u32)> {
-    let res = exec::run(
-        &venv_python(),
-        &[
-            "-c",
-            "import sys; print(f'{sys.version_info.major} {sys.version_info.minor}')",
-        ],
-    );
-    if !res.success() {
-        return None;
-    }
-    let mut it = res.stdout.split_whitespace();
-    let major: u32 = it.next()?.parse().ok()?;
-    let minor: u32 = it.next()?.parse().ok()?;
-    Some((major, minor))
+    python_version(&venv_python())
 }
 
 /// Install the rknn-toolkit-lite2 wheel into the agent venv. Fetches the

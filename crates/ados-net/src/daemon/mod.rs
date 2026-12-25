@@ -112,7 +112,6 @@ async fn serve() -> Result<()> {
     let priority = failover::load_priority(crate::paths::gs_uplink_json());
     tracing::info!(
         priority = ?priority,
-        host = crate::health::HEALTH_HOST,
         "uplink router starting"
     );
 

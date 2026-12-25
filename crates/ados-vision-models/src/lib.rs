@@ -1,20 +1,24 @@
-//! The vision model cache: the model registry, board-matched downloads, and
-//! the models plugins declare by reference.
+//! The vision model cache: the model registry, board-matched downloads, the
+//! models plugins declare by reference, and the detector selection.
 //!
 //! `GET /api/vision/models` lists the registry, the installed files, the
 //! operator-uploaded models and the active detector; `POST
 //! /api/vision/models/{id}/download` fetches the variant this board runs in
 //! the background and `GET /api/vision/models/{id}/status` reports its
 //! progress; the plugin lifecycle resolves a plugin's declared models into
-//! the same cache. The cache is decoupled from any one autonomy feature.
+//! the same cache. `PUT /api/vision/detector` and the installer select a
+//! detector through [`select_detector`], so both write the same config. The
+//! cache is decoupled from any one autonomy feature.
 //!
 //! Every read resolves the vision config and the board identity live (see
 //! [`ModelEnv`]); the [`ModelManager`] holds only what must outlive a request:
 //! the fetched registry and the progress of each download.
 
 mod download;
+mod env;
 mod refs;
 mod registry;
+mod select;
 mod types;
 
 #[cfg(test)]
@@ -27,133 +31,27 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use env::vision_section;
+
+pub use env::{
+    configured_models_dir, models_dir_at, ModelEnv, DEFAULT_MODELS_DIR, DEFAULT_REGISTRY_URL,
+};
 pub use refs::{resolve_plugin_models, ModelRef, ModelResolution, ResolutionState};
+pub use select::{enable_vision, select_detector, DetectorChoice, SelectError, Selected};
 pub use types::{
-    available_runtimes, board_family, registry_auth_header, rknn_platform, select_variant,
-    sha256_file, variant_fits_platform, CacheUsage, DownloadProgress, DownloadState,
-    DownloadStatus, ModelInfo, RegistryModel, VisionModelList,
+    available_runtimes, board_family, registry_auth_header, select_variant, sha256_file,
+    variant_fits_platform, CacheUsage, DownloadProgress, DownloadState, DownloadStatus, ModelInfo,
+    RegistryModel, VisionModelList,
 };
 
-/// The models directory when the config names none.
-pub const DEFAULT_MODELS_DIR: &str = "/opt/ados/models/vision";
-/// The cache ceiling when the config names none, in MiB.
-const DEFAULT_CACHE_MAX_MB: u64 = 500;
-/// The model registry when the config names none.
-pub const DEFAULT_REGISTRY_URL: &str =
-    "https://raw.githubusercontent.com/altnautica/ADOSMissionControlGCS/main/public/models/registry.json";
 /// The catalog of operator-uploaded models, in the models dir (written by the
 /// upload route).
 pub const CUSTOM_CATALOG: &str = "custom-catalog.json";
-/// Per-host credentials for a private model registry, under the etc dir.
-const REGISTRY_AUTH_FILE: &str = "model-registry-auth.json";
 
 /// The model files the installed list shows.
 const LISTED_SUFFIXES: [&str; 3] = ["rknn", "tflite", "onnx"];
 /// The model files the cache size counts.
 const CACHED_SUFFIXES: [&str; 4] = ["rknn", "tflite", "onnx", "hef"];
-
-/// The models directory: the config's `vision.models_dir`, else the
-/// `ADOS_MODELS_DIR` override, else [`DEFAULT_MODELS_DIR`]. The upload route,
-/// the detector route and the model cache resolve it the same way, so an
-/// uploaded model is the one the list shows.
-pub fn models_dir_at(config: &Path) -> PathBuf {
-    if let Some(dir) = configured_models_dir(config) {
-        return dir;
-    }
-    PathBuf::from(
-        std::env::var("ADOS_MODELS_DIR").unwrap_or_else(|_| DEFAULT_MODELS_DIR.to_string()),
-    )
-}
-
-/// `vision.models_dir` from the config at `config`; `None` when the file,
-/// section or field is absent or blank.
-pub fn configured_models_dir(config: &Path) -> Option<PathBuf> {
-    let vision = vision_section(config)?;
-    let dir = vision.get("models_dir")?.as_str()?.trim();
-    (!dir.is_empty()).then(|| PathBuf::from(dir))
-}
-
-fn vision_section(config: &Path) -> Option<Value> {
-    let text = std::fs::read_to_string(config).ok()?;
-    let root: Value = serde_norway::from_str(&text).ok()?;
-    root.get("vision").cloned()
-}
-
-/// The vision config and board identity one request resolves against.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ModelEnv {
-    pub models_dir: PathBuf,
-    pub registry_url: String,
-    pub cache_max_mb: u64,
-    /// `vision.backend`: `auto`, `rknn`, `hailo`, `onnx`, `onnx-cuda`, `mock`.
-    pub backend: String,
-    pub npu_tops: f64,
-    /// The board string the RKNN platform is read from: the SoC, else the
-    /// model, else the name.
-    pub board: Option<String>,
-    /// Board name, SoC and model joined, so a plugin's `board_match` can match
-    /// any of them.
-    pub board_hint: Option<String>,
-    /// `model-registry-auth.json`.
-    pub auth_path: PathBuf,
-}
-
-impl ModelEnv {
-    /// Resolve from the config file, the board sidecar and the etc dir.
-    pub fn load(config: &Path, board_json: &Path, etc_dir: &Path) -> Self {
-        let vision = vision_section(config).unwrap_or(Value::Null);
-        let str_of = |key: &str| vision.get(key).and_then(Value::as_str).map(str::to_string);
-        let board: Value = std::fs::read(board_json)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Value::Null);
-        let field = |key: &str| {
-            board
-                .get(key)
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-        };
-        let name = field("name");
-        let soc = field("soc").filter(|s| s != "unknown");
-        let model = field("model");
-        let hint: Vec<&str> = [&name, &soc, &model]
-            .into_iter()
-            .flatten()
-            .map(String::as_str)
-            .collect();
-        Self {
-            models_dir: models_dir_at(config),
-            registry_url: str_of("registry_url").unwrap_or_else(|| DEFAULT_REGISTRY_URL.into()),
-            cache_max_mb: vision
-                .get("models_cache_max_mb")
-                .and_then(Value::as_u64)
-                .unwrap_or(DEFAULT_CACHE_MAX_MB),
-            backend: str_of("backend").unwrap_or_else(|| "auto".into()),
-            npu_tops: board
-                .get("npu_tops")
-                .filter(|v| !v.is_boolean())
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0),
-            board: soc
-                .clone()
-                .or_else(|| model.clone())
-                .or_else(|| name.clone()),
-            board_hint: (!hint.is_empty()).then(|| hint.join(" ")),
-            auth_path: etc_dir.join(REGISTRY_AUTH_FILE),
-        }
-    }
-
-    /// The RKNN platform this board's NPU runs.
-    pub fn platform(&self) -> Option<&'static str> {
-        rknn_platform(self.board.as_deref())
-    }
-
-    /// The runtimes this board runs, most preferred first.
-    pub fn runtimes(&self) -> Option<Vec<&'static str>> {
-        available_runtimes(&self.backend, self.npu_tops, self.platform())
-    }
-}
 
 /// One download's record.
 #[derive(Debug, Clone, Default)]
@@ -226,12 +124,56 @@ impl ModelManager {
         }
     }
 
-    /// Whether `model_id` is installed in the models dir.
+    /// Whether `model_id` (a registry id, an upload's id or a file's stem) is
+    /// installed in the models dir as a file this board runs.
     pub fn installed(&self, env: &ModelEnv, model_id: &str) -> bool {
+        select::resolve(env, &self.registry(env), model_id).is_some()
+    }
+
+    /// The model to provision for `task` on a fresh board, by id.
+    ///
+    /// A candidate is a model of that task with a downloadable variant this
+    /// board runs that is not for benchmarks only. It is recommended when the
+    /// registry marks it `recommended`, or lists the runtime of its variant
+    /// here in `recommended_for`: the NPU default may be a larger model than
+    /// the CPU default, which must stay real-time. Among the recommended ones
+    /// the board's most preferred runtime wins (the first listed on a tie),
+    /// else the first candidate.
+    pub fn recommended(&self, env: &ModelEnv, task: &str) -> Option<String> {
+        let runtimes = env.runtimes().unwrap_or_default();
         let registry = self.registry(env);
-        list_installed(&env.models_dir, &registry)
+        let candidates: Vec<(&ModelInfo, String)> = registry
             .iter()
-            .any(|m| m.get("id").and_then(Value::as_str) == Some(model_id))
+            .filter(|m| m.task.eq_ignore_ascii_case(task) && !m.benchmark_only)
+            .filter_map(|m| {
+                let v = self.select_variant(env, &m.id)?;
+                let text = |key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default();
+                (!text("url").is_empty()).then(|| (m, text("runtime").to_string()))
+            })
+            .collect();
+        candidates
+            .iter()
+            .filter(|(m, rt)| m.recommended || m.recommended_for.contains(rt))
+            .min_by_key(|(_, rt)| {
+                runtimes
+                    .iter()
+                    .position(|r| r == rt)
+                    .unwrap_or(runtimes.len())
+            })
+            .or(candidates.first())
+            .map(|(m, _)| m.id.clone())
+    }
+
+    /// Download the variant of `model_id` this board runs and wait for it. A
+    /// file already there with the variant's pinned digest is kept.
+    pub async fn fetch(&self, env: &ModelEnv, model_id: &str) -> Result<(), String> {
+        let variant = self
+            .select_variant(env, model_id)
+            .ok_or_else(|| format!("no variant of {model_id} runs on this board"))?;
+        if download::is_current(env, model_id, &variant).await {
+            return Ok(());
+        }
+        download::run(self, env, model_id, &variant).await
     }
 
     /// The variant of `model_id` this board should run.

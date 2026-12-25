@@ -11,6 +11,8 @@ Description=ADOS Drone Agent Supervisor
 # The install must be fully automatic — an operator
 # on a deserted island with both rigs powered must see video.
 After=local-fs.target
+Wants=ados.target
+PartOf=ados.target
 # No packaged fallback: a node without the binary skips the unit; the
 # installer's health gate is the loud failure for a missing binary.
 ConditionFileIsExecutable=/opt/ados/bin/ados-supervisor
@@ -48,7 +50,13 @@ PrivateTmp=yes
 # probe. The `-` prefix keeps namespace setup from failing on a node without
 # them. An explicit storage.capture_root elsewhere is granted by the
 # installer's capture-root.conf drop-in, which also creates that directory.
-ReadWritePaths=/var/ados /var/lib/ados /etc/ados /run/ados /etc -/mnt -/media
+# The janitor also trims what the box can spare when the disk fills: the agent
+# logs, the package caches and the persistent journal.
+ReadWritePaths=/var/ados /var/lib/ados /var/log/ados /etc/ados /run/ados /etc -/mnt -/media -/var/cache/apt -/var/lib/apt -/var/log/journal
+
+# The last to be killed when the box runs out of memory: a lost picture is
+# recoverable in flight, a lost command link is not.
+OOMScoreAdjust=-500
 
 # Logging
 StandardOutput=journal

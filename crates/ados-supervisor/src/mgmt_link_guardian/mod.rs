@@ -16,6 +16,8 @@
 //! Safety:
 //! - It NEVER touches the WFB injection interface (a Realtek monitor-mode radio
 //!   driver). The interface resolver excludes it; the picker can never return it.
+//! - It leaves alone the radio that serves the node's own access point, and any
+//!   wired port that has had no link since the supervisor started.
 //! - Link-dropping rungs are issued as an atomic local down→up that the
 //!   supervisor (a local daemon, not reached over the management link) completes,
 //!   so a bounce of the operator's own link self-restores. One rung runs per
@@ -37,7 +39,7 @@ pub mod ladder;
 mod settings;
 pub use settings::read_config_from;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use ados_protocol::logd::emitter::EventEmitter;
@@ -135,6 +137,9 @@ pub struct MgmtLinkGuardian {
     /// The interface last seen holding the default route, so a repair can still
     /// target it when the route is momentarily gone.
     last_managed_iface: Option<String>,
+    /// Interfaces (by stable identity) that have carried a link at least once
+    /// this process lifetime. A wired port outside it is not repaired.
+    ever_up: HashSet<String>,
     /// The index of the next rung to climb for the current episode.
     rung_cursor: usize,
     repair_times: VecDeque<Instant>,
@@ -152,6 +157,7 @@ impl MgmtLinkGuardian {
             consecutive_unhealthy: 0,
             last_verdict: None,
             last_managed_iface: None,
+            ever_up: HashSet::new(),
             rung_cursor: 0,
             repair_times: VecDeque::new(),
             last_rung: None,
@@ -213,11 +219,13 @@ impl MgmtLinkGuardian {
         }
 
         let candidates = detection::collect_candidates().await;
+        detection::note_carriers(&candidates, &mut self.ever_up);
         let default_iface = detection::default_route_iface().await;
         let Some(managed) = detection::pick_managed_iface(
             default_iface.as_deref(),
             self.last_managed_iface.as_deref(),
             &candidates,
+            &self.ever_up,
         ) else {
             return; // no real management interface to watch
         };
@@ -286,7 +294,7 @@ impl MgmtLinkGuardian {
             return;
         }
 
-        let rungs = ladder::ladder_for(verdict, managed.transport);
+        let rungs = ladder::ladder_for(managed.transport, signals.carrier);
         if self.rung_cursor >= rungs.len() {
             // Every rung was tried this pass. We only got here because the cap
             // check above PASSED — the rolling window has headroom — so re-arm

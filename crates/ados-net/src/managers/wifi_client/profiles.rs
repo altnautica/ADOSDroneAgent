@@ -56,11 +56,11 @@ impl WifiClientManager {
     /// Scan for nearby networks on the station interface. When hostapd holds
     /// the radio the scan runs in `ap-force` mode so the AP stays up.
     pub async fn scan(&self) -> Result<Vec<Value>, String> {
-        if self.interface.is_empty() {
+        let Some(iface) = self.interface() else {
             return Err("no station radio".to_string());
-        }
+        };
         let ap_active = self.is_hostapd_active().await;
-        crate::iw_scan::scan(self.runner.as_ref(), &self.interface, ap_active).await
+        crate::iw_scan::scan(self.runner.as_ref(), &iface, ap_active).await
     }
 
     /// Delete a saved NetworkManager connection profile by name. Removes the
@@ -134,14 +134,14 @@ impl WifiClientManager {
 
     /// Current station status. Mirrors `status`.
     pub async fn status(&self) -> serde_json::Map<String, Value> {
-        if self.interface.is_empty() {
+        let Some(iface) = self.interface() else {
             let mut m = serde_json::Map::new();
             for key in ["ssid", "bssid", "signal", "ip", "gateway", "security"] {
                 m.insert(key.into(), Value::Null);
             }
             m.insert("connected".into(), json!(false));
             return m;
-        }
+        };
         let list = self
             .runner
             .run(
@@ -154,7 +154,7 @@ impl WifiClientManager {
                     "wifi",
                     "list",
                     "ifname",
-                    &self.interface,
+                    &iface,
                 ],
                 STATUS_TIMEOUT,
             )
@@ -177,10 +177,7 @@ impl WifiClientManager {
 
         let addr = self
             .runner
-            .run(
-                &["ip", "-4", "addr", "show", &self.interface],
-                STATUS_TIMEOUT,
-            )
+            .run(&["ip", "-4", "addr", "show", &iface], STATUS_TIMEOUT)
             .await;
         let ip = if addr.ok() {
             crate::managers::ethernet::parse_inet(&addr.stdout)
@@ -190,15 +187,7 @@ impl WifiClientManager {
         let route = self
             .runner
             .run(
-                &[
-                    "ip",
-                    "-4",
-                    "route",
-                    "show",
-                    "default",
-                    "dev",
-                    &self.interface,
-                ],
+                &["ip", "-4", "route", "show", "default", "dev", &iface],
                 STATUS_TIMEOUT,
             )
             .await;

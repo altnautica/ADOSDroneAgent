@@ -1,6 +1,6 @@
 [Unit]
 Description=ADOS Clock and Sensor Bus
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # The sensor bus lives in this process: producers on the bus start after it so
 # their first frames find the socket bound.
 Before=ados-mavlink.service ados-sensorhub.service ados-gnss.service

@@ -87,16 +87,15 @@ impl Supervisor {
     }
 
     /// Whether the service manager is stopping or restarting this supervisor
-    /// right now: a job is pending on its own unit. Every catalog unit is
-    /// `PartOf=` the supervisor, so systemd stops or restarts all of them in the
-    /// same transaction, and a unit that goes inactive in that window was
-    /// stopped on purpose. Restarting it undoes `systemctl stop ados-supervisor`
-    /// (the unit outlives the supervisor), and a start queued behind the
-    /// supervisor's own job (ados-logd is ordered after it) blocks the monitor
-    /// pass, so SIGTERM goes unhandled until systemd's stop timeout kills the
-    /// process. A start job still pending right after READY holds one pass at
-    /// most. `None` (launchd, a failed probe) reads as not cycling, so the
-    /// monitor keeps restarting.
+    /// right now: a job is pending on its own unit. The supervisor and every
+    /// catalog unit are `PartOf=` `ados.target`, so a stop or restart of the
+    /// target reaches all of them in one transaction, and a unit that goes
+    /// inactive in that window was stopped on purpose. Starting it again would
+    /// undo `systemctl stop ados.target`, and a start queued behind the
+    /// transaction blocks the monitor pass, so SIGTERM goes unhandled until
+    /// systemd's stop timeout kills the process. A start job still pending
+    /// right after READY holds one pass at most. `None` (launchd, a failed
+    /// probe) reads as not cycling, so the monitor keeps going.
     pub(super) async fn service_manager_cycling_self(&self) -> bool {
         self.pm.job_pending(SUPERVISOR_UNIT).await == Some(true)
     }

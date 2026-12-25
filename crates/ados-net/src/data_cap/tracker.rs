@@ -3,14 +3,16 @@
 use super::*;
 
 impl UsageState {
-    pub(super) fn fresh(month: String) -> Self {
+    /// Empty usage in a window whose month is not known yet (see
+    /// [`DataCapTracker::check_month_reset`]).
+    pub(super) fn fresh() -> Self {
         Self {
             window_started_at: now_secs(),
             cumulative_bytes: 0,
             last_rx: 0,
             last_tx: 0,
             last_iface: None,
-            last_reset_month: month,
+            last_reset_month: String::new(),
         }
     }
 
@@ -86,24 +88,38 @@ impl DataCapTracker {
         classify(self.cap_bytes, self.state.cumulative_bytes)
     }
 
-    /// Month-window reset check. Returns `true` when a reset happened. Compares against
-    /// the local-time `%Y-%m`.
+    /// Month-window reset check against the local-time `%Y-%m`. Returns `true`
+    /// when a reset happened.
+    ///
+    /// Only a clock set from a time source may move the window, and only
+    /// forward. A board without a battery-backed clock boots months in the past
+    /// and steps to the real date later; following it both ways zeroed the count
+    /// twice, and the cap stopped protecting the operator's SIM.
     pub fn check_month_reset(&mut self) -> bool {
-        let now_month = current_month();
-        if self.state.last_reset_month != now_month {
-            info!(
-                from_month = %self.state.last_reset_month,
-                to_month = %now_month,
-                bytes_used = self.state.cumulative_bytes,
-                "uplink.datacap_month_reset"
-            );
-            self.state = self.state.next_month(now_month);
-            self.last_threshold = None;
-            self.save_state();
-            true
-        } else {
-            false
+        self.roll_month(&current_month(), ados_protocol::wall_clock::established())
+    }
+
+    pub(super) fn roll_month(&mut self, now_month: &str, clock_established: bool) -> bool {
+        // `YYYY-MM` orders as text.
+        if !clock_established || now_month <= self.state.last_reset_month.as_str() {
+            return false;
         }
+        if self.state.last_reset_month.is_empty() {
+            // The first dated check: what was counted before it is this month's.
+            self.state.last_reset_month = now_month.to_string();
+            self.save_state();
+            return false;
+        }
+        info!(
+            from_month = %self.state.last_reset_month,
+            to_month = %now_month,
+            bytes_used = self.state.cumulative_bytes,
+            "uplink.datacap_month_reset"
+        );
+        self.state = self.state.next_month(now_month.to_string());
+        self.last_threshold = None;
+        self.save_state();
+        true
     }
 
     /// fsync-before-rename persist. The fsync defends against power loss between
@@ -238,15 +254,13 @@ pub(super) fn load_state(path: &Path) -> UsageState {
             },
             Err(exc) => {
                 warn!(error = %exc, "uplink.datacap_load_failed");
-                UsageState::fresh(current_month())
+                UsageState::fresh()
             }
         },
-        Err(exc) if exc.kind() == std::io::ErrorKind::NotFound => {
-            UsageState::fresh(current_month())
-        }
+        Err(exc) if exc.kind() == std::io::ErrorKind::NotFound => UsageState::fresh(),
         Err(exc) => {
             debug!(error = %exc, "uplink.datacap_load_failed");
-            UsageState::fresh(current_month())
+            UsageState::fresh()
         }
     }
 }

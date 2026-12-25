@@ -267,12 +267,8 @@ const ONNX_COMPILED: bool = cfg!(feature = "onnx");
 
 /// Pick the backend for a board.
 ///
-/// "auto" resolves by SoC family: a Rockchip part with an NPU (`rk3576`,
-/// `rk3588`, `rk3566`, ...) prefers the accelerator sidecar; an NVIDIA Tegra
-/// (a Jetson) takes the ONNX backend on its CUDA GPU (`onnx-cuda`, which runs
-/// on the CPU when the runtime library has no CUDA provider); any other board
-/// (a Pi-class CPU-only SoC) takes the ONNX CPU backend. An explicit
-/// preference is honoured.
+/// "auto" resolves by SoC through the shared resolver
+/// ([`ados_config::vision::auto_backend`]). An explicit preference is honoured.
 ///
 /// A requested real backend that cannot exist in this build (ONNX without the
 /// `onnx` feature, an unknown name) resolves to an [`UnavailableBackend`], never
@@ -280,18 +276,9 @@ const ONNX_COMPILED: bool = cfg!(feature = "onnx");
 /// at error level and reports `backend_state = "unavailable"` so an operator
 /// who enabled vision sees that no inference is running. The mock is selected
 /// only by an explicit `mock` preference.
-pub fn select_backend(board_soc: &str, prefs: &BackendPrefs) -> Box<dyn VisionBackend> {
-    let soc = board_soc.to_ascii_lowercase();
+pub fn select_backend(soc: &str, prefs: &BackendPrefs) -> Box<dyn VisionBackend> {
     let want = match prefs.preference {
-        "auto" => {
-            if soc.starts_with("rk") {
-                "rknn"
-            } else if soc.contains("tegra") {
-                "onnx-cuda"
-            } else {
-                "onnx"
-            }
-        }
+        "auto" => ados_config::vision::auto_backend(soc, None),
         other => other,
     };
     let backend: Box<dyn VisionBackend> = match want {

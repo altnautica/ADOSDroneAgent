@@ -123,6 +123,20 @@ pub struct DetectorConfig {
     pub full_frame_hz: f32,
 }
 
+impl super::VisionConfig {
+    /// The backend preference, with `auto` resolved for a board of SoC `soc`
+    /// and the configured detector's file.
+    pub fn backend_for(&self, soc: &str) -> &str {
+        match self.backend.as_str() {
+            "auto" => ados_config::vision::auto_backend(
+                soc,
+                self.detector.as_ref().map(|d| d.model_path.as_str()),
+            ),
+            named => named,
+        }
+    }
+}
+
 impl DetectorConfig {
     /// Build the engine-run [`ModelMetadata`] for this detector. Frames are fed
     /// as RGB24; the head defaults to YOLOv8 (the current export).

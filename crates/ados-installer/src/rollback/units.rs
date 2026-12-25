@@ -13,38 +13,24 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Record kind for the unit snapshot.
-pub const KIND_UNITS: &str = "units";
+use super::transaction::copy_durable;
+use crate::{env, fault};
 
-/// Where this run's unit snapshot lives.
-pub const UNITS_SNAPSHOT_DIR: &str = "/opt/ados/rollback/units-pre-run";
-
-/// Snapshot, before the systemd step touches anything, every unit it may
-/// change: the `ados-*` units shipped in `systemd_src` and the retired set it
-/// prunes. Only on a node that already runs the agent (its supervisor unit is
-/// deployed): a fresh install has nothing to go back to. Recorded in this
-/// run's rollback record; a failure is logged and the install goes on without
-/// the restore point.
-pub fn snapshot_for_run(systemd_src: &Path, systemd_dir: &Path, dest: &Path, record: &Path) {
-    if !systemd_dir.join("ados-supervisor.service").is_file() {
-        return;
-    }
-    let mut names: Vec<String> = std::fs::read_dir(systemd_src)
+/// The unit names a run may touch: the units shipped in `shipped` (the new
+/// release's unit dir) and the retired set it prunes.
+pub fn scope(shipped: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(shipped)
         .map(|read| {
             read.flatten()
                 .filter_map(|e| e.file_name().into_string().ok())
-                .filter(|n| n.starts_with("ados-"))
+                .filter(|n| crate::cycle::is_agent_unit(n))
                 .collect()
         })
         .unwrap_or_default();
     names.extend(ados_protocol::units::RETIRED.iter().map(|n| n.to_string()));
     names.sort();
     names.dedup();
-    let taken = snapshot_units(systemd_dir, &names, dest)
-        .and_then(|()| super::snapshots::record_snapshot(record, KIND_UNITS, dest));
-    if let Err(e) = taken {
-        tracing::warn!(error = %e, "systemd unit snapshot not taken; a rollback keeps the new units");
-    }
+    names
 }
 
 /// The unit names a snapshot covers, one per line.
@@ -87,7 +73,7 @@ pub fn snapshot_units(systemd_dir: &Path, names: &[String], dest: &Path) -> io::
         if let Ok(target) = std::fs::read_link(&unit) {
             links.push_str(&format!("{name}\t{}\n", target.display()));
         } else if unit.is_file() {
-            std::fs::copy(&unit, dest.join(FILES).join(name))?;
+            copy_durable(&unit, &dest.join(FILES).join(name))?;
         }
         let dropin = systemd_dir.join(format!("{name}.d"));
         if dropin.is_dir() {
@@ -95,7 +81,7 @@ pub fn snapshot_units(systemd_dir: &Path, names: &[String], dest: &Path) -> io::
             std::fs::create_dir_all(&saved)?;
             for entry in std::fs::read_dir(&dropin)?.flatten() {
                 if entry.path().is_file() {
-                    std::fs::copy(entry.path(), saved.join(entry.file_name()))?;
+                    copy_durable(&entry.path(), &saved.join(entry.file_name()))?;
                 }
             }
         }
@@ -109,21 +95,41 @@ pub fn snapshot_units(systemd_dir: &Path, names: &[String], dest: &Path) -> io::
             }
         }
     }
-    std::fs::write(dest.join(LINKS), links)?;
-    std::fs::write(dest.join(SCOPE), names.join("\n") + "\n")
+    env::write_atomic_durable(&dest.join(LINKS), links.as_bytes(), None)?;
+    env::write_atomic_durable(
+        &dest.join(SCOPE),
+        (names.join("\n") + "\n").as_bytes(),
+        None,
+    )
+}
+
+/// The units in the snapshot's scope that did not exist when it was taken. One
+/// of them still running belongs to the build being rolled back.
+pub fn absent_units(snapshot: &Path) -> io::Result<Vec<String>> {
+    let scope = std::fs::read_to_string(snapshot.join(SCOPE))?;
+    let links = std::fs::read_to_string(snapshot.join(LINKS))?;
+    let linked = |name: &str| links.lines().any(|l| l.split('\t').next() == Some(name));
+    Ok(scope
+        .lines()
+        .filter(|name| !name.is_empty())
+        .filter(|name| !snapshot.join(FILES).join(name).is_file() && !linked(name))
+        .map(str::to_string)
+        .collect())
 }
 
 /// Put `systemd_dir` back to the state `snapshot` recorded for its units: each
 /// unit file and drop-in directory as it was (removed when it did not exist),
-/// and exactly the enable links it had. The caller reloads systemd.
+/// and exactly the enable links it had. Safe to run again after a run that was
+/// killed part-way. The caller reloads systemd.
 pub fn restore_units(systemd_dir: &Path, snapshot: &Path) -> io::Result<()> {
     let scope = std::fs::read_to_string(snapshot.join(SCOPE))?;
     let names: Vec<&str> = scope.lines().filter(|l| !l.is_empty()).collect();
     for name in &names {
+        fault::point();
         let saved = snapshot.join(FILES).join(name);
         let unit = systemd_dir.join(name);
         if saved.is_file() {
-            crate::env::write_atomic_durable(&unit, &std::fs::read(&saved)?, Some(0o644))?;
+            env::write_atomic_durable(&unit, &std::fs::read(&saved)?, Some(0o644))?;
         } else if unit.symlink_metadata().is_ok() {
             std::fs::remove_file(&unit)?;
         }
@@ -151,6 +157,7 @@ pub fn restore_units(systemd_dir: &Path, snapshot: &Path) -> io::Result<()> {
             continue;
         };
         let link = systemd_dir.join(rel);
+        fault::point();
         if let Some(parent) = link.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -212,6 +219,7 @@ mod tests {
         std::os::unix::fs::symlink(etc.join("ados-new.service"), wants.join("ados-new.service"))
             .unwrap();
 
+        assert_eq!(absent_units(&snap).unwrap(), ["ados-new.service"]);
         restore_units(&etc, &snap).unwrap();
 
         assert_eq!(
@@ -234,35 +242,21 @@ mod tests {
             .is_ok());
     }
 
+    /// The scope is the shipped set, with the target and slice, and the retired
+    /// set; a runtime plugin unit is in neither.
     #[test]
-    fn only_an_upgrade_records_a_unit_snapshot_for_the_rollback() {
+    fn the_scope_is_what_the_release_ships_or_retires() {
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let etc = tmp.path().join("etc");
-        let snap = tmp.path().join("snap");
-        let record = tmp.path().join("rollback/this-run");
-        std::fs::create_dir_all(&src).unwrap();
-        std::fs::create_dir_all(&etc).unwrap();
-        std::fs::write(src.join("ados-video.service"), "[Unit]\n").unwrap();
-
-        // A fresh install has nothing to go back to.
-        snapshot_for_run(&src, &etc, &snap, &record);
-        assert_eq!(
-            super::super::snapshots::read_run_snapshots(&record).units,
-            None
-        );
-
-        // An upgrade keeps the units it is about to rewrite.
-        std::fs::write(etc.join("ados-supervisor.service"), "[Unit]\n").unwrap();
-        std::fs::write(etc.join("ados-video.service"), "old\n").unwrap();
-        snapshot_for_run(&src, &etc, &snap, &record);
-        assert_eq!(
-            super::super::snapshots::read_run_snapshots(&record).units,
-            Some(snap.clone())
-        );
-        assert_eq!(
-            std::fs::read_to_string(snap.join(FILES).join("ados-video.service")).unwrap(),
-            "old\n"
-        );
+        for name in ["ados-video.service", "ados.target", "README", "x.service"] {
+            std::fs::write(tmp.path().join(name), "").unwrap();
+        }
+        let names = scope(tmp.path());
+        for name in ["ados-video.service", "ados.target"] {
+            assert!(names.iter().any(|n| n == name), "{name}");
+        }
+        for name in ados_protocol::units::RETIRED {
+            assert!(names.iter().any(|n| n == name), "{name}");
+        }
+        assert_eq!(names.len(), 2 + ados_protocol::units::RETIRED.len());
     }
 }

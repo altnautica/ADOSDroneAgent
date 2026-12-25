@@ -25,7 +25,7 @@ fn wifi_mgr(dir: &Path, runner: Arc<ScriptedRunner>) -> WifiClientManager {
     WifiClientManager::with_paths(
         "wlan0",
         runner,
-        dir.join("ados-wlan0.lock"),
+        dir.to_path_buf(),
         dir.join("ap-was-enabled"),
         dir.join("ground-station-wifi-client.json"),
     )

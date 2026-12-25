@@ -363,8 +363,7 @@ async fn publish_detection_reaches_subscribers() {
     let batch = DetectionBatch {
         v: VISION_DETECTION_VERSION,
         ts_sensor_ms: None,
-        hfov_deg: None,
-        mount_pitch_deg: None,
+        camera_pose: None,
         model_id: "m".into(),
         camera_id: "c".into(),
         frame_id: 1,
@@ -431,12 +430,12 @@ async fn infer_and_publish_builds_batch_from_descriptor() {
     assert_eq!(rx.try_recv().unwrap(), batch);
 }
 
-/// Every frame and batch of a camera carries its `cameras[]` roster mount, in
-/// the roster's sign; a batch on a simulated frame carries the frame's
+/// Every frame of a camera carries its `cameras[]` roster mount, in the
+/// roster's sign; a batch on a simulated frame carries the frame's
 /// simulation time; a camera without an entry, and a frame on the host clock,
 /// carry none.
 #[tokio::test]
-async fn frames_and_batches_carry_the_roster_mount_and_the_simulation_time() {
+async fn frames_carry_the_roster_mount_and_batches_the_simulation_time() {
     let e = engine();
     e.register_model(meta("m", ModelExecution::EngineRun))
         .await
@@ -458,8 +457,6 @@ async fn frames_and_batches_carry_the_roster_mount_and_the_simulation_time() {
     assert_eq!(desc.hfov_deg, Some(87.0));
     assert_eq!(desc.mount_pitch_deg, Some(-15.0));
     let batch = e.infer_and_publish("m", &desc, &[0u8; 192]).await.unwrap();
-    assert_eq!(batch.hfov_deg, Some(87.0));
-    assert_eq!(batch.mount_pitch_deg, Some(-15.0));
     assert_eq!(batch.ts_ms, 9_000);
     assert_eq!(batch.ts_sensor_ms, Some(42_123));
 
@@ -470,10 +467,7 @@ async fn frames_and_batches_carry_the_roster_mount_and_the_simulation_time() {
         .unwrap();
     assert_eq!((bare.hfov_deg, bare.mount_pitch_deg), (None, None));
     let batch = e.infer_and_publish("m", &bare, &[0u8; 192]).await.unwrap();
-    assert_eq!(
-        (batch.hfov_deg, batch.mount_pitch_deg, batch.ts_sensor_ms),
-        (None, None, None)
-    );
+    assert_eq!(batch.ts_sensor_ms, None);
     // A sensor stamp on a real camera's own clock is not simulation time.
     let device = FrameTiming {
         ts_sensor_ns: Some(7_000_000),
@@ -494,7 +488,6 @@ async fn frames_and_batches_carry_the_roster_mount_and_the_simulation_time() {
         .unwrap();
     let batch = e.infer_and_publish("m", &desc, &[0u8; 192]).await.unwrap();
     assert_eq!(batch.ts_sensor_ms, None);
-    assert_eq!(batch.hfov_deg, Some(87.0));
 }
 
 fn det(x: f32, y: f32, conf: f32, label: &str) -> Detection {

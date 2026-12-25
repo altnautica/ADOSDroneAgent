@@ -1,4 +1,10 @@
+use ados_protocol::sidecar::write_atomic;
+
 use super::*;
+
+fn load_config(path: &Path) -> Mapping {
+    serde_norway::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
 
 #[test]
 fn validate_rejects_non_64() {
@@ -393,9 +399,7 @@ fn apply_fields_gs_mirrors_ground_station() {
 }
 
 #[test]
-fn persist_round_trips_via_serde_on_dev_host() {
-    // On a non-Linux dev host the euid/flock gates are cfg'd out, so this
-    // exercises load → mutate → atomic-write → reload end-to-end.
+fn persist_pair_state_merges_into_the_config() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("config.yaml");
     std::fs::write(
@@ -403,10 +407,8 @@ fn persist_round_trips_via_serde_on_dev_host() {
         "video:\n  wfb:\n    channel: 149\nagent:\n  profile: drone\n",
     )
     .unwrap();
-    let lock = dir.path().join("config.yaml.lock");
     let ok = persist_pair_state(
         &cfg,
-        &lock,
         BindRole::Drone,
         Some("peer-1"),
         Some("ts-1"),
@@ -416,12 +418,8 @@ fn persist_round_trips_via_serde_on_dev_host() {
             fleet_slot: 11,
         }),
     );
-    // On Linux as non-root this returns false; on the dev host it writes.
-    if cfg!(target_os = "linux") {
-        return;
-    }
     assert!(ok);
-    let reloaded = try_load_config_mapping(&cfg).unwrap();
+    let reloaded = load_config(&cfg);
     let wfb = reloaded
         .get("video")
         .and_then(Value::as_mapping)
@@ -440,7 +438,6 @@ fn persist_round_trips_via_serde_on_dev_host() {
 
 #[test]
 fn persist_video_cameras_writes_the_leg_list_and_preserves_the_rest() {
-    // Dev-host end-to-end: load → set cameras → atomic-write → reload.
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("config.yaml");
     std::fs::write(
@@ -448,18 +445,13 @@ fn persist_video_cameras_writes_the_leg_list_and_preserves_the_rest() {
         "video:\n  wfb:\n    channel: 149\nagent:\n  profile: drone\n",
     )
     .unwrap();
-    let lock = dir.path().join("config.yaml.lock");
     let cameras = serde_json::json!([
         {"id": "main", "source": "rtsp://192.168.144.25:8554/main", "role": "eo"},
         {"id": "ir", "source": "rtsp://192.168.144.25:8554/ir", "role": "ir", "codec": "h264"},
     ]);
-    let outcome = persist_video_cameras(&cfg, &lock, &cameras, "operator");
-    // On Linux as non-root this is Failed; on the dev host it writes.
-    if cfg!(target_os = "linux") {
-        return;
-    }
+    let outcome = persist_video_cameras(&cfg, &cameras, "operator");
     assert_eq!(outcome, CamerasPersist::Written);
-    let reloaded = try_load_config_mapping(&cfg).unwrap();
+    let reloaded = load_config(&cfg);
     let video = reloaded.get("video").and_then(Value::as_mapping).unwrap();
     let legs = reloaded
         .get("cameras")
@@ -496,10 +488,9 @@ fn persist_video_cameras_refuses_to_clobber_an_unparseable_config() {
     let cfg = dir.path().join("config.yaml");
     // A present but unparseable config (a corrupt / truncated write).
     std::fs::write(&cfg, "agent:\n  profile: drone\nvideo: [unclosed\n").unwrap();
-    let lock = dir.path().join("config.yaml.lock");
     let before = std::fs::read_to_string(&cfg).unwrap();
     let cameras = serde_json::json!([{"id":"main","source":"rtsp://x/main","role":"eo"}]);
-    let outcome = persist_video_cameras(&cfg, &lock, &cameras, "operator");
+    let outcome = persist_video_cameras(&cfg, &cameras, "operator");
     assert_eq!(
         outcome,
         CamerasPersist::Failed,

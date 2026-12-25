@@ -20,10 +20,10 @@
 //! changes, or the estimate loses the subject, one released record follows,
 //! and it is what the last-state socket then replays.
 //!
-//! A camera without a `cameras[]` entry (no mount, no field of view), or a
-//! frame the flight controller's attitude and position histories do not
-//! cover, publishes nothing: a world position from a guessed geometry would
-//! be a wrong one.
+//! A camera with no usable pose at the frame's exposure (not calibrated, a
+//! silent gimbal), or a frame the flight controller's attitude and position
+//! histories do not cover, publishes nothing: a world position from a guessed
+//! geometry would be a wrong one.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -37,7 +37,7 @@ use tokio::sync::broadcast;
 
 use super::VisionEngine;
 use crate::depth::feed::Attitude;
-use crate::depth::geometry::Projector;
+use crate::depth::geometry::{CameraGeometry, Projector};
 
 /// The largest gap between a frame and the depth frame read with it, ns.
 const DEPTH_MAX_SKEW_NS: u64 = 250_000_000;
@@ -85,6 +85,10 @@ struct CameraSubject {
 /// The subject estimates and their broadcast.
 pub(super) struct SubjectRuntime {
     cameras: HashMap<String, CameraSubject>,
+    /// Each camera's last released estimate.
+    last: HashMap<String, SubjectEstimator>,
+    /// The newest designation per camera that carries the one before it on.
+    continued: HashMap<String, u32>,
     depth_rx: Option<broadcast::Receiver<DepthFrame>>,
     depth: HashMap<String, DepthFrame>,
     /// The tuning every new estimate is built with.
@@ -96,6 +100,8 @@ impl Default for SubjectRuntime {
     fn default() -> Self {
         Self {
             cameras: HashMap::new(),
+            last: HashMap::new(),
+            continued: HashMap::new(),
             depth_rx: None,
             depth: HashMap::new(),
             cfg: SubjectConfig::default(),
@@ -119,10 +125,29 @@ impl SubjectRuntime {
     }
 
     /// End `camera_id`'s estimate: when its subject was on the topic, say so.
+    /// What it learned of the subject is kept for [`Self::known_subject`].
     fn release(&mut self, camera_id: &str, stamp_ns: u64) {
         if let Some(cam) = self.cameras.remove(camera_id) {
             self.released(camera_id, &cam, stamp_ns);
+            self.last.insert(camera_id.to_owned(), cam.est);
         }
+    }
+
+    /// The designation `id` on `camera_id` is the subject estimated there
+    /// until now, seen again.
+    pub(super) fn carry_on(&mut self, camera_id: &str, id: u32) {
+        self.continued.insert(camera_id.to_owned(), id);
+    }
+
+    /// A fresh estimator for `id` that knows the subject's height, when the
+    /// camera's last released estimate was of the same subject. Takes that
+    /// estimate, unless one is running.
+    fn known_subject(&mut self, camera_id: &str, id: u32) -> Option<SubjectEstimator> {
+        if self.cameras.contains_key(camera_id) {
+            return None;
+        }
+        let last = self.last.remove(camera_id)?;
+        (last.id() == id || self.continued.get(camera_id) == Some(&id)).then(|| last.anew(id))
     }
 
     fn released(&self, camera_id: &str, cam: &CameraSubject, stamp_ns: u64) {
@@ -237,11 +262,12 @@ impl VisionEngine {
             rt.release(&desc.camera_id, stamp_ns);
         }
         let cfg = rt.cfg;
+        let known = rt.known_subject(&desc.camera_id, id);
         let cam = rt
             .cameras
             .entry(desc.camera_id.clone())
             .or_insert_with(|| CameraSubject {
-                est: SubjectEstimator::new(id, cfg),
+                est: known.unwrap_or_else(|| SubjectEstimator::new(id, cfg)),
                 beacons: VecDeque::new(),
                 published: false,
             });
@@ -256,8 +282,8 @@ impl VisionEngine {
             None => cam.est.coast(stamp_ns),
         }
         let Some(state) = cam.est.state(&desc.camera_id, &space) else {
-            // Lost past the coast limit: released, and estimated afresh
-            // should vision find the subject again.
+            // Lost past the coast limit: released, and estimated afresh (but
+            // for the height) should vision find the subject again.
             rt.release(&desc.camera_id, stamp_ns);
             return None;
         };
@@ -267,15 +293,16 @@ impl VisionEngine {
     }
 
     /// The subject boxed by `d` in `desc`'s frame. `None` without the
-    /// camera's geometry or the vehicle's pose at the frame.
+    /// camera's or the vehicle's pose at the frame.
     fn seen(&self, desc: &FrameDescriptor, d: &Detection, stamp_ns: u64) -> Option<Seen> {
         let b = d.bbox.as_ref()?;
         let (w, h) = (desc.width as f32, desc.height as f32);
         if w <= 0.0 || h <= 0.0 {
             return None;
         }
-        let (geometry, at) = self.camera_frame(desc)?;
+        let at = self.exposed_at(desc);
         let attitude = self.range_feed.attitude_at(at)?;
+        let geometry = CameraGeometry::of(&self.camera_pose_at(desc)?, Some(&attitude))?;
         let camera = self.range_feed.position_at(at)?;
         let proj = geometry.projector(w / h);
         let u = (b.x + 0.5 * b.width) / w;

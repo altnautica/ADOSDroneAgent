@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn a_scaled_grid_reports_metres_along_each_ray() {
         let p = pool(&synthetic_depth(256, 256));
-        let proj = CameraGeometry::default().projector(16.0 / 9.0);
+        let proj = CameraGeometry::fixed(70.0, 0.0).projector(16.0 / 9.0);
         // 1/z = x: the post at x 0.8 is 1.25 m deep.
         let codes = encode_scaled(&p, ScaleShift { s: 1.0, t: 0.0 }, &proj);
         let post = decode_range_code(codes[9 * GRID_COLS + 8]).unwrap();

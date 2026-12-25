@@ -43,7 +43,7 @@ pub fn rev_release_tag(rev: &str) -> String {
 /// Whether `rev` is the full 40-character object name CI names a release after.
 ///
 /// The tag is `rev-<full sha>`, so a prefix cannot address it: `venv_agent`
-/// expands one from the clone's own object store before this step runs. This is
+/// expands one from the clone's own object store before the fetch runs. This is
 /// the assertion of that contract rather than a fallback for it.
 pub(super) fn is_full_object_name(rev: &str) -> bool {
     rev.len() == 40 && rev.chars().all(|c| c.is_ascii_hexdigit())
@@ -113,19 +113,22 @@ pub fn pinned_release(
     Ok(rev.map(rev_release_tag))
 }
 
-/// The release a run fetches from, resolved once before the install loop.
+/// The release a run fetches from, resolved once before the agent is touched.
 ///
 /// A pin (`rev-<sha>` for `--ref`, `v<X.Y.Z>` for stable) names the release
 /// directly. An unpinned edge install reads the signed `prebuilt-main`
 /// manifest and takes the single `rev-<sha>` release it names, so every
 /// binary of one install comes from one commit.
-pub(super) fn resolve_release(pin: Option<&str>, tmp_dir: &Path) -> anyhow::Result<ReleaseRef> {
-    let base = release_base();
+pub(super) fn resolve_release(
+    base: &str,
+    pin: Option<&str>,
+    tmp_dir: &Path,
+) -> anyhow::Result<ReleaseRef> {
     match pin {
-        Some(tag) => Ok(ReleaseRef::pinned(&base, tag)),
+        Some(tag) => Ok(ReleaseRef::pinned(base, tag)),
         None => {
-            let m = manifest::fetch_manifest(&base, tmp_dir, SignaturePolicy::Required)?;
-            Ok(ReleaseRef::from_manifest(&base, m))
+            let m = manifest::fetch_manifest(base, tmp_dir, SignaturePolicy::Required)?;
+            Ok(ReleaseRef::from_manifest(base, m))
         }
     }
 }

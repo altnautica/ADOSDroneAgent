@@ -1,6 +1,6 @@
 [Unit]
 Description=ADOS GPIO Output Service (status buzzer / LED)
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Opt-in, off by default: the unit runs the native GPIO-output binary only when
 # the operator has enabled it AND the binary is present. Otherwise systemd
 # skips the unit and the supervisor reports it idle (condition_unmet), so it is

@@ -1,6 +1,6 @@
 [Unit]
 Description=ADOS CRSF RC Control Lane
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Opt-in: the lane runs only on a node whose config enables it. The marker
 # mirrors `radio.crsf.enabled` and is reconciled by the installer and the
 # config persist path — never hand-managed — so a node that never opts in

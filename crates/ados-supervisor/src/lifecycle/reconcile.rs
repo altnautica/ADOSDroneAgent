@@ -76,7 +76,7 @@ impl Supervisor {
     /// Block until none of `names` is confirmed `active`, polling at 100ms up to
     /// `timeout`. A unit whose state cannot be read counts as still up (not
     /// confirmed stopped). Returns even if some remain up (logged), so a wedged
-    /// unit cannot stall the rest of shutdown.
+    /// unit cannot stall its caller.
     pub(super) async fn wait_for_stop(&self, names: &[&str], timeout: Duration) {
         if names.is_empty() {
             return;
@@ -191,61 +191,6 @@ impl Supervisor {
             .publish_capture_storage(&self.config.profile_wire, &self.progress)
             .await;
         tracing::info!(services = self.services.len(), "supervisor ready");
-    }
-
-    /// Graceful shutdown in dependency-aware tiers: HTTP frontend first (so no
-    /// new requests land on dying hardware services), then hardware, on-demand,
-    /// and finally the rest of core. Poll `is-active` between tiers.
-    ///
-    /// Tears down only the rows this process brought up. An adopted row is left
-    /// to the service manager: every catalog unit is `PartOf=` the supervisor,
-    /// so systemd already propagates the supervisor's stop to it, and on
-    /// `systemctl restart ados-supervisor` it propagates a restart that brings
-    /// the unit straight back. A `systemctl stop` from here lands after that
-    /// restart and leaves the unit down for good, because the replacement
-    /// process starts only its own rows and the adoption sweep only promotes a
-    /// unit that is already active. That is how a supervisor restart used to take
-    /// `ados-control`, the operator's `:8080`, down with every other
-    /// installer-started unit. Under launchd the installer loads and unloads
-    /// each LaunchAgent itself, and a `bootout` from here unloads the job with
-    /// nothing to load it again.
-    ///
-    /// Nothing is stopped at all while systemd itself stops or restarts the
-    /// supervisor: that same transaction has already stopped every `PartOf=`
-    /// unit and, on a restart, started it again before SIGTERM reaches this
-    /// process. A `systemctl stop` from here would hit the fresh instance, so
-    /// every unit would start twice and one caught mid-`ExecStartPre` would be
-    /// left `failed`.
-    pub async fn stop(&mut self) {
-        tracing::info!("supervisor stopping");
-        if self.service_manager_cycling_self().await {
-            tracing::info!("systemd is cycling the supervisor's units; leaving them to it");
-            return;
-        }
-
-        // Tier 0: the API frontend stops accepting requests first.
-        if self
-            .index_of("ados-api")
-            .is_some_and(|i| stops_on_shutdown(&self.services[i]))
-        {
-            self.stop_service("ados-api").await;
-            self.wait_for_stop(&["ados-api"], Duration::from_secs(5))
-                .await;
-        }
-
-        for category in [Category::Hardware, Category::OnDemand, Category::Core] {
-            let tier: Vec<&'static str> = self
-                .services
-                .iter()
-                .filter(|s| s.name != "ados-api" && s.category == category && stops_on_shutdown(s))
-                .map(|s| s.name)
-                .collect();
-            for name in &tier {
-                self.stop_service(name).await;
-            }
-            self.wait_for_stop(&tier, Duration::from_secs(5)).await;
-        }
-        tracing::info!("supervisor stopped");
     }
 
     /// The service half of a monitor pass: detect deaths and stalls, adopt

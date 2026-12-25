@@ -277,6 +277,47 @@ fn a_sidecar_that_refuses_every_inference_is_not_capable() {
     drop(server.join().unwrap());
 }
 
+#[cfg(unix)]
+#[test]
+fn a_sidecar_that_never_answers_is_not_capable_though_it_accepts() {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixListener;
+
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("rknn.sock");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let server = std::thread::spawn(move || {
+        // The load is answered; the inference hangs in the device.
+        let (mut conn, _) = listener.accept().unwrap();
+        let mut len = [0u8; 4];
+        conn.read_exact(&mut len).unwrap();
+        let mut req = vec![0u8; u32::from_be_bytes(len) as usize];
+        conn.read_exact(&mut req).unwrap();
+        let mut body = Vec::new();
+        let ok = rmpv::Value::Map(vec![(mv("status"), mv("ok"))]);
+        rmpv::encode::write_value(&mut body, &ok).unwrap();
+        conn.write_all(&(body.len() as u32).to_be_bytes()).unwrap();
+        conn.write_all(&body).unwrap();
+        let stuck = listener.accept().unwrap();
+        let _ = held.recv();
+        drop(stuck);
+        listener
+    });
+
+    let backend = SidecarBackend::new(sock.to_str().unwrap(), "rknn")
+        .giving_up_after(Duration::from_millis(50));
+    let model = backend.load(&meta()).unwrap();
+    assert!(model.infer(&[0u8; 4], 1, 1, FrameFormat::Rgb24).is_err());
+    assert!(
+        UnixStream::connect(&sock).is_ok(),
+        "it still takes connections"
+    );
+    assert!(!backend.is_inference_capable());
+    release.send(()).unwrap();
+    drop(server.join().unwrap());
+}
+
 #[test]
 fn picker_honours_explicit_preference() {
     let prefs = BackendPrefs {

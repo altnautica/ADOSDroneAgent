@@ -16,8 +16,7 @@ use ados_term::exec;
 pub(super) const CONTROL_UNIT: &str = "ados-control.service";
 
 /// How many one-second polls the gate spends waiting for the control front to
-/// settle. A supervisor restart cycles the unit in milliseconds (it is PartOf
-/// the supervisor), so the bound is for a unit that is crash-looping or was
+/// settle. The start step brings the unit back in milliseconds, so the bound is for a unit that is crash-looping or was
 /// never started, not a slow one.
 pub(super) const CONTROL_ACTIVE_POLLS: u32 = 60;
 pub(super) const CONTROL_ACTIVE_POLL: Duration = Duration::from_secs(1);

@@ -145,7 +145,11 @@ pub(super) fn decode_embedding(resp: &rmpv::Value) -> Result<Vec<f32>> {
 /// One blocking framed request/response against the sidecar socket. A fresh
 /// connection per call; the sidecar keys loaded models by id across connections.
 #[cfg(unix)]
-pub(super) fn round_trip(socket_path: &str, req: &rmpv::Value) -> Result<rmpv::Value> {
+pub(super) fn round_trip(
+    socket_path: &str,
+    req: &rmpv::Value,
+    timeout: Duration,
+) -> Result<rmpv::Value> {
     let mut body = Vec::new();
     rmpv::encode::write_value(&mut body, req).context("encode request")?;
     if body.len() > MAX_FRAME_BYTES {
@@ -156,8 +160,8 @@ pub(super) fn round_trip(socket_path: &str, req: &rmpv::Value) -> Result<rmpv::V
     }
     let mut stream = UnixStream::connect(socket_path)
         .with_context(|| format!("connect sidecar at {socket_path}"))?;
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
     stream.write_all(&(body.len() as u32).to_be_bytes())?;
     stream.write_all(&body)?;
     stream.flush()?;
@@ -173,9 +177,23 @@ pub(super) fn round_trip(socket_path: &str, req: &rmpv::Value) -> Result<rmpv::V
     rmpv::decode::read_value(&mut &buf[..]).context("decode response")
 }
 
+/// Whether `e` is a sidecar that took the request and did not answer in time.
+pub(super) fn is_timeout(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<std::io::Error>().is_some_and(|io| {
+        matches!(
+            io.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+        )
+    })
+}
+
 /// Non-unix hosts cannot reach a sidecar socket.
 #[cfg(not(unix))]
-pub(super) fn round_trip(socket_path: &str, _req: &rmpv::Value) -> Result<rmpv::Value> {
+pub(super) fn round_trip(
+    socket_path: &str,
+    _req: &rmpv::Value,
+    _timeout: Duration,
+) -> Result<rmpv::Value> {
     Err(anyhow!(
         "connect sidecar at {socket_path}: unix sockets are unavailable on this platform"
     ))

@@ -15,7 +15,7 @@ impl WifiClientManager {
         if ssid.is_empty() {
             return json!({"joined": false, "error": "ssid_required", "ip": null, "gateway": null});
         }
-        if self.interface.is_empty() {
+        let Some(iface) = self.interface() else {
             return json!({
                 "joined": false,
                 "error": "no_station_interface",
@@ -24,13 +24,13 @@ impl WifiClientManager {
                 "ip": null,
                 "gateway": null,
             });
-        }
+        };
         // Never run nmcli on the aircraft's flight radio, whatever the name.
-        if ados_protocol::netif::radio_interface().as_deref() == Some(self.interface.as_str()) {
+        if self.radio_interface().as_deref() == Some(iface.as_str()) {
             return json!({
                 "joined": false,
                 "error": "station_is_wfb_radio",
-                "interface": self.interface,
+                "interface": iface,
                 "ip": null,
                 "gateway": null,
             });
@@ -42,18 +42,18 @@ impl WifiClientManager {
                 "joined": false,
                 "error": "station_busy_ap_active",
                 "hint": "Stop AP first or force",
-                "interface": self.interface,
+                "interface": iface,
                 "ip": null,
                 "gateway": null,
             });
         }
 
         let fresh_lock = !self.holds_lock();
-        if !self.acquire_lock() {
+        if !self.acquire_lock(&iface) {
             return json!({
                 "joined": false,
                 "error": "station_locked",
-                "interface": self.interface,
+                "interface": iface,
                 "ip": null,
                 "gateway": null,
             });
@@ -82,14 +82,7 @@ impl WifiClientManager {
         let out = match passphrase.filter(|p| !p.is_empty()) {
             Some(pw) => {
                 let cmd: Vec<&str> = vec![
-                    "nmcli",
-                    "--ask",
-                    "device",
-                    "wifi",
-                    "connect",
-                    ssid,
-                    "ifname",
-                    &self.interface,
+                    "nmcli", "--ask", "device", "wifi", "connect", ssid, "ifname", &iface,
                 ];
                 // nmcli --ask reads the WiFi secret as a line from stdin; the
                 // trailing newline terminates the prompt response.
@@ -104,15 +97,8 @@ impl WifiClientManager {
                 res
             }
             None => {
-                let cmd: Vec<&str> = vec![
-                    "nmcli",
-                    "device",
-                    "wifi",
-                    "connect",
-                    ssid,
-                    "ifname",
-                    &self.interface,
-                ];
+                let cmd: Vec<&str> =
+                    vec!["nmcli", "device", "wifi", "connect", ssid, "ifname", &iface];
                 self.runner.run(&cmd, CONNECT_TIMEOUT).await
             }
         };
@@ -135,10 +121,10 @@ impl WifiClientManager {
         // (so `connection modify <ssid>` would warn-and-no-op). Fall back to the
         // SSID when no active connection is reported.
         let conn = self
-            .active_connection_name()
+            .active_connection_name(&iface)
             .await
             .unwrap_or_else(|| ssid.to_string());
-        self.disable_powersave(&conn).await;
+        self.disable_powersave(&iface, &conn).await;
 
         tokio::time::sleep(Duration::from_secs(2)).await;
         let st = self.status().await;
@@ -160,7 +146,7 @@ impl WifiClientManager {
     /// iface (`nmcli -t -f NAME,DEVICE connection show --active`). Returns the
     /// first row whose DEVICE matches the managed interface. `None` when no
     /// active connection is bound to the iface (or the query failed).
-    async fn active_connection_name(&self) -> Option<String> {
+    async fn active_connection_name(&self, iface: &str) -> Option<String> {
         let out = self
             .runner
             .run(
@@ -180,7 +166,7 @@ impl WifiClientManager {
             return None;
         }
         for row in nmcli::parse_terse(&out.stdout, 2) {
-            if row[1].trim() == self.interface {
+            if row[1].trim() == iface {
                 let name = row[0].trim();
                 if !name.is_empty() {
                     return Some(name.to_string());
@@ -190,7 +176,7 @@ impl WifiClientManager {
         None
     }
 
-    async fn disable_powersave(&self, connection: &str) {
+    async fn disable_powersave(&self, iface: &str, connection: &str) {
         let nm = self
             .runner
             .run(
@@ -211,12 +197,12 @@ impl WifiClientManager {
         let iw = self
             .runner
             .run(
-                &["iw", "dev", &self.interface, "set", "power_save", "off"],
+                &["iw", "dev", iface, "set", "power_save", "off"],
                 RUN_TIMEOUT,
             )
             .await;
         if !iw.ok() {
-            warn!(interface = %self.interface, "wifi_powersave_iw_failed");
+            warn!(interface = %iface, "wifi_powersave_iw_failed");
         }
     }
 
@@ -250,10 +236,11 @@ impl WifiClientManager {
                 .await;
             if !down.ok() {
                 // Fallback: disconnect the device.
+                let iface = self.interface().unwrap_or_default();
                 let off = self
                     .runner
                     .run(
-                        &["nmcli", "device", "disconnect", &self.interface],
+                        &["nmcli", "device", "disconnect", &iface],
                         SYSTEMCTL_TIMEOUT,
                     )
                     .await;

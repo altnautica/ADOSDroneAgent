@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn ladder_drops_wifi_rung_on_ethernet() {
-    let eth = ladder_for(HealthVerdict::Down, Transport::Ethernet);
+    let eth = ladder_for(Transport::Ethernet, true);
     assert_eq!(
         eth,
         vec![
@@ -12,7 +12,7 @@ fn ladder_drops_wifi_rung_on_ethernet() {
             RepairRung::RestartBackend,
         ]
     );
-    let wifi = ladder_for(HealthVerdict::Degraded, Transport::Wifi);
+    let wifi = ladder_for(Transport::Wifi, true);
     assert_eq!(
         wifi,
         vec![
@@ -27,11 +27,23 @@ fn ladder_drops_wifi_rung_on_ethernet() {
 
 #[test]
 fn ladder_always_starts_with_the_cheapest_rung() {
-    for v in [HealthVerdict::Degraded, HealthVerdict::Down] {
+    for carrier in [true, false] {
         for t in [Transport::Ethernet, Transport::Wifi] {
-            assert_eq!(ladder_for(v, t)[0], RepairRung::ReassertReg);
+            assert_eq!(ladder_for(t, carrier)[0], RepairRung::ReassertReg);
         }
     }
+}
+
+/// A pulled cable had NetworkManager restarted every repair window for as long
+/// as the node was offline.
+#[test]
+fn a_wired_link_without_a_carrier_gets_no_link_dropping_rung() {
+    assert!(!ladder_for(Transport::Ethernet, false)
+        .into_iter()
+        .any(rung_drops_link));
+    // A station without a carrier is one that has not associated: reconnecting
+    // it is the repair.
+    assert!(ladder_for(Transport::Wifi, false).contains(&RepairRung::ReconnectWifi));
 }
 
 #[test]

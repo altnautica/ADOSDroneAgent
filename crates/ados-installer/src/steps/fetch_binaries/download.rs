@@ -226,18 +226,16 @@ pub(super) fn stage_asset(
 /// | minisign against the vendored trust anchor | **mandatory**: a missing `.minisig` or `minisign` is fatal on every channel | applied when a `.minisig` exists; a missing one warns (the signing key is a CI secret) |
 /// | chmod 0755, atomic rename, `<dest>.prev` retention, Hard/BestEffort gate | applied | applied |
 pub(super) fn install_one(
+    tx: &mut Transaction,
     b: &PrebuiltBinary,
-    tmp_dir: &Path,
     sink: &ProgressSink,
     source: &AssetSource<'_>,
-) -> anyhow::Result<Option<PathBuf>> {
-    let dest = Path::new(b.dest);
-    let replaced = install_one_at(b, dest, tmp_dir, sink, source)?;
-    Ok(replaced.then(|| dest.to_path_buf()))
+) -> anyhow::Result<Placed> {
+    install_one_at(tx, b, Path::new(b.dest), sink, source)
 }
 
-/// Obtain + verify + place one binary at `dest`. Returns whether an existing
-/// binary was replaced on success, `Err` on any stage/verify/place miss (the
+/// Obtain + verify + place one binary at `dest`, recorded in `tx`. Returns what
+/// the placement did on success, `Err` on any stage/verify/place miss (the
 /// caller maps that through the gate).
 ///
 /// `dest` is a parameter rather than read off `b` because placement is a
@@ -247,17 +245,15 @@ pub(super) fn install_one(
 /// tempdir, which is what makes the verify-and-rollback ordering assertable
 /// without a writable `/opt/ados/bin`.
 ///
-/// `tmp_dir` holds nothing for the binary itself — the bytes are staged at a
-/// `.dl` sibling of `dest` so the final placement is a same-filesystem `rename`
-/// (see [`place_binary`]); the dir is retained for callers that want a scratch
-/// root and for symmetry.
+/// The bytes are staged at a `.dl` sibling of `dest`, so the final placement is
+/// a same-filesystem `rename` (see [`place_binary`]).
 pub(super) fn install_one_at(
+    tx: &mut Transaction,
     b: &PrebuiltBinary,
     dest: &Path,
-    _tmp_dir: &Path,
     sink: &ProgressSink,
     source: &AssetSource<'_>,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<Placed> {
     // Ensure /opt/ados/bin exists so the `.dl` sibling and the final rename land
     // on the same filesystem as the destination (atomic rename requires it).
     if let Some(parent) = dest.parent() {
@@ -292,7 +288,7 @@ pub(super) fn install_one_at(
         // chmod the temp, then atomically swap it over the (possibly running)
         // destination. A live process keeps its old inode through the rename.
         set_executable(&dl_bin)?;
-        place_binary(&dl_bin, dest)
+        place_binary(tx, &dl_bin, dest)
     })();
 
     // Always clear the sidecars; clear the `.dl` binary too if we did not place
@@ -318,16 +314,16 @@ pub(super) fn install_one_at(
 /// terminal, and retrying them only puts 3 s between the operator and the
 /// message that says what to fix.
 pub(super) fn install_one_with_retry(
+    tx: &mut Transaction,
     b: &PrebuiltBinary,
-    tmp_dir: &Path,
     sink: &ProgressSink,
     source: &AssetSource<'_>,
-) -> anyhow::Result<Option<PathBuf>> {
+) -> anyhow::Result<Placed> {
     let max_attempts = source.max_attempts();
     let mut backoff = std::time::Duration::from_secs(1);
     for attempt in 1..=max_attempts {
-        match install_one(b, tmp_dir, sink, source) {
-            Ok(replaced) => return Ok(replaced),
+        match install_one(tx, b, sink, source) {
+            Ok(placed) => return Ok(placed),
             Err(e) if attempt < max_attempts => {
                 tracing::warn!(
                     service = b.service,
@@ -360,13 +356,13 @@ pub(super) fn install_one_with_retry(
 /// already chosen which build they want, so the local arm installs that file and
 /// does not go looking for an onnx variant to prefer over it.
 pub(super) fn install_service(
+    tx: &mut Transaction,
     b: &PrebuiltBinary,
     board_model: &str,
     vision_backend: Option<&str>,
-    tmp_dir: &Path,
     sink: &ProgressSink,
     source: &AssetSource<'_>,
-) -> anyhow::Result<Vec<PathBuf>> {
+) -> anyhow::Result<()> {
     if matches!(source, AssetSource::Release { .. })
         && b.service == "ados-vision"
         && binaries::wants_onnx_vision(board_model, vision_backend)
@@ -376,8 +372,8 @@ pub(super) fn install_service(
         // install falls back to the default (musl, no-onnx) build. Installing the
         // onnx binary without its runtime would leave a vision service that
         // cannot dlopen ORT at start.
-        match install_onnx_vision(tmp_dir, sink, source) {
-            Ok(replaced) => return Ok(replaced),
+        match install_onnx_vision(tx, sink, source) {
+            Ok(()) => return Ok(()),
             Err(e) => {
                 tracing::warn!(
                     error = %e,
@@ -390,7 +386,5 @@ pub(super) fn install_service(
             }
         }
     }
-    Ok(install_one_with_retry(b, tmp_dir, sink, source)?
-        .into_iter()
-        .collect())
+    install_one_with_retry(tx, b, sink, source).map(|_| ())
 }

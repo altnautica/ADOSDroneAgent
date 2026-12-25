@@ -169,16 +169,6 @@ struct SwitchEffect {
     reachable: bool,
 }
 
-/// What a failed probe decided. Computed inside the state critical section, then
-/// executed outside it.
-enum FailoverOutcome {
-    /// The failing uplink is the only one available: reachability drops and the
-    /// route stays where it is.
-    LostReachability(Option<String>),
-    /// A lower-priority uplink is viable: commit the switch to it.
-    Switch(SwitchEffect),
-}
-
 /// Priority-based uplink failover with hysteresis and health probing.
 pub struct UplinkRouter {
     managers: HashMap<String, Arc<dyn UplinkManager>>,

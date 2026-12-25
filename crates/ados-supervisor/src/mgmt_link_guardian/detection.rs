@@ -6,6 +6,8 @@
 //! `ip neighbor`, the driver / wireless sysfs reads) are `#[cfg(target_os =
 //! "linux")]` and absent on a non-Linux dev host.
 
+use std::collections::HashSet;
+
 /// The three-signal verdict on the operator's management link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HealthVerdict {
@@ -68,12 +70,42 @@ pub struct ManagedIface {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IfaceCandidate {
     pub name: String,
+    /// The interface's stable identity (its device's bus path, else its MAC):
+    /// names are reassigned across re-enumeration.
+    pub id: String,
     pub transport: Transport,
+    /// Whether the interface has a link right now.
+    pub carrier: bool,
     /// True when this is the WFB injection adapter (a Realtek monitor-mode
     /// radio) — never a management link, never to be touched by a repair.
     pub is_injection: bool,
     /// True when this is a virtual / loopback / mesh-carrier interface.
     pub is_virtual: bool,
+    /// True when this radio serves the node's own access point. It holds an
+    /// address and never a gateway, so it reads as a broken client link, and
+    /// repairing it drops the operator's phone or laptop off the setup network.
+    pub is_access_point: bool,
+}
+
+impl IfaceCandidate {
+    /// Whether the guardian may watch and repair this interface, given the
+    /// identities that have carried a link so far. A wired port that never had
+    /// a link has nothing to repair.
+    pub fn repairable(&self, ever_up: &HashSet<String>) -> bool {
+        !self.is_injection
+            && !self.is_virtual
+            && !self.is_access_point
+            && (self.transport == Transport::Wifi || ever_up.contains(&self.id))
+    }
+}
+
+/// Add the identity of every candidate that has a link now to `ever_up`.
+pub fn note_carriers(candidates: &[IfaceCandidate], ever_up: &mut HashSet<String>) {
+    for c in candidates.iter().filter(|c| c.carrier) {
+        if !ever_up.contains(&c.id) {
+            ever_up.insert(c.id.clone());
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -203,21 +235,46 @@ pub fn is_virtual_or_loopback(iface: &str) -> bool {
         || n.starts_with("vnet")
 }
 
+/// The interfaces `iw dev` reports in access-point mode. Each interface prints
+/// an `Interface <name>` line followed by its attributes, `type` among them.
+/// Pure.
+pub fn parse_ap_ifaces(iw_dev: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let mut current = None;
+    for line in iw_dev.lines().map(str::trim) {
+        if let Some(name) = line.strip_prefix("Interface ") {
+            current = Some(name.trim());
+        } else if line == "type AP" {
+            out.extend(current.map(str::to_string));
+        }
+    }
+    out
+}
+
+/// The interface a hostapd config serves on (its `interface=` line). Pure.
+pub fn parse_hostapd_iface(conf: &str) -> Option<String> {
+    conf.lines()
+        .find_map(|l| l.trim().strip_prefix("interface="))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
 /// Pick the management interface, given the current default-route interface, the
 /// last-known management interface, and the live candidate set. Prefers the
 /// current default-route holder; falls back to the last-known one (when the
 /// route is momentarily gone but the interface still exists); else a structural
-/// pick (wired Ethernet over Wi-Fi). Never returns an injection or virtual
-/// interface. Pure.
+/// pick (wired Ethernet over Wi-Fi). Never returns an interface that is not
+/// [`IfaceCandidate::repairable`]. Pure.
 pub fn pick_managed_iface(
     default_route_iface: Option<&str>,
     last_known: Option<&str>,
     candidates: &[IfaceCandidate],
+    ever_up: &HashSet<String>,
 ) -> Option<ManagedIface> {
     let valid = |name: &str| {
         candidates
             .iter()
-            .find(|c| c.name == name && !c.is_injection && !c.is_virtual)
+            .find(|c| c.name == name && c.repairable(ever_up))
     };
     if let Some(d) = default_route_iface {
         if let Some(c) = valid(d) {
@@ -237,7 +294,7 @@ pub fn pick_managed_iface(
     }
     candidates
         .iter()
-        .filter(|c| !c.is_injection && !c.is_virtual)
+        .filter(|c| c.repairable(ever_up))
         .min_by_key(|c| match c.transport {
             Transport::Ethernet => 0u8,
             Transport::Wifi => 1u8,
@@ -257,10 +314,7 @@ pub fn pick_managed_iface(
 /// gateway then its neighbour entry. All reads are read-only.
 #[cfg(target_os = "linux")]
 pub async fn collect_signals(iface: &str) -> LinkSignals {
-    let carrier = tokio::fs::read_to_string(format!("/sys/class/net/{}/carrier", iface))
-        .await
-        .map(|s| parse_carrier(&s))
-        .unwrap_or(false);
+    let carrier = iface_carrier(iface).await;
     let has_lease = match super::run_output("ip", &["-4", "addr", "show", "dev", iface]).await {
         Some(o) => parse_has_routable_ipv4(&o),
         None => false,
@@ -317,10 +371,12 @@ pub async fn default_route_iface() -> Option<String> {
 }
 
 /// Enumerate the physical interfaces under `/sys/class/net`, classifying each as
-/// injection / virtual and reading its transport. Read-only.
+/// injection / virtual / access point and reading its transport, carrier and
+/// identity. Read-only.
 #[cfg(target_os = "linux")]
 pub async fn collect_candidates() -> Vec<IfaceCandidate> {
     let mut out = Vec::new();
+    let access_points = access_point_ifaces().await;
     let Ok(mut rd) = tokio::fs::read_dir("/sys/class/net").await else {
         return out;
     };
@@ -342,6 +398,9 @@ pub async fn collect_candidates() -> Vec<IfaceCandidate> {
             Transport::Ethernet
         };
         out.push(IfaceCandidate {
+            id: iface_identity(&name).await,
+            carrier: iface_carrier(&name).await,
+            is_access_point: access_points.contains(&name),
             name,
             transport,
             is_injection,
@@ -349,6 +408,53 @@ pub async fn collect_candidates() -> Vec<IfaceCandidate> {
         });
     }
     out
+}
+
+/// The setup access point's unit, and the config it serves.
+#[cfg(target_os = "linux")]
+const HOSTAPD_UNIT: &str = "ados-hostapd";
+#[cfg(target_os = "linux")]
+const HOSTAPD_CONF: &str = "/etc/ados/hostapd-gs.conf";
+
+/// The interfaces serving the node's own access point: every radio the kernel
+/// has in AP mode, plus the one the setup AP is configured on while its unit
+/// runs (hostapd switches the mode a moment after it starts).
+#[cfg(target_os = "linux")]
+async fn access_point_ifaces() -> HashSet<String> {
+    let mut out = match super::run_output("iw", &["dev"]).await {
+        Some(o) => parse_ap_ifaces(&o),
+        None => HashSet::new(),
+    };
+    if super::run_status("systemctl", &["is-active", "--quiet", HOSTAPD_UNIT]).await {
+        let conf = tokio::fs::read_to_string(HOSTAPD_CONF)
+            .await
+            .unwrap_or_default();
+        out.extend(parse_hostapd_iface(&conf));
+    }
+    out
+}
+
+/// True when an interface's carrier sysfs file reads up.
+#[cfg(target_os = "linux")]
+async fn iface_carrier(iface: &str) -> bool {
+    tokio::fs::read_to_string(format!("/sys/class/net/{iface}/carrier"))
+        .await
+        .map(|s| parse_carrier(&s))
+        .unwrap_or(false)
+}
+
+/// A stable identity for an interface: the resolved bus path of its device
+/// (same for a USB NIC re-enumerating on the same port), else its MAC, else
+/// the name for a device-less virtual interface.
+#[cfg(target_os = "linux")]
+async fn iface_identity(iface: &str) -> String {
+    if let Ok(path) = tokio::fs::canonicalize(format!("/sys/class/net/{iface}/device")).await {
+        return path.to_string_lossy().into_owned();
+    }
+    match tokio::fs::read_to_string(format!("/sys/class/net/{iface}/address")).await {
+        Ok(mac) if !mac.trim().is_empty() => mac.trim().to_string(),
+        _ => iface.to_string(),
+    }
 }
 
 /// Read the kernel driver bound to an interface from

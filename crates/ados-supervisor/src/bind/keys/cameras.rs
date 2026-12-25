@@ -1,6 +1,8 @@
 //! Video camera-leg persistence: merging operator and driver-owned legs into
 //! the top-level `cameras` list in `config.yaml`.
 
+use ados_config::store::ConfigWriteError;
+
 use super::*;
 
 /// The owner tag of an existing config leg, defaulting to `operator` for a leg
@@ -204,7 +206,7 @@ pub fn apply_video_cameras(
         .and_then(serde_json::Value::as_str)
         .filter(|s| !s.is_empty())
     {
-        let camera = ensure_map(ensure_map(root, "video"), "camera");
+        let camera = section_path(root, &["video", "camera"]);
         set_str(camera, "source", src);
     }
 
@@ -223,61 +225,28 @@ pub enum CamerasPersist {
     Written,
     /// The write would take over another owner's leg; nothing was written.
     Refused(String),
-    /// The config could not be read or written (or the caller is not root).
+    /// The config could not be read or written.
     Failed,
 }
 
-/// Load → merge `cameras` by `owner` → atomically rewrite the config,
-/// serialised by the same flock and euid-0 gate as [`persist_pair_state`] (the
-/// file is 0600 root). A non-root caller on Linux gets `Failed` (no write).
-/// The video pipeline reads the new source list on its next start, so the caller
-/// restarts `ados-video` after `Written`.
+/// Merge `cameras` into the config document by `owner`, through the shared
+/// config writer. The video pipeline reads the new source list on its next
+/// start, so the caller restarts `ados-video` after `Written`.
 pub fn persist_video_cameras(
     config_path: &Path,
-    lock_path: &Path,
     cameras: &serde_json::Value,
     owner: &str,
 ) -> CamerasPersist {
-    #[cfg(target_os = "linux")]
-    {
-        if !nix::unistd::geteuid().is_root() {
-            tracing::error!(
-                path = %config_path.display(),
-                euid = nix::unistd::geteuid().as_raw(),
-                "config_write_requires_root"
-            );
-            return CamerasPersist::Failed;
+    match update_config(config_path, |root| {
+        apply_video_cameras(root, cameras, owner)
+    }) {
+        Ok(_) => CamerasPersist::Written,
+        Err(ConfigWriteError::Mutate(reason)) => {
+            tracing::warn!(owner, reason = %reason, "camera_legs_write_refused");
+            CamerasPersist::Refused(reason)
         }
-    }
-
-    #[cfg(target_os = "linux")]
-    let _lock = acquire_config_lock(lock_path);
-    #[cfg(not(target_os = "linux"))]
-    let _ = lock_path;
-
-    let mut root = match try_load_config_mapping(config_path) {
-        Ok(m) => m,
         Err(e) => {
-            tracing::error!(error = %e, path = %config_path.display(), "config_write_aborted_unparseable");
-            return CamerasPersist::Failed;
-        }
-    };
-    if let Err(reason) = apply_video_cameras(&mut root, cameras, owner) {
-        tracing::warn!(owner, reason = %reason, "camera_legs_write_refused");
-        return CamerasPersist::Refused(reason);
-    }
-
-    let body = match serde_norway::to_string(&Value::Mapping(root)) {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::error!(error = %e, path = %config_path.display(), "config_write_failed");
-            return CamerasPersist::Failed;
-        }
-    };
-    match write_atomic(config_path, body.as_bytes(), 0o600) {
-        Ok(()) => CamerasPersist::Written,
-        Err(e) => {
-            tracing::error!(error = %e, path = %config_path.display(), "config_write_failed");
+            tracing::error!(error = %e, "config_write_failed");
             CamerasPersist::Failed
         }
     }

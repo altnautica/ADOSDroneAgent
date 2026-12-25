@@ -229,14 +229,19 @@ fn the_ground_station_counts_searching_but_not_the_blocked_states() {
     assert!(gs_signals("searching", 0).unproven);
     // These three mean the chain never ran, so there is no verdict on the
     // key at all — re-arming on them would re-arm on a missing antenna.
-    for state in ["blocked_unpaired", "reg_blocked", "no_injection", "active"] {
+    for state in [
+        "blocked_unpaired",
+        "reg_blocked",
+        "no_injection",
+        "connected",
+    ] {
         assert!(
             !gs_signals(state, 0).unproven,
             "{state} is not a verdict on the key"
         );
     }
     // A decoded packet is proof, and outranks the state string.
-    assert!(gs_signals("active", 12).proven);
+    assert!(gs_signals("connected", 12).proven);
     let searching_but_decoding = gs_signals("searching", 3);
     assert!(searching_but_decoding.proven && !searching_but_decoding.unproven);
 }

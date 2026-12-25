@@ -7,8 +7,9 @@
 //! [`refs`], fed by [`feed`]) give a scale-and-shift fit on the frame's
 //! normalised values ([`fit`]); with a fit
 //! the grid is in metres, without one it is relative bands. While surfaces are
-//! wanted, the scaled map is searched for flat ground ([`surfaces`]). The
-//! camera's mount and field of view come from [`geometry`].
+//! wanted, the scaled map is searched for flat ground ([`surfaces`]). Where the
+//! camera points and how wide it sees come from [`geometry`]; a camera with no
+//! known geometry has no references, so its grid stays relative.
 
 pub mod feed;
 pub mod fit;
@@ -50,7 +51,6 @@ struct CameraState {
 /// surfaces pace and its counters.
 #[derive(Debug, Default)]
 pub struct DepthProcessor {
-    geometries: HashMap<String, CameraGeometry>,
     cameras: HashMap<String, CameraState>,
     /// Reused for each frame's value spread.
     scratch: Vec<f32>,
@@ -64,44 +64,40 @@ pub struct CameraCounters {
 }
 
 impl DepthProcessor {
-    /// A processor with the cameras' geometry (an absent camera uses the
-    /// default).
-    pub fn new(geometries: HashMap<String, CameraGeometry>) -> Self {
-        Self {
-            geometries,
-            cameras: HashMap::new(),
-            scratch: Vec::new(),
-        }
-    }
-
     /// Process one frame's map from `camera_id`, captured at `mono_ns`, in a
-    /// frame of `aspect` (width / height), at `now_ms`. Surfaces are searched
-    /// when `want_surfaces` and the camera's last search is a pace old.
+    /// frame of `aspect` (width / height), at `now_ms`. `geometry` is the
+    /// camera's when the frame was exposed, `None` when it is not known: the
+    /// grid is then relative, whatever the ranging. Surfaces are searched when
+    /// `want_surfaces` and the camera's last search is a pace old.
     #[allow(clippy::too_many_arguments)]
     pub fn process(
         &mut self,
         camera_id: &str,
         map: &DenseMap,
+        geometry: Option<&CameraGeometry>,
         aspect: f32,
         mono_ns: u64,
         now_ms: u64,
         ranging: &Ranging,
         want_surfaces: bool,
     ) -> DepthOutput {
-        let geometry = self.geometries.get(camera_id).copied().unwrap_or_default();
-        let proj = geometry.projector(aspect);
+        let proj = geometry.map(|g| g.projector(aspect));
         let state = self.cameras.entry(camera_id.to_string()).or_default();
         let pooled = grid::pool(map);
         let norm = fit::Normaliser::of(&pooled.median, &mut self.scratch);
-        let refs = refs::collect(map, &proj, ranging);
+        let refs = proj
+            .as_ref()
+            .map(|p| refs::collect(map, p, ranging))
+            .unwrap_or_default();
         let fresh = norm.and_then(|n| fit::fit(&refs.pairs, &n));
         let scale = state
             .filter
             .update(fresh, now_ms)
             .zip(norm)
-            .map(|(f, n)| n.to_raw(f));
-        let (near, scale_source) = match scale {
-            Some(f) => (grid::encode_scaled(&pooled, f, &proj), ScaleSource::Lidar),
+            .map(|(f, n)| n.to_raw(f))
+            .zip(proj);
+        let (near, scale_source) = match &scale {
+            Some((f, p)) => (grid::encode_scaled(&pooled, *f, p), ScaleSource::Lidar),
             None => (grid::encode_unscaled(&pooled), ScaleSource::None),
         };
         state.runs += 1;
@@ -112,7 +108,7 @@ impl DepthProcessor {
         let surfaces = if want_surfaces && due {
             state.last_surfaces_ms = Some(now_ms);
             let zones = match (scale, ranging.attitude) {
-                (Some(f), Some(att)) => surfaces::find_zones(map, f, &proj, att, ranging.down_m),
+                (Some((f, p)), Some(att)) => surfaces::find_zones(map, f, &p, att, ranging.down_m),
                 // Without metres or a level reference there is nothing to
                 // judge flatness against: say so with no zones.
                 _ => Vec::new(),
@@ -158,13 +154,18 @@ mod tests {
     use ados_protocol::vision_depth::{decode_range_code, GRID_CELLS};
     use feed::Scan;
 
+    /// A level camera looking ahead.
+    fn ahead() -> CameraGeometry {
+        CameraGeometry::fixed(70.0, 0.0)
+    }
+
     /// A scan whose returns agree with the synthetic scene under `1/z = x`:
     /// the post (inverse depth 0.8) ahead-left is 1.25 m deep.
     fn ranging_for_post() -> Ranging {
         // Every bin in the camera's view gets the range the synthetic scene
         // has along that bearing on the scan plane (the image's centre row).
         let mut ranges = vec![0.0f32; 360];
-        let proj = CameraGeometry::default().projector(16.0 / 9.0);
+        let proj = ahead().projector(16.0 / 9.0);
         let map = synthetic_depth(256, 256);
         for (k, r) in ranges.iter_mut().enumerate() {
             let a = (k as f32).to_radians();
@@ -193,7 +194,16 @@ mod tests {
     fn with_ranging_the_grid_is_scaled_and_the_hit_cells_are_measured() {
         let mut p = DepthProcessor::default();
         let map = synthetic_depth(256, 256);
-        let out = p.process("main", &map, 16.0 / 9.0, 9, 0, &ranging_for_post(), false);
+        let out = p.process(
+            "main",
+            &map,
+            Some(&ahead()),
+            16.0 / 9.0,
+            9,
+            0,
+            &ranging_for_post(),
+            false,
+        );
         assert_eq!(out.grid.scale_source, ScaleSource::Lidar);
         assert_eq!(out.grid.near.len(), GRID_CELLS);
         let post = decode_range_code(out.grid.near[9 * GRID_COLS + 8]).unwrap();
@@ -206,25 +216,42 @@ mod tests {
     #[test]
     fn without_ranging_the_grid_is_unscaled_and_surfaces_say_none_found() {
         let mut p = DepthProcessor::default();
+        let (ahead, none) = (ahead(), Ranging::default());
+        let cam = Some(&ahead);
         let map = synthetic_depth(64, 64);
-        let out = p.process("main", &map, 16.0 / 9.0, 9, 0, &Ranging::default(), true);
+        let out = p.process("main", &map, cam, 16.0 / 9.0, 9, 0, &none, true);
         assert_eq!(out.grid.scale_source, ScaleSource::None);
         assert!(out.grid.measured.iter().all(|b| *b == 0));
         assert_eq!(out.surfaces.unwrap().zones, vec![]);
         // Surfaces are paced at 1 Hz per camera.
-        let again = p.process("main", &map, 16.0 / 9.0, 10, 500, &Ranging::default(), true);
+        let again = p.process("main", &map, cam, 16.0 / 9.0, 10, 500, &none, true);
         assert!(again.surfaces.is_none());
-        let later = p.process(
-            "main",
-            &map,
-            16.0 / 9.0,
-            11,
-            1_000,
-            &Ranging::default(),
-            true,
-        );
+        let later = p.process("main", &map, cam, 16.0 / 9.0, 11, 1_000, &none, true);
         assert!(later.surfaces.is_some());
         assert_eq!(p.counters("main").scale_source, Some(ScaleSource::None));
+    }
+
+    #[test]
+    fn a_camera_of_unknown_geometry_is_never_scaled() {
+        let mut p = DepthProcessor::default();
+        let map = synthetic_depth(256, 256);
+        let ranging = ranging_for_post();
+        let known = p.process(
+            "main",
+            &map,
+            Some(&ahead()),
+            16.0 / 9.0,
+            1,
+            0,
+            &ranging,
+            true,
+        );
+        assert_eq!(known.grid.scale_source, ScaleSource::Lidar);
+        // The fit held from the frame before does not stand in either.
+        let out = p.process("main", &map, None, 16.0 / 9.0, 2, 1_000, &ranging, true);
+        assert_eq!(out.grid.scale_source, ScaleSource::None);
+        assert!(out.grid.measured.iter().all(|b| *b == 0));
+        assert_eq!(out.surfaces.unwrap().zones, vec![]);
     }
 
     /// A recorded forest frame: the depth model's real output for the front
@@ -258,10 +285,7 @@ mod tests {
         let data = f.map.iter().map(|v| v.unwrap_or(f32::NAN)).collect();
         Recorded {
             map: DenseMap::new(f.width, f.height, data).unwrap(),
-            geometry: CameraGeometry {
-                hfov_deg: f.hfov_deg,
-                pitch_down_deg: f.pitch_down_deg,
-            },
+            geometry: CameraGeometry::fixed(f.hfov_deg, f.pitch_down_deg),
             aspect: f.aspect,
             ranging: Ranging {
                 scan: Some(f.scan),
@@ -281,8 +305,17 @@ mod tests {
     #[test]
     fn a_recorded_forest_frame_reads_the_ground_at_its_range() {
         let rec = recorded_forest();
-        let mut p = DepthProcessor::new(HashMap::from([("main".to_string(), rec.geometry)]));
-        let out = p.process("main", &rec.map, rec.aspect, 1, 0, &rec.ranging, false);
+        let mut p = DepthProcessor::default();
+        let out = p.process(
+            "main",
+            &rec.map,
+            Some(&rec.geometry),
+            rec.aspect,
+            1,
+            0,
+            &rec.ranging,
+            false,
+        );
         assert_eq!(out.grid.scale_source, ScaleSource::Lidar);
         let proj = rec.geometry.projector(rec.aspect);
         let height = rec.ranging.down_m.unwrap();
@@ -319,12 +352,21 @@ mod tests {
         // on one image row, which the model reads alike from 6.6 to 10.3 m:
         // no metres can be read off that for the rest of the frame.
         let rec = recorded_forest();
-        let mut p = DepthProcessor::new(HashMap::from([("main".to_string(), rec.geometry)]));
+        let mut p = DepthProcessor::default();
         let scan_only = Ranging {
             down_m: None,
             ..rec.ranging
         };
-        let out = p.process("main", &rec.map, rec.aspect, 1, 0, &scan_only, false);
+        let out = p.process(
+            "main",
+            &rec.map,
+            Some(&rec.geometry),
+            rec.aspect,
+            1,
+            0,
+            &scan_only,
+            false,
+        );
         assert_eq!(out.grid.scale_source, ScaleSource::None);
         // The trunk hits are still marked as measured cells.
         assert!(out.grid.measured.iter().any(|b| *b != 0));

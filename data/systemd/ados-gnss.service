@@ -1,6 +1,6 @@
 [Unit]
 Description=ADOS GNSS Receivers (rover, survey-in base, PPS)
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Publishes receiver bytes and PPS time pairs onto the sensor bus ados-clock
 # brokers.
 After=ados-clock.service

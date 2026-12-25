@@ -4,7 +4,7 @@ Description=ADOS Native Control API
 # orders after the MAVLink service that owns both sockets. The logging store
 # (health source) is best-effort: an absent store degrades health, never blocks.
 After=ados-mavlink.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 StartLimitIntervalSec=0
 # A box whose binary has not landed yet stays inactive rather than looping.
 ConditionFileIsExecutable=/opt/ados/bin/ados-control
@@ -44,16 +44,21 @@ EnvironmentFile=-/etc/ados/env
 # /var/ados/plugins and writes the plugin's units plus the shared slice under
 # /etc/systemd/system, and a remove deletes the plugin's logs under
 # /var/log/ados/plugins.
+#
+# A model download or upload lands under /opt/ados/models.
 NoNewPrivileges=yes
 ProtectSystem=strict
 PrivateTmp=yes
-ReadWritePaths=/var/ados /etc /run/ados /var/lib/ados /var/log/ados
+ReadWritePaths=/var/ados /etc /run/ados /var/lib/ados /var/log/ados -/opt/ados/models
 
 # No Python runtime and no plugin code runs in-process, but a plugin install
 # holds the archive (at most 50 MiB) and its decompressed entries (at most
 # 100 MiB) in memory while it verifies them; the cap leaves room for that
 # on top of the serving footprint so an install is never OOM-killed mid-swap.
 MemoryMax=384M
+# The last to be killed when the box runs out of memory: a lost picture is
+# recoverable in flight, a lost command link is not.
+OOMScoreAdjust=-500
 
 StandardOutput=journal
 StandardError=journal

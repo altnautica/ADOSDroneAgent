@@ -158,13 +158,56 @@ async fn a_month_rollover_does_not_charge_the_since_boot_counter() {
     let mut t = baselined(fixed(since_boot, 0), &bus, 5.0, path);
     t.state.last_rx = since_boot;
     t.state.cumulative_bytes = 3 * 1024 * 1024 * 1024;
-    t.state.last_reset_month = "1999-01".to_string();
-    assert!(t.check_month_reset());
+    t.state.last_reset_month = "2026-04".to_string();
+    assert!(t.roll_month("2026-05", true));
     // 1 MiB more arrives in the new month.
     t.source = fixed(since_boot + 1024 * 1024, 0);
     t.poll_once().await;
     assert_eq!(t.state.cumulative_bytes, 1024 * 1024);
     assert_eq!(t.classify(), DataCapState::Ok);
+}
+
+/// A board with no battery-backed clock boots months in the past, then steps
+/// to the real date. Both moves zeroed the count, so the cap stopped
+/// protecting the SIM.
+#[test]
+fn a_clock_that_jumps_backwards_keeps_the_count() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("modem-usage.json");
+    let (mut t, _bus) = tracker(5.0, path.clone(), 0, 0);
+    t.state.cumulative_bytes = 4_000;
+    t.state.last_reset_month = "2026-05".to_string();
+
+    // The kernel build date, before any time source; then the same date
+    // from a source that is itself wrong.
+    assert!(!t.roll_month("2025-11", false));
+    assert!(!t.roll_month("2025-11", true));
+    // An unset clock that happens to read ahead.
+    assert!(!t.roll_month("2027-01", false));
+    // Time sync: still the same month.
+    assert!(!t.roll_month("2026-05", true));
+    assert_eq!(t.state.cumulative_bytes, 4_000);
+    assert_eq!(t.state.last_reset_month, "2026-05");
+
+    // The month really turns, across a year boundary too.
+    assert!(t.roll_month("2026-06", true));
+    assert_eq!(t.state.cumulative_bytes, 0);
+    t.state.last_reset_month = "2026-12".to_string();
+    assert!(t.roll_month("2027-01", true));
+    assert_eq!(load_state(&path).last_reset_month, "2027-01");
+}
+
+#[test]
+fn usage_counted_before_the_first_time_sync_stays_in_its_month() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("modem-usage.json");
+    let (mut t, _bus) = tracker(5.0, path.clone(), 0, 0);
+    assert_eq!(t.state.last_reset_month, "", "no month from an unset clock");
+    t.state.cumulative_bytes = 700;
+    assert!(!t.roll_month("2025-11", false));
+    assert!(!t.roll_month("2026-05", true));
+    assert_eq!(t.state.cumulative_bytes, 700);
+    assert_eq!(load_state(&path).last_reset_month, "2026-05");
 }
 
 #[tokio::test]

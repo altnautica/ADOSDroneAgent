@@ -73,7 +73,7 @@ fn default_config_carries_identity_and_blocks() {
     assert!(cfg.contains("device_id: \"abcd1234\""));
     assert!(cfg.contains("name: \"skynode\""));
     assert!(cfg.contains("profile: \"drone\""));
-    assert!(cfg.contains("serial_port: \"/dev/ttyACM0\""));
+    assert!(cfg.contains("source: \"serial\"\n  serial_port: \"/dev/ttyACM0\""));
     // No dead blocks: the REST port lives in the API's own config, not a
     // retired scripting block, and recording is not a video key.
     assert!(!cfg.contains("scripting:"));
@@ -103,7 +103,7 @@ fn default_config_empty_fc_port_is_blank_string() {
         Some("US"),
         "2026-07-04T00:00:00Z",
     );
-    assert!(cfg.contains("serial_port: \"\""));
+    assert!(cfg.contains("source: \"auto\"\n  serial_port: \"\""));
     assert!(cfg.contains("profile: \"ground_station\""));
     // A pinned region.
     assert!(cfg.contains("mode: \"region\""));

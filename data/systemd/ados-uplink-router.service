@@ -4,8 +4,7 @@ Description=ADOS Uplink Router (ground-station profile)
 # lands instead of exiting 203/EXEC every RestartSec.
 ConditionFileIsExecutable=/opt/ados/bin/ados-net
 After=NetworkManager.service
-PartOf=ados-supervisor.service
-Requires=ados-supervisor.service
+PartOf=ados.target
 StartLimitIntervalSec=0
 
 [Service]
@@ -29,7 +28,11 @@ EnvironmentFile=-/etc/ados/env
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 NoNewPrivileges=no
 ProtectSystem=strict
-ReadWritePaths=/var/ados /var/lib/ados /run/ados /etc/ados
+# The shared uplink writes its forwarding and NAT rules where the OS restores
+# them at boot; which of the three a node has depends on its firewall packages.
+ReadWritePaths=/var/ados /var/lib/ados /run/ados /etc/ados -/etc/sysctl.d -/etc/iptables -/etc/nftables.d
+# iptables locks a file directly under /run, which this sandbox keeps read-only.
+Environment=XTABLES_LOCKFILE=/run/ados/xtables.lock
 
 MemoryMax=96M
 

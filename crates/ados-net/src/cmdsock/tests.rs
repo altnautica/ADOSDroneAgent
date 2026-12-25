@@ -317,7 +317,7 @@ fn lone_wifi_manager(dir: &std::path::Path) -> Mutex<WifiClientManager> {
     Mutex::new(WifiClientManager::with_paths(
         "wlan0",
         runner,
-        dir.join("ados-wlan0.lock"),
+        dir.to_path_buf(),
         dir.join("ap-was-up"),
         dir.join("wifi-client.json"),
     ))

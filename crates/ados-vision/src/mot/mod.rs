@@ -27,10 +27,12 @@
 //!    replayed along a straight path to the new one, so the velocity it
 //!    coasted on does not carry over (observation-centric re-update).
 //! 4. Lifecycle: a new track is tentative and carries no id until it was
-//!    measured on [`MotConfig::birth_hits`] consecutive frames; a confirmed
-//!    track that misses a frame turns lost, and is removed after
+//!    measured on [`MotConfig::birth_hits`] consecutive looks; a confirmed
+//!    track that misses a look turns lost, and is removed after
 //!    [`MotConfig::max_age_s`] unseen. Ids are minted in increasing order and
-//!    never reused.
+//!    never reused. A detector that looked at part of the frame only
+//!    ([`SearchArea`]) counts as a look for the tracks it could have found;
+//!    the others are predicted and wait.
 //! 5. Re-identification of the designated subject ([`MultiObjectTracker::designate`]):
 //!    see `reid`. A subject whose track was removed is re-found by appearance
 //!    alone, and never when another visible person scores close to it.
@@ -40,7 +42,9 @@
 //! label is the one allocation).
 
 mod appearance;
+mod area;
 mod assign;
+mod associate;
 mod config;
 mod identity;
 mod kalman;
@@ -49,38 +53,17 @@ mod track;
 mod warp;
 
 pub use appearance::{describe, similarity, Classifier, Features, FEAT_DIM};
+pub use area::SearchArea;
 pub use config::MotConfig;
 pub use kalman::Box4;
 pub use warp::Homography;
 
 use ados_protocol::framebus::{BoundingBox, Detection, TrackState};
 
-use assign::Assigner;
+use associate::{associate, DetView, Workspace};
 use kalman::WorldKf;
 use reid::Subject;
 use track::Track;
-
-/// One input detection as association sees it.
-#[derive(Debug, Clone, Copy)]
-struct DetView {
-    bbox: Box4,
-    score: f32,
-    class: u16,
-    world: Option<[f64; 3]>,
-    /// False for a box-less percept or a score below [`MotConfig::low_score`].
-    active: bool,
-    /// Index of the track that took it this frame.
-    track: Option<usize>,
-}
-
-/// Reused buffers of the association passes.
-#[derive(Debug, Default)]
-struct Workspace {
-    assigner: Assigner,
-    rows: Vec<usize>,
-    cols: Vec<usize>,
-    pairs: Vec<(usize, usize)>,
-}
 
 /// What the tracker says about one input detection after an update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,15 +128,29 @@ impl MultiObjectTracker {
         &self.cfg
     }
 
-    /// Advance one frame. `features` holds an appearance descriptor per
-    /// detection (same order; shorter or empty when there are none), used
-    /// only for the designated subject's re-identification. `ts_ns` is the
-    /// frame's capture time; `None` advances by [`MotConfig::nominal_dt_s`].
+    /// Advance one frame on detections of the whole frame. `features` holds an
+    /// appearance descriptor per detection (same order; shorter or empty when
+    /// there are none), used only for the designated subject's
+    /// re-identification. `ts_ns` is the frame's capture time; `None` advances
+    /// by [`MotConfig::nominal_dt_s`].
     pub fn update(
         &mut self,
         detections: &[Detection],
         features: &[Option<Features>],
         ts_ns: Option<u64>,
+    ) {
+        self.update_in(detections, features, ts_ns, None);
+    }
+
+    /// [`Self::update`] on detections that cover only `area` (`None`: the
+    /// whole frame). A track the search could not have found is predicted and
+    /// otherwise left as it is: no miss, no removal, its hits kept.
+    pub fn update_in(
+        &mut self,
+        detections: &[Detection],
+        features: &[Option<Features>],
+        ts_ns: Option<u64>,
+        area: Option<&SearchArea<'_>>,
     ) {
         let t = match (ts_ns, self.now_s) {
             (Some(ns), _) => ns as f64 / 1e9,
@@ -166,8 +163,8 @@ impl MultiObjectTracker {
             tr.predict(dt);
         }
         self.load(detections);
-        self.associate();
-        self.apply(features, t);
+        associate(&mut self.tracks, &mut self.dets, &mut self.ws, &self.cfg);
+        self.apply(features, t, area);
         self.birth(features, t);
         self.learn(features);
         self.reidentify(t);
@@ -243,62 +240,7 @@ impl MultiObjectTracker {
         }
     }
 
-    fn associate(&mut self) {
-        let cfg = self.cfg;
-        let (tracks, dets, ws) = (&mut self.tracks, &mut self.dets, &mut self.ws);
-        let lost = TrackState::Lost;
-        pass(
-            tracks,
-            dets,
-            ws,
-            |t| t.state != TrackState::Tentative,
-            |d| d.score >= cfg.high_score,
-            |t, d| {
-                let iou = t.pred.iou(&d.bbox);
-                let (x, y) = d.bbox.center();
-                let ocm = cfg.momentum_weight * t.direction_cost(x, y) * d.score;
-                if iou >= cfg.match_iou {
-                    return Some(1.0 - iou + ocm);
-                }
-                if t.state != lost || cfg.lost_gate <= 0.0 {
-                    return None;
-                }
-                let ratio = t.pred.height() / d.bbox.height().max(1.0);
-                let similar = ratio <= cfg.max_height_ratio && ratio * cfg.max_height_ratio >= 1.0;
-                let (px, py) = t.pred.center();
-                let near = (x - px).hypot(y - py) <= cfg.lost_max_dist_h * t.pred.height();
-                let d2 = t.kf.center_distance2(x, y);
-                (similar && near && d2 <= cfg.lost_gate)
-                    .then(|| 1.0 + 0.5 * d2 / cfg.lost_gate + ocm)
-            },
-        );
-        pass(
-            tracks,
-            dets,
-            ws,
-            |t| t.state != TrackState::Tentative,
-            |d| d.score < cfg.high_score,
-            |t, d| iou_cost(&t.pred, &d.bbox, cfg.low_match_iou),
-        );
-        pass(
-            tracks,
-            dets,
-            ws,
-            |t| t.state != TrackState::Tentative,
-            |d| d.score >= cfg.high_score,
-            |t, d| iou_cost(&t.last_obs, &d.bbox, cfg.recovery_iou),
-        );
-        pass(
-            tracks,
-            dets,
-            ws,
-            |t| t.state == TrackState::Tentative,
-            |d| d.score >= cfg.high_score,
-            |t, d| iou_cost(&t.pred, &d.bbox, cfg.tentative_iou),
-        );
-    }
-
-    fn apply(&mut self, features: &[Option<Features>], t: f64) {
+    fn apply(&mut self, features: &[Option<Features>], t: f64, area: Option<&SearchArea<'_>>) {
         let cfg = self.cfg;
         for tr in &mut self.tracks {
             match tr.det {
@@ -327,6 +269,13 @@ impl MultiObjectTracker {
                         TrackState::Lost => tr.state = TrackState::Confirmed,
                         _ => {}
                     }
+                }
+                // The detector did not look where this track is: nothing is
+                // learned about it, and it waits for the next look.
+                None if area
+                    .is_some_and(|a| !a.covers(&tr.pred, &self.labels[usize::from(tr.class)])) =>
+                {
+                    tr.unwatched = true;
                 }
                 None => match tr.state {
                     TrackState::Tentative => tr.removed = true,
@@ -397,58 +346,6 @@ fn truncated(pred: &Box4, b: &Box4) -> Box4 {
         Box4 { y2: b.y1 + h, ..*b }
     } else {
         Box4 { y1: b.y2 - h, ..*b }
-    }
-}
-
-fn iou_cost(a: &Box4, b: &Box4, min_iou: f32) -> Option<f32> {
-    let iou = a.iou(b);
-    (iou >= min_iou).then_some(1.0 - iou)
-}
-
-/// One association pass: every live, unmatched track that `row_ok` admits
-/// against every active, unmatched detection that `col_ok` admits, with the
-/// pairs `cost` allows, solved for the least total cost. Same class only.
-fn pass(
-    tracks: &mut [Track],
-    dets: &mut [DetView],
-    ws: &mut Workspace,
-    row_ok: impl Fn(&Track) -> bool,
-    col_ok: impl Fn(&DetView) -> bool,
-    cost: impl Fn(&Track, &DetView) -> Option<f32>,
-) {
-    let Workspace {
-        assigner,
-        rows,
-        cols,
-        pairs,
-    } = ws;
-    rows.clear();
-    rows.extend(
-        (0..tracks.len())
-            .filter(|&i| tracks[i].det.is_none() && !tracks[i].removed && row_ok(&tracks[i])),
-    );
-    cols.clear();
-    cols.extend(
-        (0..dets.len()).filter(|&i| dets[i].active && dets[i].track.is_none() && col_ok(&dets[i])),
-    );
-    if rows.is_empty() || cols.is_empty() {
-        return;
-    }
-    assigner.reset(rows.len(), cols.len());
-    for (r, &ti) in rows.iter().enumerate() {
-        for (c, &di) in cols.iter().enumerate() {
-            if tracks[ti].class != dets[di].class {
-                continue;
-            }
-            if let Some(x) = cost(&tracks[ti], &dets[di]) {
-                assigner.set(r, c, x);
-            }
-        }
-    }
-    assigner.solve(pairs);
-    for &(r, c) in pairs.iter() {
-        tracks[rows[r]].det = Some(cols[c]);
-        dets[cols[c]].track = Some(rows[r]);
     }
 }
 

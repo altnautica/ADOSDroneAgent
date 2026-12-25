@@ -4,6 +4,7 @@
 use std::io::Read;
 use std::path::Path;
 
+use ados_config::vision::rknn_platform;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -90,6 +91,8 @@ pub struct ModelInfo {
     pub description: String,
     /// `detection`, `tracking`, `depth`, `segmentation`.
     pub task: String,
+    /// The class names in output order, for a variant that names none.
+    pub classes: Vec<String>,
     /// The registry's variant objects, as published.
     pub variants: Vec<Value>,
     /// The registry marks this the recommended default for its task.
@@ -102,6 +105,12 @@ pub struct ModelInfo {
 
 fn str_field(m: &Value, key: &str) -> String {
     m.get(key).and_then(Value::as_str).unwrap_or("").to_string()
+}
+
+/// The string list at `key`; `None` when it is absent or empty.
+pub(crate) fn strings(m: &Map<String, Value>, key: &str) -> Option<Vec<String>> {
+    let list = m.get(key)?.as_array()?;
+    (!list.is_empty()).then(|| list.iter().map(text_of).collect())
 }
 
 /// Python truthiness of an optional JSON value (the registry and catalog
@@ -134,6 +143,10 @@ impl ModelInfo {
             name: str_field(m, "name"),
             description: str_field(m, "description"),
             task: str_field(m, "task"),
+            classes: m
+                .as_object()
+                .and_then(|m| strings(m, "classes"))
+                .unwrap_or_default(),
             variants: m
                 .get("variants")
                 .and_then(Value::as_array)
@@ -227,32 +240,17 @@ pub fn registry_models(doc: &Value) -> Vec<ModelInfo> {
 /// The model runtimes this board can run, most preferred first, from the
 /// configured vision backend: an explicit `rknn` / `hailo` / `onnx` runs only
 /// that, `onnx-cuda` runs `onnx` model files, and `auto` runs the NPU sidecar
-/// (`rknn`) when the board declares NPU TOPS or names an RKNN `platform`, then
-/// the ONNX CPU backend. `None` (no preference) for the `mock` backend.
-pub fn available_runtimes(
-    backend: &str,
-    npu_tops: f64,
-    platform: Option<&str>,
-) -> Option<Vec<&'static str>> {
+/// (`rknn`) when the board names an RKNN `platform`, then the ONNX backend.
+/// `None` (no preference) for the `mock` backend.
+pub fn available_runtimes(backend: &str, platform: Option<&str>) -> Option<Vec<&'static str>> {
     match backend {
         "rknn" => Some(vec!["rknn"]),
         "hailo" => Some(vec!["hailo"]),
         "onnx" | "onnx-cuda" => Some(vec!["onnx"]),
-        "auto" if npu_tops > 0.0 || platform.is_some() => Some(vec!["rknn", "onnx"]),
+        "auto" if platform.is_some() => Some(vec!["rknn", "onnx"]),
         "auto" => Some(vec!["onnx"]),
         _ => None,
     }
-}
-
-/// The RKNN target platform (`rk3588` | `rk3576`) a board's NPU runs, from a
-/// platform token, SoC string, board slug or display name; `None` without an
-/// RKNN NPU. The RK3582 is a binned RK3588S and runs RK3588 files.
-pub fn rknn_platform(board: Option<&str>) -> Option<&'static str> {
-    let b = board.unwrap_or("").to_lowercase();
-    if b.contains("rk3576") {
-        return Some("rk3576");
-    }
-    (board_family(Some(&b)) == "rk3588").then_some("rk3588")
 }
 
 /// Whether a registry variant loads on a board of RKNN `platform`: only an
@@ -341,18 +339,7 @@ pub fn board_family(board: Option<&str>) -> &'static str {
     let any = |keys: &[&str]| keys.iter().any(|k| b.contains(k));
     if any(&["orin", "tegra", "jetson"]) {
         "orin"
-    } else if any(&[
-        "rk3588",
-        "rk3582",
-        "orange-pi-5",
-        "orange pi 5",
-        "orangepi5",
-        "orangepi-5",
-        "orangepi 5",
-        "rock-5c",
-        "rock5c",
-        "rock 5c",
-    ]) {
+    } else if rknn_platform(&b) == Some("rk3588") {
         "rk3588"
     } else if any(&[
         "raspberrypi-5",

@@ -224,14 +224,18 @@ impl UplinkRouter {
         }
 
         // The active uplink vanished from the viable set (unplugged, carrier
-        // lost): move to the best viable one now. No probe streak or cooldown
-        // applies, because there is nothing left to probe on the old link.
+        // lost): move now, to the best one that reaches the internet, or to the
+        // best one there is. No probe streak or cooldown applies, because there
+        // is nothing left to probe on the old link.
         let active = self.state.lock().await.active_uplink.clone();
         if let Some(name) = active {
             if !available.contains(&name) {
-                warn!(from_uplink = %name, to_uplink = %available[0], "uplink.active_vanished");
-                self.switch_to(Some(available[0].clone()), available.clone())
-                    .await;
+                let next = self
+                    .first_reaching(available.iter())
+                    .await
+                    .unwrap_or_else(|| available[0].clone());
+                warn!(from_uplink = %name, to_uplink = %next, "uplink.active_vanished");
+                self.switch_to(Some(next), available.clone()).await;
             } else if !picked {
                 self.verify_route(&name).await;
             }
@@ -256,8 +260,7 @@ impl UplinkRouter {
             self.handle_probe_success(&priority, available, cooldown_ok)
                 .await;
         } else {
-            self.handle_probe_failure(&priority, available, cooldown_ok)
-                .await;
+            self.handle_probe_failure(available, cooldown_ok).await;
         }
     }
 
@@ -319,68 +322,56 @@ impl UplinkRouter {
         }
     }
 
-    /// Ports `_handle_probe_failure`.
-    ///
-    /// The whole decision — streak bookkeeping, the pure failover selection, the
-    /// reachability clear — is one synchronous critical section, and the effect it
-    /// produces is awaited with the guard released. This is the uplink-failover
-    /// path, so it is the one that most needs the lock back before `ip` runs.
-    pub(super) async fn handle_probe_failure(
+    /// The first of `candidates`, in their order, whose probe reaches the
+    /// internet.
+    async fn first_reaching<'a>(
         &self,
-        priority: &[String],
-        available: Vec<String>,
-        cooldown_ok: bool,
-    ) {
-        let outcome = {
+        candidates: impl Iterator<Item = &'a String>,
+    ) -> Option<String> {
+        for name in candidates {
+            let iface = self
+                .uplink_iface(name)
+                .await
+                .unwrap_or_else(|| name.clone());
+            if self.prober.probe(Some(&iface)).await {
+                return Some(name.clone());
+            }
+        }
+        None
+    }
+
+    /// The active uplink failed its probe. Once it has failed often enough and
+    /// the last switch is old enough, move to the best other uplink that
+    /// reaches the internet itself. With none that does, the route stays where
+    /// it is: moving it between dead links on an offline station only breaks
+    /// the clients routed through it.
+    ///
+    /// The state guard is released across every probe and the route apply.
+    pub(super) async fn handle_probe_failure(&self, available: Vec<String>, cooldown_ok: bool) {
+        let active = {
             let mut st = self.state.lock().await;
             st.success_streak = 0;
-            st.fail_streak += 1;
-            if st.fail_streak < failover::FAIL_DOWN_THRESHOLD {
+            st.fail_streak = st.fail_streak.saturating_add(1);
+            if st.fail_streak < failover::FAIL_DOWN_THRESHOLD || !cooldown_ok {
                 return;
             }
-            if !cooldown_ok {
-                return;
-            }
-
-            let next_uplink =
-                failover::select_failover_target(priority, &available, st.active_uplink.as_deref());
-            match next_uplink {
-                None => {
-                    // Only the current (failing) uplink is available.
-                    if !st.internet_reachable {
-                        return;
-                    }
-                    st.internet_reachable = false;
-                    FailoverOutcome::LostReachability(st.active_uplink.clone())
-                }
-                Some(next_uplink) => {
-                    warn!(
-                        from_uplink = ?st.active_uplink,
-                        to_uplink = next_uplink,
-                        fail_streak = st.fail_streak,
-                        "uplink.failover"
-                    );
-                    // Cleared before the switch is recorded, so the
-                    // `uplink_changed` event carries `internet_reachable: false`
-                    // exactly as it did before.
-                    st.internet_reachable = false;
-                    FailoverOutcome::Switch(Self::record_switch(
-                        &mut st,
-                        Some(next_uplink),
-                        available.clone(),
-                    ))
-                }
-            }
+            st.active_uplink.clone()
         };
 
-        match outcome {
-            FailoverOutcome::LostReachability(active) => {
-                self.publish_health_change(active.as_deref(), available, false)
-                    .await;
-            }
-            FailoverOutcome::Switch(effect) => {
-                self.commit_switch(effect).await;
-            }
+        // `available` is in priority order.
+        let others = available.iter().filter(|u| active.as_ref() != Some(*u));
+        if let Some(next) = self.first_reaching(others).await {
+            warn!(from_uplink = ?active, to_uplink = %next, "uplink.failover");
+            self.state.lock().await.internet_reachable = true;
+            self.switch_to(Some(next), available).await;
+            return;
+        }
+
+        let was_reachable =
+            std::mem::replace(&mut self.state.lock().await.internet_reachable, false);
+        if was_reachable {
+            self.publish_health_change(active.as_deref(), available, false)
+                .await;
         }
     }
 }

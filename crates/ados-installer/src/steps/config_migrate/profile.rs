@@ -9,11 +9,13 @@
 //! video. So an explicit `--profile` also rewrites that one key. An absent key
 //! or `auto` already defers to `profile.conf` and is left alone, and an install
 //! without `--profile` never touches it. The edit is line-level, so comments
-//! and layout survive, and it runs under the shared config lock.
+//! and layout survive, and it goes through the shared config writer.
 
 use std::path::Path;
 
-use super::arbitration::{acquire_lock, indent_of};
+use ados_config::store::update_config_text;
+
+use super::arbitration::indent_of;
 
 const KEY: &str = "profile:";
 
@@ -66,25 +68,21 @@ pub fn apply_to_body(body: &str, profile: &str) -> Option<String> {
     Some(joined)
 }
 
-/// Point `agent.profile` in the config at `config` at `profile`, under the
-/// lock at `lock_path`. `Ok(true)` when the file changed; an absent config is
+/// Point `agent.profile` in the config at `config` at `profile`, through the
+/// shared config writer. `Ok(true)` when the file changed; an absent config is
 /// left alone.
-pub fn apply(config: &Path, lock_path: &Path, profile: &str) -> Result<bool, String> {
-    if !config.is_file() {
-        return Ok(false);
+pub fn apply(config: &Path, profile: &str) -> Result<bool, String> {
+    let changed = update_config_text(config, |body| {
+        Ok(body.and_then(|b| apply_to_body(b, profile)))
+    })
+    .map_err(|e| e.to_string())?;
+    if changed {
+        tracing::info!(
+            profile,
+            "pointed the config's agent profile at the install's"
+        );
     }
-    let _lock = acquire_lock(lock_path)?;
-    let body = std::fs::read_to_string(config).map_err(|e| e.to_string())?;
-    let Some(updated) = apply_to_body(&body, profile) else {
-        return Ok(false);
-    };
-    crate::env::write_atomic_durable(config, updated.as_bytes(), Some(0o600))
-        .map_err(|e| e.to_string())?;
-    tracing::info!(
-        profile,
-        "pointed the config's agent profile at the install's"
-    );
-    Ok(true)
+    Ok(changed)
 }
 
 #[cfg(test)]
@@ -134,17 +132,16 @@ mod tests {
     }
 
     #[test]
-    fn the_config_on_disk_is_rewritten_under_the_lock() {
+    fn the_config_on_disk_is_rewritten() {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.yaml");
-        let lock = dir.path().join("config.yaml.lock");
-        assert_eq!(apply(&config, &lock, "drone"), Ok(false));
+        assert_eq!(apply(&config, "drone"), Ok(false));
         std::fs::write(&config, GS).unwrap();
-        assert_eq!(apply(&config, &lock, "drone"), Ok(true));
+        assert_eq!(apply(&config, "drone"), Ok(true));
         assert_eq!(
             profile_of(&std::fs::read_to_string(&config).unwrap()),
             "drone"
         );
-        assert_eq!(apply(&config, &lock, "drone"), Ok(false));
+        assert_eq!(apply(&config, "drone"), Ok(false));
     }
 }

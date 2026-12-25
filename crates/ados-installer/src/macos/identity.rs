@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use ados_config::store::update_config_text;
 use ados_term::exec;
 use anyhow::{Context, Result};
 
@@ -41,12 +42,10 @@ pub(super) fn write_identity_and_config(
         );
     } else {
         let name = args.name.clone().unwrap_or_else(hostname_full);
-        std::fs::write(
-            &paths.config,
-            workstation_config_yaml(&short_id, &name, profile),
-        )
-        .with_context(|| format!("writing {} failed", paths.config.display()))?;
-        set_mode(&paths.config, 0o600);
+        let body = workstation_config_yaml(&short_id, &name, profile);
+        update_config_text(&paths.config, |current| {
+            Ok(current.is_none().then_some(body))
+        })?;
         println!("  config: wrote {}", paths.config.display());
     }
 

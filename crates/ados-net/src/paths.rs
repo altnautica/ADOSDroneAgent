@@ -41,16 +41,6 @@ pub fn uplink_active_flag() -> PathBuf {
     ados_protocol::paths::run_path("uplink-active")
 }
 
-/// USB-gadget dnsmasq runtime config.
-pub fn dnsmasq_usb0_conf() -> PathBuf {
-    ados_protocol::paths::run_path("dnsmasq-usb0.conf")
-}
-
-/// USB-gadget dnsmasq pid file.
-pub fn dnsmasq_usb0_pid() -> PathBuf {
-    ados_protocol::paths::run_path("dnsmasq-usb0.pid")
-}
-
 /// AP-was-enabled handoff flag. The wifi-client manager writes it when it stops
 /// the AP to take `wlan0` for a station connection and clears it on `leave`, so
 /// its presence means a client join owns the radio. The setup-AP guard reads it

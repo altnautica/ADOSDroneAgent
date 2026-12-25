@@ -941,15 +941,16 @@ impl VisionBackend for TwoConfidencesBackend {
     }
 }
 
-/// A whole-frame pass keeps the boxes at `vision.whole_frame_conf` (0.45 by
-/// default) and up, a crop window those at `vision.confidence_threshold`
-/// (0.25), and a plugin's own inference the latter too.
+/// A whole-frame pass publishes the boxes at `vision.whole_frame_conf` (0.45
+/// by default) and up, a crop window those at `vision.confidence_threshold`
+/// (0.25), and a plugin's own inference returns the latter too. What a pass
+/// finds below its threshold goes to the tracker alone.
 #[tokio::test]
 async fn each_pass_keeps_the_boxes_at_its_own_threshold() {
     let e = VisionEngine::with_tracker_reid(
         Box::new(TwoConfidencesBackend),
         4,
-        false,
+        true,
         TrackerConfig::default(),
         false,
         None,
@@ -964,13 +965,17 @@ async fn each_pass_keeps_the_boxes_at_its_own_threshold() {
         .run_pass("det", &frame, W, H, FrameFormat::Rgb24, None)
         .await
         .unwrap();
-    assert_eq!(confs(whole.result.unwrap()), vec![0.5]);
+    let whole = whole.result.unwrap();
+    assert_eq!(confs(whole.detections), vec![0.5]);
+    assert_eq!(confs(whole.weak), vec![0.3]);
     let window = bbox([400.0, 100.0, 400.0, 400.0]);
     let crop = e
         .run_pass("det", &frame, W, H, FrameFormat::Rgb24, Some(&window))
         .await
         .unwrap();
-    assert_eq!(confs(crop.result.unwrap()), vec![0.3, 0.5]);
+    let crop = crop.result.unwrap();
+    assert_eq!(confs(crop.detections), vec![0.3, 0.5]);
+    assert!(crop.weak.is_empty());
     let plugin = e
         .run_model(None, "det", &frame, W, H, FrameFormat::Rgb24)
         .await

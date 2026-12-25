@@ -1,7 +1,7 @@
 //! Service lifecycle + gating + the monitor pass.
 //!
 //! The supervisor owns its `ServiceSpec` list on a single task; the run loop
-//! (in [`crate::daemon`]) drives `monitor_pass`, hotplug events, and shutdown serially,
+//! (in [`crate::daemon`]) drives `monitor_pass` and the hotplug events serially,
 //! so no service state is shared across tasks and there is no lock to hold
 //! across a `systemctl` await.
 
@@ -46,7 +46,8 @@ const LOG_STORE_UNIT: &str = "ados-logd";
 const RADIO_DRIVER_UNIT: &str = "ados-radiod";
 
 /// This process's own unit, whose pending job tells the monitor that the
-/// service manager is stopping or restarting it (and so every `PartOf=` unit).
+/// service manager is stopping or restarting it. It is `PartOf=` the agent
+/// target like every other unit, so that covers the agent as a whole.
 const SUPERVISOR_UNIT: &str = "ados-supervisor";
 
 /// How often the monitor adopts installer-started catalog rows that are
@@ -128,13 +129,6 @@ pub fn gate_allows(spec: &ServiceSpec, config: &AgentConfig) -> bool {
 /// the only rows something other than this process may start.
 fn installer_started(name: &str) -> bool {
     ados_protocol::units::find(name).is_some_and(|u| u.install != Install::None)
-}
-
-/// Whether the supervisor's own shutdown stops this row: it is running and
-/// this process brought it up, rather than adopting a unit its enablement
-/// started (see [`Supervisor::stop`]).
-fn stops_on_shutdown(spec: &ServiceSpec) -> bool {
-    spec.state == ServiceState::Running && !spec.adopted
 }
 
 /// The agent config file's modification time, or `None` when it is absent or

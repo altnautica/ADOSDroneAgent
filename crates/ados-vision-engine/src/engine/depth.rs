@@ -54,8 +54,6 @@ pub struct DepthSetup {
     pub unavailable: Option<String>,
     /// The shortest gap between two runs on one camera.
     pub interval_ms: u64,
-    /// Each camera's mount and field of view.
-    pub geometries: HashMap<String, CameraGeometry>,
 }
 
 /// The depth layer's live state.
@@ -102,8 +100,6 @@ impl VisionEngine {
         };
         rt.model_id = setup.model_id;
         rt.interval_ms = setup.interval_ms;
-        rt.frames.configure(setup.geometries.clone());
-        rt.processor = DepthProcessor::new(setup.geometries);
     }
 
     /// The depth model's state.
@@ -211,18 +207,39 @@ impl VisionEngine {
         };
         self.record_timing(&model_id, latency_ms, self.now_ms() as i64)
             .await;
-        let ranging = self.range_feed.snapshot(now_ms);
+        // The camera and the vehicle as they were when the frame was exposed;
+        // the scan and the rangefinder keep only their latest.
+        let attitude = self.range_feed.attitude_at(self.exposed_at(desc));
+        let mut ranging = self.range_feed.snapshot(now_ms);
+        if let Some(at) = attitude {
+            ranging.attitude = Some((at.roll, at.pitch));
+        }
+        let pose = self.camera_pose_at(desc);
+        let geometry = pose
+            .as_ref()
+            .and_then(|p| CameraGeometry::of(p, attitude.as_ref()));
         let aspect = desc.width as f32 / desc.height.max(1) as f32;
         let out = {
             let mut rt = self.depth_runtime();
             rt.state = DepthModelState::Ready;
-            if want_depth {
-                rt.frames
-                    .next(&desc.camera_id, &map, aspect, desc.ts_ns, now_ms, &ranging);
+            // A metric frame says where its camera points by a pitch on the
+            // airframe, which holds only for a camera fixed to it.
+            let fixed = geometry.filter(|_| pose.as_ref().is_some_and(|p| !p.gimbal));
+            if let Some(g) = fixed.filter(|_| want_depth) {
+                rt.frames.next(
+                    &desc.camera_id,
+                    &map,
+                    &g,
+                    aspect,
+                    desc.ts_ns,
+                    now_ms,
+                    &ranging,
+                );
             }
             rt.processor.process(
                 &desc.camera_id,
                 &map,
+                geometry.as_ref(),
                 aspect,
                 desc.ts_ns,
                 now_ms,

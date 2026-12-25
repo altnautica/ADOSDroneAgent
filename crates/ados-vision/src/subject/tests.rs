@@ -48,6 +48,23 @@ fn on_walker(t: f64) -> BeaconFix {
 }
 
 #[test]
+fn the_same_person_anew_keeps_the_height_and_earns_the_beacon_again() {
+    let (mut est, ..) = walking(30);
+    for k in 0..6 {
+        est.fuse_beacon(&on_walker(3.0 + 0.1 * f64::from(k)));
+    }
+    assert!(est.beacon_assoc >= est.cfg.beacon_assoc_fixes);
+    let anew = est.anew(9);
+    assert_eq!((anew.id(), anew.height_m()), (9, est.height_m()));
+    assert_ne!(
+        anew.height_m(),
+        SubjectEstimator::new(9, est.cfg).height_m()
+    );
+    assert!(!anew.is_tracking());
+    assert_eq!(anew.beacon_assoc, 0);
+}
+
+#[test]
 fn a_beacon_fuses_beside_vision_then_alone_within_its_bounds() {
     let (mut est, ..) = walking(30);
     let off = SubjectEstimator {

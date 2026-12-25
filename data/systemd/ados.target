@@ -1,0 +1,12 @@
+[Unit]
+Description=ADOS Drone Agent
+# The whole agent as one group: every ados-*.service names it in PartOf=, so
+# stopping or restarting this target does the same to all of them. The units
+# hang off this target and not off the supervisor because systemd's own restart
+# of a crashed unit also reaches everything PartOf= that unit: bound to the
+# supervisor, its crash in flight took down the flight-controller link, the
+# radio and video with it.
+#
+# It has no [Install]: ados-supervisor.service is what boot starts, and that
+# unit pulls this target in.
+Wants=ados-supervisor.service

@@ -7,7 +7,7 @@ fn mgr(dir: &std::path::Path, runner: Arc<ScriptedRunner>) -> WifiClientManager 
     WifiClientManager::with_paths(
         "wlan0",
         runner,
-        dir.join(lock_file_name("wlan0")),
+        dir.to_path_buf(),
         dir.join("ap-was-enabled"),
         dir.join("ground-station-wifi-client.json"),
     )
@@ -46,9 +46,10 @@ fn station_resolves_past_a_radio_that_enumerated_first() {
     );
     // The lock is named for the radio actually held, so hostapd's holder and
     // this one collide on the same file instead of passing each other by.
+    let run = std::path::Path::new("/run/ados");
     assert_eq!(
-        lock_path_for(&station_iface_from(&ifaces, "", None).unwrap()),
-        std::path::PathBuf::from("/var/lock/ados-wlan1.lock")
+        lock_path_for(run, &station_iface_from(&ifaces, "", None).unwrap()),
+        run.join("ados-wlan1.lock")
     );
 }
 
@@ -67,9 +68,53 @@ async fn join_refuses_with_no_station_interface() {
     let dir = tempfile::tempdir().unwrap();
     let runner = Arc::new(ScriptedRunner::new());
     let mut m = mgr(dir.path(), Arc::clone(&runner));
-    m.interface.clear();
+    m.station = Box::new(|| None);
     let res = m.join("SomeAP", Some("password1"), true).await;
     assert_eq!(res["error"], "no_station_interface");
+    assert!(runner.recorded().is_empty(), "nothing ran");
+}
+
+/// An onboard radio that registered after the daemon started was never used:
+/// joins failed, the router saw no Wi-Fi uplink, and the setup AP came up on
+/// the radio carrying the client link.
+#[tokio::test]
+async fn a_radio_that_registers_late_is_used_without_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let runner = Arc::new(ScriptedRunner::new());
+    let mut m = mgr(dir.path(), Arc::clone(&runner));
+    let radio: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
+    let seen = Arc::clone(&radio);
+    m.station = Box::new(move || seen.lock().unwrap().clone());
+    assert_eq!(m.get_iface(), "");
+    assert!(!m.is_up().await);
+
+    *radio.lock().unwrap() = Some("wlan1".to_string());
+    assert_eq!(m.get_iface(), "wlan1");
+    runner.push(inactive()); // is-active hostapd
+    let joined = m.join("NetA", None, false).await;
+    assert_eq!(joined["joined"], true, "{joined}");
+    let connect = runner
+        .recorded()
+        .into_iter()
+        .find(|c| c.iter().any(|a| a == "connect"))
+        .expect("a connect ran");
+    assert_eq!(connect.last().map(String::as_str), Some("wlan1"));
+    assert!(dir.path().join("ados-wlan1.lock").exists());
+}
+
+/// The radio's own report outranks whatever name the station resolved to.
+#[tokio::test]
+async fn join_refuses_the_interface_the_flight_radio_took() {
+    let dir = tempfile::tempdir().unwrap();
+    let runner = Arc::new(ScriptedRunner::new());
+    let mut m = mgr(dir.path(), Arc::clone(&runner));
+    std::fs::write(
+        dir.path().join(ados_protocol::paths::WFB_STATS_JSON),
+        r#"{"interface":"wlan0"}"#,
+    )
+    .unwrap();
+    let res = m.join("NetA", None, true).await;
+    assert_eq!(res["error"], "station_is_wfb_radio");
     assert!(runner.recorded().is_empty(), "nothing ran");
 }
 
@@ -189,22 +234,23 @@ fn flock_is_held_in_struct_and_blocks_a_second_holder() {
     let r1 = Arc::new(ScriptedRunner::new());
     let mut m1 = mgr(dir.path(), r1);
     // Acquire on m1 → held.
-    assert!(m1.acquire_lock());
+    assert!(m1.acquire_lock("wlan0"));
     assert!(m1.holds_lock());
 
     // A second manager pointed at the SAME lock path cannot acquire while
     // m1 holds it. (Separate fd → flock contention is observed.)
     let r2 = Arc::new(ScriptedRunner::new());
     let mut m2 = mgr(dir.path(), r2);
-    // Point m2 at m1's exact lock file.
-    m2.lock_path = dir.path().join(lock_file_name("wlan0"));
-    assert!(!m2.acquire_lock(), "second holder must fail while m1 holds");
+    assert!(
+        !m2.acquire_lock("wlan0"),
+        "second holder must fail while m1 holds"
+    );
     assert!(!m2.holds_lock());
 
     // Release m1 → m2 can now take it.
     m1.release_lock();
     assert!(!m1.holds_lock());
-    assert!(m2.acquire_lock(), "lock is free after m1 released");
+    assert!(m2.acquire_lock("wlan0"), "lock is free after m1 released");
     assert!(m2.holds_lock());
 }
 

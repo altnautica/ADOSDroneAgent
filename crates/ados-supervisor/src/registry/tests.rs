@@ -151,11 +151,10 @@ fn the_log_store_is_supervised_cross_profile_and_kept_headless() {
 }
 
 #[test]
-fn every_catalog_unit_is_part_of_the_supervisor() {
-    // The supervisor's shutdown leaves every adopted row to systemd, which is
-    // sound only because `PartOf=` carries the supervisor's own stop and
-    // restart to the unit. A unit without it would keep running after
-    // `systemctl stop ados-supervisor` and would not be cycled by a restart.
+fn every_catalog_unit_is_part_of_the_agent_target() {
+    // `ados.target` is what stops and restarts the agent as a whole. A unit
+    // outside it would keep running after `systemctl stop ados.target` and
+    // would not be cycled by a restart.
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/systemd");
     for def in SERVICE_REGISTRY.iter() {
         let path = dir.join(format!("{}.service", def.name));
@@ -165,12 +164,8 @@ fn every_catalog_unit_is_part_of_the_supervisor() {
             .lines()
             .filter_map(|l| l.trim().strip_prefix("PartOf="))
             .flat_map(str::split_whitespace)
-            .any(|u| u == "ados-supervisor.service");
-        assert!(
-            part_of,
-            "{} is not PartOf=ados-supervisor.service",
-            def.name
-        );
+            .any(|u| u == ados_protocol::units::AGENT_TARGET);
+        assert!(part_of, "{} is not PartOf=ados.target", def.name);
     }
 }
 

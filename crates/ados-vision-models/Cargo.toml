@@ -1,0 +1,37 @@
+[package]
+name = "ados-vision-models"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The vision model cache: the model registry, board-matched downloads, the models plugins declare by reference, and the detector selection written to the agent config."
+
+[dependencies]
+# The agent config's one writer, and the backend resolver the engine shares.
+ados-config = { path = "../ados-config" }
+serde = { workspace = true }
+# The JSON Schemas of the model route bodies.
+schemars = { workspace = true }
+serde_json = { workspace = true }
+serde_norway = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+# The registry, its models and the models plugins declare are fetched over
+# HTTPS with the bundled roots, and each is checked against its pinned sha256.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "0.26"
+reqwest = { version = "0.12", default-features = false, features = [
+    "rustls-tls-manual-roots-no-provider",
+] }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[dev-dependencies]
+# The engine's own config loader: what a detector selection must satisfy.
+ados-vision-engine = { path = "../ados-vision-engine" }
+ados-protocol = { workspace = true }
+axum = { workspace = true }
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }

@@ -59,7 +59,7 @@ fn the_runtime_order_picks_the_variant_before_the_tops() {
         {"runtime": "rknn", "min_tops": 2, "filename": "small.rknn"},
         {"runtime": "rknn", "min_tops": 6, "filename": "big.rknn"},
     ]));
-    let npu = available_runtimes("auto", 6.0, None).unwrap();
+    let npu = available_runtimes("auto", Some("rk3588")).unwrap();
     let pick = select_variant(&m, Some(&npu), None, 6.0).unwrap();
     assert_eq!(
         pick["filename"], "big.rknn",
@@ -70,7 +70,7 @@ fn the_runtime_order_picks_the_variant_before_the_tops() {
         pick["filename"], "small.rknn",
         "none fits: the least demanding"
     );
-    let cpu = available_runtimes("auto", 0.0, None).unwrap();
+    let cpu = available_runtimes("auto", None).unwrap();
     assert_eq!(
         select_variant(&m, Some(&cpu), None, 0.0).unwrap()["filename"],
         "a.onnx"
@@ -84,9 +84,9 @@ fn an_rknn_variant_loads_only_on_its_platform() {
         {"runtime": "rknn", "platform": "rk3576", "filename": "a.rknn"},
         {"runtime": "rknn", "platform": "RK3588", "filename": "b.rknn"},
     ]));
-    let platform = rknn_platform(Some("Radxa ROCK 5C Lite (RK3582)"));
+    let platform = ados_config::vision::rknn_platform("Radxa ROCK 5C Lite (RK3582)");
     assert_eq!(platform, Some("rk3588"));
-    let rt = available_runtimes("auto", 0.0, platform).unwrap();
+    let rt = available_runtimes("auto", platform).unwrap();
     assert_eq!(
         select_variant(&m, Some(&rt), platform, 0.0).unwrap()["filename"],
         "b.rknn"
@@ -102,7 +102,6 @@ fn boards_map_to_their_model_family() {
     assert_eq!(board_family(Some("cubie-a7s")), "cpu");
     assert_eq!(board_family(Some("rpi4b")), "generic");
     assert_eq!(board_family(None), "generic");
-    assert_eq!(rknn_platform(Some("rk3576")), Some("rk3576"));
 }
 
 #[test]

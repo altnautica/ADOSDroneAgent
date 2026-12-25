@@ -35,8 +35,10 @@ mod camera_tracks;
 mod crop;
 mod demand;
 mod depth;
+mod designate;
 mod embeddings;
 mod models;
+mod passes;
 mod rings;
 mod roster;
 mod subject;
@@ -47,12 +49,12 @@ mod voxmap_space;
 use rings::CameraRing;
 use timing::ModelTiming;
 
-pub use camera_motion::CameraMotionSetup;
 pub use demand::{
     DetectionDemandMode, DetectionPolicy, DEFAULT_CONFIDENCE_THRESHOLD, DEFAULT_WHOLE_FRAME_CONF,
     DESIGNATE_OWNER,
 };
 pub use depth::{DepthModelState, DepthSetup, DEPTH_PERMIT_WAIT};
+pub use designate::{DesignateRefusal, Designated};
 pub use embeddings::{
     strip_embeddings, EmbeddingInterest, EMBEDDING_ATTR, EMBEDDING_MODEL_ATTR, HISTOGRAM_EMBEDDING,
 };
@@ -156,8 +158,9 @@ pub struct VisionEngine {
     /// The cameras this engine is configured to capture, known before their
     /// first frame opens a ring.
     capture_ids: std::sync::Mutex<Vec<String>>,
-    /// Each configured camera's `cameras[]` mount, stamped on its frames and
-    /// detection batches.
+    /// Where each camera points and how wide it sees, over the last seconds.
+    camera_poses: Arc<ados_protocol::camera_pose::PoseFeed>,
+    /// Each configured camera's `cameras[]` mount, stamped on its frames.
     camera_mounts: std::sync::Mutex<HashMap<String, CameraMount>>,
     /// Results paced on the simulator's clock ([`crate::sim_pacing`]).
     sim_pacing: std::sync::OnceLock<Arc<crate::sim_pacing::SimPacing>>,
@@ -249,6 +252,7 @@ impl VisionEngine {
             batches: std::sync::Mutex::new(crop::BatchState::default()),
             camera_motion: std::sync::Mutex::new(camera_motion::CameraMotion::default()),
             capture_ids: std::sync::Mutex::new(Vec::new()),
+            camera_poses: Arc::default(),
             camera_mounts: std::sync::Mutex::new(HashMap::new()),
             sim_pacing: std::sync::OnceLock::new(),
             clock: std::sync::OnceLock::new(),

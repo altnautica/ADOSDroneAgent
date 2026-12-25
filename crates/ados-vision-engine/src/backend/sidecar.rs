@@ -21,6 +21,17 @@ const SIDECAR_LIVENESS_TTL: Duration = Duration::from_secs(3);
 /// that infers only on a capable model tries a recovered sidecar again.
 const SIDECAR_REFUSAL_HOLD: Duration = Duration::from_secs(60);
 
+/// How long the engine waits for one inference. A stuck device otherwise holds
+/// the accelerator and freezes every model behind it. Longer than the sidecar's
+/// own limit (`RUN_DEADLINE_S` in `sidecar_protocol.py`), past which it exits
+/// to be restarted.
+const RUN_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// How long the engine waits for a model to load: reading a large file and
+/// compiling it for the device takes seconds. Longer than the sidecar's
+/// `LOAD_DEADLINE_S`.
+const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// An IPC client to the Python accelerator sidecar. The sidecar owns the vendor
 /// NPU runtime (RKNN on Rockchip, HailoRT on a Pi AI HAT); this backend forwards
 /// `load_model` and `infer` requests to it and decodes the detection reply.
@@ -32,6 +43,8 @@ const SIDECAR_REFUSAL_HOLD: Duration = Duration::from_secs(60);
 pub struct SidecarBackend {
     socket_path: String,
     name: String,
+    /// How long an inference may take before it counts as a refusal.
+    run_timeout: Duration,
     /// Observed liveness of the sidecar behind `socket_path`, shared with every
     /// model this backend loads so a real exchange updates the same state the
     /// status surface reads.
@@ -110,8 +123,16 @@ impl SidecarBackend {
         Self {
             socket_path: socket_path.into(),
             name: name.into(),
+            run_timeout: RUN_TIMEOUT,
             health: Arc::new(SidecarHealth::default()),
         }
+    }
+
+    /// Give up on an inference after `limit`.
+    #[cfg(all(test, unix))]
+    pub(super) fn giving_up_after(mut self, limit: Duration) -> Self {
+        self.run_timeout = limit;
+        self
     }
 
     pub fn socket_path(&self) -> &str {
@@ -134,6 +155,7 @@ struct SidecarModel {
     /// handshake once (lazily, on the first infer) and re-send it only if the
     /// sidecar reports the model is no longer loaded (it was restarted).
     loaded: Mutex<bool>,
+    run_timeout: Duration,
     /// The backend's liveness state. Every exchange this model makes updates
     /// it, so the capability the status surface reads is the outcome of real
     /// traffic rather than a guess.
@@ -156,6 +178,7 @@ impl VisionBackend for SidecarBackend {
             class_labels: meta.output_classes.clone(),
             head: head_str(meta.head).to_string(),
             loaded: Mutex::new(false),
+            run_timeout: self.run_timeout,
             health: Arc::clone(&self.health),
         }))
     }
@@ -191,10 +214,16 @@ impl SidecarModel {
     /// Every exchange this model makes is evidence of liveness, and it is
     /// stronger evidence than a connect probe, so the capability the status
     /// surface reads tracks real traffic: an infer that reaches the sidecar
-    /// marks it reachable, and the first one that cannot marks it dead.
-    fn exchange(&self, req: &rmpv::Value) -> Result<rmpv::Value> {
-        let out = round_trip(&self.socket_path, req);
-        self.health.record(out.is_ok());
+    /// marks it reachable, and the first one that cannot marks it dead. A
+    /// sidecar that took the request and never answered is up and cannot
+    /// infer, which is a refusal: a connect probe would call it well again.
+    fn exchange(&self, req: &rmpv::Value, timeout: Duration) -> Result<rmpv::Value> {
+        let out = round_trip(&self.socket_path, req, timeout);
+        let timed_out = out.as_ref().is_err_and(is_timeout);
+        self.health.record(out.is_ok() || timed_out);
+        if timed_out {
+            self.health.record_answer(false);
+        }
         out
     }
 
@@ -214,7 +243,7 @@ impl SidecarModel {
             &self.class_labels,
             &self.head,
         );
-        let resp = self.exchange(&req)?;
+        let resp = self.exchange(&req, LOAD_TIMEOUT)?;
         check_ok(&resp).context("sidecar load_model")?;
         *loaded = true;
         Ok(())
@@ -233,14 +262,14 @@ impl SidecarModel {
     ) -> Result<Vec<Detection>> {
         self.ensure_loaded()?;
         let req = frame_request("infer", &self.model_id, frame, width, height, fmt);
-        let resp = self.exchange(&req)?;
+        let resp = self.exchange(&req, self.run_timeout)?;
         match decode_detections(&resp) {
             Ok(dets) => Ok(dets),
             Err(e) if is_not_loaded(&e) => {
                 // The sidecar restarted and dropped the model: reload once and retry.
                 self.mark_unloaded();
                 self.ensure_loaded()?;
-                let resp2 = self.exchange(&req)?;
+                let resp2 = self.exchange(&req, self.run_timeout)?;
                 decode_detections(&resp2)
             }
             Err(e) => Err(e),
@@ -275,15 +304,14 @@ impl LoadedModel for SidecarModel {
         let fmt = fmt_str(format);
         self.ensure_loaded()?;
         let req = embed_request(&self.model_id, crop, width, height, fmt);
-        let resp = self.exchange(&req)?;
+        let resp = self.exchange(&req, self.run_timeout)?;
         match decode_embedding(&resp) {
             Ok(emb) => Ok(Some(emb)),
             Err(e) if is_not_loaded(&e) => {
                 // The sidecar restarted and dropped the model: reload + retry once.
                 self.mark_unloaded();
                 self.ensure_loaded()?;
-                let resp2 =
-                    self.exchange(&embed_request(&self.model_id, crop, width, height, fmt))?;
+                let resp2 = self.exchange(&req, self.run_timeout)?;
                 decode_embedding(&resp2).map(Some)
             }
             Err(e) => Err(e),
@@ -300,14 +328,14 @@ impl LoadedModel for SidecarModel {
         let fmt = fmt_str(format);
         self.ensure_loaded()?;
         let req = frame_request("dense", &self.model_id, frame, width, height, fmt);
-        let resp = self.exchange(&req)?;
+        let resp = self.exchange(&req, self.run_timeout)?;
         match decode_dense(&resp) {
             Ok(map) => Ok(map),
             Err(e) if is_not_loaded(&e) => {
                 // The sidecar restarted and dropped the model: reload + retry once.
                 self.mark_unloaded();
                 self.ensure_loaded()?;
-                decode_dense(&self.exchange(&req)?)
+                decode_dense(&self.exchange(&req, self.run_timeout)?)
             }
             Err(e) => Err(e),
         }

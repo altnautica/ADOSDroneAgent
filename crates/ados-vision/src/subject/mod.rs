@@ -205,6 +205,16 @@ impl SubjectEstimator {
         }
     }
 
+    /// An estimator for this same person found again as track `id`: the height
+    /// learned for them carries over; where they are, how they move and a
+    /// beacon's association are earned afresh.
+    pub fn anew(&self, id: u32) -> Self {
+        Self {
+            height: self.height,
+            ..Self::new(id, self.cfg)
+        }
+    }
+
     pub fn id(&self) -> u32 {
         self.id
     }

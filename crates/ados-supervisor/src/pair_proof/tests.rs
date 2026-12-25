@@ -629,7 +629,7 @@ fn the_ground_station_counts_searching_but_not_blocked_unpaired() {
 
     // And a ground station that decodes is proven, whatever its state string.
     let decoding = serde_json::json!({
-        "profile": "ground_station", "state": "active", "packets_received": 41
+        "profile": "ground_station", "state": "connected", "packets_received": 41
     });
     assert!(parse_signals(BindRole::Gs, &decoding).unwrap().proven);
 }

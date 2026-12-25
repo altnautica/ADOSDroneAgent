@@ -218,11 +218,7 @@ mod tests {
     /// The inverse depth a belly camera `agl` above `ground(x, y)` sees, with
     /// the fit `1/z = x` exact.
     fn belly_map(agl: f32, ground: impl Fn(f32, f32) -> f32) -> (DenseMap, Projector) {
-        let g = CameraGeometry {
-            hfov_deg: 90.0,
-            pitch_down_deg: 90.0,
-        };
-        let proj = g.projector(1.0);
+        let proj = CameraGeometry::fixed(90.0, 90.0).projector(1.0);
         let (w, h) = (128u32, 128u32);
         let mut data = Vec::with_capacity((w * h) as usize);
         for y in 0..h {

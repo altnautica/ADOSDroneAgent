@@ -3,10 +3,6 @@
 
 use std::time::Duration;
 
-/// Board override file the HAL writes the resolved SoC into. Best-effort read
-/// to pick the backend; absence falls back to the env / a generic SoC.
-const BOARD_OVERRIDE: &str = "/etc/ados/board_override";
-
 /// Install the tracing subscriber: journald on Linux (fmt elsewhere) plus the
 /// logd layer.
 pub fn init_tracing() {
@@ -49,20 +45,14 @@ pub fn sd_ready() {
 #[cfg(not(target_os = "linux"))]
 pub fn sd_ready() {}
 
-/// Read the resolved SoC for backend selection. Prefers `ADOS_BOARD_SOC`, then
-/// the board-override file's first token, else a generic placeholder.
+/// The board's SoC for backend selection: `ADOS_BOARD_SOC` when set, else the
+/// one the board probe published, else `unknown`.
 pub fn board_soc() -> String {
-    if let Ok(soc) = std::env::var("ADOS_BOARD_SOC") {
-        if !soc.is_empty() {
-            return soc;
-        }
-    }
-    if let Ok(text) = std::fs::read_to_string(BOARD_OVERRIDE) {
-        if let Some(first) = text.split_whitespace().next() {
-            return first.to_string();
-        }
-    }
-    "generic".to_string()
+    std::env::var("ADOS_BOARD_SOC")
+        .ok()
+        .filter(|soc| !soc.is_empty())
+        .or_else(|| ados_config::vision::board_soc(&ados_protocol::paths::board_json()))
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 /// The reopen pace of a frame source: attempts start at most once per

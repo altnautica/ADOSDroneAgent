@@ -246,7 +246,6 @@ impl BindHost for SystemHost {
     ) -> bool {
         keys::persist_pair_state(
             &ados_protocol::paths::config_path(),
-            &ados_config::config_lock_path(),
             role,
             peer_device_id,
             paired_at,
@@ -256,11 +255,7 @@ impl BindHost for SystemHost {
     }
 
     fn persist_fleet(&self, fleet: FleetIdentity) -> bool {
-        keys::persist_fleet(
-            &ados_protocol::paths::config_path(),
-            &ados_config::config_lock_path(),
-            fleet,
-        )
+        keys::persist_fleet(&ados_protocol::paths::config_path(), fleet)
     }
 
     fn write_setup_complete(&self, body: &[u8]) -> Result<(), String> {

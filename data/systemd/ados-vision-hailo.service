@@ -1,7 +1,7 @@
 [Unit]
 Description=ADOS Vision NPU Inference Sidecar (Hailo)
 After=ados-mavlink.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Start only when the Hailo PCIe accelerator is enumerated. The sidecar drives
 # the device through the HailoRT runtime; on a board without the accelerator
 # the unit is a clean no-op rather than a crash loop.
@@ -28,6 +28,10 @@ ProtectSystem=strict
 ReadWritePaths=/var/ados /run/ados /etc/ados /dev/shm
 
 MemoryMax=512M
+# Inference gives way to the flight link, the radio and video, and is the first
+# to go when the box runs out of memory.
+CPUWeight=50
+OOMScoreAdjust=500
 
 StandardOutput=journal
 StandardError=journal

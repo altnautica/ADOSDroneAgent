@@ -1,7 +1,7 @@
 [Unit]
 Description=ADOS Ground Station WiFi AP (hostapd)
 After=network.target
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Skip cleanly instead of crash-looping before the AP has been provisioned:
 # hostapd exits non-zero on a missing conf, and five of those inside the start
 # limit leave the unit `failed` on a box whose operator simply has not opted in

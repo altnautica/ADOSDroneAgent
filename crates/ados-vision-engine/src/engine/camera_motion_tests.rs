@@ -8,11 +8,9 @@
 //! by about 12°, which throws the walker up to 220 px up or down the image
 //! between two batches while the walker moves a few tens of pixels.
 
-use std::collections::HashMap;
-
 use super::*;
 use crate::depth::feed::Attitude;
-use crate::depth::geometry::CameraGeometry;
+use ados_protocol::camera_pose::{CameraPose, CameraPoses};
 use ados_protocol::framebus::{BoundingBox, Detection, DetectionHead, LockState, ModelKind};
 
 #[path = "camera_motion_replay.rs"]
@@ -106,7 +104,7 @@ fn frame(i: usize) -> (FrameDescriptor, Vec<u8>) {
     (desc, pixels)
 }
 
-async fn engine(moving: bool) -> Arc<VisionEngine> {
+async fn engine() -> Arc<VisionEngine> {
     // The recorded batches are a whole-frame detector's output gated at 0.25
     // (the flight's stretched input): replayed whole, they keep that gate.
     let e = VisionEngine::with_tracker_reid(
@@ -134,18 +132,7 @@ async fn engine(moving: bool) -> Arc<VisionEngine> {
     })
     .await
     .unwrap();
-    if moving {
-        e.configure_camera_motion(CameraMotionSetup {
-            geometries: HashMap::from([(
-                "main".to_string(),
-                CameraGeometry {
-                    hfov_deg: 87.0,
-                    pitch_down_deg: 15.0,
-                },
-            )]),
-            fc_on_sim_clock: true,
-        });
-    }
+    e.set_fc_on_sim_clock(true);
     e
 }
 
@@ -170,7 +157,8 @@ fn inside(b: &BoundingBox, (x, y, w, h): (f32, f32, f32, f32)) -> bool {
     x >= b.x && y >= b.y && x + w <= b.x + b.width && y + h <= b.y + b.height
 }
 
-async fn fly(e: &VisionEngine) -> Vec<Flown> {
+/// Fly the replay, with where the front camera points published or not.
+async fn fly(e: &VisionEngine, posed: bool) -> Vec<Flown> {
     let feed = e.range_feed();
     let mut fed = 0;
     let mut feed_until = |sim_ms: u64| {
@@ -179,6 +167,10 @@ async fn fly(e: &VisionEngine) -> Vec<Flown> {
                 break;
             }
             feed.push_attitude(u64::from(t), Attitude { roll, pitch, yaw }, u64::from(t));
+            if posed {
+                let front = CameraPose::fixed("main", u64::from(t) * 1_000_000, -15.0, 87.0);
+                e.camera_poses().push_all(CameraPoses::new(vec![front]));
+            }
             fed += 1;
         }
     };
@@ -255,8 +247,8 @@ fn flaps_and_crop_misses(run: &[Flown]) -> (Vec<u64>, Vec<u64>) {
 /// the coast budget (8 steps of 1/3 s after 800, at 888) runs out.
 #[tokio::test]
 async fn without_the_turn_the_lock_flaps_and_the_crop_loses_the_walker() {
-    let e = engine(false).await;
-    let run = fly(&e).await;
+    let e = engine().await;
+    let run = fly(&e, false).await;
     let (flaps, crop_misses) = flaps_and_crop_misses(&run);
     assert_eq!(flaps, [667, 677, 755, 788, 800], "{run:?}");
     assert_eq!(crop_misses, [812, 823, 833], "{run:?}");
@@ -283,8 +275,8 @@ async fn without_the_turn_the_lock_flaps_and_the_crop_loses_the_walker() {
 /// turn, and the last batch has no track to move.
 #[tokio::test]
 async fn moved_with_the_turn_the_lock_holds_and_the_crop_follows_the_walker() {
-    let e = engine(true).await;
-    let run = fly(&e).await;
+    let e = engine().await;
+    let run = fly(&e, true).await;
     let (flaps, crop_misses) = flaps_and_crop_misses(&run);
     assert_eq!(flaps, [755], "{run:?}");
     assert!(crop_misses.is_empty(), "{run:?}");

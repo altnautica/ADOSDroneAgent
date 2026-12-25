@@ -10,6 +10,8 @@ use crate::cli::args::normalize_profile;
 use crate::cli::Args;
 use crate::env::EnvInfo;
 use crate::result::FailureAccumulator;
+use crate::rollback::transaction::{Transaction, ROLLBACK_DIR};
+use crate::steps::fetch_binaries::SourcePlan;
 use ados_term::progress::ProgressSink;
 
 /// Per-run state shared (by `&mut`) across the step graph.
@@ -98,10 +100,12 @@ pub struct Ctx {
     /// rebooted mid-graph would kill the renderer and the operator would never
     /// learn why the box went away.
     pub pending_reboot: Vec<String>,
-    /// Every installed binary this run replaced, in placement order. Its
-    /// outgoing copy is retained at `<dest>.prev`; when a required step fails,
-    /// the binary hands this list to `rollback::roll_back`.
-    pub replaced_binaries: Vec<std::path::PathBuf>,
+    /// Where the service binaries come from, once decided: by the
+    /// `release_probe` step, or by `venv_agent` when `--ref` needed expanding.
+    pub sources: Option<SourcePlan>,
+    /// What this run has changed on an installed node, on disk. A failed run is
+    /// rolled back from it, and so is a run that never ended, by the next one.
+    pub tx: Transaction,
     /// Provisioning that needs a reboot which the installer deliberately did not
     /// perform, because the machine is somebody's own computer and taking it
     /// down is their call. The reasons only render in the closing summary
@@ -197,7 +201,8 @@ impl Ctx {
             artifacts,
             progress: ProgressSink::default(),
             pending_reboot: Vec::new(),
-            replaced_binaries: Vec::new(),
+            sources: None,
+            tx: Transaction::at(ROLLBACK_DIR),
             deferred_reboot: Vec::new(),
         }
     }

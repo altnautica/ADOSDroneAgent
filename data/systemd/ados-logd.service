@@ -8,8 +8,8 @@ ConditionFileIsExecutable=/opt/ados/bin/ados-logd
 # date. Ordering only (no Wants): on a board with no time source the unit must
 # still start, and the writer refuses age-based deletes on its own until the
 # clock is established, so nothing here depends on the target being reached.
-After=ados-supervisor.service time-sync.target
-PartOf=ados-supervisor.service
+After=time-sync.target
+PartOf=ados.target
 StartLimitIntervalSec=0
 
 [Service]

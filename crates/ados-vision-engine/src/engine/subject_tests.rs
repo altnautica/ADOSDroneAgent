@@ -2,11 +2,11 @@
 //! into NED with the vehicle's pose, depth read in, coasting, the release
 //! record, the beacon, and the cases that publish nothing.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 #[cfg(unix)]
 use std::time::Duration;
 
+use ados_protocol::camera_pose::{CameraPose, CameraPoses, YawFrame};
 use ados_protocol::framebus::{BoundingBox, FrameFormat, TIMEBASE_HOST};
 #[cfg(unix)]
 use ados_protocol::ipc::{connect_with_retry, read_length_prefixed};
@@ -18,18 +18,15 @@ use ados_protocol::vision_subject::SUBJECT_MAX_BYTES;
 use super::*;
 use crate::backend::MockBackend;
 use crate::depth::feed::FrameTime;
-use crate::depth::geometry::CameraGeometry;
 use crate::engine::beacon::tests::{home, line};
 use crate::engine::beacon::BEACON_PUBLISHER;
-use crate::engine::CameraMotionSetup;
 use ados_vision::tracker::TrackerConfig;
 
 const W: u32 = 1280;
 const H: u32 = 720;
-const GEOMETRY: CameraGeometry = CameraGeometry {
-    hfov_deg: 90.0,
-    pitch_down_deg: 20.0,
-};
+/// The cameras' field of view and mount pitch, degrees.
+const HFOV: f32 = 90.0;
+const PITCH: f32 = -20.0;
 /// The vehicle hovers 5 m up, level, facing north; the subject (1.70 m)
 /// stands 8 m north and 1 m east.
 const VEHICLE: [f32; 3] = [0.0, 0.0, -5.0];
@@ -42,16 +39,15 @@ const OPERATOR: Option<Designation> = Some(Designation {
     origin: DesignationOrigin::Operator,
 });
 
-fn engine(with_geometry: bool) -> Arc<VisionEngine> {
+fn engine(calibrated: bool) -> Arc<VisionEngine> {
     let e = VisionEngine::with_tracker(Box::new(MockBackend), 4, true, TrackerConfig::default());
-    if with_geometry {
-        e.configure_camera_motion(CameraMotionSetup {
-            geometries: HashMap::from([
-                ("main".to_string(), GEOMETRY),
-                ("side".to_string(), GEOMETRY),
-            ]),
-            fc_on_sim_clock: false,
+    for ms in (0..=4_000u64).step_by(500) {
+        let cameras = ["main", "side"].map(|id| CameraPose {
+            calibrated,
+            ..CameraPose::fixed(id, ms * 1_000_000, PITCH, HFOV)
         });
+        e.camera_poses()
+            .push_all(CameraPoses::new(cameras.to_vec()));
     }
     let feed = e.range_feed();
     for ms in (0..=4_000).step_by(100) {
@@ -96,7 +92,7 @@ fn step(
 /// Where a NED point lands in the image, normalised, and its optical depth.
 fn project(p: [f32; 3]) -> (f32, f32, f32) {
     let body = [p[0] - VEHICLE[0], p[1] - VEHICLE[1], p[2] - VEHICLE[2]];
-    let (z, u, v) = GEOMETRY
+    let (z, u, v) = CameraGeometry::fixed(HFOV, -PITCH)
         .projector(W as f32 / H as f32)
         .project(body)
         .unwrap();
@@ -174,6 +170,70 @@ fn a_locked_box_is_placed_in_ned_and_published() {
         .range_feed()
         .position_at(FrameTime::Host(1_000.0))
         .is_some());
+}
+
+/// The same person, through a mount, a yawed gimbal and a zoomed one, on a
+/// vehicle that is itself tilted: one place on the ground.
+#[test]
+fn wherever_the_camera_points_the_subject_stands_in_the_same_place() {
+    let at = Attitude {
+        roll: 0.1,
+        pitch: -0.15,
+        yaw: 0.2,
+    };
+    let mount = CameraPose::fixed("main", 1_000_000_000, PITCH, HFOV);
+    let gimbal = CameraPose {
+        gimbal: true,
+        stabilised: true,
+        pitch_deg: Some(-28.0),
+        yaw_deg: Some(-25.0),
+        ..mount.clone()
+    };
+    let zoomed = CameraPose {
+        yaw_frame: YawFrame::Earth,
+        yaw_deg: Some(12.0),
+        pitch_deg: Some(-26.0),
+        // Half the width of the 90 degree lens at any distance.
+        hfov_deg: Some(2.0 * 0.5f32.atan().to_degrees()),
+        zoom: Some(2.0),
+        ..gimbal.clone()
+    };
+    for pose in [mount, gimbal, zoomed] {
+        let e =
+            VisionEngine::with_tracker(Box::new(MockBackend), 4, true, TrackerConfig::default());
+        let feed = e.range_feed();
+        for ms in [900, 1_000, 1_100] {
+            feed.push_attitude(ms, at, ms);
+            feed.push_position(ms, VEHICLE, ms);
+        }
+        e.camera_poses()
+            .push_all(CameraPoses::new(vec![pose.clone()]));
+        let r = pose
+            .camera_to_ned([at.roll, at.pitch, at.yaw].map(f64::from))
+            .unwrap();
+        let half = (pose.hfov_deg.unwrap().to_radians() / 2.0).tan();
+        let pixel = |p: [f32; 3]| {
+            let d = [0, 1, 2].map(|i| f64::from(p[i] - VEHICLE[i]));
+            let c = [0, 1, 2].map(|j| (0..3).map(|i| r[i][j] * d[i]).sum::<f64>() as f32);
+            let f = W as f32 / 2.0 / half;
+            (
+                W as f32 / 2.0 + f * c[1] / c[0],
+                H as f32 / 2.0 + f * c[2] / c[0],
+            )
+        };
+        let (foot_u, foot_v) = pixel(FEET);
+        let (head_u, head_v) = pixel([FEET[0], FEET[1], FEET[2] - HEIGHT]);
+        let height = foot_v - head_v;
+        let mut person = subject(TrackState::Confirmed, LockState::Locked);
+        person.bbox = Some(BoundingBox {
+            x: (foot_u + head_u) / 2.0 - 0.2 * height,
+            y: head_v,
+            width: 0.4 * height,
+            height,
+        });
+        let st = step(&e, 1_000, &[person], OPERATOR).unwrap();
+        assert!(close(st.pos_ned, FEET, 0.4), "{pose:?}: {:?}", st.pos_ned);
+    }
 }
 
 #[test]
@@ -287,6 +347,26 @@ fn a_subject_lost_past_the_coast_limit_is_released() {
     let _ = rx.try_recv();
     assert!(step(&e, 6_100, &[], OPERATOR).is_none());
     assert_eq!(rx.try_recv().unwrap(), released(3, 6_100));
+}
+
+#[test]
+fn a_continued_designation_keeps_the_height_learned_for_the_subject() {
+    let e = engine(true);
+    e.range_feed().set_down(5.0, 1_000);
+    for t in (1_000..3_000).step_by(100) {
+        step(&e, t, &locked(), OPERATOR).unwrap();
+    }
+    let learned = e.subject_runtime().cameras["main"].est.height_m();
+    let next = |t, id, carried: bool| {
+        if carried {
+            e.subject_runtime().carry_on("main", id);
+        }
+        let origin = DesignationOrigin::Operator;
+        step(&e, t, &[], Some(Designation { id, origin }));
+        e.subject_runtime().last["main"].height_m()
+    };
+    assert_eq!(next(3_100, 9, true), learned);
+    assert_ne!(next(3_200, 10, false), learned);
 }
 
 #[test]

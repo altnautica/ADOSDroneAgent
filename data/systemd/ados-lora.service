@@ -1,6 +1,6 @@
 [Unit]
 Description=ADOS LoRa Beacon Lane
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Opt-in: the lane runs only on a node whose config enables it. The marker
 # mirrors `lora.enabled` and is reconciled by the installer and the config
 # persist path, so a node that never opts in skips this unit cleanly at boot.

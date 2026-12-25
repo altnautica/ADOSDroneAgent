@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use ados_config::store::update_config_text;
 use ados_term::exec;
 
 use crate::ctx::Ctx;
@@ -122,8 +123,11 @@ pub(super) fn write_default_config(
         String::new()
     };
     let body = default_config_yaml(device_id, &agent_name, profile, &fc_port, region, &ack_at);
-    crate::env::write_atomic_durable(path, body.as_bytes(), Some(0o600))?;
-    tracing::info!("default config written");
+    let wrote = update_config_text(path, |current| Ok(current.is_none().then_some(body)))
+        .map_err(std::io::Error::other)?;
+    if wrote {
+        tracing::info!("default config written");
+    }
     Ok(())
 }
 

@@ -15,10 +15,9 @@ use ados_vision_engine::daemon_support::{
     backoff, board_soc, init_tracing, reopen_pause, sd_ready, wait_for_shutdown,
 };
 use ados_vision_engine::depth::feed;
-use ados_vision_engine::depth::geometry::geometries_of;
 use ados_vision_engine::depth_bus;
 use ados_vision_engine::detection_bus;
-use ados_vision_engine::engine::{CameraMotionSetup, DepthSetup, VisionEngine};
+use ados_vision_engine::engine::{DepthSetup, VisionEngine};
 use ados_vision_engine::frame_bus;
 use ados_vision_engine::perception_scheduler::PerceptionScheduler;
 use ados_vision_engine::sim_pacing::{frame_clock_ns, SimPacing};
@@ -60,7 +59,7 @@ pub(super) async fn main() {
     let backend = select_backend(
         &soc,
         &BackendPrefs {
-            preference: &config.backend,
+            preference: config.backend_for(&soc),
             rknn_socket_path: config.rknn_socket_path(),
             hailo_socket_path: config.hailo_socket_path(),
             mock_target: config.mock_target,
@@ -82,8 +81,9 @@ pub(super) async fn main() {
         config.effective_slot_count(),
         config.effective_shm_budget_bytes(),
     );
-    // The tracker is off unless the config opts in. When on, the published
-    // detection batch carries a stable track_id + lock_state on the locked
+    // The tracker runs whenever a detector is configured, unless the config
+    // turns it off. When on, the published detection batch carries a stable
+    // track_id on every tracked detection and the lock_state on the locked
     // object; when off, the engine publishes raw detections. When re-id is on,
     // the tracker associates on appearance embeddings: the configured re-id
     // model's (registered below), else the model-free colour histogram.
@@ -105,6 +105,8 @@ pub(super) async fn main() {
     tracing::info!(policy = ?config.detection_policy(), "detection demand policy");
     if config.tracker_enabled {
         tracing::info!(reid = config.reid_enabled, "vision tracker enabled");
+    } else {
+        tracing::warn!("vision tracker off: detections carry no ids and nothing can be designated");
     }
 
     // Register the configured detector as an engine-run model. With it, each
@@ -248,18 +250,13 @@ pub(super) async fn main() {
             model_id,
             unavailable,
             interval_ms,
-            geometries: geometries_of(&config.camera_mounts),
         });
         interval_ms
     };
-    // The tracker moves each configured camera's track with the vehicle's
-    // turn between batches. Under simulation the autopilot runs on the
-    // simulator's clock, the one the simulated cameras stamp exposures with.
-    engine.configure_camera_motion(CameraMotionSetup {
-        geometries: geometries_of(&config.camera_mounts),
-        fc_on_sim_clock: config.sim.enabled(),
-    });
-    // Every frame and detection batch carries its camera's configured mount.
+    // Under simulation the autopilot runs on the simulator's clock, the one
+    // the simulated cameras stamp exposures with.
+    engine.set_fc_on_sim_clock(config.sim.enabled());
+    // Every frame carries its camera's configured mount.
     engine.configure_camera_mounts(config.camera_mounts.clone());
     // On the simulator's clock, results are released at their frame's sim time
     // plus the modelled latency, and in lockstep each camera joins the barrier.
@@ -456,6 +453,14 @@ pub(super) async fn main() {
             cancel.clone(),
         )));
     }
+
+    // Where each camera points, from the router: every batch carries the pose
+    // its frame was exposed at.
+    tasks.push(tokio::spawn(
+        engine
+            .camera_poses()
+            .run(config.camera_pose_socket_path().into(), cancel.clone()),
+    ));
 
     sd_ready();
     tracing::info!("ados-vision ready");

@@ -76,11 +76,14 @@ pub fn demuxer_args(url: &str, probe: DemuxProbe) -> Vec<String> {
 /// tens of pictures), so every decoded frame would pair with an identity that
 /// many pictures older. A 32-byte probe keeps the start-up delay as short.
 ///
+/// A picture that is not the shape `settings` states is padded or cropped top
+/// and bottom, never stretched ([`ados_protocol::tap::square_pixel_filter`]).
+///
 /// `-threads` (decode) and `-filter_threads` (the scale) hold the process to
 /// `settings.decode_threads` threads; ffmpeg's default is one per core, which
 /// a companion board's flight stack cannot spare.
 pub fn decoder_args(settings: &RtspSettings) -> Vec<String> {
-    let scale = format!("scale={}:{}", settings.width, settings.height);
+    let scale = ados_protocol::tap::square_pixel_filter(settings.width, settings.height);
     let threads = settings.decode_threads.to_string();
     [
         "-hide_banner",

@@ -1,7 +1,7 @@
 [Unit]
 Description=ADOS Ground Station DHCP/DNS (dnsmasq)
 After=ados-hostapd.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 Requires=ados-hostapd.service
 ConditionPathExists=/etc/ados/dnsmasq-gs.conf
 # The setup AP is opt-in, and this unit gates on the same marker hostapd's does

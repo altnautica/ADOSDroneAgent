@@ -4,7 +4,7 @@ Description=ADOS ground-station media server (mediamtx)
 # lands instead of exiting 203/EXEC every RestartSec.
 ConditionFileIsExecutable=/opt/ados/bin/ados-groundlink
 After=ados-wfb-rx.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 StartLimitIntervalSec=0
 
 [Service]
@@ -20,7 +20,7 @@ EnvironmentFile=-/etc/ados/env
 
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/ados /run/ados /etc/ados /tmp
+ReadWritePaths=/var/ados /var/lib/ados /run/ados /etc/ados /tmp
 
 MemoryMax=256M
 

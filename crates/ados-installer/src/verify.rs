@@ -74,6 +74,15 @@ fn sha256_hex(path: &Path) -> anyhow::Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+/// Whether two files hold the same bytes, by size and then by digest.
+pub(crate) fn same_contents(a: &Path, b: &Path) -> anyhow::Result<bool> {
+    let len = |p: &Path| std::fs::metadata(p).map(|m| m.len());
+    if len(a)? != len(b)? {
+        return Ok(false);
+    }
+    Ok(sha256_hex(a)? == sha256_hex(b)?)
+}
+
 /// Parse the leading hex digest token out of a `sha256sum`-format sidecar line
 /// (`<hex>␠␠<name>`). Pure — unit-testable without a file. Returns the lowercase
 /// hex digest, or an error when the sidecar is empty / malformed.

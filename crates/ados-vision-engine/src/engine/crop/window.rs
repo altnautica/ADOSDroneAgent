@@ -2,6 +2,7 @@
 //! mapped back to frame pixels, and their merge with the whole frame's.
 
 use ados_protocol::framebus::{BoundingBox, Detection};
+use ados_vision::mot::SearchArea;
 
 use crate::engine::tracking::bbox_iou;
 
@@ -118,6 +119,44 @@ pub(in crate::engine) fn crop_to_frame(
             Some(d)
         })
         .collect()
+}
+
+/// The part of the frame the crop pass could have found an object of `class`
+/// whole in, for the tracker: the window less the margin [`crop_to_frame`]
+/// drops cut boxes over. A side on the frame's own edge reaches past it, as a
+/// box cut by the frame is kept there.
+pub(in crate::engine) fn searched<'a>(
+    window: &BoundingBox,
+    frame_w: u32,
+    frame_h: u32,
+    input_w: u32,
+    input_h: u32,
+    class: &'a str,
+) -> SearchArea<'a> {
+    /// Past any predicted box, and small enough for an `f32` to keep pixels.
+    const PAST: f32 = 1e5;
+    let span = |from: f32, len: f32, frame: u32, input: u32| {
+        let margin = CROP_EDGE_MARGIN * len / input as f32;
+        let lo = if from > 0.5 { from + margin } else { -PAST };
+        let end = from + len;
+        let hi = if end < frame as f32 - 0.5 {
+            end - margin
+        } else {
+            PAST
+        };
+        (lo, hi - lo)
+    };
+    let (x, width) = span(window.x, window.width, frame_w, input_w);
+    let (y, height) = span(window.y, window.height, frame_h, input_h);
+    SearchArea {
+        window: BoundingBox {
+            x,
+            y,
+            width,
+            height,
+        },
+        class_label: Some(class),
+    }
 }
 
 /// Add the crop pass's frame-space detections to the whole-frame ones. A crop

@@ -1,7 +1,7 @@
 [Unit]
 Description=ADOS REST API
 After=ados-mavlink.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 StartLimitIntervalSec=0
 
 [Service]

@@ -46,8 +46,10 @@ use std::path::{Path, PathBuf};
 use crate::binaries::{self, Gate, PrebuiltBinary};
 use crate::ctx::Ctx;
 use crate::env;
+use crate::fault;
 use crate::graph::{Step, StepKind, StepOutcome};
 use crate::net;
+use crate::rollback::transaction::Transaction;
 use crate::verify::{self, SignaturePolicy};
 use ados_term::fmt::fmt_bytes;
 use ados_term::progress::ProgressSink;
@@ -56,6 +58,9 @@ mod manifest;
 
 pub use manifest::{Manifest, ReleaseRef, MANIFEST_ASSET};
 
+mod plan;
+pub(crate) use plan::plan_sources;
+pub use plan::{ReleaseProbe, SourcePlan};
 mod resolve;
 pub(crate) use resolve::release_base;
 use resolve::*;
@@ -72,7 +77,9 @@ use artifact_check::*;
 mod place;
 pub use place::prev_sibling;
 use place::*;
-pub(crate) use place::{dl_sibling, global_symlinks, place_binary, set_executable};
+pub(crate) use place::{
+    dl_sibling, global_symlinks, link_over, place_binary, set_executable, Placed,
+};
 
 /// What to do with one binary's fetch-or-verify outcome, keyed off its catalog
 /// gate. Pure: a Hard gate's failure aborts the install; a BestEffort gate's
@@ -96,9 +103,9 @@ pub fn gate_outcome(gate: Gate, ok: bool) -> Decision {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Where one catalog entry's bytes come from.
-// ---------------------------------------------------------------------------
+/// The step's checkpoint: a resumed first install that already fetched its
+/// binaries neither fetches nor probes the release again.
+const CHECKPOINT: &str = "global-symlinks";
 
 /// Prebuilt-binary fetch + global symlink install.
 pub struct FetchBinaries;
@@ -108,10 +115,10 @@ impl Step for FetchBinaries {
         "fetch_binaries"
     }
     fn requires(&self) -> &[&str] {
-        &["deps"]
+        &["release_probe"]
     }
     fn checkpoint(&self) -> Option<&str> {
-        Some("global-symlinks")
+        Some(CHECKPOINT)
     }
     fn kind(&self) -> StepKind {
         StepKind::Required
@@ -127,19 +134,13 @@ impl Step for FetchBinaries {
             return StepOutcome::Skipped;
         }
 
-        // The release publishes both arches. An entry missing from a local
-        // `--artifacts` dir still falls back to the release, but only for an
-        // arch the release carries: the assets are per-arch, so a fallback can
-        // never land a binary built for a different machine.
-        let release_assets = env::arch_has_release_assets(&ctx.env.arch);
-        if !release_assets && ctx.artifacts.is_none() {
-            return StepOutcome::Failed(no_release_assets(&ctx.env.arch));
-        }
-
-        let tmp_dir: PathBuf = match tempdir() {
-            Ok(d) => d,
-            Err(e) => return StepOutcome::Failed(format!("could not create temp dir: {e}")),
+        // The release resolved and probed before the agent package was touched.
+        let SourcePlan { release, ignored } = match plan_sources(ctx, self.id()) {
+            Ok(plan) => plan,
+            Err(msg) => return StepOutcome::Failed(msg),
         };
+        let release_assets = env::arch_has_release_assets(&ctx.env.arch);
+        let artifacts = ctx.artifacts.clone();
 
         // The device-tree model and the configured vision backend key the
         // vision-binary variant (a CPU-ONNX board, or an NPU board whose
@@ -151,93 +152,6 @@ impl Step for FetchBinaries {
         // Drive the determinate "Downloading components" bar: k of N binaries.
         let sink = ctx.progress.clone();
         let bins = binaries::for_profile(&ctx.profile);
-
-        // Every release-sourced asset of one install comes from one release:
-        // `rev-<sha>` for `--ref`, `v<X.Y.Z>` for stable, and on unpinned edge
-        // the `rev-<sha>` the signed `prebuilt-main` manifest names. A `--ref`
-        // pin is read from `ctx.rev`, which `venv_agent` has already expanded
-        // to a full object name.
-        let rev = ctx.rev.clone();
-        if let Some(rev) = rev.as_deref() {
-            if !is_full_object_name(rev) {
-                let _ = std::fs::remove_dir_all(&tmp_dir);
-                return StepOutcome::Failed(rev_not_expanded(rev));
-            }
-        }
-        let pin = match pinned_release(&ctx.channel, rev.as_deref(), ctx.args.version.as_deref()) {
-            Ok(pin) => pin,
-            Err(msg) => {
-                let _ = std::fs::remove_dir_all(&tmp_dir);
-                return StepOutcome::Failed(msg);
-            }
-        };
-
-        // `--artifacts <dir>`: validate the directory BEFORE anything touches
-        // the network — a request that cannot mean what the operator meant
-        // should cost nothing and say why.
-        let artifacts = ctx.artifacts.clone();
-        let mut ignored: Vec<String> = Vec::new();
-        if let Some(dir) = artifacts.as_deref() {
-            match validate_artifacts_dir(dir) {
-                Ok(names) => ignored = names,
-                Err(msg) => {
-                    let _ = std::fs::remove_dir_all(&tmp_dir);
-                    return StepOutcome::Failed(msg);
-                }
-            }
-        }
-
-        // Resolve the release only when some entry will be fetched from it.
-        // A pinned release is probed BEFORE the loop: without this the first
-        // Hard-gate binary aborts with a bare "could not be installed", which
-        // reads as a broken download rather than as the far likelier "that
-        // release never published binaries".
-        let needs_release = bins.iter().any(|b| {
-            artifacts
-                .as_deref()
-                .is_none_or(|d| local_artifact(d, b, crate::env::arch()).is_none())
-        });
-        let release: Option<ReleaseRef> = if release_assets && needs_release {
-            sink.activity(
-                self.id(),
-                match pin.as_deref() {
-                    Some(tag) => format!("checking the {tag} release"),
-                    None => format!("reading the {} manifest", manifest::POINTER_TAG),
-                },
-            );
-            let release = match resolve_release(pin.as_deref(), &tmp_dir) {
-                Ok(r) => r,
-                Err(e) => {
-                    let _ = std::fs::remove_dir_all(&tmp_dir);
-                    return StepOutcome::Failed(format!(
-                        "{e}. An edge install fetches its binaries from the release this \
-                         manifest names; pin one with --ref <sha> if the pointer is unreachable."
-                    ));
-                }
-            };
-            if let Some(m) = release.manifest() {
-                sink.sub_log(
-                    self.id(),
-                    &format!("edge build {} (agent {})", release.tag(), m.agent_version),
-                );
-            } else {
-                let sample = bins
-                    .iter()
-                    .find(|b| b.gate == Gate::Hard)
-                    .copied()
-                    .unwrap_or(binaries::default_vision_binary());
-                if !pinned_release_published(&release, sample, &tmp_dir) {
-                    let _ = std::fs::remove_dir_all(&tmp_dir);
-                    return StepOutcome::Failed(match rev.as_deref() {
-                        Some(rev) => rev_release_missing(rev),
-                        None => version_release_missing(release.tag()),
-                    });
-                }
-            }
-            Some(release)
-        } else {
-            None
-        };
 
         // Resolve each entry's byte source once, and SAY which ones came from
         // the local directory and which files were passed over. A fallback to the
@@ -289,20 +203,19 @@ impl Step for FetchBinaries {
                     ctx.env.arch
                 ))
             } else {
+                // Each placement is journaled as it lands, so a later Hard-gate
+                // miss in this same loop still rolls back what was swapped.
                 install_service(
+                    &mut ctx.tx,
                     b,
                     &board_model,
                     vision_backend.as_deref(),
-                    &tmp_dir,
                     &sink,
                     source,
                 )
             };
             let ok = match result {
-                Ok(replaced) => {
-                    // Recorded as each lands, so a later Hard-gate miss in this
-                    // same loop still rolls back what was already swapped.
-                    ctx.replaced_binaries.extend(replaced);
+                Ok(()) => {
                     // Kept at debug: the live-detail pane names each component as
                     // it lands, so an info line here would just repeat "installed
                     // prebuilt binary" N times in the scroll-back. The journal
@@ -321,7 +234,6 @@ impl Step for FetchBinaries {
             };
             // A Hard-gate miss aborts the install BEFORE systemd runs.
             if gate_outcome(b.gate, ok) == Decision::FailRequired {
-                let _ = std::fs::remove_dir_all(&tmp_dir);
                 return StepOutcome::Failed(format!(
                     "required prebuilt binary {} could not be installed",
                     b.service
@@ -330,24 +242,15 @@ impl Step for FetchBinaries {
             sink.sub_progress(self.id(), (i as u64) + 1, total);
         }
 
-        let _ = std::fs::remove_dir_all(&tmp_dir);
-
         // All Hard gates satisfied → install the global symlinks.
         install_global_symlinks();
         StepOutcome::Ok
     }
 }
 
-/// Create this run's download directory under the system temp root: a fresh,
-/// randomly named directory created exclusively with mode 0700, so nothing
-/// another local user pre-created can stand in for a verified binary. The
-/// caller removes it when the step ends.
-fn tempdir() -> std::io::Result<PathBuf> {
-    Ok(tempfile::Builder::new()
-        .prefix("ados-installer-fetch-")
-        .tempdir()?
-        .keep())
-}
-
+#[cfg(test)]
+mod artifact_tests;
+#[cfg(test)]
+mod place_tests;
 #[cfg(test)]
 mod tests;

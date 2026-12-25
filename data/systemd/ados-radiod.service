@@ -5,8 +5,10 @@ Description=ADOS Userspace Radio Driver
 # installer fetches its binary under the same gate; skip cleanly until it lands
 # instead of exiting 203/EXEC every RestartSec.
 ConditionFileIsExecutable=/opt/ados/bin/ados-radiod
-After=ados-supervisor.service systemd-udevd.service
-PartOf=ados-supervisor.service
+# Not After= the supervisor, which starts this unit and waits for it before
+# starting the radio unit.
+After=systemd-udevd.service
+PartOf=ados.target
 StartLimitIntervalSec=0
 
 [Service]
@@ -39,6 +41,9 @@ MemoryMax=64M
 # A weight, not a quota: a quota stops USB service for the rest of the period
 # once it is used up, and the frames due in that time are lost.
 CPUWeight=400
+# The last to be killed when the box runs out of memory: a lost picture is
+# recoverable in flight, a lost command link is not.
+OOMScoreAdjust=-500
 
 StandardOutput=journal
 StandardError=journal

@@ -19,7 +19,7 @@ use crate::ctx::Ctx;
 use crate::env;
 use crate::graph::{Step, StepKind, StepOutcome};
 use crate::net;
-use crate::steps::fetch_binaries::{dl_sibling, place_binary, set_executable};
+use crate::steps::fetch_binaries::{dl_sibling, place_binary, set_executable, Placed};
 use crate::verify;
 
 /// Where the driver's releases live.
@@ -104,7 +104,7 @@ pub struct Radiod;
 
 impl Radiod {
     /// The step against the node config at `config`.
-    fn install(&self, ctx: &Ctx, config: &Path) -> StepOutcome {
+    fn install(&self, ctx: &mut Ctx, config: &Path) -> StepOutcome {
         if !ctx.has_long_range_radio() {
             tracing::info!(profile = %ctx.profile, "radio driver skipped (no long-range radio for this device)");
             return StepOutcome::Skipped;
@@ -129,7 +129,7 @@ impl Radiod {
         };
         let staged = dl_sibling(Path::new(DEST));
         let sidecar = PathBuf::from(format!("{}.sha256", staged.display()));
-        let result = (|| -> anyhow::Result<bool> {
+        let mut install = || -> anyhow::Result<bool> {
             if let Some(parent) = Path::new(DEST).parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -137,8 +137,9 @@ impl Radiod {
                 return Ok(false);
             }
             set_executable(&staged)?;
-            place_binary(&staged, Path::new(DEST))
-        })();
+            Ok(place_binary(&mut ctx.tx, &staged, Path::new(DEST))? != Placed::Unchanged)
+        };
+        let result = install();
         let _ = std::fs::remove_file(&staged);
         let _ = std::fs::remove_file(&sidecar);
         match result {
@@ -198,7 +199,7 @@ mod tests {
         ctx.install_rtl8812eu = true;
         ctx.source_dir = Some(dir.path().to_path_buf());
         ctx.artifacts = Some(artifacts);
-        Radiod.install(&ctx, &config)
+        Radiod.install(&mut ctx, &config)
     }
 
     #[test]

@@ -123,50 +123,9 @@ fn hailo_unit_brought_up_on_drone() {
     assert!(
         body.contains("-m ados.services.vision.hailo_sidecar --socket /run/ados/vision-hailo.sock")
     );
-    assert!(body.contains("PartOf=ados-supervisor.service\n"));
+    assert!(body.contains("PartOf=ados.target\n"));
     // The supervisor's start is its gate, not an enable link on it.
     assert!(!body.contains("WantedBy="));
-}
-
-#[cfg(unix)]
-#[test]
-fn stale_supervisor_links_survive_the_deploy_and_go_after_health() {
-    let tmp = tempfile::tempdir().unwrap();
-    let src = tmp.path().join("src");
-    let dir = tmp.path().join("etc");
-    let wants = dir.join("ados-supervisor.service.wants");
-    std::fs::create_dir_all(&src).unwrap();
-    std::fs::create_dir_all(&wants).unwrap();
-    std::fs::write(
-        src.join("ados-video.service"),
-        "[Unit]\nPartOf=ados-supervisor.service\n",
-    )
-    .unwrap();
-    std::fs::write(
-        src.join("ados-plugin-host.service"),
-        "[Unit]\nPartOf=ados-supervisor.service\n[Install]\nWantedBy=ados-supervisor.service\n",
-    )
-    .unwrap();
-    for unit in ["ados-video.service", "ados-plugin-host.service"] {
-        std::os::unix::fs::symlink(dir.join(unit), wants.join(unit)).unwrap();
-    }
-
-    // The deploy runs before health: a failed run rolls back to a supervisor
-    // that still relies on the links, so the deploy leaves every one.
-    assert_eq!(deploy_units_in(&src, &dir).unwrap(), 2);
-    assert!(wants.join("ados-video.service").symlink_metadata().is_ok());
-
-    // Once health passed, the link of a unit no longer wanted goes.
-    assert_eq!(prune_stale_supervisor_wants_in(&dir), 1);
-    assert!(
-        wants.join("ados-video.service").symlink_metadata().is_err(),
-        "an upgraded node kept pulling the gated unit up with the supervisor"
-    );
-    assert!(wants
-        .join("ados-plugin-host.service")
-        .symlink_metadata()
-        .is_ok());
-    assert!(dir.join("ados-video.service").is_file());
 }
 
 #[test]
@@ -204,6 +163,14 @@ fn supervisor_unit_can_write_the_capture_mounts() {
 }
 
 #[test]
+fn service_write_dirs_never_select_the_firewall_backend() {
+    let models = "/opt/ados/models/vision";
+    assert_eq!(service_write_dirs(false, true), [models, "/etc/nftables.d"]);
+    assert_eq!(service_write_dirs(true, true), [models]);
+    assert_eq!(service_write_dirs(false, false), [models]);
+}
+
+#[test]
 fn env_file_carries_the_core_paths() {
     let body = env_file_body("abcd1234abcd");
     assert!(body.contains("ADOS_DEVICE_ID=abcd1234abcd"));
@@ -218,38 +185,6 @@ fn env_file_carries_the_core_paths() {
 fn env_file_with_empty_device_id_is_blank() {
     let body = env_file_body("");
     assert!(body.contains("ADOS_DEVICE_ID=\n"));
-}
-
-#[test]
-fn deploy_units_writes_only_ados_units_and_rewrites_venv() {
-    let src = tempfile::tempdir().unwrap();
-    // A genuine ados unit referencing the venv path, plus a non-ados file
-    // that must be ignored, plus a non-unit ados file that must be ignored.
-    std::fs::write(
-        src.path().join("ados-supervisor.service"),
-        "[Service]\nExecStart=/opt/ados/venv/bin/ados-supervisor\n",
-    )
-    .unwrap();
-    std::fs::write(src.path().join("other.service"), "x").unwrap();
-    std::fs::write(src.path().join("ados-notes.txt"), "x").unwrap();
-
-    // Deploy to a temp /etc/systemd/system surrogate by temporarily
-    // pointing SYSTEMD_DIR... we cannot rebind the const, so assert the
-    // builder logic via a direct call against a known-good source and a
-    // real (but isolated) dest is out of scope; instead verify the source
-    // scan + venv rewrite on the body the deployer would write.
-    let body = std::fs::read_to_string(src.path().join("ados-supervisor.service")).unwrap();
-    let rewritten = body.replace("/opt/ados/venv", env::VENV_DIR);
-    assert!(rewritten.contains(&format!("{}/bin/ados-supervisor", env::VENV_DIR)));
-}
-
-#[test]
-fn deploy_units_errors_on_empty_source() {
-    let src = tempfile::tempdir().unwrap();
-    // Only a non-ados file present → no ados units → error.
-    std::fs::write(src.path().join("unrelated.service"), "x").unwrap();
-    let err = deploy_units(src.path()).unwrap_err();
-    assert!(err.to_string().contains("no ados unit files"));
 }
 
 #[test]

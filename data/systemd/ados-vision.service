@@ -1,7 +1,7 @@
 [Unit]
 Description=ADOS Vision Engine
 After=ados-mavlink.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Skip cleanly when the binary was not fetched for this profile rather than
 # crash-looping "binary missing"; the installer's health gate is the loud
 # failure for a binary that SHOULD be present.
@@ -43,6 +43,10 @@ ReadWritePaths=/var/ados /run/ados /etc/ados /dev/shm
 # seconds of the first frames, so a host without swap OOM-killed the engine on
 # every restart.
 MemoryMax=512M
+# Inference gives way to the flight link, the radio and video, and is the first
+# to go when the box runs out of memory.
+CPUWeight=50
+OOMScoreAdjust=500
 
 StandardOutput=journal
 StandardError=journal

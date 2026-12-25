@@ -33,7 +33,7 @@ use ados_term::progress::ProgressSink;
 use crate::ctx::Ctx;
 use crate::env;
 use crate::graph::{Step, StepKind, StepOutcome};
-use crate::rollback::snapshots::{begin_run_record, ROLLBACK_DIR, RUN_RECORD};
+use crate::rollback::transaction::ROLLBACK_DIR;
 use crate::ui::activity;
 
 mod args;
@@ -155,7 +155,7 @@ impl Step for VenvAgent {
         "venv_agent"
     }
     fn requires(&self) -> &[&str] {
-        &["deps"]
+        &["upgrade_open"]
     }
     fn checkpoint(&self) -> Option<&str> {
         Some("venv")
@@ -173,6 +173,15 @@ impl Step for VenvAgent {
             }
         };
 
+        // Save the retained wheel of the version this run replaces, so a run
+        // that fails or is cut short can reinstall it.
+        let previous = env::installed_agent_version();
+        if let Err(e) =
+            retain::record_previous(Path::new(ROLLBACK_DIR), &mut ctx.tx, previous.as_deref())
+        {
+            return StepOutcome::Failed(format!("could not save the installed agent package: {e}"));
+        }
+
         // (1) Create the venv. This crate's single checkpoint for the step is
         // `venv`, marked only on full success (the graph engine handles that).
         if let Err(e) = create_venv(&python) {
@@ -183,15 +192,6 @@ impl Step for VenvAgent {
         if let Err(e) = ensure_venv_pip(&python) {
             return StepOutcome::Failed(e.to_string());
         }
-
-        // Start this run's rollback record, then record the retained wheel of
-        // the version this run replaces, so a failed install can reinstall it.
-        let record = Path::new(RUN_RECORD);
-        if let Err(e) = begin_run_record(record) {
-            tracing::warn!(error = %e, "rollback record not started");
-        }
-        let previous = env::installed_agent_version();
-        retain::record_previous(Path::new(ROLLBACK_DIR), record, previous.as_deref());
 
         // (3) Install the agent package per channel. The stable path installs a
         // signature-verified release wheel and unpacks the release's deploy

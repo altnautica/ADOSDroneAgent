@@ -257,30 +257,26 @@ pub fn find_python() -> Option<String> {
         .find(|cand| python_is_311_plus(cand))
 }
 
-/// True when `prog -c <print version>` reports a >= 3.11 interpreter. Shared
-/// with the portable-python provisioner, which uses it to confirm a freshly
-/// extracted runtime actually runs and reports >= 3.11 before the venv is built
-/// on it.
+/// True when `prog` is a >= 3.11 interpreter. Shared with the portable-python
+/// provisioner, which uses it to confirm a freshly extracted runtime actually
+/// runs and reports >= 3.11 before the venv is built on it.
 pub(crate) fn python_is_311_plus(prog: &str) -> bool {
-    let res = exec::run(
-        prog,
-        &[
-            "-c",
-            "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')",
-        ],
-    );
-    if !res.success() {
-        return false;
-    }
-    parse_py_version_ge_311(res.stdout.trim())
+    python_version(prog).is_some_and(|v| v >= (3, 11))
 }
 
-/// Parse a `major.minor` version string and test it is >= 3.11. Pure.
-fn parse_py_version_ge_311(ver: &str) -> bool {
-    let mut parts = ver.split('.');
-    let major: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    let minor: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
-    major > 3 || (major == 3 && minor >= 11)
+/// The `(major, minor)` the interpreter `prog` reports; `None` when it does not
+/// run.
+pub(crate) fn python_version(prog: &str) -> Option<(u32, u32)> {
+    let res = exec::run(prog, &["--version"]);
+    res.success()
+        .then(|| parse_python_version(&res.stdout))
+        .flatten()
+}
+
+/// The `(major, minor)` of a `Python 3.11.2` version line. Pure.
+fn parse_python_version(line: &str) -> Option<(u32, u32)> {
+    let mut parts = line.trim().strip_prefix("Python ")?.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
 /// True when the device-tree marks this as a Rockchip board (the model string
@@ -560,13 +556,11 @@ mod tests {
     }
 
     #[test]
-    fn python_version_threshold() {
-        assert!(parse_py_version_ge_311("3.11"));
-        assert!(parse_py_version_ge_311("3.12"));
-        assert!(parse_py_version_ge_311("4.0"));
-        assert!(!parse_py_version_ge_311("3.9"));
-        assert!(!parse_py_version_ge_311("3.10"));
-        assert!(!parse_py_version_ge_311("2.7"));
-        assert!(!parse_py_version_ge_311("garbage"));
+    fn an_interpreter_version_line_parses_to_major_and_minor() {
+        assert_eq!(parse_python_version("Python 3.11.2\n"), Some((3, 11)));
+        assert_eq!(parse_python_version("Python 3.13.0rc1"), Some((3, 13)));
+        assert_eq!(parse_python_version("Python 2.7.18"), Some((2, 7)));
+        assert_eq!(parse_python_version("garbage"), None);
+        assert_eq!(parse_python_version(""), None);
     }
 }

@@ -23,7 +23,10 @@ fn roomy(_: &Path) -> Option<FsSpace> {
 /// it, and the run dir at `<dir>/run`. `start()` publishes the capture
 /// sidecar, and a test must reach neither the host's volumes nor its run dir.
 /// Returns the supervisor and the capture root.
-fn drone_with_capture_fixture(dir: &Path, pm: Arc<MockProcessManager>) -> (Supervisor, PathBuf) {
+pub(super) fn drone_with_capture_fixture(
+    dir: &Path,
+    pm: Arc<MockProcessManager>,
+) -> (Supervisor, PathBuf) {
     let mount = dir.join("mnt");
     let root = mount.join("ados/capture");
     std::fs::create_dir_all(dir.join("sys/block/nvme0n1/nvme0n1p1")).unwrap();
@@ -354,4 +357,33 @@ async fn startup_unmasks_the_units_their_setting_now_wants() {
         at("unmask:ados-radiod").is_none(),
         "a unit nobody turned on stays masked; calls={calls:?}"
     );
+}
+
+#[tokio::test]
+async fn the_userspace_radio_driver_starts_before_the_radio_unit() {
+    // The driver's unit is nothing's `WantedBy=` and no install step starts
+    // it, so without this start a node set to the userspace backend had a radio
+    // unit waiting on a socket nobody would ever open.
+    let pm = Arc::new(MockProcessManager::new());
+    let mut config = cfg("drone");
+    config.radio_driver_wanted = true;
+    let mut sup =
+        Supervisor::with_process_manager(config, Arc::new(BindOrchestrator::new()), pm.clone());
+    sup.start_radio_units(true).await;
+    let starts: Vec<String> = pm
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("start:"))
+        .collect();
+    assert_eq!(starts, ["start:ados-radiod", "start:ados-wfb"]);
+
+    // On the kernel driver only the radio unit starts, and only with an adapter.
+    let pm = Arc::new(MockProcessManager::new());
+    let bind = Arc::new(BindOrchestrator::new());
+    let mut sup = Supervisor::with_process_manager(cfg("drone"), bind, pm.clone());
+    sup.start_radio_units(false).await;
+    assert!(!pm.calls().iter().any(|c| c.starts_with("start:")));
+    sup.start_radio_units(true).await;
+    assert!(pm.calls().contains(&"start:ados-wfb".to_string()));
+    assert!(!pm.calls().contains(&"start:ados-radiod".to_string()));
 }

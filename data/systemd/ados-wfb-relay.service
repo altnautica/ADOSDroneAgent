@@ -5,7 +5,7 @@ Description=ADOS WFB-ng relay (mesh relay role)
 ConditionFileIsExecutable=/opt/ados/bin/ados-groundlink
 After=ados-batman.service
 Wants=ados-batman.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Runs only while the role sentinel reads `relay`: under any other role the
 # binary reports ready and exits 0, which is never restarted. The supervisor
 # writes the sentinel and starts this unit on a transition into the role.
@@ -38,9 +38,14 @@ EnvironmentFile=-/etc/ados/env
 AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
 NoNewPrivileges=no
 ProtectSystem=strict
-ReadWritePaths=/var/ados /run/ados /dev /etc/ados
+ReadWritePaths=/var/ados /var/lib/ados /run/ados /dev /etc/ados
 
 MemoryMax=64M
+# Ahead of vision and everything else when the cores are contended.
+CPUWeight=400
+# The last to be killed when the box runs out of memory: a lost picture is
+# recoverable in flight, a lost command link is not.
+OOMScoreAdjust=-500
 
 StandardOutput=journal
 StandardError=journal

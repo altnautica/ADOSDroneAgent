@@ -302,7 +302,7 @@ pub fn logd_unit_wanted(config_body: Option<&str>) -> bool {
 /// Reconcile the local logging and telemetry store unit against the config key.
 /// Idempotent and runs on every install so a re-run from a partial state
 /// self-heals. The START half is the `start` step's job (the unit is PartOf the
-/// supervisor).
+/// agent target).
 ///
 /// Turning it back on is one config key plus this reconcile, never a reinstall
 /// from scratch — the binary is still fetched and placed either way.
@@ -360,12 +360,15 @@ pub(super) fn front_control_dropin_body() -> &'static str {
 /// The api drop-in body: keep the residual API off the LAN port, on the
 /// internal Unix socket the front proxies to.
 /// The front proxies to the residual API's internal socket
-/// (`ados_protocol::paths::api_internal_sock`), which must match the Rust proxy
-/// default + the Python `internal_socket_path` reader.
+/// (`api-internal` in the path registry), which must match the Rust proxy
+/// default + the Python `internal_socket_path` reader. The registered path, not
+/// the resolved one: the unit runs on a Linux node, whatever host this is.
 pub(super) fn front_api_dropin_body() -> String {
     format!(
         "[Service]\nEnvironment=ADOS_API_INTERNAL_SOCKET={}\n",
-        ados_protocol::paths::api_internal_sock().display()
+        ados_protocol::paths::socket("api-internal")
+            .map(|s| s.path)
+            .unwrap_or_default()
     )
 }
 

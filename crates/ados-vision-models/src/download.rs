@@ -19,6 +19,49 @@ fn plain_file_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
 }
 
+/// The file a variant of `model_id` is stored under.
+fn variant_filename(model_id: &str, variant: &Map<String, Value>) -> String {
+    variant
+        .get("filename")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{model_id}.rknn"))
+}
+
+/// The variant's pinned digest, lowercase; `None` when it declares none.
+fn pinned_sha256(variant: &Map<String, Value>) -> Option<String> {
+    variant
+        .get("sha256")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase)
+}
+
+/// The digest of `path`, off the runtime: hashing a model is seconds of CPU
+/// and disk on an SBC.
+async fn hash(path: &Path) -> Result<String, String> {
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || sha256_file(&path))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r.map_err(|e| e.to_string()))
+}
+
+/// Whether the variant's file is in the models dir with its pinned digest.
+pub(super) async fn is_current(
+    env: &ModelEnv,
+    model_id: &str,
+    variant: &Map<String, Value>,
+) -> bool {
+    let filename = variant_filename(model_id, variant);
+    match pinned_sha256(variant) {
+        Some(want) if plain_file_name(&filename) => {
+            hash(&env.models_dir.join(filename)).await == Ok(want)
+        }
+        _ => false,
+    }
+}
+
 /// Download `variant` of `model_id` into the models dir, resuming a partial
 /// `.tmp` file with an HTTP range (validated by the saved ETag), recording
 /// progress as it goes, and verifying the variant's pinned `sha256` when it
@@ -38,11 +81,7 @@ pub(super) async fn run(
         .get("size_bytes")
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    let filename = variant
-        .get("filename")
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("{model_id}.rknn"));
+    let filename = variant_filename(model_id, variant);
     let fail = |error: String| {
         tracing::error!(model = %model_id, error = %error, "model_download_failed");
         manager.update(model_id, |p| {
@@ -85,18 +124,8 @@ pub(super) async fn run(
     }
     let _ = tokio::fs::remove_file(&etag_file).await;
 
-    if let Some(want) = variant
-        .get("sha256")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
-        let want = want.to_lowercase();
-        // Hashing a model is seconds of CPU and disk on an SBC.
-        let path = final_file.clone();
-        let got = tokio::task::spawn_blocking(move || sha256_file(&path))
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|r| r.map_err(|e| e.to_string()));
+    if let Some(want) = pinned_sha256(variant) {
+        let got = hash(&final_file).await;
         if got.as_deref() != Ok(want.as_str()) {
             let _ = tokio::fs::remove_file(&final_file).await;
             manager.update(model_id, |p| {

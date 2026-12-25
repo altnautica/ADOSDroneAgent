@@ -7,8 +7,8 @@ use super::reid::Subject;
 use super::track::Track;
 use super::MultiObjectTracker;
 
-/// Least IoU between a designated box and a track's last observed box for the
-/// designation to land on that track rather than start a new one.
+/// Least IoU between a designated box and a track's last observed or current
+/// box for the designation to land on that track rather than start a new one.
 const DESIGNATE_MIN_IOU: f32 = 0.3;
 
 fn corner_box(b: &BoundingBox) -> Box4 {
@@ -34,7 +34,7 @@ impl MultiObjectTracker {
             .tracks
             .iter()
             .enumerate()
-            .map(|(i, tr)| (i, tr.last_obs.iou(&b)))
+            .map(|(i, tr)| (i, tr.last_obs.iou(&b).max(tr.kf.bbox().iou(&b))))
             .filter(|&(_, iou)| iou >= DESIGNATE_MIN_IOU)
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(i, _)| i);

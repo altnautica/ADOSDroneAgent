@@ -33,7 +33,6 @@ impl Supervisor {
                 continue;
             }
             if let Some(i) = self.index_of(name) {
-                self.services[i].adopted = true;
                 self.set_state(i, ServiceState::Running, "adopted_already_active");
                 tracing::info!(service = name, "adopted a unit this process did not start");
             }

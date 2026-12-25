@@ -26,7 +26,7 @@ use ados_protocol::vision_depth_frame::{DepthFit, DepthFrame, FRAME_COLS, FRAME_
 use super::metric::MetricFit;
 use crate::backend::DenseMap;
 use crate::depth::fit::Normaliser;
-use crate::depth::geometry::CameraGeometry;
+use crate::depth::geometry::{half_width, CameraGeometry};
 
 /// The share of a neighbouring depth jump a pixel carries as uncertainty.
 pub const EDGE_GAIN: f32 = 0.5;
@@ -51,7 +51,7 @@ fn mm(m: f32) -> u16 {
 pub fn intrinsics(geometry: &CameraGeometry, aspect: f32) -> [f32; 4] {
     let (w, h) = (f32::from(FRAME_COLS), f32::from(FRAME_ROWS));
     // The projector's focal lengths, in frame widths and heights.
-    let fx_w = 0.5 / (geometry.hfov_deg.clamp(10.0, 170.0).to_radians() / 2.0).tan();
+    let fx_w = 0.5 / half_width(geometry.hfov_deg);
     let fy_h = fx_w * aspect.max(0.1);
     [fx_w * w, fy_h * h, w / 2.0, h / 2.0]
 }
@@ -118,7 +118,7 @@ pub fn build(
         fy,
         cx,
         cy,
-        pitch_down_deg: geometry.pitch_down_deg,
+        pitch_down_deg: geometry.pitch_down_deg(),
         depth_mm: depth.iter().map(|z| mm(*z)).collect(),
         sigma_mm,
         fit: DepthFit {
@@ -170,7 +170,7 @@ mod tests {
             &Normaliser::IDENTITY,
             fit,
             0,
-            &CameraGeometry::default(),
+            &CameraGeometry::fixed(70.0, 0.0),
             16.0 / 9.0,
         )
     }
@@ -216,10 +216,7 @@ mod tests {
 
     #[test]
     fn the_intrinsics_agree_with_the_engine_projector() {
-        let g = CameraGeometry {
-            hfov_deg: 87.0,
-            pitch_down_deg: 0.0,
-        };
+        let g = CameraGeometry::fixed(87.0, 0.0);
         let aspect = 16.0 / 9.0;
         let [fx, fy, cx, cy] = intrinsics(&g, aspect);
         let proj = g.projector(aspect);

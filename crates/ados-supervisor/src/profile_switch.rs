@@ -2,18 +2,18 @@
 //! config now names, the runtime half of a profile change.
 //!
 //! A profile change through the setup API persists `agent.profile`, then runs
-//! this as a transient unit (`systemd-run`): the agent's own services are
-//! `PartOf=` the supervisor, so the sequence has to run outside them to survive
-//! stopping it, and outside the API's sandbox to write the unit links. It does
-//! what an install of that profile does to the units, in the same order:
+//! this as a transient unit (`systemd-run`): the sequence stops the whole
+//! agent, so it has to run outside the agent's own services, and outside the
+//! API's sandbox to write the unit links. It does what an install of that
+//! profile does to the units, in the same order:
 //!
-//! 1. stop the supervisor, which stops every `PartOf=` unit with it. While the
+//! 1. stop `ados.target`, and with it every unit of the agent. While the
 //!    previous profile's supervisor runs it restarts any unit it supervises the
 //!    moment that unit dies, so nothing below can stick before it is down;
 //! 2. stop and disable the other profile's units;
 //! 3. enable the profile's own units;
-//! 4. start the supervisor (a start, never a restart: a restart restarts every
-//!    still-active `PartOf=` unit and carries it into the new profile);
+//! 4. start the supervisor (a start, never a restart: a restart would carry
+//!    every still-active unit into the new profile);
 //! 5. kick the profile's start set with `--no-block`.
 //!
 //! Before any of that it points `profile.conf` at the profile, as an install
@@ -36,7 +36,7 @@ const SUPERVISOR: &str = "ados-supervisor.service";
 /// Where the unit files are deployed.
 const SYSTEMD_DIR: &str = "/etc/systemd/system";
 /// Lets the API's reply to the request that dispatched the switch flush before
-/// the supervisor (and so the API) goes down.
+/// the agent (and so the API) goes down.
 const REPLY_GRACE: Duration = Duration::from_secs(1);
 
 /// Run the switch for `profile` (underscore form) through an injected
@@ -49,7 +49,7 @@ pub fn switch_units(
     deployed: &dyn Fn(&str) -> bool,
     systemctl: &mut dyn FnMut(&[&str]) -> bool,
 ) -> bool {
-    systemctl(&["stop", SUPERVISOR]);
+    systemctl(&["stop", units::AGENT_TARGET]);
     for unit in units::other_profile_units(profile, host) {
         systemctl(&["stop", unit]);
         systemctl(&["disable", unit]);
@@ -59,6 +59,7 @@ pub fn switch_units(
             systemctl(&["enable", unit]);
         }
     }
+    // This pulls the target back in with it.
     let started = systemctl(&["start", SUPERVISOR]);
     for unit in units::start_units(profile, host) {
         systemctl(&["start", "--no-block", unit]);
@@ -121,7 +122,7 @@ fn profile_after_grace(wait: impl FnOnce(), resolve: impl FnOnce() -> String) ->
     resolve()
 }
 
-/// Ceiling for one `systemctl` call. A stop waits out every `PartOf=` unit's
+/// Ceiling for one `systemctl` call. Stopping the target waits out every unit's
 /// own stop timeout, so this sits well above systemd's 90 s default.
 const SYSTEMCTL_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -183,15 +184,15 @@ mod tests {
         for profile in PROFILES {
             let calls = calls_for(profile);
             let pos = |c: &str| calls.iter().position(|x| x == c);
-            let stop_sup = pos("stop ados-supervisor.service").unwrap();
+            let stop_all = pos("stop ados.target").unwrap();
             let start_sup = pos("start ados-supervisor.service").unwrap();
-            assert_eq!(stop_sup, 0, "{profile}");
+            assert_eq!(stop_all, 0, "{profile}");
             assert!(calls.iter().all(|c| !c.starts_with("restart")), "{profile}");
             for unit in units::other_profile_units(profile, HOST) {
                 let stop = pos(&format!("stop {unit}")).unwrap();
                 let disable = pos(&format!("disable {unit}")).unwrap();
                 assert!(
-                    stop_sup < stop && stop < disable && disable < start_sup,
+                    stop_all < stop && stop < disable && disable < start_sup,
                     "{unit}"
                 );
             }

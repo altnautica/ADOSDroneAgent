@@ -1,6 +1,6 @@
 [Unit]
 Description=ADOS Config-over-Radio Channel
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # Opt-in: the channel runs only on a node whose config enables it. The marker
 # mirrors `radio.tunnel.enabled` and is reconciled by the installer and the
 # config persist path (never hand-managed), so a node that never opts in skips

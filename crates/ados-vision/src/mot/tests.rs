@@ -227,3 +227,98 @@ fn bind_moves_an_id_onto_another_detection_and_keeps_ids_unique() {
     assert!(id > b);
     assert_eq!(mot.output(0).unwrap().state, TrackState::Confirmed);
 }
+
+/// A walker and a followed subject, seen by a detector that looks at the whole
+/// frame twice a second and only at a window around the subject in between.
+fn whole_and_crop(mot: &mut MultiObjectTracker, k: u64) -> Option<TrackOutput> {
+    let subject = person(600.0, 200.0, 40.0, 100.0, 0.9);
+    // 80 px/s: between two whole frames it leaves its own box.
+    let bystander = person(100.0 + 8.0 * k as f32, 200.0, 40.0, 100.0, 0.9);
+    let ts = Some(1_000_000_000 + k * 100_000_000);
+    if k.is_multiple_of(5) {
+        mot.update(&[subject, bystander], &[], ts);
+        return mot.output(1);
+    }
+    let area = SearchArea {
+        window: BoundingBox {
+            x: 500.0,
+            y: 100.0,
+            width: 240.0,
+            height: 300.0,
+        },
+        class_label: Some("person"),
+    };
+    mot.update_in(&[subject], &[], ts, Some(&area));
+    None
+}
+
+#[test]
+fn a_bystander_outside_the_crop_gains_and_keeps_one_id() {
+    let mut mot = MultiObjectTracker::new(MotConfig::default());
+    // It walks up to the window, never into it.
+    let seen: Vec<_> = (0..45)
+        .filter_map(|k| whole_and_crop(&mut mot, k))
+        .map(|o| (o.track_id, o.state))
+        .collect();
+    // Three looks confirm it, however many crops ran in between.
+    assert_eq!(seen[1], (None, TrackState::Tentative));
+    let id = seen[2].0.expect("an id on the third look");
+    assert!(
+        seen[2..]
+            .iter()
+            .all(|&s| s == (Some(id), TrackState::Confirmed)),
+        "{seen:?}"
+    );
+    assert_eq!(mot.tracks().count(), 2);
+}
+
+#[test]
+fn a_search_misses_only_the_tracks_it_could_have_found() {
+    let mut mot = MultiObjectTracker::new(MotConfig::default());
+    let mut car = person(300.0, 100.0, 80.0, 60.0, 0.9);
+    car.class_label = "car".into();
+    let near = person(100.0, 100.0, 40.0, 100.0, 0.9);
+    let far = person(700.0, 100.0, 40.0, 100.0, 0.9);
+    for _ in 0..3 {
+        mot.update(&[near.clone(), car.clone(), far.clone()], &[], None);
+    }
+    let area = SearchArea {
+        window: BoundingBox {
+            x: 50.0,
+            y: 50.0,
+            width: 400.0,
+            height: 200.0,
+        },
+        class_label: Some("person"),
+    };
+    mot.update_in(&[], &[], None, Some(&area));
+    let states: Vec<_> = mot.tracks().map(|t| (t.id, t.state)).collect();
+    assert_eq!(
+        states,
+        [
+            (1, TrackState::Lost),
+            (2, TrackState::Confirmed),
+            (3, TrackState::Confirmed)
+        ]
+    );
+    // The whole frame looks everywhere: now all three are missed.
+    mot.update(&[], &[], None);
+    assert!(mot.tracks().all(|t| t.state == TrackState::Lost));
+}
+
+#[test]
+fn a_weak_box_extends_a_track_and_never_starts_one() {
+    let mut mot = MultiObjectTracker::new(MotConfig::default());
+    let at = |score| [person(100.0, 100.0, 40.0, 100.0, score)];
+    for _ in 0..5 {
+        mot.update(&at(0.15), &[], None);
+        assert_eq!(mot.output(0), None);
+    }
+    for _ in 0..3 {
+        mot.update(&at(0.9), &[], None);
+    }
+    for _ in 0..30 {
+        mot.update(&at(0.12), &[], None);
+        assert_eq!(mot.output(0).unwrap().track_id, Some(1));
+    }
+}

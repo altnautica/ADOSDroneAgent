@@ -137,6 +137,12 @@ impl HostapdManager {
             format!("dhcp-range={DHCP_RANGE}"),
             format!("dhcp-option=3,{AP_ADDR}"),
             format!("dhcp-option=6,{AP_ADDR}"),
+            // Its own file: the tether DHCP server runs beside this one, and
+            // both would default to the same path.
+            format!(
+                "dhcp-leasefile={}",
+                ados_protocol::paths::run_path("dnsmasq-gs.leases").display()
+            ),
             "domain-needed".to_string(),
             "bogus-priv".to_string(),
             "no-resolv".to_string(),

@@ -51,11 +51,16 @@ impl RepairRung {
     }
 }
 
-/// The ordered rungs to climb for one repair episode, given the verdict and
-/// transport. Both `Degraded` and `Down` start at the cheapest rung; the
-/// Wi-Fi-only reconnect is dropped on a wired link. Pure.
-pub fn ladder_for(_verdict: HealthVerdict, transport: Transport) -> Vec<RepairRung> {
+/// The ordered rungs to climb for one repair episode, cheapest first. The
+/// Wi-Fi-only reconnect is dropped on a wired link. A wired link without a
+/// carrier (the cable is out) gets no link-dropping rung: no command brings a
+/// cable back, and a backend restart takes the node's other links down with it.
+/// Pure.
+pub fn ladder_for(transport: Transport, carrier: bool) -> Vec<RepairRung> {
     let mut rungs = vec![RepairRung::ReassertReg, RepairRung::RenewDhcp];
+    if transport == Transport::Ethernet && !carrier {
+        return rungs;
+    }
     if transport == Transport::Wifi {
         rungs.push(RepairRung::ReconnectWifi);
     }

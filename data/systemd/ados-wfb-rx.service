@@ -3,16 +3,10 @@ Description=ADOS WFB-ng RX (ground-station direct role)
 # Its binary is profile-specific and fetched best-effort: skip cleanly until it
 # lands instead of exiting 203/EXEC every RestartSec.
 ConditionFileIsExecutable=/opt/ados/bin/ados-groundlink
-# After= the network and the mavlink unit, NOT the supervisor itself.
-# An earlier revision had After=ados-supervisor.service which deadlocked
-# the supervisor's own startup: when the supervisor's start_service
-# called systemctl start during its init phase, systemd held the start
-# request waiting for the supervisor to reach 'active' state — but the
-# supervisor needed this child to start before it could call
-# sd_notify(READY=1). PartOf= still binds the lifecycle so a supervisor
-# stop tears the rx unit down with it.
-After=network.target ados-mavlink.service
-PartOf=ados-supervisor.service
+# Never After= the supervisor: it starts this unit while it is itself still
+# starting, so the start would wait on a supervisor that waits on the start.
+After=network.target ados-mavlink.service ados-radiod.service
+PartOf=ados.target
 ConditionKernelCommandLine=!no-wfb
 StartLimitIntervalSec=0
 
@@ -49,9 +43,14 @@ EnvironmentFile=-/etc/ados/env
 AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
 NoNewPrivileges=no
 ProtectSystem=strict
-ReadWritePaths=/var/ados /run/ados /dev /etc/ados
+ReadWritePaths=/var/ados /var/lib/ados /run/ados /dev /etc/ados
 
 MemoryMax=64M
+# Ahead of vision and everything else when the cores are contended.
+CPUWeight=400
+# The last to be killed when the box runs out of memory: a lost picture is
+# recoverable in flight, a lost command link is not.
+OOMScoreAdjust=-500
 
 StandardOutput=journal
 StandardError=journal

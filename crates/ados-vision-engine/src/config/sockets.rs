@@ -69,6 +69,16 @@ impl VisionConfig {
         )
     }
 
+    /// The router's camera pose broadcast
+    /// ([`ados_protocol::camera_pose::CameraPoses`]).
+    pub fn camera_pose_socket_path(&self) -> String {
+        format!(
+            "{}/{}",
+            self.socket_dir.trim_end_matches('/'),
+            ados_protocol::paths::CAMERA_POSE_SOCK
+        )
+    }
+
     /// The accelerator sidecar socket path the RKNN backend talks to.
     pub fn rknn_socket_path(&self) -> String {
         format!("{}/vision-rknn.sock", self.socket_dir.trim_end_matches('/'))

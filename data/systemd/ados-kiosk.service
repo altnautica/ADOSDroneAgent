@@ -9,7 +9,7 @@ ConditionFileIsExecutable=/opt/ados/bin/ados-kiosk
 # it is served before launching the browser (a browser pointed at a not-yet-ready
 # URL sticks on an error page).
 After=ados-mediamtx-gs.service ados-control.service ados-api.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # NOT ordered After=graphical.target: this unit is WantedBy=multi-user.target,
 # and graphical.target is itself After=multi-user.target, so ordering after
 # graphical.target forms a cycle (multi-user wants this -> this after graphical

@@ -4,7 +4,7 @@ Description=ADOS Pilot (on-board command authority)
 # the router's state socket (mission state) and the plugin event export; all
 # reconnect on their own, so no hard ordering.
 After=ados-mavlink.service
-PartOf=ados-supervisor.service
+PartOf=ados.target
 # The binary ships with the release assets; a node without it skips the
 # unit instead of restarting it forever, and the router keeps flying as before.
 ConditionFileIsExecutable=/opt/ados/bin/ados-pilot
@@ -12,10 +12,14 @@ StartLimitIntervalSec=0
 
 [Service]
 Slice=ados.slice
-Type=simple
+# Pings only while every one of its loops keeps passing, so a process that is up
+# with a stuck loop is restarted too.
+Type=notify
+WatchdogSec=10
 # The only producer of motion setpoints while control.mode is "ados". If it
-# dies while flying, the router sees its state stop for 1 s and sets the FC
-# mode for pilot.link_loss_action (default RTL); Restart=always brings the
+# dies while flying, the router sees its state stop for 1 s and commands the FC
+# mode for pilot.link_loss_action (default: return home, SmartRTL on a
+# multirotor) until the vehicle is in it; Restart=always brings the
 # pilot back as the "fc_mode" owner.
 ExecStart=/opt/ados/bin/ados-pilot
 Restart=always
@@ -29,7 +33,12 @@ ProtectSystem=strict
 ReadWritePaths=/var/ados /run/ados /etc/ados
 
 MemoryMax=80M
-CPUQuota=40%
+# A weight, not a quota: a quota stops the process for the rest of the period
+# once it is used up, whatever the box has to spare.
+CPUWeight=400
+# The last to be killed when the box runs out of memory: a lost picture is
+# recoverable in flight, a lost command link is not.
+OOMScoreAdjust=-500
 
 StandardOutput=journal
 StandardError=journal

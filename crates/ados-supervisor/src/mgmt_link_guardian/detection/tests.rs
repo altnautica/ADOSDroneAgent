@@ -122,10 +122,20 @@ fn wireless_name_detection() {
 fn cand(name: &str, transport: Transport, inj: bool, virt: bool) -> IfaceCandidate {
     IfaceCandidate {
         name: name.to_string(),
+        id: format!("id-{name}"),
         transport,
+        carrier: true,
         is_injection: inj,
         is_virtual: virt,
+        is_access_point: false,
     }
+}
+
+/// The picker over candidates that have just been looked at for the first time.
+fn pick(default: Option<&str>, last: Option<&str>, cands: &[IfaceCandidate]) -> Option<String> {
+    let mut ever_up = HashSet::new();
+    note_carriers(cands, &mut ever_up);
+    pick_managed_iface(default, last, cands, &ever_up).map(|m| m.iface)
 }
 
 #[test]
@@ -136,7 +146,7 @@ fn picker_prefers_default_route_holder() {
         cand("wlan1", Transport::Wifi, true, false), // injection
         cand("lo", Transport::Ethernet, false, true),
     ];
-    let got = pick_managed_iface(Some("wlan0"), None, &cands).unwrap();
+    let got = pick_managed_iface(Some("wlan0"), None, &cands, &HashSet::new()).unwrap();
     assert_eq!(got.iface, "wlan0");
     assert_eq!(got.transport, Transport::Wifi);
 }
@@ -150,8 +160,7 @@ fn picker_never_returns_injection_or_virtual() {
     ];
     // Even if the (impossible) default route names the injection iface, it is
     // never returned; the structural pick lands on eth0.
-    let got = pick_managed_iface(Some("wlan1"), None, &cands).unwrap();
-    assert_eq!(got.iface, "eth0");
+    assert_eq!(pick(Some("wlan1"), None, &cands).as_deref(), Some("eth0"));
 }
 
 #[test]
@@ -161,11 +170,9 @@ fn picker_falls_back_to_last_known_then_structural() {
         cand("wlan0", Transport::Wifi, false, false),
     ];
     // No current default route, but the last-known iface still exists.
-    let got = pick_managed_iface(None, Some("wlan0"), &cands).unwrap();
-    assert_eq!(got.iface, "wlan0");
+    assert_eq!(pick(None, Some("wlan0"), &cands).as_deref(), Some("wlan0"));
     // Neither default nor last-known → structural pick prefers Ethernet.
-    let got = pick_managed_iface(None, None, &cands).unwrap();
-    assert_eq!(got.iface, "eth0");
+    assert_eq!(pick(None, None, &cands).as_deref(), Some("eth0"));
 }
 
 #[test]
@@ -174,5 +181,53 @@ fn picker_returns_none_with_no_real_iface() {
         cand("lo", Transport::Ethernet, false, true),
         cand("wlan1", Transport::Wifi, true, false),
     ];
-    assert_eq!(pick_managed_iface(None, None, &cands), None);
+    assert_eq!(pick(None, None, &cands), None);
+}
+
+#[test]
+fn the_setup_access_point_is_never_the_management_link() {
+    let mut ap = cand("wlan0", Transport::Wifi, false, false);
+    ap.is_access_point = true;
+    // A field station with no upstream: the AP radio is the only real one, and
+    // it was the management link until the AP came up on it.
+    assert_eq!(pick(None, Some("wlan0"), std::slice::from_ref(&ap)), None);
+    // A second radio joined to a network is still watched.
+    let cands = vec![ap, cand("wlan2", Transport::Wifi, false, false)];
+    assert_eq!(pick(None, None, &cands).as_deref(), Some("wlan2"));
+}
+
+#[test]
+fn a_wired_port_that_never_had_a_link_is_not_repaired() {
+    let mut eth = cand("eth0", Transport::Ethernet, false, false);
+    eth.carrier = false;
+    assert_eq!(pick(None, None, std::slice::from_ref(&eth)), None);
+    let cands = vec![eth.clone(), cand("wlan0", Transport::Wifi, false, false)];
+    assert_eq!(pick(None, None, &cands).as_deref(), Some("wlan0"));
+
+    // Once a cable has been in it, losing the link is a fault to watch, under
+    // whatever name the port comes back with.
+    let mut ever_up = HashSet::new();
+    eth.carrier = true;
+    note_carriers(std::slice::from_ref(&eth), &mut ever_up);
+    eth.carrier = false;
+    eth.name = "eth1".to_string();
+    note_carriers(std::slice::from_ref(&eth), &mut ever_up);
+    let got = pick_managed_iface(None, None, &[eth], &ever_up);
+    assert_eq!(got.map(|m| m.iface).as_deref(), Some("eth1"));
+}
+
+#[test]
+fn access_point_interfaces_from_iw_dev() {
+    let text = "phy#1\n\tInterface wlan1\n\t\tifindex 4\n\t\ttype monitor\n\
+                phy#0\n\tInterface wlan0\n\t\tssid ADOS-GS\n\t\ttype AP\n\
+                \tInterface wlan2\n\t\ttype managed\n";
+    assert_eq!(parse_ap_ifaces(text), HashSet::from(["wlan0".to_string()]));
+    assert!(parse_ap_ifaces("").is_empty());
+}
+
+#[test]
+fn hostapd_interface_from_its_config() {
+    let conf = "# rendered\ncountry_code=US\ninterface=wlan0\nssid=ADOS-GS\n";
+    assert_eq!(parse_hostapd_iface(conf).as_deref(), Some("wlan0"));
+    assert_eq!(parse_hostapd_iface("ssid=x\n"), None);
 }

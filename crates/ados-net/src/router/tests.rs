@@ -38,6 +38,28 @@ impl Prober for ScriptedProber {
     }
 }
 
+/// Prober that reaches the internet through some interfaces only.
+struct LinkProber {
+    online: std::sync::Mutex<Vec<String>>,
+}
+impl LinkProber {
+    fn new(online: &[&str]) -> Self {
+        Self {
+            online: std::sync::Mutex::new(s(online)),
+        }
+    }
+    fn set_online(&self, online: &[&str]) {
+        *self.online.lock().unwrap() = s(online);
+    }
+}
+#[async_trait]
+impl Prober for LinkProber {
+    async fn probe(&self, iface: Option<&str>) -> bool {
+        let online = self.online.lock().unwrap();
+        iface.is_some_and(|i| online.iter().any(|o| o == i))
+    }
+}
+
 /// Route applier that records the last (iface, gateway) it was asked for.
 #[derive(Default)]
 struct RecordingRoute {
@@ -158,36 +180,80 @@ async fn arm_cooldown(r: &UplinkRouter) {
     r.state.lock().await.last_switch_at = Some(Instant::now() - std::time::Duration::from_secs(60));
 }
 
+/// Run `n` ticks, each with the cooldown gate open.
+async fn fail_ticks(r: &UplinkRouter, n: u32) {
+    for _ in 0..n {
+        arm_cooldown(r).await;
+        r.tick().await;
+    }
+}
+
+/// A router over `up` (each with a link) whose internet is only behind the
+/// uplinks `online` names.
+fn router_with_internet_on(
+    up: &[&str],
+    online: &[&str],
+    dir: &std::path::Path,
+) -> (UplinkRouter, Arc<LinkProber>, Arc<RecordingRoute>) {
+    let prober = Arc::new(LinkProber::new(online));
+    let route = Arc::new(RecordingRoute::default());
+    let specs: Vec<(&str, bool)> = up.iter().map(|n| (*n, true)).collect();
+    let r = UplinkRouter::with_seams(
+        managers(&specs),
+        Some(s(&["eth0", "wlan0_client", "wwan0", "usb0"])),
+        Some(dir.join("uplink.cfg.json")),
+        Arc::clone(&prober) as Arc<dyn Prober>,
+        Arc::clone(&route) as Arc<dyn RouteApplier>,
+        ActiveFlagWriter::with_path(dir.join("uplink-active")),
+    );
+    // The daemon re-reads the order from its file on every tick.
+    failover::save_priority(&dir.join("uplink.cfg.json"), &r.get_priority());
+    (r, prober, route)
+}
+
 #[tokio::test]
 async fn three_consecutive_failures_after_cooldown_fail_over() {
     let dir = tempfile::tempdir().unwrap();
-    let flag = dir.path().join("uplink-active");
-    // eth0 + wlan0_client both up; probe always fails.
-    let (r, _p) = router(
-        &[("eth0", true), ("wlan0_client", true)],
-        false,
-        flag.clone(),
-    );
-    // First tick picks eth0 AND probes it (probe fails) → fail_streak 1.
-    // The pick set last_switch_at = now, so the cooldown gate is closed and
-    // no failover happens this tick regardless of the streak (Python `_tick`
-    // behaves the same: it probes the freshly-picked uplink in the same tick).
+    // eth0 has a link and no internet; wlan0_client has both.
+    let (r, ..) = router_with_internet_on(&["eth0", "wlan0_client"], &["wlan0_client"], dir.path());
+    // The first tick picks eth0 and probes it (fail_streak 1). The pick closed
+    // the cooldown gate.
     r.tick().await;
     assert_eq!(r.get_state().await["active_uplink"], "eth0");
     assert_eq!(r.get_state().await["fail_streak"], 1);
-    // Open the cooldown gate for the remaining failure ticks.
-    arm_cooldown(&r).await;
-    r.tick().await; // fail_streak 2 (still < FAIL_DOWN_THRESHOLD, no switch).
+    fail_ticks(&r, 1).await;
     assert_eq!(r.get_state().await["active_uplink"], "eth0");
     assert_eq!(r.get_state().await["fail_streak"], 2);
-    arm_cooldown(&r).await;
-    // fail_streak 3 + cooldown open → failover down to wlan0_client.
-    r.tick().await;
+    fail_ticks(&r, 1).await;
     assert_eq!(r.get_state().await["active_uplink"], "wlan0_client");
+    assert_eq!(r.get_state().await["internet_reachable"], true);
     // The flag is still present: a lower uplink is now active.
-    assert!(flag.is_file());
+    assert!(dir.path().join("uplink-active").is_file());
     // set_priority is the persisted-config writer; exercise it once here.
     assert!(r.set_priority(s(&["eth0", "wlan0_client"])).await.is_ok());
+}
+
+/// An offline station with several links up moved its default route, and every
+/// NAT rule on it, from one dead link to the next about every 45 s.
+#[tokio::test]
+async fn with_no_internet_anywhere_the_route_stays_put() {
+    let dir = tempfile::tempdir().unwrap();
+    let up = ["eth0", "wlan0_client", "wwan0"];
+    let (r, prober, route) = router_with_internet_on(&up, &[], dir.path());
+    r.tick().await;
+    r.state.lock().await.internet_reachable = true;
+    fail_ticks(&r, 20).await;
+    let st = r.get_state().await;
+    assert_eq!(st["active_uplink"], "eth0");
+    assert_eq!(st["internet_reachable"], false);
+    // `verify_route` re-applies a route it finds missing; this one never is.
+    assert_eq!(route.calls.lock().unwrap().len(), 1, "one route, once");
+
+    // The failover skips a dead second choice for a working third.
+    prober.set_online(&["wwan0"]);
+    fail_ticks(&r, 1).await;
+    assert_eq!(r.get_state().await["active_uplink"], "wwan0");
+    assert_eq!(r.get_state().await["internet_reachable"], true);
 }
 
 #[tokio::test]
@@ -305,33 +371,31 @@ async fn reload_priority_adopts_a_rewritten_file() {
 async fn tick_picks_up_a_priority_change_without_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("ground-station-uplink.json");
-    // Order puts wlan0_client first; both ifaces are up but the probe FAILS,
-    // so a failover walks the live priority order.
-    failover::save_priority(&cfg, &s(&["wlan0_client", "eth0"]));
-    let r = router_with_cfg(
-        &[("eth0", true), ("wlan0_client", true)],
-        false,
-        cfg.clone(),
-        dir.path().join("uplink-active"),
+    let all = ["wlan0_client", "wwan0", "eth0"];
+    failover::save_priority(&cfg, &s(&all));
+    // All three have a link; only the pick for the old order is offline.
+    let prober = Arc::new(LinkProber::new(&["wwan0", "eth0"]));
+    let r = UplinkRouter::with_seams(
+        managers(&all.map(|n| (n, true))),
+        None,
+        Some(cfg.clone()),
+        prober,
+        Arc::new(RecordingRoute::default()),
+        ActiveFlagWriter::with_path(dir.path().join("uplink-active")),
     );
-    // First tick picks the highest-priority viable uplink = wlan0_client and
-    // probes it (fails → fail_streak 1, no switch this tick).
     r.tick().await;
     assert_eq!(r.get_state().await["active_uplink"], "wlan0_client");
 
-    // Operator rewrites the file to prefer eth0; the daemon never restarts.
-    // The reloaded order means the next failover target below the failing
-    // wlan0_client is eth0. Drive the fail streak past threshold + cooldown.
-    failover::save_priority(&cfg, &s(&["eth0", "wlan0_client"]));
-    arm_cooldown(&r).await;
-    r.tick().await; // reloads the order, fail_streak 2.
-                    // The live order now leads with eth0 (proves the reload reached state).
+    // The operator ranks eth0 above wwan0 while the daemon runs, so eth0 is
+    // the one the failover takes.
+    let edited = ["wlan0_client", "eth0", "wwan0"];
+    failover::save_priority(&cfg, &s(&edited));
+    fail_ticks(&r, 2).await;
     assert_eq!(
         r.get_state().await["priority"],
-        serde_json::json!(["eth0", "wlan0_client"])
+        serde_json::json!(edited),
+        "the reload reached the live order"
     );
-    arm_cooldown(&r).await;
-    r.tick().await; // fail_streak 3 + cooldown → fail over to eth0.
     assert_eq!(r.get_state().await["active_uplink"], "eth0");
 }
 

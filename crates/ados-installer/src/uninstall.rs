@@ -93,8 +93,8 @@ fn symlinks() -> Vec<&'static str> {
         .collect()
 }
 
-/// Discover every `ados-*.{service,slice,target,timer}` unit file under the
-/// systemd dir (glob, matching the CLI + bash uninstall).
+/// Discover every agent unit file ([`crate::cycle::is_agent_unit`]) under the
+/// systemd dir.
 fn discover_unit_files() -> Vec<PathBuf> {
     let dir = Path::new(SYSTEMD_DIR);
     let mut units: Vec<PathBuf> = Vec::new();
@@ -108,18 +108,9 @@ fn discover_unit_files() -> Vec<PathBuf> {
             Some(n) => n,
             None => continue,
         };
-        if !name.starts_with("ados-") {
-            continue;
-        }
-        if name.ends_with(".service")
-            || name.ends_with(".slice")
-            || name.ends_with(".target")
-            || name.ends_with(".timer")
-        {
-            // Only real unit files, not the `.wants` directories.
-            if path.is_file() || path.is_symlink() {
-                units.push(path);
-            }
+        // Only real unit files, not the `.wants` directories.
+        if crate::cycle::is_agent_unit(name) && (path.is_file() || path.is_symlink()) {
+            units.push(path);
         }
     }
     units.sort();

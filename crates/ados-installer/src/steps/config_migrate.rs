@@ -24,9 +24,8 @@
 //! lock is waited on first ([`LOCK_WAIT_ATTEMPTS`] retries, [`LOCK_RETRY`]
 //! apart), so a writer that holds it briefly never costs the migration.
 //!
-//! Before migrating, the current config is copied to `config.yaml.pre-<ver>`
-//! and recorded as this run's config snapshot, so a failed install restores it
-//! (see [`crate::rollback`]). An explicit `--profile` then points
+//! The run's transaction already holds a copy of the config as it was, so a
+//! failed install restores it (see [`crate::rollback`]). An explicit `--profile` then points
 //! `agent.profile` at the install's profile ([`profile`]), whether or not the
 //! migration itself succeeds. After migrating, the profile's injector
 //! arbitration policy is applied ([`arbitration`]): a drone has a single
@@ -38,13 +37,12 @@ mod arbitration;
 mod cameras;
 mod profile;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use crate::ctx::Ctx;
-use crate::env::{self, CONFIG_YAML};
+use crate::env::CONFIG_YAML;
 use crate::graph::{Step, StepKind, StepOutcome};
-use crate::rollback::snapshots::{record_snapshot, KIND_CONFIG, RUN_RECORD};
 use crate::steps::venv_agent::venv_python;
 use ados_term::exec::{self, CmdResult};
 
@@ -86,41 +84,6 @@ pub fn run_with_lock_wait(
         res = attempt();
     }
     res
-}
-
-/// The pre-migration copy of `config` for agent version `version`.
-pub fn pre_migration_path(config: &Path, version: &str) -> PathBuf {
-    let mut name = config
-        .file_name()
-        .map(|n| n.to_os_string())
-        .unwrap_or_default();
-    name.push(format!(".pre-{version}"));
-    config.with_file_name(name)
-}
-
-/// Copy `config` to its pre-migration path and record it as this run's config
-/// snapshot. `None` when there is no config to keep or the copy failed (the
-/// migration still runs; only the restore point is missing, and it is logged).
-fn snapshot_config(config: &Path, version: &str, record: &Path) -> Option<PathBuf> {
-    if !config.is_file() {
-        return None;
-    }
-    let copy = pre_migration_path(config, version);
-    // `fs::copy` carries the source's permission bits: the config holds secrets.
-    if let Err(e) = std::fs::copy(config, &copy) {
-        tracing::warn!(error = %e, "pre-migration config copy failed");
-        return None;
-    }
-    if let Err(e) = record_snapshot(record, KIND_CONFIG, &copy) {
-        tracing::warn!(error = %e, "config snapshot not recorded");
-    }
-    Some(copy)
-}
-
-/// The config lock path for the canonical config: under the agent's run
-/// directory (`ADOS_RUN_DIR`, default `/run/ados`), shared with every writer.
-fn config_lock_path() -> PathBuf {
-    ados_protocol::paths::run_path("config.yaml.lock")
 }
 
 /// Run the migration and classify the outcome. Split out so a test drives the
@@ -177,11 +140,8 @@ impl Step for ConfigMigrate {
     }
     fn run(&self, ctx: &mut Ctx) -> StepOutcome {
         let config = Path::new(CONFIG_YAML);
-        let version = env::installed_agent_version().unwrap_or_else(|| "unversioned".to_string());
-        snapshot_config(config, &version, Path::new(RUN_RECORD));
-
         if ctx.args.profile.is_some() {
-            if let Err(e) = profile::apply(config, &config_lock_path(), &ctx.profile) {
+            if let Err(e) = profile::apply(config, &ctx.profile) {
                 return StepOutcome::Failed(format!("agent profile: {e}"));
             }
         }
@@ -194,10 +154,10 @@ impl Step for ConfigMigrate {
         if matches!(outcome, StepOutcome::Failed(_)) {
             return outcome;
         }
-        if let Err(e) = arbitration::apply_policy(config, &config_lock_path(), &ctx.profile) {
+        if let Err(e) = arbitration::apply_policy(config, &ctx.profile) {
             return StepOutcome::Failed(format!("injector arbitration policy: {e}"));
         }
-        if let Err(e) = cameras::apply(config, &config_lock_path()) {
+        if let Err(e) = cameras::apply(config) {
             return StepOutcome::Failed(format!("camera list migration: {e}"));
         }
         outcome
@@ -322,26 +282,5 @@ mod tests {
             |_| {},
         );
         assert_eq!(calls, 1);
-    }
-
-    #[test]
-    fn the_pre_migration_copy_sits_beside_the_config() {
-        assert_eq!(
-            pre_migration_path(Path::new("/etc/ados/config.yaml"), "0.103.0"),
-            PathBuf::from("/etc/ados/config.yaml.pre-0.103.0")
-        );
-        let dir = tempfile::tempdir().unwrap();
-        let config = dir.path().join("config.yaml");
-        let record = dir.path().join("this-run");
-        std::fs::write(&config, "agent:\n  profile: drone\n").unwrap();
-        let copy = snapshot_config(&config, "0.103.0", &record).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&copy).unwrap(),
-            "agent:\n  profile: drone\n"
-        );
-        assert_eq!(
-            crate::rollback::snapshots::read_run_snapshots(&record).config,
-            Some(copy)
-        );
     }
 }

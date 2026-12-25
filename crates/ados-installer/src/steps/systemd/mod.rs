@@ -39,6 +39,8 @@ mod render;
 mod teardown;
 
 pub use capture_root::*;
+#[cfg(test)]
+pub(crate) use enable::deploy_units_in;
 pub(crate) use enable::prune_stale_supervisor_wants;
 use enable::*;
 pub use hardening::*;
@@ -98,12 +100,9 @@ impl Step for Systemd {
         let systemd_src = source.join("data/systemd");
         // Keep the units as they are now, so a rollback of this run puts them
         // back with the binaries they were written for.
-        crate::rollback::units::snapshot_for_run(
-            &systemd_src,
-            Path::new(SYSTEMD_DIR),
-            Path::new(crate::rollback::units::UNITS_SNAPSHOT_DIR),
-            Path::new(crate::rollback::snapshots::RUN_RECORD),
-        );
+        if let Err(e) = ctx.tx.record_units(&systemd_src, Path::new(SYSTEMD_DIR)) {
+            return StepOutcome::Failed(format!("could not save the installed units: {e}"));
+        }
         let count = match deploy_units(&systemd_src) {
             Ok(n) => n,
             Err(e) => return StepOutcome::Failed(e.to_string()),
@@ -123,6 +122,7 @@ impl Step for Systemd {
         install_plugin_tmpfiles(Some(&source));
         install_vision_tmpfiles(Some(&source));
         install_logd_store_dir();
+        provision_service_write_dirs();
         let udev_src = source.join("data/udev");
         let udev_count = deploy_udev_rules(&udev_src);
         tracing::info!(count = udev_count, "deployed udev rules");
@@ -237,6 +237,8 @@ fn set_mode(path: &Path, mode: u32) {
 #[cfg(not(unix))]
 fn set_mode(_path: &Path, _mode: u32) {}
 
+#[cfg(test)]
+mod deploy_tests;
 #[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]

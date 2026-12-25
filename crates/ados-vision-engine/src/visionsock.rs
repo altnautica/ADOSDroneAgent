@@ -50,8 +50,9 @@ use rmpv::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
-use crate::engine::{DesignationOrigin, VisionEngine};
+use crate::engine::VisionEngine;
 
+mod designate;
 mod push;
 use push::{spawn_detection_push, spawn_frame_push};
 
@@ -209,7 +210,7 @@ async fn dispatch(engine: &Arc<VisionEngine>, env: &Envelope) -> (Value, Option<
         m if m == methods::REGISTER_MODEL => handle_register(engine, &env.args).await,
         m if m == methods::INFER => handle_infer(engine, &env.args).await,
         m if m == methods::PUBLISH_DETECTION => handle_publish(engine, &env.args).await,
-        m if m == methods::DESIGNATE_TRACK => handle_designate_track(engine, &env.args).await,
+        m if m == methods::DESIGNATE_TRACK => designate::handle(engine, &env.args).await,
         m if m == methods::REQUEST_DETECTION => handle_request_detection(engine, &env.args).await,
         m if m == methods::LIST_MODELS => handle_list_models(engine).await,
         m if m == vision_rpc::UNREGISTER_OWNER => handle_unregister_owner(engine, &env.args).await,
@@ -246,6 +247,7 @@ async fn handle_list_models(engine: &Arc<VisionEngine>) -> Result<Value> {
             "backend_runtime_missing",
             Value::Boolean(engine.backend_runtime_missing()),
         ),
+        ("tracker_enabled", Value::Boolean(engine.tracker_enabled())),
     ];
     if let Some(reason) = engine.backend_unavailable_reason() {
         reply.push(("backend_reason", Value::from(reason)));
@@ -280,14 +282,18 @@ async fn handle_unregister_owner(engine: &Arc<VisionEngine>, args: &Value) -> Re
 
 /// Handle `vision.infer`: read the named frame out of the camera's ring (a torn
 /// or recycled slot is an error, so the caller retries with a fresh descriptor)
-/// and run the model on it for the plugin the host stamped. The reply is the
-/// batch, not published: a plugin that wants it on the bus publishes it.
+/// and run the model on it for the plugin the host stamped. The request only
+/// says which frame: its size and format come from the descriptor the ring
+/// published it with. The reply is the batch, not published: a plugin that
+/// wants it on the bus publishes it.
 async fn handle_infer(engine: &Arc<VisionEngine>, args: &Value) -> Result<Value> {
     let owner = vision_rpc::owner_of(args)?;
     let req = vision_rpc::decode_infer(args)?;
-    let desc = &req.frame;
-    let mut pixels = Vec::with_capacity(desc.byte_len as usize);
-    engine.read_frame_into(desc, &mut pixels).await?;
+    let named = &req.frame;
+    let mut pixels = Vec::new();
+    let desc = engine
+        .read_published_frame(&named.camera_id, named.slot, named.seq, &mut pixels)
+        .await?;
     let detections = engine
         .infer_for(
             owner,
@@ -298,7 +304,7 @@ async fn handle_infer(engine: &Arc<VisionEngine>, args: &Value) -> Result<Value>
             desc.format,
         )
         .await?;
-    let batch = engine.detection_batch(&req.model_id, desc, detections);
+    let batch = engine.detection_batch(&req.model_id, &desc, detections);
     Ok(vision_rpc::infer_reply(&batch)?)
 }
 
@@ -308,50 +314,14 @@ async fn handle_infer(engine: &Arc<VisionEngine>, args: &Value) -> Result<Value>
 /// has already bound the batch to the publishing plugin (namespaced model id,
 /// tracker fields cleared without designation rights). The camera id is not
 /// checked against the engine's rings: an offloaded detector names the camera
-/// it was fed, which need not be a camera this engine captures.
+/// it was fed, which need not be a camera this engine captures. Where that
+/// camera points is this host's to say, never the plugin's
+/// ([`VisionEngine::stamp_camera_pose`]).
 async fn handle_publish(engine: &Arc<VisionEngine>, args: &Value) -> Result<Value> {
-    let batch = vision_rpc::decode_publish_detection(args)?;
+    let mut batch = vision_rpc::decode_publish_detection(args)?;
+    engine.stamp_camera_pose(&mut batch);
     let reached = engine.publish_detection(batch);
     Ok(ok_map(&[("subscribers", Value::from(reached as u64))]))
-}
-
-/// Handle `vision.designate_track`: lock the named camera's tracker onto a
-/// specific box (the operator's click-to-follow pick, or a plugin's),
-/// overriding the auto-lock. Only a camera the engine captures has a tracker
-/// to lock, so any other camera id is refused rather than growing the tracker
-/// map. The plugin host stamps every plugin's request with its `owner`, and
-/// the control plane's click-to-follow route sends none: a request with an
-/// owner is a plugin's designation, whose subject is never located
-/// ([`DesignationOrigin`]).
-async fn handle_designate_track(engine: &Arc<VisionEngine>, args: &Value) -> Result<Value> {
-    let req = vision_rpc::decode_designate_track(args)?;
-    if !engine.has_ring(&req.camera_id).await {
-        return Err(anyhow!("no camera {} on this node", req.camera_id));
-    }
-    let origin = designation_origin(args);
-    let track_id = engine
-        .designate_from(&req.camera_id, &req.target, origin)
-        .await;
-    Ok(ok_map(&[
-        ("designated", Value::Boolean(track_id.is_some())),
-        ("track_id", track_id.map(Value::from).unwrap_or(Value::Nil)),
-        ("camera_id", Value::from(req.camera_id)),
-    ]))
-}
-
-/// Who made a `vision.designate_track` request: a plugin when it carries an
-/// owner field at all (the host stamps one on every plugin request), the
-/// operator otherwise.
-fn designation_origin(args: &Value) -> DesignationOrigin {
-    let owned = args.as_map().is_some_and(|m| {
-        m.iter()
-            .any(|(k, _)| k.as_str() == Some(vision_rpc::OWNER_FIELD))
-    });
-    if owned {
-        DesignationOrigin::Plugin
-    } else {
-        DesignationOrigin::Operator
-    }
 }
 
 /// Handle `vision.request_detection`: take, renew (`hold_ms > 0`) or release
@@ -579,7 +549,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn infer_runs_on_the_frame_a_descriptor_names() {
+    async fn infer_runs_on_the_ring_s_own_descriptor_whatever_the_caller_claims() {
         let e = engine();
         let meta = ModelMetadata {
             id: "m".into(),
@@ -594,16 +564,30 @@ mod tests {
         };
         e.register_model(meta).await.unwrap();
         let desc = published_frame(&e).await;
+        // The size a claimed `byte_len` asks for is never allocated, and the
+        // batch carries the frame's real geometry and time.
+        let forged = FrameDescriptor {
+            frame_id: 99,
+            ts_ns: 1,
+            width: 60_000,
+            height: 60_000,
+            shm_name: "elsewhere".into(),
+            byte_len: u32::MAX,
+            ..desc.clone()
+        };
 
-        let args = vision_rpc::with_owner(&vision_rpc::infer_args("m", &desc).unwrap(), "p");
-        let (resp, err) = dispatch(&e, &req_env(methods::INFER, args)).await;
-        assert!(err.is_none(), "infer errored: {err:?}");
-        let batch = vision_rpc::decode_infer_reply(&resp).unwrap();
-        assert_eq!(batch.model_id, "m");
-        assert_eq!(batch.camera_id, "uvc-0");
-        assert_eq!(batch.frame_id, 7);
-        assert_eq!((batch.frame_width, batch.frame_height), (2, 2));
-        assert!(batch.detections.is_empty()); // mock backend
+        for named in [desc, forged] {
+            let args = vision_rpc::with_owner(&vision_rpc::infer_args("m", &named).unwrap(), "p");
+            let (resp, err) = dispatch(&e, &req_env(methods::INFER, args)).await;
+            assert!(err.is_none(), "infer errored: {err:?}");
+            let batch = vision_rpc::decode_infer_reply(&resp).unwrap();
+            assert_eq!(batch.model_id, "m");
+            assert_eq!(batch.camera_id, "uvc-0");
+            assert_eq!(batch.frame_id, 7);
+            assert_eq!(batch.ts_ms, 1_700_000);
+            assert_eq!((batch.frame_width, batch.frame_height), (2, 2));
+            assert!(batch.detections.is_empty()); // mock backend
+        }
     }
 
     #[tokio::test]
@@ -642,8 +626,7 @@ mod tests {
         let batch = DetectionBatch {
             v: VISION_DETECTION_VERSION,
             ts_sensor_ms: None,
-            hfov_deg: None,
-            mount_pitch_deg: None,
+            camera_pose: None,
             model_id: "m".into(),
             camera_id: "c".into(),
             frame_id: 1,
@@ -733,8 +716,7 @@ mod tests {
         let batch = DetectionBatch {
             v: VISION_DETECTION_VERSION,
             ts_sensor_ms: None,
-            hfov_deg: None,
-            mount_pitch_deg: None,
+            camera_pose: None,
             model_id: "m".into(),
             camera_id: "uvc-0".into(),
             frame_id: 9,
@@ -854,86 +836,6 @@ mod tests {
         assert_eq!(filter_camera(&Value::Map(vec![])), None);
     }
 
-    // --- small helpers --------------------------------------------------
-    #[tokio::test]
-    async fn designate_track_dispatch_locks_a_camera() {
-        let e = engine();
-        e.publish_frame(
-            "cam-0",
-            1,
-            crate::ring::FrameTiming::host(0),
-            2,
-            2,
-            FrameFormat::Rgb24,
-            &[0u8; 12],
-        )
-        .await
-        .unwrap();
-        // Mixed numeric encodings for the bbox fields exercise the coercion path.
-        let args = Value::Map(vec![
-            (Value::from("camera_id"), Value::from("cam-0")),
-            (
-                Value::from("bbox"),
-                Value::Map(vec![
-                    (Value::from("x"), Value::F64(10.0)),
-                    (Value::from("y"), Value::Integer(20.into())),
-                    (Value::from("width"), Value::F32(30.0)),
-                    (Value::from("height"), Value::F64(40.0)),
-                ]),
-            ),
-            (Value::from("class_label"), Value::from("person")),
-        ]);
-        let (resp, err) = dispatch(&e, &req_env(methods::DESIGNATE_TRACK, args)).await;
-        assert!(err.is_none(), "designate dispatch errored: {err:?}");
-        let map = as_map(&resp);
-        assert_eq!(get(&map, "designated"), Some(Value::Boolean(true)));
-        assert_eq!(get(&map, "camera_id"), Some(Value::from("cam-0")));
-        assert!(
-            matches!(get(&map, "track_id"), Some(Value::Integer(_))),
-            "a track id was assigned"
-        );
-    }
-
-    #[tokio::test]
-    async fn designate_track_on_a_camera_without_a_ring_is_refused() {
-        let e = engine();
-        let args = vision_rpc::designate_track_args(
-            "ghost-cam",
-            &Detection {
-                bbox: Some(BoundingBox {
-                    x: 1.0,
-                    y: 1.0,
-                    width: 4.0,
-                    height: 4.0,
-                }),
-                class_label: "person".into(),
-                confidence: 0.9,
-                track_id: None,
-                assoc_confidence: None,
-                lock_state: None,
-                attributes: None,
-                mask: None,
-                keypoints: None,
-                depth: None,
-                world_pos: None,
-                track_state: None,
-                appearance_id: None,
-            },
-        )
-        .unwrap();
-        let (_resp, err) = dispatch(&e, &req_env(methods::DESIGNATE_TRACK, args)).await;
-        assert!(err.unwrap().contains("no camera"));
-        assert_eq!(e.current_track("ghost-cam").await, None);
-    }
-
-    #[tokio::test]
-    async fn designate_track_missing_bbox_errors_softly() {
-        let e = engine();
-        let args = Value::Map(vec![(Value::from("camera_id"), Value::from("cam-0"))]);
-        let (_resp, err) = dispatch(&e, &req_env(methods::DESIGNATE_TRACK, args)).await;
-        assert!(err.is_some(), "a missing bbox is a soft error, not a panic");
-    }
-
     #[tokio::test]
     async fn request_detection_leases_and_releases_a_captured_camera() {
         let e = engine();
@@ -1028,16 +930,5 @@ mod tests {
         map.iter()
             .find(|(k, _)| k.as_str() == Some(key))
             .map(|(_, v)| v.clone())
-    }
-
-    #[test]
-    fn a_designation_the_host_stamped_is_a_plugins() {
-        let operator = Value::Map(vec![(Value::from("camera_id"), Value::from("main"))]);
-        assert_eq!(designation_origin(&operator), DesignationOrigin::Operator);
-        let plugin = vision_rpc::with_owner(&operator, "com.example.follow");
-        assert_eq!(designation_origin(&plugin), DesignationOrigin::Plugin);
-        // Even an empty owner marks it: only the host writes the field.
-        let empty = vision_rpc::with_owner(&operator, "");
-        assert_eq!(designation_origin(&empty), DesignationOrigin::Plugin);
     }
 }

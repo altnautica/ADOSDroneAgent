@@ -37,6 +37,9 @@ ados-protocol = { workspace = true }
 # Tailscale install, login and HTTPS publish for `--tailscale-auth-key` and
 # the wizard's remote-reach choice.
 ados-tailscale = { path = "../ados-tailscale" }
+# The model registry, download and detector selection the vision provisioning
+# step shares with `PUT /api/vision/detector`.
+ados-vision-models = { path = "../ados-vision-models" }
 # The plugin lifecycle controller. The Reconstruct extension step installs
 # the first-party extension through the same `PluginSupervisor` (signature
 # verify, compatibility gates, unit render) and the same allowlisted,

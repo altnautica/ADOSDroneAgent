@@ -6,7 +6,7 @@ fn engine_with(policy: DetectionPolicy) -> Arc<VisionEngine> {
     VisionEngine::with_tracker_reid(
         Box::new(BoxesBackend),
         4,
-        false,
+        true,
         TrackerConfig::default(),
         false,
         None,

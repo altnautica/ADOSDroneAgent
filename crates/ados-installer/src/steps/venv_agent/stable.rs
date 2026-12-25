@@ -7,7 +7,7 @@ use ados_term::progress::ProgressSink;
 use anyhow::Context as _;
 
 use crate::ctx::Ctx;
-use crate::rollback::snapshots::ROLLBACK_DIR;
+use crate::rollback::transaction::ROLLBACK_DIR;
 use crate::{net, verify};
 
 use super::args::{

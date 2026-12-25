@@ -162,6 +162,24 @@ fn the_decoder_emits_every_picture_it_is_fed() {
     assert_eq!(raw.len(), 60 * 320 * 200, "one gray frame per picture");
 }
 
+/// Stretching a 16:9 picture into a 4:3 frame moves everything off the horizon,
+/// and with it every range read off a box.
+#[test]
+fn the_decoder_keeps_pixels_square() {
+    let settings = RtspSettings {
+        url: "rtsp://unused".into(),
+        width: 640,
+        height: 480,
+        format: FrameFormat::Rgb24,
+        decode_threads: 2,
+    };
+    let args = decoder_args(&settings);
+    let vf = args.iter().position(|a| a == "-vf").unwrap();
+    let steps: Vec<&str> = args[vf + 1].split(',').collect();
+    assert_eq!(steps[0], "scale=640:-2", "the height follows the picture");
+    assert_eq!(*steps.last().unwrap(), "crop=640:480");
+}
+
 #[test]
 fn the_decoder_runs_on_the_configured_thread_count() {
     let settings = RtspSettings {

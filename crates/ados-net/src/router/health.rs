@@ -1,17 +1,18 @@
 //! Internet-reachability probing for the uplink router.
 //!
-//! A successful TCP connect to port 443 of [`HEALTH_HOST`] is treated as a
-//! strong proxy for internet reachability over that uplink. We do not
-//! run a TLS handshake, keeping the dependency footprint minimal (no crypto).
+//! A successful TCP connect to port 443 of a public anycast resolver
+//! ([`HEALTH_ADDRS`]) is treated as a strong proxy for internet reachability
+//! over that uplink. No TLS handshake runs, and no name is resolved: the
+//! system resolver answers over the active uplink, so while that one is dead a
+//! lookup would fail the probe of every healthy alternative too.
 //!
 //! The probe can be bound to a specific interface via `SO_BINDTODEVICE` so the
-//! test exercises the path the router currently selected, not whatever the
-//! kernel default route happens to be at probe time. Binding needs
-//! `CAP_NET_RAW`; on `EPERM` (or any non-Linux host where the option does not
-//! exist) we fall back to a plain connect on the current default route, which
-//! still validates reachability.
+//! test exercises that uplink's path, not whatever the kernel default route
+//! happens to be at probe time. Binding needs `CAP_NET_RAW`; on `EPERM` (or any
+//! non-Linux host where the option does not exist) we fall back to a plain
+//! connect on the current default route, which still validates reachability.
 
-use std::net::ToSocketAddrs;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
@@ -20,21 +21,30 @@ use tracing::debug;
 /// Health-check cadence (the router's tick interval).
 pub const HEALTH_INTERVAL: Duration = Duration::from_secs(15);
 /// Per-connect timeout.
-pub const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
-/// Internet reachability probe host: a public anycast resolver name, so the
-/// probe measures the uplink and depends on no ADOS service.
-pub const HEALTH_HOST: &str = "one.one.one.one";
-/// Probe port (HTTPS).
-pub const HEALTH_PORT: u16 = 443;
-/// Probe path (informational; no HTTP request is sent, connect only).
-pub const HEALTH_PATH: &str = "/";
+pub const HEALTH_TIMEOUT: Duration = Duration::from_millis(2500);
+/// The probe targets, tried in order: a public anycast resolver's HTTPS port,
+/// by address, so the probe measures the uplink and depends on no ADOS service.
+/// The IPv6 one answers for an uplink without IPv4 and fails at once on one
+/// without IPv6.
+pub const HEALTH_ADDRS: [SocketAddr; 3] = [
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1, 1, 1, 1)), 443),
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(1, 0, 0, 1)), 443),
+    SocketAddr::new(
+        IpAddr::V6(Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111)),
+        443,
+    ),
+];
 
-/// TCP-connect to [`HEALTH_HOST`], optionally bound to `iface`. Returns `true`
-/// on a successful connect, `false` on DNS failure, timeout, or any socket
-/// error. Runs the blocking resolve + connect on a tokio blocking thread.
+/// Whether one of [`HEALTH_ADDRS`] accepts a TCP connect, optionally bound to
+/// `iface`. The blocking connects run on a tokio blocking thread.
 pub async fn probe_host(iface: Option<&str>) -> bool {
     let iface = iface.map(|s| s.to_string());
-    match tokio::task::spawn_blocking(move || probe_blocking(iface.as_deref())).await {
+    let probe = move || {
+        HEALTH_ADDRS
+            .iter()
+            .any(|addr| connects(*addr, iface.as_deref()))
+    };
+    match tokio::task::spawn_blocking(probe).await {
         Ok(ok) => ok,
         Err(exc) => {
             debug!(error = %exc, "uplink.probe_exc");
@@ -43,28 +53,9 @@ pub async fn probe_host(iface: Option<&str>) -> bool {
     }
 }
 
-/// Blocking probe body. Resolves the host, creates a socket, optionally binds
-/// it to the interface, and connects with [`HEALTH_TIMEOUT`].
-fn probe_blocking(iface: Option<&str>) -> bool {
-    // getaddrinfo equivalent; first A/AAAA record wins, matching the Python
-    // `addr_info[0]`. DNS failure → unreachable.
-    let target = format!("{HEALTH_HOST}:{HEALTH_PORT}");
-    let sockaddr = match target.to_socket_addrs() {
-        Ok(mut it) => match it.next() {
-            Some(addr) => addr,
-            None => {
-                debug!("uplink.dns_failed");
-                return false;
-            }
-        },
-        Err(exc) => {
-            debug!(error = %exc, "uplink.dns_failed");
-            return false;
-        }
-    };
-
-    let domain = Domain::for_address(sockaddr);
-    let sock = match Socket::new(domain, Type::STREAM, Some(Protocol::TCP)) {
+/// Connect to `addr`, bound to `iface` when one is given.
+fn connects(addr: SocketAddr, iface: Option<&str>) -> bool {
+    let sock = match Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP)) {
         Ok(s) => s,
         Err(exc) => {
             debug!(error = %exc, "uplink.probe_exc");
@@ -78,10 +69,10 @@ fn probe_blocking(iface: Option<&str>) -> bool {
         bind_device_best_effort(&sock, name);
     }
 
-    match sock.connect_timeout(&SockAddr::from(sockaddr), HEALTH_TIMEOUT) {
+    match sock.connect_timeout(&SockAddr::from(addr), HEALTH_TIMEOUT) {
         Ok(()) => true,
         Err(exc) => {
-            debug!(iface = iface, error = %exc, "uplink.connect_failed");
+            debug!(iface = iface, %addr, error = %exc, "uplink.connect_failed");
             false
         }
     }
@@ -105,15 +96,12 @@ fn bind_device_best_effort(_sock: &Socket, iface: &str) {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn probe_against_a_dead_port_is_false() {
-        // 127.0.0.1 with a closed port refuses fast → false, exercises the
-        // connect-error path without network access. We can't point probe_host
-        // at it (host is fixed), so drive probe_blocking via a local override
-        // is not possible; instead assert a probe to a bound-but-unroutable
-        // iface name fails gracefully (bind error → plain connect → may try
-        // the real host, which in CI has no network → false). Kept hermetic by
-        // only asserting it returns a bool without panicking.
-        let _ = probe_host(Some("ados-nonexistent-iface0")).await;
+    #[test]
+    fn a_listening_address_is_reachable_and_a_closed_port_is_not() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        assert!(connects(addr, None));
+        drop(listener);
+        assert!(!connects(addr, None));
     }
 }

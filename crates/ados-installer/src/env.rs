@@ -231,6 +231,9 @@ pub fn arch_has_release_assets(arch: &str) -> bool {
 /// `config.yaml` or `pairing.json` is not something a customer can recover from
 /// in the field.
 ///
+/// The directory is synced after the rename, so a write that returned is on the
+/// disk before the caller does what depends on it.
+///
 /// `mode` is applied to the temp file BEFORE the rename, so the file is never
 /// briefly world-readable at its final path.
 pub fn write_atomic_durable(
@@ -262,8 +265,7 @@ pub fn write_atomic_durable(
         let mut f = opts.open(&tmp)?;
         f.write_all(contents)?;
         f.flush()?;
-        f.sync_all()?;
-        Ok(())
+        flush(&f)
     })();
     if write.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -281,7 +283,34 @@ pub fn write_atomic_durable(
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
+    sync_dir(parent)
+}
+
+/// Wait until `file` is on the disk. The unit tests stop the installer, never
+/// the power, so they do not wait.
+pub(crate) fn flush(file: &std::fs::File) -> std::io::Result<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    file.sync_all()
+}
+
+/// Wait until the names in `dir` (a rename, a removal) are on the disk.
+pub(crate) fn sync_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    // A directory cannot be opened as a file off Unix.
+    #[cfg(unix)]
+    flush(&std::fs::File::open(dir)?)?;
+    #[cfg(not(unix))]
+    let _ = dir;
     Ok(())
+}
+
+/// `<path>.<suffix>`, a sibling of `path`.
+pub(crate) fn with_suffix(path: &std::path::Path, suffix: &str) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".");
+    name.push(suffix);
+    std::path::PathBuf::from(name)
 }
 
 /// Extract the profile name from a `profile.conf` body (pure).

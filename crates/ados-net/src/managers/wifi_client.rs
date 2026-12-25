@@ -7,8 +7,9 @@
 //! NetworkManager owns credential storage; we persist only the "enabled on
 //! boot" flag and the last SSID. Implements the [`UplinkManager`] trait.
 //!
-//! The interface is resolved by DRIVER, never assumed to be `wlan0`: names race
-//! at boot, and a station bound to the wrong name runs `nmcli` on the aircraft's
+//! The interface is resolved by DRIVER on every call, never assumed to be
+//! `wlan0`: names race at boot, an onboard chip can register after this process
+//! starts, and a station bound to the wrong name runs `nmcli` on the aircraft's
 //! flight radio. The lock file is named after the resolved interface for the
 //! same reason.
 //!
@@ -17,13 +18,13 @@
 //! failed join's cleanup). It is held in the manager struct, not taken and
 //! dropped per call.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde::Serialize;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use crate::cmd::CmdRunner;
 use crate::router::UplinkManager;
@@ -35,7 +36,6 @@ mod profiles;
 pub use profiles::forget_all_networks;
 
 const HOSTAPD_UNIT: &str = "ados-hostapd.service";
-const LOCK_DIR: &str = "/var/lock";
 const CLIENT_CONFIG_PATH: &str = "/etc/ados/ground-station-wifi-client.json";
 
 const RUN_TIMEOUT: Duration = Duration::from_secs(15);
@@ -63,9 +63,10 @@ fn lock_file_name(iface: &str) -> String {
     format!("ados-{iface}.lock")
 }
 
-/// [`lock_file_name`] under the system lock directory.
-fn lock_path_for(iface: &str) -> PathBuf {
-    PathBuf::from(LOCK_DIR).join(lock_file_name(iface))
+/// [`lock_file_name`] under `dir` (the run directory: the daemon's sandbox
+/// leaves the system lock directory read-only).
+fn lock_path_for(dir: &Path, iface: &str) -> PathBuf {
+    dir.join(lock_file_name(iface))
 }
 
 /// Pick the station interface out of an already-enumerated wireless set.
@@ -86,7 +87,7 @@ fn station_iface_from(
     match ados_protocol::netif::choose_ap_interface(ifaces, configured, radio_iface) {
         Ok(iface) => Some(iface),
         Err(exc) => {
-            warn!(error = %exc, "station_iface_unresolved");
+            debug!(error = %exc, "station_iface_unresolved");
             None
         }
     }
@@ -102,53 +103,83 @@ fn station_interface() -> Option<String> {
     )
 }
 
+/// Names the station interface, or `None` when the node has none right now.
+type StationResolver = Box<dyn Fn() -> Option<String> + Send + Sync>;
+
 /// NetworkManager-backed WiFi station manager for the onboard management radio.
 pub struct WifiClientManager {
-    /// The resolved station interface; empty when none resolved.
-    interface: String,
+    /// Asked on every call: an onboard radio can register well after this
+    /// process starts, and a name can move to another radio while it runs.
+    station: StationResolver,
     runner: Arc<dyn CmdRunner>,
-    lock_path: PathBuf,
+    /// Holds the lock files and the radio's sidecar.
+    run_dir: PathBuf,
     ap_flag_path: PathBuf,
     client_config_path: PathBuf,
-    /// The held station advisory lock. `Some` while we own the radio for STA mode
-    /// across the stop-hostapd → connect window; dropped on `leave`.
-    lock: Option<Wlan0Lock>,
+    /// The held station advisory lock and its file. `Some` while we own the
+    /// radio for STA mode across the stop-hostapd → connect window; dropped on
+    /// `leave`.
+    lock: Option<(PathBuf, Wlan0Lock)>,
 }
 
 impl WifiClientManager {
     /// Manager with canonical paths and the production runner.
-    ///
-    /// Resolves the radio at construction, the same point `EthernetManager` and
-    /// the AP guard resolve theirs, so a boot-time udev race cannot leave the
-    /// station pointed at whatever enumerated as `wlan0` this time.
     pub fn new(runner: Arc<dyn CmdRunner>) -> Self {
-        let interface = station_interface().unwrap_or_default();
-        let lock_path = lock_path_for(&interface);
-        Self::with_paths(
-            interface,
+        Self::with_station(
+            Box::new(station_interface),
             runner,
-            lock_path,
+            ados_protocol::paths::run_dir(),
             crate::paths::ap_was_enabled_flag(),
             PathBuf::from(CLIENT_CONFIG_PATH),
         )
     }
 
-    /// Full constructor (tests).
+    /// Manager pinned to `interface`, with `run_dir` standing in for the run
+    /// directory (tests).
     pub fn with_paths(
         interface: impl Into<String>,
         runner: Arc<dyn CmdRunner>,
-        lock_path: PathBuf,
+        run_dir: PathBuf,
+        ap_flag_path: PathBuf,
+        client_config_path: PathBuf,
+    ) -> Self {
+        let interface = interface.into();
+        Self::with_station(
+            Box::new(move || Some(interface.clone())),
+            runner,
+            run_dir,
+            ap_flag_path,
+            client_config_path,
+        )
+    }
+
+    fn with_station(
+        station: StationResolver,
+        runner: Arc<dyn CmdRunner>,
+        run_dir: PathBuf,
         ap_flag_path: PathBuf,
         client_config_path: PathBuf,
     ) -> Self {
         Self {
-            interface: interface.into(),
+            station,
             runner,
-            lock_path,
+            run_dir,
             ap_flag_path,
             client_config_path,
             lock: None,
         }
+    }
+
+    /// The station interface as it resolves now.
+    fn interface(&self) -> Option<String> {
+        (self.station)()
+    }
+
+    /// The interface the flight radio reports it took, if any.
+    fn radio_interface(&self) -> Option<String> {
+        ados_protocol::netif::radio_interface_from(
+            &self.run_dir.join(ados_protocol::paths::WFB_STATS_JSON),
+        )
     }
 
     /// True while the manager holds the station advisory lock.
@@ -158,19 +189,20 @@ impl WifiClientManager {
 
     // ---------------- lock handling ----------------
 
-    /// Acquire the exclusive non-blocking station lock and stash it in the
-    /// struct. Returns false when another holder owns it.
-    fn acquire_lock(&mut self) -> bool {
-        if self.lock.is_some() {
+    /// Acquire the exclusive non-blocking lock of station interface `iface` and
+    /// stash it in the struct. Returns false when another holder owns it.
+    fn acquire_lock(&mut self, iface: &str) -> bool {
+        let path = lock_path_for(&self.run_dir, iface);
+        if self.lock.as_ref().is_some_and(|(held, _)| *held == path) {
             return true;
         }
-        match Wlan0Lock::try_acquire(&self.lock_path) {
+        match Wlan0Lock::try_acquire(&path) {
             Ok(lk) => {
-                self.lock = Some(lk);
+                self.lock = Some((path, lk));
                 true
             }
             Err(exc) => {
-                warn!(error = %exc, "station_lock_failed");
+                warn!(path = %path.display(), error = %exc, "station_lock_failed");
                 false
             }
         }
@@ -258,7 +290,7 @@ impl UplinkManager for WifiClientManager {
             .unwrap_or(false)
     }
     fn get_iface(&self) -> String {
-        self.interface.clone()
+        self.interface().unwrap_or_default()
     }
     async fn get_gateway(&self) -> Option<String> {
         self.status()

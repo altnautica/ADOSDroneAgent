@@ -4,14 +4,17 @@ Description=ADOS MAVLink Proxy
 # wildcard binds that need no configured network, and waiting on it held the
 # FC link (and every unit ordered after this one) until wait-online timed out
 # whenever a remembered Wi-Fi was out of range at boot.
-PartOf=ados-supervisor.service
+PartOf=ados.target
 StartLimitIntervalSec=0
 
 [Service]
 # Join the shared accounting slice so MemoryCurrent/CPUUsage are
 # observable per unit (the slice sets MemoryAccounting=yes).
 Slice=ados.slice
-Type=simple
+# Pings only while every one of its loops keeps passing, so a process that is up
+# with a stuck loop is restarted too.
+Type=notify
+WatchdogSec=10
 # The native router owns the FC link, the direct-GCS proxies, and the state
 # IPC publish. It is the only MAVLink command-and-control path; there is no
 # packaged fallback. If the binary is absent the unit fails visibly and keeps
@@ -34,7 +37,12 @@ ReadWritePaths=/var/ados /var/lib/ados /run/ados /dev /etc/ados
 
 # Resource limits
 MemoryMax=50M
-CPUQuota=25%
+# A weight, not a quota: a quota stops the process for the rest of the period
+# once it is used up, whatever the box has to spare.
+CPUWeight=400
+# The last to be killed when the box runs out of memory: a lost picture is
+# recoverable in flight, a lost command link is not.
+OOMScoreAdjust=-500
 
 StandardOutput=journal
 StandardError=journal
