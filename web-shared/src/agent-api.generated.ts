@@ -2,6 +2,10 @@
 
 import { z } from "zod";
 
+export interface AckedNudges {
+  acked: string[];
+}
+
 export interface AdapterRoleUpdate {
   mac?: string | null;
   role: AdapterRole;
@@ -72,6 +76,24 @@ export interface ApiKeyRotated {
   rotated_at: string;
 }
 
+export interface ApplyRequest {
+  advanced?: AdvancedApplyRequest | null;
+  display?: DisplayInstallRequest | null;
+  force?: boolean;
+  network?: NetworkApplyRequest | null;
+  profile?: ProfileChoiceRequest | null;
+  regulatory?: RegulatoryApplyRequest | null;
+  ui?: UiApplyRequest | null;
+  wfb?: WfbApplyRequest | null;
+}
+
+export interface ApplyResponse {
+  overall: boolean;
+  rollback_failed: Record<string, string>;
+  rolled_back: string[];
+  sections: Record<string, ApplyResultSection>;
+}
+
 export interface AutoPairToggleRequest {
   enabled: boolean;
   force?: boolean;
@@ -124,6 +146,19 @@ export interface ButtonsUpdate {
   mapping?: Record<string, string> | null;
 }
 
+export interface CalibrationStarted {
+  request_id: string;
+  requested: boolean;
+  target_count: number;
+}
+
+export interface CalibrationStatus {
+  calib_mtime_ms: number | null;
+  calibrated: boolean;
+  request_id: string | null;
+  requested: boolean;
+}
+
 export interface CameraSwitchRequest {
   camera_id: string;
 }
@@ -163,6 +198,18 @@ export interface ClaimAnswer {
 
 export interface ClaimRequest {
   user_id: string;
+}
+
+export interface CloudflareTokenRequest {
+  token_or_script: string;
+}
+
+export interface CloudflareVerifyResponse {
+  error: string | null;
+  latency_ms: number | null;
+  reachable: boolean;
+  status_code: number | null;
+  target_url: string | null;
 }
 
 export interface CommandAnswer {
@@ -282,6 +329,32 @@ export interface DisableRequest {
   target_system?: number | null;
 }
 
+export interface DisplayInstallRequest {
+  display_id: string;
+}
+
+export interface DisplayJob {
+  display_id: string;
+  exit_code: number | null;
+  finished_at: string | null;
+  job_id: string;
+  log_tail: string[];
+  started_at: string;
+  status: "queued" | "running" | "done" | "failed";
+}
+
+export interface DisplayOptionsResponse {
+  board_id: string;
+  current: Record<string, string> | null;
+  supported: DisplayOption[];
+}
+
+export interface DisplayPage {
+  active_page: string | null;
+  available: boolean;
+  modal_stack: string[];
+}
+
 export interface DisplayUpdate {
   kiosk_enabled?: boolean | null;
   kiosk_target_url?: string | null;
@@ -391,6 +464,13 @@ export interface GsWifiJoinRequest {
   force?: boolean | null;
   passphrase?: string | null;
   ssid: string;
+}
+
+export interface HardwareCheckStatus {
+  ground_role: string;
+  items: HardwareCheckItem[];
+  last_run: string;
+  profile: string;
 }
 
 export interface Healthz {
@@ -609,6 +689,15 @@ export interface OledUpdate {
   brightness?: number | null;
 }
 
+export interface PageRequest {
+  page: string;
+}
+
+export interface PageRequested {
+  active_page: string;
+  ok: boolean;
+}
+
 export interface PairAcceptRequest {
   duration_s?: number;
 }
@@ -718,6 +807,40 @@ export interface PeerSecretAnswer {
 export interface PendingInvites {
   pending: PendingInvite[];
 }
+
+export interface PeripheralActionRequest {
+  action_id: string;
+  body?: Record<string, unknown>;
+}
+
+export interface PeripheralActionResult {
+  action_id: string;
+  dispatched_at: string;
+  message: string;
+  ok: boolean;
+  peripheral_id: string;
+}
+
+export interface PeripheralEntry {
+  actions: PeripheralAction[];
+  capabilities: string[];
+  config_schema: Record<string, unknown> | null;
+  connected: boolean;
+  display_name: string;
+  extra: Record<string, unknown>;
+  id: string;
+  last_seen: number | null;
+  match: PeripheralMatch;
+  status_endpoint: string | null;
+  transport: "usb" | "serial" | "network" | "ble";
+}
+
+export interface PeripheralList {
+  count: number;
+  peripherals: PeripheralEntry[];
+}
+
+export type PeripheralScan = ScannedPeripheral[];
 
 export interface PicClaim {
   claim_counter?: unknown;
@@ -918,6 +1041,24 @@ export interface PluginToolResult {
   tool: string;
 }
 
+export interface ProfileChoiceRequest {
+  auto_restart?: boolean;
+  ground_role?: "direct" | "relay" | "receiver" | null;
+  profile: "drone" | "ground_station" | "visor";
+}
+
+export interface ProfileSuggestion {
+  air_score: number;
+  confirmed: boolean;
+  detected: "drone" | "ground_station" | "visor";
+  detected_at: string | null;
+  ground_role_hint: "direct" | "relay" | "receiver";
+  ground_score: number;
+  signals: Record<string, boolean>;
+  source: "detected" | "tiebreaker" | "default" | "override";
+  visor_score: number;
+}
+
 export interface PutCamerasBody {
   cameras?: unknown[];
 }
@@ -1060,6 +1201,42 @@ export interface ServiceRestart {
 export interface SetRequest {
   current_pin?: string | null;
   pin: string;
+}
+
+export interface SetupAck {
+  ok: boolean;
+}
+
+export interface SetupActionResult {
+  data: Record<string, unknown>;
+  message: string;
+  ok: boolean;
+}
+
+export interface SetupStatus {
+  access_urls: SetupAccessUrl[];
+  completion_percent: number;
+  device_id: string;
+  device_name: string;
+  ground_role: string;
+  hardware_check: HardwareCheckStatus | null;
+  lan_host: string;
+  mavlink: MavlinkAccess;
+  network: NetworkStatus;
+  next_action: string;
+  paired: boolean;
+  profile: string;
+  profile_source: "detected" | "tiebreaker" | "override" | "default" | "user";
+  profile_suggestion: ProfileSuggestion;
+  remote_access: RemoteAccessStatus;
+  setup_complete: boolean;
+  setup_finalized: boolean;
+  setup_skipped: boolean;
+  setup_state: "auto" | "needs_review" | "configured";
+  skipped_steps: string[];
+  steps: SetupStep[];
+  version: string;
+  video: VideoAccess;
 }
 
 export interface ShareUplinkResult {
@@ -1407,33 +1584,12 @@ export interface ZoomRequest {
   value: number;
 }
 
-export interface SetupStatus {
-  access_urls: SetupAccessUrl[];
-  completion_percent: number;
-  device_id: string;
-  device_name: string;
-  ground_role: string;
-  hardware_check: HardwareCheckStatus | null;
-  lan_host: string;
-  mavlink: MavlinkAccess;
-  network: NetworkStatus;
-  next_action: string;
-  paired: boolean;
-  profile: string;
-  profile_source: "detected" | "tiebreaker" | "override" | "default" | "user";
-  profile_suggestion: ProfileSuggestion;
-  remote_access: RemoteAccessStatus;
-  setup_complete: boolean;
-  setup_finalized: boolean;
-  setup_skipped: boolean;
-  setup_state: "auto" | "needs_review" | "configured";
-  skipped_steps: string[];
-  steps: SetupStep[];
-  version: string;
-  video: VideoAccess;
-}
-
 export type AdapterRole = "rxtx" | "rx" | "tx" | "mesh" | "survey" | "idle";
+
+export interface AdvancedApplyRequest {
+  board_override?: string | null;
+  log_level?: string | null;
+}
 
 export interface AnomalyEvent {
   at_ms: number;
@@ -1455,6 +1611,12 @@ export interface ApView {
   standdown_reason?: string;
   standing_down?: boolean;
   wifi_phy_count?: unknown;
+}
+
+export interface ApplyResultSection {
+  data: Record<string, unknown>;
+  message: string;
+  ok: boolean;
 }
 
 export interface BatteryConfig {
@@ -1606,6 +1768,14 @@ export interface DiscoveredCameras {
   cameras: (Record<string, unknown>)[];
 }
 
+export interface DisplayOption {
+  controller: string | null;
+  id: string;
+  label: string;
+  resolution: string | null;
+  touch_chip: string | null;
+}
+
 export interface DiversityReport {
   best_single_loss_pct: number | null;
   combined_loss_pct: number | null;
@@ -1644,13 +1814,6 @@ export interface HardwareCheckItem {
   label: string;
   required: boolean;
   state: "ok" | "missing" | "warning" | "checking" | "unknown";
-}
-
-export interface HardwareCheckStatus {
-  ground_role: string;
-  items: HardwareCheckItem[];
-  last_run: string;
-  profile: string;
 }
 
 export interface HeroSlot {
@@ -1766,6 +1929,12 @@ export type ModelExecution = "engine_run" | "plugin_side";
 
 export type ModelKind = "detection" | "segmentation" | "classification" | "tracking" | "pose" | "depth" | "reid";
 
+export interface NetworkApplyRequest {
+  hotspot_enabled?: boolean | null;
+  wifi_password?: string | null;
+  wifi_ssid?: string | null;
+}
+
 export interface NetworkStatus {
   api_port: number;
   hostname: string;
@@ -1844,6 +2013,20 @@ export interface PendingInvite {
   invite_id: string;
   label: string;
   phone_fingerprint: string;
+}
+
+export interface PeripheralAction {
+  body_schema: Record<string, unknown> | null;
+  display_name: string;
+  id: string;
+  requires_confirm: boolean;
+}
+
+export interface PeripheralMatch {
+  pid: string | null;
+  regex: string | null;
+  sysfs: Record<string, string>;
+  vid: string | null;
 }
 
 export type PinLockScope = "node" | "peer";
@@ -1947,18 +2130,6 @@ export interface ProcessMetrics {
   cpu_percent: number;
   memory_mb: number;
   pid: number;
-}
-
-export interface ProfileSuggestion {
-  air_score: number;
-  confirmed: boolean;
-  detected: "drone" | "ground_station" | "visor";
-  detected_at: string | null;
-  ground_role_hint: "direct" | "relay" | "receiver";
-  ground_score: number;
-  signals: Record<string, boolean>;
-  source: "detected" | "tiebreaker" | "override" | "default";
-  visor_score: number;
 }
 
 export interface RadioAdapterReport {
@@ -2070,6 +2241,11 @@ export interface RegistryModel {
   variants: unknown[];
 }
 
+export interface RegulatoryApplyRequest {
+  mode?: "unrestricted" | "region" | null;
+  region?: string | null;
+}
+
 export interface RelayedPeer {
   agent_version?: unknown;
   device_id?: unknown;
@@ -2092,7 +2268,7 @@ export interface RemoteAccessStatus {
   error: string;
   provider: "none" | "tailscale" | "cloudflare";
   public_urls: string[];
-  status: "disabled" | "configured" | "running" | "stopped" | "error";
+  status: "disabled" | "running" | "stopped" | "error" | "configured";
 }
 
 export interface RemoteAccessSummary {
@@ -2115,6 +2291,19 @@ export interface ScannedDevice {
   mac: string;
   name: string;
   rssi: null;
+}
+
+export interface ScannedPeripheral {
+  address: string;
+  bus: string;
+  category: string;
+  endpoint_count?: number | null;
+  endpoints?: string[] | null;
+  last_reading: string;
+  name: string;
+  rate_hz: number;
+  status: string;
+  type: string;
 }
 
 export type ServeMode = "proxy-protocol" | "http";
@@ -2202,6 +2391,10 @@ export interface TailscaleSummary {
 }
 
 export type TransitionState = "raised" | "cleared";
+
+export interface UiApplyRequest {
+  theme?: "dark" | "light" | null;
+}
 
 export interface VideoAccess {
   encoder: string | null;
@@ -2300,6 +2493,13 @@ export interface VisionModel {
   output_classes: string[];
 }
 
+export interface WfbApplyRequest {
+  channel?: number | null;
+  mcs_index?: number | null;
+  topology?: "host_vbus" | "powered_hub" | "external_5v" | null;
+  tx_power_dbm?: number | null;
+}
+
 export interface WifiClientLeg {
   connected: boolean | null;
   enabled_on_boot: boolean;
@@ -2325,6 +2525,8 @@ export interface WifiScanNetwork {
 
 export type ZoomType = "continuous" | "range";
 
+export const AckedNudgesSchema: z.ZodType<AckedNudges> = z.object({ acked: z.array(z.string()) }).passthrough() as unknown as z.ZodType<AckedNudges>;
+
 export const AdapterRoleUpdateSchema: z.ZodType<AdapterRoleUpdate> = z.object({ mac: z.union([z.string(), z.null()]).optional(), role: z.lazy(() => AdapterRoleSchema), usb_path: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<AdapterRoleUpdate>;
 
 export const AdapterRoleWrittenSchema: z.ZodType<AdapterRoleWritten> = z.object({ matched_by: z.string(), matcher: z.string(), restart_required: z.boolean(), role: z.lazy(() => AdapterRoleSchema) }).passthrough() as unknown as z.ZodType<AdapterRoleWritten>;
@@ -2338,6 +2540,10 @@ export const AgentVersionSchema: z.ZodType<AgentVersion> = z.object({ agent_vers
 export const ApUpdateSchema: z.ZodType<ApUpdate> = z.object({ channel: z.union([z.number(), z.null()]).optional(), enabled: z.union([z.boolean(), z.null()]).optional(), passphrase: z.union([z.string(), z.null()]).optional(), ssid: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<ApUpdate>;
 
 export const ApiKeyRotatedSchema: z.ZodType<ApiKeyRotated> = z.object({ api_key: z.string(), ok: z.boolean(), rotated_at: z.string() }).passthrough() as unknown as z.ZodType<ApiKeyRotated>;
+
+export const ApplyRequestSchema: z.ZodType<ApplyRequest> = z.object({ advanced: z.union([z.lazy(() => AdvancedApplyRequestSchema), z.null()]).optional(), display: z.union([z.lazy(() => DisplayInstallRequestSchema), z.null()]).optional(), force: z.boolean().optional(), network: z.union([z.lazy(() => NetworkApplyRequestSchema), z.null()]).optional(), profile: z.union([z.lazy(() => ProfileChoiceRequestSchema), z.null()]).optional(), regulatory: z.union([z.lazy(() => RegulatoryApplyRequestSchema), z.null()]).optional(), ui: z.union([z.lazy(() => UiApplyRequestSchema), z.null()]).optional(), wfb: z.union([z.lazy(() => WfbApplyRequestSchema), z.null()]).optional() }).passthrough() as unknown as z.ZodType<ApplyRequest>;
+
+export const ApplyResponseSchema: z.ZodType<ApplyResponse> = z.object({ overall: z.boolean(), rollback_failed: z.record(z.string(), z.string()), rolled_back: z.array(z.string()), sections: z.record(z.string(), z.lazy(() => ApplyResultSectionSchema)) }).passthrough() as unknown as z.ZodType<ApplyResponse>;
 
 export const AutoPairToggleRequestSchema: z.ZodType<AutoPairToggleRequest> = z.object({ enabled: z.boolean(), force: z.boolean().optional() }).passthrough() as unknown as z.ZodType<AutoPairToggleRequest>;
 
@@ -2361,6 +2567,10 @@ export const BluetoothScanRequestSchema: z.ZodType<BluetoothScanRequest> = z.obj
 
 export const ButtonsUpdateSchema: z.ZodType<ButtonsUpdate> = z.object({ mapping: z.union([z.record(z.string(), z.string()), z.null()]).optional() }).passthrough() as unknown as z.ZodType<ButtonsUpdate>;
 
+export const CalibrationStartedSchema: z.ZodType<CalibrationStarted> = z.object({ request_id: z.string(), requested: z.boolean(), target_count: z.number() }).passthrough() as unknown as z.ZodType<CalibrationStarted>;
+
+export const CalibrationStatusSchema: z.ZodType<CalibrationStatus> = z.object({ calib_mtime_ms: z.union([z.number(), z.null()]), calibrated: z.boolean(), request_id: z.union([z.string(), z.null()]), requested: z.boolean() }).passthrough() as unknown as z.ZodType<CalibrationStatus>;
+
 export const CameraSwitchRequestSchema: z.ZodType<CameraSwitchRequest> = z.object({ camera_id: z.string() }).passthrough() as unknown as z.ZodType<CameraSwitchRequest>;
 
 export const CameraSwitchSentSchema: z.ZodType<CameraSwitchSent> = z.object({ accepted: z.null(), camera_id: z.string(), reason: z.string(), sent: z.boolean() }).passthrough() as unknown as z.ZodType<CameraSwitchSent>;
@@ -2376,6 +2586,10 @@ export const ChannelRequestSchema: z.ZodType<ChannelRequest> = z.object({ channe
 export const ClaimAnswerSchema: z.ZodType<ClaimAnswer> = z.object({ api_key: z.string(), device_id: z.string(), mdns_host: z.string(), name: z.string() }).passthrough() as unknown as z.ZodType<ClaimAnswer>;
 
 export const ClaimRequestSchema: z.ZodType<ClaimRequest> = z.object({ user_id: z.string() }).passthrough() as unknown as z.ZodType<ClaimRequest>;
+
+export const CloudflareTokenRequestSchema: z.ZodType<CloudflareTokenRequest> = z.object({ token_or_script: z.string() }).passthrough() as unknown as z.ZodType<CloudflareTokenRequest>;
+
+export const CloudflareVerifyResponseSchema: z.ZodType<CloudflareVerifyResponse> = z.object({ error: z.union([z.string(), z.null()]), latency_ms: z.union([z.number(), z.null()]), reachable: z.boolean(), status_code: z.union([z.number(), z.null()]), target_url: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<CloudflareVerifyResponse>;
 
 export const CommandAnswerSchema: z.ZodType<CommandAnswer> = z.object({ ack: z.union([z.lazy(() => CommandAckSchema), z.null()]).optional(), action: z.union([z.string(), z.null()]).optional(), alt_m: z.union([z.number(), z.null()]).optional(), altitude: z.union([z.number(), z.null()]).optional(), cmd: z.string(), lat: z.union([z.number(), z.null()]).optional(), lon: z.union([z.number(), z.null()]).optional(), message: z.union([z.string(), z.null()]).optional(), mode: z.union([z.string(), z.null()]).optional(), set: z.union([z.number(), z.null()]).optional(), status: z.lazy(() => CommandStatusSchema), via: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<CommandAnswer>;
 
@@ -2413,6 +2627,14 @@ export const DisableAnswerSchema: z.ZodType<DisableAnswer> = z.object({ sent: z.
 
 export const DisableRequestSchema: z.ZodType<DisableRequest> = z.object({ target_component: z.union([z.number(), z.null()]).optional(), target_system: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<DisableRequest>;
 
+export const DisplayInstallRequestSchema: z.ZodType<DisplayInstallRequest> = z.object({ display_id: z.string() }).passthrough() as unknown as z.ZodType<DisplayInstallRequest>;
+
+export const DisplayJobSchema: z.ZodType<DisplayJob> = z.object({ display_id: z.string(), exit_code: z.union([z.number(), z.null()]), finished_at: z.union([z.string(), z.null()]), job_id: z.string(), log_tail: z.array(z.string()), started_at: z.string(), status: z.enum(["queued", "running", "done", "failed"]) }).passthrough() as unknown as z.ZodType<DisplayJob>;
+
+export const DisplayOptionsResponseSchema: z.ZodType<DisplayOptionsResponse> = z.object({ board_id: z.string(), current: z.union([z.record(z.string(), z.string()), z.null()]), supported: z.array(z.lazy(() => DisplayOptionSchema)) }).passthrough() as unknown as z.ZodType<DisplayOptionsResponse>;
+
+export const DisplayPageSchema: z.ZodType<DisplayPage> = z.object({ active_page: z.union([z.string(), z.null()]), available: z.boolean(), modal_stack: z.array(z.string()) }).passthrough() as unknown as z.ZodType<DisplayPage>;
+
 export const DisplayUpdateSchema: z.ZodType<DisplayUpdate> = z.object({ kiosk_enabled: z.union([z.boolean(), z.null()]).optional(), kiosk_target_url: z.union([z.string(), z.null()]).optional(), resolution: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<DisplayUpdate>;
 
 export const EnrollAnswerSchema: z.ZodType<EnrollAnswer> = z.object({ agent_holds_key: z.boolean(), enrolled_at: z.string(), key_id: z.string(), sent: z.boolean(), verified: z.boolean() }).passthrough() as unknown as z.ZodType<EnrollAnswer>;
@@ -2442,6 +2664,8 @@ export const GroundStationStatusSchema: z.ZodType<GroundStationStatus> = z.objec
 export const GsWfbViewSchema: z.ZodType<GsWfbView> = z.object({ backend: z.union([z.string(), z.null()]), channel: z.union([z.number(), z.null()]), radiod_version: z.union([z.string(), z.null()]), tx_power_dbm: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<GsWfbView>;
 
 export const GsWifiJoinRequestSchema: z.ZodType<GsWifiJoinRequest> = z.object({ force: z.union([z.boolean(), z.null()]).optional(), passphrase: z.union([z.string(), z.null()]).optional(), ssid: z.string() }).passthrough() as unknown as z.ZodType<GsWifiJoinRequest>;
+
+export const HardwareCheckStatusSchema: z.ZodType<HardwareCheckStatus> = z.object({ ground_role: z.string(), items: z.array(z.lazy(() => HardwareCheckItemSchema)), last_run: z.string(), profile: z.string() }).passthrough() as unknown as z.ZodType<HardwareCheckStatus>;
 
 export const HealthzSchema: z.ZodType<Healthz> = z.object({ status: z.string(), version: z.string() }).passthrough() as unknown as z.ZodType<Healthz>;
 
@@ -2511,6 +2735,10 @@ export const OkAckSchema: z.ZodType<OkAck> = z.object({ ok: z.boolean() }).passt
 
 export const OledUpdateSchema: z.ZodType<OledUpdate> = z.object({ brightness: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<OledUpdate>;
 
+export const PageRequestSchema: z.ZodType<PageRequest> = z.object({ page: z.string() }).passthrough() as unknown as z.ZodType<PageRequest>;
+
+export const PageRequestedSchema: z.ZodType<PageRequested> = z.object({ active_page: z.string(), ok: z.boolean() }).passthrough() as unknown as z.ZodType<PageRequested>;
+
 export const PairAcceptRequestSchema: z.ZodType<PairAcceptRequest> = z.object({ duration_s: z.number().optional() }).passthrough() as unknown as z.ZodType<PairAcceptRequest>;
 
 export const PairInviteSchema: z.ZodType<PairInvite> = z.object({ device_id: z.string(), expires_at_ms: z.number(), invite_blob_hex: z.string(), issued_at_ms: z.number() }).passthrough() as unknown as z.ZodType<PairInvite>;
@@ -2542,6 +2770,16 @@ export const ParamValueSchema: z.ZodType<ParamValue> = z.object({ name: z.string
 export const PeerSecretAnswerSchema: z.ZodType<PeerSecretAnswer> = z.object({ accepted: z.boolean(), decision: z.lazy(() => PeerSecretDecisionSchema), detail: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<PeerSecretAnswer>;
 
 export const PendingInvitesSchema: z.ZodType<PendingInvites> = z.object({ pending: z.array(z.lazy(() => PendingInviteSchema)) }).passthrough() as unknown as z.ZodType<PendingInvites>;
+
+export const PeripheralActionRequestSchema: z.ZodType<PeripheralActionRequest> = z.object({ action_id: z.string(), body: z.record(z.string(), z.unknown()).optional() }).passthrough() as unknown as z.ZodType<PeripheralActionRequest>;
+
+export const PeripheralActionResultSchema: z.ZodType<PeripheralActionResult> = z.object({ action_id: z.string(), dispatched_at: z.string(), message: z.string(), ok: z.boolean(), peripheral_id: z.string() }).passthrough() as unknown as z.ZodType<PeripheralActionResult>;
+
+export const PeripheralEntrySchema: z.ZodType<PeripheralEntry> = z.object({ actions: z.array(z.lazy(() => PeripheralActionSchema)), capabilities: z.array(z.string()), config_schema: z.union([z.record(z.string(), z.unknown()), z.null()]), connected: z.boolean(), display_name: z.string(), extra: z.record(z.string(), z.unknown()), id: z.string(), last_seen: z.union([z.number(), z.null()]), match: z.lazy(() => PeripheralMatchSchema), status_endpoint: z.union([z.string(), z.null()]), transport: z.enum(["usb", "serial", "network", "ble"]) }).passthrough() as unknown as z.ZodType<PeripheralEntry>;
+
+export const PeripheralListSchema: z.ZodType<PeripheralList> = z.object({ count: z.number(), peripherals: z.array(z.lazy(() => PeripheralEntrySchema)) }).passthrough() as unknown as z.ZodType<PeripheralList>;
+
+export const PeripheralScanSchema: z.ZodType<PeripheralScan> = z.array(z.lazy(() => ScannedPeripheralSchema)) as unknown as z.ZodType<PeripheralScan>;
 
 export const PicClaimSchema: z.ZodType<PicClaim> = z.object({ claim_counter: z.unknown().optional(), claimed: z.boolean(), claimed_by: z.unknown().optional(), current_pic: z.unknown().optional(), error: z.unknown().optional(), forced: z.union([z.boolean(), z.null()]).optional(), idempotent: z.union([z.boolean(), z.null()]).optional(), injector_ticket: z.union([z.string(), z.null()]).optional(), needs_confirm: z.unknown().optional(), previous_pic: z.unknown().optional(), status: z.unknown().optional(), transferred_from: z.unknown().optional() }).passthrough() as unknown as z.ZodType<PicClaim>;
 
@@ -2603,6 +2841,10 @@ export const PluginSignersSchema: z.ZodType<PluginSigners> = z.object({ signers:
 
 export const PluginToolResultSchema: z.ZodType<PluginToolResult> = z.object({ plugin_id: z.string(), result: z.unknown(), tool: z.string() }).passthrough() as unknown as z.ZodType<PluginToolResult>;
 
+export const ProfileChoiceRequestSchema: z.ZodType<ProfileChoiceRequest> = z.object({ auto_restart: z.boolean().optional(), ground_role: z.union([z.literal("direct"), z.literal("relay"), z.literal("receiver"), z.null()]).optional(), profile: z.enum(["drone", "ground_station", "visor"]) }).passthrough() as unknown as z.ZodType<ProfileChoiceRequest>;
+
+export const ProfileSuggestionSchema: z.ZodType<ProfileSuggestion> = z.object({ air_score: z.number(), confirmed: z.boolean(), detected: z.enum(["drone", "ground_station", "visor"]), detected_at: z.union([z.string(), z.null()]), ground_role_hint: z.enum(["direct", "relay", "receiver"]), ground_score: z.number(), signals: z.record(z.string(), z.boolean()), source: z.union([z.enum(["detected", "tiebreaker", "default"]), z.literal("override")]), visor_score: z.number() }).passthrough() as unknown as z.ZodType<ProfileSuggestion>;
+
 export const PutCamerasBodySchema: z.ZodType<PutCamerasBody> = z.object({ cameras: z.array(z.unknown()).optional() }).passthrough() as unknown as z.ZodType<PutCamerasBody>;
 
 export const PutConfigBodySchema: z.ZodType<PutConfigBody> = z.object({ key: z.string(), scope: z.union([z.string(), z.null()]).optional(), value: z.unknown() }).passthrough() as unknown as z.ZodType<PutConfigBody>;
@@ -2648,6 +2890,12 @@ export const ServiceInventorySchema: z.ZodType<ServiceInventory> = z.object({ pr
 export const ServiceRestartSchema: z.ZodType<ServiceRestart> = z.object({ active_enter_after: z.union([z.string(), z.null()]).optional(), active_enter_before: z.union([z.string(), z.null()]).optional(), message: z.string(), pid_after: z.union([z.number(), z.null()]).optional(), pid_before: z.union([z.number(), z.null()]).optional(), status: z.lazy(() => RestartStatusSchema), unit: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<ServiceRestart>;
 
 export const SetRequestSchema: z.ZodType<SetRequest> = z.object({ current_pin: z.union([z.string(), z.null()]).optional(), pin: z.string() }).passthrough() as unknown as z.ZodType<SetRequest>;
+
+export const SetupAckSchema: z.ZodType<SetupAck> = z.object({ ok: z.boolean() }).passthrough() as unknown as z.ZodType<SetupAck>;
+
+export const SetupActionResultSchema: z.ZodType<SetupActionResult> = z.object({ data: z.record(z.string(), z.unknown()), message: z.string(), ok: z.boolean() }).passthrough() as unknown as z.ZodType<SetupActionResult>;
+
+export const SetupStatusSchema: z.ZodType<SetupStatus> = z.object({ access_urls: z.array(z.lazy(() => SetupAccessUrlSchema)), completion_percent: z.number(), device_id: z.string(), device_name: z.string(), ground_role: z.string(), hardware_check: z.union([z.lazy(() => HardwareCheckStatusSchema), z.null()]), lan_host: z.string(), mavlink: z.lazy(() => MavlinkAccessSchema), network: z.lazy(() => NetworkStatusSchema), next_action: z.string(), paired: z.boolean(), profile: z.string(), profile_source: z.enum(["detected", "tiebreaker", "override", "default", "user"]), profile_suggestion: z.lazy(() => ProfileSuggestionSchema), remote_access: z.lazy(() => RemoteAccessStatusSchema), setup_complete: z.boolean(), setup_finalized: z.boolean(), setup_skipped: z.boolean(), setup_state: z.enum(["auto", "needs_review", "configured"]), skipped_steps: z.array(z.string()), steps: z.array(z.lazy(() => SetupStepSchema)), version: z.string(), video: z.lazy(() => VideoAccessSchema) }).passthrough() as unknown as z.ZodType<SetupStatus>;
 
 export const ShareUplinkResultSchema: z.ZodType<ShareUplinkResult> = z.object({ applied: z.boolean(), apply_error: z.unknown(), backend: z.unknown(), enabled: z.boolean() }).passthrough() as unknown as z.ZodType<ShareUplinkResult>;
 
@@ -2737,13 +2985,15 @@ export const WifiScanListSchema: z.ZodType<WifiScanList> = z.object({ networks: 
 
 export const ZoomRequestSchema: z.ZodType<ZoomRequest> = z.object({ component_id: z.number(), keepalive: z.boolean().optional(), type: z.lazy(() => ZoomTypeSchema), value: z.number() }).passthrough() as unknown as z.ZodType<ZoomRequest>;
 
-export const SetupStatusSchema: z.ZodType<SetupStatus> = z.object({ access_urls: z.array(z.lazy(() => SetupAccessUrlSchema)), completion_percent: z.number(), device_id: z.string(), device_name: z.string(), ground_role: z.string(), hardware_check: z.union([z.lazy(() => HardwareCheckStatusSchema), z.null()]), lan_host: z.string(), mavlink: z.lazy(() => MavlinkAccessSchema), network: z.lazy(() => NetworkStatusSchema), next_action: z.string(), paired: z.boolean(), profile: z.string(), profile_source: z.enum(["detected", "tiebreaker", "override", "default", "user"]), profile_suggestion: z.lazy(() => ProfileSuggestionSchema), remote_access: z.lazy(() => RemoteAccessStatusSchema), setup_complete: z.boolean(), setup_finalized: z.boolean(), setup_skipped: z.boolean(), setup_state: z.enum(["auto", "needs_review", "configured"]), skipped_steps: z.array(z.string()), steps: z.array(z.lazy(() => SetupStepSchema)), version: z.string(), video: z.lazy(() => VideoAccessSchema) }).passthrough() as unknown as z.ZodType<SetupStatus>;
-
 export const AdapterRoleSchema: z.ZodType<AdapterRole> = z.enum(["rxtx", "rx", "tx", "mesh", "survey", "idle"]) as unknown as z.ZodType<AdapterRole>;
+
+export const AdvancedApplyRequestSchema: z.ZodType<AdvancedApplyRequest> = z.object({ board_override: z.union([z.string(), z.null()]).optional(), log_level: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<AdvancedApplyRequest>;
 
 export const AnomalyEventSchema: z.ZodType<AnomalyEvent> = z.object({ at_ms: z.number(), rule: z.lazy(() => RuleIdSchema), severity: z.lazy(() => SeveritySchema), state: z.lazy(() => TransitionStateSchema), value: z.number() }).passthrough() as unknown as z.ZodType<AnomalyEvent>;
 
 export const ApViewSchema: z.ZodType<ApView> = z.object({ channel: z.union([z.number(), z.null()]), client_uplink_active: z.unknown().optional(), connected_clients: z.array(z.string()), enabled: z.union([z.boolean(), z.null()]), gateway: z.union([z.string(), z.null()]), interface: z.union([z.string(), z.null()]), running: z.union([z.boolean(), z.null()]), ssid: z.union([z.string(), z.null()]), standdown_reason: z.string().optional(), standing_down: z.boolean().optional(), wifi_phy_count: z.unknown().optional() }).passthrough() as unknown as z.ZodType<ApView>;
+
+export const ApplyResultSectionSchema: z.ZodType<ApplyResultSection> = z.object({ data: z.record(z.string(), z.unknown()), message: z.string(), ok: z.boolean() }).passthrough() as unknown as z.ZodType<ApplyResultSection>;
 
 export const BatteryConfigSchema: z.ZodType<BatteryConfig> = z.object({ cell_divergence_mv: z.number(), critical_cell_mv: z.number(), enabled: z.boolean(), low_cell_mv: z.number(), predictive_window_s: z.number(), reserve_percent: z.number(), temp_spike_dc_per_s: z.number(), voltage_drop_mv_per_s: z.number() }).passthrough() as unknown as z.ZodType<BatteryConfig>;
 
@@ -2789,6 +3039,8 @@ export const DiagnosticsSystemSchema: z.ZodType<DiagnosticsSystem> = z.object({ 
 
 export const DiscoveredCamerasSchema: z.ZodType<DiscoveredCameras> = z.object({ assignments: z.record(z.string(), z.string()), cameras: z.array(z.record(z.string(), z.unknown())) }).passthrough() as unknown as z.ZodType<DiscoveredCameras>;
 
+export const DisplayOptionSchema: z.ZodType<DisplayOption> = z.object({ controller: z.union([z.string(), z.null()]), id: z.string(), label: z.string(), resolution: z.union([z.string(), z.null()]), touch_chip: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<DisplayOption>;
+
 export const DiversityReportSchema: z.ZodType<DiversityReport> = z.object({ best_single_loss_pct: z.union([z.number(), z.null()]), combined_loss_pct: z.union([z.number(), z.null()]), rx_adapters: z.number() }).passthrough() as unknown as z.ZodType<DiversityReport>;
 
 export const EthernetLegSchema: z.ZodType<EthernetLeg> = z.object({ available: z.boolean(), gateway: z.union([z.string(), z.null()]), iface: z.string(), ip: z.union([z.string(), z.null()]), link: z.union([z.boolean(), z.null()]), speed_mbps: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<EthernetLeg>;
@@ -2798,8 +3050,6 @@ export const GamepadRecordSchema: z.ZodType<GamepadRecord> = z.object({ connecte
 export const GcsClientsSchema: z.ZodType<GcsClients> = z.object({ clients: z.array(z.unknown()), pic_id: z.null() }).passthrough() as unknown as z.ZodType<GcsClients>;
 
 export const HardwareCheckItemSchema: z.ZodType<HardwareCheckItem> = z.object({ detail: z.string(), fix_hint: z.string(), id: z.string(), label: z.string(), required: z.boolean(), state: z.enum(["ok", "missing", "warning", "checking", "unknown"]) }).passthrough() as unknown as z.ZodType<HardwareCheckItem>;
-
-export const HardwareCheckStatusSchema: z.ZodType<HardwareCheckStatus> = z.object({ ground_role: z.string(), items: z.array(z.lazy(() => HardwareCheckItemSchema)), last_run: z.string(), profile: z.string() }).passthrough() as unknown as z.ZodType<HardwareCheckStatus>;
 
 export const HeroSlotSchema: z.ZodType<HeroSlot> = z.object({ device_id: z.string(), error: z.union([z.string(), z.null()]), ok: z.boolean(), pending: z.boolean(), profile: z.string(), slot: z.number() }).passthrough() as unknown as z.ZodType<HeroSlot>;
 
@@ -2831,6 +3081,8 @@ export const ModelExecutionSchema: z.ZodType<ModelExecution> = z.union([z.litera
 
 export const ModelKindSchema: z.ZodType<ModelKind> = z.union([z.enum(["detection", "segmentation", "classification", "tracking"]), z.literal("pose"), z.literal("depth"), z.literal("reid")]) as unknown as z.ZodType<ModelKind>;
 
+export const NetworkApplyRequestSchema: z.ZodType<NetworkApplyRequest> = z.object({ hotspot_enabled: z.union([z.boolean(), z.null()]).optional(), wifi_password: z.union([z.string(), z.null()]).optional(), wifi_ssid: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<NetworkApplyRequest>;
+
 export const NetworkStatusSchema: z.ZodType<NetworkStatus> = z.object({ api_port: z.number(), hostname: z.string(), hotspot_enabled: z.boolean(), hotspot_ssid: z.string(), ip_addresses: z.record(z.string(), z.string()), local_ips: z.array(z.string()), mdns_host: z.string(), rssi_dbm: z.union([z.number(), z.null()]), uplink_kind: z.union([z.string(), z.null()]), wifi_ssid: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<NetworkStatus>;
 
 export const NetworkViewSchema: z.ZodType<NetworkView> = z.object({ ap_ip: z.union([z.string(), z.null()]), ap_ssid: z.string(), uplink_reachable: z.union([z.boolean(), z.null()]), uplink_type: z.union([z.string(), z.null()]), usb_ip: z.null() }).passthrough() as unknown as z.ZodType<NetworkView>;
@@ -2850,6 +3102,10 @@ export const ParamProgressSchema: z.ZodType<ParamProgress> = z.object({ expected
 export const PeerSecretDecisionSchema: z.ZodType<PeerSecretDecision> = z.enum(["accepted", "already_held", "refused_would_overwrite", "refused_malformed", "store_failed"]) as unknown as z.ZodType<PeerSecretDecision>;
 
 export const PendingInviteSchema: z.ZodType<PendingInvite> = z.object({ expires_at_ms: z.number(), invite_id: z.string(), label: z.string(), phone_fingerprint: z.string() }).passthrough() as unknown as z.ZodType<PendingInvite>;
+
+export const PeripheralActionSchema: z.ZodType<PeripheralAction> = z.object({ body_schema: z.union([z.record(z.string(), z.unknown()), z.null()]), display_name: z.string(), id: z.string(), requires_confirm: z.boolean() }).passthrough() as unknown as z.ZodType<PeripheralAction>;
+
+export const PeripheralMatchSchema: z.ZodType<PeripheralMatch> = z.object({ pid: z.union([z.string(), z.null()]), regex: z.union([z.string(), z.null()]), sysfs: z.record(z.string(), z.string()), vid: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<PeripheralMatch>;
 
 export const PinLockScopeSchema: z.ZodType<PinLockScope> = z.union([z.literal("node"), z.literal("peer")]) as unknown as z.ZodType<PinLockScope>;
 
@@ -2881,8 +3137,6 @@ export const PredictionStateSchema: z.ZodType<PredictionState> = z.union([z.enum
 
 export const ProcessMetricsSchema: z.ZodType<ProcessMetrics> = z.object({ cpu_percent: z.number(), memory_mb: z.number(), pid: z.number() }).passthrough() as unknown as z.ZodType<ProcessMetrics>;
 
-export const ProfileSuggestionSchema: z.ZodType<ProfileSuggestion> = z.object({ air_score: z.number(), confirmed: z.boolean(), detected: z.enum(["drone", "ground_station", "visor"]), detected_at: z.union([z.string(), z.null()]), ground_role_hint: z.enum(["direct", "relay", "receiver"]), ground_score: z.number(), signals: z.record(z.string(), z.boolean()), source: z.enum(["detected", "tiebreaker", "override", "default"]), visor_score: z.number() }).passthrough() as unknown as z.ZodType<ProfileSuggestion>;
-
 export const RadioAdapterReportSchema: z.ZodType<RadioAdapterReport> = z.object({ antenna: z.union([z.string(), z.null()]), driver: z.string(), fec_rec: z.union([z.number(), z.null()]), iface: z.string(), lost: z.number(), mac: z.union([z.string(), z.null()]), packets: z.number(), role: z.lazy(() => AdapterRoleSchema), rssi_dbm: z.array(z.number()), tx_active: z.boolean(), usb_path: z.union([z.string(), z.null()]), verified: z.boolean() }).passthrough() as unknown as z.ZodType<RadioAdapterReport>;
 
 export const RadioBlockSchema: z.ZodType<RadioBlock> = z.object({ acquireState: z.union([z.string(), z.null()]), adapterChipset: z.union([z.string(), z.null()]), adapterInjectionOk: z.union([z.boolean(), z.null()]), adapterUsbDegraded: z.union([z.boolean(), z.null()]), adapterUsbSpeedMbps: z.union([z.number(), z.null()]), adapters: z.array(z.lazy(() => RadioAdapterReportSchema)), adaptiveBitrateEnabled: z.union([z.boolean(), z.null()]), autoPairEnabled: z.union([z.boolean(), z.null()]), backend: z.union([z.string(), z.null()]), band: z.union([z.string(), z.null()]), bandwidthMhz: z.union([z.number(), z.null()]), bitrateKbps: z.union([z.number(), z.null()]), channel: z.union([z.number(), z.null()]), channelLocked: z.union([z.boolean(), z.null()]), decryptErrors: z.union([z.number(), z.null()]), driver: z.union([z.string(), z.null()]), fecK: z.union([z.number(), z.null()]), fecLost: z.union([z.number(), z.null()]), fecN: z.union([z.number(), z.null()]), fecRecovered: z.union([z.number(), z.null()]), freqMhz: z.union([z.number(), z.null()]), homeChannel: z.union([z.number(), z.null()]), hopState: z.union([z.string(), z.null()]), iface: z.union([z.string(), z.null()]), linkDiag: z.union([z.string(), z.null()]), linkPreset: z.union([z.string(), z.null()]), lossPercent: z.union([z.number(), z.null()]), mcsIndex: z.union([z.number(), z.null()]), mcsLadderCap: z.union([z.number(), z.null()]), monitorActive: z.union([z.boolean(), z.null()]), noiseDbm: z.union([z.number(), z.null()]), packetsAll: z.union([z.number(), z.null()]), packetsLost: z.union([z.number(), z.null()]), paired: z.boolean(), pairedAt: z.union([z.string(), z.null()]), pairedWithDeviceId: z.union([z.string(), z.null()]), peerWidths: z.union([z.number(), z.null()]), phyMuted: z.union([z.boolean(), z.null()]), pinnedRegion: z.union([z.string(), z.null()]), publicKeyFingerprint: z.union([z.string(), z.null()]), reacquireKills: z.union([z.number(), z.null()]), recommendedBitrateKbps: z.union([z.number(), z.null()]), recommendedTierIdx: z.union([z.number(), z.null()]), recommendedTierName: z.union([z.string(), z.null()]), regDomain: z.union([z.string(), z.null()]), regPosture: z.union([z.lazy(() => RadioRegPostureSchema), z.null()]), regVerified: z.union([z.boolean(), z.null()]), restartCount: z.union([z.number(), z.null()]), rfUnverified: z.union([z.boolean(), z.null()]), rssiDbm: z.union([z.number(), z.null()]), rxSilentSeconds: z.union([z.number(), z.null()]), rxZombieKills: z.union([z.number(), z.null()]), snrDb: z.union([z.number(), z.null()]), state: z.lazy(() => RadioLinkStateSchema), topology: z.union([z.string(), z.null()]), txActive: z.union([z.boolean(), z.null()]), txBytesPerS: z.union([z.number(), z.null()]), txPowerDbm: z.union([z.number(), z.null()]), txPowerMaxDbm: z.union([z.number(), z.null()]), txVideoRecvqBytes: z.union([z.number(), z.null()]), txVideoStallKills: z.union([z.number(), z.null()]), txVideoStalled: z.union([z.boolean(), z.null()]), txZombieKills: z.union([z.number(), z.null()]), validRxPacketsPerS: z.union([z.number(), z.null()]) }).passthrough() as unknown as z.ZodType<RadioBlock>;
@@ -2897,9 +3151,11 @@ export const RecordingFileSchema: z.ZodType<RecordingFile> = z.object({ filename
 
 export const RegistryModelSchema: z.ZodType<RegistryModel> = z.object({ benchmark_only: z.boolean(), description: z.string(), id: z.string(), name: z.string(), recommended: z.boolean(), recommended_for: z.array(z.string()), task: z.string(), variants: z.array(z.unknown()) }).passthrough() as unknown as z.ZodType<RegistryModel>;
 
+export const RegulatoryApplyRequestSchema: z.ZodType<RegulatoryApplyRequest> = z.object({ mode: z.union([z.union([z.literal("unrestricted"), z.literal("region")]), z.null()]).optional(), region: z.union([z.string(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<RegulatoryApplyRequest>;
+
 export const RelayedPeerSchema: z.ZodType<RelayedPeer> = z.object({ agent_version: z.unknown().optional(), device_id: z.unknown().optional(), identity_age_s: z.union([z.number(), z.null()]).optional(), identity_at_unix: z.union([z.number(), z.null()]).optional(), name: z.unknown().optional(), out_of_order: z.unknown().optional(), profile: z.unknown().optional(), seq: z.unknown().optional(), status: z.unknown().optional(), status_age_s: z.union([z.number(), z.null()]).optional(), status_at_unix: z.union([z.number(), z.null()]).optional(), status_frames: z.unknown().optional(), status_fresh: z.boolean() }).passthrough() as unknown as z.ZodType<RelayedPeer>;
 
-export const RemoteAccessStatusSchema: z.ZodType<RemoteAccessStatus> = z.object({ configured: z.boolean(), enabled: z.boolean(), error: z.string(), provider: z.enum(["none", "tailscale", "cloudflare"]), public_urls: z.array(z.string()), status: z.enum(["disabled", "configured", "running", "stopped", "error"]) }).passthrough() as unknown as z.ZodType<RemoteAccessStatus>;
+export const RemoteAccessStatusSchema: z.ZodType<RemoteAccessStatus> = z.object({ configured: z.boolean(), enabled: z.boolean(), error: z.string(), provider: z.enum(["none", "tailscale", "cloudflare"]), public_urls: z.array(z.string()), status: z.union([z.enum(["disabled", "running", "stopped", "error"]), z.literal("configured")]) }).passthrough() as unknown as z.ZodType<RemoteAccessStatus>;
 
 export const RemoteAccessSummarySchema: z.ZodType<RemoteAccessSummary> = z.object({ cloudflare: z.lazy(() => CloudflareSummarySchema), tailscale: z.lazy(() => TailscaleSummarySchema) }).passthrough() as unknown as z.ZodType<RemoteAccessSummary>;
 
@@ -2910,6 +3166,8 @@ export const RoleBlockSchema: z.ZodType<RoleBlock> = z.object({ configured: z.st
 export const RuleIdSchema: z.ZodType<RuleId> = z.enum(["cell_critical", "cell_low", "cell_divergence", "voltage_drop", "temp_spike", "predictive_low"]) as unknown as z.ZodType<RuleId>;
 
 export const ScannedDeviceSchema: z.ZodType<ScannedDevice> = z.object({ mac: z.string(), name: z.string(), rssi: z.null() }).passthrough() as unknown as z.ZodType<ScannedDevice>;
+
+export const ScannedPeripheralSchema: z.ZodType<ScannedPeripheral> = z.object({ address: z.string(), bus: z.string(), category: z.string(), endpoint_count: z.union([z.number(), z.null()]).optional(), endpoints: z.union([z.array(z.string()), z.null()]).optional(), last_reading: z.string(), name: z.string(), rate_hz: z.number(), status: z.string(), type: z.string() }).passthrough() as unknown as z.ZodType<ScannedPeripheral>;
 
 export const ServeModeSchema: z.ZodType<ServeMode> = z.union([z.literal("proxy-protocol"), z.literal("http")]) as unknown as z.ZodType<ServeMode>;
 
@@ -2941,6 +3199,8 @@ export const TailscaleSummarySchema: z.ZodType<TailscaleSummary> = z.object({ st
 
 export const TransitionStateSchema: z.ZodType<TransitionState> = z.enum(["raised", "cleared"]) as unknown as z.ZodType<TransitionState>;
 
+export const UiApplyRequestSchema: z.ZodType<UiApplyRequest> = z.object({ theme: z.union([z.literal("dark"), z.literal("light"), z.null()]).optional() }).passthrough() as unknown as z.ZodType<UiApplyRequest>;
+
 export const VideoAccessSchema: z.ZodType<VideoAccess> = z.object({ encoder: z.union([z.string(), z.null()]), encoder_hw: z.union([z.boolean(), z.null()]), hls_url: z.union([z.string(), z.null()]), pipeline_state: z.union([z.string(), z.null()]), public_hls_url: z.union([z.string(), z.null()]), public_whep_url: z.union([z.string(), z.null()]), reason: z.union([z.string(), z.null()]), recording: z.boolean(), state: z.string(), streams: z.array(z.lazy(() => VideoStreamAccessSchema)), whep_url: z.union([z.string(), z.null()]) }).passthrough() as unknown as z.ZodType<VideoAccess>;
 
 export const VideoCameraRowSchema: z.ZodType<VideoCameraRow> = z.object({ device_path: z.string(), height: z.number(), label: z.string(), type: z.string(), width: z.number() }).passthrough() as unknown as z.ZodType<VideoCameraRow>;
@@ -2968,6 +3228,8 @@ export const VisionCapabilityListSchema: z.ZodType<VisionCapabilityList> = z.obj
 export const VisionCapabilityResolvedSchema: z.ZodType<VisionCapabilityResolved> = z.object({ available: z.boolean(), class: z.union([z.string(), z.null()]), kind: z.lazy(() => ModelKindSchema), model: z.union([z.lazy(() => VisionModelSchema), z.null()]) }).passthrough() as unknown as z.ZodType<VisionCapabilityResolved>;
 
 export const VisionModelSchema: z.ZodType<VisionModel> = z.object({ backend_loaded: z.boolean(), execution: z.lazy(() => ModelExecutionSchema), fps: z.union([z.number(), z.null()]), id: z.string(), is_inference_capable: z.boolean(), kind: z.lazy(() => ModelKindSchema), latency_ms: z.union([z.number(), z.null()]), output_classes: z.array(z.string()) }).passthrough() as unknown as z.ZodType<VisionModel>;
+
+export const WfbApplyRequestSchema: z.ZodType<WfbApplyRequest> = z.object({ channel: z.union([z.number(), z.null()]).optional(), mcs_index: z.union([z.number(), z.null()]).optional(), topology: z.union([z.literal("host_vbus"), z.literal("powered_hub"), z.literal("external_5v"), z.null()]).optional(), tx_power_dbm: z.union([z.number(), z.null()]).optional() }).passthrough() as unknown as z.ZodType<WfbApplyRequest>;
 
 export const WifiClientLegSchema: z.ZodType<WifiClientLeg> = z.object({ connected: z.union([z.boolean(), z.null()]), enabled_on_boot: z.boolean(), ip: z.unknown(), signal: z.unknown(), ssid: z.unknown() }).passthrough() as unknown as z.ZodType<WifiClientLeg>;
 
@@ -3020,6 +3282,8 @@ export const AGENT_ROUTES = {
   getParams: { method: "GET", path: "/api/params", request: null, response: ParamListSchema },
   getParamsByName: { method: "GET", path: "/api/params/{name}", request: null, response: ParamValueSchema },
   postParamsByName: { method: "POST", path: "/api/params/{name}", request: ParamSetRequestSchema, response: ParamSetAnswerSchema },
+  getPeripherals: { method: "GET", path: "/api/peripherals", request: null, response: PeripheralScanSchema },
+  postPeripheralsScan: { method: "POST", path: "/api/peripherals/scan", request: null, response: PeripheralScanSchema },
   getPing: { method: "GET", path: "/api/ping", request: null, response: PingSchema },
   getPlugins: { method: "GET", path: "/api/plugins", request: null, response: PluginListSchema },
   postPluginsCapabilityToken: { method: "POST", path: "/api/plugins/capability-token", request: null, response: PluginCapabilityTokenSchema },
@@ -3077,6 +3341,11 @@ export const AGENT_ROUTES = {
   getV1Clock: { method: "GET", path: "/api/v1/clock", request: null, response: null },
   getV1DashboardSnapshot: { method: "GET", path: "/api/v1/dashboard/snapshot", request: null, response: DashboardSnapshotSchema },
   getV1Diagnostics: { method: "GET", path: "/api/v1/diagnostics", request: null, response: DiagnosticsSnapshotSchema },
+  postV1DisplayCalibrateStart: { method: "POST", path: "/api/v1/display/calibrate/start", request: null, response: CalibrationStartedSchema },
+  getV1DisplayCalibrateStatus: { method: "GET", path: "/api/v1/display/calibrate/status", request: null, response: CalibrationStatusSchema },
+  getV1DisplayPage: { method: "GET", path: "/api/v1/display/page", request: null, response: DisplayPageSchema },
+  postV1DisplayPage: { method: "POST", path: "/api/v1/display/page", request: PageRequestSchema, response: PageRequestedSchema },
+  getV1DisplaySnapshot: { method: "GET", path: "/api/v1/display/snapshot", request: null, response: null },
   getV1FcSetup: { method: "GET", path: "/api/v1/fc-setup", request: null, response: null },
   postV1FcSetupRevert: { method: "POST", path: "/api/v1/fc-setup/revert", request: null, response: null },
   wsV1FcSetupStream: { method: "WS", path: "/api/v1/fc-setup/stream", request: null, response: null },
@@ -3198,6 +3467,10 @@ export const AGENT_ROUTES = {
   getV1NetworkMacAdapters: { method: "GET", path: "/api/v1/network/mac/adapters", request: null, response: MacAdaptersSchema },
   postV1NetworkMacPin: { method: "POST", path: "/api/v1/network/mac/pin", request: MacPinRequestSchema, response: MacPinnedSchema },
   deleteV1NetworkMacByIface: { method: "DELETE", path: "/api/v1/network/mac/{iface}", request: null, response: MacUnpinnedSchema },
+  getV1Peripherals: { method: "GET", path: "/api/v1/peripherals", request: null, response: PeripheralListSchema },
+  getV1PeripheralsByPeripheralId: { method: "GET", path: "/api/v1/peripherals/{peripheral_id}", request: null, response: PeripheralEntrySchema },
+  postV1PeripheralsByPeripheralIdAction: { method: "POST", path: "/api/v1/peripherals/{peripheral_id}/action", request: PeripheralActionRequestSchema, response: PeripheralActionResultSchema },
+  postV1PeripheralsByPeripheralIdConfig: { method: "POST", path: "/api/v1/peripherals/{peripheral_id}/config", request: null, response: null },
   wsV1PilotStream: { method: "WS", path: "/api/v1/pilot/stream", request: null, response: null },
   getV1PluginsCatalog: { method: "GET", path: "/api/v1/plugins/catalog", request: null, response: PluginCatalogSchema },
   getV1RadioAdapters: { method: "GET", path: "/api/v1/radio/adapters", request: null, response: RadioAdaptersBodySchema },
@@ -3207,6 +3480,27 @@ export const AGENT_ROUTES = {
   getV1Sensors: { method: "GET", path: "/api/v1/sensors", request: null, response: null },
   putV1SensorsRig: { method: "PUT", path: "/api/v1/sensors/rig", request: null, response: RigStoredSchema },
   postV1SensorsRigLidar: { method: "POST", path: "/api/v1/sensors/rig/lidar", request: null, response: RigStoredSchema },
+  postV1SetupApply: { method: "POST", path: "/api/v1/setup/apply", request: ApplyRequestSchema, response: ApplyResponseSchema },
+  wsV1SetupCloudflareLogs: { method: "WS", path: "/api/v1/setup/cloudflare/logs", request: null, response: null },
+  getV1SetupCloudflareVerify: { method: "GET", path: "/api/v1/setup/cloudflare/verify", request: null, response: CloudflareVerifyResponseSchema },
+  postV1SetupDisplayCalibrateStart: { method: "POST", path: "/api/v1/setup/display/calibrate/start", request: null, response: SetupActionResultSchema },
+  postV1SetupDisplayInstall: { method: "POST", path: "/api/v1/setup/display/install", request: DisplayInstallRequestSchema, response: DisplayJobSchema },
+  getV1SetupDisplayJobByJobId: { method: "GET", path: "/api/v1/setup/display/job/{job_id}", request: null, response: DisplayJobSchema },
+  getV1SetupDisplayOptions: { method: "GET", path: "/api/v1/setup/display/options", request: null, response: DisplayOptionsResponseSchema },
+  postV1SetupFinish: { method: "POST", path: "/api/v1/setup/finish", request: null, response: SetupAckSchema },
+  getV1SetupHardwareCheck: { method: "GET", path: "/api/v1/setup/hardware-check", request: null, response: HardwareCheckStatusSchema },
+  postV1SetupHardwareCheckRefresh: { method: "POST", path: "/api/v1/setup/hardware-check/refresh", request: null, response: HardwareCheckStatusSchema },
+  getV1SetupNudges: { method: "GET", path: "/api/v1/setup/nudges", request: null, response: AckedNudgesSchema },
+  postV1SetupNudgesByNudgeIdAck: { method: "POST", path: "/api/v1/setup/nudges/{nudge_id}/ack", request: null, response: SetupAckSchema },
+  postV1SetupProfile: { method: "POST", path: "/api/v1/setup/profile", request: ProfileChoiceRequestSchema, response: SetupActionResultSchema },
+  postV1SetupProfileRedetect: { method: "POST", path: "/api/v1/setup/profile/redetect", request: null, response: ProfileSuggestionSchema },
+  postV1SetupReboot: { method: "POST", path: "/api/v1/setup/reboot", request: null, response: SetupActionResultSchema },
+  postV1SetupRemoteAccessCloudflare: { method: "POST", path: "/api/v1/setup/remote-access/cloudflare", request: CloudflareTokenRequestSchema, response: SetupActionResultSchema },
+  postV1SetupReset: { method: "POST", path: "/api/v1/setup/reset", request: null, response: SetupAckSchema },
+  postV1SetupShutdown: { method: "POST", path: "/api/v1/setup/shutdown", request: null, response: SetupActionResultSchema },
+  postV1SetupSkip: { method: "POST", path: "/api/v1/setup/skip", request: null, response: SetupAckSchema },
+  getV1SetupStatus: { method: "GET", path: "/api/v1/setup/status", request: null, response: SetupStatusSchema },
+  postV1SetupStepByStepIdSkip: { method: "POST", path: "/api/v1/setup/step/{step_id}/skip", request: null, response: SetupAckSchema },
   getV1Storage: { method: "GET", path: "/api/v1/storage", request: null, response: null },
   postV1SystemRestartSupervisor: { method: "POST", path: "/api/v1/system/restart-supervisor", request: null, response: SupervisorRestartSchema },
   getV2ObservabilityByUpstreamPath: { method: "GET", path: "/api/v2/observability/{*upstream_path}", request: null, response: null },

@@ -4,7 +4,6 @@
 // a toast renderer anywhere else is never necessary.
 
 import { ApiError } from "../api-fetch";
-import { refusalText } from "../hud/refusal";
 import i18n from "../i18n";
 
 export type ToastKind = "ok" | "err" | "info";
@@ -48,16 +47,12 @@ export const toast = {
 
 /** Surface an unknown error from a mutation as a readable error toast. An
  *  armed refusal (`E_ARMED`: armed, or the arm state unknown because no flight
- *  controller reports it) and a locked swarm mode read as one sentence on every screen; any other refusal
- *  shows the agent's message without the HTTP status number. */
+ *  controller reports it) reads as one sentence on every screen; any other
+ *  refusal shows the agent's message without the HTTP status number. */
 export function toastFromError(err: unknown, fallback = "Something went wrong."): void {
   if (err instanceof ApiError) {
     if (err.code === "E_ARMED") {
       toast.err(i18n.t("common.armedRefused"));
-      return;
-    }
-    if (err.code === "swarm_motion_locked") {
-      toast.err(refusalText(err.code));
       return;
     }
     toast.err(err.message.replace(/^\d+\s/, "").trim() || fallback);

@@ -15,7 +15,7 @@
 // the prompt is up. H and L open the confirm like a tap; neither fires on its
 // own.
 
-import type { ActionResult } from "@/lib/pilot-link";
+import type { PilotActionOutcome } from "@ados/web-shared/pilot-wire.ts";
 import type { FollowPromptAction } from "@ados/web-shared/hud/follow-prompt.ts";
 
 export const FOLLOW_ME_PLUGIN_ID = "com.altnautica.follow-me";
@@ -34,7 +34,7 @@ export interface FollowActionDeps {
   seq: number;
 }
 
-async function write(d: FollowActionDeps, key: string, value: unknown): Promise<ActionResult> {
+async function write(d: FollowActionDeps, key: string, value: unknown): Promise<PilotActionOutcome> {
   try {
     await d.put(FOLLOW_ME_PLUGIN_ID, key, value);
     return { ok: true };
@@ -44,7 +44,7 @@ async function write(d: FollowActionDeps, key: string, value: unknown): Promise<
 }
 
 /** Run one prompt action through its transport. Never rejects. */
-export async function runFollowAction(action: FollowPromptAction, d: FollowActionDeps): Promise<ActionResult> {
+export async function runFollowAction(action: FollowPromptAction, d: FollowActionDeps): Promise<PilotActionOutcome> {
   switch (action) {
     case "confirm":
       await d.confirm();

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { COMMAND_TIMEOUT_MS, CommandTimeoutError, sendCommand } from "@/lib/api";
-import type { ActionResult } from "@/lib/pilot-link";
+import type { PilotActionOutcome } from "@ados/web-shared/pilot-wire.ts";
 import { bypassesBusy, executeSkill, isSkillBusy, requestSkill, useSkillBusyStore } from "@/lib/skill-runner";
 import { forgetCommandedModes } from "@/lib/fc-failsafe";
 import { BUILTIN_SKILL_BY_ID, resolveSkillState, type Skill, type SkillContext } from "@/lib/skills";
@@ -14,11 +14,11 @@ import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 const ctxNow = vi.hoisted(() => ({ ctx: { fcConnected: true, live: true, armed: true } as SkillContext }));
 vi.mock("@/hooks/use-skill-context", () => ({ skillContextNow: () => ctxNow.ctx }));
 
-const actions = vi.hoisted(() => [] as { name: string; args?: Record<string, unknown>; answer: (r: ActionResult) => void }[]);
+const actions = vi.hoisted(() => [] as { name: string; args?: Record<string, unknown>; answer: (r: PilotActionOutcome) => void }[]);
 vi.mock("@/lib/pilot-link", () => ({
   // The app's TypeScript lib predates Promise.withResolvers.
   sendPilotAction: (name: string, args?: Record<string, unknown>) =>
-    new Promise<ActionResult>((answer) => actions.push({ name, args, answer })),
+    new Promise<PilotActionOutcome>((answer) => actions.push({ name, args, answer })),
 }));
 const B = BUILTIN_SKILL_BY_ID;
 const pilotCtx: SkillContext = {

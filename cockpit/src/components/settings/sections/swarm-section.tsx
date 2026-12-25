@@ -1,7 +1,8 @@
 // Swarm: the node's swarm participation, mode, default formation, spacing and
 // the return height each slot gets.
 // The onboard swarm runtime reads these live and commands the flight
-// controller while enabled, so turning it on asks first. Plain config-leaf
+// controller while enabled, so turning it on and picking a mode that moves the
+// aircraft ask first. Plain config-leaf
 // writes.
 
 import { useTranslation } from "react-i18next";
@@ -13,12 +14,9 @@ import {
   FORMATION_LABEL,
   SWARM_KEYS,
   SWARM_MODES,
-  swarmModeLocked,
   toFormation,
   toSwarmMode,
-  type SwarmMode,
 } from "@ados/web-shared/settings/swarm.ts";
-import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import type { AgentConfig } from "@ados/web-shared/api/types.ts";
 
 import { LeafNumberRow, SectionGroup } from "./section-kit";
@@ -37,8 +35,6 @@ export function SwarmSection() {
   const formation = toFormation(swarm.default_formation);
   const mode = toSwarmMode(swarm.mode);
   const returns = swarm.return_heights ?? {};
-  const isLocked = (m: SwarmMode) => swarmModeLocked(m, swarm.experimental_motion);
-  const modeSummary = mode ? t(`settingsMore.swarm.mode.${mode}Desc`) : t("settingsMore.swarm.mode.hint");
 
   return (
     <div className="flex flex-col gap-[0.8rem]">
@@ -58,16 +54,12 @@ export function SwarmSection() {
       <SectionGroup>
         <SelectSettingRow<string>
           title={t("settingsMore.swarm.mode.title")}
-          summary={SWARM_MODES.some(isLocked) ? `${mode && isLocked(mode) ? "" : `${modeSummary} `}${specText("refusal.swarm_motion_locked")}` : modeSummary}
+          summary={mode ? t(`settingsMore.swarm.mode.${mode}Desc`) : t("settingsMore.swarm.mode.hint")}
           options={SWARM_MODES}
           value={mode ?? ""}
           optionLabel={(o) => {
             const m = toSwarmMode(o);
             return m ? t(`settingsMore.swarm.mode.${m}`) : t("settings.shared.unknown");
-          }}
-          optionEnabled={(o) => {
-            const m = toSwarmMode(o);
-            return m !== null && !isLocked(m);
           }}
           onSelect={(o) => {
             if (o !== mode) void save(SWARM_KEYS.mode, o);

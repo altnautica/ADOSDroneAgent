@@ -26,21 +26,12 @@ export const SWARM_KEYS = {
 export type SwarmMode = "hold" | "flocking" | "formation";
 export const SWARM_MODES: readonly SwarmMode[] = ["hold", "flocking", "formation"];
 
-/** Whether the node refuses `mode`: flocking and formation run only while
- *  `swarm.experimental_motion` is on (a stored one then runs as hold). A flag
- *  that was not read counts as off. */
-export function swarmModeLocked(mode: SwarmMode, experimentalMotion: boolean | undefined): boolean {
-  return mode !== "hold" && experimentalMotion !== true;
-}
-
 /** The swarm block's operator fields (`swarm.*` in the agent config). Gains
  *  are integer percentages (40 means 0.40); radii are whole metres. Every
  *  bound comes from the config schema. */
 export interface SwarmBlock {
   enabled?: boolean;
   mode?: SwarmMode;
-  /** Unlocks the modes that move the aircraft (off by default). */
-  experimental_motion?: boolean;
   default_formation?: Formation;
   default_spacing?: number;
   flock?: {

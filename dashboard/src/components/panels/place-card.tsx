@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { choosePlace, type PlaceCardModel } from "@/lib/place-card";
-import type { ActionResult } from "@/lib/pilot-action";
+import type { PilotActionOutcome } from "@ados/web-shared/pilot-wire.ts";
 import { cn } from "@ados/web-shared/ui/cn.ts";
 
 const REPORT_TONE = {
@@ -17,7 +17,7 @@ const REPORT_TONE = {
 
 export interface PlaceCardProps {
   card: PlaceCardModel;
-  send: (action: string) => Promise<ActionResult>;
+  send: (action: string) => Promise<PilotActionOutcome>;
 }
 
 export function PlaceCard({ card, send }: PlaceCardProps) {

@@ -831,7 +831,6 @@
     "refusal.setup_unavailable": "Setup is not available",
     "refusal.skill_not_started": "The skill did not start",
     "refusal.sticks_not_moved": "Move the sticks to their ends",
-    "refusal.swarm_motion_locked": "Formation and flocking are locked while experimental; the swarm holds position",
     "refusal.takeoff_timeout": "Takeoff did not reach the target height",
     "refusal.tuning": "Tuning flight in progress",
     "refusal.tuning_pending": "Tuning result still pending",

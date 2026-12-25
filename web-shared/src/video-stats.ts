@@ -1,4 +1,6 @@
-// Receiver-side video counters: the WebRTC `inbound-rtp` video entry from
+// Receiver-side video counters, read the same way on every web surface (byte
+// copy in Mission Control, gated by the master scripts/check-cockpit-spec.sh,
+// so this module has no imports): the WebRTC `inbound-rtp` video entry from
 // `RTCPeerConnection.getStats()` and the frames the element presented
 // (`requestVideoFrameCallback`'s `presentedFrames`), sampled once a second.
 // Two samples give the rates a stall is diagnosed by: frames received,
@@ -54,7 +56,11 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 
 /** The video receiver's counters, or null before the receiver exists. */
 export async function readInboundVideo(pc: Pick<RTCPeerConnection, "getStats">): Promise<InboundVideoCounters | null> {
-  const report = await pc.getStats();
+  return inboundVideoCounters(await pc.getStats());
+}
+
+/** The same counters from a stats report already in hand. */
+export function inboundVideoCounters(report: RTCStatsReport): InboundVideoCounters | null {
   let found: InboundVideoCounters | null = null;
   report.forEach((entry: Record<string, unknown>) => {
     if (found || entry.type !== "inbound-rtp" || (entry.kind ?? entry.mediaType) !== "video") return;

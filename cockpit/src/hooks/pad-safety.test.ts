@@ -10,7 +10,7 @@ import { PadRouter, type PadRoute } from "@/hooks/pad-router";
 import { registerCockpitActions } from "@/lib/cockpit-actions";
 import { BUTTON_INDEX, DEFAULT_BINDINGS, STOP_HOLD_MS, type ControlId, type PadBinding } from "@/lib/pad/ds4-map";
 import type { EngineContext } from "@/lib/pad/gesture-engine";
-import type { ActionResult } from "@/lib/pilot-link";
+import type { PilotActionOutcome } from "@ados/web-shared/pilot-wire.ts";
 import { runSkillAction, useSkillBusyStore } from "@/lib/skill-runner";
 import { BUILTIN_SKILLS, skillActionId, type SkillContext } from "@/lib/skills";
 import type { NavCommand } from "@/nav/navigator";
@@ -32,7 +32,7 @@ const sent = vi.hoisted(() => [] as string[]);
 vi.mock("@/lib/pilot-link", () => ({
   sendPilotAction: (name: string) => {
     sent.push(name);
-    return new Promise<ActionResult>(() => {});
+    return new Promise<PilotActionOutcome>(() => {});
   },
 }));
 

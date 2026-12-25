@@ -1,7 +1,6 @@
 // The hardware check on the System screen: every probed item from the setup
 // status (required first), its state word and the fix hint for anything not
-// ok, plus a Rescan (`POST /api/v1/setup/hardware-check/refresh`, residual
-// Python; a 501 is reported as a toast, not hidden).
+// ok, plus a Rescan (`POST /api/v1/setup/hardware-check/refresh`).
 
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";

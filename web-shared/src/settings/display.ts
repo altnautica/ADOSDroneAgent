@@ -1,6 +1,6 @@
 // The Display settings page: the kiosk display overlays the board's HAL
-// profile declares and which one is active (`GET /api/v1/setup/display/options`,
-// residual Python). Read-only: installing an overlay is an installer job.
+// profile declares and which one is active (`GET /api/v1/setup/display/options`).
+// Read-only: installing an overlay is an installer job.
 
 export interface DisplayOption {
   id: string;

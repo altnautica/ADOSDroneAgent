@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ActionButton, EmptyNote } from "@/components/ui/data";
+import { ActionButton } from "@/components/ui/data";
 import { Dialog } from "@/components/ui/dialog";
 import { GuardedButton } from "@/components/ui/guarded-button";
 import { NumberSettingRow } from "@/components/ui/number-setting-row";
@@ -37,11 +37,6 @@ export function ArmedConfirmDialog({ onResult }: { onResult: (ok: boolean) => vo
       {t("cockpit.settingsSections.armedBody")}
     </Dialog>
   );
-}
-
-export function ResidualMissingNote() {
-  const { t } = useTranslation();
-  return <EmptyNote>{t("cockpit.settingsSections.residualMissing")}</EmptyNote>;
 }
 
 /** A titled group of rows inside a section page. */

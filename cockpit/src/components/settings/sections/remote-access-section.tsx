@@ -11,7 +11,7 @@ import { SettingRow } from "@/components/ui/setting-row";
 import { SlideToConfirm } from "@/components/ui/slide-to-confirm";
 import { ApiError, apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import type { TailscaleStatus } from "@ados/web-shared/agent-api.generated.ts";
-import { toast } from "@ados/web-shared/api/toast.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import "@ados/web-shared/i18n.ts";
 import {
   TAILSCALE_ADMIN_DNS_URL,
@@ -30,7 +30,6 @@ import {
 } from "@ados/web-shared/settings/remote-access.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 import { SectionGroup, SlideConfirmDialog } from "./section-kit";
-import { toastActionError } from "./section-hooks";
 
 const INPUT_CLASS =
   "touch-target w-[clamp(7.5rem,40%,14rem)] rounded-md border border-border bg-input px-[0.6rem] text-[0.9rem] text-surface-foreground focus:border-primary focus:outline-none";
@@ -99,7 +98,7 @@ function TailscaleGroup() {
       setOverride(await action());
     } catch (err) {
       if (err instanceof ApiError && err.status === 412) setHttpsAdmin(httpsAdminUrl(err.body));
-      toastActionError(err, t("remoteAccess.tailscale.failed"));
+      toastFromError(err, t("remoteAccess.tailscale.failed"));
     } finally {
       setBusy(false);
       status.refresh();
@@ -304,7 +303,7 @@ function TunnelTokenGroup() {
         toast.err(res?.message || t("settings.shared.cfTokenRejected"));
       }
     } catch (err) {
-      toastActionError(err, t("cockpit.settingsSections.residualMissing"));
+      toastFromError(err);
     } finally {
       setBusy(false);
     }

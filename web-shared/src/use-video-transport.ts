@@ -1,8 +1,10 @@
-// React binding for the shared video policy: one transport per mounted
-// `<video>`, re-created when the leg URLs, the order or `reconnectKey` change.
+// React binding for the shared video policy on a page the agent serves: one
+// transport per mounted `<video>`, re-created when the leg URLs, the order or
+// `reconnectKey` change.
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 
+import { agentVideoParts } from "./agent-video";
 import type { VideoStats } from "./video-stats";
 import {
   createVideoTransport,
@@ -48,6 +50,7 @@ export function useVideoTransport(
     const video = videoRef.current;
     if (!enabled || !video) return;
     const transport = createVideoTransport({
+      ...agentVideoParts,
       order: orderKey.split(",").filter(Boolean) as TransportKind[],
       whepUrl,
       hlsUrl,

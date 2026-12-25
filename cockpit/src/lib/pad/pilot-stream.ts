@@ -7,7 +7,7 @@
 // (centred or pinned at full) keeps streaming.
 
 import { STALE_SAMPLE_MS } from "@/lib/pad/ds4-map";
-import type { PilotAxes } from "@/lib/pilot-link";
+import type { PilotAxes } from "@ados/web-shared/pilot-wire.ts";
 
 export type StopReason = "disabled" | "disconnected" | "hidden" | "away" | "stale";
 

@@ -82,7 +82,6 @@ export function SelectSettingRow<T extends string>({
   options,
   value,
   optionLabel = (o) => o,
-  optionEnabled = () => true,
   onSelect,
   enabled = true,
   configKey,
@@ -92,8 +91,6 @@ export function SelectSettingRow<T extends string>({
   options: readonly T[];
   value: T;
   optionLabel?: (option: T) => string;
-  /** False lists an option that cannot be picked. */
-  optionEnabled?: (option: T) => boolean;
   onSelect: (option: T) => void;
   enabled?: boolean;
   configKey?: string;
@@ -127,7 +124,6 @@ export function SelectSettingRow<T extends string>({
           items={options.map((o) => ({
             label: optionLabel(o),
             icon: o === value ? Check : undefined,
-            enabled: optionEnabled(o),
             onSelect: () => onSelect(o),
           }))}
         />

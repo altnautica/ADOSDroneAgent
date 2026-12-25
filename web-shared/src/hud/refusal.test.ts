@@ -30,7 +30,6 @@ describe("refusal text", () => {
       "operator_hold",
       "person_near",
       "aircraft_near",
-      "swarm_motion_locked",
     ]) {
       expect(refusalText(code)).not.toBe(code);
       expect(refusalText(code)).not.toMatch(/_|^Refused/);

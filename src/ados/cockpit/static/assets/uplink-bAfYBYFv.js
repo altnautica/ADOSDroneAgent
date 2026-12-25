@@ -1,1 +1,0 @@
-import{$a as e,eo as t}from"./index-BROk8Hwh.js";function n(){return t(`/api/v1/ground-station/network`)}function r(n){return t(`/api/v1/ground-station/network/priority`,{method:`PUT`,timeoutMs:e,body:{priority:n}})}function i(n){return t(`/api/v1/ground-station/network/share_uplink`,{method:`PUT`,timeoutMs:e,body:{enabled:n}})}export{i as n,r,n as t};

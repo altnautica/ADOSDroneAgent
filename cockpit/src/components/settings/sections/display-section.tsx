@@ -1,5 +1,5 @@
 // Display: the kiosk's switches, then the display overlays this board supports
-// and the active one (`GET /api/v1/setup/display/options`, residual Python).
+// and the active one (`GET /api/v1/setup/display/options`).
 // The overlays are read-only: installing one edits the boot config and is an
 // installer job.
 
@@ -20,7 +20,7 @@ import "@ados/web-shared/i18n.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
 import { KioskSettings } from "@/components/settings/kiosk-settings";
 
-import { ResidualMissingNote, SectionGroup } from "./section-kit";
+import { SectionGroup } from "./section-kit";
 
 export function DisplaySection() {
   return (
@@ -42,7 +42,6 @@ function DisplayOverlays() {
   );
 
   if (!opts.ready) return <EmptyNote>{t("settings.display.loading")}</EmptyNote>;
-  if (opts.status === 501 && opts.data == null) return <ResidualMissingNote />;
   if (opts.data == null) return <ErrorNote onRetry={opts.refresh}>{t("io.display.readFailed")}</ErrorNote>;
 
   const rows = displayRows(opts.data);

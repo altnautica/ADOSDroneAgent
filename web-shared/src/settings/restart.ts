@@ -8,7 +8,6 @@ import i18n from "../i18n";
 /** The word for each service a setting can name. Services that do one job on
  *  different kinds of node share a word. */
 export const SERVICE_KEY = {
-  "ados-api": "settings.restart.service.api",
   "ados-batman": "settings.restart.service.mesh",
   "ados-clock": "settings.restart.service.clock",
   "ados-gnss": "settings.restart.service.gnss",

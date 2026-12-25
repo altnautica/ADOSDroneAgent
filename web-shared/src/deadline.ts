@@ -1,6 +1,7 @@
 // A request with a deadline: a node that goes silent mid-request fails the
 // request instead of holding its caller (a poll, a dial, a ticket mint) until
-// the browser gives up.
+// the browser gives up. No imports: Mission Control carries a byte copy for the
+// shared WHEP session.
 
 /** Run `request` with a signal that aborts when `outer` does, or after `ms`
  *  with a `TimeoutError`. The deadline covers everything `request` awaits. */

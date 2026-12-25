@@ -1,1 +1,0 @@
-import{$a as e,eo as t}from"./index-BROk8Hwh.js";function n(){return t(`/api/wfb`)}function r(n){return t(`/api/video/config`,{method:`POST`,timeoutMs:e,body:n})}function i(n){return t(`/api/wfb/tx-power`,{method:`PUT`,timeoutMs:e,body:{tx_power_dbm:n}})}export{r as n,i as r,n as t};

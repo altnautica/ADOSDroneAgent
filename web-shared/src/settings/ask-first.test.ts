@@ -31,6 +31,11 @@ describe("questions before a risky write", () => {
     expect(askFirst("mavlink.source", "udp")?.body).toContain("UDP");
   });
 
+  it("asks before a swarm mode that moves the aircraft, and holds without asking", () => {
+    for (const mode of ["flocking", "formation"]) expect(askFirst("swarm.mode", mode)?.action, mode).toBe("Change mode");
+    expect(askFirst("swarm.mode", "hold")).toBeNull();
+  });
+
   it("asks nothing for an ordinary setting", () => {
     expect(askFirst("video.camera.hflip", true)).toBeNull();
     expect(askFirst("battery.low_cell_mv", 3400)).toBeNull();
@@ -39,7 +44,7 @@ describe("questions before a risky write", () => {
   it("asks only about keys the agent has", () => {
     for (const key of [
       "video.wfb.fleet_id", "video.wfb.band", "mavlink.source", "swarm.separation.radius_m", "swarm.separation.hard_m", "agent.profile",
-      "ground_station.role", "swarm.enabled", "network.mac_pin.apply_live_allowed", "video.usb_recovery.allow_ppps", "mavlink.ws_proxy_enforce_auth",
+      "ground_station.role", "swarm.enabled", "swarm.mode", "network.mac_pin.apply_live_allowed", "video.usb_recovery.allow_ppps", "mavlink.ws_proxy_enforce_auth",
       "security.hmac_enabled", "security.setup_token_required", "mcp.token_accept_enabled", "ground_station.kiosk.enabled",
       "discovery.mdns_enabled", "network.hotspot.enabled",
     ]) {

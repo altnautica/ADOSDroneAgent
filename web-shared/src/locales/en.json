@@ -1110,7 +1110,6 @@
       "done": "Restarted. The new settings are in use.",
       "failed": "The restart did not work. The settings are saved and apply at the next start.",
       "service": {
-        "api": "setup",
         "clock": "clock",
         "extensions": "extensions",
         "gnss": "GNSS",
@@ -1236,7 +1235,10 @@
         "flocking": "Flocking",
         "flockingDesc": "Moves together with the drones it hears.",
         "formation": "Formation",
-        "formationDesc": "Keeps its place in the default formation."
+        "formationDesc": "Keeps its place in the default formation.",
+        "confirmTitle": "Change the swarm mode?",
+        "confirmBody": "Within a few seconds the aircraft starts moving with the swarm whenever it takes part, is armed, in Guided mode and hears another drone.",
+        "confirmAction": "Change mode"
       },
       "separation": {
         "title": "Distance to other aircraft",
@@ -2572,7 +2574,6 @@
       "countPoll": "{{count}} polled"
     },
     "peripherals": {
-      "residualAbsent": "This node's peripheral service is not running, so there is no peripheral list.",
       "unavailable": "Could not read the peripherals.",
       "state": {
         "connected": "Connected",
@@ -2623,7 +2624,6 @@
       "heading": "Agent settings",
       "loading": "Loading…",
       "notOnProfile": "This section does not apply to this node.",
-      "residualMissing": "This action needs the setup service, which is not running on this node.",
       "saved": "Saved.",
       "saveFailed": "Could not save: {{error}}",
       "apply": "Apply",

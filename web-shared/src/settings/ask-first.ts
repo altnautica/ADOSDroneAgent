@@ -14,8 +14,8 @@ export interface Question {
 
 const t = i18n.t.bind(i18n);
 
-/** Asked for any new value. */
-const ON_CHANGE: Readonly<Record<string, (next: string) => Question>> = {
+/** Asked for a new value, by the value where it matters. */
+const ON_CHANGE: Readonly<Record<string, (next: string) => Question | null>> = {
   "video.wfb.fleet_id": () => ({
     title: t("settings.radio.fleetIdConfirmTitle"),
     body: t("settings.radio.fleetIdConfirmBody"),
@@ -30,6 +30,15 @@ const ON_CHANGE: Readonly<Record<string, (next: string) => Question>> = {
     title: t("settings.mavlink.sourceConfirmTitle"),
     body: t("settings.mavlink.sourceConfirmBody", { source: t(SOURCE_LABEL[toSource(next)].labelKey) }),
   }),
+  // Holding moves nothing, so it is never questioned.
+  "swarm.mode": (next) =>
+    next === "hold"
+      ? null
+      : {
+          title: t("settingsMore.swarm.mode.confirmTitle"),
+          body: t("settingsMore.swarm.mode.confirmBody"),
+          action: t("settingsMore.swarm.mode.confirmAction"),
+        },
   "swarm.separation.radius_m": separation,
   "swarm.separation.hard_m": separation,
   "agent.profile": profile,

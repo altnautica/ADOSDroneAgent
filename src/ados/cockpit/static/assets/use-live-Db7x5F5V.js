@@ -1,0 +1,1 @@
+import{Ua as e}from"./index-tB9n3gC9.js";function t(t,n){return e(1e3)-t.dataUpdatedAt<=2*n?t.data:null}export{t};

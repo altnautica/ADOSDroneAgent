@@ -1,9 +1,8 @@
 // Hooks and helpers shared by the agent settings sections: a config leaf
 // reader and a checked single-leaf writer (toasts the outcome, refreshes the
 // shared config snapshot), guarded single-leaf writes, the question asked
-// before a risky change, the armed-override
-// confirm fed to `withArmedRetry`, and the residual-route error helpers. The
-// components they pair with live in `section-kit.tsx`.
+// before a risky change, and the armed-override confirm fed to
+// `withArmedRetry`. The components they pair with live in `section-kit.tsx`.
 
 import { createElement, useCallback, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,8 +14,7 @@ import { stepLeafChange, type LeafChange } from "@ados/web-shared/settings/guard
 import { getAtPath } from "@/lib/settings-schema";
 import { noteSaved, useConfigStore, useConfigSubscription } from "@/stores/config-store";
 import { putConfigChecked } from "@ados/web-shared/api/apply-actions.ts";
-import { ApiError } from "@ados/web-shared/api-fetch.ts";
-import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
+import { toast } from "@ados/web-shared/api/toast.ts";
 import "@ados/web-shared/i18n.ts";
 
 /** The shared `/api/config` snapshot plus a typed leaf getter. */
@@ -140,17 +138,6 @@ export function useAskedLeaf() {
     [ask, write],
   );
   return { save, busy, dialog };
-}
-
-/** True for the answer a residual (py) route gives when the setup service is absent. */
-export function isResidualMissing(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 501;
-}
-
-/** Toast an action error, naming the absent setup service on a 501. */
-export function toastActionError(err: unknown, residualMessage: string): void {
-  if (isResidualMissing(err)) toast.err(residualMessage);
-  else toastFromError(err);
 }
 
 /** Guarded single-leaf writes. `request(change, guarded)` writes an unguarded

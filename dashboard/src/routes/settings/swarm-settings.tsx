@@ -16,10 +16,8 @@ import {
   SWARM_MODES,
   returnOrderOk,
   separationOrderOk,
-  swarmModeLocked,
   type SwarmBlock,
 } from "@ados/web-shared/settings/swarm.ts";
-import { specText } from "@ados/web-shared/hud/spec-text.ts";
 import { CardGrid } from "@ados/web-shared/ui/card-grid.tsx";
 
 function SwarmSection() {
@@ -35,19 +33,14 @@ function SwarmSection() {
     [t],
   );
   const swarm = config.data?.swarm as SwarmBlock | undefined;
-  const experimentalMotion = swarm?.experimental_motion;
   const modeOptions = useMemo(
     () =>
-      SWARM_MODES.map((value) => {
-        const disabled = swarmModeLocked(value, experimentalMotion);
-        return {
-          value,
-          label: t(`settingsMore.swarm.mode.${value}`),
-          description: disabled ? specText("refusal.swarm_motion_locked") : t(`settingsMore.swarm.mode.${value}Desc`),
-          disabled,
-        };
-      }),
-    [t, experimentalMotion],
+      SWARM_MODES.map((value) => ({
+        value,
+        label: t(`settingsMore.swarm.mode.${value}`),
+        description: t(`settingsMore.swarm.mode.${value}Desc`),
+      })),
+    [t],
   );
 
   if (!swarm) {

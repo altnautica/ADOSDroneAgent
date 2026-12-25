@@ -1,11 +1,16 @@
 // The WHEP receiver's jitter-buffer floor, chosen from what the receiver
-// measures.
+// measures. The one controller every web surface runs (byte copy in Mission
+// Control, gated by the master scripts/check-cockpit-spec.sh).
 //
 // `RTCRtpReceiver.jitterBufferTarget` is a floor under the browser's own
-// adaptive buffer: 0 (or unset) leaves the adaptive buffer alone, which on a
-// clean link holds about 15 ms. A session therefore starts with no floor, the
-// lowest delay the link allows, and this controller moves the floor one rung
-// of a coarse ladder at a time, once a second on the transport's stats poll:
+// adaptive buffer: 0 (or unset) leaves the adaptive buffer alone, and no value
+// makes it shallower than the browser wants. In a Chromium loopback the
+// adaptive buffer held 9 to 15 ms, with and without 40 ms of added frame
+// jitter, and a 100 ms floor held 82 ms (`scripts/measure-jitter-buffer.mjs` in
+// Mission Control, which also measures a node's own stream). A session
+// therefore starts with no floor, the lowest delay the link allows, and this
+// controller moves the floor one rung of a coarse ladder at a time, once a
+// second on the surface's stats poll:
 // - Up on observed harm: a freeze the decoder reported, RTP interarrival
 //   jitter above a frame period, or packet loss above 2 %. A buffer shorter
 //   than the recovery interval turns recoverable loss into a visible freeze,
@@ -184,22 +189,45 @@ export function jitterSampleBetween(prev: InboundVideoCounters, cur: InboundVide
   };
 }
 
-/** A counter reader for one WHEP session that also runs the controller on
- *  every reading, retuning the receiver when the decision changes the depth. */
+/** The controller running on one connection, stepped with each reading of its
+ *  counters. */
+export class JitterTuner {
+  private state = initialJitterState();
+  private prev: InboundVideoCounters | null = null;
+  private taken = 0;
+
+  constructor(
+    private readonly pc: Pick<RTCPeerConnection, "getReceivers">,
+    private readonly now: () => number = () => performance.now(),
+  ) {}
+
+  /** The floor the receiver last took, in ms: 0 until a step, and always on a
+   *  browser with neither knob. */
+  get floorMs(): number {
+    return this.taken;
+  }
+
+  /** Judge one reading, retuning the receiver when the depth changes. */
+  step(cur: InboundVideoCounters | null): void {
+    if (this.prev && cur) {
+      const decision = nextJitterTarget(this.state, jitterSampleBetween(this.prev, cur, this.now()));
+      this.state = decision;
+      if (decision.changed) this.taken = applyJitterTarget(this.pc, decision.targetMs) > 0 ? decision.targetMs : 0;
+    }
+    this.prev = cur;
+  }
+}
+
+/** A counter reader for one WHEP session that also steps its controller on
+ *  every reading. */
 export function jitterTunedReader(
   pc: Pick<RTCPeerConnection, "getStats" | "getReceivers">,
-  now: () => number = () => performance.now(),
+  now?: () => number,
 ): () => Promise<InboundVideoCounters | null> {
-  let state = initialJitterState();
-  let prev: InboundVideoCounters | null = null;
+  const tuner = new JitterTuner(pc, now);
   return async () => {
     const cur = await readInboundVideo(pc);
-    if (prev && cur) {
-      const decision = nextJitterTarget(state, jitterSampleBetween(prev, cur, now()));
-      state = decision;
-      if (decision.changed) applyJitterTarget(pc, decision.targetMs);
-    }
-    prev = cur;
+    tuner.step(cur);
     return cur;
   };
 }

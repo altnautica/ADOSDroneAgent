@@ -1,6 +1,6 @@
 // Profile: the node profile and ground-station role, plus a hardware
 // re-detect. Apply posts the profile slice to the batch apply endpoint
-// (residual Python) behind a slide; an armed refusal asks again with the
+// behind a slide; an armed refusal asks again with the
 // armed-override slide and retries with `force`. A successful switch drops the
 // cached profile so tabs and home re-resolve.
 
@@ -27,12 +27,12 @@ import { apiFetch, SLOW_TIMEOUT_MS } from "@ados/web-shared/api-fetch.ts";
 import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { postApply, profileChangeNoteKeys, profileFromStatus } from "@ados/web-shared/api/apply-actions.ts";
 import { withArmedRetry } from "@ados/web-shared/api/armed-retry.ts";
-import { toast } from "@ados/web-shared/api/toast.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import "@ados/web-shared/i18n.ts";
 import { invalidateProfile, useNodeIdentity } from "@ados/web-shared/use-profile.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
-import { ApplyBar, ResidualMissingNote, SectionGroup, SlideConfirmDialog } from "./section-kit";
-import { toastActionError, useArmedConfirm } from "./section-hooks";
+import { ApplyBar, SectionGroup, SlideConfirmDialog } from "./section-kit";
+import { useArmedConfirm } from "./section-hooks";
 
 export function ProfileSection() {
   const { t } = useTranslation();
@@ -64,13 +64,11 @@ export function ProfileSection() {
   const dirty = known && profileDirty(draft, { profile: initialProfile, role: initialRole });
   useDirtyGuard(dirty || busy, "settings:profile");
 
-  const residual = t("cockpit.settingsSections.residualMissing");
-
   const redetect = () => {
     setRedetecting(true);
     apiFetch("/api/v1/setup/profile/redetect", { method: "POST", timeoutMs: SLOW_TIMEOUT_MS })
       .then(() => toast.ok(t("settings.profile.redetectOk")))
-      .catch((err: unknown) => toastActionError(err, residual))
+      .catch((err: unknown) => toastFromError(err))
       .finally(() => {
         setRedetecting(false);
         setup.refresh();
@@ -90,7 +88,7 @@ export function ProfileSection() {
         toast.err(verdict.message ?? t("settings.shared.applyFailed"));
       }
     } catch (err) {
-      toastActionError(err, residual);
+      toastFromError(err);
     } finally {
       setBusy(false);
       setup.refresh();
@@ -111,7 +109,6 @@ export function ProfileSection() {
           }
           hint={setup.data ? t(PROFILE_SOURCE_KEY[setup.data.profile_source]) : undefined}
         />
-        {setup.status === 501 ? <ResidualMissingNote /> : null}
         <div className="px-[0.75rem]">
           <ActionButton
             label={redetecting ? t("settings.profile.detecting") : t("settings.profile.redetect")}

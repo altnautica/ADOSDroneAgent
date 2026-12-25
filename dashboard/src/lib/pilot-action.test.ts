@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ACTION_TIMEOUT_MS, PILOT_HB_MS, PilotActionLink, REDIAL_MS, type SocketLike } from "@/lib/pilot-action";
+import { PilotActionLink, REDIAL_MS, type SocketLike } from "@/lib/pilot-action";
+import { PILOT_ACTION_TIMEOUT_MS, PILOT_HB_MS } from "@ados/web-shared/pilot-wire.ts";
 
 class FakeSocket implements SocketLike {
   readyState = 0;
+  bufferedAmount = 0;
   sent: Record<string, unknown>[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: unknown }) => void) | null = null;
@@ -101,13 +103,13 @@ describe("the dashboard's pilot actions", () => {
     const r = link.send("land");
     await settle();
     sockets[0].open();
-    await vi.advanceTimersByTimeAsync(ACTION_TIMEOUT_MS + 1);
+    await vi.advanceTimersByTimeAsync(PILOT_ACTION_TIMEOUT_MS + 1);
     expect(await r).toEqual({ ok: false, err: "no response" });
   });
 
   it("reports no link when the stream never opens", async () => {
     const r = link.send("rth");
-    await vi.advanceTimersByTimeAsync(ACTION_TIMEOUT_MS + 1);
+    await vi.advanceTimersByTimeAsync(PILOT_ACTION_TIMEOUT_MS + 1);
     expect(await r).toEqual({ ok: false, err: "no pilot link" });
   });
 

@@ -16,8 +16,4 @@ describe("a failed read never shows the empty state", () => {
     expect(src).toMatch(errorBranch);
     expect(src).toMatch(guard);
   });
-
-  it("peripherals 501 reads as the absent service", () => {
-    expect(read("routes/peripherals-route.tsx")).toMatch(/status === 501\s*\? t\("cockpit\.peripherals\.residualAbsent"\)/);
-  });
 });

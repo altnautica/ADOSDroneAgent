@@ -28,9 +28,16 @@ export {
   type VideoTransportOptions,
   type VideoTransportSnapshot,
 } from "./video-transport";
-export { defaultDialer, defaultFrameWatcher } from "./video-transport-browser";
+export { agentVideoParts } from "./agent-video";
 export { useVideoTransport, type UseVideoTransportOptions } from "./use-video-transport";
-export { readInboundVideo, videoStatsBetween, type InboundVideoCounters, type VideoStats, type VideoStatsSample } from "./video-stats";
+export {
+  inboundVideoCounters,
+  readInboundVideo,
+  videoStatsBetween,
+  type InboundVideoCounters,
+  type VideoStats,
+  type VideoStatsSample,
+} from "./video-stats";
 export {
   HERO_LEASE_S,
   HERO_RELEASE_GRACE_MS,

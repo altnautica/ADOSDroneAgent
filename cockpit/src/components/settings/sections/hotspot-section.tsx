@@ -2,7 +2,7 @@
 // joined it, so it waits behind a slide. Turning it on takes over the Wi-Fi
 // radio, so while a Wi-Fi client link is up, or not read yet, it waits too;
 // with no client link it commits at once. Writes go through the batch apply
-// endpoint (residual Python); a refused or failed write puts the switch back.
+// endpoint; a refused or failed write puts the switch back.
 
 import { useCallback, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -15,14 +15,13 @@ import { apiFetch } from "@ados/web-shared/api-fetch.ts";
 import type { SetupStatus } from "@ados/web-shared/agent-api.generated.ts";
 import { postApply } from "@ados/web-shared/api/apply-actions.ts";
 import { hotspotSharesRadio, resolveHotspotSsid } from "@ados/web-shared/api/hotspot.ts";
-import { toast } from "@ados/web-shared/api/toast.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import { getGsNetwork } from "@ados/web-shared/api/uplink.ts";
 import { getWifiStatus } from "@ados/web-shared/api/wifi.ts";
 import "@ados/web-shared/i18n.ts";
 import { useProfile } from "@ados/web-shared/use-profile.ts";
 import { useResource } from "@ados/web-shared/use-resource.ts";
-import { ResidualMissingNote, SectionGroup, SlideConfirmDialog } from "./section-kit";
-import { toastActionError } from "./section-hooks";
+import { SectionGroup, SlideConfirmDialog } from "./section-kit";
 
 export function HotspotSection() {
   const { t } = useTranslation();
@@ -76,7 +75,7 @@ export function HotspotSection() {
       }
     } catch (err) {
       setEnabled(!next);
-      toastActionError(err, t("cockpit.settingsSections.residualMissing"));
+      toastFromError(err);
     } finally {
       setBusy(false);
       setup.refresh();
@@ -90,7 +89,6 @@ export function HotspotSection() {
   };
 
   if (!setup.ready) return <EmptyNote>{t("cockpit.settingsSections.loading")}</EmptyNote>;
-  if (setup.status === 501) return <ResidualMissingNote />;
 
   return (
     <div className="flex flex-col gap-[0.6rem]">

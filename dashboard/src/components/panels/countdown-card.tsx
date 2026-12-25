@@ -8,12 +8,12 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { CountdownButton, CountdownCardModel } from "@/lib/countdown-card";
-import type { ActionResult } from "@/lib/pilot-action";
+import type { PilotActionOutcome } from "@ados/web-shared/pilot-wire.ts";
 import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 
 export interface CountdownCardProps {
   card: CountdownCardModel;
-  send: (action: string) => Promise<ActionResult>;
+  send: (action: string) => Promise<PilotActionOutcome>;
 }
 
 function Actions({ buttons, onPress }: { buttons: readonly CountdownButton[]; onPress: (b: CountdownButton) => void }) {

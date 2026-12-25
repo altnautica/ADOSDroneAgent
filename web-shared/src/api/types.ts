@@ -316,7 +316,6 @@ export interface AgentConfig {
   swarm?: {
     enabled?: boolean;
     mode?: "hold" | "flocking" | "formation";
-    experimental_motion?: boolean;
     default_formation?: "line" | "column" | "wedge" | "grid" | "circle";
     default_spacing?: number;
     return_heights?: { base_m?: number; step_m?: number; max_m?: number };

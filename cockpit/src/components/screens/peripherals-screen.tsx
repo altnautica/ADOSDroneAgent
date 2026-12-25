@@ -1,6 +1,5 @@
 // Peripherals: every registered peripheral manifest with its live connection
-// state (`GET /api/v1/peripherals`, a residual route that answers 501 when the
-// residual service is absent). Read-only.
+// state (`GET /api/v1/peripherals`). Read-only.
 
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,8 +26,7 @@ export function PeripheralsScreen() {
   const items = list.data ?? [];
 
   let body;
-  if (list.status === 501 && !list.data) body = <EmptyNote>{t("cockpit.peripherals.residualAbsent")}</EmptyNote>;
-  else if (!list.ready) body = <EmptyNote>{t("peripherals.page.loading")}</EmptyNote>;
+  if (!list.ready) body = <EmptyNote>{t("peripherals.page.loading")}</EmptyNote>;
   else if (list.error && !list.data) body = <ErrorNote onRetry={list.refresh}>{t("cockpit.peripherals.unavailable")}</ErrorNote>;
   else if (items.length === 0) body = <EmptyNote>{t("peripherals.empty.title")}</EmptyNote>;
   else {

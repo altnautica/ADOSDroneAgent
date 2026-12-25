@@ -1,7 +1,7 @@
 // Region: the RF regulatory posture, read from `network.regulatory` in the
 // config. Unrestricted is the default; pinning a region enforces that
 // jurisdiction's channel and power limits. Apply posts the regulatory slice to
-// the batch apply endpoint (residual Python) behind a slide.
+// the batch apply endpoint behind a slide.
 
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -24,11 +24,11 @@ import {
 import { noteSaved, useConfigStore } from "@/stores/config-store";
 import { COMMON_REGIONS, regionLabel } from "@ados/web-shared/api/region.ts";
 import { postRegion } from "@ados/web-shared/api/setup-actions.ts";
-import { toast } from "@ados/web-shared/api/toast.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import type { RegulatoryInfo, RegulatoryMode } from "@ados/web-shared/api/types.ts";
 import "@ados/web-shared/i18n.ts";
 import { ApplyBar, SectionGroup, SlideConfirmDialog } from "./section-kit";
-import { toastActionError, useAgentConfig } from "./section-hooks";
+import { useAgentConfig } from "./section-hooks";
 
 const MODE_OPTIONS = [
   {
@@ -86,7 +86,7 @@ export function RegionSection() {
         toast.err(verdict.message ?? t("settings.shared.applyFailed"));
       }
     } catch (err) {
-      toastActionError(err, t("cockpit.settingsSections.residualMissing"));
+      toastFromError(err);
     } finally {
       setBusy(false);
       void useConfigStore.getState().refresh();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { stepLeafChange } from "./guarded-leaf";
-import { FORMATIONS, FORMATION_LABEL, SWARM_MODES, swarmModeLocked, toFormation } from "./swarm";
+import { FORMATIONS, FORMATION_LABEL, toFormation } from "./swarm";
 
 describe("swarm formations", () => {
   it("offers exactly the built-in generators, each labelled", () => {
@@ -13,13 +13,6 @@ describe("swarm formations", () => {
     expect(toFormation("wedge")).toBe("wedge");
     expect(toFormation("diamond")).toBeNull();
     expect(toFormation(undefined)).toBeNull();
-  });
-
-  it("locks the modes that move the aircraft until experimental motion is on", () => {
-    const locked = (flag: boolean | undefined) => SWARM_MODES.filter((m) => swarmModeLocked(m, flag));
-    expect(locked(undefined)).toEqual(["flocking", "formation"]);
-    expect(locked(false)).toEqual(["flocking", "formation"]);
-    expect(locked(true)).toEqual([]);
   });
 
   it("writes without a guard", () => {

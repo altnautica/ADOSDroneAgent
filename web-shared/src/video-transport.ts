@@ -1,4 +1,8 @@
-// The one video policy both agent SPAs play through.
+// The one video policy every web surface plays through: the agent's two SPAs,
+// and Mission Control's private players (byte copy, gated by the master
+// scripts/check-cockpit-spec.sh). It imports only its sibling `./video-stats`:
+// the dialer, the frame watcher, the probe element and the words come from the
+// surface (`video-transport-browser.ts` holds the browser's side of them).
 //
 // A transport that negotiated is only a candidate: the feed is `live` once a
 // frame has actually been presented, and it is `frozen` once frames stop for
@@ -38,9 +42,7 @@
 //     page hidden for `hiddenGraceMs` closes its session, so the node does not
 //     stream to a tab nobody sees, and dials again the moment it is shown.
 
-import i18n from "./i18n";
 import { videoStatsBetween, type InboundVideoCounters, type VideoStats, type VideoStatsSample } from "./video-stats";
-import { defaultDialer, defaultFrameWatcher, defaultProbe } from "./video-transport-browser";
 
 export type TransportKind = "whep" | "hls";
 export type VideoFeedState = "connecting" | "live" | "frozen" | "failed";
@@ -78,6 +80,15 @@ export type TransportDialer = (
  *  `presentedFrames` count where the browser reports it. */
 export type FrameWatcher = (video: HTMLVideoElement, onFrame: (presentedFrames?: number) => void) => () => void;
 
+/** The failures the policy names itself; a dial names its own. */
+export type VideoTransportError = "noFrames" | "sessionLost" | "transportFailed";
+
+const ERROR_TEXT: Record<VideoTransportError, string> = {
+  noFrames: "No video frames received.",
+  sessionLost: "Video session lost.",
+  transportFailed: "Video transport failed.",
+};
+
 /** The part of the document the transport reads: whether the page is shown. */
 export interface PageVisibility {
   readonly visibilityState: DocumentVisibilityState;
@@ -108,10 +119,13 @@ export interface VideoTransportOptions {
   onChange?: (snapshot: VideoTransportSnapshot) => void;
   /** The receive rates, once a second while a session plays; null on stop. */
   onStats?: (stats: VideoStats | null) => void;
-  dial?: TransportDialer;
-  watchFrames?: FrameWatcher;
-  /** An off-screen element for the background WHEP retry; null disables it. */
+  dial: TransportDialer;
+  watchFrames: FrameWatcher;
+  /** An off-screen element for the background WHEP retry; without one, or on
+   *  null, there is no such retry. */
   createProbe?: () => HTMLVideoElement | null;
+  /** The words for a failure (a surface's own locale); English when omitted. */
+  errorText?: (error: VideoTransportError) => string;
   /** The page whose visibility gates the session; null: always shown. */
   page?: PageVisibility | null;
 }
@@ -151,9 +165,10 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
     hiddenGraceMs = VIDEO_HIDDEN_GRACE_MS,
     onChange,
     onStats,
-    dial = defaultDialer,
-    watchFrames = defaultFrameWatcher,
-    createProbe = defaultProbe,
+    dial,
+    watchFrames,
+    createProbe,
+    errorText = (error) => ERROR_TEXT[error],
     page = typeof document === "undefined" ? null : document,
   } = opts;
   const urlFor = (kind: TransportKind) => (kind === "whep" ? opts.whepUrl : opts.hlsUrl);
@@ -269,7 +284,7 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
       if (myGen !== gen || page?.visibilityState === "hidden") return;
       const now = Date.now();
       if (!sawFrame) {
-        if (now - sessionStartedAt >= firstWait) failCurrent(myGen, i18n.t("video.error.noFrames"));
+        if (now - sessionStartedAt >= firstWait) failCurrent(myGen, errorText("noFrames"));
         return;
       }
       const stalledFor = now - lastFrameAt;
@@ -296,14 +311,14 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
     const kind = order[i];
     emit({ state, transport: kind, highLatency: isHighLatency(i) });
     const result = await dial(kind, urlFor(kind), video, () => {
-      if (myGen === gen) failCurrent(myGen, i18n.t("video.error.sessionLost"), true);
+      if (myGen === gen) failCurrent(myGen, errorText("sessionLost"), true);
     });
     if (myGen !== gen || !running) {
       if (result.session) void Promise.resolve(result.session.close()).catch(() => undefined);
       return;
     }
     if (!result.ok || !result.session) {
-      failCurrent(myGen, result.error ?? i18n.t("video.error.transportFailed"));
+      failCurrent(myGen, result.error ?? errorText("transportFailed"));
       return;
     }
     session = result.session;
@@ -344,7 +359,7 @@ export function createVideoTransport(opts: VideoTransportOptions): VideoTranspor
     const myProbe = ++probeGen;
     primaryTimer = setTimeout(async () => {
       primaryTimer = null;
-      const probe = createProbe();
+      const probe = createProbe?.();
       if (!probe || myGen !== gen || myProbe !== probeGen) return;
       const res = await dial("whep", opts.whepUrl, probe, () => undefined);
       if (!res.ok || !res.session || myGen !== gen || myProbe !== probeGen) {

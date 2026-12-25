@@ -9,7 +9,7 @@
 // through the refusal table. With no RC transmitter the card also carries the
 // "No RC" badge and the line saying what stops the drone.
 
-import type { ActionResult } from "@/lib/pilot-action";
+import type { PilotActionOutcome } from "@ados/web-shared/pilot-wire.ts";
 import { PLACE_CLASSES, type PilotState, type PlaceClass } from "@ados/web-shared/hud/cockpit-frames.ts";
 import { refusalText } from "@ados/web-shared/hud/refusal.ts";
 import { noRcChipText, noRcStripText } from "@ados/web-shared/hud/no-rc.ts";
@@ -54,7 +54,7 @@ export function placeCard(pilot: PilotState | null, margins: PlaceMargins): Plac
 
 /** Send the class the operator picked; a class already in force sends
  *  nothing. Resolves to the refusal in words, or null. */
-export async function choosePlace(option: PlaceOption, send: (action: string) => Promise<ActionResult>): Promise<string | null> {
+export async function choosePlace(option: PlaceOption, send: (action: string) => Promise<PilotActionOutcome>): Promise<string | null> {
   if (option.selected) return null;
   const r = await send(option.action);
   return r.ok ? null : `${option.label}: ${refusalText(r.err)}`;

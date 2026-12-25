@@ -657,15 +657,6 @@
     }
   },
   {
-    "name": "swarm_motion_locked",
-    "input": {
-      "code": "swarm_motion_locked"
-    },
-    "expected": {
-      "text": "Formation and flocking are locked while experimental; the swarm holds position"
-    }
-  },
-  {
     "name": "no_obstacle_data",
     "input": {
       "code": "no_obstacle_data"

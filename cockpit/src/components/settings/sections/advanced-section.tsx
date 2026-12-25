@@ -1,6 +1,6 @@
 // Advanced: the log level, applied on selection, and the board override,
 // applied behind a guard because a wrong board name can disable peripherals.
-// Both go through the batch apply endpoint (residual Python).
+// Both go through the batch apply endpoint.
 
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -22,15 +22,14 @@ import {
 import { sectionVerdict } from "@ados/web-shared/settings/apply-form.ts";
 import { noteSaved, useConfigStore } from "@/stores/config-store";
 import { postApply } from "@ados/web-shared/api/apply-actions.ts";
-import { toast } from "@ados/web-shared/api/toast.ts";
+import { toast, toastFromError } from "@ados/web-shared/api/toast.ts";
 import "@ados/web-shared/i18n.ts";
 import { SectionGroup } from "./section-kit";
-import { toastActionError, useAgentConfig } from "./section-hooks";
+import { useAgentConfig } from "./section-hooks";
 
 export function AdvancedSection() {
   const { t } = useTranslation();
   const { config, ready } = useAgentConfig();
-  const residual = t("cockpit.settingsSections.residualMissing");
 
   const agentLevel = logLevelFrom(config);
   const agentOverride = boardOverrideFrom(config);
@@ -71,7 +70,7 @@ export function AdvancedSection() {
       }
     } catch (err) {
       setLevel(previous);
-      toastActionError(err, residual);
+      toastFromError(err);
     } finally {
       void useConfigStore.getState().refresh();
     }
@@ -90,7 +89,7 @@ export function AdvancedSection() {
       if (verdict.ok) toast.ok(verdict.message ?? t("settingsMore.advanced.overrideSaved"));
       else toast.err(verdict.message ?? t("settingsMore.advanced.applyFailed"));
     } catch (err) {
-      toastActionError(err, residual);
+      toastFromError(err);
     } finally {
       setBusy(false);
       void useConfigStore.getState().refresh();

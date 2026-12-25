@@ -3,7 +3,6 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { PageShell } from "@ados/web-shared/ui/page-shell.tsx";
 import { ReadErrorCard } from "@/components/read-error-card";
-import { ApiError } from "@ados/web-shared/api-fetch.ts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@ados/web-shared/ui/card.tsx";
 import { useResource } from "@/hooks/use-resource";
@@ -82,11 +81,7 @@ export function PeripheralsRoute() {
 
       {list.isError && (
         <ReadErrorCard
-          message={
-            list.error instanceof ApiError && list.error.status === 501
-              ? t("cockpit.peripherals.residualAbsent")
-              : t("cockpit.peripherals.unavailable")
-          }
+          message={t("cockpit.peripherals.unavailable")}
           onRetry={() => void list.refetch()}
         />
       )}
