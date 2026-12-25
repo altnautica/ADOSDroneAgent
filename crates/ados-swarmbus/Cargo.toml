@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Decentralized swarm state bus: a 20-byte position/velocity beacon every node in a fleet broadcasts at 2 Hz on the shared monitor interface, plus the neighbour table the onboard autonomy layer flies against."
+description = "Decentralized swarm state bus: a 33-byte position/velocity beacon every node in a fleet broadcasts at 2 Hz on the shared monitor interface, plus the fleet stop and directive, and the neighbour table the onboard autonomy layer flies against."
 
 [lib]
 name = "ados_swarmbus"

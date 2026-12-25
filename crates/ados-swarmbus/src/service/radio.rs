@@ -15,6 +15,7 @@ pub(super) async fn radio_supervisor(
     cfg: SwarmBusConfig,
     table: Arc<Mutex<NeighborTable>>,
     state: SharedState,
+    wakes: Arc<Wakes>,
     cancel: watch::Receiver<bool>,
     clock: InstantClock,
 ) {
@@ -57,8 +58,19 @@ pub(super) async fn radio_supervisor(
             t.set_fleet_key_bound(keys.bound());
         }
 
-        let mut rx = tokio::spawn(recv_loop(bus.clone(), table.clone(), clock.clone()));
-        // A ground station receives only. Slot 0 is not an aircraft, so it has no
+        let mut rx = tokio::spawn(recv_loop(
+            bus.clone(),
+            table.clone(),
+            wakes.clone(),
+            clock.clone(),
+        ));
+        let orders = tokio::spawn(orders_loop(
+            bus.clone(),
+            table.clone(),
+            wakes.clone(),
+            clock.clone(),
+        ));
+        // A ground station beacons nothing. Slot 0 is not an aircraft, so it has no
         // position to broadcast and must never appear in a neighbour table.
         let mut tx = (!cfg.is_ground_station()).then(|| {
             tokio::spawn(transmit_loop(
@@ -93,11 +105,11 @@ pub(super) async fn radio_supervisor(
         };
         table.lock().set_radio_iface(None);
         rx.abort();
-        if let Some(tx) = tx {
-            // Wait the transmitter out, so the old cipher seals nothing after the
-            // rebuilt one took over its counter.
-            tx.abort();
-            let _ = tx.await;
+        // Wait the transmitters out, so the old cipher seals nothing after the
+        // rebuilt one took over its counter.
+        for sender in [Some(orders), tx].into_iter().flatten() {
+            sender.abort();
+            let _ = sender.await;
         }
         match outcome {
             Reopen::Stop => return,

@@ -18,13 +18,13 @@ use ados_swarm::{GeoOrigin, Ned, SwarmControlConfig};
 let cfg = SwarmControlConfig {
     enabled: true,
     mode: "flocking".into(),
+    experimental_motion: true,
     ..Default::default()
 };
-let slots = [1, 2, 3];
 let drones = vec![
-    SimDrone::new(1, Ned::new(0.0, 0.0, -30.0), &cfg, &slots),
-    SimDrone::new(2, Ned::new(12.0, 0.0, -30.0), &cfg, &slots),
-    SimDrone::new(3, Ned::new(0.0, 12.0, -30.0), &cfg, &slots),
+    SimDrone::new(1, Ned::new(0.0, 0.0, -30.0), &cfg),
+    SimDrone::new(2, Ned::new(12.0, 0.0, -30.0), &cfg),
+    SimDrone::new(3, Ned::new(0.0, 12.0, -30.0), &cfg),
 ];
 let mut world = SimWorld::new(GeoOrigin::new(47.397, 8.545, 0.0), drones);
 
@@ -38,7 +38,7 @@ assert!(report.min_pairwise_m > SEPARATION_HARD_M);
 
 - Every control law is a pure function over a slice of neighbours in a local NED frame: no clock, no socket, no radio.
 - One dependency (`serde`, for the configuration structs).
-- Deterministic simulator with a first-order velocity plant, 2 Hz beacon quantisation and dead reckoning; four flight scenarios (collision course, 8-drone flocking to a target, wedge station keeping, beacon loss) run as ordinary tests and as `cargo run --example swarm_scenarios`.
+- Deterministic simulator with an acceleration-limited velocity plant, 2 Hz beacon quantisation and dead reckoning; four flight scenarios (collision course, 8-drone flocking to a target, wedge station keeping, beacon loss) run as ordinary tests and as `cargo run --example swarm_scenarios`.
 - A fixed precedence ladder decides which law flies, and the active level packs into three bits of a one-byte beacon status field.
 - Bounded work per tick: nearest-neighbour search is allocation-free and every law weights at most a fixed number of neighbours.
 
@@ -53,23 +53,29 @@ Every law takes a slice of [`NeighborState`](https://docs.rs/ados-swarm/latest/a
 | Module | What it holds |
 |---|---|
 | [`separation`](https://docs.rs/ados-swarm/latest/ados_swarm/separation/index.html) | Repulsive separation and the hard-breach override with a slot-ordered deconfliction climb |
-| [`barrier`](https://docs.rs/ados-swarm/latest/ados_swarm/barrier/index.html) | Closing-rate barrier on the braking-adjusted margin, so a vehicle with velocity lag still stops outside the floor |
-| [`flocking`](https://docs.rs/ados-swarm/latest/ados_swarm/flocking/index.html) | Alpha-lattice flocking: cohesion, alignment and a saturating virtual leader |
-| [`formation`](https://docs.rs/ados-swarm/latest/ados_swarm/formation/index.html) | Five named formations generated from the slot set, anchored on the centroid or a slot |
+| [`barrier`](https://docs.rs/ados-swarm/latest/ados_swarm/barrier/index.html) | Stopping-distance cap on the closing rate, from the braking the autopilot allows, the velocity lag and the age of the neighbour's beacon |
+| [`flocking`](https://docs.rs/ados-swarm/latest/ados_swarm/flocking/index.html) | Alpha-lattice flocking: cohesion and alignment with the flock's members, separation from everybody, and a saturating virtual leader |
+| [`formation`](https://docs.rs/ados-swarm/latest/ados_swarm/formation/index.html) | Five named formations generated from the slot set, an anchor that does not drift when a member is missing, and the table hash members compare |
+| [`fleet`](https://docs.rs/ados-swarm/latest/ados_swarm/fleet/index.html) | Fleet orders: a latched stop, its release, and an expiring directive (goal, altitude, shape, slots), ordered by epoch so a replay changes nothing |
 | [`cbba`](https://docs.rs/ados-swarm/latest/ados_swarm/cbba/index.html) | Consensus-Based Bundle Algorithm: greedy bundle building and the conflict-resolution table |
 | [`precedence`](https://docs.rs/ados-swarm/latest/ados_swarm/precedence/index.html) | The mode ladder and its beacon encoding |
-| [`status`](https://docs.rs/ados-swarm/latest/ados_swarm/status/index.html) | Beacon status bits: armed, guided, emergency, GPS OK, hero, precedence |
+| [`status`](https://docs.rs/ados-swarm/latest/ados_swarm/status/index.html) | Beacon status bits: armed, guided, emergency, GPS OK, hero, precedence; and when an aircraft counts as airborne |
 | [`geo`](https://docs.rs/ados-swarm/latest/ados_swarm/geo/index.html) | Flat-earth equirectangular projection around a local origin |
 | [`config`](https://docs.rs/ados-swarm/latest/ados_swarm/config/index.html) | Deserializable gains as integer percentages, converted once to sanitised tunings |
+| [`table`](https://docs.rs/ados-swarm/latest/ados_swarm/table/index.html) | The neighbour table as one serde record, and how a control loop reads its neighbours and orders back |
 | [`sim`](https://docs.rs/ados-swarm/latest/ados_swarm/sim/index.html), [`scenarios`](https://docs.rs/ados-swarm/latest/ados_swarm/scenarios/index.html) | The point-mass world and the four reference scenarios |
 
 ### The precedence ladder
 
 Highest first: hard separation, operator directive, formation, flocking, hold. The ACTIVE level, not the commanded one, is what [`SwarmController::precedence`](https://docs.rs/ados-swarm/latest/ados_swarm/controller/struct.SwarmController.html) reports and what [`ModePrecedence::as_status_bits`](https://docs.rs/ados-swarm/latest/ados_swarm/precedence/enum.ModePrecedence.html) packs into status bits 5..7. A drone whose separation layer has taken over reads `hard-separation`, never the mode somebody asked for. `Hold` is encoding zero, so a node with no control layer running reads `hold` truthfully.
 
+### Who is followed
+
+Separation keeps clear of every neighbour. The flocking and formation laws follow only members: airborne, heard now, in the same behaviour, and on the same [`table_hash`](https://docs.rs/ados-swarm/latest/ados_swarm/formation/fn.table_hash.html). While a member reports another table the whole group holds, so a half-delivered change never moves it. Altitudes are compared above mean sea level: heights above home differ by however much the homes do.
+
 ### Staleness
 
-[`NEIGHBOR_STALE`](https://docs.rs/ados-swarm/latest/ados_swarm/constant.NEIGHBOR_STALE.html) (3 s) is how long a silent neighbour is kept and how long an empty table is tolerated before the controller stops commanding. [`OWN_STATE_STALE`](https://docs.rs/ados-swarm/latest/ados_swarm/constant.OWN_STATE_STALE.html) (1 s) is tighter, because a frozen own fix stays plausible while every neighbour is measured from it. A transport that prunes its table or gates its own beacon should use the same constants.
+[`NEIGHBOR_STALE`](https://docs.rs/ados-swarm/latest/ados_swarm/constant.NEIGHBOR_STALE.html) (3 s) is how long a silent neighbour is followed and how long the controller goes on with nobody heard. An airborne neighbour that goes silent stays as a ghost, kept clear of by a margin that grows, for [`GHOST_TTL`](https://docs.rs/ados-swarm/latest/ados_swarm/neighbor/constant.GHOST_TTL.html). [`OWN_STATE_STALE`](https://docs.rs/ados-swarm/latest/ados_swarm/constant.OWN_STATE_STALE.html) (1 s) is tighter, because a frozen own fix stays plausible while every neighbour is measured from it. A transport prunes its table with [`retained`](https://docs.rs/ados-swarm/latest/ados_swarm/neighbor/fn.retained.html) and gates its own beacon with the same constant.
 
 ### What is deliberately not here
 

@@ -100,7 +100,7 @@ fn a_stale_snapshot_is_not_broadcast_as_this_nodes_state() {
         value: serde_json::json!({
             "armed": true,
             "mode": "GUIDED",
-            "position": {"lat": 12.34, "lon": 56.78, "alt_rel": 40.0},
+            "position": {"lat": 12.34, "lon": 56.78, "alt_msl": 940.0, "alt_rel": 40.0},
             "velocity": {"vx": 8.0, "vy": 0.0, "vz": 0.0},
             // A live fix: the router decoded a POSITION a moment ago.
             "position_age_ms": 40,
@@ -140,7 +140,7 @@ fn a_frozen_fix_under_a_live_producer_withholds_only_the_position() {
     let flying = serde_json::json!({
         "armed": true,
         "mode": "GUIDED",
-        "position": {"lat": 12.34, "lon": 56.78, "alt_rel": 40.0},
+        "position": {"lat": 12.34, "lon": 56.78, "alt_msl": 940.0, "alt_rel": 40.0},
         "velocity": {"vx": 8.0, "vy": 0.0, "vz": 0.0},
         "gps": {"fix_type": 3},
         "video_profile": "hero",
@@ -171,7 +171,7 @@ fn a_frozen_fix_under_a_live_producer_withholds_only_the_position() {
     let suppressed = own_beacon(Some(&frozen), now, 4, 0);
     assert_eq!(suppressed.lat, 0, "a frozen fix must not be radiated");
     assert_eq!(suppressed.lon, 0);
-    assert_eq!(suppressed.alt_dm, 0);
+    assert_eq!(suppressed.alt_msl_dm, 0);
     assert_eq!(
         suppressed.vx_cms, 0,
         "a velocity the neighbours dead-reckon forward is the actual hazard"
@@ -309,6 +309,11 @@ async fn a_stop_requested_during_startup_still_stops_the_service() {
             .join("replay.json")
             .to_string_lossy()
             .into_owned(),
+        orders_state_path: dir
+            .path()
+            .join("orders.json")
+            .to_string_lossy()
+            .into_owned(),
         ..SwarmBusConfig::default()
     };
     let (cancel, cancel_rx) = watch::channel(false);
@@ -430,4 +435,26 @@ fn a_rekey_drops_rows_from_the_old_key_but_keeps_replay_marks() {
     // A fresh beacon after the re-key repopulates the table.
     assert_eq!(table.record(beacon, run(41), None, t0), Recorded::Accepted);
     assert_eq!(table.len(), 1);
+}
+
+/// The orders survive a restart through the file the service writes, and a failed
+/// write is retried.
+#[test]
+fn a_stop_given_before_a_restart_still_holds_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = StatePaths {
+        replay: dir.path().join("replay.json"),
+        orders: dir.path().join("orders.json"),
+    };
+    let table = Mutex::new(NeighborTable::new(1));
+    persist_state(&paths, &table);
+    assert!(!paths.orders.exists(), "no order, nothing written");
+    let epoch = table.lock().latch(true, 12, Instant::now());
+    std::fs::write(dir.path().join("blocker"), b"").unwrap();
+    persist_orders(&dir.path().join("blocker/orders.json"), &table);
+    persist_state(&paths, &table);
+
+    let after = NeighborTable::new(1).with_orders(OrderBook::load(&paths.orders));
+    assert!(after.orders().stopped());
+    assert_eq!(after.orders().epoch(), epoch);
 }

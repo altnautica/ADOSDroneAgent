@@ -31,7 +31,7 @@
 //! ieee80211 header     24 B   data frame, broadcast receiver, addressing below
 //!   bytes 10..12              SWARM_MAGIC (0xAD03)   <- wfb-ng's filter wants 0x5742
 //!   bytes 12..16              fleet_id as u32 BE     <- one bus per fleet
-//! payload             50 B   nonce + sealed(version, kind, beacon) + tag
+//! payload             63 B   nonce + sealed(version, kind, beacon) + tag
 //! ```
 //!
 //! The magic sits exactly where wfb-ng puts its own, so the two filters are
@@ -76,7 +76,7 @@ pub const FRAME_HEADER_LEN: usize = RADIOTAP_TX_LEN + IEEE80211_HDR_LEN;
 
 /// The largest frame the receive path accepts off the socket.
 ///
-/// A beacon frame is 87 bytes injected. The ceiling bounds a single read against
+/// A beacon frame is 100 bytes injected. The ceiling bounds a single read against
 /// a corrupt or hostile length.
 pub const MAX_FRAME_LEN: usize = 2048;
 
@@ -86,6 +86,8 @@ pub const MAX_FRAME_LEN: usize = 2048;
 pub enum SwarmFrameKind {
     /// A [`crate::SwarmBeacon`]: the periodic 2 Hz cooperative-awareness message.
     Beacon = 1,
+    /// The sender's fleet orders ([`crate::orders`]).
+    Orders = 2,
 }
 
 impl SwarmFrameKind {
@@ -94,6 +96,7 @@ impl SwarmFrameKind {
     pub const fn from_wire(v: u8) -> Option<Self> {
         match v {
             1 => Some(Self::Beacon),
+            2 => Some(Self::Orders),
             _ => None,
         }
     }
@@ -394,14 +397,16 @@ mod tests {
     fn the_injected_header_length_is_the_sum_of_its_two_parts() {
         assert_eq!(FRAME_HEADER_LEN, RADIOTAP_TX_LEN + IEEE80211_HDR_LEN);
         assert_eq!(FRAME_HEADER_LEN, 37);
-        assert_eq!(build_frame(1, 0, &[0u8; 50]).len(), FRAME_HEADER_LEN + 50);
+        assert_eq!(build_frame(1, 0, &[0u8; 63]).len(), FRAME_HEADER_LEN + 63);
     }
 
     #[test]
     fn frame_kinds_decode_and_unknown_kinds_are_dropped() {
         assert_eq!(SwarmFrameKind::from_wire(1), Some(SwarmFrameKind::Beacon));
         assert_eq!(SwarmFrameKind::Beacon as u8, 1);
-        for unknown in [0u8, 2, 3, 255] {
+        assert_eq!(SwarmFrameKind::from_wire(2), Some(SwarmFrameKind::Orders));
+        assert_eq!(SwarmFrameKind::Orders as u8, 2);
+        for unknown in [0u8, 3, 255] {
             assert_eq!(SwarmFrameKind::from_wire(unknown), None);
         }
     }

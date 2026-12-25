@@ -1,4 +1,4 @@
-//! The daemon: three loops over one radio.
+//! The daemon: its loops over one radio.
 //!
 //! - **Receive**, always. Every authenticated beacon folds into the shared table.
 //!   This is the loop that makes the bus decentralized: it runs identically on a
@@ -6,8 +6,11 @@
 //! - **Transmit**, drones only. A beacon filled from the flight controller's state
 //!   every 500 ms plus jitter. A ground station is not an aircraft: it has no
 //!   position to report and slot 0 never appears in anyone's neighbour table.
+//! - **Orders**, always. The fleet stop and directive this node holds, repeated
+//!   until everybody heard holds them ([`crate::orders`]). Issued through the
+//!   command socket.
 //! - **Publish**, always. Prune the stale entries, then broadcast the table on
-//!   `swarm.sock` at the beacon rate for `ados-control` to serve.
+//!   `swarm.sock`, on every beacon received and at least at the beacon rate.
 //!
 //! The radio is opened in a retry loop rather than as a startup precondition,
 //! because the interface legitimately does not exist yet: the radio manager selects
@@ -24,11 +27,13 @@
 mod state_reader;
 
 mod beacon_gate;
+mod command;
 mod loops;
 mod radio;
 mod replay;
 
 use beacon_gate::*;
+use command::command_loop;
 use loops::*;
 pub use radio::*;
 use replay::*;
@@ -41,7 +46,7 @@ use std::time::{Duration, Instant};
 use ados_protocol::ipc::IpcBroadcast;
 use ados_time::InstantClock;
 use serde_json::Value;
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 use crate::bus::SwarmBus;
 use crate::config::SwarmBusConfig;
@@ -49,10 +54,11 @@ use crate::crypto::{FleetKeyWatch, SwarmCipher};
 use crate::fleet_join::{load_device_ids, FLEET_REGISTRY_PATH};
 use crate::ingest::Ingest;
 use crate::neighbors::{NeighborTable, SenderMarks};
+use crate::orders::OrderBook;
 use crate::publish::{encode_line, neighbors_payload};
 use crate::radio::{Transport, LOOPBACK_IFACE};
 use crate::schedule::{beacon_delay, random_word, BEACON_PERIOD};
-use crate::vehicle::beacon_from_state;
+use crate::vehicle::{beacon_from_state, own_status};
 
 use state_reader::spawn_state_reader;
 
@@ -75,9 +81,28 @@ const TX_FAILURE_LIMIT: u32 = 10;
 /// than the publish rate.
 const REGISTRY_REFRESH: Duration = Duration::from_secs(10);
 
-/// How often the replay window is written out when it changed. Frames accepted
-/// inside the last tick before a crash are the only ones a restart forgets.
-const REPLAY_PERSIST_PERIOD: Duration = Duration::from_secs(1);
+/// How often the replay window and the fleet orders are written out when they
+/// changed. What was accepted inside the last tick before a crash is all a restart
+/// forgets, and a peer that still holds a newer order sends it again.
+const PERSIST_PERIOD: Duration = Duration::from_secs(1);
+
+/// How often in a row a new order is broadcast before falling back to the beacon
+/// rate.
+const ORDER_BURST: u32 = 3;
+
+/// How long the publisher waits after a beacon for others landing with it. Bounds
+/// a full fleet to 20 publishes a second and adds at most this to a neighbour's
+/// age, which is published with it.
+const PUBLISH_GATHER: Duration = Duration::from_millis(50);
+
+/// What the loops tell each other.
+#[derive(Debug, Default)]
+struct Wakes {
+    /// The table changed: publish it.
+    changed: Notify,
+    /// The fleet orders changed: broadcast them.
+    ordered: Notify,
+}
 
 /// The latest vehicle-state snapshot, with the instant (ADOS time) it was
 /// RECEIVED.
@@ -111,13 +136,18 @@ async fn cancelled(cancel: &watch::Receiver<bool>) {
 
 /// Run the service on `clock` until `cancel` is set to `true`.
 pub async fn run(cfg: SwarmBusConfig, clock: InstantClock, cancel: watch::Receiver<bool>) {
-    // The replay window from the previous run is restored before the radio half
-    // starts, so the first frame this run hears is judged against it.
-    let replay_path = std::path::PathBuf::from(&cfg.replay_state_path);
-    let table = Arc::new(Mutex::new(NeighborTable::with_sender_marks(
-        cfg.fleet_slot,
-        SenderMarks::load(&replay_path),
-    )));
+    // The replay window and the fleet orders from the previous run are restored
+    // before the radio half starts, so the first frame this run hears is judged
+    // against them.
+    let paths = StatePaths {
+        replay: cfg.replay_state_path.clone().into(),
+        orders: cfg.orders_state_path.clone().into(),
+    };
+    let table = Arc::new(Mutex::new(
+        NeighborTable::with_sender_marks(cfg.fleet_slot, SenderMarks::load(&paths.replay))
+            .with_orders(OrderBook::load(&paths.orders)),
+    ));
+    let wakes = Arc::new(Wakes::default());
 
     // The publish socket comes up first and unconditionally. A bus with no radio
     // still answers `GET /api/swarm/neighbors` with an empty table and zeroed
@@ -140,8 +170,18 @@ pub async fn run(cfg: SwarmBusConfig, clock: InstantClock, cancel: watch::Receiv
     let publish = tokio::spawn(publish_loop(
         cfg.clone(),
         table.clone(),
+        state.clone(),
         publisher,
+        wakes.clone(),
         cancel.clone(),
+        clock.clone(),
+    ));
+
+    let cmd_sock = std::path::PathBuf::from(cfg.command_socket_path());
+    let commands = tokio::spawn(command_loop(
+        cmd_sock.clone(),
+        table.clone(),
+        wakes.clone(),
         clock.clone(),
     ));
 
@@ -153,26 +193,25 @@ pub async fn run(cfg: SwarmBusConfig, clock: InstantClock, cancel: watch::Receiv
         cfg.clone(),
         table.clone(),
         state,
+        wakes,
         cancel.clone(),
         clock,
     ));
 
-    let persist = tokio::spawn(replay_persist_loop(
-        replay_path.clone(),
-        table.clone(),
-        cancel.clone(),
-    ));
+    let persist = tokio::spawn(persist_loop(paths.clone(), table.clone(), cancel.clone()));
 
     cancelled(&cancel).await;
+    commands.abort();
     publish.abort();
     radio.abort();
     state_reader.abort();
     // Not aborted: it returns between writes, so no write is in flight when the
     // final one below runs.
     let _ = persist.await;
-    // The last accepts of this run, so a clean restart forgets none of them.
-    persist_replay(&replay_path, &table);
+    // The last changes of this run, so a clean restart forgets none of them.
+    persist_state(&paths, &table);
     let _ = std::fs::remove_file(&swarm_sock);
+    let _ = std::fs::remove_file(&cmd_sock);
     tracing::info!("ados-swarmbus stopped");
 }
 /// Why the radio-bound loops were torn down.
@@ -189,6 +228,10 @@ struct TxFailures {
 }
 
 #[cfg(test)]
+mod order_tests;
+#[cfg(test)]
 mod sim_clock_tests;
+#[cfg(test)]
+mod test_net;
 #[cfg(test)]
 mod tests;

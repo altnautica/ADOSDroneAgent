@@ -61,3 +61,13 @@ pub(super) fn own_beacon(
         None => beacon_from_state(None, false, slot, seq_ms),
     }
 }
+
+/// What this node's beacon at `now` says, for its own table.
+pub(super) fn own_report(
+    snapshot: Option<&StateSnapshot>,
+    now: Instant,
+    slot: u8,
+) -> ados_swarm::table::SwarmOwn {
+    let live = beacon_body(snapshot, now).map(|(value, _)| value);
+    own_status(&own_beacon(snapshot, now, slot, 0), live)
+}

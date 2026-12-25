@@ -1,6 +1,6 @@
 //! Joining a fleet slot to a device identity.
 //!
-//! The bus knows only slots — that is all a 20-byte beacon can afford to carry.
+//! The bus knows only slots — that is all a 33-byte beacon can afford to carry.
 //! Identities live in the ground station's fleet registry at
 //! [`FLEET_REGISTRY_PATH`], written at pair time. This reads that file so the
 //! operator's fleet view can name a drone instead of showing a bare number.

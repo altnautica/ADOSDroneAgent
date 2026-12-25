@@ -1,6 +1,6 @@
 //! The decentralized swarm state bus.
 //!
-//! Every drone in a fleet broadcasts a 20-byte position/velocity beacon twice a
+//! Every drone in a fleet broadcasts a 33-byte position/velocity beacon twice a
 //! second, and every node — drone and ground station alike — hears every other
 //! node. That is the whole contract, and its important property is what it does
 //! *not* need: no ground station in the path, no leader, no session, no
@@ -17,7 +17,7 @@
 //!
 //! Module map, roughly in wire order:
 //!
-//! - [`beacon`] — the 20-byte message. Its status bits and the mode-precedence
+//! - [`beacon`] — the 33-byte message. Its status bits and the mode-precedence
 //!   level packed into three of them come from `ados_swarm::status`.
 //! - [`frame`] — the radiotap + 802.11 envelope, and the kernel filter that picks
 //!   it out of the video stream sharing the adapter.
@@ -30,6 +30,8 @@
 //! - [`neighbors`] — the table, its counters and the replay window.
 //! - [`schedule`] — 2 Hz with per-transmission jitter.
 //! - [`vehicle`] — filling this node's own beacon from the flight controller.
+//! - [`orders`] — the fleet stop and directive: their frame, this node's copy and
+//!   when to repeat them.
 //! - [`publish`] — the JSON contract on `swarm.sock`.
 //! - [`service`] — the daemon loop that wires those together.
 //!
@@ -42,29 +44,32 @@
 //! long guard interval, 6.5 Mbps):
 //!
 //! ```text
-//!   802.11 MPDU      = 24 B header + 50 B payload + 4 B FCS   = 78 B
+//!   802.11 MPDU      = 24 B header + 63 B payload + 4 B FCS   = 91 B
 //!                      (the 13 B radiotap header is injection
 //!                       metadata and is stripped before transmission)
-//!   coded bits       = 16 service + 8 x 78 + 6 tail            = 646
-//!   OFDM symbols     = ceil(646 / 26 bits per symbol)          = 25
-//!   data time        = 25 x 4 us                               = 100 us
+//!   coded bits       = 16 service + 8 x 91 + 6 tail            = 750
+//!   OFDM symbols     = ceil(750 / 26 bits per symbol)          = 29
+//!   data time        = 29 x 4 us                               = 116 us
 //!   HT-mixed preamble (L-STF/L-LTF/L-SIG/HT-SIG/HT-STF/HT-LTF) =  40 us
 //!   DIFS (no ACK, so no SIFS+ACK follows)                      =  34 us
 //!   ------------------------------------------------------------------
-//!   per beacon                                                 = 174 us
+//!   per beacon                                                 = 190 us
 //! ```
 //!
 //! At N=24 drones and [`BEACON_HZ`] = 2, that is 48 frames per second:
 //!
 //! ```text
-//!   48 x 174 us = 8.35 ms/s = 0.84% airtime
+//!   48 x 190 us = 9.12 ms/s = 0.91% airtime
 //! ```
 //!
-//! At MCS 1 the same frame costs 126 µs and the bus is 0.60%; MCS 0 buys about 3 dB
+//! At MCS 1 the same frame costs 134 µs and the bus is 0.64%; MCS 0 buys about 3 dB
 //! of link margin for a quarter of a percent of airtime, and the beacon is the
 //! input to collision avoidance — the one message that must still decode when the
-//! video link is already failing. Even at N=50 the bus is 1.7%. Against a video
+//! video link is already failing. Even at N=50 the bus is 1.9%. Against a video
 //! plane measured at 48% for a single stream, the swarm bus is free.
+//!
+//! Fleet orders ride the same way, 65 B sealed, and only while somebody heard does
+//! not hold them yet: at most one more frame per node and beacon period.
 
 pub mod beacon;
 pub mod bus;
@@ -76,6 +81,7 @@ pub mod fleet_join;
 pub mod frame;
 pub mod ingest;
 pub mod neighbors;
+pub mod orders;
 pub mod publish;
 pub mod radio;
 pub mod schedule;
@@ -102,8 +108,8 @@ pub use vehicle::{beacon_from_state, MIN_USABLE_FIX_TYPE};
 /// beacon size, the rate or the modulation that pushes the bus past a percent of
 /// the channel should fail a test, not be discovered on a flight line.
 pub const AIRTIME_BUDGET: AirtimeBudget = AirtimeBudget {
-    frame_bytes_on_air: 78,
-    per_frame_us: 174,
+    frame_bytes_on_air: 91,
+    per_frame_us: 190,
     frames_per_second_at_full_fleet: 48,
 };
 
@@ -168,7 +174,7 @@ mod tests {
             "the swarm bus occupies {:.2}% of the channel",
             occupancy * 100.0
         );
-        assert!((occupancy - 0.00835).abs() < 1e-5, "{occupancy}");
+        assert!((occupancy - 0.00912).abs() < 1e-5, "{occupancy}");
     }
 
     /// Even at twice the committed fleet size the bus stays negligible.

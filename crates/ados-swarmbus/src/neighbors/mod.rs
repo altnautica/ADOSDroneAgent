@@ -19,9 +19,12 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use ados_radio::config::SLOT_GROUND;
+use ados_swarm::table::SwarmOwn;
+use ados_swarm::{Directive, FleetOrders, FleetState, Merged};
 
 use crate::beacon::SwarmBeacon;
 use crate::crypto::{SenderNonce, NONCE_PREFIX_LEN};
+use crate::orders::OrderBook;
 
 pub use counters::SwarmCounters;
 use replay::SenderVerdict;
@@ -102,6 +105,14 @@ pub struct NeighborTable {
     /// node running the cold-start key, whose frames anyone can forge from the
     /// public source; consumers that steer on the table refuse it then.
     fleet_key_bound: bool,
+    /// The fleet orders this node holds. Beside the neighbours because the two
+    /// are read and changed together: who is behind on an order, and whom a new
+    /// one releases.
+    orders: OrderBook,
+    /// What this node's own beacon says, `None` on a ground station.
+    own: Option<SwarmOwn>,
+    /// The last return height heard from each slot, kept after it goes silent.
+    return_alts: BTreeMap<u8, f64>,
 }
 
 impl NeighborTable {
@@ -126,7 +137,100 @@ impl NeighborTable {
             counters: SwarmCounters::default(),
             senders,
             fleet_key_bound: false,
+            orders: OrderBook::default(),
+            own: None,
+            return_alts: BTreeMap::new(),
         }
+    }
+
+    /// This table resuming the fleet orders an earlier run left.
+    pub fn with_orders(mut self, orders: OrderBook) -> Self {
+        self.orders = orders;
+        self
+    }
+
+    /// The fleet orders held.
+    pub fn orders(&self) -> &FleetState {
+        self.orders.state()
+    }
+
+    /// The order book, for its persistence.
+    pub fn order_book_mut(&mut self) -> &mut OrderBook {
+        &mut self.orders
+    }
+
+    /// The highest order epoch any neighbour reported.
+    fn heard_epoch(&self) -> u32 {
+        self.by_slot
+            .values()
+            .map(|n| n.beacon.epoch)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Take whatever is newer in a peer's authenticated orders.
+    pub fn merge_orders(&mut self, orders: &FleetOrders, now: Instant) -> Merged {
+        let merged = self.orders.merge(orders, now);
+        if merged.directive {
+            self.release_ghosts(now);
+        }
+        merged
+    }
+
+    /// Latch a fleet stop, or release it, and return its epoch.
+    pub fn latch(&mut self, stop: bool, floor: u32, now: Instant) -> u32 {
+        self.orders.latch(stop, self.heard_epoch(), floor, now)
+    }
+
+    /// Issue a directive and return its epoch, `None` while the fleet is stopped.
+    pub fn direct(
+        &mut self,
+        directive: Directive,
+        ttl: Duration,
+        floor: u32,
+        now: Instant,
+    ) -> Option<u32> {
+        let epoch = self
+            .orders
+            .direct(directive, ttl, self.heard_epoch(), floor, now)?;
+        self.release_ghosts(now);
+        Some(epoch)
+    }
+
+    /// The orders to broadcast now, or `None` when everybody heard holds them
+    /// already, or this node runs the cold-start key.
+    pub fn orders_due(&self, now: Instant) -> Option<FleetOrders> {
+        let peers = self
+            .by_slot
+            .values()
+            .filter(|n| !n.is_stale(now))
+            .map(|n| (n.beacon.epoch, n.beacon.stop_latched));
+        (self.fleet_key_bound && self.orders.due(now, peers))
+            .then(|| self.orders.state().orders(now))
+    }
+
+    /// Drop the ghosts the directive in force leaves out: the operator has
+    /// accounted for them.
+    fn release_ghosts(&mut self, now: Instant) {
+        if let Some((_, d)) = self.orders.state().in_force(now).directive {
+            self.by_slot
+                .retain(|slot, n| !n.is_stale(now) || d.slots.contains(*slot));
+        }
+    }
+
+    /// What this node's own beacon says.
+    pub fn own(&self) -> Option<&SwarmOwn> {
+        self.own.as_ref()
+    }
+
+    /// Record what this node's next beacon says.
+    pub fn set_own(&mut self, own: Option<SwarmOwn>) {
+        self.own = own;
+    }
+
+    /// The last return height heard from `slot`, metres above its home.
+    pub fn return_alt_m(&self, slot: u8) -> Option<f64> {
+        self.return_alts.get(&slot).copied()
     }
 
     /// The serialized replay window when it changed since the last call; see
@@ -178,10 +282,10 @@ impl NeighborTable {
         self.radio_iface = iface;
     }
 
-    /// Whether a peer is currently beaconing this node's own slot. Always false on
+    /// Whether a peer is beaconing this node's own slot at `now`. Always false on
     /// a ground station, whose slot no beacon may carry.
-    pub fn slot_conflict(&self) -> bool {
-        self.own_slot != SLOT_GROUND && self.by_slot.contains_key(&self.own_slot)
+    pub fn slot_conflict(&self, now: Instant) -> bool {
+        self.own_slot != SLOT_GROUND && self.get(self.own_slot).is_some_and(|n| !n.is_stale(now))
     }
 
     /// The published counters, with the live table size folded in.
@@ -189,7 +293,7 @@ impl NeighborTable {
         self.counters
     }
 
-    /// How many neighbours are currently tracked.
+    /// How many neighbours are currently tracked, ghosts included.
     pub fn len(&self) -> usize {
         self.by_slot.len()
     }
@@ -286,6 +390,9 @@ impl NeighborTable {
             },
         );
         self.counters.beacons_rx += 1;
+        if let Some(alt) = beacon.return_alt_m() {
+            self.return_alts.insert(beacon.slot, alt);
+        }
         if beacon.slot == self.own_slot {
             self.counters.beacons_slot_conflict += 1;
             Recorded::OwnSlotConflict
@@ -307,11 +414,14 @@ impl NeighborTable {
         self.record(beacon, sender, rssi_dbm, now)
     }
 
-    /// Drop every neighbour whose last beacon is older than [`NEIGHBOR_STALE`],
-    /// counting each. Returns how many were dropped.
+    /// Drop every neighbour [`ados_swarm::neighbor::retained`] no longer keeps,
+    /// counting each: at [`NEIGHBOR_STALE`] one that was on the ground, much later
+    /// one that was flying, which stays in the table as a ghost to keep clear of.
+    /// Returns how many were dropped.
     pub fn prune(&mut self, now: Instant) -> usize {
         let before = self.by_slot.len();
-        self.by_slot.retain(|_, n| !n.is_stale(now));
+        self.by_slot
+            .retain(|_, n| ados_swarm::neighbor::retained(n.beacon.airborne, n.age(now)));
         let dropped = before - self.by_slot.len();
         self.counters.beacons_stale_dropped += dropped as u64;
         dropped
@@ -319,279 +429,4 @@ impl NeighborTable {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ados_swarm::status::STATUS_GPS_OK;
-
-    /// Bengaluru, so the longitude scaling is exercised at a real non-zero
-    /// latitude rather than on the equator where `cos(lat)` is 1 and a missing
-    /// scale factor would pass.
-    const LAT: f64 = 12.9716;
-    const LON: f64 = 77.5946;
-
-    fn at(slot: u8, lat: f64, lon: f64, alt_m: f64) -> SwarmBeacon {
-        SwarmBeacon {
-            slot,
-            lat: (lat * 1e7) as i32,
-            lon: (lon * 1e7) as i32,
-            alt_dm: (alt_m * 10.0) as i16,
-            status: STATUS_GPS_OK,
-            ..SwarmBeacon::default()
-        }
-    }
-
-    #[test]
-    fn a_beacon_is_recorded_and_replaces_the_previous_one_for_its_slot() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(1);
-        assert!(table.is_empty());
-        assert_eq!(
-            table.record_next(at(3, LAT, LON, 10.0), Some(-48), t0),
-            Recorded::Accepted
-        );
-        assert_eq!(table.len(), 1);
-        assert_eq!(table.counters().beacons_rx, 1);
-        assert_eq!(table.get(3).unwrap().rssi_dbm, Some(-48));
-
-        // A second beacon for the same slot updates in place, not alongside.
-        assert_eq!(
-            table.record_next(at(3, LAT, LON, 20.0), None, t0),
-            Recorded::Accepted
-        );
-        assert_eq!(table.len(), 1);
-        assert_eq!(table.counters().beacons_rx, 2);
-        assert_eq!(table.get(3).unwrap().beacon.alt_dm, 200);
-        assert_eq!(
-            table.get(3).unwrap().rssi_dbm,
-            None,
-            "no stale reading kept"
-        );
-    }
-
-    /// The ground slot is never recorded: a ground station is not an aircraft.
-    #[test]
-    fn the_ground_slot_is_never_recorded() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(5);
-        assert_eq!(
-            table.record_next(at(SLOT_GROUND, LAT, LON, 0.0), None, t0),
-            Recorded::Ignored
-        );
-        assert!(table.is_empty());
-        assert_eq!(table.counters(), SwarmCounters::default(), "not a fault");
-        assert_eq!(
-            table.record_next(at(6, LAT, LON, 10.0), None, t0),
-            Recorded::Accepted
-        );
-        assert_eq!(table.len(), 1);
-    }
-
-    /// A peer provisioned with our slot reaches the table (own loopback is
-    /// filtered by nonce prefix before this point), so two same-slot drones see
-    /// each other and the conflict is counted and flagged.
-    #[test]
-    fn a_peer_on_our_own_slot_is_recorded_as_a_slot_conflict() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(5);
-        assert!(!table.slot_conflict());
-        assert_eq!(
-            table.record_next(at(5, LAT, LON, 10.0), None, t0),
-            Recorded::OwnSlotConflict
-        );
-        assert!(table.get(5).is_some(), "separation must see it");
-        assert!(table.slot_conflict());
-        assert_eq!(table.counters().beacons_slot_conflict, 1);
-        assert_eq!(table.counters().beacons_rx, 1);
-        // Once it ages out the flag clears on its own.
-        table.prune(t0 + NEIGHBOR_STALE);
-        assert!(!table.slot_conflict());
-        // A ground station never reports one.
-        assert!(!NeighborTable::new(SLOT_GROUND).slot_conflict());
-    }
-
-    /// A captured beacon re-injected later must not refresh the entry. Before the
-    /// replay window a replay overwrote the slot as just received, so a departed
-    /// aircraft stayed on the table on its old track.
-    #[test]
-    fn a_replayed_beacon_is_refused_and_counted() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(1);
-        let run = |counter| SenderNonce {
-            prefix: [0x11; 8],
-            counter,
-        };
-        assert_eq!(
-            table.record(at(3, LAT, LON, 10.0), run(7), None, t0),
-            Recorded::Accepted
-        );
-        let later = t0 + Duration::from_secs(1);
-        assert_eq!(
-            table.record(at(3, LAT, LON, 10.0), run(7), None, later),
-            Recorded::Replayed
-        );
-        assert_eq!(table.get(3).unwrap().received_at, t0, "not refreshed");
-        assert_eq!(table.counters().beacons_replayed, 1);
-        assert_eq!(table.counters().beacons_rx, 1);
-
-        // The replay keeps failing after the slot went stale and was pruned.
-        let gone = t0 + NEIGHBOR_STALE;
-        assert_eq!(table.prune(gone), 1);
-        assert_eq!(
-            table.record(at(3, LAT, LON, 10.0), run(7), None, gone),
-            Recorded::Replayed
-        );
-        assert!(table.is_empty());
-
-        // A restarted sender (new prefix) is accepted on the quiet slot, and its
-        // earlier run is refused from then on.
-        let restarted = SenderNonce {
-            prefix: [0x22; 8],
-            counter: 0,
-        };
-        assert_eq!(
-            table.record(at(3, LAT, LON, 10.0), restarted, None, gone),
-            Recorded::Accepted
-        );
-        assert_eq!(
-            table.record(at(3, LAT, LON, 10.0), run(8), None, gone),
-            Recorded::Replayed
-        );
-    }
-
-    /// Two peers provisioned with one slot: the first heard keeps it and the
-    /// second is counted, rather than the row flipping between two positions.
-    #[test]
-    fn a_second_live_sender_on_a_peers_slot_is_counted_not_recorded() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(1);
-        let a = SenderNonce {
-            prefix: [0xAA; 8],
-            counter: 0,
-        };
-        let b = SenderNonce {
-            prefix: [0xBB; 8],
-            counter: 0,
-        };
-        table.record(at(4, LAT, LON, 10.0), a, None, t0);
-        assert_eq!(
-            table.record(at(4, LAT, LON, 99.0), b, None, t0),
-            Recorded::SecondSender
-        );
-        assert_eq!(table.get(4).unwrap().beacon.alt_dm, 100);
-        assert_eq!(table.counters().beacons_slot_conflict, 1);
-        assert_eq!(table.counters().beacons_replayed, 0);
-    }
-
-    /// A misprovisioned slot is carried, not hidden: the operator must be able to
-    /// see the exact misconfiguration that causes the FEC thrash.
-    #[test]
-    fn an_out_of_range_slot_is_carried_and_flagged_rather_than_dropped() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(1);
-        assert_eq!(
-            table.record_next(at(200, LAT, LON, 10.0), None, t0),
-            Recorded::Accepted
-        );
-        assert!(table.get(200).is_some());
-    }
-
-    #[test]
-    fn the_table_is_capped_but_an_existing_slot_still_updates() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(0);
-        for slot in 1..=MAX_NEIGHBORS as u8 {
-            assert_eq!(
-                table.record_next(at(slot, LAT, LON, 1.0), None, t0),
-                Recorded::Accepted
-            );
-        }
-        assert_eq!(table.len(), MAX_NEIGHBORS);
-        // A new slot beyond the cap is refused...
-        assert_eq!(
-            table.record_next(at(200, LAT, LON, 1.0), None, t0),
-            Recorded::Ignored
-        );
-        assert_eq!(table.len(), MAX_NEIGHBORS);
-        // ...but a slot already in the table still updates, so a full table can
-        // never freeze the positions it already tracks.
-        assert_eq!(
-            table.record_next(at(1, LAT, LON, 99.0), None, t0),
-            Recorded::Accepted
-        );
-        assert_eq!(table.get(1).unwrap().beacon.alt_dm, 990);
-    }
-
-    /// The staleness boundary is exact: at `NEIGHBOR_STALE` the entry goes, one
-    /// millisecond earlier it stays. An off-by-one here either drops a live
-    /// aircraft the separation layer must avoid, or keeps a dead one forever.
-    #[test]
-    fn prune_drops_a_neighbour_at_the_stale_boundary_and_counts_it() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(1);
-        table.record_next(at(2, LAT, LON, 10.0), None, t0);
-        table.record_next(at(3, LAT, LON, 10.0), None, t0 + Duration::from_secs(2));
-
-        // Just before the boundary nothing is dropped.
-        assert_eq!(
-            table.prune(t0 + NEIGHBOR_STALE - Duration::from_millis(1)),
-            0
-        );
-        assert_eq!(table.len(), 2);
-        assert_eq!(table.counters().beacons_stale_dropped, 0);
-
-        // Exactly at it, slot 2 goes and slot 3 (2 s newer) stays.
-        assert_eq!(table.prune(t0 + NEIGHBOR_STALE), 1);
-        assert_eq!(table.len(), 1);
-        assert!(table.get(2).is_none());
-        assert!(table.get(3).is_some());
-        assert_eq!(table.counters().beacons_stale_dropped, 1);
-
-        // The counter accumulates across calls rather than being a snapshot.
-        assert_eq!(table.prune(t0 + Duration::from_secs(10)), 1);
-        assert_eq!(table.counters().beacons_stale_dropped, 2);
-        assert!(table.is_empty());
-        // Pruning an empty table is a no-op, not a phantom drop.
-        assert_eq!(table.prune(t0 + Duration::from_secs(20)), 0);
-        assert_eq!(table.counters().beacons_stale_dropped, 2);
-    }
-
-    #[test]
-    fn counters_are_independent_and_only_ever_advance() {
-        let mut table = NeighborTable::new(1);
-        assert_eq!(table.counters(), SwarmCounters::default());
-        table.record_tx();
-        table.record_bad_magic();
-        table.record_bad_magic();
-        table.record_bad_tag();
-        let c = table.counters();
-        assert_eq!(c.beacons_tx, 1);
-        assert_eq!(c.beacons_bad_magic, 2);
-        assert_eq!(c.beacons_bad_tag, 1);
-        assert_eq!(c.beacons_rx, 0, "a rejected frame is not a receipt");
-        assert_eq!(c.beacons_stale_dropped, 0);
-    }
-
-    #[test]
-    fn iteration_is_slot_ordered_regardless_of_arrival_order() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(1);
-        for slot in [9u8, 2, 24, 5] {
-            table.record_next(at(slot, LAT, LON, 0.0), None, t0);
-        }
-        let slots: Vec<u8> = table.iter().map(|(s, _)| *s).collect();
-        assert_eq!(slots, vec![2, 5, 9, 24]);
-    }
-
-    #[test]
-    fn neighbour_age_is_monotonic_and_never_underflows() {
-        let t0 = Instant::now();
-        let mut table = NeighborTable::new(1);
-        table.record_next(at(2, LAT, LON, 0.0), None, t0 + Duration::from_secs(5));
-        let n = table.get(2).unwrap();
-        // A `now` earlier than the receipt saturates to zero rather than panicking
-        // on the Duration subtraction.
-        assert_eq!(n.age(t0), Duration::ZERO);
-        assert!(!n.is_stale(t0));
-        assert_eq!(n.age(t0 + Duration::from_secs(6)), Duration::from_secs(1));
-    }
-}
+mod tests;

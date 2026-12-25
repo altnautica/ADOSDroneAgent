@@ -47,6 +47,8 @@ pub struct SwarmBusConfig {
     pub socket_dir: String,
     /// Where the replay window persists across restarts.
     pub replay_state_path: String,
+    /// Where the fleet orders persist across restarts.
+    pub orders_state_path: String,
 }
 
 impl Default for SwarmBusConfig {
@@ -59,6 +61,7 @@ impl Default for SwarmBusConfig {
             fleet_slot: wfb.fleet_slot,
             socket_dir: default_socket_dir(),
             replay_state_path: crate::neighbors::REPLAY_STATE_PATH.to_string(),
+            orders_state_path: crate::orders::ORDERS_STATE_PATH.to_string(),
         }
     }
 }
@@ -133,6 +136,7 @@ impl SwarmBusConfig {
             fleet_slot: raw.video.wfb.fleet_slot.unwrap_or(d.fleet_slot),
             socket_dir: d.socket_dir,
             replay_state_path: d.replay_state_path,
+            orders_state_path: d.orders_state_path,
         }
     }
 
@@ -172,6 +176,11 @@ impl SwarmBusConfig {
     /// The swarm neighbour-table broadcast socket this service binds.
     pub fn swarm_socket_path(&self) -> String {
         format!("{}/swarm.sock", self.socket_dir.trim_end_matches('/'))
+    }
+
+    /// The socket this service takes fleet orders on.
+    pub fn command_socket_path(&self) -> String {
+        format!("{}/swarm-cmd.sock", self.socket_dir.trim_end_matches('/'))
     }
 
     /// The flight-controller state socket the own-beacon body is filled from.

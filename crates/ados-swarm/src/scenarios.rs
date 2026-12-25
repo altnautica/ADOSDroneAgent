@@ -13,12 +13,14 @@
 //! `examples/swarm_scenarios.rs`.
 
 use crate::config::{SeparationConfig, SwarmControlConfig};
-use crate::controller::OperatorDirective;
-use crate::formation::{Formation, FormationAnchor, FormationName};
+use crate::controller::{OperatorDirective, SwarmMode};
+use crate::fleet::{Directive, FleetState, GeoPoint};
+use crate::formation::{Formation, FormationName, DEFAULT_SPACING_M};
 use crate::geo::{GeoOrigin, Ned};
 use crate::precedence::ModePrecedence;
 use crate::separation::min_pairwise_distance;
 use crate::sim::{Rng, SimDrone, SimWorld, SIM_DT};
+use crate::CONTROL_PERIOD;
 
 /// Bench origin. Any origin works; a real one keeps the projection honest.
 fn origin() -> GeoOrigin {
@@ -29,6 +31,7 @@ fn cfg(mode: &str) -> SwarmControlConfig {
     SwarmControlConfig {
         enabled: true,
         mode: mode.into(),
+        experimental_motion: true,
         ..Default::default()
     }
 }
@@ -111,8 +114,8 @@ pub fn separation_collision_course() -> SeparationScenario {
     let mut w = SimWorld::new(
         o,
         vec![
-            SimDrone::new(1, Ned::new(0.0, 0.0, -30.0), &c, &[1, 2]),
-            SimDrone::new(2, Ned::new(START_GAP, 0.0, -30.0), &c, &[1, 2]),
+            SimDrone::new(1, Ned::new(0.0, 0.0, -30.0), &c),
+            SimDrone::new(2, Ned::new(START_GAP, 0.0, -30.0), &c),
         ],
     );
 
@@ -132,7 +135,7 @@ pub fn separation_collision_course() -> SeparationScenario {
                     OperatorDirective::Goto {
                         lat_deg: lat,
                         lon_deg: lon,
-                        alt_m: alt,
+                        alt_msl_m: alt,
                     },
                     now,
                 );
@@ -193,9 +196,9 @@ pub fn flocking_to_target() -> FlockingScenario {
     const SPREAD: f64 = 100.0;
     const RANGE: f64 = 500.0;
     const ARRIVE_M: f64 = 30.0;
-    let ticks = 1600; // 160 s, generous for a 500 m transit at the speed ceiling
+    let ticks = 3500; // 350 s, generous for a 500 m transit at the speed ceiling
     let o = origin();
-    let c = cfg("flocking");
+    let c = cfg("hold");
     let slots: Vec<u8> = (1..=FLEET as u8).collect();
     let target = Ned::new(RANGE, 0.0, -30.0);
     let (tlat, tlon, talt) = o.to_geo(target);
@@ -214,11 +217,24 @@ pub fn flocking_to_target() -> FlockingScenario {
     let start_min = min_pairwise_distance(&starts).unwrap_or(f64::INFINITY);
     let mut drones = Vec::with_capacity(FLEET);
     for (slot, pos) in slots.iter().zip(&starts) {
-        let mut d = SimDrone::new(*slot, *pos, &c, &slots);
-        d.controller.set_target(Some((tlat, tlon, talt)));
-        drones.push(d);
+        drones.push(SimDrone::new(*slot, *pos, &c));
     }
     let mut w = SimWorld::new(o, drones);
+    // One directive to the whole fleet, as a ground station sends it.
+    let mut ground = FleetState::default();
+    let directive = Directive {
+        mode: SwarmMode::Flocking,
+        formation: FormationName::Line,
+        spacing_m: DEFAULT_SPACING_M,
+        goal: Some(GeoPoint {
+            lat_deg: tlat,
+            lon_deg: tlon,
+            alt_msl_m: talt,
+        }),
+        slots: slots.iter().copied().collect(),
+    };
+    ground.direct(directive, CONTROL_PERIOD * ticks as u32, 0, 0, w.now());
+    w.broadcast(&ground.orders(w.now()));
     let report = w.run(ticks);
 
     let errors: Vec<f64> = w.drones.iter().map(|d| (d.pos - target).norm()).collect();
@@ -252,6 +268,8 @@ pub struct FormationScenario {
     pub mean_offset_error_m: f64,
     /// Worst separation over the whole run, metres.
     pub min_pairwise_m: f64,
+    /// Closest pair at the end of the run, metres.
+    pub settled_min_pairwise_m: f64,
     /// Closest pair at t = 0.
     pub start_min_pairwise_m: f64,
 }
@@ -280,23 +298,19 @@ pub fn formation_wedge() -> FormationScenario {
     let drones: Vec<SimDrone> = slots
         .iter()
         .zip(&starts)
-        .map(|(slot, pos)| SimDrone::new(*slot, *pos, &c, &slots))
+        .map(|(slot, pos)| SimDrone::new(*slot, *pos, &c))
         .collect();
     let mut w = SimWorld::new(o, drones);
     let report = w.run(ticks);
 
     // Steady-state error against the anchor the fleet actually settled on.
-    let table = Formation::built_in(
-        FormationName::Wedge,
-        &slots,
-        SPACING,
-        FormationAnchor::Centroid,
-    );
+    let table = Formation::built_in(FormationName::Wedge, &slots, SPACING);
     let mut centroid = Ned::ZERO;
     for d in &w.drones {
         centroid = centroid + d.pos;
     }
     centroid = centroid.scale(1.0 / FLEET as f64);
+    let settled: Vec<Ned> = w.drones.iter().map(|d| d.pos).collect();
     let errors: Vec<f64> = w
         .drones
         .iter()
@@ -313,6 +327,7 @@ pub fn formation_wedge() -> FormationScenario {
         max_offset_error_m: errors.iter().copied().fold(0.0, f64::max),
         mean_offset_error_m: errors.iter().sum::<f64>() / FLEET as f64,
         min_pairwise_m: report.min_pairwise_m,
+        settled_min_pairwise_m: min_pairwise_distance(&settled).unwrap_or(f64::INFINITY),
         start_min_pairwise_m: start_min,
     }
 }
@@ -342,7 +357,6 @@ pub struct BeaconLossScenario {
 
 /// Three drones in formation; one drone's swarm bus is killed mid-run.
 pub fn beacon_loss() -> BeaconLossScenario {
-    const FLEET: usize = 3;
     let ticks = 400; // 40 s
     let kill_at = 100; // 10 s in
     let o = origin();
@@ -350,13 +364,12 @@ pub fn beacon_loss() -> BeaconLossScenario {
     c.default_spacing = 15;
     // Wider soft radius has no bearing here; keep the shipped safety pair.
     c.separation = SeparationConfig::default();
-    let slots: Vec<u8> = (1..=FLEET as u8).collect();
     let mut w = SimWorld::new(
         o,
         vec![
-            SimDrone::new(1, Ned::new(0.0, -15.0, -30.0), &c, &slots),
-            SimDrone::new(2, Ned::new(0.0, 0.0, -30.0), &c, &slots),
-            SimDrone::new(3, Ned::new(0.0, 15.0, -30.0), &c, &slots),
+            SimDrone::new(1, Ned::new(0.0, -15.0, -30.0), &c),
+            SimDrone::new(2, Ned::new(0.0, 0.0, -30.0), &c),
+            SimDrone::new(3, Ned::new(0.0, 15.0, -30.0), &c),
         ],
     );
 

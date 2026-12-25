@@ -137,11 +137,10 @@ fn beacon(slot: u8) -> SwarmBeacon {
         seq_ms: 1234,
         lat: 129_716_000,
         lon: 776_946_000,
-        alt_dm: 300,
+        alt_msl_dm: 300,
         vx_cms: 120,
         vy_cms: -40,
-        vz_cms: 0,
-        status: 0,
+        ..SwarmBeacon::default()
     }
 }
 
@@ -177,11 +176,11 @@ async fn two_buses_exchange_beacons_through_the_relay() {
     assert_eq!(got, Ingest::Beacon(beacon(2)));
 
     // The relay carried the injected frame itself: radiotap, 802.11 header and
-    // the 50-byte sealed beacon, on the swarm channel, from the named node.
+    // the 63-byte sealed beacon, on the swarm channel, from the named node.
     let uplinks = relay.uplinks.lock();
     let (src, frame) = &uplinks[0];
     assert_eq!(src, "drone-1-swarm");
-    assert_eq!(frame.len(), 87);
+    assert_eq!(frame.len(), 100);
     assert_eq!(&frame[..13], &radiotap_header(0));
     assert_eq!(&frame[13..35], &ieee80211_header(1, 0)[..22]);
     for (_, ch, _, _) in relay.regs.lock().iter() {

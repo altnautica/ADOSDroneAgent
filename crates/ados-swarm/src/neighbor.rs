@@ -6,16 +6,19 @@
 //! Keeping the laws on this type is what makes every one of them a pure
 //! function testable on a laptop with no radio, no socket and no clock.
 
+use crate::controller::SwarmMode;
 use crate::geo::Ned;
+use crate::setpoint::MAX_COMMAND_SPEED_MPS;
+use crate::NEIGHBOR_STALE;
 
 use crate::status::{STATUS_ARMED, STATUS_EMERGENCY, STATUS_GPS_OK, STATUS_GUIDED, STATUS_HERO};
 
 /// A neighbour as the control laws see it: a slot, a position and velocity in
 /// the local NED frame, and the raw beacon status byte.
 ///
-/// `pos` is dead-reckoned forward from the last beacon by the caller
-/// (the host adapter that feeds the controller), which is why a 2 Hz beacon feeds a
-/// 10 Hz control loop without the loop ever seeing a staircase.
+/// `pos` is dead-reckoned forward from the last beacon by the controller, which
+/// is why a 2 Hz beacon feeds a 10 Hz control loop without the loop ever seeing a
+/// staircase.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NeighborState {
     /// Fleet slot, `1..=FLEET_MAX_SLOTS`. Unique within a fleet.
@@ -32,6 +35,34 @@ pub struct NeighborState {
     /// (`own.cmp(&neighbour)`). `Equal` when either id is unknown. The separation
     /// layer reads it only to break a tie between two drones sharing a slot.
     pub sender_order: std::cmp::Ordering,
+    /// Seconds since the beacon this was predicted from was measured.
+    pub age_s: f64,
+    /// Off the ground, by its own report.
+    pub airborne: bool,
+    /// The behaviour it flies as a member, `Hold` when it takes part in none.
+    pub behaviour: SwarmMode,
+    /// Its [`crate::formation::table_hash`], 0 when it takes part in none.
+    pub table_hash: u32,
+}
+
+/// How fast a neighbour is taken to change its velocity between beacons, m/s²:
+/// what an autopilot allows itself in guided flight by default.
+pub const NEIGHBOR_ACCEL_MPS2: f64 = 2.5;
+
+/// How fast a silent neighbour's keep-out grows once it is a ghost, m/s.
+pub const GHOST_GROWTH_MPS: f64 = 0.5;
+
+/// Most a neighbour's unknown motion adds to its keep-out, metres.
+pub const UNCERTAINTY_MAX_M: f64 = 15.0;
+
+/// How long an airborne neighbour that went silent is kept as a ghost.
+pub const GHOST_TTL: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Whether a neighbour last heard `age` ago stays in the table: anyone inside
+/// [`NEIGHBOR_STALE`], and past it an aircraft that was airborne, as a ghost,
+/// for [`GHOST_TTL`]. A radio that died does not mean the aircraft went away.
+pub fn retained(airborne: bool, age: std::time::Duration) -> bool {
+    age < NEIGHBOR_STALE || (airborne && age < GHOST_TTL)
 }
 
 impl NeighborState {
@@ -43,7 +74,48 @@ impl NeighborState {
             vel,
             status,
             sender_order: std::cmp::Ordering::Equal,
+            age_s: 0.0,
+            airborne: true,
+            behaviour: SwarmMode::Hold,
+            table_hash: 0,
         }
+    }
+
+    /// This neighbour with its beacon `age_s` seconds old.
+    pub const fn with_age(mut self, age_s: f64) -> Self {
+        self.age_s = age_s;
+        self
+    }
+
+    /// This neighbour with its flying state, behaviour and table hash set.
+    pub const fn with_membership(
+        mut self,
+        airborne: bool,
+        behaviour: SwarmMode,
+        table_hash: u32,
+    ) -> Self {
+        self.airborne = airborne;
+        self.behaviour = behaviour;
+        self.table_hash = table_hash;
+        self
+    }
+
+    /// Silent for [`NEIGHBOR_STALE`]: where it was last heard still counts for
+    /// keeping clear, never for following.
+    pub fn is_ghost(&self) -> bool {
+        self.age_s >= NEIGHBOR_STALE.as_secs_f64()
+    }
+
+    /// How far it may be from `pos`, metres: `½·a·t²` of unreported manoeuvre up
+    /// to [`NEIGHBOR_STALE`], then [`GHOST_GROWTH_MPS`] for every second it stays
+    /// silent, at most [`UNCERTAINTY_MAX_M`].
+    pub fn uncertainty_m(&self) -> f64 {
+        let t = self.age_s.max(0.0);
+        let heard = t.min(NEIGHBOR_STALE.as_secs_f64());
+        let manoeuvre = 0.5 * NEIGHBOR_ACCEL_MPS2 * heard * heard;
+        // Nor further than turning round at the speed ceiling carries it.
+        let reach = (self.vel.norm() + MAX_COMMAND_SPEED_MPS) * heard;
+        (manoeuvre.min(reach) + GHOST_GROWTH_MPS * (t - heard)).min(UNCERTAINTY_MAX_M)
     }
 
     /// This neighbour with its sender-id comparison set.
@@ -87,11 +159,11 @@ impl NeighborState {
     ///
     /// The one admission test every law shares. [`NearestSet::build`] ranks on
     /// the value it returns and [`crate::formation::anchor_position`] gates the
-    /// centroid anchor on whether it returns at all. A second copy of the
+    /// formation anchor on whether it returns at all. A second copy of the
     /// predicate is how a law ends up weighting a fix another law already
-    /// rejected - and the centroid anchor is the law where that costs the most,
-    /// because it is the only one that averages over the WHOLE fleet with no
-    /// range bound of its own.
+    /// rejected - and the formation anchor is the law where that costs the most,
+    /// because it is the only one that averages over every member with no range
+    /// bound of its own.
     ///
     /// Squared, so a caller ranking candidates pays no sqrt per candidate.
     pub fn range_sq(&self, radius_m: f64) -> Option<f64> {
@@ -244,6 +316,31 @@ mod tests {
         // The precedence field must not leak into a flag.
         let hi = NeighborState::new(1, Ned::ZERO, Ned::ZERO, 0b1110_0000);
         assert!(!hi.armed() && !hi.guided() && !hi.emergency() && !hi.gps_ok() && !hi.hero());
+    }
+
+    #[test]
+    fn unreported_motion_grows_with_the_beacon_age_and_is_bounded() {
+        let aged = |s: f64| at(2, 0.0, 0.0, 0.0).with_age(s);
+        assert_eq!(aged(0.0).uncertainty_m(), 0.0);
+        assert!((aged(1.0).uncertainty_m() - 1.25).abs() < 1e-12);
+        let mut last = 0.0;
+        for s in [0.5, 1.0, 2.0, 2.9, 3.0, 5.0, 8.0] {
+            let u = aged(s).uncertainty_m();
+            assert!(u > last, "{s} s: {u} after {last}");
+            last = u;
+        }
+        assert_eq!(aged(1e6).uncertainty_m(), UNCERTAINTY_MAX_M);
+        assert!(!aged(2.9).is_ghost() && aged(3.0).is_ghost());
+    }
+
+    #[test]
+    fn only_an_airborne_neighbour_outlives_its_beacons() {
+        use std::time::Duration;
+        let just = NEIGHBOR_STALE - Duration::from_millis(1);
+        assert!(retained(false, just) && retained(true, just));
+        assert!(!retained(false, NEIGHBOR_STALE));
+        assert!(retained(true, NEIGHBOR_STALE));
+        assert!(!retained(true, GHOST_TTL));
     }
 
     #[test]

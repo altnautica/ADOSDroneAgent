@@ -1,18 +1,30 @@
-//! Receive, transmit and publish loops.
+//! Receive, transmit, order and publish loops.
 
 use super::*;
 
 /// Fold every captured frame into the table, stamped on `clock`, until the
-/// socket fails.
+/// socket fails. Each beacon has the table published again, and new orders are
+/// passed on at once.
 pub(super) async fn recv_loop(
     bus: Arc<SwarmBus>,
     table: Arc<Mutex<NeighborTable>>,
+    wakes: Arc<Wakes>,
     clock: InstantClock,
 ) {
     loop {
         match bus.recv_into(&table, &clock).await {
             Ok(Ingest::Rejected(reason)) => {
                 tracing::trace!(?reason, "swarm frame rejected");
+            }
+            Ok(Ingest::Beacon(_)) => wakes.changed.notify_one(),
+            Ok(Ingest::Orders(taken)) if taken.any() => {
+                let (stopped, epoch) = {
+                    let t = table.lock();
+                    (t.orders().stopped(), t.orders().epoch())
+                };
+                tracing::info!(stopped, epoch, "swarm_orders_taken");
+                wakes.changed.notify_one();
+                wakes.ordered.notify_one();
             }
             Ok(_) => {}
             Err(e) => {
@@ -64,7 +76,8 @@ pub(super) async fn transmit_loop(
         // Sender uptime, truncated to 16 bits. It wraps every 65.5 s, which is far
         // longer than the staleness window it feeds.
         let seq_ms = now.saturating_duration_since(started).as_millis() as u16;
-        let beacon = own_beacon(held.as_ref(), now, slot, seq_ms);
+        let beacon =
+            own_beacon(held.as_ref(), now, slot, seq_ms).with_orders(table.lock().orders());
         match bus.broadcast(&beacon).await {
             Ok(()) => {
                 table.lock().record_tx();
@@ -85,12 +98,44 @@ pub(super) async fn transmit_loop(
     }
 }
 
-/// Prune and publish the table at the beacon rate on ADOS time. The fleet
-/// registry is re-read every [`REGISTRY_REFRESH`] of wall time.
+/// Broadcast the fleet orders this node holds: [`ORDER_BURST`] times in a row
+/// when they were just issued or taken, then at the jittered beacon rate for as
+/// long as [`NeighborTable::orders_due`] says somebody may lack them. Runs on
+/// every node, the ground station included.
+pub(super) async fn orders_loop(
+    bus: Arc<SwarmBus>,
+    table: Arc<Mutex<NeighborTable>>,
+    wakes: Arc<Wakes>,
+    clock: InstantClock,
+) {
+    let mut burst = 0;
+    loop {
+        // Jittered like a beacon, so nodes passing one order on do not transmit
+        // over each other every time.
+        let pause = beacon_delay(random_word()) / if burst > 0 { 8 } else { 1 };
+        tokio::select! {
+            _ = wakes.ordered.notified() => burst = ORDER_BURST,
+            _ = clock.clock().sleep(pause) => {}
+        }
+        burst = u32::saturating_sub(burst, 1);
+        let due = table.lock().orders_due(clock.now());
+        if let Some(orders) = due {
+            if let Err(e) = bus.send_orders(&orders).await {
+                tracing::warn!(error = %e, "swarm_orders_tx_failed");
+            }
+        }
+    }
+}
+
+/// Prune and publish the table when it changed, and at least at the beacon rate,
+/// on ADOS time. The fleet registry is re-read every [`REGISTRY_REFRESH`] of wall
+/// time.
 pub(super) async fn publish_loop(
     cfg: SwarmBusConfig,
     table: Arc<Mutex<NeighborTable>>,
+    state: SharedState,
     publisher: Arc<IpcBroadcast>,
+    wakes: Arc<Wakes>,
     cancel: watch::Receiver<bool>,
     clock: InstantClock,
 ) {
@@ -101,17 +146,22 @@ pub(super) async fn publish_loop(
         tokio::select! {
             _ = cancelled(&cancel) => return,
             _ = tick.tick() => {}
+            // The beacons that land together are published together.
+            _ = wakes.changed.notified() => clock.clock().sleep(PUBLISH_GATHER).await,
         }
         if last_registry_read.elapsed() >= REGISTRY_REFRESH {
             device_ids = load_device_ids(Path::new(FLEET_REGISTRY_PATH));
             last_registry_read = ados_time::steady();
         }
         let now = clock.now();
+        let own = (!cfg.is_ground_station())
+            .then(|| own_report(state.lock().as_ref(), now, cfg.fleet_slot));
         let payload = {
             let mut guard = table.lock();
             // Prune before publishing so a consumer never sees an entry the table
             // has already decided is dead.
             guard.prune(now);
+            guard.set_own(own);
             neighbors_payload(cfg.fleet_id, &guard, &device_ids, now)
         };
         publisher.broadcast(encode_line(&payload).into()).await;

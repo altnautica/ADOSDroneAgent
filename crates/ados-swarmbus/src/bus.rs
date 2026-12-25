@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 use ados_time::InstantClock;
 
+use ados_swarm::FleetOrders;
+
 use crate::beacon::SwarmBeacon;
 use crate::crypto::SwarmCipher;
 use crate::frame::{build_frame, SwarmFrameKind, MAX_FRAME_LEN};
@@ -90,12 +92,21 @@ impl SwarmBus {
 
     /// Transmit one beacon.
     pub async fn broadcast(&self, beacon: &SwarmBeacon) -> anyhow::Result<()> {
+        self.send(SwarmFrameKind::Beacon, &beacon.encode())
+    }
+
+    /// Transmit the fleet orders once.
+    pub async fn send_orders(&self, orders: &FleetOrders) -> anyhow::Result<()> {
+        self.send(SwarmFrameKind::Orders, &crate::orders::encode(orders))
+    }
+
+    /// Seal and inject one message. Not `async`: a frame of this size on a
+    /// qdisc-bypassed socket either completes or reports a full driver queue
+    /// immediately, so there is nothing to await.
+    fn send(&self, kind: SwarmFrameKind, body: &[u8]) -> anyhow::Result<()> {
         let seq = self.seq.fetch_add(1, Ordering::Relaxed);
-        let sealed = self.cipher.seal(SwarmFrameKind::Beacon, &beacon.encode());
+        let sealed = self.cipher.seal(kind, body);
         let frame = build_frame(self.fleet_id, seq, &sealed);
-        // `async` for the shape of the call rather than because it yields: a
-        // 50-byte injection on a qdisc-bypassed socket either completes or reports
-        // a full driver queue immediately, so there is nothing to await.
         let sent = self.radio.send(&frame)?;
         if sent != frame.len() {
             anyhow::bail!("short injection: {sent} of {} bytes", frame.len());

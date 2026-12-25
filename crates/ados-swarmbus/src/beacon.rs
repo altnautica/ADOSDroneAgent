@@ -1,14 +1,17 @@
-//! The 20-byte swarm beacon: the only message a drone radiates on the swarm bus
+//! The 33-byte swarm beacon: the only message a drone radiates on the swarm bus
 //! in steady state.
 //!
-//! Sized deliberately between the three shipped cooperative-awareness formats it
-//! is descended from — ADS-B (14 B), FLARM (~24 B) and ASTM Remote ID (25 B) —
-//! because the airtime budget at N=24 is the whole reason the swarm fits on one
-//! 20 MHz channel (see [`crate::AIRTIME_BUDGET`]). Every field earns its bytes:
+//! Sized in the range of the shipped cooperative-awareness formats it is
+//! descended from (ADS-B 14 B, FLARM about 24 B, ASTM Remote ID 25 B), because
+//! the airtime budget at N=24 is the whole reason the swarm fits on one 20 MHz
+//! channel (see [`crate::AIRTIME_BUDGET`]). Every field earns its bytes:
 //!
 //! - **Position and velocity** use the MAVLink `GLOBAL_POSITION_INT` encodings
-//!   (degrees × 1e7, decimetres, cm/s) verbatim, so filling a beacon from the
-//!   flight controller's fused state is a shift, never a lossy re-quantisation.
+//!   (degrees x 1e7, cm/s), so filling a beacon from the flight controller's
+//!   fused state is a shift, never a lossy re-quantisation.
+//! - **Altitude is above mean sea level**, never above home. Every aircraft has a
+//!   home of its own; two pads 5 m apart in height would put two aircraft at one
+//!   true altitude 5 m apart on paper, which is outside the hard floor.
 //! - **Heading is NOT transmitted.** Every reference implementation derives it as
 //!   `atan2(v_east, v_north)`; carrying it would cost 2 bytes to restate
 //!   information the velocity already holds. [`SwarmBeacon::heading_deg`] is that
@@ -23,6 +26,14 @@
 //!   an armed drone with a bad GPS fix and an armed drone in emergency are
 //!   different situations and the operator surface renders them as different
 //!   glyphs.
+//! - **`airborne`, `behaviour` and `table_hash`** say whether the sender may be
+//!   followed: a parked, returning or disagreeing aircraft is kept clear of and
+//!   never steered by.
+//! - **`epoch` and `stop_latched`** say which fleet orders the sender holds, so a
+//!   node that is behind is sent them again and an operator sees every slot
+//!   confirm a stop.
+//! - **`return_alt_dm`** is the height its autopilot returns at, so aircraft sent
+//!   home together can be checked for crossing at one height.
 
 // The status bit layout is defined once, in the control-law crate, so the bits a
 // beacon encodes and the bits a control law reads cannot drift apart.
@@ -30,19 +41,25 @@ use ados_swarm::status::{
     STATUS_ARMED, STATUS_EMERGENCY, STATUS_GPS_OK, STATUS_GUIDED, STATUS_HERO,
     STATUS_PRECEDENCE_MASK,
 };
-use ados_swarm::ModePrecedence;
+use ados_swarm::{FleetState, ModePrecedence, SwarmMode};
 
-/// The beacon's exact on-air length. `size_of::<SwarmBeacon>()` is **24** —
-/// `repr(C)` pads `slot`/`seq_ms` to a 4-byte boundary and tail-pads `status` —
-/// so the wire is written and read field-by-field by
-/// [`SwarmBeacon::encode`]/[`SwarmBeacon::decode`] and the struct is NEVER
-/// transmuted. `repr(C)` is kept only to pin field order to the wire order, so
-/// the two can be read side by side. A test asserts the 20.
-pub const BEACON_WIRE_LEN: usize = 20;
+/// The beacon's exact on-air length. The wire is written and read field by field
+/// by [`SwarmBeacon::encode`]/[`SwarmBeacon::decode`]; the struct is never
+/// transmuted.
+pub const BEACON_WIRE_LEN: usize = 33;
 
-/// One node's cooperative-awareness broadcast. Little-endian on the wire; see
-/// [`BEACON_WIRE_LEN`] for why the struct is never transmuted.
-#[repr(C)]
+/// Flag bit 0: off the ground.
+const FLAG_AIRBORNE: u8 = 1 << 0;
+/// Flag bit 1: the sender holds the fleet stop.
+const FLAG_STOP: u8 = 1 << 1;
+/// Flag bits 2-3: the behaviour the sender takes part in.
+const BEHAVIOUR_SHIFT: u8 = 2;
+const BEHAVIOUR_MASK: u8 = 0b11 << BEHAVIOUR_SHIFT;
+
+/// The wire value of a return height the sender does not know.
+const RETURN_ALT_UNKNOWN: u16 = u16::MAX;
+
+/// One node's cooperative-awareness broadcast. Little-endian on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SwarmBeacon {
     /// The sender's fleet slot, `1..=ados_radio::config::FLEET_MAX_SLOTS`. Slot 0
@@ -50,13 +67,12 @@ pub struct SwarmBeacon {
     pub slot: u8,
     /// Sender uptime in milliseconds, truncated to 16 bits. Wraps every 65.536 s.
     pub seq_ms: u16,
-    /// Latitude, degrees × 1e7 (`GLOBAL_POSITION_INT.lat`).
+    /// Latitude, degrees x 1e7 (`GLOBAL_POSITION_INT.lat`).
     pub lat: i32,
-    /// Longitude, degrees × 1e7 (`GLOBAL_POSITION_INT.lon`).
+    /// Longitude, degrees x 1e7 (`GLOBAL_POSITION_INT.lon`).
     pub lon: i32,
-    /// Altitude relative to home, decimetres. ±3.2 km of range at 0.1 m
-    /// resolution — an order of magnitude finer than any separation threshold.
-    pub alt_dm: i16,
+    /// Altitude above mean sea level, decimetres.
+    pub alt_msl_dm: i32,
     /// North velocity, cm/s (NED).
     pub vx_cms: i16,
     /// East velocity, cm/s (NED).
@@ -66,42 +82,81 @@ pub struct SwarmBeacon {
     /// Condition bits plus the mode-precedence field; see the `STATUS_*`
     /// constants.
     pub status: u8,
+    /// Off the ground ([`ados_swarm::status::airborne`]).
+    pub airborne: bool,
+    /// The sender holds the fleet stop.
+    pub stop_latched: bool,
+    /// The behaviour the sender takes part in, `Hold` for none.
+    pub behaviour: SwarmMode,
+    /// The hash of the formation table it flies, 0 for none.
+    pub table_hash: u32,
+    /// The highest fleet-order epoch it holds.
+    pub epoch: u32,
+    /// The height above its own home its autopilot returns at, decimetres.
+    pub return_alt_dm: Option<u16>,
 }
 
 impl SwarmBeacon {
     /// Serialize to the exact [`BEACON_WIRE_LEN`] bytes, little-endian.
     pub fn encode(&self) -> [u8; BEACON_WIRE_LEN] {
+        let mut flags = self.behaviour.as_code() << BEHAVIOUR_SHIFT;
+        if self.airborne {
+            flags |= FLAG_AIRBORNE;
+        }
+        if self.stop_latched {
+            flags |= FLAG_STOP;
+        }
+        let return_alt = self.return_alt_dm.unwrap_or(RETURN_ALT_UNKNOWN);
         let mut out = [0u8; BEACON_WIRE_LEN];
         out[0] = self.slot;
         out[1..3].copy_from_slice(&self.seq_ms.to_le_bytes());
         out[3..7].copy_from_slice(&self.lat.to_le_bytes());
         out[7..11].copy_from_slice(&self.lon.to_le_bytes());
-        out[11..13].copy_from_slice(&self.alt_dm.to_le_bytes());
-        out[13..15].copy_from_slice(&self.vx_cms.to_le_bytes());
-        out[15..17].copy_from_slice(&self.vy_cms.to_le_bytes());
-        out[17..19].copy_from_slice(&self.vz_cms.to_le_bytes());
-        out[19] = self.status;
+        out[11..15].copy_from_slice(&self.alt_msl_dm.to_le_bytes());
+        out[15..17].copy_from_slice(&self.vx_cms.to_le_bytes());
+        out[17..19].copy_from_slice(&self.vy_cms.to_le_bytes());
+        out[19..21].copy_from_slice(&self.vz_cms.to_le_bytes());
+        out[21] = self.status;
+        out[22] = flags;
+        out[23..27].copy_from_slice(&self.table_hash.to_le_bytes());
+        out[27..31].copy_from_slice(&self.epoch.to_le_bytes());
+        out[31..33].copy_from_slice(&return_alt.to_le_bytes());
         out
     }
 
     /// Parse a beacon body. Returns `None` for anything that is not exactly
-    /// [`BEACON_WIRE_LEN`] bytes: the length is fixed, so a short or long body is
-    /// a different message and must never be read as a partially-valid position.
+    /// [`BEACON_WIRE_LEN`] bytes, or names a behaviour that does not exist: the
+    /// length is fixed, so a short or long body is a different message and must
+    /// never be read as a partially-valid position.
     pub fn decode(buf: &[u8]) -> Option<Self> {
-        if buf.len() != BEACON_WIRE_LEN {
-            return None;
-        }
+        let buf: &[u8; BEACON_WIRE_LEN] = buf.try_into().ok()?;
+        let u16_at = |i: usize| u16::from_le_bytes([buf[i], buf[i + 1]]);
+        let u32_at = |i: usize| u32::from_le_bytes([buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]);
+        let flags = buf[22];
         Some(Self {
             slot: buf[0],
-            seq_ms: u16::from_le_bytes([buf[1], buf[2]]),
-            lat: i32::from_le_bytes([buf[3], buf[4], buf[5], buf[6]]),
-            lon: i32::from_le_bytes([buf[7], buf[8], buf[9], buf[10]]),
-            alt_dm: i16::from_le_bytes([buf[11], buf[12]]),
-            vx_cms: i16::from_le_bytes([buf[13], buf[14]]),
-            vy_cms: i16::from_le_bytes([buf[15], buf[16]]),
-            vz_cms: i16::from_le_bytes([buf[17], buf[18]]),
-            status: buf[19],
+            seq_ms: u16_at(1),
+            lat: u32_at(3) as i32,
+            lon: u32_at(7) as i32,
+            alt_msl_dm: u32_at(11) as i32,
+            vx_cms: u16_at(15) as i16,
+            vy_cms: u16_at(17) as i16,
+            vz_cms: u16_at(19) as i16,
+            status: buf[21],
+            airborne: flags & FLAG_AIRBORNE != 0,
+            stop_latched: flags & FLAG_STOP != 0,
+            behaviour: SwarmMode::from_code((flags & BEHAVIOUR_MASK) >> BEHAVIOUR_SHIFT)?,
+            table_hash: u32_at(23),
+            epoch: u32_at(27),
+            return_alt_dm: Some(u16_at(31)).filter(|v| *v != RETURN_ALT_UNKNOWN),
         })
+    }
+
+    /// This beacon saying which fleet orders its sender holds.
+    pub fn with_orders(mut self, orders: &FleetState) -> Self {
+        self.epoch = orders.epoch();
+        self.stop_latched = orders.stopped();
+        self
     }
 
     /// Latitude in degrees.
@@ -114,9 +169,14 @@ impl SwarmBeacon {
         self.lon as f64 / 1e7
     }
 
-    /// Home-relative altitude in metres.
-    pub fn alt_m(&self) -> f64 {
-        self.alt_dm as f64 / 10.0
+    /// Altitude above mean sea level in metres.
+    pub fn alt_msl_m(&self) -> f64 {
+        self.alt_msl_dm as f64 / 10.0
+    }
+
+    /// The return height above the sender's own home, metres.
+    pub fn return_alt_m(&self) -> Option<f64> {
+        self.return_alt_dm.map(|dm| f64::from(dm) / 10.0)
     }
 
     /// North velocity in m/s.
@@ -189,182 +249,4 @@ impl SwarmBeacon {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ados_swarm::status::STATUS_PRECEDENCE_SHIFT;
-
-    /// A beacon with every field distinct, so a swapped or overlapping offset in
-    /// `encode`/`decode` cannot round-trip. Deliberately uses negative values in
-    /// every signed field: a sign-extension bug (reading an `i16` as `u16`) is
-    /// the most plausible codec fault and only a negative value catches it.
-    fn sample() -> SwarmBeacon {
-        SwarmBeacon {
-            slot: 7,
-            seq_ms: 0xBEEF,
-            lat: 129_716_000,
-            lon: -775_946_000,
-            alt_dm: -325,
-            vx_cms: 120,
-            vy_cms: -40,
-            vz_cms: -7,
-            status: STATUS_ARMED | STATUS_GUIDED | STATUS_GPS_OK,
-        }
-    }
-
-    #[test]
-    fn the_wire_is_exactly_twenty_bytes() {
-        assert_eq!(BEACON_WIRE_LEN, 20);
-        assert_eq!(sample().encode().len(), 20);
-    }
-
-    #[test]
-    fn encode_decode_round_trips_byte_exactly() {
-        let b = sample();
-        let wire = b.encode();
-        assert_eq!(SwarmBeacon::decode(&wire), Some(b));
-    }
-
-    /// Pins the byte layout itself, not just the round-trip. A round-trip test
-    /// passes even if encode and decode agree on a WRONG layout; this fails the
-    /// moment a field moves, changes width, or flips endianness — which would
-    /// silently desync two agent versions in one fleet.
-    #[test]
-    fn the_byte_layout_is_pinned_little_endian() {
-        let wire = sample().encode();
-        assert_eq!(wire[0], 7, "slot at offset 0");
-        assert_eq!(&wire[1..3], &[0xEF, 0xBE], "seq_ms LE at 1..3");
-        assert_eq!(&wire[3..7], &129_716_000i32.to_le_bytes(), "lat LE at 3..7");
-        assert_eq!(
-            &wire[7..11],
-            &(-775_946_000i32).to_le_bytes(),
-            "lon LE at 7..11"
-        );
-        assert_eq!(
-            &wire[11..13],
-            &(-325i16).to_le_bytes(),
-            "alt_dm LE at 11..13"
-        );
-        assert_eq!(&wire[13..15], &120i16.to_le_bytes(), "vx_cms LE at 13..15");
-        assert_eq!(
-            &wire[15..17],
-            &(-40i16).to_le_bytes(),
-            "vy_cms LE at 15..17"
-        );
-        assert_eq!(&wire[17..19], &(-7i16).to_le_bytes(), "vz_cms LE at 17..19");
-        assert_eq!(wire[19], STATUS_ARMED | STATUS_GUIDED | STATUS_GPS_OK);
-    }
-
-    #[test]
-    fn a_short_or_long_body_is_rejected_rather_than_partially_read() {
-        let wire = sample().encode();
-        assert_eq!(SwarmBeacon::decode(&wire[..19]), None);
-        let mut long = wire.to_vec();
-        long.push(0);
-        assert_eq!(SwarmBeacon::decode(&long), None);
-        assert_eq!(SwarmBeacon::decode(&[]), None);
-    }
-
-    #[test]
-    fn scaled_accessors_undo_the_mavlink_encodings() {
-        let b = sample();
-        assert!((b.lat_deg() - 12.9716).abs() < 1e-9);
-        assert!((b.lon_deg() - -77.5946).abs() < 1e-9);
-        assert!((b.alt_m() - -32.5).abs() < 1e-9);
-        assert!((b.vx_ms() - 1.20).abs() < 1e-9);
-        assert!((b.vy_ms() - -0.40).abs() < 1e-9);
-        assert!((b.vz_ms() - -0.07).abs() < 1e-9);
-    }
-
-    /// Heading is derived, so a wrong argument order (`atan2(vx, vy)`) or a
-    /// missing wrap would silently mirror every drone's icon on the map. Each
-    /// case pins a cardinal or diagonal the two bugs disagree on.
-    #[test]
-    fn heading_is_atan2_east_north_wrapped_to_a_full_circle() {
-        let with = |vx: i16, vy: i16| {
-            SwarmBeacon {
-                vx_cms: vx,
-                vy_cms: vy,
-                ..SwarmBeacon::default()
-            }
-            .heading_deg()
-        };
-        assert!((with(100, 0) - 0.0).abs() < 1e-6, "due north");
-        assert!((with(0, 100) - 90.0).abs() < 1e-6, "due east");
-        assert!((with(-100, 0) - 180.0).abs() < 1e-6, "due south");
-        // The wrap: atan2 returns -90 here, which must present as 270.
-        assert!((with(0, -100) - 270.0).abs() < 1e-6, "due west");
-        assert!((with(100, 100) - 45.0).abs() < 1e-6, "north-east");
-        assert!((with(100, -100) - 315.0).abs() < 1e-6, "north-west");
-        // Every derived heading is inside the half-open circle.
-        for (vx, vy) in [(0, 0), (1, -1), (-1, -1), (-1, 1), (32767, -32768)] {
-            let h = with(vx, vy);
-            assert!((0.0..360.0).contains(&h), "heading {h} out of [0,360)");
-        }
-    }
-
-    #[test]
-    fn each_status_bit_reads_independently() {
-        let flag = |bit: u8| SwarmBeacon {
-            status: bit,
-            ..SwarmBeacon::default()
-        };
-        assert!(flag(STATUS_ARMED).armed());
-        assert!(flag(STATUS_GUIDED).guided());
-        assert!(flag(STATUS_EMERGENCY).emergency());
-        assert!(flag(STATUS_GPS_OK).gps_ok());
-        assert!(flag(STATUS_HERO).hero());
-        // Every bit set in isolation leaves the other four clear — no blending.
-        let armed = flag(STATUS_ARMED);
-        assert!(!armed.guided() && !armed.emergency() && !armed.gps_ok() && !armed.hero());
-        let hero = flag(STATUS_HERO);
-        assert!(!hero.armed() && !hero.guided() && !hero.emergency() && !hero.gps_ok());
-    }
-
-    /// The five condition bits and the three precedence bits must not overlap: an
-    /// overlap would make setting a precedence level silently arm a drone.
-    #[test]
-    fn condition_bits_and_the_precedence_field_are_disjoint() {
-        let conditions =
-            STATUS_ARMED | STATUS_GUIDED | STATUS_EMERGENCY | STATUS_GPS_OK | STATUS_HERO;
-        assert_eq!(conditions & STATUS_PRECEDENCE_MASK, 0);
-        assert_eq!(conditions | STATUS_PRECEDENCE_MASK, 0xFF, "no wasted bit");
-        assert_eq!(STATUS_PRECEDENCE_MASK >> STATUS_PRECEDENCE_SHIFT, 0b111);
-    }
-
-    /// A node with no autonomy layer running leaves bits 5-7 at zero and every
-    /// reader decodes `hold`.
-    #[test]
-    fn a_beacon_with_no_precedence_source_reads_hold_with_the_field_zeroed() {
-        let b = SwarmBeacon {
-            status: STATUS_ARMED | STATUS_GPS_OK,
-            ..SwarmBeacon::default()
-        };
-        assert_eq!(b.status & STATUS_PRECEDENCE_MASK, 0);
-        assert_eq!(b.precedence(), ModePrecedence::Hold);
-        assert_eq!(b.precedence().as_wire(), "hold");
-    }
-
-    #[test]
-    fn set_precedence_replaces_the_field_and_preserves_the_conditions() {
-        let mut b = SwarmBeacon {
-            status: STATUS_ARMED | STATUS_HERO,
-            ..SwarmBeacon::default()
-        };
-        b.set_precedence(ModePrecedence::Formation);
-        assert_eq!(b.precedence(), ModePrecedence::Formation);
-        assert!(
-            b.armed() && b.hero(),
-            "conditions survive a precedence write"
-        );
-        // Overwriting is idempotent in the condition bits and total in the field.
-        b.set_precedence(ModePrecedence::HardSeparation);
-        assert_eq!(b.precedence(), ModePrecedence::HardSeparation);
-        assert!(b.armed() && b.hero());
-        // And it survives the wire.
-        let wire = b.encode();
-        assert_eq!(
-            SwarmBeacon::decode(&wire).unwrap().precedence(),
-            ModePrecedence::HardSeparation
-        );
-    }
-}
+mod tests;

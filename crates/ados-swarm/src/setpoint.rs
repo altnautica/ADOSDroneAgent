@@ -11,14 +11,13 @@ use crate::geo::{deg_to_e7, GeoOrigin, Ned};
 /// Ceiling on any commanded speed, m/s.
 ///
 /// Every control law is a proportional term over an error that can be hundreds
-/// of metres, so each saturates here. Chosen as a conservative small-multirotor
-/// cruise: high enough that a 500 m repositioning is a minute rather than ten,
-/// low enough that the closing-rate barrier - whose allowance is 4 m/s at the
-/// soft separation radius - remains the binding constraint near other aircraft.
-pub const MAX_COMMAND_SPEED_MPS: f64 = 10.0;
+/// of metres, so each saturates here. An autopilot's guided default
+/// brakes at about 2.5 m/s², so at this speed a vehicle stops within a second
+/// of starting to, inside the repulsion radius.
+pub const MAX_COMMAND_SPEED_MPS: f64 = 2.5;
 
-/// `MAV_FRAME_GLOBAL_RELATIVE_ALT_INT`. Relative altitude, matching the
-/// `alt_rel` this crate reasons about and the beacon's `alt_dm`.
+/// `MAV_FRAME_GLOBAL_RELATIVE_ALT_INT`. Relative altitude, matching
+/// [`crate::OwnState::alt_rel_m`].
 pub const MAV_FRAME_GLOBAL_RELATIVE_ALT_INT: u8 = 6;
 
 // POSITION_TARGET_TYPEMASK bits.
@@ -195,7 +194,7 @@ mod tests {
     fn a_velocity_command_saturates_at_the_speed_ceiling() {
         let s = Setpoint::velocity(Ned::new(300.0, 400.0, 0.0)); // magnitude 500
         let m = (s.vn as f64).hypot(s.ve as f64);
-        assert!((m - MAX_COMMAND_SPEED_MPS).abs() < 1e-4, "{m}");
+        assert!((m - 2.5).abs() < 1e-4, "{m}");
         // Direction preserved: 3-4-5 stays a 3-4-5.
         assert!((s.vn as f64 / m - 0.6).abs() < 1e-5);
     }

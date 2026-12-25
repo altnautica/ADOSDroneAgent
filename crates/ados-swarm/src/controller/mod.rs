@@ -15,33 +15,47 @@
 //! 4. FLOCKING.
 //! 5. HOLD - nothing is driving.
 //!
+//! A fleet stop ([`crate::fleet`]) stands outside the ladder: while it is latched
+//! no layer drives. The vehicle is told to stop for [`STOP_BRAKE`] and then
+//! nothing is sent.
+//!
+//! # Who is followed, and who is only avoided
+//!
+//! Separation keeps clear of EVERY neighbour: parked, returning, disagreeing or
+//! gone silent. The behaviour layers follow only members: airborne, heard now, in
+//! the same behaviour and on the same table (the `behaviour` module). Nothing is
+//! ever commanded to a vehicle on the ground.
+//!
 //! # Failsafes
 //!
 //! This layer adds none and replaces none. ArduPilot's `FS_GCS_ENABLE` /
 //! `FS_LONG_ACTN` and the geofence are the backstop and act independently of it.
 //! What this layer does is get out of the way: it emits NOTHING unless the swarm
-//! is enabled, the vehicle is armed, the FC reports GUIDED, and the neighbour
-//! table has been non-empty inside [`crate::NEIGHBOR_STALE`]. A layer with no
+//! is enabled, the vehicle is armed and flying, the FC reports GUIDED, and a
+//! neighbour has been heard inside [`crate::NEIGHBOR_STALE`]. A layer with no
 //! fresh neighbour data has no basis to fly and hands the vehicle back to the FC.
 //!
 //! Operator authority is untouched by that gate: a ground-station command
 //! reaches the FC through its own path, not through here. The `Operator`
-//! precedence level is for a SWARM-level directive (a fleet reposition) being
-//! arbitrated against the autonomy layers.
+//! precedence level is for a SWARM-level directive (a reposition of this vehicle)
+//! being arbitrated against the autonomy layers.
 
 use std::time::{Duration, Instant};
 
-use crate::barrier::{self, BARRIER_GAIN_HZ};
+use crate::barrier::{self, BarrierOutcome};
 use crate::config::SwarmControlConfig;
-use crate::flocking::{self, FlockTuning};
-use crate::formation::{self, Formation, FormationAnchor, FormationName, FORMATION_GAIN};
+use crate::fleet::OrdersInForce;
+use crate::flocking::FlockTuning;
+use crate::formation::{Formation, FormationName};
 use crate::geo::{GeoOrigin, Ned};
 use crate::neighbor::NeighborState;
 use crate::precedence::ModePrecedence;
 use crate::separation::{self, hard_override, HardBreach};
-use crate::setpoint::{Setpoint, MAX_COMMAND_SPEED_MPS};
+use crate::setpoint::Setpoint;
 
+mod behaviour;
 mod types;
+use behaviour::Table;
 pub use types::{
     ControlOutcome, NeighborFix, OperatorDirective, OwnState, Suppression, SwarmControlCounters,
     SwarmMode,
@@ -72,6 +86,11 @@ pub const HARD_DWELL: Duration = Duration::from_secs(1);
 /// Proportional gain on an operator reposition, 1/s.
 pub const OPERATOR_GAIN: f64 = 1.0;
 
+/// How long a vehicle is told to hold zero velocity once the fleet is stopped or
+/// its behaviour layer lets go. Long enough to brake from the speed ceiling; past
+/// it the FC, or whoever the operator hands the vehicle to, has it.
+pub const STOP_BRAKE: Duration = Duration::from_secs(3);
+
 /// Commands under this magnitude are treated as no command at all while nothing
 /// is driving, m/s. Keeps a drone in `hold` genuinely hands-off instead of
 /// dribbling millimetre-per-second setpoints at the FC ten times a second.
@@ -88,99 +107,90 @@ struct HardLatch {
 pub struct SwarmController {
     enabled: bool,
     mode: SwarmMode,
-    formation: Formation,
+    /// Whether flocking and formation may move the vehicle at all.
+    motion_allowed: bool,
+    formation_name: FormationName,
+    spacing_m: f64,
     flock: FlockTuning,
-    barrier_gain: f64,
-    /// Fleet target for the flocking virtual leader, geodetic.
-    target: Option<(f64, f64, f64)>,
+    orders: OrdersInForce,
+    /// When the stop now in force was first acted on.
+    stopped_at: Option<Instant>,
+    /// The last tick a behaviour layer or directive drove the vehicle.
+    drove_at: Option<Instant>,
+    table: Table,
     operator: Option<(OperatorDirective, Instant)>,
     hard: Option<HardLatch>,
-    last_neighbors_at: Option<Instant>,
+    last_heard_at: Option<Instant>,
     precedence: ModePrecedence,
     emergency: bool,
+    /// The behaviour this vehicle takes part in now, and its table's hash.
+    membership: (SwarmMode, u32),
     counters: SwarmControlCounters,
     /// Reused per tick so the 10 Hz loop never allocates.
-    scratch: Vec<NeighborState>,
+    neighbors: Vec<NeighborState>,
+    members: Vec<NeighborState>,
 }
 
 impl SwarmController {
-    /// A controller from the `swarm:` config block and the registered slot set.
-    pub fn new(cfg: &SwarmControlConfig, slots: &[u8]) -> Self {
+    /// A controller from the `swarm:` config block.
+    pub fn new(cfg: &SwarmControlConfig) -> Self {
         let mut c = Self {
             enabled: false,
             mode: SwarmMode::Hold,
-            formation: Formation::built_in(
-                FormationName::Line,
-                slots,
-                formation::DEFAULT_SPACING_M,
-                FormationAnchor::Centroid,
-            ),
+            motion_allowed: false,
+            formation_name: FormationName::Line,
+            spacing_m: crate::formation::DEFAULT_SPACING_M,
             flock: FlockTuning::default(),
-            barrier_gain: BARRIER_GAIN_HZ,
-            target: None,
+            orders: OrdersInForce::default(),
+            stopped_at: None,
+            drove_at: None,
+            table: Table::default(),
             operator: None,
             hard: None,
-            last_neighbors_at: None,
+            last_heard_at: None,
             precedence: ModePrecedence::Hold,
             emergency: false,
+            membership: (SwarmMode::Hold, 0),
             counters: SwarmControlCounters::default(),
-            scratch: Vec::with_capacity(crate::neighbor::MAX_NEAREST),
+            neighbors: Vec::with_capacity(crate::neighbor::MAX_NEAREST),
+            members: Vec::with_capacity(crate::neighbor::MAX_NEAREST),
         };
-        c.apply_config(cfg, slots);
+        c.apply_config(cfg);
         c
     }
 
     /// Re-read the config. Safe to call on a live controller: it never touches a
     /// latch, so a config reload cannot silently disarm the safety layer
     /// mid-engagement.
-    pub fn apply_config(&mut self, cfg: &SwarmControlConfig, slots: &[u8]) {
+    pub fn apply_config(&mut self, cfg: &SwarmControlConfig) {
         self.enabled = cfg.enabled;
         self.mode = cfg.swarm_mode();
+        self.motion_allowed = cfg.experimental_motion;
         self.flock = cfg.flock_tuning();
-        self.formation = Formation::built_in(
-            cfg.formation_name(),
-            slots,
-            cfg.spacing_m(),
-            self.formation.anchor,
-        );
+        self.formation_name = cfg.formation_name();
+        self.spacing_m = cfg.spacing_m();
     }
 
-    /// Change the commanded behaviour mode.
-    pub fn set_mode(&mut self, mode: SwarmMode) {
-        self.mode = mode;
-    }
-
-    /// The commanded behaviour mode.
+    /// The configured behaviour mode, flown while no directive is in force.
     pub fn mode(&self) -> SwarmMode {
         self.mode
     }
 
-    /// Rebuild the formation table for a new shape, anchor or slot set.
-    pub fn set_formation(
-        &mut self,
-        name: FormationName,
-        slots: &[u8],
-        spacing_m: f64,
-        anchor: FormationAnchor,
-    ) {
-        self.formation = Formation::built_in(name, slots, spacing_m, anchor);
-    }
-
-    /// The formation table in use.
+    /// The formation table last flown.
     pub fn formation(&self) -> &Formation {
-        &self.formation
+        self.table.formation()
     }
 
-    /// The anchor the current table is measured from. Exposed so a caller
-    /// regenerating the table for a changed slot set preserves the anchor instead
-    /// of silently reverting it to the centroid.
-    pub fn formation_anchor(&self) -> FormationAnchor {
-        self.formation.anchor
+    /// The fleet orders in force now. The host refreshes them before every tick;
+    /// an expired directive must already be gone from them.
+    pub fn set_orders(&mut self, orders: OrdersInForce) {
+        self.orders = orders;
     }
 
-    /// The flocking virtual leader's goal, geodetic. `None` = free flocking.
-    pub fn set_target(&mut self, target: Option<(f64, f64, f64)>) {
-        self.target = target;
+    /// The behaviour this vehicle takes part in and the hash of its table, as the
+    /// next beacon must report them: `(Hold, 0)` while it takes part in none.
+    pub fn membership(&self) -> (SwarmMode, u32) {
+        self.membership
     }
 
     /// Issue a swarm-level operator directive. It expires after
@@ -219,6 +229,7 @@ impl SwarmController {
 
     /// One control tick.
     pub fn tick(&mut self, own: &OwnState, fixes: &[NeighborFix], now: Instant) -> ControlOutcome {
+        self.membership = (SwarmMode::Hold, 0);
         // Own-state freshness, BEFORE the frame is built.
         //
         // The origin below is anchored on our own fix, and every neighbour is
@@ -237,59 +248,59 @@ impl SwarmController {
             self.hard = None;
             return self.suppress(Suppression::OwnStateStale, self.emergency);
         }
-        let origin = GeoOrigin::new(own.lat_deg, own.lon_deg, own.alt_rel_m);
-        self.scratch.clear();
-        for f in fixes {
-            let pos = origin.to_ned(f.lat_deg, f.lon_deg, f.alt_m);
-            if !pos.is_finite() {
-                continue;
-            }
-            self.scratch.push(
-                NeighborState::new(f.slot, pos, Ned::new(f.vn, f.ve, f.vd), f.status)
-                    .with_sender_order(f.sender_order),
-            );
-        }
-        if !self.scratch.is_empty() {
-            self.last_neighbors_at = Some(now);
-        } else if self.last_neighbors_at.is_none() {
-            // First tick with nothing heard yet: start the staleness clock now
-            // rather than treating an unstarted swarm as already stale.
-            self.last_neighbors_at = Some(now);
+        // The altitude datum is mean sea level, which every aircraft shares;
+        // heights above home differ by however much their homes do.
+        let origin = GeoOrigin::new(own.lat_deg, own.lon_deg, own.alt_msl_m);
+        self.neighbors.clear();
+        self.neighbors.extend(
+            fixes
+                .iter()
+                .map(|f| f.predict(&origin))
+                .filter(|n| n.pos.is_finite() && n.vel.is_finite()),
+        );
+        // A ghost is not somebody heard: a vehicle whose own receiver died has
+        // a table full of them. The first tick starts the clock rather than
+        // treating an unstarted swarm as already stale.
+        if self.last_heard_at.is_none() || self.neighbors.iter().any(|n| !n.is_ghost()) {
+            self.last_heard_at = Some(now);
         }
 
         if !self.enabled {
             return self.suppress(Suppression::Disabled, false);
         }
+        if !own.armed || !own.airborne {
+            self.hard = None;
+            let why = if own.armed {
+                Suppression::Landed
+            } else {
+                Suppression::NotArmed
+            };
+            return self.suppress(why, false);
+        }
+        let sep = self.flock.separation;
+        let breach = separation::hard_breach(&self.neighbors, &sep);
+        if self.orders.stopped {
+            return self.hold_stopped(own, breach.is_some(), now);
+        }
+        self.stopped_at = None;
         let stale = self
-            .last_neighbors_at
+            .last_heard_at
             .is_none_or(|t| now.saturating_duration_since(t) >= crate::NEIGHBOR_STALE);
         if stale {
             // Never fly on stale data. The FC holds; its own failsafes stand.
             self.hard = None;
             return self.suppress(Suppression::NeighborsStale, false);
         }
-        if !own.armed {
-            self.hard = None;
-            return self.suppress(Suppression::NotArmed, false);
-        }
 
-        let sep = self.flock.separation;
-        let breach = separation::hard_breach(&self.scratch, &sep);
-        let repulsion = separation::repulsion(&self.scratch, &sep);
-        let (behaviour_level, behaviour) = self.behaviour_command(own, now);
-        let repelled = if matches!(behaviour_level, ModePrecedence::Flocking) {
+        let repulsion = separation::repulsion(&self.neighbors, &sep);
+        let behaviour = self.behaviour(own, &origin, now);
+        let repelled = if behaviour.level == ModePrecedence::Flocking {
             // The flocking law already carries the repulsive term.
-            behaviour
+            behaviour.command
         } else {
-            behaviour + repulsion
+            behaviour.command + repulsion
         };
-        let bounded = barrier::constrain(
-            repelled,
-            Ned::new(own.vn, own.ve, own.vd),
-            &self.scratch,
-            &sep,
-            self.barrier_gain,
-        );
+        let bounded = self.constrain(repelled, own);
         // Escalate on a PIN, never on an ordinary trim: the barrier trims
         // constantly inside a dense lattice, and treating every trim as an
         // emergency freezes the whole fleet in a hold-and-climb.
@@ -305,8 +316,6 @@ impl SwarmController {
         }
 
         if let Some(latch) = self.hard {
-            self.precedence = ModePrecedence::HardSeparation;
-            self.counters.setpoints_emitted += 1;
             // The behaviour layer's horizontal SOLUTION is abandoned, but the
             // repulsive term is not part of that solution - it is the safety
             // layer's own, and dropping it would leave two pinned vehicles with
@@ -318,78 +327,55 @@ impl SwarmController {
             // pair: an unconstrained climb is a vehicle flying up into whoever
             // happens to be above it. If every direction is refused the vehicle
             // simply holds, which is the correct floor for a last resort.
-            let command = barrier::constrain(
-                escape,
-                Ned::new(own.vn, own.ve, own.vd),
-                &self.scratch,
-                &sep,
-                self.barrier_gain,
-            )
-            .command;
-            return ControlOutcome {
-                setpoint: Some(Setpoint::velocity(command)),
-                precedence: ModePrecedence::HardSeparation,
-                emergency: true,
-                suppressed: None,
-            };
+            let command = self.constrain(escape, own).command;
+            return self.emit(command, ModePrecedence::HardSeparation);
         }
 
-        if behaviour_level == ModePrecedence::Hold && bounded.command.norm() < COMMAND_DEADBAND_MPS
-        {
-            return self.suppress(Suppression::NothingToDo, self.emergency);
-        }
-        self.precedence = behaviour_level;
-        self.counters.setpoints_emitted += 1;
-        ControlOutcome {
-            setpoint: Some(Setpoint::velocity(bounded.command)),
-            precedence: behaviour_level,
-            emergency: self.emergency,
-            suppressed: None,
-        }
-    }
-
-    /// The active behaviour layer and its raw command, before the safety layer.
-    fn behaviour_command(&self, own: &OwnState, now: Instant) -> (ModePrecedence, Ned) {
-        let origin = GeoOrigin::new(own.lat_deg, own.lon_deg, own.alt_rel_m);
-        if let Some((directive, issued)) = self.operator {
-            if now.saturating_duration_since(issued) < OPERATOR_DIRECTIVE_TTL {
-                let cmd = match directive {
-                    OperatorDirective::Goto {
-                        lat_deg,
-                        lon_deg,
-                        alt_m,
-                    } => origin
-                        .to_ned(lat_deg, lon_deg, alt_m)
-                        .scale(OPERATOR_GAIN)
-                        .clamp_norm(MAX_COMMAND_SPEED_MPS),
-                    OperatorDirective::Hold => Ned::ZERO,
-                };
-                return (ModePrecedence::Operator, cmd);
+        if behaviour.driving {
+            self.drove_at = Some(now);
+        } else if bounded.command.norm() < COMMAND_DEADBAND_MPS {
+            // A layer that was flying the vehicle stops it before letting go: an
+            // autopilot keeps the last velocity it was given for seconds.
+            let braking = self
+                .drove_at
+                .is_some_and(|t| now.saturating_duration_since(t) < STOP_BRAKE);
+            if !braking {
+                return self.suppress(Suppression::NothingToDo, self.emergency);
             }
         }
-        match self.mode {
-            SwarmMode::Formation => formation::command(
-                &self.formation,
-                own.slot,
-                &self.scratch,
-                FORMATION_GAIN,
-                MAX_COMMAND_SPEED_MPS,
-            )
-            .map(|c| (ModePrecedence::Formation, c))
-            // No station or no resolvable anchor: decline rather than guess.
-            .unwrap_or((ModePrecedence::Hold, Ned::ZERO)),
-            SwarmMode::Flocking => (
-                ModePrecedence::Flocking,
-                flocking::command(
-                    Ned::new(own.vn, own.ve, own.vd),
-                    self.target
-                        .map(|(lat, lon, alt)| origin.to_ned(lat, lon, alt)),
-                    &self.scratch,
-                    &self.flock,
-                    MAX_COMMAND_SPEED_MPS,
-                ),
-            ),
-            SwarmMode::Hold => (ModePrecedence::Hold, Ned::ZERO),
+        self.emit(bounded.command, behaviour.level)
+    }
+
+    /// The stop order: brake for [`STOP_BRAKE`], then leave the vehicle alone.
+    /// The proximity alarm stays live throughout.
+    fn hold_stopped(&mut self, own: &OwnState, breached: bool, now: Instant) -> ControlOutcome {
+        self.hard = None;
+        self.emergency = breached;
+        let since = *self.stopped_at.get_or_insert(now);
+        if own.guided && now.saturating_duration_since(since) < STOP_BRAKE {
+            return self.emit(Ned::ZERO, ModePrecedence::Hold);
+        }
+        self.suppress(Suppression::Stopped, breached)
+    }
+
+    fn constrain(&self, command: Ned, own: &OwnState) -> BarrierOutcome {
+        barrier::constrain(
+            command,
+            Ned::new(own.vn, own.ve, own.vd),
+            &self.neighbors,
+            &self.flock.separation,
+            own.brake_mps2,
+        )
+    }
+
+    fn emit(&mut self, command: Ned, level: ModePrecedence) -> ControlOutcome {
+        self.precedence = level;
+        self.counters.setpoints_emitted += 1;
+        ControlOutcome {
+            setpoint: Some(Setpoint::velocity(command)),
+            precedence: level,
+            emergency: self.emergency,
+            suppressed: None,
         }
     }
 
@@ -412,7 +398,7 @@ impl SwarmController {
             .map(|b| (b.slot, b.relative_alt_m, b.sender_order))
             .or_else(|| {
                 pinned_by.and_then(|slot| {
-                    self.scratch
+                    self.neighbors
                         .iter()
                         .find(|n| n.slot == slot)
                         .map(|n| (slot, -n.pos.d, n.sender_order))

@@ -2,11 +2,15 @@
 //!
 //! Four terms, summed into one velocity command:
 //!
-//! * COHESION toward the centroid of neighbours FARTHER than the separation
-//!   radius.
-//! * ALIGNMENT toward the mean neighbour velocity.
-//! * SEPARATION, [`crate::separation::repulsion`] reused verbatim.
-//! * A VIRTUAL LEADER pulling toward the operator-set target.
+//! * COHESION toward the centroid of members FARTHER than the separation radius.
+//! * ALIGNMENT toward the mean member velocity.
+//! * SEPARATION, [`crate::separation::repulsion`] reused verbatim, from EVERY
+//!   neighbour.
+//! * A VIRTUAL LEADER pulling toward the commanded goal.
+//!
+//! Cohesion and alignment follow only the flock's own members. An aircraft on the
+//! ground, on its way home or gone silent is kept clear of and never followed:
+//! averaged in, a parked one pulls the flock down onto it.
 //!
 //! # Why cohesion is gated at the separation radius
 //!
@@ -34,7 +38,7 @@
 
 use crate::geo::Ned;
 use crate::neighbor::{NearestSet, NeighborState};
-use crate::separation::{repulsion_over, SeparationTuning};
+use crate::separation::{repulsion, SeparationTuning};
 
 /// Neighbours beyond this range are ignored by the flocking terms.
 pub const FLOCK_RADIUS_M: f64 = 30.0;
@@ -114,7 +118,7 @@ pub struct FlockTerms {
     pub separation: Ned,
     /// Virtual-leader term, metres/second.
     pub target: Ned,
-    /// How many neighbours were inside the flocking radius.
+    /// How many members were inside the flocking radius.
     pub neighbors_used: usize,
 }
 
@@ -127,17 +131,19 @@ impl FlockTerms {
 
 /// The flocking velocity command, m/s NED.
 ///
-/// `own_vel` is this drone's velocity, `target` the operator-set goal as a local
-/// NED offset (`None` = free flocking with no leader), and `cruise` the
+/// `own_vel` is this drone's velocity, `target` the commanded goal as a local
+/// NED offset (`None` = free flocking with no leader), `neighbors` everyone to
+/// keep clear of, `members` those among them to follow, and `cruise` the
 /// saturation the virtual-leader term is capped at.
 pub fn command(
     own_vel: Ned,
     target: Option<Ned>,
     neighbors: &[NeighborState],
+    members: &[NeighborState],
     t: &FlockTuning,
     cruise: f64,
 ) -> Ned {
-    terms(own_vel, target, neighbors, t, cruise).sum()
+    terms(own_vel, target, neighbors, members, t, cruise).sum()
 }
 
 /// [`command`] with the four terms broken out.
@@ -145,15 +151,14 @@ pub fn terms(
     own_vel: Ned,
     target: Option<Ned>,
     neighbors: &[NeighborState],
+    members: &[NeighborState],
     t: &FlockTuning,
     cruise: f64,
 ) -> FlockTerms {
-    // One search at the widest radius any term needs; the repulsive term filters
-    // it down by range itself.
-    let set = NearestSet::build(neighbors, t.radius_m, t.neighbors);
+    let set = NearestSet::build(members, t.radius_m, t.neighbors);
     let mut out = FlockTerms {
         neighbors_used: set.len(),
-        separation: repulsion_over(neighbors, &set, &t.separation),
+        separation: repulsion(neighbors, &t.separation),
         ..FlockTerms::default()
     };
 
@@ -161,9 +166,9 @@ pub fn terms(
     let mut far_count = 0usize;
     let mut vel_sum = Ned::ZERO;
     for (i, d) in set.iter() {
-        vel_sum = vel_sum + neighbors[i].vel;
+        vel_sum = vel_sum + members[i].vel;
         if d > t.separation.radius_m {
-            far_sum = far_sum + neighbors[i].pos;
+            far_sum = far_sum + members[i].pos;
             far_count += 1;
         }
     }
@@ -190,6 +195,17 @@ mod tests {
     use crate::separation::SEPARATION_RADIUS_M;
 
     const CRUISE: f64 = 10.0;
+
+    /// [`super::terms`] with every neighbour a member of the flock.
+    fn terms(
+        own_vel: Ned,
+        target: Option<Ned>,
+        ns: &[NeighborState],
+        t: &FlockTuning,
+        cruise: f64,
+    ) -> FlockTerms {
+        super::terms(own_vel, target, ns, ns, t, cruise)
+    }
 
     fn nbr(slot: u8, pos: Ned, vel: Ned) -> NeighborState {
         NeighborState::new(slot, pos, vel, 0)
@@ -221,6 +237,19 @@ mod tests {
         );
         assert_eq!(near.cohesion, Ned::ZERO);
         assert!(near.separation.n < 0.0);
+    }
+
+    #[test]
+    fn a_neighbour_outside_the_flock_is_kept_clear_of_but_never_followed() {
+        let t = FlockTuning::default();
+        // Parked 25 m below: nothing pulls the flock down to it.
+        let parked = nbr(2, Ned::new(0.0, 0.0, 25.0), Ned::ZERO);
+        let out = super::terms(Ned::new(1.0, 0.0, 0.0), None, &[parked], &[], &t, CRUISE);
+        assert_eq!(out.sum(), Ned::ZERO);
+        // Close by, it still pushes.
+        let near = nbr(2, Ned::new(5.0, 0.0, 0.0), Ned::ZERO);
+        let out = super::terms(Ned::ZERO, None, &[near], &[], &t, CRUISE);
+        assert!(out.separation.n < 0.0);
     }
 
     #[test]
@@ -359,7 +388,7 @@ mod tests {
         ];
         let target = Some(Ned::new(0.0, 40.0, -5.0));
         let terms = terms(Ned::new(0.5, 0.0, 0.0), target, &ns, &t, CRUISE);
-        let cmd = command(Ned::new(0.5, 0.0, 0.0), target, &ns, &t, CRUISE);
+        let cmd = command(Ned::new(0.5, 0.0, 0.0), target, &ns, &ns, &t, CRUISE);
         assert_eq!(cmd, terms.sum());
         assert!(cmd.is_finite());
     }
@@ -381,6 +410,14 @@ mod tests {
         assert_eq!(t.alignment, 0.0);
         assert_eq!(t.target, 0.0);
         // A zeroed gain is inert, never NaN-propagating.
-        assert!(command(Ned::ZERO, Some(Ned::new(100.0, 0.0, 0.0)), &[], &t, CRUISE).is_finite());
+        assert!(command(
+            Ned::ZERO,
+            Some(Ned::new(100.0, 0.0, 0.0)),
+            &[],
+            &[],
+            &t,
+            CRUISE
+        )
+        .is_finite());
     }
 }

@@ -6,8 +6,8 @@
 //! aircraft. Standing that up is a separate piece of tooling, so the scenarios
 //! are additionally reproduced here at the control-law level: same laws, same
 //! 10 Hz cadence, same 2 Hz beacon rate with the same wire quantisation and the
-//! same dead reckoning, against a first-order velocity plant instead of a real
-//! autopilot. That is enough to falsify a control-law bug, which is what the four
+//! same dead reckoning, against a first-order velocity plant with an
+//! autopilot's acceleration limit instead of a real autopilot. That is enough to falsify a control-law bug, which is what the four
 //! scenarios are for; it is NOT a substitute for SITL, and it makes no claim
 //! about the autopilot's own attitude loop, its EKF, or its failsafes.
 //!
@@ -17,8 +17,10 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+use crate::barrier::DEFAULT_BRAKE_MPS2;
 use crate::config::SwarmControlConfig;
-use crate::controller::{NeighborFix, OwnState, SwarmController, CONTROL_PERIOD};
+use crate::controller::{NeighborFix, OwnState, SwarmController, SwarmMode, CONTROL_PERIOD};
+use crate::fleet::{FleetOrders, FleetState, Merged};
 use crate::geo::{GeoOrigin, Ned};
 use crate::precedence::ModePrecedence;
 use crate::separation::min_pairwise_distance;
@@ -35,17 +37,20 @@ pub const VELOCITY_TAU_S: f64 = 0.3;
 /// Control ticks per beacon. 2 Hz beacons against a 10 Hz loop.
 pub const BEACON_PERIOD_TICKS: usize = 5;
 
-/// A beacon on the wire, quantised exactly as the 20-byte frame is.
+/// A beacon on the wire, quantised as the frame is.
 #[derive(Debug, Clone, Copy)]
 struct SimBeacon {
     at_tick: usize,
     lat_e7: i32,
     lon_e7: i32,
-    alt_dm: i16,
+    alt_msl_dm: i32,
     vx_cms: i16,
     vy_cms: i16,
     vz_cms: i16,
     status: u8,
+    airborne: bool,
+    behaviour: SwarmMode,
+    table_hash: u32,
 }
 
 /// One simulated aircraft.
@@ -56,13 +61,22 @@ pub struct SimDrone {
     pub pos: Ned,
     /// Velocity, metres/second NED.
     pub vel: Ned,
+    /// Height of this drone's own home above the world origin, metres. Every
+    /// drone measures its relative altitude from its own.
+    pub home_alt_m: f64,
     /// Whether the drone is armed.
     pub armed: bool,
+    /// Whether the drone is off the ground. A grounded one never moves.
+    pub airborne: bool,
     /// Whether the drone accepts offboard setpoints.
     pub guided: bool,
     /// Killing this stops the drone both transmitting and receiving beacons - the
     /// beacon-loss scenario.
     pub bus_alive: bool,
+    /// The most the drone's velocity changes in a second, m/s.
+    pub max_accel_mps2: f64,
+    /// The fleet orders this drone holds.
+    pub fleet: FleetState,
     /// This drone's controller.
     pub controller: SwarmController,
     /// Altitude at spawn, so a scenario can assert a climb.
@@ -73,19 +87,39 @@ pub struct SimDrone {
 }
 
 impl SimDrone {
-    /// A drone at `pos`, armed and guided, in a fleet of `slots`.
-    pub fn new(slot: u8, pos: Ned, cfg: &SwarmControlConfig, slots: &[u8]) -> Self {
+    /// A drone flying at `pos`, armed and guided.
+    pub fn new(slot: u8, pos: Ned, cfg: &SwarmControlConfig) -> Self {
         Self {
             slot,
             pos,
             vel: Ned::ZERO,
+            home_alt_m: 0.0,
             armed: true,
+            airborne: true,
             guided: true,
             bus_alive: true,
-            controller: SwarmController::new(cfg, slots),
+            max_accel_mps2: DEFAULT_BRAKE_MPS2,
+            fleet: FleetState::default(),
+            controller: SwarmController::new(cfg),
             spawn_alt_m: -pos.d,
             emitted_last: false,
         }
+    }
+
+    /// The drone powered on and beaconing on the ground at `pos`, disarmed.
+    pub fn parked(slot: u8, pos: Ned, cfg: &SwarmControlConfig) -> Self {
+        Self {
+            armed: false,
+            airborne: false,
+            guided: false,
+            ..Self::new(slot, pos, cfg)
+        }
+    }
+
+    /// The drone with its home `home_alt_m` metres above the world origin.
+    pub fn with_home_alt(mut self, home_alt_m: f64) -> Self {
+        self.home_alt_m = home_alt_m;
+        self
     }
 
     /// Start the drone with velocity `vel`.
@@ -118,7 +152,7 @@ pub struct SimSample {
     pub precedence: Vec<(u8, ModePrecedence)>,
     /// Whether each drone emitted a setpoint on this tick.
     pub emitted: Vec<(u8, bool)>,
-    /// How many neighbours each drone saw.
+    /// How many neighbours each drone heard: ghosts are not counted.
     pub neighbors_seen: Vec<(u8, usize)>,
 }
 
@@ -213,6 +247,17 @@ impl SimWorld {
         self.t0 + CONTROL_PERIOD * self.tick as u32
     }
 
+    /// Deliver `orders` to every drone whose bus is alive, as one broadcast, and
+    /// return what each took from it.
+    pub fn broadcast(&mut self, orders: &FleetOrders) -> Vec<(u8, Merged)> {
+        let now = self.now();
+        self.drones
+            .iter_mut()
+            .filter(|d| d.bus_alive)
+            .map(|d| (d.slot, d.fleet.merge(orders, now)))
+            .collect()
+    }
+
     /// Advance one control period and return the sample taken BEFORE the plant
     /// moved, so a sample's `min_pairwise_m` is a real instant of the trajectory.
     pub fn step(&mut self) -> SimSample {
@@ -238,12 +283,15 @@ impl SimWorld {
                     slot: d.slot,
                     lat_deg: lat,
                     lon_deg: lon,
-                    alt_rel_m: d.alt_m(),
+                    alt_rel_m: d.alt_m() - d.home_alt_m,
+                    alt_msl_m: self.origin.alt_m + d.alt_m(),
                     vn: d.vel.n,
                     ve: d.vel.e,
                     vd: d.vel.d,
                     armed: d.armed,
+                    airborne: d.airborne,
                     guided: d.guided,
+                    brake_mps2: d.max_accel_mps2,
                     // The simulated plant refreshes every drone's position each
                     // tick by construction, so the fix is always current here.
                     fix_age: Some(std::time::Duration::ZERO),
@@ -271,6 +319,8 @@ impl SimWorld {
 
         let alpha = (SIM_DT / VELOCITY_TAU_S).min(1.0);
         for (i, (own, fixes)) in inputs.iter().enumerate() {
+            let orders = self.drones[i].fleet.in_force(now);
+            self.drones[i].controller.set_orders(orders);
             let outcome = self.drones[i].controller.tick(own, fixes, now);
             let want = outcome
                 .setpoint
@@ -280,11 +330,17 @@ impl SimWorld {
                 .unwrap_or(Ned::ZERO);
             let d = &mut self.drones[i];
             d.emitted_last = outcome.setpoint.is_some();
-            d.vel = d.vel + (want - d.vel).scale(alpha);
+            if d.airborne {
+                let change = (want - d.vel).scale(alpha);
+                d.vel = d.vel + change.clamp_norm(d.max_accel_mps2 * SIM_DT);
+            } else {
+                d.vel = Ned::ZERO;
+            }
             d.pos = d.pos + d.vel.scale(SIM_DT);
             sample.precedence.push((d.slot, outcome.precedence));
             sample.emitted.push((d.slot, outcome.setpoint.is_some()));
-            sample.neighbors_seen.push((d.slot, fixes.len()));
+            let heard = fixes.iter().filter(|f| f.age < crate::NEIGHBOR_STALE);
+            sample.neighbors_seen.push((d.slot, heard.count()));
         }
         self.tick += 1;
         sample
@@ -321,11 +377,12 @@ impl SimWorld {
             status |= STATUS_EMERGENCY;
         }
         status |= d.controller.precedence().as_status_bits();
+        let (behaviour, table_hash) = d.controller.membership();
         SimBeacon {
             at_tick: self.tick,
             lat_e7: crate::geo::deg_to_e7(lat),
             lon_e7: crate::geo::deg_to_e7(lon),
-            alt_dm: (alt * 10.0).round().clamp(i16::MIN as f64, i16::MAX as f64) as i16,
+            alt_msl_dm: (alt * 10.0).round() as i32,
             vx_cms: (d.vel.n * 100.0)
                 .round()
                 .clamp(i16::MIN as f64, i16::MAX as f64) as i16,
@@ -336,46 +393,37 @@ impl SimWorld {
                 .round()
                 .clamp(i16::MIN as f64, i16::MAX as f64) as i16,
             status,
+            airborne: d.airborne,
+            behaviour,
+            table_hash,
         }
     }
 
-    /// Every heard neighbour, dead-reckoned forward to now, with anything older
-    /// than the staleness window dropped - exactly what `NeighborTable` serves.
+    /// Every neighbour in the table: the last beacon heard and its age, with the
+    /// ones [`crate::neighbor::retained`] drops left out, exactly as a transport's
+    /// table serves them.
     fn fixes_for(&self, slot: u8) -> Vec<NeighborFix> {
-        let stale_ticks = (crate::NEIGHBOR_STALE.as_secs_f64() / SIM_DT).round() as usize;
         self.beacons
             .iter()
             .filter(|(s, _)| **s != slot)
             .filter_map(|(s, b)| {
-                let age_ticks = self.tick.saturating_sub(b.at_tick);
-                if age_ticks >= stale_ticks {
-                    return None;
-                }
-                let dt = age_ticks as f64 * SIM_DT;
-                let (vn, ve, vd) = (
-                    b.vx_cms as f64 / 100.0,
-                    b.vy_cms as f64 / 100.0,
-                    b.vz_cms as f64 / 100.0,
-                );
-                let lat = crate::geo::e7_to_deg(b.lat_e7);
-                let lon = crate::geo::e7_to_deg(b.lon_e7);
-                let alt = b.alt_dm as f64 / 10.0;
-                // Dead reckon in the local frame, then hand back geodetic, which
-                // is the same order a typical host adapter uses.
-                let o = GeoOrigin::new(lat, lon, alt);
-                let (plat, plon, palt) = o.to_geo(Ned::new(vn * dt, ve * dt, vd * dt));
-                Some(NeighborFix {
+                let age = CONTROL_PERIOD * self.tick.saturating_sub(b.at_tick) as u32;
+                crate::neighbor::retained(b.airborne, age).then(|| NeighborFix {
                     slot: *s,
-                    lat_deg: plat,
-                    lon_deg: plon,
-                    alt_m: palt,
-                    vn,
-                    ve,
-                    vd,
+                    lat_deg: crate::geo::e7_to_deg(b.lat_e7),
+                    lon_deg: crate::geo::e7_to_deg(b.lon_e7),
+                    alt_msl_m: b.alt_msl_dm as f64 / 10.0,
+                    vn: b.vx_cms as f64 / 100.0,
+                    ve: b.vy_cms as f64 / 100.0,
+                    vd: b.vz_cms as f64 / 100.0,
                     status: b.status,
                     // Every simulated drone owns a distinct slot, so the tie-break
                     // never decides anything here.
                     sender_order: std::cmp::Ordering::Equal,
+                    age,
+                    airborne: b.airborne,
+                    behaviour: b.behaviour,
+                    table_hash: b.table_hash,
                 })
             })
             .collect()
@@ -408,103 +456,4 @@ impl Rng {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_plant_tracks_a_commanded_velocity() {
-        let cfg = SwarmControlConfig {
-            enabled: true,
-            mode: "hold".into(),
-            ..Default::default()
-        };
-        let mut w = SimWorld::new(
-            GeoOrigin::new(12.9716, 77.5946, 0.0),
-            vec![SimDrone::new(1, Ned::new(0.0, 0.0, -30.0), &cfg, &[1])],
-        );
-        // A lone drone in hold with no neighbours goes stale and stops commanding,
-        // so it must not drift.
-        let r = w.run(60);
-        assert!((r.last().positions[0].1 - Ned::new(0.0, 0.0, -30.0)).norm() < 1e-9);
-    }
-
-    #[test]
-    fn beacons_are_quantised_and_dead_reckoned_between_them() {
-        let cfg = SwarmControlConfig {
-            enabled: true,
-            ..Default::default()
-        };
-        let mut w = SimWorld::new(
-            GeoOrigin::new(12.9716, 77.5946, 0.0),
-            vec![
-                SimDrone::new(1, Ned::new(0.0, 0.0, -30.0), &cfg, &[1, 2]),
-                SimDrone::new(2, Ned::new(50.0, 0.0, -30.0), &cfg, &[1, 2])
-                    .with_velocity(Ned::new(5.0, 0.0, 0.0)),
-            ],
-        );
-        // Publish, then read at zero age: this is the pure quantisation path.
-        // The wire carries decimetres of altitude and centimetres per second, so
-        // the round trip is tight but not exact.
-        w.beacons.insert(2, w.beacon_of(&w.drones[1]));
-        let fixes = w.fixes_for(1);
-        assert_eq!(fixes.len(), 1);
-        let seen = w
-            .origin
-            .to_ned(fixes[0].lat_deg, fixes[0].lon_deg, fixes[0].alt_m);
-        assert!(
-            (seen - Ned::new(50.0, 0.0, -30.0)).norm() < 0.06,
-            "{seen:?}"
-        );
-        assert!(
-            (fixes[0].vn - 5.0).abs() < 0.01,
-            "velocity survives: {fixes:?}"
-        );
-
-        // One tick later, with no fresh beacon, the fix must have been dead
-        // reckoned FORWARD by one period at the reported velocity - that is the
-        // whole reason a 2 Hz beacon can drive a 10 Hz loop.
-        w.tick += 1;
-        let later = w.fixes_for(1);
-        let advanced = w
-            .origin
-            .to_ned(later[0].lat_deg, later[0].lon_deg, later[0].alt_m);
-        assert!(
-            (advanced.n - seen.n - 5.0 * SIM_DT).abs() < 0.01,
-            "expected {} m of dead reckoning, got {}",
-            5.0 * SIM_DT,
-            advanced.n - seen.n
-        );
-    }
-
-    #[test]
-    fn a_dead_bus_stops_both_directions() {
-        let cfg = SwarmControlConfig {
-            enabled: true,
-            ..Default::default()
-        };
-        let mut w = SimWorld::new(
-            GeoOrigin::new(12.9716, 77.5946, 0.0),
-            vec![
-                SimDrone::new(1, Ned::new(0.0, 0.0, -30.0), &cfg, &[1, 2]),
-                SimDrone::new(2, Ned::new(50.0, 0.0, -30.0), &cfg, &[1, 2]),
-            ],
-        );
-        w.step();
-        assert_eq!(w.fixes_for(1).len(), 1);
-        w.drone_mut(2).expect("slot 2").bus_alive = false;
-        let s = w.step();
-        assert_eq!(s.neighbors_of(2), 0, "a dead bus hears nothing");
-    }
-
-    #[test]
-    fn the_rng_is_deterministic_and_bounded() {
-        let mut a = Rng::new(42);
-        let mut b = Rng::new(42);
-        for _ in 0..1000 {
-            let x = a.signed_unit();
-            assert_eq!(x, b.signed_unit());
-            assert!((-1.0..=1.0).contains(&x), "{x}");
-        }
-        assert_ne!(Rng::new(1).next_u64(), Rng::new(2).next_u64());
-    }
-}
+mod tests;

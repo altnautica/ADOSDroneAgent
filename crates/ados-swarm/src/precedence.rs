@@ -25,6 +25,8 @@
 //! outrank `HardSeparation = 1`. `ModePrecedence` therefore deliberately
 //! implements no `Ord`, and nothing in this crate compares its discriminants.
 
+use serde::{Deserialize, Serialize};
+
 use crate::status::{STATUS_PRECEDENCE_MASK, STATUS_PRECEDENCE_SHIFT};
 
 /// The precedence level currently governing a vehicle, highest authority first
@@ -39,7 +41,8 @@ use crate::status::{STATUS_PRECEDENCE_MASK, STATUS_PRECEDENCE_SHIFT};
 /// discriminant order. Code that needs the ladder ranks it explicitly with
 /// [`precedence_rank`]; comparing these values numerically is a bug, so the type
 /// refuses to make it expressible.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum ModePrecedence {
     /// No swarm layer is commanding the vehicle: the flight controller holds.

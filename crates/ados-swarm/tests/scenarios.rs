@@ -14,7 +14,7 @@
 //! runs with their measured numbers.
 
 use ados_swarm::scenarios;
-use ados_swarm::separation::SEPARATION_HARD_M;
+use ados_swarm::separation::{SEPARATION_HARD_M, SEPARATION_RADIUS_M};
 use ados_swarm::NEIGHBOR_STALE;
 
 #[test]
@@ -83,14 +83,14 @@ fn scenario_3_a_wedge_settles_inside_three_metres_of_station() {
     // A formation at 12 m spacing must settle ABOVE the soft separation radius,
     // or the safety layer would be permanently active on a nominal formation.
     assert!(
-        w.min_pairwise_m > 5.0,
+        w.settled_min_pairwise_m > SEPARATION_RADIUS_M,
         "a formed wedge should not sit inside the safety layer: {:.3} m",
-        w.min_pairwise_m
+        w.settled_min_pairwise_m
     );
 }
 
 #[test]
-fn scenario_4_a_lost_swarm_bus_drops_out_and_stops_flying() {
+fn scenario_4_a_lost_swarm_bus_is_followed_no_more_and_stops_flying() {
     let b = scenarios::beacon_loss();
     assert_eq!(
         b.survivor_neighbours_before, 2,
@@ -99,7 +99,7 @@ fn scenario_4_a_lost_swarm_bus_drops_out_and_stops_flying() {
     assert_eq!(
         b.survivor_neighbours_after,
         b.survivor_neighbours_before - 1,
-        "the survivors must DROP the silent drone, not keep it forever: {b:?}"
+        "the survivors must stop FOLLOWING the silent drone: {b:?}"
     );
     assert!(
         b.drop_delay_s <= NEIGHBOR_STALE.as_secs_f64() + 0.2,

@@ -10,7 +10,7 @@
 //! - It binds `swarm.sock` and publishes **before and without** a working radio, so a
 //!   node whose adapter has not come up still answers `GET /api/swarm/neighbors`
 //!   instead of leaving the operator's fleet view with no socket to read.
-//! - It publishes at the beacon rate, repeatedly, not once at startup.
+//! - It publishes at least at the beacon rate, not once at startup.
 //! - It replays the last table to a late subscriber, so a consumer that connects
 //!   between publishes is not blind for half a second.
 //! - It reports the real fleet identity, zeroed counters rather than fabricated
@@ -42,6 +42,10 @@ fn ground_station_config(dir: &Path) -> SwarmBusConfig {
         socket_dir: dir.to_string_lossy().into_owned(),
         replay_state_path: dir
             .join("swarmbus-replay.json")
+            .to_string_lossy()
+            .into_owned(),
+        orders_state_path: dir
+            .join("swarmbus-orders.json")
             .to_string_lossy()
             .into_owned(),
     }
@@ -93,7 +97,7 @@ async fn the_service_publishes_the_contract_without_a_working_radio() {
         json!({
             "armed": true,
             "mode": "GUIDED",
-            "position": {"lat": 12.9716, "lon": 77.5946, "alt_rel": 32.5},
+            "position": {"lat": 12.9716, "lon": 77.5946, "alt_msl": 902.5, "alt_rel": 32.5},
             "velocity": {"vx": 1.2, "vy": -0.4, "vz": 0.0},
             "gps": {"fix_type": 3},
         }),
@@ -120,6 +124,8 @@ async fn the_service_publishes_the_contract_without_a_working_radio() {
     for k in COUNTER_KEYS {
         assert_eq!(first["counters"][k], json!(0), "{k} must be zero");
     }
+    assert_eq!(first["own"], Value::Null, "a ground station is no aircraft");
+    assert_eq!(first["swarm_stop"], json!({"latched": false, "epoch": 0}));
     // The contract's key sets are present and complete even with an empty table.
     let keys: std::collections::BTreeSet<&str> = first
         .as_object()
@@ -179,6 +185,7 @@ async fn the_service_publishes_the_contract_without_a_working_radio() {
         !swarm_sock.exists(),
         "the socket must be removed on shutdown"
     );
+    assert!(!dir.path().join("swarm-cmd.sock").exists());
 }
 
 /// A drone on the ground station's slot 0 is the state a fresh box boots in, and it
