@@ -12,7 +12,7 @@
 use std::time::Instant;
 
 use ratatui::layout::Rect;
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 
@@ -386,23 +386,27 @@ impl Tab for VehicleTab {
         let hidden = self.hidden(core);
         let hidden = hidden.as_deref();
         let apart = layout::alerts_apart(area.width);
-        let mut pilot_rows = self.pilot_lines(core, apart);
+        let packs_hidden = stale.then_some(HIDDEN_STALE);
+        let mut pilot_rows = match packs_hidden {
+            Some(why) => vec![(Line::from(Span::styled(why, t.dim())), true)],
+            None => self.pilot_lines(core, apart),
+        };
+        // A stop in force keeps its slots' verdicts when this node goes quiet:
+        // its readings age out on their own, and a slot that is not confirmed
+        // stopped must never drop off the page.
         pilot_rows.extend(self.swarm.rows(core));
         let alert_rows = apart.then(|| {
             let alerts = self.alerts(core);
             pilot::alert_rows(core, &alerts, self.airframe_reset_offered(core))
         });
-        let packs_hidden = stale.then_some(HIDDEN_STALE);
         // The Pilot block takes its rows first; the trend charts go before
         // anything else, and show only while the flight readings are live.
-        let (pilot, pilot_min, auto_need) = if packs_hidden.is_some() {
-            (3, 3, 3)
+        let pilot = pilot_rows.len() as u16 + 2;
+        let pilot_min = pilot::min_rows(&pilot_rows);
+        let auto_need = if stale {
+            3
         } else {
-            (
-                pilot_rows.len() as u16 + 2,
-                pilot::min_rows(&pilot_rows),
-                autonomy::line_count(core, self.auto.as_ref(), self.detection.as_ref()) as u16 + 2,
-            )
+            autonomy::line_count(core, self.auto.as_ref(), self.detection.as_ref()) as u16 + 2
         };
         let alerts_need = match &alert_rows {
             Some(rows) if packs_hidden.is_none() => rows.len() as u16 + 2,
@@ -444,7 +448,7 @@ impl Tab for VehicleTab {
             packs_hidden,
             self.bat_read.failed_note(core.now).as_deref(),
         );
-        pilot::render(f, plan.pilot, core, "Pilot", pilot_rows, packs_hidden);
+        pilot::render(f, plan.pilot, core, "Pilot", pilot_rows, None);
         if let (Some(r), Some(rows)) = (plan.alerts, alert_rows) {
             pilot::render(f, r, core, "Alerts", rows, packs_hidden);
         }

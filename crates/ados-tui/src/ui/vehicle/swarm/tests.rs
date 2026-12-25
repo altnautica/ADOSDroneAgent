@@ -114,6 +114,25 @@ fn a_stop_is_confirmed_slot_by_slot_on_proof() {
     assert!(text.contains("nothing heard from it"), "{text}");
 }
 
+/// The operator needs the verdicts most when this node goes quiet: a page
+/// with no fresh data hides the flight readings, never who has not stopped.
+#[test]
+fn a_stop_keeps_its_verdicts_while_the_page_is_stale() {
+    let mut app = in_swarm();
+    press(&mut app, Command::SwarmStop);
+    answer(&mut app, STOP_TAG, 1, issued());
+    answer(&mut app, PAUSE_TAG, 1, paused());
+    heard(&mut app, table(Some(40), Some(40), true));
+
+    app.core.now += Duration::from_secs(60);
+    let text = draw(&mut app, 160, 70);
+    assert!(text.contains("flight readings hidden"), "{text}");
+    assert!(!text.contains("LOITER"), "{text}");
+    // This drone answered the stop and the Pause itself. Slot 3's last word
+    // is a minute old, so it proves nothing any more.
+    assert!(text.contains("Not confirmed: 3, 5"), "{text}");
+}
+
 /// The flight controller's or the pilot's refusal of the Pause is shown, and an
 /// answer to an earlier press changes nothing.
 #[test]
