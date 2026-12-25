@@ -4,6 +4,7 @@
 //! health from `sensors.lidar`, the nearest return from the scan or the nav
 //! kind, and the rate Navigation sends obstacle distances at, labelled as
 //! such), and each camera's state from `/api/v1/sensors` `health.cameras`.
+//! Below them, how long the pilot's control loop and its replans take.
 
 use ratatui::text::{Line, Span};
 
@@ -111,6 +112,16 @@ pub(super) fn rows(core: &Core, a: &Autonomy) -> Vec<Line<'static>> {
     if !cameras.is_empty() {
         out.push(word_line(core, "Cameras", cameras, Vec::new()));
     }
+    if let Some(p) = a.pilot.as_ref() {
+        let parts: Vec<String> = [("tick", p.tick_ms_p99), ("replan", p.replan_ms_p99)]
+            .into_iter()
+            .filter_map(|(what, ms)| Some(format!("{what} {:.1} ms", ms?)))
+            .collect();
+        if !parts.is_empty() {
+            let line = word_line(core, "Loop p99", Vec::new(), parts);
+            out.push(mark_stale(t, line, p.stale));
+        }
+    }
     out
 }
 
@@ -166,6 +177,24 @@ mod tests {
             text.contains("No lidar · min 2.5 m · obstacles 10 Hz"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_pilots_loop_times_read_when_it_sends_them() {
+        let mut app = live_app();
+        let mut nav = nav_with_sensors(serde_json::Value::Null);
+        land(&mut app, ResourceId::NavStatus, nav.clone());
+        assert!(!draw(&mut app, 120, 40).contains("Loop p99"));
+        nav["pilot"]["data"]["tick_ms_p99"] = json!(3.42);
+        land(&mut app, ResourceId::NavStatus, nav.clone());
+        let text = draw(&mut app, 120, 40);
+        assert!(text.contains("Loop p99"), "{text}");
+        assert!(text.contains("tick 3.4 ms"), "{text}");
+        assert!(!text.contains("replan"), "{text}");
+        nav["pilot"]["data"]["replan_ms_p99"] = json!(21.0);
+        land(&mut app, ResourceId::NavStatus, nav);
+        let text = draw(&mut app, 120, 40);
+        assert!(text.contains("tick 3.4 ms · replan 21.0 ms"), "{text}");
     }
 
     #[test]

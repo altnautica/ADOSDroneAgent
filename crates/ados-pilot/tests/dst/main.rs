@@ -35,6 +35,7 @@ mod fc_avoid;
 mod follow;
 mod forest;
 mod goto_wall;
+mod late_plans;
 mod lost_hold;
 mod metrics;
 mod mine;

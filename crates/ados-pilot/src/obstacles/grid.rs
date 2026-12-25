@@ -1,6 +1,6 @@
 //! The 128×128 occupancy grid at 0.25 m with a chamfer 3-4 clearance field.
 
-use crate::geo::V2;
+use crate::geo::{self, V2};
 
 pub const GRID_N: usize = 128;
 pub const CELL_M: f32 = 0.25;
@@ -154,5 +154,15 @@ impl Grid {
             t += step;
         }
         None
+    }
+
+    /// True when no occupied cell lies between `a` and `b`.
+    pub fn line_of_sight(&self, a: V2, b: V2) -> bool {
+        let d = geo::dist(a, b);
+        if d < 1e-3 {
+            return true;
+        }
+        let dir = geo::scale(geo::sub(b, a), 1.0 / d);
+        self.march(a, dir, d - 0.3).is_none()
     }
 }

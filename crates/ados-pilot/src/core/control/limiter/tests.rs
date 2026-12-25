@@ -74,15 +74,15 @@ fn people(r: &mut Rng, n: usize) -> Vec<Line> {
 /// `n` thin posts 1.2-5 m off.
 fn posts(r: &mut Rng, n: usize) -> Obstacles {
     let mut o = Obstacles::new();
-    o.grid.reset([0.0, 0.0]);
+    o.grid_mut().reset([0.0, 0.0]);
     for _ in 0..n {
         let d = r.range(1.2, 5.0);
-        o.grid.mark(geo::scale(
+        o.grid_mut().mark(geo::scale(
             geo::bearing_unit(r.range(0.0, std::f32::consts::TAU)),
             d,
         ));
     }
-    o.grid.transform();
+    o.grid_mut().transform();
     o
 }
 

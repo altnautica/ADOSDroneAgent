@@ -15,7 +15,7 @@ use ados_planning::{Cell, PlanarQuery};
 
 use super::{fenced, Fence, Keepout};
 use crate::geo::{self, V2};
-use crate::obstacles::{Grid, Mover, Obstacles, CELL_M, GRID_N};
+use crate::obstacles::{Grid, Mover, CELL_M, GRID_N};
 use crate::world::VoxWorld;
 
 /// Bearing bins of the seen ranges (2° each).
@@ -34,15 +34,14 @@ fn bin_of(rel: V2) -> usize {
 }
 
 /// How far the sensors see from `pos` along each bearing bin, into `out`:
-/// the nearest wall or horizon point of the current scan in that bin, an
+/// the nearest of the scan's `points` (its walls and horizon) in that bin, an
 /// empty bin the nearest of its neighbours' within [`FILL_BINS`], else 0
-/// (nothing known). Without a fresh scan every bin is 0.
-pub fn seen_ranges(obs: &Obstacles, pos: V2, now_ms: u64, out: &mut Vec<f32>) {
+/// (nothing known). Without a point every bin is 0.
+pub fn seen_ranges(points: &[V2], pos: V2, out: &mut Vec<f32>) {
     out.clear();
     out.resize(SEEN_BINS, f32::INFINITY);
-    let walls = obs.hits(now_ms).iter().map(|h| h.ne);
-    for p in walls.chain(obs.horizon_near(pos, f32::INFINITY, now_ms)) {
-        let rel = geo::sub(p, pos);
+    for p in points {
+        let rel = geo::sub(*p, pos);
         let d = geo::norm(rel);
         if d < 1e-3 {
             continue;

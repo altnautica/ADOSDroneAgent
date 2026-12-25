@@ -279,6 +279,8 @@ impl Pilot {
                 now_ms,
             )
         });
+        s.tick_ms_p99 = self.timing.tick_p99().map(wire);
+        s.replan_ms_p99 = self.timing.replan_p99().map(wire);
         s.command = self.command_frame();
         s.shadow = self.shadow_frame(now_ms);
         // The kind of goal the skill sent, and the viewpoint the view

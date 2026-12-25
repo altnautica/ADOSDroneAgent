@@ -23,8 +23,10 @@ the project follows [Semantic Versioning](https://semver.org/).
 - Terminal UI: while a drone is in a swarm its Vehicle tab has **Stop swarm** (`S`, sent at once). It stops the swarm, pauses this drone and says for each slot whether the stop is confirmed. **Resume swarm** (`R`) asks first.
 - `POST /api/swarm/directive` sends the slots it names on one behaviour, formation and goal, authenticated under the fleet key, for 5 to 600 seconds.
 - `swarm.return_heights` gives each fleet slot its own return height. `GET /api/swarm/neighbors` reports it beside the height each autopilot returns at (`return_alt_m`). The Swarm settings page of the dashboard and the cockpit sets it.
+- The pilot reports how long its control loop and its route planning take (`tick_ms_p99` and `replan_ms_p99` in `pilot.state`, in ms). The terminal UI shows both on the Vehicle tab as **Loop p99**.
 
 ### Changed
+- **Route planning no longer holds up the pilot's control loop.** It runs beside the loop, and the drone keeps flying its last plan until the next one is ready. The obstacle brake works on every pass, whatever the planner does. A plan is checked against where the drone is and what it sees at that moment, and dropped if it no longer fits.
 - **A camera is calibrated only with both `fov_deg` and `mount_pitch_deg` set.** Without them nothing it sees is placed on the ground, Follow-Me refuses it, and the AR overlay stays off. The agent used to assume a lens and a level mount. `GET /api/video/roster` says `calibrated` per camera.
 - The vision engine's frame tap keeps the camera's shape: `video.vision.width` sets the size and the height follows the source. `video.vision.height` is gone. A 16:9 picture used to be stretched to 4:3, which moved a person 23 m away to about 33 m.
 - `vision.detection` batches carry `camera_pose` in place of `hfov_deg` and `mount_pitch_deg`: where the camera pointed when the frame was exposed. The vision engine fills it in, also for batches a plugin publishes.

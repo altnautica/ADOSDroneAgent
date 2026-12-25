@@ -5,6 +5,8 @@
 //! space. A replan that fails therefore never leaves the vehicle without a
 //! way to stop: it keeps flying the committed plan into its backup.
 
+use std::sync::Arc;
+
 use ados_planning::{Plan, Shape};
 
 use crate::geo::V2;
@@ -31,9 +33,9 @@ fn ne(p: [f32; 3]) -> V2 {
 }
 
 /// The committed plan and how replans since have gone.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Committed {
-    plan: Option<Plan>,
+    plan: Option<Arc<Plan>>,
     /// Replans in a row that failed since the plan was committed.
     pub fails: u32,
 }
@@ -42,7 +44,7 @@ impl Committed {
     /// Commit `plan`; it must come from the planner (it has a backup).
     pub fn commit(&mut self, plan: Plan) {
         debug_assert!(plan.backup.duration() >= 0.0 && plan.t_commit >= 0.0);
-        self.plan = Some(plan);
+        self.plan = Some(Arc::new(plan));
         self.fails = 0;
     }
 
@@ -57,7 +59,7 @@ impl Committed {
     }
 
     pub fn plan(&self) -> Option<&Plan> {
-        self.plan.as_ref()
+        self.plan.as_deref()
     }
 
     /// Seconds since the plan was made at `now_ms`.

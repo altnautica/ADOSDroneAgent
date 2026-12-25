@@ -262,6 +262,10 @@ pub struct Pilot {
     /// The flight controller's flow and range and the lidar (`sensors`);
     /// `None` without an FC link.
     pub sensors: Option<SensorHealth>,
+    /// How long the pilot's control loop and its replans take, ms, 99 % of
+    /// the time.
+    pub tick_ms_p99: Option<f64>,
+    pub replan_ms_p99: Option<f64>,
     /// FC STATUSTEXT at WARNING or worse from the last 30 s, newest first.
     pub statustext: Vec<FcStatusText>,
     /// The setup step a tuning flight is on.

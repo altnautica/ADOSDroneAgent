@@ -32,6 +32,8 @@ pub use scan::{ScanBin, WORLD_SCAN_BINS};
 pub use source::navigation_map;
 pub use source::{navigation_feed, VoxFeed};
 
+use std::sync::Arc;
+
 use ados_protocol::pilot::SensingTier;
 // A map whose `seq` or `stamp_ns` has not advanced for longer than this
 // (pilot clock) is stale: the pilot flies the planar path.
@@ -65,15 +67,22 @@ impl Band {
     }
 }
 
+/// A map that jumps further than this against the vehicle no longer lies
+/// where a plan saw it, m.
+const MOVED_M: f32 = 0.5;
+
 /// The newest live voxel map and its tie to the local frame.
-#[derive(Debug, Default)]
+/// A clone shares the map.
+#[derive(Debug, Clone, Default)]
 pub struct VoxWorld {
-    snap: VoxSnapshot,
+    snap: Arc<VoxSnapshot>,
     /// Map frame minus local NED, metres; `None` until a publication
     /// arrived with the local position known.
     offset: Option<[f32; 3]>,
     /// When the map's `seq` last advanced, pilot ms.
     advanced_ms: Option<u64>,
+    /// How often the map jumped against the vehicle ([`VoxWorld::epoch`]).
+    epoch: u64,
 }
 
 impl VoxWorld {
@@ -84,7 +93,7 @@ impl VoxWorld {
     /// tied to the vehicle now would carry its obstacles along) is refused
     /// (`false`, `snap` untouched). A taken one is swapped in, not copied:
     /// `snap` comes back holding the previous map's buffers for the caller
-    /// to reuse.
+    /// to reuse, or empty while a plan in the making still reads them.
     pub fn offer(&mut self, snap: &mut VoxSnapshot, local: Option<[f32; 3]>, now_ms: u64) -> bool {
         let m = &snap.meta;
         let n = m.voxel_count();
@@ -99,9 +108,16 @@ impl VoxWorld {
         if !sane || stale {
             return false;
         }
-        std::mem::swap(&mut self.snap, snap);
+        let old = std::mem::replace(&mut self.snap, Arc::new(std::mem::take(snap)));
+        *snap = Arc::try_unwrap(old).unwrap_or_default();
         let t = self.snap.meta.map_from_body;
-        self.offset = local.map(|v| [t[0] - v[0], t[1] - v[1], t[2] - v[2]]);
+        let offset = local.map(|v| [t[0] - v[0], t[1] - v[1], t[2] - v[2]]);
+        if let (Some(a), Some(b)) = (self.offset, offset) {
+            if (0..3).any(|k| (a[k] - b[k]).abs() > MOVED_M) {
+                self.epoch += 1;
+            }
+        }
+        self.offset = offset;
         self.advanced_ms = Some(now_ms);
         true
     }
@@ -114,6 +130,12 @@ impl VoxWorld {
             && self
                 .advanced_ms
                 .is_some_and(|t| now_ms.saturating_sub(t) <= STALE_MS)
+    }
+
+    /// Changes when the map jumped against the vehicle (Navigation restarted
+    /// it, or corrected its pose by more than [`MOVED_M`]).
+    pub fn epoch(&self) -> u64 {
+        self.epoch
     }
 
     /// A map has arrived at some point since start: a 3D sensor exists.

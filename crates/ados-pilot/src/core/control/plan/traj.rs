@@ -20,7 +20,7 @@ use crate::core::control::sensing::glance;
 use crate::core::{Pilot, ShadowCmd};
 use crate::geo::{self, V2};
 use crate::model::{limits, HOLD_CAPTURE_MPS};
-use crate::planner::{self, Outcome, TrajGoal, TrajRef};
+use crate::planner::{still_clear, Flown, Outcome, Plan, Planned, TrajGoal, TrajRef};
 
 /// The reference keeps to the committed trajectory within this, m …
 const TRACK_TOL_M: f32 = 0.5;
@@ -61,10 +61,11 @@ impl Pilot {
     /// What the trajectory planner's last replan did (flown or in shadow);
     /// `None` while it plans no goal.
     pub fn trajectory_outcome(&self) -> Option<Outcome> {
-        self.traj.last
+        self.plans.flown.last
     }
 
-    /// Plan `goal` on the trajectory planner from where the committed
+    /// What the trajectory planner is asked for `goal`: a plan from where the
+    /// committed
     /// trajectory is now, while the reference the goal flies keeps to it
     /// (within [`TRACK_TOL_M`] and [`TRACK_TOL_MPS`]); else from that
     /// reference (the vehicle's own state when none flew just before): a
@@ -73,23 +74,38 @@ impl Pilot {
     /// (nothing committed, the reference slower than [`HOLD_CAPTURE_MPS`])
     /// the plan starts at rest: a plan that first undoes a hover's drift
     /// backward loops out of the view and is refused, replan after replan.
-    /// Without a heading there is no plan: nothing flies.
-    fn traj_replan(&mut self, goal: &Goal, pos: [f32; 3], now_ms: u64) -> Outcome {
-        let Some(yaw) = self.yaw(now_ms) else {
-            return Outcome::Blocked;
-        };
+    /// The plan starts `lead_ms` from now, when its answer is due, from where
+    /// the trajectory (or the reference, going on as it moves) will be then.
+    /// `None` without a heading.
+    pub(in crate::core) fn traj_goal(
+        &self,
+        goal: &Goal,
+        pos: [f32; 3],
+        now_ms: u64,
+        lead_ms: u64,
+    ) -> Option<TrajGoal> {
+        let yaw = self.yaw(now_ms)?;
+        let (at_ms, lead_s) = (now_ms + lead_ms, lead_ms as f32 / 1000.0);
+        let on = |p: V2, v: V2| geo::add(p, geo::scale(v, lead_s));
         let r = self.goal_ref(pos, yaw, now_ms);
-        let start = match self.traj.sample(now_ms) {
+        let flown = &self.plans.flown;
+        let start = match flown.sample(now_ms) {
             Some(t)
                 if geo::dist(t.p, r.p) < TRACK_TOL_M && geo::dist(t.v, r.sh.v) < TRACK_TOL_MPS =>
             {
+                let t = flown.sample(at_ms).unwrap_or(t);
                 [t.p, t.v, t.a]
             }
             None if self.forward_view(now_ms) && geo::norm(r.sh.v) < HOLD_CAPTURE_MPS => {
                 [r.p, [0.0; 2], [0.0; 2]]
             }
-            _ => [r.p, r.sh.v, r.sh.a],
+            _ => [on(r.p, r.sh.v), r.sh.v, r.sh.a],
         };
+        let at = [pos[0], pos[1]];
+        let vel = self
+            .fc
+            .fresh_local(now_ms)
+            .map_or([0.0; 2], |l| [l.vn, l.ve]);
         let max_speed = match self.owner() {
             Owner::Goto => limits(self.settings.pilot.profile).v_h,
             _ => goal.max_speed_mps,
@@ -103,80 +119,76 @@ impl Pilot {
         let pl = self.profile_limits();
         let a_max = pl.a_acc.min(pl.a_brk).min(self.limits_now(now_ms).a_h);
         let margin = self.margin();
-        let live_3d = self.world.live_3d(now_ms);
         // The depth and camera tiers see ahead only: a plan keeps inside
         // their view.
         let forward = self.forward_view(now_ms);
-        let g = TrajGoal {
-            pos: [pos[0], pos[1]],
+        Some(TrajGoal {
+            pos: at,
             down: pos[2],
+            body: on(at, vel),
             start,
             goal: [goal.n, goal.e],
             goal_vel: [goal.vn, goal.ve],
             margin,
             heading: forward.then_some(yaw),
             subject: self.route_keepout(goal, pos, margin),
-            fence: Some(self.plan_fence([pos[0], pos[1]])),
+            fence: Some(self.plan_fence(at)),
             limits: Limits {
                 v_max: v_cap,
                 a_max,
                 j_max: pl.jerk,
             },
-            now_ms,
-        };
-        // On a 3D tier the map's observed-free voxels at flight height are
-        // what was seen; the planar scans' seen ranges otherwise.
-        let vox = live_3d.then_some((&self.world, pos[2]));
-        self.traj.replan(&self.obstacles, vox, &g)
+            now_ms: at_ms,
+        })
     }
 
-    /// The trajectory planner flies `goal`: replan, and take its committed
-    /// plan as the plan flown.
-    pub(in crate::core) fn replan_traj(&mut self, goal: &Goal, pos: [f32; 3], now_ms: u64) {
-        let out = self.traj_replan(goal, pos, now_ms);
-        let at = [pos[0], pos[1]];
-        self.plan = match out {
-            Outcome::Blocked => planner::Plan::hold(AvoidState::Blocked),
-            _ => self.traj.view(&self.obstacles, at, now_ms),
+    /// Judge a trajectory that took time to make by now: the vehicle flies
+    /// it only if it is still where the reference is
+    /// ([`TRACK_TOL_M`], [`TRACK_TOL_MPS`]) and keeps out of what is seen
+    /// now. Else the committed one flies on, while that keeps out itself.
+    pub(in crate::core) fn join_traj(&mut self, p: &mut Planned, now_ms: u64) {
+        let g = self
+            .planned_goal(now_ms)
+            .zip(self.pos(now_ms))
+            .and_then(|(goal, pos)| self.traj_goal(&goal, pos, now_ms, 0));
+        let Some(g) = g else {
+            p.flown.committed.clear();
+            p.plan = Plan::hold(AvoidState::Blocked);
+            return;
         };
+        let scene = self.scene(now_ms);
+        let clear = |f: &Flown| {
+            f.committed
+                .plan()
+                .is_none_or(|plan| still_clear(&scene, &g, plan))
+        };
+        let joins = p.flown.sample(now_ms).is_some_and(|t| {
+            geo::dist(t.p, g.start[0]) < TRACK_TOL_M && geo::dist(t.v, g.start[1]) < TRACK_TOL_MPS
+        });
+        if p.flown.last == Some(Outcome::Committed) && !(joins && clear(&p.flown)) {
+            p.flown.keep(&self.plans.flown);
+            self.plans.due = true;
+        }
+        if !clear(&p.flown) {
+            p.flown.committed.clear();
+        }
+        p.plan = p.flown.view(&self.obstacles.grid, g.pos, now_ms);
     }
 
-    /// The trajectory planner beside the grid planner: plan `goal` and
-    /// publish the result as the shadow.
-    pub(in crate::core) fn shadow_traj(&mut self, goal: &Goal, pos: [f32; 3], now_ms: u64) {
-        let out = self.traj_replan(goal, pos, now_ms);
-        let cmd = self.traj.sample(now_ms).map(|r| ShadowCmd {
+    /// Publish what the trajectory planner did beside the grid planner as
+    /// the shadow.
+    pub(in crate::core) fn shadow_traj(&mut self, out: Outcome, now_ms: u64) {
+        let flown = &self.plans.flown;
+        let cmd = flown.sample(now_ms).map(|r| ShadowCmd {
             at_ms: now_ms,
             pos_ne: r.p,
             vel_ne: r.v,
             acc_ne: r.a,
-            path_ne: self.traj.committed.path(now_ms, 16),
+            path_ne: flown.committed.path(now_ms, 16),
             committed: r.on_backup,
             reason: reason(out),
         });
         self.set_shadow(SHADOW_SOURCE, cmd);
-    }
-
-    /// A goto the grid planner found blocked: the trajectory planner's
-    /// committed path, made in shadow, as the detour route, flown toward its
-    /// carrot ([`planner::carrot`]: up to [`planner::LOOKAHEAD_M`] along it,
-    /// nearer where the straight line would cut a bend). `None` when it has
-    /// none: blocked, or nothing committed (a plan kept from before is
-    /// dropped once what it still flies for sure meets what is seen now).
-    pub(in crate::core) fn goto_route(&self, pos: V2, now_ms: u64) -> Option<planner::Plan> {
-        if matches!(self.traj.last, None | Some(Outcome::Blocked)) {
-            return None;
-        }
-        let mut p = self.traj.view(&self.obstacles, pos, now_ms);
-        p.target?;
-        p.target = Some(planner::carrot(
-            &self.obstacles.grid,
-            &p.path,
-            self.margin(),
-            None,
-        ));
-        p.state = AvoidState::Detour;
-        Some(p)
     }
 
     /// The committed trajectory's reference this tick while it flies the
@@ -185,7 +197,7 @@ impl Pilot {
         if !self.traj_flies() || self.plan.target.is_none() {
             return None;
         }
-        self.traj.sample(now_ms)
+        self.plans.flown.sample(now_ms)
     }
 
     /// The live map's tier sees ahead only (`depth`, `camera`).
@@ -195,7 +207,7 @@ impl Pilot {
     }
 
     /// The heading to look along while the trajectory planner's last plans
-    /// lay outside a forward view ([`planner::TrajPlanner::look`]): along
+    /// lay outside a forward view ([`crate::planner::Flown::look`]): along
     /// them, or with a subject to face at bearing `face`, a glance from it
     /// toward them, so the camera sees the way sideways of the subject and
     /// the next plan is kept (an orbit no longer stalls facing the
@@ -207,7 +219,7 @@ impl Pilot {
     /// the camera's view is seen and kept clear of. A goal that sets its own
     /// yaw (a search sweep's vantage goal) keeps it: no motion glance.
     pub(super) fn traj_look(&self, face: Option<f32>, now_ms: u64) -> Option<f32> {
-        if let Some(b) = self.traj.look(now_ms) {
+        if let Some(b) = self.plans.flown.look(now_ms) {
             return (face.is_none() || self.traj_flies()).then(|| glance(face, b, TRAJ_GLANCE_DEG));
         }
         let own_yaw = self.skill_goal().is_some_and(|g| g.yaw.is_some());

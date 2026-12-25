@@ -37,6 +37,7 @@ mod operator_hold;
 mod overhead;
 #[path = "../../tests/pins/mod.rs"]
 mod pins;
+pub mod planning;
 mod pos_reset;
 mod pose_sigma;
 mod position_check;

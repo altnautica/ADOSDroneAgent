@@ -27,17 +27,17 @@ pub(super) const G: BrakeGeom = BrakeGeom {
 
 /// Mark a square block of cells centred on `c` with half-width `half`.
 fn block(o: &mut Obstacles, c: [f32; 2], half: [f32; 2]) {
-    o.grid.reset([0.0, 0.0]);
+    o.grid_mut().reset([0.0, 0.0]);
     let mut n = c[0] - half[0];
     while n <= c[0] + half[0] {
         let mut e = c[1] - half[1];
         while e <= c[1] + half[1] {
-            o.grid.mark([n, e]);
+            o.grid_mut().mark([n, e]);
             e += 0.1;
         }
         n += 0.1;
     }
-    o.grid.transform();
+    o.grid_mut().transform();
 }
 
 /// The brake's cap toward a point `d` away for a vehicle at rest (normal
@@ -134,19 +134,19 @@ fn inside_the_hard_stop_only_motion_away_is_kept() {
 
 /// Mark several blocks (`(centre, half-width)`) in one grid.
 fn blocks(o: &mut Obstacles, list: &[([f32; 2], [f32; 2])]) {
-    o.grid.reset([0.0, 0.0]);
+    o.grid_mut().reset([0.0, 0.0]);
     for &(c, half) in list {
         let mut n = c[0] - half[0];
         while n <= c[0] + half[0] {
             let mut e = c[1] - half[1];
             while e <= c[1] + half[1] {
-                o.grid.mark([n, e]);
+                o.grid_mut().mark([n, e]);
                 e += 0.1;
             }
             n += 0.1;
         }
     }
-    o.grid.transform();
+    o.grid_mut().transform();
 }
 
 #[test]

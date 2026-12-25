@@ -319,19 +319,19 @@ fn main() -> ExitCode {
         }
 
         let mut obs = Obstacles::new();
-        obs.grid.reset(FROM);
+        std::sync::Arc::make_mut(&mut obs.grid).reset(FROM);
         for p in &prims {
             for q in &p.points {
-                obs.grid.mark(*q);
+                std::sync::Arc::make_mut(&mut obs.grid).mark(*q);
             }
         }
-        obs.grid.transform();
+        std::sync::Arc::make_mut(&mut obs.grid).transform();
         let occ: Vec<usize> = (0..GRID_N * GRID_N)
             .filter(|k| obs.grid.occupied(k / GRID_N, k % GRID_N))
             .collect();
 
         let t = Instant::now();
-        let c = vantage::choose(&obs, &spec, FROM, Some(FENCE), margin, max_speed);
+        let c = vantage::choose(&obs.grid, &spec, FROM, Some(FENCE), margin, max_speed);
         let choose_ms = t.elapsed().as_secs_f64() * 1e3;
         times.push(choose_ms);
 

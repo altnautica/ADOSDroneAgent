@@ -174,9 +174,8 @@ impl Pilot {
         // The FC no longer holds the target given outside `ados`: give it
         // again.
         self.fc_hold = None;
-        self.held_route.clear();
         self.obstacles.shift(ne);
-        self.traj.shift(d);
+        self.plans.shift(d);
         self.overhead.shift(ne);
         self.world.shift(ne);
         if let Some(p) = self.pos_ne(now_ms) {

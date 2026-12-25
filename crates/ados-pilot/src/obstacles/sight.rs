@@ -23,6 +23,7 @@ impl Obstacles {
         {
             // The kept cells now cover other ground: their sightings are
             // unknown.
+            self.epoch += 1;
             for t in self.tiles.values_mut() {
                 t.forget_seen();
             }

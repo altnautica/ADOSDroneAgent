@@ -99,14 +99,14 @@ mod tests {
         let (a_h, dt) = (2.5, 0.02);
         let trunk = [3.0, 1.2];
         let mut o = Obstacles::new();
-        o.grid.reset([0.0, 0.0]);
+        o.grid_mut().reset([0.0, 0.0]);
         for k in 0..72 {
             let b = (k as f32 * 5.0).to_radians();
-            o.grid
+            o.grid_mut()
                 .mark(geo::add(trunk, geo::scale(geo::bearing_unit(b), 0.15)));
         }
-        o.grid.mark(trunk);
-        o.grid.transform();
+        o.grid_mut().mark(trunk);
+        o.grid_mut().transform();
         let (mut pos, mut vel) = ([0.0, 0.0], [2.0, 0.0]);
         let mut cut_ticks = 0;
         for _ in 0..200 {

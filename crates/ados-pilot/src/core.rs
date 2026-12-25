@@ -21,6 +21,7 @@ mod setup_lift;
 mod state;
 mod subject_feed;
 mod take;
+mod timing;
 mod touchdown;
 mod trace;
 mod world_feed;
@@ -134,11 +135,10 @@ pub struct Pilot {
     /// The brake's verdict this tick (stick flight, or a braked goal).
     brake_avoid: ados_protocol::pilot::AvoidState,
     plan: Plan,
-    /// The route the planner holds between replans.
-    held_route: crate::planner::Commit,
-    /// The trajectory planner and the plan it committed: flown under
-    /// `pilot.planner = trajectory`, in shadow otherwise.
-    traj: crate::planner::TrajPlanner,
+    /// The plans made and under way ([`control::Plans`]).
+    plans: control::Plans,
+    /// How long ticks and plans take ([`timing`]).
+    pub timing: timing::Timing,
     plan_ms: u64,
     sessions: Sessions,
     /// The pilot's own failsafes: timers, controller-lost latch and the
@@ -303,8 +303,8 @@ impl Pilot {
             mr: Default::default(),
             fw: Fixedwing::default(),
             plan: Plan::hold(ados_protocol::pilot::AvoidState::Clear),
-            held_route: Default::default(),
-            traj: crate::planner::TrajPlanner::new(),
+            plans: Default::default(),
+            timing: Default::default(),
             plan_ms: 0,
             sessions: Sessions::default(),
             fs: control::Failsafes::default(),

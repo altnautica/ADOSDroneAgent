@@ -37,14 +37,14 @@ const ENTRY_TOL_M: f32 = 0.05;
 /// One post, every cell its surface touches marked.
 fn post(c: V2) -> Obstacles {
     let mut o = Obstacles::new();
-    o.grid.reset([0.0, 0.0]);
+    o.grid_mut().reset([0.0, 0.0]);
     for k in 0..72 {
         let b = (k as f32 * 5.0).to_radians();
-        o.grid
+        o.grid_mut()
             .mark(geo::add(c, geo::scale(geo::bearing_unit(b), POST_M)));
     }
-    o.grid.mark(c);
-    o.grid.transform();
+    o.grid_mut().mark(c);
+    o.grid_mut().transform();
     o
 }
 

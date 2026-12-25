@@ -24,7 +24,7 @@ use super::{
     clearance, detour, direct, segment_clear, Bars, Bounds, Choose, Plan, Spot, ROUTE_ROOM_M,
 };
 use crate::geo::{self, V2};
-use crate::obstacles::{Grid, Obstacles};
+use crate::obstacles::Grid;
 
 /// Clearance beyond the margin the straight way to the goal needs before a
 /// held detour gives way to it, metres.
@@ -157,7 +157,7 @@ impl Commit {
 /// subject's disk too, and stays inside the geofence (`bounds`; the goal's
 /// own point is taken to be inside it).
 pub fn plan_committed(
-    obs: &Obstacles,
+    grid: &Grid,
     goal: &Goal,
     from: V2,
     margin: f32,
@@ -165,7 +165,7 @@ pub fn plan_committed(
     held: &mut Commit,
     bounds: Bounds,
 ) -> Plan {
-    let plan = plan_held(obs, goal, from, margin, motion.now_ms, held, bounds);
+    let plan = plan_held(grid, goal, from, margin, motion.now_ms, held, bounds);
     let far = geo::dist(from, [goal.n, goal.e]) > STALL_FAR_M;
     let crawling = plan.state != AvoidState::Blocked && far && motion.speed_mps < STALL_MPS;
     held.stalled = if crawling {
@@ -184,11 +184,11 @@ pub fn plan_committed(
     if let Some((spot, _)) = held.detour {
         held.detour = Some((spot, [f32::INFINITY; 2]));
     }
-    plan_held(obs, goal, from, margin, motion.now_ms, held, bounds)
+    plan_held(grid, goal, from, margin, motion.now_ms, held, bounds)
 }
 
 fn plan_held(
-    obs: &Obstacles,
+    grid: &Grid,
     goal: &Goal,
     from: V2,
     margin: f32,
@@ -196,7 +196,6 @@ fn plan_held(
     held: &mut Commit,
     bounds: Bounds,
 ) -> Plan {
-    let grid = &obs.grid;
     let target = [goal.n, goal.e];
     let gc = clearance(grid, target);
     let narrows = held.narrows(grid, from, margin, now_ms);
@@ -217,7 +216,7 @@ fn plan_held(
             return direct(grid, from, target, gc);
         }
         return match detour(
-            obs,
+            grid,
             goal,
             from,
             margin,
@@ -252,7 +251,7 @@ fn plan_held(
     // The same spot, re-routed from here, while the goal has not moved far.
     if geo::dist(target, chosen_at) < RECHOOSE_GOAL_M {
         let only = Choose::Only(spot);
-        if let Some((plan, spot)) = detour(obs, goal, from, margin, only, &prefer, bars) {
+        if let Some((plan, spot)) = detour(grid, goal, from, margin, only, &prefer, bars) {
             held.hold(&plan, spot, chosen_at);
             return plan;
         }
@@ -260,7 +259,15 @@ fn plan_held(
     // Blocked, the goal moved on or the vehicle stalled: choose again, near
     // the route flown and round the same side.
     let side = if spot.0 == 0.0 { 0.0 } else { spot.0.signum() };
-    match detour(obs, goal, from, margin, Choose::Any { side }, &prefer, bars) {
+    match detour(
+        grid,
+        goal,
+        from,
+        margin,
+        Choose::Any { side },
+        &prefer,
+        bars,
+    ) {
         Some((plan, spot)) => {
             held.hold(&plan, spot, target);
             plan

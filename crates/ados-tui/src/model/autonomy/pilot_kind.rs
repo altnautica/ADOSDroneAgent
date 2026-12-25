@@ -140,6 +140,8 @@ pub(super) fn pilot(d: &Value, age_ms: Option<u64>, stale: bool) -> Pilot {
         agl_m: f(d, "agl_m"),
         agl_source: one_of(d, "agl_source", &["rangefinder", "held", "ekf"]),
         sensors: d.get("sensors").and_then(SensorHealth::from_value),
+        tick_ms_p99: f(d, "tick_ms_p99"),
+        replan_ms_p99: f(d, "replan_ms_p99"),
         statustext,
         setup_step: d
             .get("setup_step")

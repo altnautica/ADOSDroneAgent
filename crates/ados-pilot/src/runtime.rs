@@ -147,6 +147,11 @@ impl Daemon {
         // Scans are stamped on the host's CLOCK_MONOTONIC: FC attitudes are
         // logged on it to level each scan at its capture.
         pilot.mono_ns = ados_protocol::framebus::mono_ns;
+        // On a simulator's clock plans are made in place: a run repeats, and
+        // one faster than real time gets no older plans.
+        if matches!(self.clock, ados_time::Clock::Wall(_)) {
+            pilot.plan_on(Box::new(crate::planner::Worker::spawn()?));
+        }
         let vox = crate::world::navigation_feed()?;
         let core = Core {
             clock: self.clock,
@@ -224,6 +229,7 @@ impl Core {
             tokio::select! {
                 _ = tick.tick() => {
                     ticked = true;
+                    let started = (self.pilot.mono_ns)();
                     let t = now();
                     self.pilot.sim_speed = clock.speed();
                     // On sim the epoch is unknown until the first tick.
@@ -265,6 +271,8 @@ impl Core {
                             self.publish("obstacles", &o);
                         }
                     }
+                    let ns = (self.pilot.mono_ns)().saturating_sub(started);
+                    self.pilot.timing.tick(ns as f32 / 1e6);
                 }
                 _ = sim_beat.tick(), if on_sim => {}
                 f = self.frames.recv() => match f {

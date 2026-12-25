@@ -401,6 +401,14 @@ pub struct PilotState {
     /// FC link is down.
     #[serde(default)]
     pub sensors: Option<super::SensorHealth>,
+    /// How long the control loop's passes and the planners' replans take, ms:
+    /// 99 % of the last 500 took no longer. A tick has 20 ms; a replan runs
+    /// beside the ticks and holds none of them up. Omitted before the first,
+    /// and in a run without a host clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick_ms_p99: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replan_ms_p99: Option<f64>,
     /// The horizontal position is not trusted, omitted while it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position_unverified: Option<PositionUnverified>,

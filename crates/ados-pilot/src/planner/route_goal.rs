@@ -12,6 +12,8 @@
 //! forth before it. The other side is taken only when this one is shut or
 //! costs more than [`SWITCH_RATIO`] times as much (and [`SWITCH_M`]).
 
+use std::sync::Arc;
+
 use ados_planning::{needs_replan, GlobalRouter, PlanError, Route, RouteConfig};
 
 use super::tile_memory::{Side, TileMemory, Tiles, TILE_M};
@@ -25,7 +27,7 @@ pub const ROUTE_REACH_M: f32 = 200.0;
 /// window with room to stop.
 pub const LOCAL_GOAL_M: f32 = 12.0;
 /// A route is made again once its goal has moved this far, m.
-const REROUTE_GOAL_M: f32 = 2.0;
+pub(super) const REROUTE_GOAL_M: f32 = 2.0;
 /// A goal that moved less than this since the last route is still gone round
 /// to on the same side, m.
 const SIDE_GOAL_M: f32 = 5.0;
@@ -214,19 +216,11 @@ impl Router {
         Ok(route)
     }
 
-    /// How far the held route to `goal` still runs from `from`: from
-    /// `from` to its nearest point, along it, then on to `goal` (a route
-    /// held short of a goal beyond the reach); `None` without a route to
-    /// `goal`.
-    pub fn remaining_m(&self, from: V2, goal: V2) -> Option<f32> {
-        let (route, _) = self
-            .held
+    /// The route held, and the goal it leads to.
+    pub fn way(&self) -> Option<(Arc<[V2]>, V2)> {
+        self.held
             .as_ref()
-            .filter(|(_, g)| geo::dist(*g, goal) < REROUTE_GOAL_M)?;
-        let rest = rest_from(&route.path, from)?;
-        let along: f32 = rest.windows(2).map(|w| geo::dist(w[0], w[1])).sum();
-        let end = *rest.last()?;
-        Some(geo::dist(from, rest[0]) + along + geo::dist(end, goal))
+            .map(|(r, g)| (r.path.as_slice().into(), *g))
     }
 
     /// Whether any route joins `from` to `goal` through tiles of `grid`
@@ -262,7 +256,7 @@ impl Router {
 
 /// `path` on from its point nearest `from` (that point first); `None` for
 /// a path of fewer than two points.
-fn rest_from(path: &[V2], from: V2) -> Option<Vec<V2>> {
+pub(super) fn rest_from(path: &[V2], from: V2) -> Option<Vec<V2>> {
     let mut best = (f32::INFINITY, 0usize, 0.0f32);
     for (k, w) in path.windows(2).enumerate() {
         let ab = geo::sub(w[1], w[0]);

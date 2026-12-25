@@ -156,8 +156,6 @@ pub struct Route {
     /// What was tried for a blocked leg this flight: its item, the detours
     /// flown, the last proof.
     tries: detour::Tries,
-    /// The route search that proves a waypoint unreachable.
-    prover: crate::planner::Router,
 }
 
 impl Route {

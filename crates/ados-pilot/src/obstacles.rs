@@ -22,6 +22,7 @@ mod tiles;
 mod world;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -68,6 +69,9 @@ pub const SCAN_MAX_AGE_MS: u64 = 500;
 pub const SCAN_HORIZON_M: f32 = 12.0;
 /// A scan bin at or under this range returned nothing.
 pub const MIN_RETURN_M: f32 = 0.05;
+/// A map that jumps further than this against the vehicle no longer lies
+/// where a plan saw it, m: two grid cells.
+const MOVED_M: f32 = 0.5;
 /// Neighbouring returns (in bearing order) this close are one unbroken
 /// surface when measuring how wide it is ([`Obstacles::nearest_surface`]).
 pub const SURFACE_GAP_M: f32 = 0.5;
@@ -161,10 +165,12 @@ pub struct Obstacles {
     closing: Vec<f32>,
     /// Per world sector, the nearest ranges the closing speed is fitted to.
     tracks: Vec<closing::RangeTrack>,
-    pub grid: Grid,
+    /// Shared with a plan in the making ([`crate::planner::Scene`]): made
+    /// anew by [`Obstacles::rebuild`], never changed under it.
+    pub grid: Arc<Grid>,
     /// The grid without what moves, while anything does
     /// ([`Obstacles::still`]).
-    still: Grid,
+    still: Arc<Grid>,
     moving: bool,
     /// The pose's horizontal one-sigma uncertainty (m) and when it arrived.
     pose_sigma: Option<(f32, u64)>,
@@ -194,6 +200,10 @@ pub struct Obstacles {
     world_cells: Vec<V2>,
     /// The moving obstacles ([`movers`]); their sweeps go into the grid.
     pub movers: Movers,
+    /// How often what is held changed its place or its source
+    /// ([`Obstacles::epoch`]).
+    epoch: u64,
+    map_source: bool,
 }
 
 /// Attitude and height used to level a scan.
@@ -239,7 +249,11 @@ impl Obstacles {
         ) else {
             return;
         };
-        self.offset = Some([local[0] - x as f32, local[1] - y as f32]);
+        let offset = [local[0] - x as f32, local[1] - y as f32];
+        if self.offset.is_some_and(|o| geo::dist(o, offset) > MOVED_M) {
+            self.epoch += 1;
+        }
+        self.offset = Some(offset);
     }
 
     /// The last pose's `sigma_xy_m` and when it arrived, however old.
@@ -279,6 +293,7 @@ impl Obstacles {
         self.horizon = sorted.horizon;
         self.horizon_unseen = false;
         self.forward_view = false;
+        self.source_is_map(false);
         // The scan's own capture time: delivery jitter (two scans arriving
         // 50 ms apart though captured 100 ms apart) must not double a range
         // rate.
@@ -391,6 +406,7 @@ impl Obstacles {
     /// (the scan, the map-to-local offset) moves with it. The grid follows
     /// at the next [`Obstacles::rebuild`].
     pub fn shift(&mut self, d: V2) {
+        self.epoch += 1;
         for h in self.hits.iter_mut().chain(self.overhead.iter_mut()) {
             h.ne = geo::add(h.ne, d);
         }
@@ -460,12 +476,7 @@ impl Obstacles {
 
     /// True when no occupied cell lies between `a` and `b`.
     pub fn line_of_sight(&self, a: V2, b: V2) -> bool {
-        let d = geo::dist(a, b);
-        if d < 1e-3 {
-            return true;
-        }
-        let dir = geo::scale(geo::sub(b, a), 1.0 / d);
-        self.grid.march(a, dir, d - 0.3).is_none()
+        self.grid.line_of_sight(a, b)
     }
 }
 

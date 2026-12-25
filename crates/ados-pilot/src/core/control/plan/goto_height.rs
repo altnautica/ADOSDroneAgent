@@ -95,7 +95,7 @@ impl Pilot {
                 h.retarget(target);
             }
         } else {
-            self.drop_routes();
+            self.plans.drop_routes();
             self.goto_height = None;
         }
         self.goto = Some(target);

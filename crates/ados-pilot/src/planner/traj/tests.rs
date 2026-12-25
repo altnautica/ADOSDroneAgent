@@ -1,4 +1,5 @@
 use super::*;
+use crate::obstacles::Obstacles;
 
 #[test]
 fn the_look_moves_to_a_plan_turned_down_in_another_direction() {
@@ -16,7 +17,7 @@ fn the_look_moves_to_a_plan_turned_down_in_another_direction() {
 
 #[test]
 fn the_look_lasts_its_hold_and_clears_with_the_goal() {
-    let mut p = TrajPlanner::new();
+    let mut p = Flown::default();
     assert_eq!(p.look(0), None);
     p.look = Some((1.0, 2_000 + LOOK_HOLD_MS));
     assert_eq!(p.look(2_000), Some(1.0));
@@ -41,9 +42,18 @@ fn scan(o: &mut Obstacles, range: impl Fn(f32) -> f32, now_ms: u64) {
     o.rebuild([0.0, 0.0], now_ms);
 }
 
+fn scene(o: &Obstacles, now_ms: u64) -> Scene {
+    Scene::of(o, None, now_ms)
+}
+
+fn once(o: &Obstacles, g: &TrajGoal) -> Outcome {
+    TrajPlanner::new().replan(&scene(o, g.now_ms), g, &mut Flown::default())
+}
+
 fn from_rest(goal: V2, now_ms: u64) -> TrajGoal {
     TrajGoal {
         pos: [0.0, 0.0],
+        body: [0.0, 0.0],
         down: -5.0,
         start: [[0.0, 0.0]; 3],
         goal,
@@ -72,12 +82,17 @@ fn a_route_search_out_of_budget_keeps_the_plan_and_a_proof_drops_it() {
         let mut o = Obstacles::new();
         scan(&mut o, |_| 0.0, 1000);
         let near = from_rest([5.0, 0.0], 1000);
-        assert_eq!(p.replan(&o, None, &near), Outcome::Committed);
+        let mut f = Flown::default();
+        assert_eq!(
+            p.replan(&scene(&o, 1000), &near, &mut f),
+            Outcome::Committed
+        );
         // A closed room well past the plan; the next goal is outside it.
         scan(&mut o, |_| 10.0, 1100);
-        assert_eq!(p.replan(&o, None, &from_rest([40.0, 0.0], 1100)), out);
+        let far = from_rest([40.0, 0.0], 1100);
+        assert_eq!(p.replan(&scene(&o, 1100), &far, &mut f), out);
         let kept = out != Outcome::Blocked;
-        assert_eq!(p.committed.plan().is_some(), kept, "{out:?}");
+        assert_eq!(f.committed.plan().is_some(), kept, "{out:?}");
     }
 }
 
@@ -94,8 +109,8 @@ fn a_way_round_outside_the_fence_is_no_way() {
         fence: dist.map(|d| Fence::new([0.0, 0.0], d, [0.0, 0.0])),
         ..from_rest([8.0, 0.0], 1000)
     };
-    let open = TrajPlanner::new().replan(&o, None, &at(None));
+    let open = once(&o, &at(None));
     assert_ne!(open, Outcome::Blocked, "round the wall's end");
-    let fenced = TrajPlanner::new().replan(&o, None, &at(Some(8.0)));
+    let fenced = once(&o, &at(Some(8.0)));
     assert_eq!(fenced, Outcome::Blocked);
 }

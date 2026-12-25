@@ -23,6 +23,7 @@ mod mover_guard;
 mod obstacle_data;
 mod ordered_return;
 mod plan;
+mod planning;
 mod replan;
 mod retreat;
 mod route;
@@ -42,6 +43,7 @@ pub(super) use limiter::{Motion, VerticalGuard};
 pub(super) use motion_ref::MotionRef;
 pub(super) use mover_guard::MoverGuards;
 pub(super) use plan::{FollowView, GotoHeight};
+pub(super) use planning::Plans;
 pub(super) use retreat::ViewLog;
 use retreat::TURN_LEAD_S;
 #[cfg(test)]
@@ -165,6 +167,7 @@ impl Pilot {
         self.failsafes(now_ms);
         self.enforce_position_check(now_ms);
         self.low_battery(now_ms);
+        self.take_plans(now_ms);
         // Fresh scans after a stale spell (or the first scans of a lidar not
         // seen before) replan at once: a goal waits for no planning period.
         let recovered = matches!(self.plan.state, AvoidState::Stale | AvoidState::Unavailable)
@@ -183,6 +186,10 @@ impl Pilot {
                 self.mover_flight(now_ms);
                 self.obstacles.rebuild(p, now_ms);
             }
+            self.plans.due = true;
+        }
+        // Also between periods: a plan was still under way when one was due.
+        if self.plans.due {
             self.replan(now_ms);
         }
         self.confined_tick(now_ms);

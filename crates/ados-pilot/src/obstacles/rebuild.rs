@@ -1,5 +1,7 @@
 //! The grid made anew round the vehicle, and the same without what moves.
 
+use std::sync::Arc;
+
 use ados_protocol::pilot::MoverKind;
 
 use super::{Grid, Mover, Obstacles};
@@ -34,7 +36,39 @@ fn mark(grid: &mut Grid, still: &mut Grid, movers: &[(V2, f32)], ne: V2) {
     }
 }
 
+/// The grid in `slot`, to be made anew: a plan in the making keeps the one
+/// it holds, and this one takes a new block (nothing is copied: a reset
+/// overwrites every cell).
+fn own(slot: &mut Arc<Grid>) -> &mut Grid {
+    if Arc::get_mut(slot).is_none() {
+        *slot = Arc::default();
+    }
+    Arc::make_mut(slot)
+}
+
 impl Obstacles {
+    /// Changes when what is held no longer lies where it was shown: the map
+    /// jumped against the vehicle by more than [`super::MOVED_M`], its cells changed
+    /// size, the FC's estimate stepped, or another sensor became the source.
+    /// A plan made on an earlier one is no plan now.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// The obstacle source is a 3D map (or a planar scan).
+    pub(super) fn source_is_map(&mut self, map: bool) {
+        if self.scan_ms.is_some() && self.map_source != map {
+            self.epoch += 1;
+        }
+        self.map_source = map;
+    }
+
+    /// The grid, for a test to draw in.
+    #[cfg(test)]
+    pub fn grid_mut(&mut self) -> &mut Grid {
+        Arc::make_mut(&mut self.grid)
+    }
+
     /// Rebuild the grid around `center` from tiles and the current scan.
     pub fn rebuild(&mut self, center: V2, now_ms: u64) {
         let movers: Vec<_> = self
@@ -44,16 +78,18 @@ impl Obstacles {
             .map(|m| body(m, now_ms))
             .collect();
         self.moving = !movers.is_empty();
-        self.grid.reset(center);
+        let fresh = self.scan_fresh(now_ms);
+        let (grid, still) = (own(&mut self.grid), own(&mut self.still));
+        grid.reset(center);
         if self.moving {
-            self.still.reset(center);
+            still.reset(center);
         }
         if let Some(off) = self.offset {
             let res = self.tile_res_m;
             let span = res * self.tile_cells as f32;
             for (&(ix, iy), tile) in &self.tiles {
                 let origin = [ix as f32 * span + off[0], iy as f32 * span + off[1]];
-                if !self.grid.overlaps(origin, span) {
+                if !grid.overlaps(origin, span) {
                     continue;
                 }
                 for (lx, ly) in tile.occupied() {
@@ -61,28 +97,28 @@ impl Obstacles {
                         origin[0] + (lx as f32 + 0.5) * res,
                         origin[1] + (ly as f32 + 0.5) * res,
                     ];
-                    mark(&mut self.grid, &mut self.still, &movers, ne);
+                    mark(grid, still, &movers, ne);
                 }
             }
         }
-        if self.scan_fresh(now_ms) {
+        if fresh {
             let walls = self.hits.iter().map(|h| h.ne);
             for ne in walls.chain(self.world_cells.iter().copied()) {
-                mark(&mut self.grid, &mut self.still, &movers, ne);
+                mark(grid, still, &movers, ne);
             }
         }
         // `center` is the vehicle: each mover's sweep leaves it room.
-        self.movers.mark(&mut self.grid, center, now_ms);
-        self.grid.transform();
+        self.movers.mark(grid, center, now_ms);
+        grid.transform();
         if self.moving {
-            self.still.transform();
+            still.transform();
         }
     }
 
     /// The grid as last rebuilt without what moves: no mover's sweep, and
     /// nothing seen where a mover is. Only what stands still proves that no
     /// way leads somewhere, and only that is worth remembering.
-    pub fn still(&self) -> &Grid {
+    pub fn still(&self) -> &Arc<Grid> {
         if self.moving {
             &self.still
         } else {

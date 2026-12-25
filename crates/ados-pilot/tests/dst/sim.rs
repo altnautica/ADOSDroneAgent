@@ -139,7 +139,15 @@ impl Sim {
             s.pilot.planner = ados_pilot::config::PlannerMode::Trajectory;
         }
         settings(&mut s);
-        let p = Pilot::new(s);
+        let mut p = Pilot::new(s);
+        // `DST_PLAN_TICKS=<n>`: every plan answers n ticks after it was
+        // asked for, as on a vehicle. The pins are of plans made in place.
+        if let Some(n) = std::env::var("DST_PLAN_TICKS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
+            p.plan_on(Box::new(crate::late_plans::Late::new(n)));
+        }
         let now = 1_000;
         let state = p.state(now);
         let scan = json!({"frame": "body_frd", "angle_start_rad": 0.0,

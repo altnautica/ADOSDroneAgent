@@ -91,6 +91,17 @@ pub struct Tries {
     proven_ms: Option<u64>,
 }
 
+/// What is known of the way to a waypoint.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Proof {
+    /// Nothing says it is unreachable.
+    None,
+    /// The route search is under way.
+    Asked,
+    /// Proven unreachable: the gap reason.
+    Never(&'static str),
+}
+
 /// `p` on the way from `a` to `b` at fraction `t`.
 fn lerp(a: V2, b: V2, t: f32) -> V2 {
     geo::add(a, geo::scale(geo::sub(b, a), t))
@@ -136,17 +147,17 @@ impl Pilot {
         None
     }
 
-    /// The waypoint `wp` is proven unreachable from `pos` at down `d`: the
-    /// gap reason, or `None`. Inside an obstacle: nearer a seen one than
+    /// The waypoint `wp` is proven unreachable from `pos` at down `d`.
+    /// Inside an obstacle: nearer a seen one than
     /// the hard stop (where the pilot never flies) less the σ term. No path:
     /// the route search over known and unknown space ends without one
     /// (never on a search out of budget, beyond the reach, or with the
     /// vehicle itself inside a tile's clearance). A planar map proves
     /// nothing about another height, and what moves proves nothing at all:
     /// it walks on ([`crate::obstacles::Obstacles::still`]).
-    fn unreachable(&mut self, pos: V2, wp: [f32; 3], d: f32, now_ms: u64) -> Option<&'static str> {
+    fn unreachable(&mut self, pos: V2, wp: [f32; 3], d: f32, now_ms: u64) -> Proof {
         if (wp[2] - d).abs() > PROOF_BAND_M {
-            return None;
+            return Proof::None;
         }
         let at = [wp[0], wp[1]];
         let margin = self.margin();
@@ -154,13 +165,16 @@ impl Pilot {
         let inside = HARD_STOP_FRAC * margin - (c.required - c.margin);
         let grid = self.obstacles.still();
         if grid.clearance(at).is_some_and(|c| c < inside) {
-            return Some(GAP_INSIDE);
+            return Proof::Never(GAP_INSIDE);
         }
         if margin < PROOF_MIN_MARGIN_M || grid.clearance(pos).is_some_and(|c| c < PROOF_NEED_M) {
-            return None;
+            return Proof::None;
         }
-        let r = &mut self.route.prover;
-        (r.connects(grid, pos, at, PROOF_NEED_M, now_ms) == Some(false)).then_some(GAP_NO_PATH)
+        match self.route_joins(pos, at, PROOF_NEED_M, now_ms) {
+            None => Proof::Asked,
+            Some(Some(false)) => Proof::Never(GAP_NO_PATH),
+            Some(_) => Proof::None,
+        }
     }
 
     /// Skip item `seq` at once as proven unreachable (`reason`), within the
@@ -197,6 +211,7 @@ impl Pilot {
         ) else {
             return false;
         };
+        let answered = self.proof_ready(now_ms);
         let tries = &mut self.route.tries;
         if tries.seq != Some(seq) {
             *tries = Tries {
@@ -204,9 +219,10 @@ impl Pilot {
                 ..Tries::default()
             };
         }
-        if tries
-            .proof_ms
-            .is_some_and(|t| now_ms.saturating_sub(t) < PROOF_EVERY_MS)
+        if !answered
+            && tries
+                .proof_ms
+                .is_some_and(|t| now_ms.saturating_sub(t) < PROOF_EVERY_MS)
         {
             return false;
         }
@@ -218,7 +234,11 @@ impl Pilot {
             self.route.tries.proven_ms = None;
             return false;
         }
-        let proof = self.unreachable(pos, wp, l.d, now_ms);
+        let proof = match self.unreachable(pos, wp, l.d, now_ms) {
+            Proof::Asked => return false,
+            Proof::Never(why) => Some(why),
+            Proof::None => None,
+        };
         let tries = &mut self.route.tries;
         tries.proven_ms = proof.map(|_| tries.proven_ms.unwrap_or(now_ms));
         if let (Some(reason), Some(since)) = (proof, tries.proven_ms) {
@@ -361,7 +381,8 @@ impl Pilot {
             let fresh = self.obstacle_data_state(now_ms).is_none();
             let d_now = self.fc.fresh_local(now_ms).map_or(wp[2], |l| l.d);
             if fresh && !self.auto_position_blocked(now_ms) {
-                if let Some(reason) = self.unreachable(p, wp, d_now, now_ms) {
+                // Not answered yet, the hold's own proof skips it.
+                if let Proof::Never(reason) = self.unreachable(p, wp, d_now, now_ms) {
                     if self.skip_unreachable(d.seq, reason, now_ms) {
                         return;
                     }

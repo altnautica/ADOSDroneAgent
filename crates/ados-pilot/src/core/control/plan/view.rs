@@ -370,7 +370,7 @@ impl Pilot {
         let ground_d = self.agl(now_ms).map(|a| d + a);
         let mut seen = 0usize;
         for t in PLAN_LOOK_S {
-            let Some(r) = self.traj.sample(now_ms + (t * 1000.0) as u64) else {
+            let Some(r) = self.plans.flown.sample(now_ms + (t * 1000.0) as u64) else {
                 return;
             };
             let from = [r.p[0], r.p[1], d];

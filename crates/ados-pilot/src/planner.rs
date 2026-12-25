@@ -8,13 +8,16 @@
 use ados_protocol::pilot::{AvoidState, Goal, GoalKind};
 
 use crate::geo::{self, V2};
-use crate::obstacles::{Grid, Obstacles, CELL_M};
+use crate::obstacles::{Grid, CELL_M};
 
 mod backup;
 mod carrot;
 mod commit;
+mod engine;
+mod executor;
 mod fence;
 mod flood;
+mod flown;
 mod keep;
 mod keepout;
 mod map2d;
@@ -29,12 +32,15 @@ pub use commit::{
     plan_committed, Commit, Motion, Narrows, RECHOOSE_GOAL_M, RELEASE_PLANS, RELEASE_ROOM_M,
     STALL_MPS, STALL_MS, STALL_PLANS, STALL_RADIUS_M,
 };
+pub use engine::{Answer, Ask, Beside, Done, Engine, Job, Orders, PlanJob, Planned, Scene, Work};
+pub use executor::{Executor, Inline, Worker};
 pub use fence::Fence;
 pub use flood::{flood, Flood, GAP_COST, GAP_ROOM_M, PREFER_CAP_M, PREFER_COST};
+pub use flown::Flown;
 use keepout::Bars;
 pub use keepout::{Bounds, Keepout};
 pub use route_goal::{RouteAsk, Router, ROUTE_REACH_M};
-pub use traj::{Outcome, TrajGoal, TrajPlanner, TRAJ_PERIOD_MS, TRAJ_ROOM_M};
+pub use traj::{still_clear, Outcome, TrajGoal, TrajPlanner, TRAJ_PERIOD_MS, TRAJ_ROOM_M};
 pub use view::{
     sees_subject, Prediction, Sight, SubjectView, ViewAsk, ViewChoice, ViewPlanner, VIEW_PERIOD_MS,
 };
@@ -159,13 +165,13 @@ fn ring(goal: &Goal, from: V2, side: f32) -> Vec<(V2, f32, Spot)> {
 
 /// Plan one goal from `from`, with no route held from before, no subject
 /// kept out of and no geofence ([`plan_committed`] with a fresh [`Commit`]).
-pub fn plan(obs: &Obstacles, goal: &Goal, from: V2, margin: f32) -> Plan {
+pub fn plan(grid: &Grid, goal: &Goal, from: V2, margin: f32) -> Plan {
     let motion = Motion {
         speed_mps: f32::INFINITY,
         now_ms: 0,
     };
     plan_committed(
-        obs,
+        grid,
         goal,
         from,
         margin,
@@ -214,7 +220,7 @@ enum Choose {
 /// them: they never shut the only way out. The subject and the fence are
 /// never ignored.
 fn detour(
-    obs: &Obstacles,
+    grid: &Grid,
     goal: &Goal,
     from: V2,
     margin: f32,
@@ -222,7 +228,7 @@ fn detour(
     prefer: &[V2],
     bars: Bars<'_>,
 ) -> Option<(Plan, Spot)> {
-    let at = |m, b| route(obs, goal, from, m, choose, prefer, b);
+    let at = |m, b| route(grid, goal, from, m, choose, prefer, b);
     let room = margin + ROUTE_ROOM_M;
     let found = at(room, bars).or_else(|| at(margin, bars));
     let open = Bars {
@@ -239,7 +245,7 @@ fn detour(
 
 /// [`detour`] at one routing margin.
 fn route(
-    obs: &Obstacles,
+    grid: &Grid,
     goal: &Goal,
     from: V2,
     margin: f32,
@@ -247,7 +253,6 @@ fn route(
     prefer: &[V2],
     bars: Bars<'_>,
 ) -> Option<(Plan, Spot)> {
-    let grid = &obs.grid;
     let subject = goal.subject_ne;
     let side = match choose {
         Choose::Only(_) => 0.0,
@@ -268,7 +273,7 @@ fn route(
             continue;
         }
         if let Some(s) = subject {
-            if !obs.line_of_sight(cand, s) {
+            if !grid.line_of_sight(cand, s) {
                 continue;
             }
         }

@@ -22,16 +22,16 @@ const MARGIN: f32 = 1.5;
 /// touches marked.
 fn stand(trunks: &[(V2, f32)]) -> Obstacles {
     let mut o = Obstacles::new();
-    o.grid.reset([0.0, 0.0]);
+    o.grid_mut().reset([0.0, 0.0]);
     for &(c, r) in trunks {
         for k in 0..72 {
             let b = (k as f32 * 5.0).to_radians();
-            o.grid
+            o.grid_mut()
                 .mark(geo::add(c, geo::scale(geo::bearing_unit(b), r)));
         }
-        o.grid.mark(c);
+        o.grid_mut().mark(c);
     }
-    o.grid.transform();
+    o.grid_mut().transform();
     o
 }
 
@@ -174,7 +174,7 @@ fn a_gap_narrower_than_twice_the_margin_is_never_flown_into() {
         .collect();
     let o = stand(&wide);
     let goal = follow_goal([12.0, 0.0], [18.0, 0.0]);
-    let p = planner::plan(&o, &goal, [0.0, 0.0], MARGIN);
+    let p = planner::plan(&o.grid, &goal, [0.0, 0.0], MARGIN);
     let crosses_gap = p.path.windows(2).any(|w| {
         let (a, b) = (w[0], w[1]);
         if (a[0] - 4.2) * (b[0] - 4.2) > 0.0 || (b[0] - a[0]).abs() < 1e-6 {
@@ -222,13 +222,13 @@ fn the_straight_way_at_the_margins_edge_does_not_flip_the_route() {
     let (mut fresh_flips, mut last_fresh) = (0, None);
     for k in 0..30 {
         let from = [0.0, if k % 2 == 0 { 0.06 } else { -0.06 }];
-        let fresh = planner::plan(&o, &goal, from, MARGIN).state;
+        let fresh = planner::plan(&o.grid, &goal, from, MARGIN).state;
         if last_fresh.is_some_and(|s| s != fresh) {
             fresh_flips += 1;
         }
         last_fresh = Some(fresh);
         plan_committed(
-            &o,
+            &o.grid,
             &goal,
             from,
             MARGIN,
@@ -254,7 +254,7 @@ fn a_goal_behind_a_trunk_gets_one_held_detour() {
     let mut sides = Vec::new();
     for k in 0..60 {
         let p = plan_committed(
-            &o,
+            &o.grid,
             &goal,
             pos,
             MARGIN,
@@ -310,7 +310,7 @@ fn a_detour_round_trunks_never_passes_within_the_kept_distance_of_the_subject() 
             .fold(f32::INFINITY, f32::min)
     };
     // Without the subject kept out, the route flies over them.
-    let blind = planner::plan(&o, &goal, [0.0, 0.0], MARGIN);
+    let blind = planner::plan(&o.grid, &goal, [0.0, 0.0], MARGIN);
     assert!(near(&blind.path) < 1.0, "{blind:?}");
     let mut held = Commit::default();
     let mut pos = [0.0, 0.0];
@@ -320,7 +320,7 @@ fn a_detour_round_trunks_never_passes_within_the_kept_distance_of_the_subject() 
             subject: planner::Keepout::new(subject, KEEP, MARGIN, pos),
             fence: None,
         };
-        let p = plan_committed(&o, &goal, pos, MARGIN, moving(k), &mut held, keep);
+        let p = plan_committed(&o.grid, &goal, pos, MARGIN, moving(k), &mut held, keep);
         assert_ne!(p.state, AvoidState::Blocked, "replan {k} at {pos:?}");
         detoured |= p.state == AvoidState::Detour;
         let least = near(&p.path);
@@ -402,7 +402,7 @@ fn a_straight_way_flown_at_a_crawl_is_chosen_again() {
     assert!((MARGIN..room()).contains(&least), "{least} m on the way");
     let mut held = Commit::default();
     let first = plan_committed(
-        &o,
+        &o.grid,
         &goal,
         from,
         MARGIN,
@@ -414,7 +414,7 @@ fn a_straight_way_flown_at_a_crawl_is_chosen_again() {
     let plans: Vec<_> = (1..=u64::from(planner::STALL_PLANS))
         .map(|k| {
             plan_committed(
-                &o,
+                &o.grid,
                 &goal,
                 from,
                 MARGIN,
@@ -435,7 +435,7 @@ fn a_straight_way_flown_at_a_crawl_is_chosen_again() {
     }
     // Held while the vehicle flies it: one route change in all.
     let held_on = plan_committed(
-        &o,
+        &o.grid,
         &goal,
         from,
         MARGIN,
@@ -471,7 +471,7 @@ fn narrows_that_are_the_only_way_out_stay_routed() {
     let mut held = Commit::default();
     for k in 0..3 * u64::from(planner::STALL_PLANS) {
         let p = plan_committed(
-            &o,
+            &o.grid,
             &goal,
             from,
             MARGIN,

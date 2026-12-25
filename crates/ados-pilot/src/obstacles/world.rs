@@ -58,6 +58,7 @@ impl Obstacles {
         floor_agl: Option<f32>,
         now_ms: u64,
     ) {
+        self.source_is_map(true);
         self.hits.clear();
         self.overhead.clear();
         self.horizon.clear();

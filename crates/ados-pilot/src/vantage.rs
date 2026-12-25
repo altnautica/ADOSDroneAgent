@@ -3,10 +3,10 @@
 //! position's uncertainty ellipse (and the skill's other hypotheses) as
 //! possible, around trunks and past corners.
 
-use ados_protocol::pilot::VantageSpec;
+use ados_protocol::pilot::{AvoidState, VantageSpec};
 
 use crate::geo::{self, V2};
-use crate::obstacles::{Grid, Obstacles, CELL_M, GRID_N};
+use crate::obstacles::{Grid, CELL_M, GRID_N};
 use crate::planner;
 
 /// Wider than this along the blocking surface is a wall or a corner, else a
@@ -63,10 +63,10 @@ pub fn ellipse_samples(s: &VantageSpec) -> Vec<V2> {
 }
 
 /// Fraction of `samples` in line of sight from `from`.
-pub fn coverage(obs: &Obstacles, from: V2, samples: &[V2]) -> f32 {
+pub fn coverage(grid: &Grid, from: V2, samples: &[V2]) -> f32 {
     let seen = samples
         .iter()
-        .filter(|p| obs.line_of_sight(from, **p))
+        .filter(|p| grid.line_of_sight(from, **p))
         .count();
     seen as f32 / samples.len().max(1) as f32
 }
@@ -93,20 +93,20 @@ pub fn snap_free(grid: &Grid, p: V2, margin: f32, max_m: f32) -> V2 {
 }
 
 /// The first obstacle on `from → to` and its width along its surface.
-pub fn occluder_between(obs: &Obstacles, from: V2, to: V2) -> Option<Occluder> {
+pub fn occluder_between(grid: &Grid, from: V2, to: V2) -> Option<Occluder> {
     let d = geo::dist(from, to);
     if d < 1e-3 {
         return None;
     }
     let dir = geo::scale(geo::sub(to, from), 1.0 / d);
-    let hit = obs.grid.march(from, dir, d - 0.3)?;
+    let hit = grid.march(from, dir, d - 0.3)?;
     let ne = geo::add(from, geo::scale(dir, hit));
     // Width: the longest occupied run through the hit, 0.1 m steps each
     // side, over directions 22.5° apart, from a little behind the hit's
     // front face (or the hit itself when that is already past a thin wall).
     // A wall seen at a slant is as wide as it is long, not as thin as its
     // run across the line of sight.
-    let occupied = |p: V2| obs.grid.clearance(p).is_some_and(|c| c < 0.15);
+    let occupied = |p: V2| grid.clearance(p).is_some_and(|c| c < 0.15);
     let behind = geo::add(ne, geo::scale(dir, 0.15));
     let base = if occupied(behind) { behind } else { ne };
     let run = |u: V2| {
@@ -139,14 +139,13 @@ fn ring_centre(grid: &Grid, from: V2, pred: V2, standoff: f32) -> V2 {
 /// further than `fence.1` from `fence.0` (home and the geofence radius) is
 /// refused like one outside the search bound.
 pub fn choose(
-    obs: &Obstacles,
+    grid: &Grid,
     s: &VantageSpec,
     from: V2,
     fence: Option<(V2, f32)>,
     margin: f32,
     max_speed: f32,
 ) -> VantageChoice {
-    let grid = &obs.grid;
     let pred = snap_free(grid, s.predicted_ne, SNAP_MARGIN_M, SNAP_MAX_M);
     let mut snapped = s.clone();
     snapped.predicted_ne = pred;
@@ -156,8 +155,8 @@ pub fn choose(
             .iter()
             .map(|h| snap_free(grid, *h, SNAP_MARGIN_M, SNAP_MAX_M)),
     );
-    let occluder = occluder_between(obs, from, pred);
-    let here = coverage(obs, from, &samples);
+    let occluder = occluder_between(grid, from, pred);
+    let here = coverage(grid, from, &samples);
     if here > 0.99 {
         return VantageChoice {
             point: Some(from),
@@ -187,7 +186,7 @@ pub fn choose(
                 Some(c) if c >= margin => {}
                 _ => continue,
             }
-            let cov = coverage(obs, p, &samples);
+            let cov = coverage(grid, p, &samples);
             if cov <= here {
                 continue;
             }
@@ -238,6 +237,36 @@ pub fn choose(
             occluder,
             path: Vec::new(),
         },
+    }
+}
+
+/// The way from `from` to the point `c` chose. A straight, free way is clear
+/// flight, flown and drawn straight; only a way round something is avoiding.
+/// With no point nothing blocks the vehicle: no point sees the area.
+pub fn plan(grid: &Grid, from: V2, c: &VantageChoice, margin: f32) -> planner::Plan {
+    let Some(p) = c.point else {
+        return planner::Plan::hold(AvoidState::Clear);
+    };
+    if planner::segment_clear(grid, from, p, margin) {
+        return planner::Plan {
+            state: AvoidState::Clear,
+            target: Some(p),
+            goal: Some(p),
+            path: vec![from, p],
+            min_clearance: grid.clearance(p).filter(|c| c.is_finite()),
+        };
+    }
+    let minc = c
+        .path
+        .iter()
+        .filter_map(|q| grid.clearance(*q))
+        .fold(f32::INFINITY, f32::min);
+    planner::Plan {
+        state: AvoidState::Detour,
+        target: Some(planner::along(&c.path, planner::LOOKAHEAD_M)),
+        goal: Some(p),
+        path: planner::decimate(&c.path, 16),
+        min_clearance: minc.is_finite().then_some(minc),
     }
 }
 

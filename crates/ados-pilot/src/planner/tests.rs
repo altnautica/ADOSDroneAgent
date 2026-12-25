@@ -1,4 +1,5 @@
 use super::*;
+use crate::obstacles::Obstacles;
 use ados_protocol::pilot::Candidates;
 
 fn follow_goal(n: f32, e: f32, subject: V2, radius: f32, angle_deg: f32) -> Goal {
@@ -15,11 +16,11 @@ fn follow_goal(n: f32, e: f32, subject: V2, radius: f32, angle_deg: f32) -> Goal
 
 fn obs_with(points: &[V2], center: V2) -> Obstacles {
     let mut o = Obstacles::new();
-    o.grid.reset(center);
+    o.grid_mut().reset(center);
     for p in points {
-        o.grid.mark(*p);
+        o.grid_mut().mark(*p);
     }
-    o.grid.transform();
+    o.grid_mut().transform();
     o
 }
 
@@ -27,7 +28,7 @@ fn obs_with(points: &[V2], center: V2) -> Obstacles {
 fn clear_goal_is_kept() {
     let o = obs_with(&[], [0.0, 0.0]);
     let p = plan(
-        &o,
+        &o.grid,
         &follow_goal(5.0, 0.0, [10.0, 0.0], 5.0, 180.0),
         [0.0, 0.0],
         1.5,
@@ -47,7 +48,7 @@ fn trunk_on_the_goal_gives_a_detour() {
     }
     let o = obs_with(&trunk, [0.0, 0.0]);
     let p = plan(
-        &o,
+        &o.grid,
         &follow_goal(5.0, 0.0, [10.0, 0.0], 5.0, 180.0),
         [0.0, 0.0],
         1.5,
@@ -69,7 +70,7 @@ fn wall_around_every_candidate_blocks() {
     }
     let o = obs_with(&wall, [0.0, 0.0]);
     let p = plan(
-        &o,
+        &o.grid,
         &follow_goal(6.0, 0.0, [11.0, 0.0], 5.0, 180.0),
         [0.0, 0.0],
         0.8,
@@ -89,7 +90,7 @@ fn candidate_without_line_of_sight_is_rejected() {
     }
     let o = obs_with(&wall, [0.0, 0.0]);
     let goal = follow_goal(7.5, 0.0, [10.0, 0.0], 2.5, 180.0);
-    let p = plan(&o, &goal, [0.0, 0.0], 1.0);
+    let p = plan(&o.grid, &goal, [0.0, 0.0], 1.0);
     if let Some(g) = p.goal {
         assert!(
             o.line_of_sight(g, [10.0, 0.0]),
@@ -106,7 +107,7 @@ fn a_subject_beyond_the_grid_is_followed_around_what_blocks_the_way() {
     let row: Vec<V2> = (-30..=30).map(|k| [5.0, k as f32 * 0.1]).collect();
     let o = obs_with(&row, [0.0, 0.0]);
     let goal = follow_goal(20.0, 0.0, [26.0, 0.0], 6.0, 180.0);
-    let p = plan(&o, &goal, [0.0, 0.0], 1.5);
+    let p = plan(&o.grid, &goal, [0.0, 0.0], 1.5);
     assert_eq!(p.state, AvoidState::Detour, "{p:?}");
     let cand = p.goal.unwrap();
     assert!(o.grid.cell(cand).is_none(), "aims at {cand:?} on the grid");
@@ -129,7 +130,7 @@ fn a_subject_beyond_the_grid_is_followed_around_what_blocks_the_way() {
         .map(|k| geo::scale(geo::bearing_unit((k as f32).to_radians()), 2.0))
         .collect();
     let o = obs_with(&ring, [0.0, 0.0]);
-    let p = plan(&o, &goal, [0.0, 0.0], 0.8);
+    let p = plan(&o.grid, &goal, [0.0, 0.0], 0.8);
     assert_eq!(p.state, AvoidState::Blocked);
     assert_eq!(p.target, None);
 }
@@ -147,7 +148,7 @@ fn behind_a_wall(west: i32, east: i32) -> (Obstacles, Goal) {
 #[test]
 fn a_detour_across_most_of_the_grid_is_found() {
     let (o, goal) = behind_a_wall(-14, 14);
-    let p = plan(&o, &goal, [0.0, 0.0], 1.0);
+    let p = plan(&o.grid, &goal, [0.0, 0.0], 1.0);
     assert_eq!(p.state, AvoidState::Detour, "{p:?}");
     let out = p.path.iter().map(|q| q[1].abs()).fold(0.0, f32::max);
     assert!(out > 14.0, "round the wall's end: {:?}", p.path);
@@ -167,7 +168,15 @@ fn a_detour_outside_the_fence_is_none() {
             subject: None,
             fence,
         };
-        plan_committed(&o, &goal, from, 1.0, motion, &mut Commit::default(), bounds)
+        plan_committed(
+            &o.grid,
+            &goal,
+            from,
+            1.0,
+            motion,
+            &mut Commit::default(),
+            bounds,
+        )
     };
     assert_eq!(at(None).state, AvoidState::Detour);
     // The fence leaves the goal in and the wall's east end out.

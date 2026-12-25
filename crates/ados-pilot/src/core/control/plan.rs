@@ -149,16 +149,17 @@ impl Pilot {
         let target = if close { None } else { self.plan.target };
         let Some(target) = target else {
             let vantage = goal.as_ref().is_some_and(|g| g.kind == GoalKind::Vantage);
-            self.hold_reason = Some(
-                if close {
-                    HOLD_OBSTACLE_CLOSE
-                } else if vantage {
-                    HOLD_NO_VANTAGE
-                } else {
-                    "blocked"
-                }
-                .into(),
-            );
+            self.hold_reason = if close {
+                Some(HOLD_OBSTACLE_CLOSE)
+            } else if self.awaits_plan(now_ms) {
+                // Nothing is in the way: the plan is being made.
+                None
+            } else if vantage {
+                Some(HOLD_NO_VANTAGE)
+            } else {
+                Some("blocked")
+            }
+            .map(Into::into);
             let ask = self.held_ask(goal.as_ref(), max_speed, pos_ne, dt, now_ms);
             if close {
                 self.hard_stop_hold(pos, yaw, ask, &shape, now_ms);
@@ -258,7 +259,7 @@ impl Pilot {
             }
             // At the target with a forward view only: look along the way the
             // trajectory planner found outside it (a goto's route at rest).
-            None => self.traj.look(now_ms),
+            None => self.plans.flown.look(now_ms),
         });
         let want_yaw = want_yaw.filter(|y| y.is_finite());
         let yaw_cmd = r.slew_yaw(want_yaw, &self.look_limits(&shape.gl, now_ms), dt);

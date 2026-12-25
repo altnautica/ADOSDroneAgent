@@ -47,10 +47,13 @@ fn a_walker_on_a_waypoint_never_proves_it_unreachable() {
     // The planners' grid holds the walker and their way on ...
     assert_eq!(p.obstacles.grid.clearance([10.0, 0.0]), Some(0.0));
     // ... but the waypoint is free again once they walk on.
-    assert_eq!(p.unreachable([0.0, 0.0], wp, -5.0, 1000), None);
+    assert_eq!(p.unreachable([0.0, 0.0], wp, -5.0, 1000), Proof::None);
     // The same returns from something that stands prove it.
     let mut p = seeing(10.0, false);
-    assert_eq!(p.unreachable([0.0, 0.0], wp, -5.0, 1000), Some(GAP_INSIDE));
+    assert_eq!(
+        p.unreachable([0.0, 0.0], wp, -5.0, 1000),
+        Proof::Never(GAP_INSIDE)
+    );
 }
 
 #[test]
@@ -85,4 +88,27 @@ fn a_new_flight_or_mission_has_its_detours_again() {
     assert_eq!(p.route.tries.detours, MAX_DETOURS, "the same mission");
     p.route.set_feed(feed(20.0));
     assert_eq!(p.route.tries.detours, 0, "another mission");
+}
+
+#[test]
+fn a_proof_under_way_proves_nothing_until_its_answer_is_there() {
+    let held = crate::core::tests::planning::Held::default();
+    let wp = [0.0, 10.0, -5.0];
+    let mut p = seeing(10.0, false);
+    p.plan_on(Box::new(held.clone()));
+    for now in [1000, 1020, 1040] {
+        assert_eq!(p.unreachable([0.0, 0.0], wp, -5.0, now), Proof::Asked);
+    }
+    assert_eq!(held.waiting(), 1, "asked once");
+    held.answer();
+    p.take_plans(1060);
+    assert!(p.proof_ready(1060));
+    // A way is there: the waypoint is not proven unreachable.
+    assert_eq!(p.unreachable([0.0, 0.0], wp, -5.0, 1060), Proof::None);
+    assert!(!p.proof_ready(1060), "an answer is read once");
+    // An answer nobody read in time is asked for again.
+    assert_eq!(p.unreachable([0.0, 0.0], wp, -5.0, 1080), Proof::Asked);
+    held.answer();
+    p.take_plans(1100);
+    assert_eq!(p.unreachable([0.0, 0.0], wp, -5.0, 3000), Proof::Asked);
 }

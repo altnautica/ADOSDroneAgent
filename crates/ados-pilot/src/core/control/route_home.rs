@@ -136,7 +136,7 @@ impl Pilot {
     /// shorter than the straight line.
     fn planned_way_m(&self, pos: V2, home: V2) -> f32 {
         let straight = geo::dist(pos, home);
-        let planned = self.traj.route_remaining_m(pos, home).or_else(|| {
+        let planned = self.plans.flown.route_remaining_m(pos, home).or_else(|| {
             let p = &self.plan.path;
             let last = *p.last()?;
             let along: f32 = p.windows(2).map(|w| geo::dist(w[0], w[1])).sum();

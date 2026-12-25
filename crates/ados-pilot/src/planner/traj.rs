@@ -13,16 +13,15 @@
 //! [`super::route_goal::ROUTE_REACH_M`].
 
 use ados_planning::{Config, FixedHeight, Limits, PlanError, Planner, State};
-use ados_protocol::pilot::AvoidState;
 
-use super::backup::{Committed, TrajRef};
+use super::engine::{Orders, Scene, SeenBy};
+use super::flown::Flown;
 use super::keep::{keeps_out, FORWARD_VIEW_HALF_RAD};
 use super::map2d::{seen_ranges, PlanMap, Seen};
 use super::route_goal::{RouteAsk, Router};
-use super::{decimate, Fence, Keepout, Plan};
+use super::{Fence, Keepout};
 use crate::geo::{self, V2};
-use crate::obstacles::{Mover, Obstacles, CELL_M};
-use crate::world::VoxWorld;
+use crate::obstacles::CELL_M;
 
 /// The trajectory planner's replan period while it flies (10 Hz).
 pub const TRAJ_PERIOD_MS: u64 = 100;
@@ -43,8 +42,6 @@ pub const TRAJ_ROOM_MIN_M: f32 = 0.25;
 const LEAD_MAX_S: f32 = 3.0;
 /// The window round the start and goal the search may use, m.
 const PAD_M: f32 = 8.0;
-/// A plan whose path strays this far from the straight way is a detour, m.
-const DETOUR_M: f32 = 0.5;
 /// A plan whose path is more than this many times the straight way is
 /// compared with ones made with each tighter room in turn (down to the bare
 /// margin), and the first that is this many times shorter and that the
@@ -102,7 +99,23 @@ fn next_look(held: Option<f32>, b: f32) -> f32 {
 /// The plan's start when the reference lies within a cell of the vehicle:
 /// the space the vehicle itself takes up ([`PlanMap::own`]).
 fn own_point(g: &TrajGoal) -> Option<V2> {
-    (geo::dist(g.start[0], g.pos) <= CELL_M).then_some(g.start[0])
+    (geo::dist(g.start[0], g.body) <= CELL_M).then_some(g.start[0])
+}
+
+/// The planner's map of `scene`, the scan's `ranges` seen from the vehicle.
+fn plan_map<'a>(scene: &'a Scene, ranges: &'a [f32], g: &TrajGoal) -> PlanMap<'a> {
+    PlanMap {
+        grid: &scene.grid,
+        pos: g.pos,
+        seen: match &scene.seen {
+            SeenBy::Map(w, down) => Seen::Voxels(w, *down),
+            SeenBy::Scan(_) => Seen::Ranges(ranges),
+        },
+        own: own_point(g),
+        subject: g.subject,
+        fence: g.fence,
+        movers: &scene.movers,
+    }
 }
 
 /// One replan's inputs, in the FC's local NED (horizontal).
@@ -113,7 +126,10 @@ pub struct TrajGoal {
     /// The height flown (local down), m: what was seen from another height
     /// is no part of a route.
     pub down: f32,
-    /// The state the plan starts from: the reference flown.
+    /// Where the vehicle is when the plan starts: at `pos`, or a little on
+    /// for a plan made ahead.
+    pub body: V2,
+    /// The state the plan starts from: the reference flown at `now_ms`.
     pub start: [V2; 3],
     /// The goal's point and velocity.
     pub goal: V2,
@@ -127,6 +143,7 @@ pub struct TrajGoal {
     /// The geofence: space outside it is occupied.
     pub fence: Option<Fence>,
     pub limits: Limits,
+    /// When the plan starts.
     pub now_ms: u64,
 }
 
@@ -141,23 +158,28 @@ pub enum Outcome {
     Blocked,
 }
 
-/// The planner, its route to a far goal and the plan committed.
+/// The planner and its route to a far goal. What it plans is flown from
+/// [`Flown`], which every replan is given and answers with.
 #[derive(Debug, Default)]
 pub struct TrajPlanner {
     planner: Planner,
     router: Router,
     seen: Vec<f32>,
-    pub committed: Committed,
-    /// The last replan's outcome.
-    pub last: Option<Outcome>,
-    /// The goal the committed plan was made for (led by its velocity).
-    aimed: Option<V2>,
-    /// Where the last plan wanted to go when only the forward view turned
-    /// it down, and until when: the heading to look along, so the next plan
-    /// is seen.
-    look: Option<(f32, u64)>,
-    /// The movers each replan keeps clear of (reused).
-    movers: Vec<Mover>,
+}
+
+/// What `plan` still flies for sure from `g.now_ms` on keeps out of what
+/// `scene` holds ([`keeps_out`]).
+pub fn still_clear(scene: &Scene, g: &TrajGoal, plan: &ados_planning::Plan) -> bool {
+    let mut seen = Vec::new();
+    if let SeenBy::Scan(points) = &scene.seen {
+        seen_ranges(points, g.pos, &mut seen);
+    }
+    clear_from_now(&plan_map(scene, &seen, g), g, plan)
+}
+
+fn clear_from_now(map: &PlanMap<'_>, g: &TrajGoal, plan: &ados_planning::Plan) -> bool {
+    let t = g.now_ms.saturating_sub(plan.made_ms) as f32 / 1000.0;
+    keeps_out(plan, map, g.margin, None, &g.limits, t)
 }
 
 fn v3(v: V2) -> [f32; 3] {
@@ -181,102 +203,53 @@ impl TrajPlanner {
         }
     }
 
-    /// The FC's local estimate stepped by `d` while the vehicle stayed put
-    /// ([`Router::shift`]).
-    pub fn shift(&mut self, d: [f32; 3]) {
-        self.router.shift(d);
+    /// Catch up with what happened since the last job.
+    pub fn obey(&mut self, orders: Orders) {
+        if orders.shift != [0.0; 3] {
+            self.router.shift(orders.shift);
+        }
+        if orders.clear {
+            self.router.clear();
+        }
     }
 
-    /// Drop the committed plan and the route (no goal to plan).
-    pub fn clear(&mut self) {
-        self.committed.clear();
+    /// Drop the route (no goal to plan).
+    pub fn forget(&mut self) {
         self.router.clear();
-        self.last = None;
-        self.aimed = None;
-        self.look = None;
     }
 
-    /// The heading to look along at `now_ms`: set for [`LOOK_HOLD_MS`]
-    /// when a plan found keeps out of everything but lies outside the
-    /// forward view ([`TrajGoal::heading`]).
-    pub fn look(&self, now_ms: u64) -> Option<f32> {
-        self.look.filter(|l| now_ms < l.1).map(|l| l.0)
-    }
-
-    /// How far the route held to `goal` still runs from `from`, m.
-    pub fn route_remaining_m(&self, from: V2, goal: V2) -> Option<f32> {
-        self.router.remaining_m(from, goal)
-    }
-
-    /// Plan `g` over `obs`'s grid (rebuilt round the vehicle just before),
-    /// with `vox` the live 3D voxel map and the flight height (local down)
-    /// when a 3D tier's map is the obstacle source. A replan that finds no
-    /// new plan keeps the committed one only while what it still flies for
-    /// sure keeps out of what is seen now ([`keeps_out`]): a walker that
-    /// stepped into it since drops it, and the vehicle holds.
-    pub fn replan(
-        &mut self,
-        obs: &Obstacles,
-        vox: Option<(&VoxWorld, f32)>,
-        g: &TrajGoal,
-    ) -> Outcome {
-        self.movers.clear();
-        self.movers.extend(obs.movers.guarded(g.now_ms).copied());
-        let out = self.plan_once(obs, vox, g);
+    /// Plan `g` over `scene`, from what is `flown` on into it. A replan that
+    /// finds no new plan keeps the committed one only while what it still
+    /// flies for sure keeps out of what is seen now ([`keeps_out`]): a walker
+    /// that stepped into it since drops it, and the vehicle holds.
+    pub fn replan(&mut self, scene: &Scene, g: &TrajGoal, flown: &mut Flown) -> Outcome {
+        let out = self.plan_once(scene, g, flown);
+        flown.route = self.router.way();
         if matches!(out, Outcome::Kept(_)) {
-            self.committed.failed();
-            let seen = match vox {
-                Some((w, down)) => Seen::Voxels(w, down),
-                None => Seen::Ranges(&self.seen),
-            };
-            let map = PlanMap {
-                grid: &obs.grid,
-                pos: g.pos,
-                seen,
-                own: own_point(g),
-                subject: g.subject,
-                fence: g.fence,
-                movers: &self.movers,
-            };
-            let clear = self.committed.plan().is_none_or(|p| {
-                let t = g.now_ms.saturating_sub(p.made_ms) as f32 / 1000.0;
-                keeps_out(p, &map, g.margin, None, &g.limits, t)
-            });
+            flown.committed.failed();
+            let map = plan_map(scene, &self.seen, g);
+            let clear = flown
+                .committed
+                .plan()
+                .is_none_or(|p| clear_from_now(&map, g, p));
             if !clear {
-                self.committed.clear();
+                flown.committed.clear();
             }
         }
         if out == Outcome::Blocked {
-            self.committed.clear();
+            flown.committed.clear();
         }
-        self.last = Some(out);
+        flown.last = Some(out);
         out
     }
 
-    fn plan_once(
-        &mut self,
-        obs: &Obstacles,
-        vox: Option<(&VoxWorld, f32)>,
-        g: &TrajGoal,
-    ) -> Outcome {
-        let seen = match vox {
-            Some((w, down)) => Seen::Voxels(w, down),
-            None => {
-                seen_ranges(obs, g.pos, g.now_ms, &mut self.seen);
-                Seen::Ranges(&self.seen)
-            }
-        };
-        let map = PlanMap {
-            grid: &obs.grid,
-            pos: g.pos,
-            seen,
-            own: own_point(g),
-            subject: g.subject,
-            fence: g.fence,
-            movers: &self.movers,
-        };
+    fn plan_once(&mut self, scene: &Scene, g: &TrajGoal, flown: &mut Flown) -> Outcome {
+        if let SeenBy::Scan(points) = &scene.seen {
+            seen_ranges(points, g.pos, &mut self.seen);
+        }
+        let map = plan_map(scene, &self.seen, g);
         self.router
-            .observe(&obs.grid, obs.still(), g.pos, g.down, g.now_ms, |p| {
+            .observe(&scene.grid, &scene.still, g.pos, g.down, g.now_ms, |p| {
                 map.seen_free(p)
             });
         let world = FixedHeight::new(&map, 0.0);
@@ -319,13 +292,13 @@ impl TrajPlanner {
                                 && keeps_out(&p, &map, g.margin, None, &g.limits, 0.0)
                             {
                                 let b = look_along(&p, g.start[0]);
-                                let held = self.look(g.now_ms);
-                                self.look = Some((next_look(held, b), g.now_ms + LOOK_HOLD_MS));
+                                let held = flown.look(g.now_ms);
+                                flown.look = Some((next_look(held, b), g.now_ms + LOOK_HOLD_MS));
                             }
                             return Outcome::Kept(PlanError::NoBackup);
                         }
-                        self.committed.commit(p);
-                        self.aimed = Some(goal);
+                        flown.committed.commit(p);
+                        flown.aimed = Some(goal);
                         return Outcome::Committed;
                     }
                     Err(e) => last = e,
@@ -340,7 +313,7 @@ impl TrajPlanner {
             }
             routed = true;
             let ask = RouteAsk {
-                grid: &obs.grid,
+                grid: &scene.grid,
                 from: g.pos,
                 down: g.down,
                 goal,
@@ -355,53 +328,6 @@ impl TrajPlanner {
                 // Nothing proven: what is committed flies on.
                 Err(e) => return Outcome::Kept(e),
             }
-        }
-    }
-
-    /// The committed trajectory's reference at `now_ms`.
-    pub fn sample(&self, now_ms: u64) -> Option<TrajRef> {
-        self.committed.sample(now_ms)
-    }
-
-    /// The committed plan in the grid planner's terms, for the published
-    /// state and the flight code: the carrot as the target, where it comes
-    /// to rest as the goal, its remaining path, a detour when the path
-    /// strays from the straight way to the goal it was made for; blocked
-    /// (no target) when the last replan found no route or nothing is
-    /// committed.
-    pub fn view(&self, obs: &Obstacles, pos: V2, now_ms: u64) -> Plan {
-        let (Some(r), Some((rest, _))) = (self.sample(now_ms), self.committed.rest(now_ms)) else {
-            return Plan::hold(AvoidState::Blocked);
-        };
-        let mut path = vec![pos];
-        path.extend(self.committed.path(now_ms, 32));
-        let path = decimate(&path, 16);
-        let aim = self.aimed.unwrap_or(rest);
-        let straight = |p: V2| {
-            let ab = geo::sub(aim, pos);
-            let l2 = geo::dot(ab, ab);
-            let t = if l2 > 1e-6 {
-                (geo::dot(geo::sub(p, pos), ab) / l2).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            geo::dist(p, geo::add(pos, geo::scale(ab, t)))
-        };
-        let detour = path.iter().any(|p| straight(*p) > DETOUR_M);
-        let minc = path
-            .iter()
-            .filter_map(|p| obs.grid.clearance(*p))
-            .fold(f32::INFINITY, f32::min);
-        Plan {
-            state: if detour {
-                AvoidState::Detour
-            } else {
-                AvoidState::Clear
-            },
-            target: Some(r.carrot),
-            goal: Some(rest),
-            path,
-            min_clearance: minc.is_finite().then_some(minc),
         }
     }
 }
