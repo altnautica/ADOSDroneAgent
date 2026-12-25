@@ -11,6 +11,9 @@ impl Liftoff {
         if let Phase::Stopped(_) = self.phase {
             return None;
         }
+        if self.position_lost(inp) {
+            return self.without_position();
+        }
         let Some(att) = inp.att else {
             self.stop(Stop::FcLink);
             return self.hold_or_none();
@@ -248,14 +251,47 @@ impl Liftoff {
                 }
                 let k = (now.saturating_sub(since) as f32 / COMMIT_RAMP_MS as f32).min(1.0);
                 self.thrust = from + (to - from) * k;
-                if self.tilt_deg > COMMIT_TILT_DEG || now.saturating_sub(since) > COMMIT_WAIT_MS {
+                let over =
+                    self.tilt_deg > COMMIT_TILT_DEG || now.saturating_sub(since) > COMMIT_WAIT_MS;
+                if over && inp.local.is_none() && inp.agl.is_none() {
+                    // Nothing says whether it has left the ground: the thrust
+                    // is never cut on an aircraft that may be flying.
+                    return self.lift_off(inp, rise, dt, now);
+                }
+                if over {
                     return self.commit_failed(inp, tilt, now);
                 }
                 Some(att_cmd(r0, p0, self.thrust))
             }
             Phase::Climb { .. } | Phase::Hold { .. } => self.step_climb(inp, rise, dt),
+            Phase::Lost => Some(Cmd::Land),
             Phase::Stopped(_) => None,
         }
+    }
+
+    /// No position for [`POSITION_LOST_MS`]. The commit is not judged: it may
+    /// already be off the ground, and it ends on its own.
+    fn position_lost(&mut self, inp: &Inputs) -> bool {
+        let now = inp.now_ms;
+        self.no_local_since = match inp.local {
+            Some(_) => None,
+            None => Some(self.no_local_since.unwrap_or(now)),
+        };
+        !matches!(self.phase, Phase::Commit { .. })
+            && self
+                .no_local_since
+                .is_some_and(|t| now.saturating_sub(t) >= POSITION_LOST_MS)
+    }
+
+    /// What follows a lost position: motors off on the ground, the FC's
+    /// landing off it.
+    fn without_position(&mut self) -> Option<Cmd> {
+        if self.on_ground() {
+            self.stop(Stop::NoPosition);
+            return None;
+        }
+        self.phase = Phase::Lost;
+        Some(Cmd::Land)
     }
 
     /// The tilt, saturation and timeout guards on the ground. The commit

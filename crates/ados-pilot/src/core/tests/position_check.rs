@@ -226,6 +226,27 @@ fn a_lost_external_position_is_unverified_with_its_reason() {
     assert!(w.p.state(w.now).position_unverified.is_none());
 }
 
+/// Navigation names no health when it has none to vouch for. On the set that
+/// flies its position that is a lost position; on a GPS set it is not flown.
+#[test]
+fn no_health_on_an_external_position_set_is_a_lost_position() {
+    let report = |w: &mut World| {
+        w.p.on_feed(
+            crate::events::TOPIC_NAV_STATE,
+            &json!({"mode": "external_nav", "active_set": 1, "extnav_health": null,
+                    "health_reason": null, "gps_fix": 0}),
+            w.now,
+        );
+    };
+    let mut w = extnav_world();
+    report(&mut w);
+    let p = w.p.state(w.now).position_unverified.expect("unverified");
+    assert_eq!(p.reason, "extnav_lost");
+    w.p.fc.params.insert("EK3_SRC1_POSXY".into(), 3.0);
+    report(&mut w);
+    assert_eq!(w.p.state(w.now).position_unverified, None);
+}
+
 /// The readiness line words Navigation's reason with the shared spec's label,
 /// never the raw key.
 #[test]
@@ -298,19 +319,8 @@ fn nothing_new_flies_on_an_unverified_position() {
     });
     w.run(100);
     assert_eq!(w.p.owner(), Owner::Pilot, "goto refused");
-    let lease = w.req(Request::LeaseAcquire {
-        holder: ados_protocol::pilot::Holder {
-            plugin_id: "com.example.follow".into(),
-            skill_id: "follow-me".into(),
-        },
-        kind: "motion".into(),
-    });
-    match lease {
-        super::super::Reply::Lease(l) => {
-            assert_eq!(l.err.as_deref(), Some("position_unverified"))
-        }
-        other => panic!("{other:?}"),
-    }
+    let lease = w.lease_reply(Some(0));
+    assert_eq!(lease.err.as_deref(), Some("position_unverified"));
 }
 
 #[test]

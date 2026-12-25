@@ -77,7 +77,7 @@ impl Pilot {
         let home = self.fc.home_ne();
         self.end_supervision();
         self.hold_reason = None;
-        self.goto = Some([home[0], home[1], pos[2]]);
+        self.aim_goto([home[0], home[1], pos[2]]);
         self.set_owner(Owner::Goto, "rth-routed");
         self.plan_ms = 0;
         let straight_m = geo::dist([pos[0], pos[1]], home);

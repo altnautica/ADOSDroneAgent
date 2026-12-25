@@ -10,8 +10,8 @@ description = "Obstacle-aware motion planning over an occupancy query: jump poin
 
 # The closed-loop forest crossings take about twenty minutes in a debug
 # build, so `cargo test` skips them. Run them with
-# `cargo test -p ados-planning --test forest`; CI runs them weekly and on
-# demand (deep-tests.yml).
+# `cargo test -p ados-planning --test forest`; CI runs them when what they
+# are built from changes, on every release tag and weekly (simulation.yml).
 [[test]]
 name = "forest"
 path = "tests/forest.rs"

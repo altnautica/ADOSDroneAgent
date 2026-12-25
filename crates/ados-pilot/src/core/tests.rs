@@ -1,7 +1,9 @@
 //! Behaviour tests for the pilot rules, against a scripted flight controller.
 
+mod action_table;
 mod airframe_health;
 mod airframe_world;
+mod arming;
 mod battery;
 mod bore_return;
 mod brake_turn;
@@ -15,16 +17,23 @@ mod detection_feed;
 mod extnav_settle;
 mod fc_backstop;
 mod fc_failsafe;
+mod fleet;
 mod forest;
 mod goal_kind;
+mod goto_height;
 mod handoff;
 mod harness;
+mod height;
+mod landing_flags;
 mod liftoff;
+mod limiter;
 mod mission;
+mod mission_safety;
 mod nav_cap;
 mod no_rc;
 mod no_rc_caps;
 mod no_returns;
+mod operator_hold;
 mod overhead;
 #[path = "../../tests/pins/mod.rs"]
 mod pins;
@@ -37,6 +46,7 @@ mod route_sigma;
 mod rules;
 mod safety;
 mod sensors;
+mod setup_lift;
 mod shaper_pins;
 mod shaping;
 mod sloped_leg;

@@ -22,12 +22,17 @@ impl Liftoff {
                     };
                 }
                 _ => {
-                    // The lift-off thrust holds until the hand-over.
+                    // The lift-off thrust holds until the hand-over; with no
+                    // climb rate to see, only the weight is carried.
+                    let thrust = match inp.local {
+                        Some(_) => self.thrust,
+                        None => self.thrust.min(self.hover),
+                    };
                     return Some(Cmd::Attitude {
                         roll: 0.0,
                         pitch: 0.0,
                         yaw: self.yaw,
-                        thrust: self.thrust,
+                        thrust,
                     });
                 }
             }

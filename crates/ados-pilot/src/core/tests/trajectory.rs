@@ -117,7 +117,7 @@ fn free_depth_map(seq: u64, body: [f32; 3]) -> VoxSnapshot {
         valid: true,
         seq,
         meta: VoxmapMeta {
-            stamp_ns: 0,
+            stamp_ns: seq * 1_000_000,
             res_m: 0.5,
             origin_cell: [-60, -60, -24],
             dims,

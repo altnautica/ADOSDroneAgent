@@ -46,6 +46,9 @@ pub(in crate::core) struct Failsafes {
     /// The low-battery action counting down or taken (`land` / `rth`),
     /// published as `low_battery_action`.
     pub low_batt_action: Option<&'static str>,
+    /// The operator was told the charge is unknown; cleared by the next
+    /// level the FC reports.
+    battery_lost: bool,
     /// The controller-lost hold was taken; cleared by the next input.
     controller_lost_shown: bool,
     /// The current average the low-battery return's energy estimate uses.
@@ -65,6 +68,7 @@ impl Failsafes {
         self.rth_deadline_ms = None;
         self.low_batt_cancelled = false;
         self.low_batt_action = None;
+        self.battery_lost = false;
     }
 }
 

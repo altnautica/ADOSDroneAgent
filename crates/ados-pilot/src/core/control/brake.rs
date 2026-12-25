@@ -1,5 +1,5 @@
-//! The stick brake and the geofence: pure velocity limits the control loop
-//! applies before a setpoint goes out.
+//! The obstacle brake: the pure velocity limits the obstacles and the seen
+//! space set on whatever the final limiter ([`super::limiter`]) is asked.
 
 use super::{BRAKE_LAG_S, BRAKE_RANGE_M, BRAKE_SECTORS, HARD_STOP_FRAC};
 use crate::core::limit;
@@ -419,7 +419,7 @@ pub fn stop_cap(d: f32, closing: f32, a: f32, margin: f32) -> f32 {
 
 /// [`stop_cap`] with `room` metres left before the vehicle must have
 /// stopped.
-fn room_cap(room: f32, closing: f32, a: f32) -> f32 {
+pub(super) fn room_cap(room: f32, closing: f32, a: f32) -> f32 {
     let t = BRAKE_LAG_S;
     let room = room.max(0.0);
     let reacting = -a * t + ((a * t).powi(2) + 2.0 * a * room).sqrt();
@@ -469,20 +469,4 @@ pub(crate) fn nearest_within(v: V2, caps: &[Option<(V2, f32)>]) -> V2 {
         }
     }
     best
-}
-
-/// Clamp the outward component at the `max_dist` boundary from home.
-pub fn geofence(pos: V2, home: V2, max_dist: f32, v: V2) -> V2 {
-    let rel = geo::sub(pos, home);
-    let d = geo::norm(rel);
-    if d < max_dist || d < 1e-3 {
-        return v;
-    }
-    let out_dir = geo::scale(rel, 1.0 / d);
-    let outward = geo::dot(v, out_dir);
-    if outward > 0.0 {
-        geo::sub(v, geo::scale(out_dir, outward))
-    } else {
-        v
-    }
 }

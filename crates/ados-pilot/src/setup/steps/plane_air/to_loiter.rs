@@ -36,6 +36,14 @@ impl Default for ToLoiter {
 }
 
 impl ToLoiter {
+    pub fn hop(&self) -> &Hop {
+        &self.hop
+    }
+
+    pub fn hop_mut(&mut self) -> &mut Hop {
+        &mut self.hop
+    }
+
     /// Takes off only from the ground: an armed aircraft that is neither on
     /// the ground nor airborne (a plane skimming slowly, a landed state the FC
     /// does not report) gets no take-off command.

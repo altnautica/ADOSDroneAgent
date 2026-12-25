@@ -1,7 +1,7 @@
 //! FC frames: arm/disarm, FC mode changes, adoption of an external GUIDED.
 
 use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavMessage, MavResult};
-use ados_protocol::pilot::{ControlMode, Mission, Owner, CLIENT_MODE_TOPIC};
+use ados_protocol::pilot::{ControlMode, Mission, Owner, VehicleClass, CLIENT_MODE_TOPIC};
 use serde_json::json;
 
 use super::actions::Launcher;
@@ -11,8 +11,16 @@ use crate::events::{
     TOPIC_SCAN, TOPIC_SUBJECT,
 };
 use crate::flows::banner;
-use crate::obstacles::CameraFrom;
 
+/// The pilot's own banners that say why it changed the FC's mode: the mode
+/// change itself does not replace them.
+const SAYS_WHY: [&str; 3] = [
+    "pilot.banner.return_land_fallback",
+    "pilot.banner.land_return_circle",
+    "pilot.banner.launch_failed",
+];
+
+mod camera;
 mod params;
 
 /// A ground station's mode command toward the FC, as the router saw it.
@@ -90,28 +98,11 @@ impl Pilot {
             TOPIC_MAP_STATUS => self.nav_imu.on_status(payload, now_ms),
             TOPIC_OCCUPANCY => self.obstacles.ingest_occupancy(payload),
             TOPIC_DETECTION => {
-                // Where the camera looked from, for the tracks it places on
-                // no world position: the vehicle's pose when the frame was
-                // taken (a simulated camera stamps it in simulation time,
-                // the pilot's clock when it flies on the simulator's; a
-                // frame stamped on no clock the pilot shares is placed from
-                // the pose now) and its height over the ground.
-                let taken = payload
-                    .get("ts_sensor_ms")
-                    .and_then(serde_json::Value::as_u64)
-                    .filter(|t| *t <= now_ms && now_ms - t <= crate::fc::trail::TRAIL_MS);
-                let pose = taken.and_then(|t| {
-                    let p = self.fc.trail.local_at(t)?;
-                    Some(([p.n, p.e, p.d], self.fc.trail.attitude_at(t)?))
-                });
-                let from = pose
-                    .or_else(|| self.pos(now_ms).zip(self.fc.fresh_attitude(now_ms)))
-                    .zip(self.fc.rangefinder_agl(now_ms).or_else(|| self.agl(now_ms)))
-                    .map(|((ned, a), agl)| CameraFrom {
-                        ned,
-                        att: [a.roll, a.pitch, a.yaw],
-                        agl,
-                    });
+                // A box is placed only with the camera's pose at the frame's
+                // exposure, which the batch carries.
+                let pose = crate::obstacles::pose_of(payload);
+                self.view_log.on_pose(pose.as_ref(), now_ms);
+                let from = self.camera_from(payload, now_ms);
                 self.obstacles
                     .movers
                     .ingest_detections(payload, from, now_ms);
@@ -124,6 +115,8 @@ impl Pilot {
             "mission" => {
                 let m = <Mission as serde::Deserialize>::deserialize(payload).ok();
                 self.route.set_feed(super::control::route_of(payload));
+                self.land_sequence =
+                    payload.get("land_start").and_then(|v| v.as_bool()) == Some(true);
                 self.on_mission(m, now_ms);
             }
             TOPIC_NAV_STATE => {
@@ -186,7 +179,9 @@ impl Pilot {
                 {
                     self.mode_refused(now_ms);
                 }
+                self.land_start_ack(a, now_ms);
                 self.take_ack(a, now_ms);
+                self.arming_ack(a);
             }
             return;
         }
@@ -194,6 +189,7 @@ impl Pilot {
             return;
         }
         self.request_params(now_ms);
+        self.check_arming(now_ms);
         if was_armed && !self.fc.armed {
             self.on_disarmed();
             return;
@@ -209,6 +205,11 @@ impl Pilot {
         }
         if !was_armed && self.fc.armed && self.owner() == Owner::Idle && !self.in_guided() {
             self.set_owner(Owner::FcMode, "fc-mode");
+        }
+        if first && self.fc.armed {
+            // The pilot started in flight: whether the operator had taken the
+            // vehicle is not known, so autonomy waits for them.
+            self.note_operator_took(now_ms);
         }
         if let Some(prev) = changed {
             if !first || self.fc.armed {
@@ -234,6 +235,10 @@ impl Pilot {
         self.hold_reason = None;
         self.fc_failsafe = false;
         self.failsafe_cause = None;
+        self.operator_took_ms = None;
+        self.swarm_resumed = false;
+        self.reposition_held = false;
+        self.land_start_ms = None;
         self.end_supervision();
         self.drop_return();
         // A lift-off that stopped on the ground disarmed it on purpose: the
@@ -264,8 +269,8 @@ impl Pilot {
         {
             return;
         }
+        self.note_operator_took(now_ms);
         self.set_owner(Owner::FcMode, "fc-reposition");
-        self.landing = false;
         self.goto = None;
         self.swarm = None;
         let name = self.family().mode_name(self.fc.custom_mode);
@@ -305,6 +310,16 @@ impl Pilot {
         let mode = self.fc.custom_mode;
         self.fc_failsafe = false;
         self.failsafe_cause = None;
+        let vtol = self.fc.vehicle_class() == VehicleClass::Vtol;
+        // A mode the pilot did not command takes the vehicle from autonomy.
+        // GUIDED under `ados`, from a mode the FC flew by itself, gives it to
+        // the pilot instead ([`Self::adopt`]).
+        let given = mode == fam.guided()
+            && self.control_mode() == ControlMode::Ados
+            && matches!(self.owner(), Owner::FcMode | Owner::Idle);
+        if self.fc.armed && !given && !self.mode_is_ours(mode, now_ms) {
+            self.note_operator_took(now_ms);
+        }
         // The supervisor's own BRAKE on the way to its GUIDED hold: the
         // pilot keeps the vehicle.
         if mode == crate::modes::copter::BRAKE
@@ -330,10 +345,11 @@ impl Pilot {
         }
         if mode == fam.guided() {
             let ours = self.mode_is_ours(mode, now_ms);
-            if !ours && self.control_mode() != ControlMode::Ados {
+            if !ours && (vtol || self.control_mode() != ControlMode::Ados) {
                 // `fc_manual` / `elrs`: a ground station's GUIDED (a reposition,
                 // a guided goto) is the FC's to fly. Adopting it would hold the
-                // vehicle where it is instead of flying to the point.
+                // vehicle where it is instead of flying to the point. A VTOL's
+                // GUIDED always is: ArduPlane drops the pilot's setpoints.
                 if self.fc.armed && self.owner() != Owner::FcMode {
                     self.set_owner(Owner::FcMode, "fc-mode");
                 }
@@ -395,11 +411,12 @@ impl Pilot {
                 &[("mode", json!(name)), ("cause", json!(cause))],
                 now_ms,
             ));
-        } else if !(self.fs.low_batt_action.is_some() && self.mode_is_ours(mode, now_ms))
-            && !self
-                .banner
-                .as_ref()
-                .is_some_and(|b| b.text_key == "pilot.banner.return_land_fallback")
+        } else if !(self.mode_is_ours(mode, now_ms)
+            && (self.fs.low_batt_action.is_some()
+                || self
+                    .banner
+                    .as_ref()
+                    .is_some_and(|b| SAYS_WHY.contains(&b.text_key.as_str()))))
         {
             // The pilot's own low-battery action, or its landing after a
             // refused return, keeps its banner: it says why the FC changed

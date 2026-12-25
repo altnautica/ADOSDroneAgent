@@ -294,14 +294,8 @@ fn lease_grant_goal_and_revocations() {
     let id = w.lease();
     assert_eq!(w.p.owner(), Owner::Skill);
     // Busy for a second holder.
-    let r = w.req(Request::LeaseAcquire {
-        holder: ados_protocol::pilot::Holder {
-            plugin_id: "x".into(),
-            skill_id: "y".into(),
-        },
-        kind: "motion".into(),
-    });
-    assert!(matches!(r, Reply::Lease(l) if l.err.as_deref() == Some("busy")));
+    let r = w.lease_reply(Some(0));
+    assert_eq!(r.err.as_deref(), Some("busy"));
     w.goal(id, 10.0, 0.0);
     w.run(300);
     let sp = w.last_setpoint().unwrap();
@@ -350,14 +344,8 @@ fn lease_revoked_by_silence_mode_change_and_takeover() {
 #[test]
 fn lease_refused_while_disarmed() {
     let mut w = World::new();
-    let r = w.req(Request::LeaseAcquire {
-        holder: ados_protocol::pilot::Holder {
-            plugin_id: "p".into(),
-            skill_id: "s".into(),
-        },
-        kind: "motion".into(),
-    });
-    assert!(matches!(r, Reply::Lease(l) if l.err.as_deref() == Some("disarmed")));
+    let r = w.lease_reply(Some(0));
+    assert_eq!(r.err.as_deref(), Some("disarmed"));
 }
 
 #[test]
@@ -442,12 +430,6 @@ fn goto_flies_and_arrives_into_hold() {
         sp.x,
         sp.vx
     );
-}
-
-#[test]
-fn geofence_clamps_outward_velocity() {
-    let v = crate::core::control::geofence([500.0, 0.0], [0.0, 0.0], 500.0, [3.0, 2.0]);
-    assert_eq!(v, [0.0, 2.0]);
 }
 
 #[test]
@@ -655,15 +637,9 @@ fn skill_lease_refused_during_an_fc_failsafe() {
         w.run(100);
         w.mode = mode;
         w.run(100);
-        let r = w.req(Request::LeaseAcquire {
-            holder: ados_protocol::pilot::Holder {
-                plugin_id: "com.example.follow".into(),
-                skill_id: "follow-me".into(),
-            },
-            kind: "motion".into(),
-        });
+        let r = w.lease_reply(Some(0));
         assert!(
-            matches!(&r, Reply::Lease(l) if !l.ok && l.err.as_deref() == Some("failsafe")),
+            !r.ok && r.err.as_deref() == Some("failsafe"),
             "mode {mode}: {r:?}"
         );
         w.run(200);
@@ -827,13 +803,22 @@ fn agl_reports_its_source() {
         (s.agl_m, s.agl_source.as_deref()),
         (Some(3.0), Some("rangefinder"))
     );
+    // Out of range the ground stays where it was measured: 3 m under d 0.
     w.agl = None;
     w.pos = [0.0, 0.0, -12.0];
     w.run(600);
     let s = w.p.state(w.now);
     assert_eq!(
         (s.agl_m, s.agl_source.as_deref()),
-        (Some(12.0), Some("home"))
+        (Some(15.0), Some("held"))
+    );
+    // A new flight with no range: the height above home.
+    w.armed = true;
+    w.run(100);
+    let s = w.p.state(w.now);
+    assert_eq!(
+        (s.agl_m, s.agl_source.as_deref()),
+        (Some(12.0), Some("ekf"))
     );
 }
 
@@ -1216,7 +1201,7 @@ fn low_battery_rth_revokes_a_skill_lease_after_the_countdown() {
     let mut w = World::new();
     w.airborne(copter::GUIDED);
     let id = w.lease();
-    w.p.fc.battery_pct = Some(15.0);
+    w.battery = Some(15.0);
     let start = w.now;
     while w.now < start + 9_000 {
         w.goal(id, 5.0, 0.0);

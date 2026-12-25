@@ -36,6 +36,7 @@ impl Pilot {
                 Some(r) => format!("NOT READY · {}", r.msg),
                 None => "READY".to_owned(),
             },
+            Owner::Pilot if self.sup.climb.is_some() => "RTH · CLIMBING".into(),
             Owner::Pilot => format!("PILOT · {}", profile_name(self.settings.pilot.profile)),
             Owner::Skill => skill
                 .as_ref()
@@ -82,7 +83,7 @@ impl Pilot {
                 (AvoidState::Detour, AvoidState::Blocked) => AvoidState::Blocked,
                 (p, _) => p,
             }
-        } else if owner == Owner::Pilot {
+        } else if matches!(owner, Owner::Pilot | Owner::Swarm) {
             self.brake_avoid
         } else {
             AvoidState::Clear
@@ -140,11 +141,7 @@ impl Pilot {
         } else {
             None
         };
-        let agl = self
-            .fc
-            .rangefinder_agl(now_ms)
-            .map(|m| (m, "rangefinder"))
-            .or_else(|| self.fc.ekf_height(now_ms).map(|m| (m, "home")));
+        let agl = self.fc.height(now_ms);
         let mut s = PilotState::default();
         s.owner = owner;
         s.owner_label = owner_label;
@@ -191,6 +188,7 @@ impl Pilot {
         });
         s.input_session = self.sessions.owner.clone();
         s.gate = self.sessions.gate(now_ms);
+        s.actions = self.recent.echo(now_ms);
         s.sequence = self.launcher.get().map(|l| Sequence {
             step: l.step.as_str().to_owned(),
             after: l.after.clone(),
@@ -209,9 +207,10 @@ impl Pilot {
         s.place_class = self.settings.pilot.place_class;
         s.route_check = self.route_check_wire();
         s.mission_detour = self.mission_detour_wire();
-        // The pilot flies a surface's point only while it owns motion; in
-        // `fc_manual` / `elrs` a surface uses the FC's reposition instead.
-        if self.control_mode() == ados_protocol::pilot::ControlMode::Ados {
+        // The pilot flies a surface's point only while it owns motion, on a
+        // multirotor; otherwise a surface uses the FC's reposition instead.
+        let multirotor = s.vehicle_class == VehicleClass::Multirotor;
+        if multirotor && self.control_mode() == ados_protocol::pilot::ControlMode::Ados {
             s.surface_ops = super::actions::SURFACE_OPS
                 .iter()
                 .map(|s| (*s).to_owned())
@@ -233,10 +232,12 @@ impl Pilot {
             })
             .collect();
         s.fc_failsafe = self.fc_failsafe;
+        s.goto_held = self.goto_held();
         s.failsafe_cause = self.failsafe_cause.map(str::to_owned);
         s.position_unverified = self.position_unverified(now_ms);
         s.pose_uncertainty_m = self.pose_uncertainty_m(now_ms);
         s.low_battery_action = self.fs.low_batt_action.map(str::to_owned);
+        s.land_action = self.land_action().filter(|_| fc_linked);
         s.battery_reserve = self.fs.energy.reserve.map(|r| r.wire());
         s.return_route = self.return_route_wire();
         s.overhead_ahead = self.overhead_ahead(now_ms);
@@ -258,22 +259,18 @@ impl Pilot {
             && self.fc.vehicle_class() != VehicleClass::Fixedwing
             && !self.fc.vtol_forward();
         // The confined cap is the slower one: it shows over the GNSS-denied
-        // cap, and also while the FC flies the mission slowed by it.
+        // cap, and also while the FC flies the mission or a return slowed by
+        // it.
         s.speed_cap = if applies {
             self.confined_cap_wire(true)
                 .or_else(|| self.nav_cap(now_ms))
-        } else if fc_linked && owner == Owner::MissionFc {
+        } else if fc_linked && matches!(owner, Owner::MissionFc | Owner::FcMode) {
             self.confined_cap_wire(false)
         } else {
             None
         };
         s.sensing = self.sensing.filter(|_| fc_linked);
-        s.movers = self
-            .obstacles
-            .movers
-            .list(now_ms)
-            .map(|m| m.tracked(now_ms))
-            .collect();
+        s.movers = self.obstacles.movers.wire(now_ms);
         s.sensors = fc_linked.then(|| {
             crate::sensor_health::snapshot(
                 &self.fc.flow_track,
@@ -292,11 +289,9 @@ impl Pilot {
         if s.goal_kind == Some(GoalKind::FollowIntent) {
             s.view = self.follow_view_wire(now_ms);
         }
-        // The limits the sticks fly at now, on a vehicle they fly as a
-        // multirotor; what they flew on the latest tick while they own it.
-        let hover = self.fc.vehicle_class() != ados_protocol::pilot::VehicleClass::Fixedwing
-            && !self.fc.vtol_forward();
-        s.profile_limits = hover.then(|| self.profile_limits_of(&self.stick_limits(now_ms)));
+        // The limits the sticks fly at now, on a vehicle they fly; what they
+        // flew on the latest tick while they own it.
+        s.profile_limits = multirotor.then(|| self.profile_limits_of(&self.stick_limits(now_ms)));
         s.stick = self.stick.map(|t| t.wire());
         s
     }
@@ -322,17 +317,15 @@ impl Pilot {
     /// viewer leased with the `obstacles` layer.
     pub fn obstacles_frame(&mut self, now_ms: u64) -> Option<ObstaclesFrame> {
         let pos = self.pos_ne(now_ms)?;
-        let yaw = self.yaw(now_ms);
-        // A stale attitude levels the camera, as the yaw above falls to 0.
-        let att = self
-            .fc
-            .fresh_attitude(now_ms)
-            .map(|a| crate::obstacles::Attitude {
-                roll: a.roll,
-                pitch: a.pitch,
-                yaw: a.yaw,
-            })
-            .unwrap_or_default();
+        // The sectors and the camera views turn with the body: without its
+        // attitude there is nowhere to draw them.
+        let a = self.fc.fresh_attitude(now_ms)?;
+        let yaw = a.yaw;
+        let att = crate::obstacles::Attitude {
+            roll: a.roll,
+            pitch: a.pitch,
+            yaw,
+        };
         let agl = self.agl(now_ms).unwrap_or(0.0);
         let sectors_m = self
             .obstacles

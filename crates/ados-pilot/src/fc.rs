@@ -7,17 +7,22 @@ use ados_protocol::mavlink::ardupilotmega::{
     EkfStatusFlags, MavAutopilot, MavLandedState, MavMessage, MavModeFlag, MavParamError, MavType,
     MavVtolState,
 };
-use ados_protocol::pilot::VehicleClass;
 
 use crate::fc_profile::Firmware;
+use crate::ground_ref::{GroundRef, RangeGate};
 
+mod class;
 pub mod ekf;
 pub mod extnav;
+mod geo_anchor;
+mod height;
 pub mod pos_reset;
 pub mod rates;
 pub mod trail;
 mod tx;
+pub use class::BATTERY_FRESH_MS;
 pub use ekf::{EkfPosition, EkfSettle};
+pub use geo_anchor::GeoAnchor;
 pub use tx::{heartbeat, Tx};
 
 /// Velocity plus yaw rate (C2 "moving").
@@ -31,8 +36,6 @@ pub const MASK_POS_VEL_ACC_YAW: u16 = 2048;
 
 /// Telemetry older than this is not used for control.
 pub const FRESH_MS: u64 = 1000;
-/// Downward rangefinder readings are trusted below this.
-pub const AGL_RANGEFINDER_MAX_M: f32 = 8.0;
 /// FC STATUSTEXT kept for surfaces: MAV_SEVERITY_WARNING (4) or worse.
 pub const STATUSTEXT_MIN_SEVERITY: u8 = 4;
 /// How many such lines the ring keeps.
@@ -95,14 +98,22 @@ pub struct FcState {
     pub attitude: Option<Stamped<Attitude>>,
     pub local: Option<Stamped<LocalPos>>,
     pub rangefinder: Option<Stamped<f32>>,
+    /// Whether its readings count now ([`RangeGate`]).
+    pub range_gate: RangeGate,
+    /// The ground the downward rangefinder last measured this flight.
+    pub ground: Option<GroundRef>,
     pub landed_state: Option<MavLandedState>,
     pub vtol_state: Option<MavVtolState>,
     pub home_local: Option<[f32; 3]>,
     /// Home latitude and longitude in degrees (HOME_POSITION).
     pub home_global: Option<[f64; 2]>,
+    /// The local frame's place on the earth, from GLOBAL_POSITION_INT.
+    pub geo_anchor: Option<GeoAnchor>,
     /// The newest FC STATUSTEXT at WARNING or worse, oldest first.
     pub statustext: VecDeque<Stamped<(u8, String)>>,
-    pub battery_pct: Option<f32>,
+    /// The battery level, % (SYS_STATUS `battery_remaining`); read through
+    /// [`FcState::battery`].
+    pub battery_pct: Option<Stamped<f32>>,
     /// Battery current, A (SYS_STATUS `current_battery`), `None` while the
     /// FC measures none.
     pub battery_current_a: Option<Stamped<f32>>,
@@ -168,9 +179,14 @@ impl FcState {
                     _ => None,
                 };
                 self.mav_type = h.mavtype as u32;
-                self.armed = h
+                let armed = h
                     .base_mode
                     .contains(MavModeFlag::MAV_MODE_FLAG_SAFETY_ARMED);
+                if armed && !self.armed {
+                    // A new flight: the last one's ground says nothing.
+                    self.ground = None;
+                }
+                self.armed = armed;
                 self.heartbeat_ms = now_ms;
                 if self.custom_mode != h.custom_mode || self.mode_changed_ms == 0 {
                     let prev = self.custom_mode;
@@ -239,14 +255,14 @@ impl FcState {
                         d.max_distance,
                         now_ms,
                     );
-                    let m = f32::from(d.current_distance) / 100.0;
-                    let valid = d.current_distance >= d.min_distance
-                        && d.current_distance <= d.max_distance;
-                    if valid {
-                        self.rangefinder = Some(Stamped {
-                            v: m,
-                            at_ms: now_ms,
-                        });
+                    let m = |cm: u16| f32::from(cm) / 100.0;
+                    let v = m(d.current_distance);
+                    let (min, max) = (m(d.min_distance), m(d.max_distance));
+                    if self.range_gate.admits(v, min, max) {
+                        self.rangefinder = Some(Stamped { v, at_ms: now_ms });
+                        if let Some(p) = self.fresh_local(now_ms) {
+                            self.ground = Some(GroundRef::measured([p.n, p.e, p.d], v));
+                        }
                     }
                 }
             }
@@ -275,6 +291,11 @@ impl FcState {
                 self.home_global =
                     Some([f64::from(h.latitude) / 1e7, f64::from(h.longitude) / 1e7]);
             }
+            MavMessage::GLOBAL_POSITION_INT(g) if self.from_fc(sysid, compid) => {
+                if let Some(a) = GeoAnchor::of(g, self.local, now_ms) {
+                    self.geo_anchor = Some(a);
+                }
+            }
             MavMessage::STATUSTEXT(s) => {
                 let end = s.text.iter().position(|&b| b == 0).unwrap_or(s.text.len());
                 let text = String::from_utf8_lossy(&s.text[..end]).trim().to_owned();
@@ -295,7 +316,10 @@ impl FcState {
             }
             MavMessage::SYS_STATUS(s) => {
                 if s.battery_remaining >= 0 {
-                    self.battery_pct = Some(f32::from(s.battery_remaining));
+                    self.battery_pct = Some(Stamped {
+                        v: f32::from(s.battery_remaining),
+                        at_ms: now_ms,
+                    });
                 }
                 if s.current_battery >= 0 {
                     self.battery_current_a = Some(Stamped {
@@ -403,37 +427,6 @@ impl FcState {
         self.heartbeat_ms > 0 && sysid == self.sysid && compid == self.compid
     }
 
-    /// Vehicle class from HEARTBEAT type and `Q_ENABLE`.
-    pub fn vehicle_class(&self) -> VehicleClass {
-        match self.mav_type {
-            1 => {
-                if self.params.get("Q_ENABLE").copied().unwrap_or(0.0) > 0.5 {
-                    VehicleClass::Vtol
-                } else {
-                    VehicleClass::Fixedwing
-                }
-            }
-            19..=24 => VehicleClass::Vtol,
-            _ => VehicleClass::Multirotor,
-        }
-    }
-
-    /// True while a VTOL is in forward flight.
-    pub fn vtol_forward(&self) -> bool {
-        self.vehicle_class() == VehicleClass::Vtol
-            && self.vtol_state == Some(MavVtolState::MAV_VTOL_STATE_FW)
-    }
-
-    pub fn vtol_transitioning(&self) -> bool {
-        matches!(
-            self.vtol_state,
-            Some(
-                MavVtolState::MAV_VTOL_STATE_TRANSITION_TO_FW
-                    | MavVtolState::MAV_VTOL_STATE_TRANSITION_TO_MC
-            )
-        )
-    }
-
     pub fn fresh_local(&self, now_ms: u64) -> Option<LocalPos> {
         self.local
             .filter(|s| now_ms.saturating_sub(s.at_ms) < FRESH_MS)
@@ -443,13 +436,6 @@ impl FcState {
     pub fn fresh_attitude(&self, now_ms: u64) -> Option<Attitude> {
         self.attitude
             .filter(|s| now_ms.saturating_sub(s.at_ms) < FRESH_MS)
-            .map(|s| s.v)
-    }
-
-    /// Rangefinder AGL while it is fresh and under the trusted range.
-    pub fn rangefinder_agl(&self, now_ms: u64) -> Option<f32> {
-        self.rangefinder
-            .filter(|s| now_ms.saturating_sub(s.at_ms) < 500 && s.v < AGL_RANGEFINDER_MAX_M)
             .map(|s| s.v)
     }
 
@@ -463,13 +449,6 @@ impl FcState {
                 .param_asks
                 .get(name)
                 .is_some_and(|&n| n >= PARAM_ABSENT_ASKS)
-    }
-
-    /// Height above the take-off point from the EKF (home-relative).
-    pub fn ekf_height(&self, now_ms: u64) -> Option<f32> {
-        let p = self.fresh_local(now_ms)?;
-        let home_d = self.home_local.map(|h| h[2]).unwrap_or(0.0);
-        Some(home_d - p.d)
     }
 
     pub fn landed(&self) -> bool {

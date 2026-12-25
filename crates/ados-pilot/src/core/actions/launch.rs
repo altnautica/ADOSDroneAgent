@@ -2,10 +2,11 @@
 //! "when done" actions.
 
 use ados_protocol::mavlink::ardupilotmega::MavCmd;
-use ados_protocol::pilot::{Owner, PlaceClass, Severity, VehicleClass};
+use ados_protocol::pilot::{AvoidState, Owner, PlaceClass, Severity, VehicleClass};
 use serde_json::{json, Value};
 
 use super::{ActionRes, Launcher, SKILL_START_MS, STEP_TIMEOUT_MS};
+use crate::core::arming::ArmCommand;
 use crate::core::Pilot;
 use crate::flows::{banner, Launch, LaunchStep};
 use crate::modes::{plane, Family};
@@ -36,6 +37,16 @@ impl Pilot {
         });
         if after == "skill" && skill.is_none() || after == "goto" && goto.is_none() {
             return Err("bad_args".into());
+        }
+        // Both fly on the pilot's setpoints, which ArduPlane drops.
+        if matches!(after.as_str(), "skill" | "goto")
+            && self.fc.vehicle_class() == VehicleClass::Vtol
+        {
+            return Err("vehicle_class".into());
+        }
+        // The skill's lease would be refused at the top of the climb.
+        if after == "skill" && self.obstacle_data_state(now_ms) == Some(AvoidState::Unavailable) {
+            return Err("no_obstacle_data".into());
         }
         // Nothing to fly: AUTO would be refused at the top of the climb.
         if after == "mission" && self.mission.as_ref().is_none_or(|m| m.state == "none") {
@@ -116,8 +127,9 @@ impl Pilot {
     }
 
     /// Why a launch is refused before anything is sent: airborne, in an FC
-    /// failsafe, with the position unverified, or (`ready`) while a
-    /// blocking readiness item fails.
+    /// failsafe, with the position unverified, with a person or another
+    /// aircraft within keep distance, or (`ready`) while a blocking readiness
+    /// item fails.
     fn launch_refusal(&self, ready: bool, now_ms: u64) -> ActionRes {
         if self.fc.armed && !self.fc.landed() {
             return Err("airborne".into());
@@ -129,6 +141,12 @@ impl Pilot {
         }
         if self.position_unverified(now_ms).is_some() {
             return Err("position_unverified".into());
+        }
+        if self.person_near(now_ms) {
+            return Err("person_near".into());
+        }
+        if self.aircraft_near(now_ms) {
+            return Err("aircraft_near".into());
         }
         if ready {
             self.ready_to_arm(now_ms)?;
@@ -185,8 +203,7 @@ impl Pilot {
         }
         l.cmd = Some((arm, now_ms));
         if arm {
-            let m = self.tx().arm(true, false);
-            self.mav(m);
+            self.send_arming(ArmCommand::Arm, now_ms);
         } else {
             self.set_mode(self.launch_mode(), now_ms);
         }
@@ -273,8 +290,9 @@ impl Pilot {
         }
         if let Some(e) = &l.error {
             // A lift-off stopped on the ground has spun down and disarmed
-            // (or handed the FC its Land): no hold is flown over it.
-            let stopped = Launcher::stopped(&l);
+            // (or handed the FC its Land), and one that lost its position is
+            // the FC's to land: no hold is flown over either.
+            let handled = Launcher::ended_itself(&l);
             let reason = Self::liftoff_view(&l)
                 .filter(|v| v.phase == "stopped")
                 .map(|v| format!("{}. {}", v.text, v.detail))
@@ -285,7 +303,7 @@ impl Pilot {
                 &[("reason", json!(reason))],
                 now_ms,
             ));
-            if self.fc.armed && !self.fc.landed() && !stopped {
+            if self.fc.armed && !self.fc.landed() && !handled {
                 self.brake_hold(None);
             }
             // From the step's start, or from the error where it restarts it.
@@ -314,6 +332,10 @@ impl Pilot {
                 self.set_owner(Owner::Pilot, "launch");
                 self.engage_pilot(now_ms);
                 self.hold_launch_height(l, now_ms);
+            }
+            _ if self.fc.vehicle_class() == VehicleClass::Vtol => {
+                self.hold_in_fc("launch", now_ms);
+                l.step = LaunchStep::Done;
             }
             _ => {
                 if fam == Family::Plane && self.fc.vehicle_class() == VehicleClass::Fixedwing {

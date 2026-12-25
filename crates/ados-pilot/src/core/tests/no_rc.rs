@@ -5,8 +5,7 @@
 //! taken only where its posture holds.
 
 use ados_protocol::pilot::{
-    ActionReq, Holder, LeaseReply, Owner, PlaceClass, RcReceiver, Request, Severity,
-    CLIENT_MODE_TOPIC,
+    ActionReq, Owner, PlaceClass, RcReceiver, Request, Severity, CLIENT_MODE_TOPIC,
 };
 use serde_json::json;
 
@@ -120,19 +119,6 @@ fn surfaces_quiet_before_arming_are_not_watched() {
 
 fn returned(w: &World) -> bool {
     w.mode == copter::SMART_RTL
-}
-
-fn lease_reply(w: &mut World) -> LeaseReply {
-    match w.req(Request::LeaseAcquire {
-        holder: Holder {
-            plugin_id: "com.example.follow".into(),
-            skill_id: "follow-me".into(),
-        },
-        kind: "motion".into(),
-    }) {
-        Reply::Lease(l) => l,
-        other => panic!("{other:?}"),
-    }
 }
 
 /// The app's MAVLink fallback Pause puts the FC in BRAKE (owner `fc_mode`);
@@ -311,7 +297,7 @@ fn no_follow_starts_into_the_link_loss_return() {
     let mut w = flying();
     w.run(11_000);
     assert!(returned(&w));
-    let l = lease_reply(&mut w);
+    let l = w.lease_reply(Some(0));
     assert!(l.lease_id.is_none(), "{l:?}");
     w.run(500);
     assert_eq!(w.mode, copter::SMART_RTL);
@@ -331,7 +317,7 @@ fn no_skill_starts_into_an_operator_return() {
         w.run(500);
         assert!(returned(&w), "{rc:?}: mode {}", w.mode);
         assert!(!w.p.state(w.now).fc_failsafe, "{rc:?}");
-        let l = lease_reply(&mut w);
+        let l = w.lease_reply(Some(0));
         assert_eq!(l.err.as_deref(), Some("failsafe"), "{rc:?}: {l:?}");
         assert_eq!(w.set_modes(copter::GUIDED), 0, "{rc:?}");
     }
@@ -345,10 +331,10 @@ fn an_unrecovered_loss_refuses_the_lease_until_it_speaks() {
     run_with(&mut w, 11_000, &[(PHONE, "android")]);
     act(&mut w, PHONE, "android", "take_control");
     w.run(200);
-    let l = lease_reply(&mut w);
+    let l = w.lease_reply(Some(0));
     assert_eq!(l.err.as_deref(), Some("link_loss_unrecovered"), "{l:?}");
     hb(&mut w, TAB, "mc");
-    let l = lease_reply(&mut w);
+    let l = w.lease_reply(Some(0));
     assert!(l.lease_id.is_some(), "{l:?}");
 }
 

@@ -47,6 +47,14 @@ impl Engine {
                 .iter()
                 .position(|s| !finished(s.id()))
                 .unwrap_or(run.steps.len());
+            // The field and the battery are not the ones of the last
+            // session: an air run passes the preflight again, then goes on.
+            let first = run.idx;
+            let preflight = run.steps.iter().position(|s| s.id() == "preflight");
+            if let Some(at) = preflight.filter(|at| *at < first && first < run.steps.len()) {
+                run.idx = at;
+                run.resume_at = Some(first);
+            }
         }
         self.run = Some(run);
         self.last_abort = None;

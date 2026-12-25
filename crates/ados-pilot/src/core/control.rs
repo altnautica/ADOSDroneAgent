@@ -1,26 +1,29 @@
 //! The 50 Hz control loop: failsafes, owner transitions driven by sticks, and
 //! the setpoint for whoever owns motion.
 
-use ados_protocol::pilot::{
-    AvoidMode, AvoidState, ControlMode, GoalKind, Owner, Sticks, VehicleClass,
-};
+use ados_protocol::pilot::{AvoidState, ControlMode, Owner, Sticks, VehicleClass};
 
-use super::{Out, Pilot, PLAN_PERIOD_MS, STICKS_PERIOD_MS};
-use crate::fc::{heartbeat, MASK_VELOCITY};
+use super::position_check::HOLD_POSITION_UNVERIFIED;
+use super::{Out, Pilot, SwarmGoal, PLAN_PERIOD_MS, STICKS_PERIOD_MS};
+use crate::fc::heartbeat;
 use crate::flows::banner;
 use crate::geo::{self, V2};
 use crate::planner;
 
+mod aircraft_guard;
+mod blind;
 mod brake;
 mod brake_slew;
 mod energy;
 mod failsafes;
-mod goal_brake;
 mod hold_flight;
+mod limiter;
 mod motion_ref;
 mod mover_guard;
 mod obstacle_data;
+mod ordered_return;
 mod plan;
+mod replan;
 mod retreat;
 mod route;
 mod route_home;
@@ -31,12 +34,16 @@ mod subject_guard;
 pub(super) mod supervisor;
 mod trail;
 mod vantage_goal;
+pub(super) use aircraft_guard::beside as aircraft_beside;
 pub use brake::*;
 pub(super) use failsafes::Failsafes;
+use limiter::{finite, NeAsk};
+pub(super) use limiter::{Motion, VerticalGuard};
 pub(super) use motion_ref::MotionRef;
 pub(super) use mover_guard::MoverGuards;
-pub(super) use plan::FollowView;
+pub(super) use plan::{FollowView, GotoHeight};
 pub(super) use retreat::ViewLog;
+use retreat::TURN_LEAD_S;
 #[cfg(test)]
 pub use route::{check_legs, legs_of, Origin};
 pub use route::{route_of, Route, RouteItem, CONFINED_CAP_MPS};
@@ -84,6 +91,19 @@ const BRAKE_SECTORS: usize = 72;
 /// with a position setpoint it asks for the feed-forward plus this times
 /// the distance to the target.
 const FC_POS_GAIN: f32 = 1.0;
+/// `hold_reason` while the attitude is stale.
+pub const HOLD_ATTITUDE_STALE: &str = "attitude-stale";
+/// The hold reasons that last only as long as what they name.
+const PASSING: [&str; 8] = [
+    obstacle_data::HOLD_NO_OBSTACLE_DATA,
+    HOLD_OBSTACLE_CLOSE,
+    HOLD_OBSTACLE_STALE,
+    HOLD_POSITION_UNVERIFIED,
+    HOLD_ATTITUDE_STALE,
+    limiter::HOLD_HEIGHT_UNKNOWN,
+    limiter::HOLD_PERSON_NEAR,
+    limiter::HOLD_AIRCRAFT_NEAR,
+];
 
 fn max_abs(a: [f32; 4]) -> f32 {
     a.iter().fold(0.0f32, |m, v| m.max(v.abs()))
@@ -101,10 +121,10 @@ impl Pilot {
             (now_ms.saturating_sub(t) as f32 / 1000.0).clamp(0.001, 0.1)
         });
         self.last_tick_ms = Some(now_ms);
-        // Set again below only while this tick flies a goal or the sticks;
-        // what the last tick sent stays for the brake's slew.
-        self.prev_command = self.command.take();
+        // Set again below only while this tick flies a goal or the sticks.
+        self.command = None;
         self.stick = None;
+        self.fleet_tick(now_ms);
         if self.fs.timers.heartbeat_due(now_ms) {
             self.mav(heartbeat());
         }
@@ -112,6 +132,8 @@ impl Pilot {
             self.banner = None;
         }
         self.check_take(now_ms, false);
+        self.check_arming(now_ms);
+        self.check_land_start(now_ms);
         if !self.fc.linked(now_ms) {
             return;
         }
@@ -122,6 +144,9 @@ impl Pilot {
         self.airframe.tick(&self.fc, now_ms);
         self.drive_launch(now_ms);
         self.track_touchdown(now_ms);
+        if let (Some(p), Some(g)) = (self.pos_ne(now_ms), self.fc.ground.as_mut()) {
+            g.flown(p);
+        }
         let axes = self.stick_axes();
         if self.owner() == Owner::Tuning {
             self.tuning_axes = axes;
@@ -130,6 +155,9 @@ impl Pilot {
             if !self.settings.pilot.rc_receiver.is_present() {
                 self.failsafes(now_ms);
             }
+            return;
+        }
+        if self.fc.unflown().is_some() {
             return;
         }
         let raw = self.raw_axes();
@@ -187,6 +215,10 @@ impl Pilot {
     /// Every stick takeover re-arms the gate, so the vehicle holds until the
     /// sticks are centred.
     fn stick_transitions(&mut self, axes: [f32; 4], raw: [f32; 4], now_ms: u64) {
+        if self.fc.vehicle_class() == VehicleClass::Vtol {
+            // ArduPlane drops local position targets: sticks never fly one.
+            return;
+        }
         let deflect = max_abs(raw);
         match self.owner() {
             Owner::Skill => {
@@ -203,6 +235,8 @@ impl Pilot {
                     .takeover
                     .update(deflect > TAKEOVER_AXIS, now_ms, TAKEOVER_MS)
                 {
+                    self.note_operator_took(now_ms);
+                    self.launcher.clear();
                     self.revoke("takeover");
                     self.brake_hold(None);
                     self.sessions.arm_gate();
@@ -214,6 +248,8 @@ impl Pilot {
                     .mission_preempt
                     .update(deflect > PREEMPT_AXIS, now_ms, PREEMPT_MS)
                 {
+                    self.note_operator_took(now_ms);
+                    self.launcher.clear();
                     let g = self.family().guided();
                     self.set_mode(g, now_ms);
                     self.set_owner(Owner::Pilot, "stick");
@@ -226,11 +262,15 @@ impl Pilot {
             Owner::Idle | Owner::FcMode
                 if self.fc.armed && self.in_guided() && deflect > PREEMPT_AXIS =>
             {
+                self.note_operator_took(now_ms);
+                self.launcher.clear();
                 self.set_owner(Owner::Pilot, "stick");
                 self.engage_pilot(now_ms);
                 self.sessions.arm_gate();
             }
             Owner::Swarm | Owner::Goto if deflect > PREEMPT_AXIS => {
+                self.note_operator_took(now_ms);
+                self.launcher.clear();
                 self.set_owner(Owner::Pilot, "stick");
                 self.goto = None;
                 self.swarm = None;
@@ -244,113 +284,6 @@ impl Pilot {
         }
     }
 
-    fn replan(&mut self, now_ms: u64) {
-        let Some(pos3) = self.pos(now_ms) else {
-            return;
-        };
-        let pos = [pos3[0], pos3[1]];
-        let margin = self.margin();
-        let goal = match self.owner() {
-            Owner::Skill => self.skill_goal().cloned(),
-            Owner::Goto => self.goto.map(|g| {
-                ados_protocol::pilot::Goal::new(GoalKind::Position, g, self.limits_now(now_ms).v_h)
-            }),
-            _ => None,
-        };
-        let Some(goal) = goal else {
-            self.drop_routes();
-            self.plan = planner::Plan::hold(AvoidState::Clear);
-            return;
-        };
-        if goal.kind == GoalKind::Vantage {
-            self.drop_routes();
-            self.replan_vantage(&goal, pos, margin, now_ms);
-            return;
-        }
-        if self.settings.pilot.avoid == AvoidMode::Off {
-            self.drop_routes();
-            let t = [goal.n, goal.e];
-            self.plan = planner::Plan {
-                state: AvoidState::Off,
-                target: Some(t),
-                goal: Some(t),
-                path: vec![pos, t],
-                min_clearance: None,
-            };
-            return;
-        }
-        match self.obstacle_data_state(now_ms) {
-            Some(AvoidState::Stale) => {
-                self.drop_routes();
-                self.plan = planner::Plan::hold(AvoidState::Stale);
-            }
-            // No obstacle sensor: the goal flies straight, reported as such.
-            Some(s) => {
-                self.drop_routes();
-                let t = [goal.n, goal.e];
-                self.plan = planner::Plan {
-                    state: s,
-                    target: Some(t),
-                    goal: Some(t),
-                    path: vec![pos, t],
-                    min_clearance: None,
-                };
-            }
-            None if self.traj_flies() => {
-                self.held_route.clear();
-                self.replan_traj(&goal, pos3, now_ms);
-            }
-            None => {
-                let speed_mps = self
-                    .fc
-                    .fresh_local(now_ms)
-                    .map_or(0.0, |l| l.vn.hypot(l.ve));
-                let motion = planner::Motion { speed_mps, now_ms };
-                let subject = self.route_keepout(&goal, pos3, margin);
-                let held = &mut self.held_route;
-                self.plan = planner::plan_committed(
-                    &self.obstacles,
-                    &goal,
-                    pos,
-                    margin,
-                    motion,
-                    held,
-                    subject,
-                );
-                // Under avoid `bypass` the trajectory planner runs beside it
-                // for a goto or a skill goal (its route when blocked); else
-                // only with the shadow configured: it is a full search every
-                // replan. Under `brake` a blocked goal stops and holds.
-                let bypass = self.settings.pilot.avoid == AvoidMode::Bypass;
-                if bypass || self.settings.pilot.planner_shadow {
-                    self.shadow_traj(&goal, pos3, now_ms);
-                } else {
-                    self.traj.clear();
-                }
-                // A goto has no detour spots and a skill's may all be shut:
-                // blocked, it follows the trajectory planner's route when
-                // there is one.
-                if bypass && self.plan.state == AvoidState::Blocked {
-                    if let Some(p) = self.goto_route(pos, now_ms) {
-                        self.plan = p;
-                    }
-                }
-            }
-        }
-    }
-
-    /// Drop the routes both planners hold (no goal they plan).
-    fn drop_routes(&mut self) {
-        self.held_route.clear();
-        self.traj.clear();
-    }
-
-    /// How many times the planner changed the route it flies: straight to a
-    /// detour or back, or a detour to another spot ([`planner::Commit`]).
-    pub fn route_switches(&self) -> u32 {
-        self.held_route.switches
-    }
-
     /// Produce this tick's command for the owner.
     fn fly(&mut self, axes: [f32; 4], dt: f32, now_ms: u64) {
         self.setpoint = None;
@@ -360,28 +293,48 @@ impl Pilot {
         if !self.fc.armed || !self.in_guided() {
             return;
         }
-        let Some(pos) = self.pos(now_ms) else { return };
-        let yaw = self.yaw(now_ms);
+        if self.owner() != Owner::Skill && self.owner() != Owner::Goto {
+            self.vertical.no_goal();
+        }
+        if !self.landing {
+            self.vertical.no_landing();
+        }
+        let Some(pos) = self.pos(now_ms) else {
+            if self.landing {
+                self.land_in_place(now_ms);
+            }
+            return;
+        };
         let forward_flight =
             self.fc.vehicle_class() == VehicleClass::Fixedwing || self.fc.vtol_forward();
-        match self.owner() {
-            Owner::Pilot if forward_flight => {
-                let lim =
-                    crate::fixedwing::PlaneLimits::from_params(|n| self.fc.params.get(n).copied());
-                let tx = self.tx();
-                let msgs = self.fw.step(
-                    axes,
-                    self.settings.pilot.profile,
-                    &lim,
-                    self.settings.pilot.min_agl_fw_m,
-                    dt,
-                    now_ms,
-                    &tx,
-                );
-                for m in msgs {
-                    self.mav(m);
-                }
+        if forward_flight {
+            if self.owner() == Owner::Pilot {
+                self.fly_wing(axes, dt, now_ms);
             }
+            return;
+        }
+        if !matches!(
+            self.owner(),
+            Owner::Pilot | Owner::Skill | Owner::Goto | Owner::Swarm
+        ) {
+            return;
+        }
+        let Some(yaw) = self.yaw(now_ms) else {
+            // Which way the sticks, the scans and a held heading point is
+            // unknown: no motion until the attitude is heard again.
+            if self.landing {
+                self.land_in_place(now_ms);
+                return;
+            }
+            self.passing_hold(Some(HOLD_ATTITUDE_STALE));
+            self.cap_flown([0.0; 2], now_ms);
+            self.send_stop(now_ms);
+            return;
+        };
+        self.mover_guards(now_ms);
+        match self.owner() {
+            // The climb a return begins with: no sticks fly it.
+            Owner::Pilot if self.sup.climb.is_some() => self.fly_climb(dt, now_ms),
             // The operator's sticks fly the stick limits; the pilot's own
             // holds and landing, with no stick session, the profile's.
             Owner::Pilot if self.sessions.owner.is_some() => {
@@ -390,28 +343,83 @@ impl Pilot {
             Owner::Pilot => self.fly_hold(axes, pos, yaw, dt, now_ms),
             Owner::Skill | Owner::Goto => self.fly_plan(pos, yaw, dt, stale_hold, now_ms),
             // Unknown obstacles: the swarm goal is not flown; the pilot holds.
-            Owner::Swarm if self.obstacle_data_stale(now_ms) => {
+            _ if self.obstacle_data_stale(now_ms) => {
                 self.brake_hold(Some(HOLD_OBSTACLE_STALE));
             }
-            Owner::Swarm => match self.swarm {
+            _ => match self.swarm {
                 Some(g) if now_ms.saturating_sub(g.at_ms) <= SWARM_STALE_MS => {
-                    // The ramp first, then the brake: the brake's cut flies
-                    // at once.
-                    let want = self.cap_ramp([g.vel[0], g.vel[1]], now_ms);
-                    let v = self.brake_limit(pos, want, now_ms);
-                    self.cap_flown(v, now_ms);
-                    let m = self.tx().setpoint(
-                        MASK_VELOCITY,
-                        [0.0; 3],
-                        [v[0], v[1], g.vel[2]],
-                        0.0,
-                        0.0,
-                    );
-                    self.mav(m);
+                    self.fly_swarm(g, dt, now_ms);
                 }
                 _ => self.brake_hold(None),
             },
-            _ => {}
+        }
+    }
+
+    /// The operator's sticks on a plane, or a VTOL in forward flight.
+    fn fly_wing(&mut self, axes: [f32; 4], dt: f32, now_ms: u64) {
+        let lim = crate::fixedwing::PlaneLimits::from_params(|n| self.fc.params.get(n).copied());
+        let tx = self.tx();
+        let msgs = self.fw.step(
+            axes,
+            self.settings.pilot.profile,
+            &lim,
+            self.settings.pilot.min_agl_fw_m,
+            dt,
+            now_ms,
+            &tx,
+        );
+        for m in msgs {
+            self.mav(m);
+        }
+    }
+
+    /// A swarm goal's velocity, inside every limit any owner flies in.
+    fn fly_swarm(&mut self, g: SwarmGoal, dt: f32, now_ms: u64) {
+        let lim = self.limits_now(now_ms);
+        // The ramp first, then the limiter: its cut flies at once.
+        let asked = geo::clamp_len(finite([g.vel[0], g.vel[1]]), lim.v_h);
+        let ask = NeAsk {
+            v: self.cap_ramp(asked, now_ms),
+            v_cap: lim.v_h,
+            subject: None,
+            a_up: lim.a_h,
+            dt,
+        };
+        let out = self.limit_ne(&ask, now_ms);
+        self.cap_flown(out.v, now_ms);
+        if out.cut {
+            self.note_avoid(asked, out.v);
+        }
+        let b = self.vertical_bounds(lim.v_up, lim.v_down, None, true, now_ms);
+        let vd = if g.vel[2].is_finite() { g.vel[2] } else { 0.0 };
+        self.passing_hold(b.held.filter(|_| vd > 0.0));
+        let v = [out.v[0], out.v[1], vd.clamp(-b.up, b.down)];
+        let yaw_rate = self
+            .pos_ne(now_ms)
+            .zip(self.yaw(now_ms))
+            .and_then(|(p, yaw)| Some(geo::wrap_pi(self.guard_turn(p, yaw, now_ms)? - yaw)))
+            .map_or(0.0, |turn| turn / TURN_LEAD_S);
+        self.send(Motion::Velocity { v, yaw_rate }, now_ms);
+    }
+
+    /// `hold_reason` for a condition that holds the vehicle while it lasts
+    /// ([`PASSING`]). Cleared, it goes back to what a supervisor hold is
+    /// about (a stall waiting for the operator still holds), else to none.
+    fn passing_hold(&mut self, reason: Option<&'static str>) {
+        if let Some(r) = reason {
+            self.hold_reason = Some(r.into());
+            return;
+        }
+        let passing = |r: &str| PASSING.contains(&r);
+        if self.hold_reason.as_deref().is_some_and(passing) {
+            self.hold_reason = self
+                .sup
+                .hold
+                .as_ref()
+                .filter(|_| self.supervised().is_some())
+                .map(|h| h.reason)
+                .filter(|r| !passing(r))
+                .map(Into::into);
         }
     }
 }

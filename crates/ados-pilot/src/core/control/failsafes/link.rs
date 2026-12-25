@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::{FailsafeAction, Failsafes};
 use crate::config::LinkLossAction;
+use crate::core::setup_lift::Ask;
 use crate::core::Pilot;
 use crate::flows::banner;
 
@@ -18,7 +19,7 @@ pub(in crate::core) struct Inputs {
     pub airborne: bool,
     /// An RC transmitter is declared (`pilot.rc_receiver`).
     pub rc_present: bool,
-    /// The pilot routes a blocked return home itself.
+    /// The pilot flies the vehicle home itself ([`Pilot::flies_home`]).
     pub routed: bool,
     /// The pilot lands the vehicle.
     pub landing: bool,
@@ -63,11 +64,15 @@ impl Failsafes {
                 && !i.fc_returns_or_lands
                 && self.timers.instances.lost(now_ms, window).is_some()
         };
-        lost.then_some(match i.link_loss_action {
-            LinkLossAction::Rth => FailsafeAction::Rth("link_loss"),
-            LinkLossAction::Land => FailsafeAction::Land,
-            LinkLossAction::Hold => FailsafeAction::Hold,
-        })
+        lost.then_some(action_of(i.link_loss_action))
+    }
+}
+
+fn action_of(a: LinkLossAction) -> FailsafeAction {
+    match a {
+        LinkLossAction::Rth => FailsafeAction::Rth("link_loss"),
+        LinkLossAction::Land => FailsafeAction::Land,
+        LinkLossAction::Hold => FailsafeAction::Hold,
     }
 }
 
@@ -76,11 +81,13 @@ impl Pilot {
     fn failsafe_inputs(&self) -> Inputs {
         Inputs {
             owner: self.owner(),
-            session: self.sessions.owner.is_some(),
+            // The climb a return begins with needs no sticks: losing them
+            // never stops it.
+            session: self.sessions.owner.is_some() && self.sup.climb.is_none(),
             // The FC's own landed state: a touchdown never holds a failsafe back.
             airborne: self.fc.armed && !self.fc.landed(),
             rc_present: self.settings.pilot.rc_receiver.is_present(),
-            routed: self.sup.routed.is_some(),
+            routed: self.flies_home(),
             landing: self.landing,
             fc_returns_or_lands: self.fc_returns_or_lands(),
             link_window_ms: u64::from(self.settings.pilot.link_loss_s) * 1000,
@@ -89,6 +96,10 @@ impl Pilot {
     }
 
     pub(in crate::core::control) fn failsafes(&mut self, now_ms: u64) {
+        if self.fc.unflown().is_some() {
+            // Its mode numbers are not the ones a failsafe would command.
+            return;
+        }
         self.watch_rc(now_ms);
         let inputs = self.failsafe_inputs();
         // Controller lost: the sticks ask nothing, so the reference brakes
@@ -106,13 +117,13 @@ impl Pilot {
     }
 
     /// The FC flies a failsafe of its own, or a return or a landing, or the
-    /// pilot routes a blocked return home: with no RC transmitter, link loss
+    /// pilot flies the vehicle home itself: with no RC transmitter, link loss
     /// leaves it alone (a critical-battery Land is never turned into a
     /// return), and no skill takes the vehicle back from it.
     pub(in crate::core) fn fc_returns_or_lands(&self) -> bool {
         let fam = self.family();
         let mode = self.fc.custom_mode;
-        self.fc_failsafe || fam.is_rtl(mode) || fam.is_land(mode) || self.sup.routed.is_some()
+        self.fc_failsafe || fam.is_rtl(mode) || fam.is_land(mode) || self.flies_home()
     }
 
     fn link_loss_action(&mut self, action: FailsafeAction, now_ms: u64) {
@@ -128,10 +139,20 @@ impl Pilot {
             now_ms,
         ));
         // A tuning flight ends first, as for the operator's own safety
-        // actions.
+        // actions; a setup take-off still on the ground is the wizard's to
+        // stop.
         if self.owner() == Owner::Tuning {
+            if self.stop_setup_lift(Ask::LinkLoss) {
+                return;
+            }
             self.exit_tuning(now_ms);
         }
         let _ = self.apply_failsafe(action, now_ms);
+    }
+
+    /// The configured link-loss action, for a loss that stopped the wizard's
+    /// lift-off too late to keep it on the ground: the watch fires once.
+    pub(in crate::core) fn fly_link_loss(&mut self, now_ms: u64) -> Result<(), String> {
+        self.apply_failsafe(action_of(self.settings.pilot.link_loss_action), now_ms)
     }
 }

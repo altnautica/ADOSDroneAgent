@@ -365,6 +365,7 @@ fn skill_and_swarm_yield_to_a_ground_station_reposition_outside_ados() {
     assert!(ok(&w.action("control_mode:fc_manual")));
     assert!(ok(&w.action("take_control")));
     w.run(100);
+    assert!(ok(&w.action("swarm_resume")));
     let swarm = |w: &mut World| {
         w.req(Request::SwarmGoal {
             vn: 1.0,

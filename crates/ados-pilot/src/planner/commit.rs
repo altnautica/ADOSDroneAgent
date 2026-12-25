@@ -21,7 +21,7 @@
 use ados_protocol::pilot::{AvoidState, Goal};
 
 use super::{
-    clearance, detour, direct, segment_clear, Bars, Choose, Keepout, Plan, Spot, ROUTE_ROOM_M,
+    clearance, detour, direct, segment_clear, Bars, Bounds, Choose, Plan, Spot, ROUTE_ROOM_M,
 };
 use crate::geo::{self, V2};
 use crate::obstacles::{Grid, Obstacles};
@@ -151,10 +151,11 @@ impl Commit {
 /// Plan one goal from `from`, holding the route in `held` from one replan to
 /// the next ([`Commit`]): keep the goal when the straight way to it is clear,
 /// otherwise route to the cheapest reachable detour candidate on the skill's
-/// ring with A* over the clearance grid; a held detour stays held, and a
-/// route the vehicle crawls along (`motion`) is chosen again, as the module
-/// describes. Every route, the straight way included, keeps its margin from
-/// the `subject`'s disk too.
+/// ring over the clearance grid; a held detour stays held, and a route the
+/// vehicle crawls along (`motion`) is chosen again, as the module describes.
+/// Every route, the straight way included, keeps its margin from the
+/// subject's disk too, and stays inside the geofence (`bounds`; the goal's
+/// own point is taken to be inside it).
 pub fn plan_committed(
     obs: &Obstacles,
     goal: &Goal,
@@ -162,9 +163,9 @@ pub fn plan_committed(
     margin: f32,
     motion: Motion,
     held: &mut Commit,
-    subject: Option<Keepout>,
+    bounds: Bounds,
 ) -> Plan {
-    let plan = plan_held(obs, goal, from, margin, motion.now_ms, held, subject);
+    let plan = plan_held(obs, goal, from, margin, motion.now_ms, held, bounds);
     let far = geo::dist(from, [goal.n, goal.e]) > STALL_FAR_M;
     let crawling = plan.state != AvoidState::Blocked && far && motion.speed_mps < STALL_MPS;
     held.stalled = if crawling {
@@ -183,7 +184,7 @@ pub fn plan_committed(
     if let Some((spot, _)) = held.detour {
         held.detour = Some((spot, [f32::INFINITY; 2]));
     }
-    plan_held(obs, goal, from, margin, motion.now_ms, held, subject)
+    plan_held(obs, goal, from, margin, motion.now_ms, held, bounds)
 }
 
 fn plan_held(
@@ -193,15 +194,17 @@ fn plan_held(
     margin: f32,
     now_ms: u64,
     held: &mut Commit,
-    subject: Option<Keepout>,
+    bounds: Bounds,
 ) -> Plan {
     let grid = &obs.grid;
     let target = [goal.n, goal.e];
     let gc = clearance(grid, target);
     let narrows = held.narrows(grid, from, margin, now_ms);
+    let subject = bounds.subject;
     let bars = Bars {
         narrows: narrows.as_ref(),
         subject,
+        fence: bounds.fence,
     };
     let narrows = narrows.as_ref();
     // The straight way, and the same with the stall's narrows kept out of.

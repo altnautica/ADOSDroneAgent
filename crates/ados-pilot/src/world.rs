@@ -6,10 +6,13 @@
 //! ([`crate::core::Pilot::on_voxmap`]), which swaps it in here: the control
 //! loop never copies a map, the core stays pure, and the in-process
 //! simulation hands it maps the same way. A map is used only while it is
-//! live: a whole seqlock copy, tied to the local frame, and its `seq`
-//! advanced within [`STALE_MS`] on the pilot's own clock. The writer's
-//! `stamp_ns` is ADOS time of another process and is never compared with
-//! the pilot's clock.
+//! live: a whole seqlock copy, tied to the local frame, whose `seq` and
+//! `stamp_ns` (the newest sensor data in it) both advanced within
+//! [`STALE_MS`] on the pilot's own clock. The writer publishes on a timer
+//! with its last body pose, so a map whose sensors stopped keeps a fresh
+//! `seq`; only its stamp shows it froze. The stamp is ADOS time of another
+//! process and is compared only with the stamp held, never with the pilot's
+//! clock.
 //!
 //! Frames: Navigation's map frame and the FC's local NED are both
 //! north-aligned, so they differ by a translation, taken on every new
@@ -30,8 +33,8 @@ pub use source::navigation_map;
 pub use source::{navigation_feed, VoxFeed};
 
 use ados_protocol::pilot::SensingTier;
-// A map whose `seq` has not advanced for longer than this (pilot clock) is
-// stale: the pilot flies the planar path.
+// A map whose `seq` or `stamp_ns` has not advanced for longer than this
+// (pilot clock) is stale: the pilot flies the planar path.
 use ados_protocol::voxmap::STALE_MS;
 use ados_protocol::voxmap::{VoxSnapshot, VoxTier};
 
@@ -75,10 +78,13 @@ pub struct VoxWorld {
 
 impl VoxWorld {
     /// Take a new publication at `now_ms`, `local` the vehicle's local NED
-    /// position now. A snapshot that is not whole, is malformed, or repeats
-    /// the `seq` held is refused (`false`, `snap` untouched). A taken one is
-    /// swapped in, not copied: `snap` comes back holding the previous map's
-    /// buffers for the caller to reuse.
+    /// position now. A snapshot that is not whole, is malformed, repeats the
+    /// `seq` held, or carries the sensor data held already (the same
+    /// `stamp_ns`: a frozen map re-published with a stale body pose, which
+    /// tied to the vehicle now would carry its obstacles along) is refused
+    /// (`false`, `snap` untouched). A taken one is swapped in, not copied:
+    /// `snap` comes back holding the previous map's buffers for the caller
+    /// to reuse.
     pub fn offer(&mut self, snap: &mut VoxSnapshot, local: Option<[f32; 3]>, now_ms: u64) -> bool {
         let m = &snap.meta;
         let n = m.voxel_count();
@@ -88,7 +94,9 @@ impl VoxWorld {
             && m.map_from_body.iter().all(|v| v.is_finite())
             && snap.occupancy.len() == n
             && snap.esdf_dm.len() == n;
-        if !sane || (self.snap.valid && snap.seq == self.snap.seq) {
+        let stale = self.snap.valid
+            && (snap.seq == self.snap.seq || snap.meta.stamp_ns == self.snap.meta.stamp_ns);
+        if !sane || stale {
             return false;
         }
         std::mem::swap(&mut self.snap, snap);

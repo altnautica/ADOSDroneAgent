@@ -7,6 +7,7 @@
 #[cfg(unix)]
 use std::time::Duration;
 
+use ados_protocol::camera_pose::CameraPose;
 #[cfg(unix)]
 use ados_protocol::pilot::MoverKind;
 use ados_protocol::vision_rpc::owned_model_id;
@@ -111,4 +112,88 @@ fn a_plugins_batch_places_nothing() {
     assert!(placed(TOPIC_DETECTION, &batch).is_empty());
     batch.as_object_mut().unwrap().remove("model_id");
     assert!(placed(TOPIC_DETECTION, &batch).is_empty());
+}
+
+/// The host's CLOCK_MONOTONIC in the tests below, ms.
+const MONO_MS: u64 = 1_000_000;
+
+fn mono() -> u64 {
+    MONO_MS * 1_000_000
+}
+
+/// The batch as a real camera sends it (no simulation stamp, `ts_ms` on
+/// the host clock `age_ms` before now), arriving after the vehicle moved
+/// 3 m north from where it was at the frame.
+fn real_after_move(age_ms: u64, batch: &Value) -> (World, Vec<Mover>) {
+    let mut batch = batch.clone();
+    batch.as_object_mut().unwrap().remove("ts_sensor_ms");
+    batch["ts_ms"] = (MONO_MS - age_ms).into();
+    let mut w = World::new();
+    w.p.mono_ns = mono;
+    w.now = TAKEN_MS - 400;
+    w.yaw = YAW;
+    w.airborne_at(crate::modes::copter::GUIDED, AT);
+    w.agl = Some(3.65);
+    w.run(400);
+    w.pos[0] += 3.0;
+    w.run(500);
+    w.p.on_feed(TOPIC_DETECTION, &batch, w.now);
+    let people = w.p.obstacles.movers.list(w.now).copied().collect();
+    (w, people)
+}
+
+fn camera_item(w: &World) -> Option<ados_protocol::pilot::Readiness> {
+    w.p.readiness(w.now)
+        .into_iter()
+        .find(|r| r.id == "camera_persons")
+}
+
+#[test]
+fn a_real_cameras_box_is_placed_from_the_pose_at_its_capture() {
+    let batch: Value = serde_json::from_str(BATCH).unwrap();
+    let (w, people) = real_after_move(500, &batch);
+    assert_eq!(people.len(), 1, "{people:?}");
+    let off = geo::sub(people[0].ne, [AT[0], AT[1]]);
+    let bearing = geo::wrap_pi(geo::atan2(off[1], off[0]) - YAW);
+    assert!(bearing.abs() < 0.05, "placed from the pose then: {bearing}");
+    assert!(camera_item(&w).is_some_and(|r| r.ok));
+    // Older than the pose trail: nothing, never the pose now.
+    let (_, people) = real_after_move(1_500, &batch);
+    assert!(people.is_empty(), "{people:?}");
+}
+
+/// `batch` with its camera's pose changed by `f`.
+fn with_pose(batch: &Value, f: impl FnOnce(&mut CameraPose)) -> Value {
+    let mut pose = crate::obstacles::pose_of(batch).expect("the fixture's camera pose");
+    f(&mut pose);
+    let mut batch = batch.clone();
+    batch["camera_pose"] = serde_json::to_value(pose).unwrap();
+    batch
+}
+
+#[test]
+fn a_gimbal_camera_places_its_boxes_and_one_gone_silent_none() {
+    let batch: Value = serde_json::from_str(BATCH).unwrap();
+    let gimbal = with_pose(&batch, |p| {
+        p.gimbal = true;
+        p.stabilised = true;
+    });
+    let (w, people) = real_after_move(500, &gimbal);
+    assert_eq!(people.len(), 1, "{people:?}");
+    assert!(camera_item(&w).is_some_and(|r| r.ok));
+    let silent = with_pose(&gimbal, |p| p.pitch_deg = None);
+    let (w, people) = real_after_move(500, &silent);
+    assert!(people.is_empty(), "{people:?}");
+    let item = camera_item(&w).expect("the checklist says why");
+    assert!(!item.ok && item.msg.contains("points"), "{item:?}");
+}
+
+#[test]
+fn an_uncalibrated_camera_places_nothing_and_says_so() {
+    let batch: Value = serde_json::from_str(BATCH).unwrap();
+    let bare = with_pose(&batch, |p| p.calibrated = false);
+    let (w, people) = real_after_move(500, &bare);
+    assert!(people.is_empty(), "{people:?}");
+    let item = camera_item(&w).expect("the checklist says why");
+    assert!(!item.ok && item.msg.contains("not calibrated"), "{item:?}");
 }

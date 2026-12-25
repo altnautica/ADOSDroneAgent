@@ -13,7 +13,7 @@ use std::f32::consts::TAU;
 
 use ados_planning::{Cell, PlanarQuery};
 
-use super::Keepout;
+use super::{fenced, Fence, Keepout};
 use crate::geo::{self, V2};
 use crate::obstacles::{Grid, Mover, Obstacles, CELL_M, GRID_N};
 use crate::world::VoxWorld;
@@ -93,6 +93,8 @@ pub struct PlanMap<'a> {
     pub own: Option<V2>,
     /// The subject's disk ([`Keepout`]), occupied like an obstacle.
     pub subject: Option<Keepout>,
+    /// Space outside the geofence is occupied.
+    pub fence: Option<Fence>,
     /// The movers kept clear of where they will be at a plan's own time
     /// ([`super::keep`]); their sweeps are already in the grid.
     pub movers: &'a [Mover],
@@ -104,7 +106,7 @@ impl PlanMap<'_> {
     /// flight height ([`SEEN_SLAB_STEPS`]), as a sensor's rays cross the
     /// flight height at a slant; on the ranges, a cell short of its
     /// bearing's).
-    fn seen_free(&self, p: V2) -> bool {
+    pub(super) fn seen_free(&self, p: V2) -> bool {
         if let Some(o) = self.own {
             if geo::dist(o, p) <= OWN_M
                 || self
@@ -142,6 +144,7 @@ impl PlanarQuery for PlanMap<'_> {
         match self.grid.cell(p) {
             None => Cell::Unknown,
             Some((i, j)) if self.grid.occupied(i, j) => Cell::Occupied,
+            Some(_) if fenced(self.fence, p, CELL_M) => Cell::Occupied,
             Some(_) if self.subject.is_some_and(|k| k.clearance(p) <= 0.0) => Cell::Occupied,
             Some(_) if self.seen_free(p) => Cell::Free,
             Some(_) => Cell::Unknown,
@@ -180,6 +183,7 @@ mod tests {
             seen: Seen::Ranges(&seen),
             own: None,
             subject: None,
+            fence: None,
             movers: &[],
         };
         assert_eq!(m.state([2.0, 0.0]), Cell::Free);
@@ -202,6 +206,7 @@ mod tests {
             seen: Seen::Ranges(&seen),
             own: None,
             subject: Keepout::new([4.0, 0.0], 2.3, 0.5, [0.0, 0.0]),
+            fence: None,
             movers: &[],
         };
         assert_eq!(m.state([4.0, 1.0]), Cell::Occupied);

@@ -3,9 +3,12 @@
 //! deterministic (time is passed in), so every C2/C10 rule is unit-tested
 //! without sockets.
 
+mod action_log;
 mod actions;
+mod arming;
 mod control;
 mod events;
+mod fleet;
 mod nav_cap;
 mod no_rc;
 mod operator;
@@ -14,12 +17,15 @@ mod pos_reset;
 mod position_check;
 mod requests;
 mod scan_attitude;
+mod setup_lift;
 mod state;
 mod subject_feed;
 mod take;
 mod touchdown;
 mod trace;
 mod world_feed;
+pub(crate) use actions::sets_option;
+pub use fleet::SwarmGoal;
 pub(crate) use trace::limit;
 pub use trace::{ShadowCmd, SHADOW_MAX_AGE_MS};
 
@@ -31,7 +37,7 @@ use ados_protocol::pilot::{
 };
 
 use crate::authority::Authority;
-use crate::config::Settings;
+use crate::config::{HeightRef, Settings};
 use crate::fc::{FcState, Tx};
 use crate::fixedwing::Fixedwing;
 use crate::flows::{HoldDetector, Sessions};
@@ -82,14 +88,6 @@ pub enum Reply {
     Action(ActionResult),
     /// Answered later by [`Out::Answer`] with this token.
     Deferred(u64),
-}
-
-/// A swarm velocity goal.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SwarmGoal {
-    pub vel: [f32; 3],
-    pub yaw: Option<f32>,
-    pub at_ms: u64,
 }
 
 pub struct Pilot {
@@ -153,7 +151,11 @@ pub struct Pilot {
     banner: Option<Banner>,
     hold_reason: Option<String>,
     goto: Option<[f32; 3]>,
+    /// The height the goto flies at, leg by leg ([`control::GotoHeight`]).
+    goto_height: Option<control::GotoHeight>,
     swarm: Option<SwarmGoal>,
+    /// The swarm's other aircraft and this node's place in it ([`fleet`]).
+    fleet: fleet::Fleet,
     mission: Option<Mission>,
     mission_paused: bool,
     own_mode: Option<(u32, u64)>,
@@ -177,6 +179,12 @@ pub struct Pilot {
     /// change. `None` while `fc_failsafe` is false.
     failsafe_cause: Option<&'static str>,
     take: take::Take,
+    /// The operator's kill, arm or disarm waiting on the FC.
+    arming: arming::Arming,
+    /// The operator actions received lately, by id.
+    recent: action_log::ActionLog,
+    /// The last [`Reply::Deferred`] token given out.
+    reply_token: u64,
     /// The proximity brake and no-progress rule over FC-flown missions and
     /// returns, and the return's land fallback.
     sup: control::Supervisor,
@@ -194,11 +202,11 @@ pub struct Pilot {
     /// This tick's command of a skill goal or a goto ([`trace`]); `None`
     /// on a tick that flew none.
     command: Option<trace::Tick>,
-    /// The previous tick's [`Pilot::command`]: what was sent last.
-    prev_command: Option<trace::Tick>,
-    /// The obstacle brake's last slewed answer and when
-    /// ([`control::brake_slew`]).
-    brake_sent: Option<([f32; 2], u64)>,
+    /// The horizontal velocity last sent and when: what the limiter slews
+    /// from ([`control`]'s `limiter`).
+    sent_ne: Option<(V2, u64)>,
+    /// The vertical guard's memory ([`control::VerticalGuard`]).
+    vertical: control::VerticalGuard,
     /// This tick's stick command ([`trace`]); `None` on a tick the
     /// operator's sticks did not fly.
     stick: Option<trace::StickTick>,
@@ -233,6 +241,16 @@ pub struct Pilot {
     flow_check: position_check::FlowCheck,
     /// Navigation's last `plugin.navigation.state` ([`position_check`]).
     extnav: Option<position_check::ExtNav>,
+    /// When the operator last took the vehicle from autonomy (Pause, Land,
+    /// Return, Take control, the sticks, an FC mode they commanded): autonomy
+    /// started before then does not get it back. Cleared on disarm.
+    operator_took_ms: Option<u64>,
+    /// The operator gave the vehicle back to the swarm (`swarm_resume`) since
+    /// they last took it. Cleared on disarm.
+    swarm_resumed: bool,
+    /// Redirected ground-station repositions are refused: the operator
+    /// paused, landed or returned since, until their next other action.
+    reposition_held: bool,
     last_tick_ms: Option<u64>,
     /// Setup engine verdict: `None` unknown (no item), `Some(None)` complete,
     /// `Some(Some(need))` incomplete, with the step that settles it.
@@ -242,6 +260,14 @@ pub struct Pilot {
     /// The setup-strings key of the air wizard's last non-operator abort,
     /// published while the setup engine still shows it.
     pub setup_abort: Option<String>,
+    /// The setup wizard's take-off while it is still on the ground
+    /// ([`setup_lift`]).
+    pub setup_lift: setup_lift::SetupLift,
+    /// The FC's mission has a landing sequence.
+    land_sequence: bool,
+    /// When the FC was asked to start the mission's landing sequence, until
+    /// it answers ([`actions`]' `land`).
+    land_start_ms: Option<u64>,
     /// Unix time, ms, at ADOS time 0 (`ados_time::unix_epoch_ms`; the run's
     /// epoch on sim), added to an ADOS time for a published absolute time.
     /// 0 until the clock has a time.
@@ -290,7 +316,9 @@ impl Pilot {
             banner: None,
             hold_reason: None,
             goto: None,
+            goto_height: None,
             swarm: None,
+            fleet: Default::default(),
             mission: None,
             mission_paused: false,
             own_mode: None,
@@ -301,6 +329,9 @@ impl Pilot {
             fc_failsafe: false,
             failsafe_cause: None,
             take: take::Take::default(),
+            arming: arming::Arming::default(),
+            recent: action_log::ActionLog::default(),
+            reply_token: 0,
             sup: control::Supervisor::default(),
             route: control::Route::default(),
             view: ViewDemand::default(),
@@ -311,8 +342,8 @@ impl Pilot {
             param_asked_ms: HashMap::new(),
             setpoint: None,
             command: None,
-            prev_command: None,
-            brake_sent: None,
+            sent_ne: None,
+            vertical: Default::default(),
             stick: None,
             latch: trace::Latch::default(),
             shadow: None,
@@ -326,10 +357,16 @@ impl Pilot {
             cap_vel: None,
             flow_check: Default::default(),
             extnav: None,
+            operator_took_ms: None,
+            swarm_resumed: false,
+            reposition_held: false,
             last_tick_ms: None,
             setup_needed: None,
             setup_step: None,
             setup_abort: None,
+            setup_lift: Default::default(),
+            land_sequence: false,
+            land_start_ms: None,
             epoch_offset_ms: 0,
             sim_speed: None,
             tuning_axes: [0.0; 4],
@@ -354,7 +391,7 @@ impl Pilot {
     }
 
     fn family(&self) -> Family {
-        Family::from_class(self.fc.vehicle_class())
+        self.fc.family()
     }
 
     fn mav(&mut self, m: MavMessage) {
@@ -379,6 +416,10 @@ impl Pilot {
 
     fn set_owner(&mut self, owner: Owner, reason: &str) {
         self.fc_hold = None;
+        if owner != Owner::Pilot {
+            self.landing = false;
+            self.sup.climb = None;
+        }
         if let Some(r) = self.auth.set_owner(owner, reason) {
             self.out.push(Out::Revoked(r));
         }
@@ -388,6 +429,12 @@ impl Pilot {
         if let Some(r) = self.auth.revoke(reason) {
             self.out.push(Out::Revoked(r));
         }
+    }
+
+    /// The operator took the vehicle at `now_ms`.
+    pub(crate) fn note_operator_took(&mut self, now_ms: u64) {
+        self.operator_took_ms = Some(now_ms);
+        self.swarm_resumed = false;
     }
 
     fn mode_is_ours(&self, mode: u32, now_ms: u64) -> bool {
@@ -407,18 +454,23 @@ impl Pilot {
         self.pos(now_ms).map(|p| [p[0], p[1]])
     }
 
-    fn yaw(&self, now_ms: u64) -> f32 {
-        self.fc.fresh_attitude(now_ms).map(|a| a.yaw).unwrap_or(0.0)
+    /// The heading, radians; `None` while the attitude is stale.
+    fn yaw(&self, now_ms: u64) -> Option<f32> {
+        self.fc.fresh_attitude(now_ms).map(|a| a.yaw)
     }
 
-    /// Height above ground per `pilot.height_ref`.
+    /// Height above ground per `pilot.height_ref` ([`FcState::height`]).
     pub fn agl(&self, now_ms: u64) -> Option<f32> {
-        if self.settings.pilot.height_ref == crate::config::HeightRef::Agl {
-            if let Some(a) = self.fc.rangefinder_agl(now_ms) {
-                return Some(a);
-            }
+        match self.settings.pilot.height_ref {
+            HeightRef::Agl => self.fc.height(now_ms).map(|h| h.0),
+            HeightRef::Ekf => self.fc.ekf_height(now_ms),
         }
-        self.fc.ekf_height(now_ms)
+    }
+
+    /// The height above ground is no longer known well enough to descend on:
+    /// the ground was last measured too far back.
+    fn height_unknown(&self, now_ms: u64) -> bool {
+        self.settings.pilot.height_ref == HeightRef::Agl && self.fc.ground_lost(now_ms)
     }
 
     /// The obstacle margin flown: a skill goal's own, else the configured

@@ -1,3 +1,4 @@
+use ados_protocol::camera_pose::CameraPose;
 use serde_json::json;
 
 use super::*;
@@ -53,7 +54,11 @@ fn a_camera_track_is_a_mover_of_its_class_predicted_on_its_velocity() {
         ]})
     };
     for k in 0..=10u64 {
-        m.ingest_detections(&batch(0.14 * k as f32), None, 1000 + 100 * k);
+        m.ingest_detections(
+            &batch(0.14 * k as f32),
+            Err(BoxPlace::NoPose),
+            1000 + 100 * k,
+        );
     }
     let l = list(&m, 2000);
     assert_eq!(l.len(), 1, "{l:?}");
@@ -180,7 +185,11 @@ fn the_subject_is_never_guarded() {
         ]})
     };
     for k in 0..=5u64 {
-        m.ingest_detections(&batch(0.14 * k as f32), None, 1000 + 100 * k);
+        m.ingest_detections(
+            &batch(0.14 * k as f32),
+            Err(BoxPlace::NoPose),
+            1000 + 100 * k,
+        );
     }
     let ids = |m: &Movers| {
         let mut v: Vec<_> = m.guarded(1500).map(|x| x.ne[0]).collect();
@@ -233,6 +242,7 @@ fn the_sweep_marks_the_grid_and_leaves_the_vehicle_its_margin() {
             vel: [0.0, 1.4],
             sigma_m: 0.3,
             seen_ms: 1000,
+            hard_m: 0.0,
         },
         ext: Some((1, 1)),
         first: [6.0, -4.0],
@@ -269,8 +279,8 @@ fn pixel(rel: [f32; 3]) -> [f32; 2] {
 fn box_batch(label: &str, head: [f32; 3], feet: [f32; 3]) -> serde_json::Value {
     let (h, f) = (pixel(head), pixel(feet));
     let bottom = f[1].min(720.0);
-    json!({"v": 4, "model_id": "person", "camera_id": "main", "hfov_deg": 87.0,
-        "mount_pitch_deg": -15.0,
+    json!({"v": 4, "model_id": "person", "camera_id": "main",
+        "camera_pose": CameraPose::fixed("main", 1, -15.0, 87.0),
         "frame_width": 1280, "frame_height": 720, "detections": [
         {"class_label": label, "confidence": 0.8, "track_id": 3, "track_state": "confirmed",
          "bbox": {"x": h[0] - 20.0, "y": h[1], "width": 40.0, "height": bottom - h[1]}}]})
@@ -278,7 +288,7 @@ fn box_batch(label: &str, head: [f32; 3], feet: [f32; 3]) -> serde_json::Value {
 
 #[test]
 fn a_person_box_without_a_world_position_is_placed_from_the_camera() {
-    let from = Some(CameraFrom {
+    let from = Ok(CameraFrom {
         ned: [0.0, 0.0, -4.0],
         att: [0.0, 0.0, 0.0],
         agl: 4.0,
@@ -302,15 +312,74 @@ fn a_person_box_without_a_world_position_is_placed_from_the_camera() {
     let mut m = Movers::default();
     m.ingest_detections(
         &box_batch("person", [8.0, 3.0, 2.25], [8.0, 3.0, 4.0]),
-        None,
+        Err(BoxPlace::NoPose),
         1000,
     );
     assert!(list(&m, 1000).is_empty());
 }
 
 #[test]
+fn a_box_is_placed_only_with_the_cameras_pose_at_the_frame() {
+    let at = CameraFrom {
+        ned: [0.0, 0.0, -4.0],
+        att: [0.0, 0.0, 0.0],
+        agl: 4.0,
+    };
+    let b = box_batch("person", [8.0, 3.0, 2.25], [8.0, 3.0, 4.0]);
+    let with = |f: &dyn Fn(&mut CameraPose)| {
+        let mut p = CameraPose::fixed("main", 1, -15.0, 87.0);
+        f(&mut p);
+        let mut b = b.clone();
+        b["camera_pose"] = serde_json::to_value(p).unwrap();
+        b
+    };
+    let mut bare = b.clone();
+    bare.as_object_mut().unwrap().remove("camera_pose");
+    let uncalibrated = with(&|p| p.calibrated = false);
+    let gimbal_silent = with(&|p| p.pitch_deg = None);
+    let down = with(&|p| p.pitch_deg = Some(-80.0));
+    for (batch, from, want) in [
+        (&b, Ok(at), BoxPlace::On),
+        (&b, Err(BoxPlace::NoPose), BoxPlace::NoPose),
+        (&bare, Ok(at), BoxPlace::NoCameraPose),
+        (&gimbal_silent, Ok(at), BoxPlace::NoCameraPose),
+        (&uncalibrated, Ok(at), BoxPlace::NoGeometry),
+        (&down, Ok(at), BoxPlace::LooksDown),
+    ] {
+        let mut m = Movers::default();
+        m.ingest_detections(batch, from, 1000);
+        assert_eq!(m.box_place, Some((want, 1000)));
+        assert_eq!(list(&m, 1000).len(), usize::from(want == BoxPlace::On));
+    }
+}
+
+#[test]
+fn a_gimballed_box_is_placed_where_the_gimbal_pointed_not_along_the_nose() {
+    // The gimbal looks 90° right of the nose and holds its pitch against the
+    // horizon while the vehicle is rolled 10°.
+    let from = Ok(CameraFrom {
+        ned: [0.0, 0.0, -4.0],
+        att: [10.0f32.to_radians(), 0.0, 0.0],
+        agl: 4.0,
+    });
+    let mut b = box_batch("person", [8.0, 3.0, 2.25], [8.0, 3.0, 4.0]);
+    b["camera_pose"] = serde_json::to_value(CameraPose {
+        gimbal: true,
+        stabilised: true,
+        yaw_deg: Some(90.0),
+        ..CameraPose::fixed("main", 1, -15.0, 87.0)
+    })
+    .unwrap();
+    let mut m = Movers::default();
+    m.ingest_detections(&b, from, 1000);
+    // 8 m ahead and 3 m right of the camera is 8 m east and 3 m south.
+    let ne = list(&m, 1000).first().expect("placed").ne;
+    assert!(geo::dist(ne, [-3.0, 8.0]) < 0.05, "{ne:?}");
+}
+
+#[test]
 fn a_camera_lower_than_a_head_places_a_box_on_its_foot_edge() {
-    let from = Some(CameraFrom {
+    let from = Ok(CameraFrom {
         ned: [0.0, 0.0, -1.5],
         att: [0.0, 0.0, 0.0],
         agl: 1.5,
@@ -328,7 +397,7 @@ fn a_camera_lower_than_a_head_places_a_box_on_its_foot_edge() {
 
 #[test]
 fn a_ranged_box_near_the_subject_within_its_error_is_the_subject() {
-    let from = Some(CameraFrom {
+    let from = Ok(CameraFrom {
         ned: [0.0, 0.0, -4.0],
         att: [0.0, 0.0, 0.0],
         agl: 4.0,

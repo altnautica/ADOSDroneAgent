@@ -19,6 +19,9 @@ const STREAM_HZ: f32 = 25.0;
 pub const FRESH_MS: u64 = 500;
 /// A stopped lift-off holds thrust at zero this long before the disarm.
 pub const SPINDOWN_MS: u64 = 300;
+/// The FC's heartbeat shows the disarm within a second; a frame that got
+/// lost is sent again after this long.
+pub const DISARM_RESEND_MS: u64 = 1500;
 /// A supervised take-off fails after this long: the lift-off's own ground
 /// limit plus the climb to the launch height.
 pub const TAKEOFF_TIMEOUT_MS: u64 = 120_000;

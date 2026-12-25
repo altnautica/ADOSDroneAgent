@@ -104,6 +104,12 @@ impl Launcher {
         Self::liftoff_of(l).is_some_and(|lo| lo.stopped().is_some())
     }
 
+    /// The launch's lift-off ended in its own spin-down, or in the FC's
+    /// landing after a lost position.
+    pub fn ended_itself(l: &Launch) -> bool {
+        Self::stopped(l) || Self::liftoff_of(l).is_some_and(Liftoff::lost_position)
+    }
+
     /// The launch's lift-off handed over to the position climb.
     pub fn handed_over(l: &Launch) -> bool {
         Self::liftoff_of(l).is_some_and(Liftoff::handed_over)

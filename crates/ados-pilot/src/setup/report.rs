@@ -126,6 +126,7 @@ impl Engine {
                     .map(|u| self.store.snapshots(u))
                     .unwrap_or_default(),
             },
+            revert: self.revert_view(),
         }
     }
 
@@ -159,6 +160,22 @@ impl Engine {
 
     /// The `setup_needed` readiness item, `None` when setup is complete.
     pub fn setup_needed(&self, now: u64) -> Option<SetupNeed> {
+        if self.reverting() {
+            return Some(SetupNeed {
+                msg: "Setup is restoring the saved parameters".to_string(),
+                step: "detect".to_string(),
+            });
+        }
+        let names = self.params.owed();
+        if !names.is_empty() {
+            return Some(SetupNeed {
+                msg: format!(
+                    "Setup has temporary flight controller values to put back: {}",
+                    names.join(", ")
+                ),
+                step: "detect".to_string(),
+            });
+        }
         if let Some(t) = self
             .fc
             .texts

@@ -72,6 +72,16 @@ impl OverheadLog {
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
+    /// The lowest fly-under height within `r` of `at` (seen in the last
+    /// [`KEEP_MS`]).
+    pub fn over(&self, at: V2, r: f32, now_ms: u64) -> Option<f32> {
+        self.pts
+            .iter()
+            .filter(|p| now_ms.saturating_sub(p.2) <= KEEP_MS && geo::dist(p.0, at) <= r)
+            .map(|p| p.1)
+            .reduce(f32::min)
+    }
+
     /// The local frame stepped by `d` (an EKF position reset).
     pub fn shift(&mut self, d: V2) {
         for p in &mut self.pts {

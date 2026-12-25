@@ -396,7 +396,7 @@ fn the_low_battery_countdown_is_announced_and_logged() {
     w.airborne(copter::GUIDED);
     assert_eq!(w.p.owner(), Owner::Pilot);
     let ((), logs) = with_logs(|| {
-        w.p.fc.battery_pct = Some(15.0);
+        w.battery = Some(15.0);
         w.run(100);
     });
     let s = w.p.state(w.now);
@@ -410,10 +410,7 @@ fn the_low_battery_countdown_is_announced_and_logged() {
         logs.contains("pilot_battery_reserve") && logs.contains("countdown"),
         "{logs}"
     );
-    let ((), logs) = with_logs(|| {
-        w.p.fc.battery_pct = Some(15.0);
-        w.run(10_100);
-    });
+    let ((), logs) = with_logs(|| w.run(10_100));
     assert_eq!(w.mode, copter::SMART_RTL);
     assert!(logs.contains("fired"), "{logs}");
 }

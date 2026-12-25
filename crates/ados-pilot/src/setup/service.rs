@@ -72,6 +72,7 @@ async fn run(
     let mut needed: Option<Option<super::SetupNeed>> = None;
     let mut step_sent: Option<Option<&'static str>> = None;
     let mut abort_sent: Option<Option<String>> = None;
+    let mut lift_sent = false;
     // Airframe health: the FC identity and propeller size last handed to the
     // pilot, and the record revision last filed.
     let mut airframe_sent: Option<(String, Option<f32>)> = None;
@@ -109,17 +110,20 @@ async fn run(
                     supervised_liftoff: status.supervised_liftoff,
                     liftoff_trim: status.liftoff_trim,
                     liftoff_hover: status.liftoff_hover,
+                    lift_stop: *handle.lift_stop.borrow(),
+                    return_layer_m: status.return_layer_m,
                 };
                 let owner_tuning = *handle.owner.borrow() == Owner::Tuning;
-                let (msgs, effects, out_frames, need, step, abort) = {
+                let (msgs, effects, out_frames, need, step, abort, lifting) = {
                     let mut e = inner.engine.lock().unwrap_or_else(PoisonError::into_inner);
                     e.set_inputs(inputs);
                     e.set_pilot_tuning(owner_tuning);
                     e.tick(now);
                     let step = e.active_step();
                     let abort = e.last_abort(now);
+                    let lifting = e.lifting_on_ground();
                     let ob = e.outbox();
-                    (ob.take_msgs(), ob.take_effects(), e.frames(now), e.setup_needed(now), step, abort)
+                    (ob.take_msgs(), ob.take_effects(), e.frames(now), e.setup_needed(now), step, abort, lifting)
                 };
                 // Airframe health: the pilot's record is filed whenever it
                 // saves; the stored one goes to the pilot once the FC identity
@@ -176,6 +180,10 @@ async fn run(
                 if abort_sent.as_ref() != Some(&abort) {
                     handle.setup_abort(abort.clone()).await;
                     abort_sent = Some(abort);
+                }
+                if lift_sent != lifting {
+                    handle.setup_lift(lifting).await;
+                    lift_sent = lifting;
                 }
             }
         }

@@ -144,7 +144,7 @@ pub struct Route {
     logged: Option<(RouteState, Option<(u32, u32)>)>,
     /// An obstacle is near the clearance limit (the pilot-flown cap).
     pub near: bool,
-    /// The cap in force and why (`near`, `infeasible`, `sloped` or
+    /// The cap in force and why (`blind`, `near`, `infeasible`, `sloped` or
     /// `unverified`).
     pub cap: Option<&'static str>,
     /// The speed the cap holds the FC to, m/s.
@@ -153,8 +153,8 @@ pub struct Route {
     pub fc_slowed: Option<Slowed>,
     /// The detour round a blocked mission leg in flight.
     pub detour: Option<detour::Detour>,
-    /// What was tried for a blocked leg: its item, the detours flown, the
-    /// last proof.
+    /// What was tried for a blocked leg this flight: its item, the detours
+    /// flown, the last proof.
     tries: detour::Tries,
     /// The route search that proves a waypoint unreachable.
     prover: crate::planner::Router,
@@ -167,11 +167,12 @@ impl Route {
     }
 
     /// A new mission feed; a different route re-checks at once and forgets
-    /// the origin.
+    /// the origin and what was tried for a blocked leg.
     pub fn set_feed(&mut self, feed: RouteFeed) {
         if feed != self.feed {
             if feed.items != self.feed.items {
                 self.origin = None;
+                self.tries = detour::Tries::default();
             }
             self.feed = feed;
             self.dirty = true;
@@ -383,10 +384,11 @@ impl Pilot {
     }
 
     /// Every tick before the supervisor: re-check the route when due (in
-    /// every place class), and in a confined place work out the cap.
+    /// every place class), and work out the cap: in a confined place, and
+    /// on a return flown blind in every place.
     pub(super) fn confined_tick(&mut self, now_ms: u64) {
-        let confined = self.confined();
-        if !confined
+        let capped = self.confined() || self.sup.blind.slow;
+        if !capped
             && (self.route.fc_slowed.is_some() || self.route.cap.is_some() || self.route.near)
         {
             self.release_fc_speed();
@@ -433,7 +435,7 @@ impl Pilot {
         } else {
             self.note_sigma();
         }
-        if confined {
+        if capped {
             self.update_cap(now_ms);
         }
     }

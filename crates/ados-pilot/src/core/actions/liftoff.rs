@@ -4,31 +4,30 @@
 //! ground.
 
 use ados_protocol::mavlink::ardupilotmega::MavCmd;
-use ados_protocol::pilot::{Readiness, Severity, VehicleClass};
+use ados_protocol::pilot::{Readiness, Severity};
 
 use super::{Launcher, STEP_TIMEOUT_MS};
+use crate::core::arming::ArmCommand;
 use crate::core::Pilot;
 use crate::fc::MASK_POS_VEL_YAW;
-use crate::fc_profile::Firmware;
 use crate::flows::{Launch, LaunchStep};
-use crate::liftoff::prep::{self, PrepCmd, FRESH_MS, SPINDOWN_MS, TAKEOFF_TIMEOUT_MS};
+use crate::liftoff::prep::{
+    self, PrepCmd, DISARM_RESEND_MS, FRESH_MS, SPINDOWN_MS, TAKEOFF_TIMEOUT_MS,
+};
 use crate::liftoff::{Cmd, Inputs, Liftoff, Stop};
 
 impl Pilot {
     /// This launch lifts off under the pilot.
     pub(in crate::core) fn supervised_liftoff_applies(&self) -> bool {
-        self.settings.pilot.supervised_liftoff
-            && self.fc.firmware == Some(Firmware::Ardupilot)
-            && self.fc.vehicle_class() == VehicleClass::Multirotor
+        self.settings.pilot.supervised_liftoff && self.flies_setpoints()
     }
 
     /// `supervised_liftoff`, while the field-validation switch is off on an
     /// aircraft that would use it: every surface shows the FC's own
     /// take-off runs.
     pub(in crate::core) fn liftoff_switch_item(&self) -> Option<Readiness> {
-        let would = self.fc.firmware == Some(Firmware::Ardupilot)
-            && self.fc.vehicle_class() == VehicleClass::Multirotor;
-        (would && !self.settings.pilot.supervised_liftoff).then(|| Readiness {
+        let on = self.settings.pilot.supervised_liftoff;
+        (self.flies_setpoints() && !on).then(|| Readiness {
             id: "supervised_liftoff".into(),
             ok: false,
             severity: Severity::Warn,
@@ -71,7 +70,9 @@ impl Pilot {
     pub(super) fn drive_supervised_takeoff(&mut self, l: &mut Launch, elapsed: u64, now_ms: u64) {
         if l.error.is_some() {
             // A stopped lift-off keeps spinning down until it has disarmed.
-            let _ = self.drive_liftoff(l, now_ms);
+            if Launcher::stopped(l) {
+                let _ = self.drive_liftoff(l, now_ms);
+            }
             return;
         }
         let lifting = Launcher::liftoff_of(l).is_some();
@@ -87,8 +88,7 @@ impl Pilot {
                 Ok(false) => return,
                 Err(e) => {
                     if self.fc.armed {
-                        let m = self.tx().arm(false, false);
-                        self.mav(m);
+                        self.send_arming(ArmCommand::Disarm, now_ms);
                     }
                     l.error = Some(e);
                     l.step_ms = now_ms;
@@ -176,6 +176,10 @@ impl Pilot {
                 self.mav(m);
                 self.setpoint = Some(pos);
             }
+            Some(Cmd::Land) => {
+                self.land_in_place(now_ms);
+                return Err(Stop::NoPosition.code().into());
+            }
             None => {}
         }
         Ok(())
@@ -184,7 +188,7 @@ impl Pilot {
     /// Stopped on the ground: thrust at zero at the attitude it has (holding
     /// any other attitude makes the rate loop fight the ground and can flip
     /// it), then a forced disarm once ground contact is confirmed, else the
-    /// FC's Land.
+    /// FC's Land, sent again until the FC has disarmed or left GUIDED.
     fn liftoff_spindown(
         &mut self,
         l: &mut Launch,
@@ -197,25 +201,25 @@ impl Pilot {
         };
         let ground = s.liftoff.as_ref().is_some_and(|lo| lo.ground_contact(inp));
         let since = *s.stopped_ms.get_or_insert(now_ms);
-        if s.disarm_sent {
-            return if self.fc.armed && self.in_guided() {
-                Ok(())
-            } else {
-                Err(stop.code().into())
-            };
+        if s.disarm_ms.is_some() && !(self.fc.armed && self.in_guided()) {
+            return Err(stop.code().into());
         }
-        if now_ms.saturating_sub(since) < SPINDOWN_MS {
+        if s.disarm_ms.is_none() && now_ms.saturating_sub(since) < SPINDOWN_MS {
             if let Some(a) = inp.att {
                 let m = self.tx().attitude_target(a.roll, a.pitch, a.yaw, 0.0);
                 self.mav(m);
             }
             return Ok(());
         }
-        s.disarm_sent = true;
+        if s.disarm_ms
+            .is_some_and(|t| now_ms.saturating_sub(t) < DISARM_RESEND_MS)
+        {
+            return Ok(());
+        }
+        s.disarm_ms = Some(now_ms);
         tracing::warn!(target: "ados_pilot", reason = stop.code(), ground, "pilot_liftoff_stopped");
         if ground {
-            let m = self.tx().arm(false, true);
-            self.mav(m);
+            self.send_arming(ArmCommand::Kill, now_ms);
         } else {
             let fam = self.family();
             self.set_mode(fam.land(false), now_ms);
@@ -232,7 +236,11 @@ impl Pilot {
                 .attitude
                 .filter(|s| now_ms.saturating_sub(s.at_ms) < FRESH_MS)
                 .map(|s| s.v),
-            local: self.fc.fresh_local(now_ms),
+            local: self
+                .fc
+                .local
+                .filter(|s| now_ms.saturating_sub(s.at_ms) < FRESH_MS)
+                .map(|s| s.v),
             i: self.fc.rates.fresh_i(now_ms, FRESH_MS),
             motors: prep::motors(&self.fc.rates, |n| p.get(n).copied(), now_ms),
             agl: self.fc.rangefinder_agl(now_ms),

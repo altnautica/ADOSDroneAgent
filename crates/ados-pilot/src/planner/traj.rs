@@ -18,8 +18,8 @@ use ados_protocol::pilot::AvoidState;
 use super::backup::{Committed, TrajRef};
 use super::keep::{keeps_out, FORWARD_VIEW_HALF_RAD};
 use super::map2d::{seen_ranges, PlanMap, Seen};
-use super::route_goal::Router;
-use super::{decimate, Keepout, Plan};
+use super::route_goal::{RouteAsk, Router};
+use super::{decimate, Fence, Keepout, Plan};
 use crate::geo::{self, V2};
 use crate::obstacles::{Mover, Obstacles, CELL_M};
 use crate::world::VoxWorld;
@@ -110,6 +110,9 @@ fn own_point(g: &TrajGoal) -> Option<V2> {
 pub struct TrajGoal {
     /// The vehicle now (the seen ranges' origin).
     pub pos: V2,
+    /// The height flown (local down), m: what was seen from another height
+    /// is no part of a route.
+    pub down: f32,
     /// The state the plan starts from: the reference flown.
     pub start: [V2; 3],
     /// The goal's point and velocity.
@@ -121,6 +124,8 @@ pub struct TrajGoal {
     pub heading: Option<f32>,
     /// The subject's disk, kept out of like an obstacle.
     pub subject: Option<Keepout>,
+    /// The geofence: space outside it is occupied.
+    pub fence: Option<Fence>,
     pub limits: Limits,
     pub now_ms: u64,
 }
@@ -176,6 +181,12 @@ impl TrajPlanner {
         }
     }
 
+    /// The FC's local estimate stepped by `d` while the vehicle stayed put
+    /// ([`Router::shift`]).
+    pub fn shift(&mut self, d: [f32; 3]) {
+        self.router.shift(d);
+    }
+
     /// Drop the committed plan and the route (no goal to plan).
     pub fn clear(&mut self) {
         self.committed.clear();
@@ -224,6 +235,7 @@ impl TrajPlanner {
                 seen,
                 own: own_point(g),
                 subject: g.subject,
+                fence: g.fence,
                 movers: &self.movers,
             };
             let clear = self.committed.plan().is_none_or(|p| {
@@ -260,16 +272,21 @@ impl TrajPlanner {
             seen,
             own: own_point(g),
             subject: g.subject,
+            fence: g.fence,
             movers: &self.movers,
         };
+        self.router
+            .observe(&obs.grid, obs.still(), g.pos, g.down, g.now_ms, |p| {
+                map.seen_free(p)
+            });
         let world = FixedHeight::new(&map, 0.0);
         let speed = geo::norm(g.goal_vel);
         let lead = (speed / g.limits.a_max.max(0.1)).min(LEAD_MAX_S);
         let goal = geo::add(g.goal, geo::scale(g.goal_vel, lead));
+        let goal = g.fence.map_or(goal, |f| f.inside(goal));
         // The planner clips a goal beyond its window to the window's edge
         // on the straight way; only when no way to that is found is the
         // coarse route asked for a point along it.
-        let need = g.margin;
         let start = State {
             p: v3(g.start[0]),
             v: v3(g.start[1]),
@@ -322,13 +339,21 @@ impl TrajPlanner {
                 return Outcome::Kept(last);
             }
             routed = true;
-            match self
-                .router
-                .local_goal(&obs.grid, g.pos, goal, need, g.now_ms)
-            {
+            let ask = RouteAsk {
+                grid: &obs.grid,
+                from: g.pos,
+                down: g.down,
+                goal,
+                need_m: g.margin,
+                fence: g.fence,
+                now_ms: g.now_ms,
+            };
+            match self.router.local_goal(&ask) {
                 Ok(p) if geo::dist(p, aim) > 0.5 => aim = p,
                 Ok(_) => return Outcome::Kept(last),
-                Err(_) => return Outcome::Blocked,
+                Err(PlanError::NoPath) => return Outcome::Blocked,
+                // Nothing proven: what is committed flies on.
+                Err(e) => return Outcome::Kept(e),
             }
         }
     }
@@ -412,32 +437,4 @@ fn shorter_tighter(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_look_moves_to_a_plan_turned_down_in_another_direction() {
-        let deg = |d: f32| d.to_radians();
-        // None held: the plan's bearing.
-        assert_eq!(next_look(None, deg(30.0)), deg(30.0));
-        // A bearing inside the view of the one held keeps it.
-        assert_eq!(next_look(Some(deg(30.0)), deg(60.0)), deg(30.0));
-        assert_eq!(next_look(Some(deg(170.0)), deg(-170.0)), deg(170.0));
-        // One beyond the view's half-angle replaces it: the vehicle turned
-        // to the first and a new obstacle sent the next plan elsewhere.
-        assert_eq!(next_look(Some(deg(30.0)), deg(-60.0)), deg(-60.0));
-        assert_eq!(next_look(Some(deg(0.0)), deg(180.0)), deg(180.0));
-    }
-
-    #[test]
-    fn the_look_lasts_its_hold_and_clears_with_the_goal() {
-        let mut p = TrajPlanner::new();
-        assert_eq!(p.look(0), None);
-        p.look = Some((1.0, 2_000 + LOOK_HOLD_MS));
-        assert_eq!(p.look(2_000), Some(1.0));
-        assert_eq!(p.look(2_000 + LOOK_HOLD_MS - 1), Some(1.0));
-        assert_eq!(p.look(2_000 + LOOK_HOLD_MS), None);
-        p.clear();
-        assert_eq!(p.look(2_000), None);
-    }
-}
+mod tests;

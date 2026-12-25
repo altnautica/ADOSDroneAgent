@@ -30,6 +30,7 @@ pub mod limit {
     pub const HOLD: u16 = 1 << 12;
     pub const POSITION_UNCERTAIN: u16 = 1 << 13;
     pub const PERSON: u16 = 1 << 14;
+    pub const AIRCRAFT: u16 = 1 << 15;
 }
 
 /// A shadow command older than this is no longer published.

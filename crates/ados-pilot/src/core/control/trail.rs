@@ -4,7 +4,7 @@
 //! into the rock at the first bend).
 
 use super::supervisor::Resume;
-use ados_protocol::pilot::Owner;
+use ados_protocol::pilot::{Owner, VehicleClass};
 
 use crate::flows::banner;
 use crate::geo::{self, V2};
@@ -150,7 +150,7 @@ impl crate::core::Pilot {
         };
         let returning = matches!(self.fc.custom_mode, copter::RTL | copter::SMART_RTL)
             || self.sup.return_req.is_some()
-            || self.sup.routed.is_some()
+            || self.flies_home()
             || self
                 .sup
                 .hold
@@ -192,9 +192,10 @@ impl crate::core::Pilot {
     }
 
     /// The FC lands where the vehicle is.
-    pub(super) fn land_in_place(&mut self, now_ms: u64) {
+    pub(in crate::core) fn land_in_place(&mut self, now_ms: u64) {
         self.end_supervision();
-        let m = self.family().land(false);
+        let vtol = self.fc.vehicle_class() == VehicleClass::Vtol;
+        let m = self.family().land(vtol);
         self.set_mode(m, now_ms);
         self.set_owner(Owner::FcMode, "land");
         self.land_handed_over();

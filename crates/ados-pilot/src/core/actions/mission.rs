@@ -3,6 +3,7 @@
 use ados_protocol::mavlink::ardupilotmega::MavCmd;
 use ados_protocol::pilot::{Mission, Owner, VehicleClass};
 
+use super::super::arming::ArmCommand;
 use super::super::Pilot;
 use super::ActionRes;
 
@@ -39,17 +40,26 @@ impl Pilot {
         if self.launcher.unfinished() {
             self.launcher.clear();
             if self.fc.armed && self.fc.landed() {
-                let m = self.tx().arm(false, false);
-                self.mav(m);
+                self.send_arming(ArmCommand::Disarm, now_ms);
                 return Ok(());
             }
         }
         if !self.fc.armed {
             return Err("disarmed".into());
         }
+        self.note_operator_took(now_ms);
         self.revoke("pause");
+        let class = self.fc.vehicle_class();
         match self.owner() {
-            Owner::MissionFc => {
+            Owner::Tuning => return Err("tuning".into()),
+            // ArduPlane drops the pilot's hold setpoints: it holds by itself.
+            _ if class == VehicleClass::Vtol => {
+                self.pausable()?;
+                self.mission_paused |= self.owner() == Owner::MissionFc;
+                self.hold_in_fc("pause", now_ms);
+                return Ok(());
+            }
+            Owner::MissionFc if class == VehicleClass::Multirotor => {
                 let m = self
                     .tx()
                     .command(MavCmd::MAV_CMD_DO_PAUSE_CONTINUE, [0.0; 7]);
@@ -57,7 +67,11 @@ impl Pilot {
                 self.mission_paused = true;
                 return Ok(());
             }
-            Owner::Tuning => return Err("tuning".into()),
+            // ArduPlane has no pause within AUTO: the plane leaves it.
+            Owner::MissionFc => {
+                self.take_for_pause(now_ms)?;
+                self.mission_paused = true;
+            }
             // The FC flies (a ground station's reposition, a mode of its
             // own): the pilot takes the vehicle and brakes it to a hold here,
             // as it does for its own flight.
@@ -66,22 +80,28 @@ impl Pilot {
         }
         self.landing = false;
         self.brake_hold(None);
-        if self.fc.vehicle_class() == VehicleClass::Fixedwing || self.fc.vtol_forward() {
-            self.fw = Default::default();
+        if class == VehicleClass::Fixedwing {
+            self.engage_pilot(now_ms);
         }
         Ok(())
     }
 
-    /// Pause while the FC flies: GUIDED, owner `pilot`. Refused (nothing
-    /// sent) on the ground, without a position for the hold, and during an
-    /// FC failsafe RTL or land, which the pilot never leaves on its own.
-    fn take_for_pause(&mut self, now_ms: u64) -> ActionRes {
+    /// Pause is refused (nothing sent) on the ground and during an FC
+    /// failsafe RTL or land, which the pilot never leaves on its own.
+    fn pausable(&self) -> ActionRes {
         if self.landed() {
             return Err("landed".into());
         }
         if self.fc_failsafe {
             return Err("failsafe".into());
         }
+        Ok(())
+    }
+
+    /// Pause while the FC flies: GUIDED, owner `pilot`. Refused also without
+    /// a position for the hold.
+    fn take_for_pause(&mut self, now_ms: u64) -> ActionRes {
+        self.pausable()?;
         if self.pos(now_ms).is_none() {
             return Err("no_position".into());
         }

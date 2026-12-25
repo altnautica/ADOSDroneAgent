@@ -1,4 +1,4 @@
-//! The `setup.*` operations: start, run a step, act on it, abort, revert.
+//! The `setup.*` operations: start, run a step, act on it, abort.
 
 use super::*;
 
@@ -12,6 +12,20 @@ impl Engine {
         match self.adapter() {
             None => b.push("setup.blocker.detecting".into()),
             Some(a) if a.fw == Fw::Other => b.push("setup.blocker.unsupported_firmware".into()),
+            // A rover, boat or submarine: the steps and their stick frames
+            // are a copter's or a plane's (their throttle has no reverse).
+            Some(_)
+                if matches!(
+                    self.fc.mav_type,
+                    Some(
+                        MavType::MAV_TYPE_GROUND_ROVER
+                            | MavType::MAV_TYPE_SURFACE_BOAT
+                            | MavType::MAV_TYPE_SUBMARINE
+                    )
+                ) =>
+            {
+                b.push("setup.blocker.unsupported_firmware".into())
+            }
             _ => {}
         }
         if w == WizardId::Air && self.state.ground.state != WizardState::Done {
@@ -22,6 +36,9 @@ impl Engine {
         }
         if self.running() {
             b.push("setup.blocker.wizard_running".into());
+        }
+        if self.reverting() {
+            b.push("setup.blocker.reverting".into());
         }
         b
     }
@@ -35,6 +52,8 @@ impl Engine {
             idx: 0,
             single: false,
             fw_flown: false,
+            stopping: None,
+            resume_at: None,
         })
     }
 
@@ -86,7 +105,9 @@ impl Engine {
         if !a.steps(w).contains(&step) {
             return reply_err("unknown_step");
         }
+        let mut area_clear = true;
         if w == WizardId::Air && step != "preflight" {
+            self.forget_tuning_box();
             // A lone air step still needs the preflight conditions.
             let pf = {
                 let Engine {
@@ -109,6 +130,7 @@ impl Engine {
                     ground_done: true,
                     snapshot: None,
                 };
+                area_clear = takeoff_gate::area_clear(&cx);
                 steps::preflight::blockers(&cx)
             };
             if let Some(first) = pf.first() {
@@ -118,16 +140,22 @@ impl Engine {
         let Some(s) = steps::make(step) else {
             return reply_err("unknown_step");
         };
-        if w == WizardId::Air {
-            self.forget_tuning_box();
-        }
         self.last_abort = None;
+        // The open area is confirmed for one field: anywhere else the step
+        // asks for it again before it flies.
+        let steps = if s.flight() && !area_clear {
+            steps::make("preflight").into_iter().chain([s]).collect()
+        } else {
+            vec![s]
+        };
         self.run = Some(Run {
             wizard: w,
-            steps: vec![s],
+            steps,
             idx: 0,
             single: true,
             fw_flown: false,
+            stopping: None,
+            resume_at: None,
         });
         self.begin_current(now);
         let view = self.current_view();
@@ -163,6 +191,8 @@ impl Engine {
         }
         let ground_done = self.state.ground.state == WizardState::Done;
         let tuning = self.tuning;
+        // The last flight's landing is still under way.
+        let landing = self.abort_flight.is_some();
         let res = {
             let Some(run) = self.run.as_mut() else {
                 return reply_err("not_running");
@@ -184,10 +214,7 @@ impl Engine {
                 Ok(())
             } else if action == "retry" && s.core().state != StepState::Failed {
                 Err("not_failed")
-            } else if s.flight()
-                && tuning != Tuning::Held
-                && (action == "start" || action == "resume_yaw")
-            {
+            } else if s.flight() && s.takes_off(action) && (tuning != Tuning::Held || landing) {
                 Err("tuning_pending")
             } else {
                 let Engine {
@@ -208,16 +235,23 @@ impl Engine {
                     data: &mut state.data,
                     adapter,
                     inputs,
-                    ground_done,
+                    ground_done: ground_done || run.single,
                     snapshot: snapshot_body.as_deref(),
                 };
-                let r = if action == "retry" {
+                let grounded = !cx.fc.armed || cx.fc.on_ground();
+                let refusal = (s.flight() && grounded && s.takes_off(action))
+                    .then(|| takeoff_gate::refusal(&cx))
+                    .flatten();
+                let r = if let Some(code) = refusal {
+                    Err(code)
+                } else if action == "retry" {
                     s.retry(&mut cx);
                     Ok(())
                 } else {
                     s.action(action, args, &mut cx)
                 };
                 offer_skip(s.as_mut(), action == "retry");
+                takeoff_gate::blocker_args(s.as_mut(), adapter.class);
                 r
             }
         };
@@ -244,7 +278,7 @@ impl Engine {
             return reply_err("not_running");
         }
         if w == WizardId::Air && self.fc.armed {
-            self.abort_air("operator_abort", false, now);
+            self.stop_air("operator_abort", false, now);
         } else {
             let Some(adapter) = self.adapter() else {
                 return reply_err("detecting");
@@ -291,36 +325,6 @@ impl Engine {
         }
         self.wizard_dirty = true;
         json!({"ok": true, "wizard": self.wizard_view(w, now)})
-    }
-
-    /// Restore a snapshot (default: the setup snapshot), disarmed only.
-    pub fn revert(&mut self, name: Option<&str>, now: u64) -> Value {
-        if self.fc.armed {
-            return reply_err("armed");
-        }
-        if self
-            .run
-            .as_ref()
-            .is_some_and(|r| !r.single || r.wizard == WizardId::Air)
-            && self.fc.armed
-        {
-            return reply_err("wizard_running");
-        }
-        let Some(uid) = self.uid.clone() else {
-            return reply_err("detecting");
-        };
-        let name = name
-            .map(str::to_string)
-            .or_else(|| self.state.data.snapshot.clone());
-        let Some(name) = name else {
-            return reply_err("no_snapshot");
-        };
-        let Some(body) = self.store.read_snapshot(&uid, &name) else {
-            return reply_err("no_snapshot");
-        };
-        let n = self.params.restore(&body, |_| true);
-        let _ = now;
-        json!({"ok": true, "restored": n, "snapshot": name})
     }
 
     pub fn request(&mut self, op: &str, body: &Value, now: u64) -> Value {

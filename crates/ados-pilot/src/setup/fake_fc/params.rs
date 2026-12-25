@@ -56,6 +56,7 @@ pub fn ap_copter_params() -> BTreeMap<String, f32> {
         ("SERVO_BLH_RVMASK", 0.0),
         ("SERVO_BLH_AUTO", 0.0),
         ("SERVO_BLH_MASK", 0.0),
+        ("SERVO_DSHOT_ESC", 0.0),
         ("FLTMODE_CH", 5.0),
         ("FLTMODE1", 0.0),
         ("FLTMODE2", 2.0),

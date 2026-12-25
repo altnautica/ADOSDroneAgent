@@ -7,11 +7,13 @@ use std::time::Duration;
 
 use ados_protocol::mavlink::ardupilotmega::MavMessage;
 use ados_protocol::pilot;
+use ados_protocol::service_notify::{self, LoopWatchdog};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 use crate::config::{persist::Persister, Settings};
 use crate::core::{Out, Pilot, Reply};
 use crate::ipc::{CoreReq, SetupHandler, Shared};
+use crate::liftoff::Stop;
 
 /// The pilot's MAVLink identity: the companion's system id (the FC's
 /// `MAV_GCS_SYSID` = 1) and its own component, apart from the router's 191.
@@ -21,10 +23,15 @@ pub const SYSID: u8 = 1;
 pub const COMPID: u8 = 196;
 /// State publish period (10 Hz).
 const STATE_PERIOD_MS: u64 = 100;
+/// On a simulator's clock the core's loop passes at least this often, for the
+/// unit's watchdog (`WatchdogSec=10`).
+const SIM_BEAT: Duration = Duration::from_secs(2);
 
+mod handle;
 mod mav_link;
 mod setup_view;
-use mav_link::{mavlink_link, Lockstep};
+pub use handle::{CoreCmd, PilotHandle};
+use mav_link::{mavlink_link, refuse_unlinked, Lockstep};
 pub use setup_view::SetupView;
 
 /// FC traffic for the setup engine: a copy of every FC frame, and a way to send.
@@ -38,112 +45,6 @@ pub struct FcLink {
     pub version_frames: broadcast::Sender<Vec<u8>>,
 }
 
-/// Commands from the setup engine to the core.
-pub enum CoreCmd {
-    EnterTuning(oneshot::Sender<bool>),
-    ExitTuning,
-    SetControlMode(ados_protocol::pilot::ControlMode),
-    SetRcAdosPosition(u8),
-    /// Declare `pilot.rc_receiver` through the pilot's `rc_receiver` action.
-    SetRcReceiver(ados_protocol::pilot::RcReceiver),
-    /// `Some(need)`: setup incomplete (blocks arming); `None`: complete.
-    SetupNeeded(Option<crate::setup::SetupNeed>),
-    /// The setup engine's active step id, `None` without a run.
-    SetupStep(Option<&'static str>),
-    /// The setup-strings key of the air wizard's last non-operator abort
-    /// while it is shown, `None` otherwise.
-    SetupAbort(Option<String>),
-    /// The setup engine is about to ask the FC for this custom mode.
-    SetupMode(u32),
-    /// What a setup take-off's supervised lift-off found.
-    LiftoffOutcome(crate::airframe::LiftoffOutcome),
-    /// The FC identity is known: its stored airframe record and the
-    /// wizard's propeller size.
-    AirframeLoad {
-        uid: String,
-        record: Option<crate::airframe::Record>,
-        prop_in: Option<f32>,
-    },
-}
-
-/// Handle the setup engine uses to take and give back the `tuning` owner.
-#[derive(Clone)]
-pub struct PilotHandle {
-    pub cmd: mpsc::Sender<CoreCmd>,
-    /// Operator sticks while the owner is `tuning`.
-    pub tuning_axes: watch::Receiver<[f32; 4]>,
-    /// The current owner (an operator action ending `tuning` shows here).
-    pub owner: watch::Receiver<ados_protocol::pilot::Owner>,
-    /// Readiness and link state, refreshed at the 10 Hz state publish.
-    pub status: watch::Receiver<SetupView>,
-}
-
-impl PilotHandle {
-    pub async fn enter_tuning(&self) -> bool {
-        let (tx, rx) = oneshot::channel();
-        if self.cmd.send(CoreCmd::EnterTuning(tx)).await.is_err() {
-            return false;
-        }
-        rx.await.unwrap_or(false)
-    }
-
-    pub async fn exit_tuning(&self) {
-        let _ = self.cmd.send(CoreCmd::ExitTuning).await;
-    }
-
-    pub async fn set_control_mode(&self, mode: ados_protocol::pilot::ControlMode) {
-        let _ = self.cmd.send(CoreCmd::SetControlMode(mode)).await;
-    }
-
-    pub async fn set_rc_ados_position(&self, slot: u8) {
-        let _ = self.cmd.send(CoreCmd::SetRcAdosPosition(slot)).await;
-    }
-
-    pub async fn set_rc_receiver(&self, rc: ados_protocol::pilot::RcReceiver) {
-        let _ = self.cmd.send(CoreCmd::SetRcReceiver(rc)).await;
-    }
-
-    pub async fn setup_needed(&self, msg: Option<crate::setup::SetupNeed>) {
-        let _ = self.cmd.send(CoreCmd::SetupNeeded(msg)).await;
-    }
-
-    pub async fn setup_step(&self, step: Option<&'static str>) {
-        let _ = self.cmd.send(CoreCmd::SetupStep(step)).await;
-    }
-
-    pub async fn setup_abort(&self, key: Option<String>) {
-        let _ = self.cmd.send(CoreCmd::SetupAbort(key)).await;
-    }
-
-    /// Note a mode the setup engine commands, before its DO_SET_MODE goes
-    /// out, so the FC's change to it reads as the operator's, not a failsafe.
-    pub async fn setup_mode(&self, mode: u32) {
-        let _ = self.cmd.send(CoreCmd::SetupMode(mode)).await;
-    }
-
-    /// Hand a setup lift-off's outcome to airframe health.
-    pub async fn liftoff_outcome(&self, o: crate::airframe::LiftoffOutcome) {
-        let _ = self.cmd.send(CoreCmd::LiftoffOutcome(o)).await;
-    }
-
-    /// Hand the FC identity's stored airframe record to airframe health.
-    pub async fn airframe_load(
-        &self,
-        uid: String,
-        record: Option<crate::airframe::Record>,
-        prop_in: Option<f32>,
-    ) {
-        let _ = self
-            .cmd
-            .send(CoreCmd::AirframeLoad {
-                uid,
-                record,
-                prop_in,
-            })
-            .await;
-    }
-}
-
 /// Everything `main` needs to start the daemon.
 pub struct Daemon {
     pub fc_link: FcLink,
@@ -152,6 +53,7 @@ pub struct Daemon {
     cmd_rx: mpsc::Receiver<CoreCmd>,
     axes_tx: watch::Sender<[f32; 4]>,
     owner_tx: watch::Sender<ados_protocol::pilot::Owner>,
+    lift_stop_tx: watch::Sender<Option<Stop>>,
     status_tx: watch::Sender<SetupView>,
     settings: Settings,
     /// The config writer: `main` flushes it once more at shutdown.
@@ -171,6 +73,7 @@ impl Daemon {
         let (cmd_tx, cmd_rx) = mpsc::channel(16);
         let (axes_tx, axes_rx) = watch::channel([0.0; 4]);
         let (owner_tx, owner_rx) = watch::channel(ados_protocol::pilot::Owner::Idle);
+        let (lift_stop_tx, lift_stop_rx) = watch::channel(None);
         let (status_tx, status_rx) = watch::channel(SetupView::default());
         Self {
             fc_link: FcLink {
@@ -182,12 +85,14 @@ impl Daemon {
                 cmd: cmd_tx,
                 tuning_axes: axes_rx,
                 owner: owner_rx,
+                lift_stop: lift_stop_rx,
                 status: status_rx,
             },
             fc_out_rx,
             cmd_rx,
             axes_tx,
             owner_tx,
+            lift_stop_tx,
             status_tx,
             settings,
             persister: Persister::new(config_path),
@@ -217,15 +122,23 @@ impl Daemon {
             crate::router_state::socket_path(),
             feed_tx,
         ));
+        let (fleet_tx, fleet) = watch::channel(None);
+        tokio::spawn(crate::fleet_feed::run(
+            crate::fleet_feed::socket_path(),
+            ados_protocol::paths::config_path(),
+            fleet_tx,
+        ));
         let mav_path = run_dir.join(ados_protocol::paths::MAVLINK_SOCK);
         let (sync_tx, sync_rx) = mpsc::unbounded_channel();
         let lockstep = self.lockstep.map(|socket| Lockstep::new(socket, sync_tx));
+        let (link_up_tx, link_up) = watch::channel(false);
         tokio::spawn(mavlink_link(
             mav_path,
             self.fc_out_rx,
             lockstep.is_some().then_some(sync_rx),
             self.fc_link.frames.clone(),
             self.fc_link.version_frames.clone(),
+            link_up_tx,
         ));
         let mut pilot = Pilot::new(self.settings);
         // Published absolute times are ADOS time plus the Unix time of ADOS
@@ -240,6 +153,7 @@ impl Daemon {
             lockstep,
             pilot,
             fc_tx: self.fc_link.tx.clone(),
+            link_up,
             frames: self.fc_link.frames.subscribe(),
             publish,
             persister: {
@@ -248,9 +162,11 @@ impl Daemon {
             },
             axes_tx: self.axes_tx,
             owner_tx: self.owner_tx,
+            lift_stop_tx: self.lift_stop_tx,
             status_tx: self.status_tx,
             deferred: HashMap::new(),
             vox,
+            fleet,
         };
         tokio::select! {
             r = server => r.unwrap_or_else(|e| Err(std::io::Error::other(e))),
@@ -262,12 +178,15 @@ impl Daemon {
 struct Core {
     pilot: Pilot,
     fc_tx: mpsc::Sender<MavMessage>,
+    /// The router is connected: frames sent to `fc_tx` reach it.
+    link_up: watch::Receiver<bool>,
     frames: broadcast::Receiver<(u8, u8, MavMessage)>,
     publish: broadcast::Sender<Arc<Vec<u8>>>,
     /// The config writer task: persisted choices, in order, never torn.
     persister: Persister,
     axes_tx: watch::Sender<[f32; 4]>,
     owner_tx: watch::Sender<ados_protocol::pilot::Owner>,
+    lift_stop_tx: watch::Sender<Option<Stop>>,
     status_tx: watch::Sender<SetupView>,
     /// Requests whose reply waits on the FC, by their [`Reply::Deferred`] token.
     deferred: HashMap<u64, oneshot::Sender<Reply>>,
@@ -278,6 +197,8 @@ struct Core {
     /// Navigation's voxel map (seam M), read off the loop on its own thread
     /// and swapped in before every tick.
     vox: crate::world::VoxFeed,
+    /// The swarm's newest neighbour table.
+    fleet: watch::Receiver<Option<crate::fleet_feed::FleetFrame>>,
 }
 
 impl Core {
@@ -291,6 +212,13 @@ impl Core {
         let now = || clock.now_ms();
         let mut tick = clock.interval(Duration::from_millis(crate::core::TICK_MS));
         let mut state_ms = 0u64;
+        // The tick proves this loop flies. A paused simulator stops the tick
+        // and nothing else: there every pass counts, and one comes at least
+        // every [`SIM_BEAT`] of wall time.
+        let watchdog = LoopWatchdog::from_env(1);
+        let on_sim = matches!(clock, ados_time::Clock::Sim(_));
+        let mut sim_beat = tokio::time::interval(SIM_BEAT);
+        service_notify::ready();
         loop {
             let mut ticked = false;
             tokio::select! {
@@ -322,6 +250,7 @@ impl Core {
                             liftoff_trim: self.pilot.airframe.trim(),
                             liftoff_hover: self.pilot.liftoff_hover(),
                             airframe: self.pilot.airframe.save(),
+                            return_layer_m: self.pilot.return_layer_m(),
                         };
                         self.status_tx.send_if_modified(|v| {
                             let changed = *v != view;
@@ -337,17 +266,24 @@ impl Core {
                         }
                     }
                 }
+                _ = sim_beat.tick(), if on_sim => {}
                 f = self.frames.recv() => match f {
                     Ok((sys, comp, msg)) => self.pilot.on_fc(sys, comp, &msg, now()),
                     Err(broadcast::error::RecvError::Lagged(n)) => tracing::warn!(skipped = n, "pilot_fc_frames_lagged"),
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
                 r = req_rx.recv() => match r {
-                    Some((req, sid, reply)) => match self.pilot.on_request_from(req, sid.as_deref(), now()) {
+                    Some((req, sid, reply)) => match self.request(req, sid.as_deref(), now()) {
                         Reply::Deferred(token) => { self.deferred.insert(token, reply); }
                         r => { let _ = reply.send(r); }
                     },
                     None => return,
+                },
+                Ok(()) = self.fleet.changed() => {
+                    let f = self.fleet.borrow_and_update().clone();
+                    if let Some(f) = f {
+                        self.pilot.on_fleet(f, now());
+                    }
                 },
                 f = feed_rx.recv() => if let Some((topic, payload)) = f {
                     self.pilot.on_feed(&topic, &payload, now());
@@ -374,6 +310,7 @@ impl Core {
                     Some(CoreCmd::SetupNeeded(msg)) => self.pilot.setup_needed = Some(msg),
                     Some(CoreCmd::SetupStep(step)) => self.pilot.setup_step = step,
                     Some(CoreCmd::SetupAbort(key)) => self.pilot.setup_abort = key,
+                    Some(CoreCmd::SetupLift(on_ground)) => self.pilot.setup_lift.report(on_ground),
                     Some(CoreCmd::SetupMode(mode)) => self.pilot.note_setup_mode(mode, now()),
                     Some(CoreCmd::LiftoffOutcome(o)) => self.pilot.airframe.note_liftoff(&o, now()),
                     Some(CoreCmd::AirframeLoad { uid, record, prop_in }) => {
@@ -382,6 +319,12 @@ impl Core {
                     None => {}
                 },
             }
+            self.lift_stop_tx.send_if_modified(|v| {
+                let cur = self.pilot.setup_lift.stop();
+                let changed = *v != cur;
+                *v = cur;
+                changed
+            });
             self.owner_tx.send_if_modified(|o| {
                 let cur = self.pilot.owner();
                 let changed = *o != cur;
@@ -394,7 +337,19 @@ impl Core {
             if let (true, Some(ls), Some(next)) = (ticked, &self.lockstep, tick.next_due_ns()) {
                 ls.after_flush(next);
             }
+            if ticked || on_sim {
+                watchdog.beat(0);
+            }
         }
+    }
+
+    fn request(&mut self, req: pilot::Request, sid: Option<&str>, now_ms: u64) -> Reply {
+        if !*self.link_up.borrow() {
+            if let Some(r) = refuse_unlinked(&req) {
+                return r;
+            }
+        }
+        self.pilot.on_request_from(req, sid, now_ms)
     }
 
     /// Apply a setup engine choice as the pilot action `name` (src `setup`);

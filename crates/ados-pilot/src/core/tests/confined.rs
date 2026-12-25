@@ -569,6 +569,7 @@ fn an_open_place_flies_as_before() {
         mission(&mut w, "active", 2);
         run_seen(&mut w, 2000);
         w.airborne(copter::GUIDED);
+        w.run(20);
         let id = w.lease();
         for _ in 0..4 {
             seen(&mut w);

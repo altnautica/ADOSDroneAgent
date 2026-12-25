@@ -2,6 +2,7 @@
 //! air abort flies.
 
 use super::*;
+use crate::liftoff::Stop;
 
 impl Engine {
     pub fn tick(&mut self, now: u64) {
@@ -19,7 +20,14 @@ impl Engine {
         self.adopt_identity(now);
         // Before any queued write goes out: an FC failsafe stops the wizard first.
         self.check_fc_failsafe(now);
+        // A temporary value lives no longer than the run that wrote it.
+        if self.run.is_none() {
+            self.params.put_back_all();
+        }
+        self.keep_return_height(now);
+        self.file_journal(now);
         self.params.tick(&mut self.out.msgs, now);
+        self.tick_revert(now);
         self.tick_abort_flight(now);
         self.tick_run(now);
     }
@@ -77,7 +85,11 @@ impl Engine {
             return;
         };
         if self.run.is_some() {
-            self.abort_air(reason, false, now);
+            if fs_mode {
+                self.abort_air(reason, false, now);
+            } else {
+                self.stop_air(reason, false, now);
+            }
         } else if reason == "fc_failsafe" {
             // The wizard's own abort landing or return yields to the FC's.
             tracing::warn!(reason, "fc_setup_abort_flight_yields");
@@ -137,11 +149,32 @@ impl Engine {
         }
     }
 
+    /// End the air run for `reason` ([`Engine::abort_air`]). A take-off still
+    /// on the ground stops first: motors to idle, then the disarm. The run
+    /// ends once it has.
+    pub(super) fn stop_air(&mut self, reason: &'static str, takeover: bool, now: u64) {
+        let why = if reason == "link_loss" {
+            Stop::Link
+        } else {
+            Stop::Operator
+        };
+        if let Some(run) = self.run.as_mut() {
+            let hop = run.steps.get_mut(run.idx).and_then(|s| s.hop_mut());
+            if hop.is_some_and(|h| h.stop_lift(why)) {
+                run.stopping.get_or_insert((reason, takeover));
+                return;
+            }
+        }
+        self.abort_air(reason, takeover, now);
+    }
+
     pub(super) fn abort_air(&mut self, reason: &'static str, takeover: bool, now: u64) {
         let Some(adapter) = self.adapter() else {
             return;
         };
         tracing::warn!(reason, takeover, "fc_setup_air_abort");
+        // A landing already under way for the run is this abort's to decide on.
+        self.abort_flight = None;
         if !matches!(reason, "operator" | "operator_abort") {
             self.last_abort = Some((format!("setup.blocker.aborted_{reason}"), now));
         }
@@ -185,7 +218,11 @@ impl Engine {
             }
         }
         if takeover {
-            // The operator has the sticks: the pilot holds.
+            // The operator has the sticks: the pilot holds. On the ground
+            // there is nothing to hold: the motors stop.
+            if self.fc.armed && self.fc.on_ground() {
+                self.out.arm(false);
+            }
             self.tuning = Tuning::None;
             if self.pilot_tuning {
                 self.out.effect(Effect::ExitTuning { operator: true });
@@ -203,6 +240,11 @@ impl Engine {
                 plane,
             });
         } else {
+            // On the ground with the motors armed there is nothing to land:
+            // they stop.
+            if self.fc.armed {
+                self.out.arm(false);
+            }
             self.release_tuning();
         }
         self.wizard_dirty = true;

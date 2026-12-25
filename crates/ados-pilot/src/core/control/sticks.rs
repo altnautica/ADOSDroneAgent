@@ -1,16 +1,12 @@
 //! Stick flight: the operator's sticks fly the pilot's one shaped reference
 //! ([`super::MotionRef`]) on the profile's stick limits.
 
-use ados_protocol::pilot::{AvoidMode, AvoidState, ControlMode, Owner, VehicleClass};
+use ados_protocol::pilot::ControlMode;
 
+use super::limiter::{Motion, NeAsk};
 use super::motion_ref::{leash_within, REF_LEASH_M, SHAPER_REPORT_MPS};
-use super::{
-    brake_limit, geofence, progress, FC_POS_GAIN, FLOOR_AGL_M, HOLD_OBSTACLE_CLOSE,
-    HOLD_OBSTACLE_STALE, LAND_SWITCH_AGL_M, STOPPED_MPS,
-};
-use crate::core::position_check::HOLD_POSITION_UNVERIFIED;
+use super::{FC_POS_GAIN, FLOOR_AGL_M};
 use crate::core::{limit, trace, Pilot};
-use crate::fc::{MASK_POS_VEL_ACC_YAW, MASK_VELOCITY};
 use crate::geo;
 use crate::model::StickAsk;
 
@@ -21,8 +17,7 @@ impl Pilot {
     /// released stick brakes to a hold at the brake limit, holding where the
     /// reference stops. The vertical speed and the yaw rate ramp and brake
     /// the same way on their own accelerations. Only a safety cut steps it:
-    /// the obstacle brake, the geofence, a speed cap coming on, a height
-    /// bound.
+    /// the limiter ([`super::limiter`]) or a speed cap coming on.
     pub(super) fn fly_sticks(
         &mut self,
         axes: [f32; 4],
@@ -37,63 +32,20 @@ impl Pilot {
         let unverified = self.position_unverified(now_ms).is_some();
         let capped = unverified || self.speed_capped(now_ms);
         let agl = self.agl(now_ms);
-        // Unknown obstacles: the sticks ask nothing (a landing still
-        // descends), and with no scans there is nothing to push away from.
-        // Scans that arrive empty where a surface should be leave the
-        // vertical stick live: climbing or descending out of the scan plane
-        // is how that resolves, and the planar lidar never braked it.
-        let stale = self.obstacle_data_stale(now_ms);
-        let mut axes = if !stale {
-            axes
-        } else if self.stale_on_empty_scans(now_ms) {
-            [0.0, 0.0, axes[2], 0.0]
-        } else {
-            [0.0; 4]
-        };
+        let mut axes = self.axes_on_data(axes, now_ms);
         if self.landing {
             // The pilot's landing is no stick flight: it descends at the
             // profile's own descent speed, as every autonomous path flies.
             lim.v_down = self.limits_now(now_ms).v_down;
-            axes = [axes[0], axes[1], -1.0, axes[3]];
-            if agl.is_some_and(|a| a < LAND_SWITCH_AGL_M) {
-                let m = self
-                    .family()
-                    .land(self.fc.vehicle_class() == VehicleClass::Vtol);
-                self.set_mode(m, now_ms);
-                self.set_owner(Owner::FcMode, "land");
-                self.landing = false;
-                self.land_handed_over();
+            axes[2] = -1.0;
+            if self.land_hands_over(now_ms) {
                 return;
             }
         }
-        // Landing protection: full down held at the floor lands.
-        let at_floor = agl.is_some_and(|a| a < LAND_SWITCH_AGL_M);
-        if self
-            .land_protect
-            .update(axes[2] < -0.9 && at_floor, now_ms, 1500)
-        {
-            self.landing = true;
-        }
-        let mut vz = (-lim.v_up, lim.v_down);
-        if let Some(a) = agl {
-            if a < FLOOR_AGL_M && !self.landing {
-                vz.1 = 0.0;
-            }
-            if self.landing {
-                let vd = self.fc.fresh_local(now_ms).map_or(0.0, |l| l.vd);
-                vz.1 = vz.1.min(self.land_descent_cap(a, vd));
-            }
-            if a >= self.settings.pilot.max_alt() {
-                vz.0 = 0.0;
-            }
-        }
-        let vel = self
-            .fc
-            .fresh_local(now_ms)
-            .map_or([0.0; 3], |l| [l.vn, l.ve, l.vd]);
+        self.floor_lands(axes[2], now_ms);
+        let b = self.vertical_bounds(lim.v_up, lim.v_down, None, false, now_ms);
+        let vz = b.vd();
         let pos_ne = [pos[0], pos[1]];
-        let unavailable = self.obstacle_data_unavailable(now_ms);
-        let brake = self.settings.pilot.avoid != AvoidMode::Off && !stale && !unavailable;
         let ask = StickAsk::of(axes, yaw, &lim);
         let mut r = self.motion_ref(pos, yaw, now_ms);
         let mut limits = 0;
@@ -106,34 +58,25 @@ impl Pilot {
         if geo::dist(shaped, ask.ne) > SHAPER_REPORT_MPS {
             limits |= limit::SHAPER;
         }
-        let braked = brake.then(|| {
-            let geom = self.brake_geom(self.settings.pilot.effective_margin_m());
-            let v2 = [vel[0], vel[1]];
-            brake_limit(&self.obstacles, pos_ne, v2, shaped, lim.a_brk, geom, now_ms)
-        });
-        let mut v = braked.map_or(shaped, |b| b.v);
-        if let Some(b) = braked {
-            limits |= b.by;
-        }
-        // People the pilot tracks are kept their separation from the sticks
-        // too, with avoidance on: the hard tier on the stick acceleration.
-        if brake {
-            self.mover_guards(now_ms);
-            if let Some((cut, _)) = self.movers_cut(pos_ne, v, v, lim.v_h, now_ms) {
-                limits |= limit::PERSON;
-                v = cut;
-            }
-        }
+        let out = self.limit_ne(
+            &NeAsk {
+                v: shaped,
+                v_cap: lim.v_h,
+                subject: None,
+                a_up: lim.a_acc,
+                dt,
+            },
+            now_ms,
+        );
+        let v = out.v;
+        limits |= out.by;
         // The speed the sticks may fly now: the seen-space brake holds them
         // below the profile when the space the lidar has seen free is short.
-        let v_cap = braked
-            .filter(|b| b.by & limit::SEEN_SPACE != 0)
-            .map_or(lim.v_h, |b| lim.v_h.min(geo::norm(b.v)));
-        let fenced = geofence(pos_ne, self.fc.home_ne(), self.settings.pilot.max_dist(), v);
-        if geo::dist(fenced, v) > 1e-3 {
-            limits |= limit::GEOFENCE;
-            v = fenced;
-        }
+        let v_cap = if out.by & limit::SEEN_SPACE != 0 {
+            lim.v_h.min(geo::norm(v))
+        } else {
+            lim.v_h
+        };
         if unverified || geo::norm(v) < geo::norm(shaped) - 1e-3 {
             // A cut that slows flies at once from the vehicle's own
             // position, and hands its velocity back to the reference:
@@ -159,19 +102,18 @@ impl Pilot {
                 r.p = leash_within(geo::add(r.p, geo::scale(v, dt)), pos_ne, reach);
             }
         }
-        // Vertical (NED: down positive). A floor, a ceiling or the landing's
-        // descent cap the reference is past cuts it at once, and its height
-        // never lies beyond the vehicle's toward that bound. Faster than the
-        // profile's own speed (a profile change, a skill's descent handed
-        // over), it brakes on the vertical acceleration instead.
+        // Vertical (NED: down positive). A bound the reference is past cuts
+        // it at once, and its height never lies beyond the vehicle's toward
+        // a floor or a ceiling it is at. Faster than the profile's own speed
+        // (a profile change, a skill's descent handed over), it brakes on
+        // the vertical acceleration instead.
         if r.vert.v > vz.1 && vz.1 < lim.v_down {
             r.vert.reset(vz.1);
         } else if r.vert.v < vz.0 && vz.0 > -lim.v_up {
             r.vert.reset(vz.0);
         }
         let vd = if self.landing {
-            // The landing's descent steps to its speed and its cap, as
-            // before the sticks were shaped.
+            // The landing's descent steps to its speed and its cap.
             let vd = ask.vd.clamp(vz.0, vz.1);
             r.vert.reset(vd);
             vd
@@ -180,10 +122,10 @@ impl Pilot {
                 .track(ask.vd.clamp(vz.0, vz.1), lim.a_v, lim.jerk_v, dt)
         };
         let mut d = r.d + vd * dt;
-        if vz.1 <= 0.0 {
+        if !self.landing && agl.is_some_and(|a| a < FLOOR_AGL_M) {
             d = d.min(pos[2]);
         }
-        if vz.0 >= 0.0 {
+        if agl.is_some_and(|a| a >= b.ceil) {
             d = d.max(pos[2]);
         }
         if vd != 0.0 {
@@ -206,49 +148,14 @@ impl Pilot {
 
         // Judged against what the sticks ask, not the shaped velocity: the
         // reference follows what flew, push included, so it may point back.
-        self.brake_avoid = match braked {
-            _ if stale => AvoidState::Stale,
-            _ if unavailable => AvoidState::Unavailable,
-            Some(b) if b.close || (b.cut && progress(ask.ne, b.v) < STOPPED_MPS) => {
-                AvoidState::Blocked
-            }
-            Some(b) if b.cut => AvoidState::Detour,
-            _ => AvoidState::Clear,
-        };
-        let reason = if stale && !self.landing {
-            Some(HOLD_OBSTACLE_STALE)
-        } else if braked.is_some_and(|b| b.close) {
-            Some(HOLD_OBSTACLE_CLOSE)
-        } else if unverified {
-            Some(HOLD_POSITION_UNVERIFIED)
-        } else {
-            None
-        };
-        let passing = |r: &str| {
-            matches!(
-                r,
-                HOLD_OBSTACLE_CLOSE | HOLD_OBSTACLE_STALE | HOLD_POSITION_UNVERIFIED
-            )
-        };
-        match reason {
-            Some(r) => {
-                self.hold_reason = Some(r.into());
-                limits |= limit::HOLD;
-            }
-            // Cleared: back to what a supervisor hold is about (a stall
-            // waiting for the operator still holds), else no reason.
-            None if self.hold_reason.as_deref().is_some_and(passing) => {
-                self.hold_reason = self
-                    .sup
-                    .hold
-                    .as_ref()
-                    .filter(|_| self.supervised().is_some())
-                    .map(|h| h.reason)
-                    .filter(|r| !passing(r))
-                    .map(Into::into);
-            }
-            None => {}
+        self.judge_owner(ask.ne, Some(out), now_ms);
+        let person = self.landing_held(&b, now_ms);
+        let person = person.or(b.held.filter(|_| ask.vd > 0.0));
+        let hold = self.owner_hold(out.close, person, now_ms);
+        if hold.is_some() {
+            limits |= limit::HOLD;
         }
+        self.passing_hold(hold);
         self.stick = Some(trace::StickTick {
             at_ms: now_ms,
             ask,
@@ -269,11 +176,11 @@ impl Pilot {
             v_cap,
         });
 
-        let tx = self.tx();
         if unverified {
             self.fc_hold = None;
-            let m = tx.setpoint(MASK_VELOCITY, [0.0; 3], [v[0], v[1], vd], 0.0, r.yaw_rate);
-            self.mav(m);
+            let v = [v[0], v[1], vd];
+            let yaw_rate = r.yaw_rate;
+            self.send(Motion::Velocity { v, yaw_rate }, now_ms);
             return;
         }
         let sp = [r.p[0], r.p[1], r.d];
@@ -293,14 +200,14 @@ impl Pilot {
         } else {
             self.fc_hold = None;
         }
-        let m = tx.setpoint_acc(
-            MASK_POS_VEL_ACC_YAW,
-            sp,
-            [v[0], v[1], vd],
-            [r.sh.a[0], r.sh.a[1], r.vert.a],
-            yaw_cmd,
-            0.0,
+        self.send(
+            Motion::Track {
+                p: sp,
+                v: [v[0], v[1], vd],
+                a: [r.sh.a[0], r.sh.a[1], r.vert.a],
+                yaw: yaw_cmd,
+            },
+            now_ms,
         );
-        self.mav(m);
     }
 }

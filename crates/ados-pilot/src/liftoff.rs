@@ -88,10 +88,10 @@ pub struct Supervision {
     pub liftoff: Option<Liftoff>,
     /// The airframe's imbalance in operator words, added to a stop's detail.
     pub detail: Option<String>,
-    /// When the pilot saw the lift-off stop, and whether its disarm (or
-    /// land) has been sent.
+    /// When the pilot saw the lift-off stop, and when it last sent the
+    /// disarm (or land) that ends it.
     pub stopped_ms: Option<u64>,
-    pub disarm_sent: bool,
+    pub disarm_ms: Option<u64>,
 }
 
 /// What the FC reports this tick.
@@ -138,6 +138,9 @@ pub enum Cmd {
         vel: [f32; 3],
         yaw: f32,
     },
+    /// The FC's own landing: the position was lost off the ground
+    /// ([`Liftoff::lost_position`]).
+    Land,
 }
 
 /// Why a lift-off stopped on the ground.
@@ -155,6 +158,8 @@ pub enum Stop {
     Spool,
     /// The FC stopped reporting its attitude.
     FcLink,
+    /// The FC stopped reporting its position.
+    NoPosition,
     /// The operator's control link went silent.
     Link,
     /// The operator paused or stopped it.
@@ -173,6 +178,7 @@ impl Stop {
             Self::NoRateData => "liftoff_no_rate_data",
             Self::Spool => "liftoff_spool",
             Self::FcLink => "liftoff_fc_link",
+            Self::NoPosition => "liftoff_no_position",
             Self::Link => "liftoff_link",
             Self::Operator => "liftoff_operator",
             Self::Timeout => "liftoff_timeout",
@@ -193,6 +199,7 @@ impl Stop {
             }
             Self::Spool => "The motors did not spin up.",
             Self::FcLink => "The flight controller stopped reporting.",
+            Self::NoPosition => "The flight controller lost its position.",
             Self::Link => "The controller link was lost. Motors off.",
             Self::Operator => "Stopped by the operator. Motors off.",
             Self::Timeout => "Lift-off took too long. Motors off.",
@@ -210,6 +217,9 @@ pub fn error_text(code: &str) -> Option<&'static str> {
         "liftoff_fc_params" => Some(
             "Take-off stopped. The flight controller did not take the steady take-off settings (GUID_OPTIONS, GCS_PID_MASK).",
         ),
+        "liftoff_no_position" => {
+            Some("Take-off stopped. The flight controller lost its position.")
+        }
         _ => None,
     }
 }
@@ -251,6 +261,8 @@ enum Phase {
         vne: [f32; 2],
         vz: f32,
     },
+    /// The position went away off the ground: the FC lands it.
+    Lost,
     Stopped(Stop),
 }
 
@@ -273,6 +285,8 @@ pub struct Liftoff {
     edges: u32,
     /// Since when the bracket has run without rate-loop data.
     blind_since: Option<u64>,
+    /// Since when the FC has reported no position.
+    no_local_since: Option<u64>,
     rest: Option<(f32, f32)>,
     yaw: f32,
     thrust: f32,
@@ -314,6 +328,7 @@ impl Liftoff {
             bracket: Bracket::default(),
             edges: 0,
             blind_since: None,
+            no_local_since: None,
             rest: None,
             yaw: 0.0,
             thrust: SPOOL_THRUST,
@@ -387,6 +402,11 @@ impl Liftoff {
         matches!(self.phase, Phase::Hold { .. })
     }
 
+    /// The position was lost off the ground: the FC is landing it.
+    pub fn lost_position(&self) -> bool {
+        matches!(self.phase, Phase::Lost)
+    }
+
     /// The FC's estimate stepped by `d` (north, east, down; an EKF position
     /// reset) while the airframe stayed put: the take-off point and the
     /// position target move with it.
@@ -449,6 +469,11 @@ impl Liftoff {
             Phase::Commit { .. } => ("commit", "Lifting off", String::new()),
             Phase::Climb { .. } => ("climb", "Airborne", self.climbing_to()),
             Phase::Hold { .. } => ("done", "Airborne", self.climbing_to()),
+            Phase::Lost => (
+                "lost",
+                "Landing",
+                "The flight controller lost its position. It is landing the drone.".to_string(),
+            ),
             Phase::Stopped(s) => ("stopped", STOPPED_TEXT, s.text().to_string()),
         };
         ados_protocol::pilot::Liftoff {

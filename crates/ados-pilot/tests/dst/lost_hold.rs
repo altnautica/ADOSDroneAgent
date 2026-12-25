@@ -15,6 +15,7 @@
 use std::collections::VecDeque;
 
 use ados_pilot::core::Reply;
+use ados_protocol::camera_pose::CameraPose;
 use ados_protocol::pilot::{Candidates, Goal, GoalKind, Request};
 use serde_json::{json, Value};
 
@@ -108,7 +109,7 @@ fn batch(frame: u64, taken_ms: u64, b: Option<([f32; 4], &str)>) -> Value {
         .into_iter()
         .collect();
     let mut v = json!({"v": 4, "model_id": "person", "camera_id": "main", "frame_id": frame,
-        "hfov_deg": HFOV_DEG, "mount_pitch_deg": MOUNT_PITCH_DEG,
+        "camera_pose": CameraPose::fixed("main", taken_ms * 1_000_000, MOUNT_PITCH_DEG, HFOV_DEG),
         "frame_width": W_PX as u32, "frame_height": H_PX as u32, "detections": dets});
     if std::env::var("DST_LH_UNSTAMPED").is_err() {
         v["ts_sensor_ms"] = json!(taken_ms);

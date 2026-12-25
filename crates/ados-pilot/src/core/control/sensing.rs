@@ -295,7 +295,8 @@ impl Pilot {
     }
 
     /// The unit direction the range is read along: the velocity, else the
-    /// way to the plan's target, else the nose.
+    /// way to the plan's target, else the nose (north without a heading:
+    /// nothing flies then).
     fn sensing_dir(&self, pos: [f32; 3], now_ms: u64) -> V2 {
         if let Some(l) = self.fc.fresh_local(now_ms) {
             let v = [l.vn, l.ve];
@@ -311,7 +312,7 @@ impl Pilot {
                 return geo::scale(d, 1.0 / s);
             }
         }
-        geo::bearing_unit(self.yaw(now_ms))
+        geo::bearing_unit(self.yaw(now_ms).unwrap_or(0.0))
     }
 
     /// The range the map is seen along `dir` at flight height: rays across

@@ -23,4 +23,6 @@ pub struct SetupView {
     /// The airframe record to file under the FC identity (`None` until the
     /// identity is known); filed again whenever its `rev` moves.
     pub airframe: Option<crate::airframe::Save>,
+    /// The height above home the swarm has this vehicle return at.
+    pub return_layer_m: Option<f32>,
 }

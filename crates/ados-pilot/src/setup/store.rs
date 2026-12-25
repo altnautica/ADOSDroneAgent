@@ -1,6 +1,7 @@
 //! Per-aircraft setup state on disk: `<dir>/<uid>/state.json` and the
 //! parameter snapshots `<dir>/<uid>/<iso>.param`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,10 @@ pub struct AircraftState {
     pub ground: WizardRecord,
     pub air: WizardRecord,
     pub data: WizardData,
+    /// Parameters the wizard changed for the moment and the values to put
+    /// back ([`super::params::ParamStore::set_temporary`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub put_back: BTreeMap<String, f32>,
     pub updated_at: Option<String>,
 }
 
@@ -77,15 +82,11 @@ impl Store {
             })
     }
 
+    /// Files the state so it survives a power cut: once this returns, the
+    /// values in `put_back` can be put back whatever happens next.
     pub fn save(&self, uid: &str, s: &AircraftState) -> std::io::Result<()> {
-        let d = self.uid_dir(uid);
-        std::fs::create_dir_all(&d)?;
-        let tmp = d.join("state.json.tmp");
-        std::fs::write(
-            &tmp,
-            serde_json::to_vec_pretty(s).map_err(std::io::Error::other)?,
-        )?;
-        std::fs::rename(tmp, d.join("state.json"))
+        let body = serde_json::to_vec_pretty(s).map_err(std::io::Error::other)?;
+        ados_protocol::sidecar::write_durable(&self.uid_dir(uid).join("state.json"), &body)
     }
 
     /// Writes a snapshot; returns its file name.

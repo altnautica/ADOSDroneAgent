@@ -5,12 +5,17 @@
 //! multirotor takes off with the supervised lift-off (`flight/liftoff.rs`).
 
 mod liftoff;
+mod transition;
+
+pub use transition::Transition;
 
 use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavFrame, MavVtolState};
 
 use super::adapters::Mode;
 use super::fcstate::{Class, Fw};
 use super::step::Cx;
+use super::takeoff_gate;
+use crate::liftoff::Stop;
 
 /// Re-send interval for a mode, arm or take-off command not yet effective.
 const RESEND_MS: u64 = 1500;
@@ -45,6 +50,8 @@ pub struct Hop {
     pub hold: Option<([f32; 3], f32)>,
     /// The supervised lift-off, on an ArduPilot multirotor.
     sup: Option<liftoff::Supervised>,
+    /// See [`Hop::take_stranded`].
+    stranded: bool,
 }
 
 impl Default for Hop {
@@ -56,6 +63,7 @@ impl Default for Hop {
             alt_m: 0.0,
             hold: None,
             sup: None,
+            stranded: false,
         }
     }
 }
@@ -118,6 +126,7 @@ impl Hop {
         self.alt_m = alt_m;
         self.hold = None;
         self.sup = None;
+        self.stranded = false;
         self.leg_ms = cx.now;
         self.sent_ms = 0;
         self.leg = if airborne(cx) {
@@ -182,13 +191,15 @@ impl Hop {
                         cx.out.hold_position(l[0], l[1], -self.alt_m, yaw);
                     }
                 }
+                if in_mode(cx, m) && !cx.fc.armed {
+                    self.arm(cx);
+                    return;
+                }
                 if !self.resend(cx) {
                     return;
                 }
                 if !in_mode(cx, m) {
                     set_mode(cx, m);
-                } else if !cx.fc.armed {
-                    cx.out.arm(true);
                 } else {
                     if cx.adapter.class != Class::Fixedwing && cx.adapter.fw != Fw::Px4 {
                         cx.out.takeoff(self.alt_m);
@@ -215,6 +226,7 @@ impl Hop {
                 }
                 if cx.now.saturating_sub(self.leg_ms) > TAKEOFF_TIMEOUT_MS {
                     self.leg = Leg::Failed("takeoff_timeout");
+                    self.stranded = true;
                     return;
                 }
                 if cx.adapter.fw == Fw::Px4 {
@@ -267,6 +279,16 @@ impl Hop {
         }
     }
 
+    /// Arms once every take-off condition holds ([`takeoff_gate::refusal`]):
+    /// a hop fails on the first that does not, whatever armed it last time.
+    fn arm(&mut self, cx: &mut Cx) {
+        if let Some(code) = takeoff_gate::refusal(cx) {
+            self.leg = Leg::Failed(code);
+        } else if self.resend(cx) {
+            cx.out.arm(true);
+        }
+    }
+
     /// GUIDED, the FC set up for the lift-off, then armed: the lift-off
     /// begins.
     fn arm_supervised(&mut self, cx: &mut Cx) {
@@ -288,9 +310,7 @@ impl Hop {
             }
         }
         if !cx.fc.armed {
-            if self.resend(cx) {
-                cx.out.arm(true);
-            }
+            self.arm(cx);
             return;
         }
         if let Some(sup) = self.sup.as_mut() {
@@ -298,6 +318,35 @@ impl Hop {
         }
         self.leg = Leg::TakingOff;
         self.leg_ms = cx.now;
+    }
+
+    /// The supervised lift-off's motors run on the ground: not lifted yet, or
+    /// spinning down after a stop.
+    pub fn lifting_on_ground(&self) -> bool {
+        self.leg == Leg::TakingOff
+            && self
+                .sup
+                .as_ref()
+                .is_some_and(liftoff::Supervised::on_ground)
+    }
+
+    /// Stop a supervised lift-off still on the ground: it spins down and
+    /// disarms, and the hop fails with the stop's code once it has. False
+    /// when none is on the ground.
+    pub fn stop_lift(&mut self, why: Stop) -> bool {
+        if !self.lifting_on_ground() {
+            return false;
+        }
+        if let Some(s) = self.sup.as_mut() {
+            s.stop(why);
+        }
+        true
+    }
+
+    /// A take-off just failed off the ground, where nothing else commands the
+    /// aircraft: it is to be landed. True once.
+    pub fn take_stranded(&mut self) -> bool {
+        std::mem::take(&mut self.stranded)
     }
 
     /// The lift-off each tick until it handed over and the hop's height is
@@ -311,6 +360,11 @@ impl Hop {
         match lift {
             liftoff::Lift::Stopped(code) => {
                 self.leg = Leg::Failed(code);
+                return;
+            }
+            liftoff::Lift::LostPosition(code) => {
+                self.leg = Leg::Failed(code);
+                self.stranded = true;
                 return;
             }
             liftoff::Lift::HandedOver if height(cx).unwrap_or(0.0) >= self.alt_m * 0.9 => {
@@ -327,6 +381,7 @@ impl Hop {
             && !stopped
         {
             self.leg = Leg::Failed("takeoff_timeout");
+            self.stranded = true;
         }
     }
 }
@@ -406,69 +461,4 @@ pub fn change_speed(cx: &mut Cx, airspeed: f32) {
         0,
         0.0,
     );
-}
-
-/// VTOL transitions by mode switch: ArduPlane refuses
-/// MAV_CMD_DO_VTOL_TRANSITION outside AUTO (`QuadPlane::handle_do_vtol_transition`).
-/// Forward: `Q_GUIDED_MODE` = 0 then a GUIDED fixed-wing loiter; back:
-/// QLOITER, then `Q_GUIDED_MODE` = 1 again (the ADOS profile value).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Transition {
-    Idle,
-    ToFw { since: u64, sent: u64 },
-    ToMc { since: u64, sent: u64 },
-    Done,
-    Failed,
-}
-
-const TRANSITION_TIMEOUT_MS: u64 = 40_000;
-
-impl Transition {
-    pub fn to_fw(cx: &mut Cx) -> Self {
-        cx.params.set("Q_GUIDED_MODE", 0.0);
-        Transition::ToFw {
-            since: cx.now,
-            sent: 0,
-        }
-    }
-
-    pub fn to_mc(cx: &mut Cx) -> Self {
-        Transition::ToMc {
-            since: cx.now,
-            sent: 0,
-        }
-    }
-
-    pub fn tick(&mut self, cx: &mut Cx) {
-        match *self {
-            Transition::ToFw { since, sent } => {
-                if cx.fc.vtol_state == Some(MavVtolState::MAV_VTOL_STATE_FW) {
-                    *self = Transition::Done;
-                } else if cx.now.saturating_sub(since) > TRANSITION_TIMEOUT_MS {
-                    *self = Transition::Failed;
-                } else if cx.params.idle() && cx.now.saturating_sub(sent) > 3000 {
-                    plane_loiter(cx, PLANE_LOITER_ALT_M);
-                    *self = Transition::ToFw {
-                        since,
-                        sent: cx.now,
-                    };
-                }
-            }
-            Transition::ToMc { since, sent } => {
-                if cx.fc.vtol_state == Some(MavVtolState::MAV_VTOL_STATE_MC) {
-                    cx.params.set("Q_GUIDED_MODE", 1.0);
-                    *self = Transition::Done;
-                } else if cx.now.saturating_sub(since) > TRANSITION_TIMEOUT_MS {
-                    *self = Transition::Failed;
-                } else if cx.now.saturating_sub(sent) > 3000 {
-                    set_mode(cx, Mode::Qloiter);
-                    *self = Transition::ToMc {
-                        since,
-                        sent: cx.now,
-                    };
-                }
-            }
-            _ => {}
-        }
-    }
 }

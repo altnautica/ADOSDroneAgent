@@ -1,67 +1,72 @@
 //! Goals beyond the trajectory planner's window: a coarse route over 1 m
 //! tiles within [`ROUTE_REACH_M`] of the vehicle ([`ados_planning::GlobalRouter`]),
-//! the tiles the obstacle grid covers known (blocked where its clearance is
-//! under what the plan keeps), every other tile unknown and traversable at a
-//! cost. The planner flies to a point [`LOCAL_GOAL_M`] along the route; a
-//! goal with no route within the reach is blocked.
+//! the tiles seen now or lately known (blocked where their clearance is
+//! under what the plan keeps, [`super::tile_memory`]), every other tile
+//! unknown and traversable at a cost. The planner flies to a point
+//! [`LOCAL_GOAL_M`] along the route; a goal with no route within the reach
+//! is blocked.
+//!
+//! A route that goes round something keeps to its side of it: each metre
+//! flown along a wide wall shows more of the wall on that side, which would
+//! make the other way look shorter, and the vehicle would turn back and
+//! forth before it. The other side is taken only when this one is shut or
+//! costs more than [`SWITCH_RATIO`] times as much (and [`SWITCH_M`]).
 
-use ados_planning::{needs_replan, Cell, GlobalRouter, PlanError, Route, RouteConfig, TileGrid};
+use ados_planning::{needs_replan, GlobalRouter, PlanError, Route, RouteConfig};
 
+use super::tile_memory::{Side, TileMemory, Tiles, TILE_M};
+use super::Fence;
 use crate::geo::{self, V2};
 use crate::obstacles::Grid;
 
 /// Half the side of the square the route may use round the vehicle, m.
 pub const ROUTE_REACH_M: f32 = 200.0;
-/// Tile edge, m.
-const TILE_M: f32 = 1.0;
 /// The local goal sits this far along the route, m: inside the grid's
 /// window with room to stop.
 pub const LOCAL_GOAL_M: f32 = 12.0;
 /// A route is made again once its goal has moved this far, m.
 const REROUTE_GOAL_M: f32 = 2.0;
+/// A goal that moved less than this since the last route is still gone round
+/// to on the same side, m.
+const SIDE_GOAL_M: f32 = 5.0;
+/// The route held to its side may cost this many times the other way ...
+const SWITCH_RATIO: f32 = 2.0;
+/// ... and this much more, m, before the side is given up.
+const SWITCH_M: f32 = 10.0;
+/// A search that found nothing is not made again this long, ms: it went
+/// over every tile within the reach.
+pub const NO_ROUTE_MS: u64 = 1500;
+/// The farthest a route's end may lie from the vehicle, m: inside the tiles.
+const FAR_M: f32 = ROUTE_REACH_M - 2.0 * TILE_M;
 
-/// The tiles round the vehicle: what the grid knows, unknown beyond it.
-struct Tiles<'a> {
-    grid: &'a Grid,
-    origin: V2,
-    n: u32,
-    need_m: f32,
-    /// The vehicle: the tiles it may be leaving are passable.
-    from: V2,
-    /// A goal whose own tiles are judged as the vehicle's are (a route
-    /// proof's), if any.
-    to: Option<V2>,
+/// What a route is asked for.
+#[derive(Debug, Clone, Copy)]
+pub struct RouteAsk<'a> {
+    /// What the sensors show now, movers included.
+    pub grid: &'a Grid,
+    pub from: V2,
+    /// The height flown (local down), m.
+    pub down: f32,
+    pub goal: V2,
+    /// The clearance kept, m.
+    pub need_m: f32,
+    pub fence: Option<Fence>,
+    pub now_ms: u64,
 }
 
-impl TileGrid for Tiles<'_> {
-    fn tile_m(&self) -> f32 {
-        TILE_M
-    }
-    fn origin(&self) -> [f32; 2] {
-        self.origin
-    }
-    fn dims(&self) -> [u32; 2] {
-        [self.n, self.n]
-    }
-    fn state(&self, ix: u32, iy: u32) -> Cell {
-        let c = [
-            self.origin[0] + (ix as f32 + 0.5) * TILE_M,
-            self.origin[1] + (iy as f32 + 0.5) * TILE_M,
-        ];
-        // Never under a tile: a thin wall between two tile centres would
-        // let the route through it. Round the vehicle only a wall's own
-        // tile is blocked, so a vehicle inside the clearance can leave.
-        let end = |p: V2| geo::dist(c, p) <= self.need_m + TILE_M;
-        let need = if end(self.from) || self.to.is_some_and(end) {
-            0.5 * TILE_M
-        } else {
-            self.need_m.max(TILE_M)
-        };
-        match self.grid.clearance(c) {
-            Some(d) if d < need => Cell::Occupied,
-            Some(_) => Cell::Free,
-            None => Cell::Unknown,
+impl RouteAsk<'_> {
+    fn tiles<'t>(&'t self, memory: &'t TileMemory, side: Option<Side>) -> Tiles<'t> {
+        Tiles {
+            fence: self.fence,
+            side,
+            down: self.down,
+            now_ms: self.now_ms,
+            ..Tiles::new(self.grid, Some(memory), self.from, self.need_m)
         }
+    }
+
+    fn near_goal(&self, g: V2) -> bool {
+        geo::dist(g, self.goal) < REROUTE_GOAL_M
     }
 }
 
@@ -69,67 +74,150 @@ impl TileGrid for Tiles<'_> {
 #[derive(Debug, Default)]
 pub struct Router {
     router: GlobalRouter,
+    memory: TileMemory,
     held: Option<(Route, V2)>,
+    /// The side the held route goes round on, and the goal it led to.
+    side: Option<(Side, V2)>,
+    /// A search that found no route: its goal, why, and until when it
+    /// stands.
+    failed: Option<(V2, PlanError, u64)>,
 }
 
 impl Router {
     pub fn new() -> Self {
         Self {
             router: GlobalRouter::new(RouteConfig::default()),
-            held: None,
+            ..Default::default()
         }
     }
 
+    #[cfg(test)]
+    pub fn with_budget(max_scan: u64) -> Self {
+        Self {
+            router: GlobalRouter::new(RouteConfig {
+                max_scan,
+                ..RouteConfig::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// Drop the route (no goal to plan). What was seen stays remembered.
     pub fn clear(&mut self) {
         self.held = None;
+        self.side = None;
+        self.failed = None;
     }
 
-    /// A point [`LOCAL_GOAL_M`] along a route from `from` to `goal` (held
-    /// from before while it is fresh, its goal has not moved and nothing
-    /// blocks it), keeping `need_m` of clearance through the grid's tiles.
-    /// `Err(NoPath)` when no route exists within [`ROUTE_REACH_M`].
-    pub fn local_goal(
+    /// The FC's local estimate stepped by `d` while the vehicle stayed put:
+    /// what is remembered moves with it, and the route is made again.
+    pub fn shift(&mut self, d: [f32; 3]) {
+        self.memory.shift(d);
+        self.clear();
+    }
+
+    /// Remember what the grid shows round the vehicle at `pos`
+    /// ([`TileMemory::observe`]).
+    pub fn observe(
         &mut self,
         grid: &Grid,
-        from: V2,
-        goal: V2,
-        need_m: f32,
+        still: &Grid,
+        pos: V2,
+        down: f32,
         now_ms: u64,
-    ) -> Result<V2, PlanError> {
-        let n = (2.0 * ROUTE_REACH_M / TILE_M) as u32;
-        let origin = [from[0] - ROUTE_REACH_M, from[1] - ROUTE_REACH_M];
-        let tiles = Tiles {
-            grid,
-            origin,
-            n,
-            need_m,
-            from,
-            to: None,
+        seen_free: impl Fn(V2) -> bool,
+    ) {
+        self.memory
+            .observe(grid, still, pos, down, now_ms, seen_free);
+    }
+
+    /// A point [`LOCAL_GOAL_M`] along a route to the goal (held from before
+    /// while it is fresh, its goal has not moved and nothing blocks it).
+    /// `Err(NoPath)` when no route exists within [`ROUTE_REACH_M`];
+    /// `Err(Timeout)` when the search ran out first, which proves nothing (a
+    /// route from before flies on while nothing blocks it).
+    pub fn local_goal(&mut self, ask: &RouteAsk<'_>) -> Result<V2, PlanError> {
+        self.held = self.held.take().filter(|(_, g)| ask.near_goal(*g));
+        // The held route stands at `t`: its age judged then, what blocks it
+        // now.
+        let stands = |s: &Self, t: u64| {
+            s.held
+                .as_ref()
+                .is_some_and(|(r, _)| !needs_replan(r, &ask.tiles(&s.memory, None), t))
         };
-        let held = self.held.as_ref().filter(|(r, g)| {
-            geo::dist(*g, goal) < REROUTE_GOAL_M && !needs_replan(r, &tiles, now_ms)
-        });
-        if held.is_none() {
-            // The goal held inside the reach, a tile in from its edge.
-            let lim = ROUTE_REACH_M - TILE_M;
-            let rel = geo::sub(goal, from);
-            let far = geo::norm(rel);
-            let to = if far > lim {
-                geo::add(from, geo::scale(rel, lim / far))
-            } else {
-                goal
-            };
-            let route = self.router.route(&tiles, from, to, now_ms);
-            self.held = route.ok().map(|r| (r, goal));
+        if !stands(self, ask.now_ms) {
+            if let Err(e) = self.renew(ask) {
+                let made = self.held.as_ref().map_or(0, |(r, _)| r.made_ms);
+                if e != PlanError::Timeout || !stands(self, made) {
+                    self.held = None;
+                    return Err(e);
+                }
+            }
         }
         let (route, _) = self.held.as_ref().ok_or(PlanError::NoPath)?;
-        Ok(along_from(&route.path, from, LOCAL_GOAL_M))
+        Ok(along_from(&route.path, ask.from, LOCAL_GOAL_M))
+    }
+
+    /// Make the route again, unless a search for the same goal found none
+    /// just before.
+    fn renew(&mut self, ask: &RouteAsk<'_>) -> Result<(), PlanError> {
+        if let Some((_, e, _)) = self
+            .failed
+            .filter(|f| ask.near_goal(f.0) && ask.now_ms < f.2)
+        {
+            return Err(e);
+        }
+        self.failed = None;
+        match self.search(ask) {
+            Ok(r) => {
+                self.held = Some((r, ask.goal));
+                Ok(())
+            }
+            Err(e) => {
+                self.failed = Some((ask.goal, e, ask.now_ms + NO_ROUTE_MS));
+                Err(e)
+            }
+        }
+    }
+
+    /// The cheapest route, or the cheapest on the side held.
+    fn search(&mut self, ask: &RouteAsk<'_>) -> Result<Route, PlanError> {
+        // The goal held inside the reach.
+        let goal = geo::add(
+            ask.from,
+            geo::clamp_len(geo::sub(ask.goal, ask.from), FAR_M),
+        );
+        let side = self
+            .side
+            .take()
+            .filter(|(_, g)| geo::dist(*g, ask.goal) < SIDE_GOAL_M)
+            .map(|(s, _)| s.toward(ask.goal));
+        let any = ask.tiles(&self.memory, None);
+        let end = any.landing(goal);
+        let mut route = self.router.route(&any, ask.from, end, ask.now_ms)?;
+        let mut kept = side.filter(|s| s.holds(&route.path, ask.from));
+        if let (Some(s), None) = (side, kept) {
+            let own = ask.tiles(&self.memory, side);
+            let most = SWITCH_RATIO * route.cost + SWITCH_M;
+            if let Ok(r) = self.router.route(&own, ask.from, end, ask.now_ms) {
+                if r.cost <= most {
+                    route = r;
+                    kept = Some(s);
+                }
+            }
+        }
+        if end != goal {
+            route.path.push(goal);
+        }
+        // Past what it went round, a route has no side left.
+        self.side = Side::of(&route.path, goal).map(|new| (kept.unwrap_or(new), ask.goal));
+        Ok(route)
     }
 
     /// How far the held route to `goal` still runs from `from`: from
     /// `from` to its nearest point, along it, then on to `goal` (a route
-    /// held a tile short of a goal beyond the reach); `None` without a
-    /// route to `goal`.
+    /// held short of a goal beyond the reach); `None` without a route to
+    /// `goal`.
     pub fn remaining_m(&self, from: V2, goal: V2) -> Option<f32> {
         let (route, _) = self
             .held
@@ -141,12 +229,13 @@ impl Router {
         Some(geo::dist(from, rest[0]) + along + geo::dist(end, goal))
     }
 
-    /// Whether any route joins `from` to `goal` through tiles keeping
-    /// `need_m` (unknown tiles passable at a cost; the tiles round both ends
-    /// judged as the vehicle's are): `Some(true)` a route, `Some(false)` the
-    /// search ended without one (a proof), `None` nothing proven (a goal
-    /// beyond [`ROUTE_REACH_M`], or a search out of budget). The held
-    /// route is untouched.
+    /// Whether any route joins `from` to `goal` through tiles of `grid`
+    /// keeping `need_m` (unknown tiles passable at a cost; the tiles round
+    /// both ends judged as the vehicle's are): `Some(true)` a route,
+    /// `Some(false)` the search ended without one (a proof), `None` nothing
+    /// proven (a goal beyond [`ROUTE_REACH_M`], or a search out of budget).
+    /// Only what shows now counts, not what is remembered; the held route is
+    /// untouched.
     pub fn connects(
         &mut self,
         grid: &Grid,
@@ -155,16 +244,13 @@ impl Router {
         need_m: f32,
         now_ms: u64,
     ) -> Option<bool> {
-        if geo::dist(from, goal) > ROUTE_REACH_M - TILE_M {
+        if geo::dist(from, goal) > FAR_M {
             return None;
         }
         let tiles = Tiles {
-            grid,
-            origin: [from[0] - ROUTE_REACH_M, from[1] - ROUTE_REACH_M],
-            n: (2.0 * ROUTE_REACH_M / TILE_M) as u32,
-            need_m,
-            from,
             to: Some(goal),
+            leave_m: 0.5 * TILE_M,
+            ..Tiles::new(grid, None, from, need_m)
         };
         match self.router.route(&tiles, from, goal, now_ms) {
             Ok(_) => Some(true),
@@ -208,80 +294,4 @@ fn along_from(path: &[V2], from: V2, dist: f32) -> V2 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_wall_across_the_way_is_routed_round_and_an_enclosed_goal_is_not() {
-        let mut grid = Grid::default();
-        grid.reset([0.0, 0.0]);
-        // A wall 6 m north, 20 m wide.
-        for k in 0..80 {
-            grid.mark([6.0, -10.0 + k as f32 * 0.25]);
-        }
-        grid.transform();
-        let mut r = Router::new();
-        let p = r
-            .local_goal(&grid, [0.0, 0.0], [40.0, 0.0], 1.5, 0)
-            .unwrap();
-        assert!(
-            p[1].abs() > 8.0,
-            "the route goes round the wall's end: {p:?}"
-        );
-        // A box round the goal, inside the grid (it ends 16 m out).
-        let mut grid = Grid::default();
-        grid.reset([0.0, 0.0]);
-        for k in 0..=24 {
-            let s = -3.0 + k as f32 * 0.25;
-            for q in [[6.0, s], [12.0, s], [9.0 + s, -3.0], [9.0 + s, 3.0]] {
-                grid.mark(q);
-            }
-        }
-        grid.transform();
-        let mut r = Router::new();
-        assert_eq!(
-            r.local_goal(&grid, [0.0, 0.0], [9.0, 0.0], 0.5, 0),
-            Err(PlanError::NoPath)
-        );
-    }
-
-    #[test]
-    fn a_route_proof_finds_the_way_round_a_wall_and_proves_an_enclosed_goal() {
-        let mut grid = Grid::default();
-        grid.reset([0.0, 0.0]);
-        for k in 0..80 {
-            grid.mark([6.0, -10.0 + k as f32 * 0.25]);
-        }
-        grid.transform();
-        let mut r = Router::new();
-        // A goal against the wall's far side is still joined.
-        assert_eq!(
-            r.connects(&grid, [0.0, 0.0], [7.0, 0.0], 1.0, 0),
-            Some(true)
-        );
-        // Beyond the reach nothing is proven.
-        assert_eq!(r.connects(&grid, [0.0, 0.0], [250.0, 0.0], 1.0, 0), None);
-        let mut grid = Grid::default();
-        grid.reset([0.0, 0.0]);
-        for k in 0..=24 {
-            let s = -3.0 + k as f32 * 0.25;
-            for q in [[6.0, s], [12.0, s], [9.0 + s, -3.0], [9.0 + s, 3.0]] {
-                grid.mark(q);
-            }
-        }
-        grid.transform();
-        assert_eq!(
-            r.connects(&grid, [0.0, 0.0], [9.0, 0.0], 1.0, 0),
-            Some(false)
-        );
-        // The held route is untouched by a proof.
-        assert!(r.held.is_none());
-    }
-
-    #[test]
-    fn the_local_goal_runs_on_from_the_nearest_point_of_the_route() {
-        let path = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]];
-        let p = along_from(&path, [4.0, 1.0], 8.0);
-        assert!(geo::dist(p, [10.0, 2.0]) < 1e-3, "{p:?}");
-    }
-}
+mod tests;

@@ -202,12 +202,14 @@ impl Search {
             self.expansions += 1;
             let c = lat.coords(i);
             let d = (self.dir[i] & !CLOSED) as usize;
-            let succ = match kind {
-                SearchKind::Astar => ALL_DIRS,
-                SearchKind::Jps if d == NO_DIR as usize => ALL_DIRS,
-                SearchKind::Jps if sp.uniform(w, c) => t.natural[d],
-                SearchKind::Jps => t.natural[d] | self.forced(w, sp, c, d),
-            };
+            let moves = if lat.planar() { t.flat } else { ALL_DIRS };
+            let succ = moves
+                & match kind {
+                    SearchKind::Astar => ALL_DIRS,
+                    SearchKind::Jps if d == NO_DIR as usize => ALL_DIRS,
+                    SearchKind::Jps if sp.uniform(w, c) => t.natural[d],
+                    SearchKind::Jps => t.natural[d] | self.forced(w, sp, c, d),
+                };
             let gc = self.g[i];
             for e in 0..26 {
                 if succ & (1 << e) == 0 || !self.move_ok(w, sp, c, e) {
@@ -406,5 +408,66 @@ pub(crate) fn densify(points: &[[i32; 3]], out: &mut Vec<[i32; 3]>) {
             }
             out.push(c);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lattice::{Lattice, Rules};
+    use crate::world::{Aabb, Cell};
+
+    /// One layer of 1 m voxels, `n` a side, blocked where `wall` says.
+    struct Layer(i32, fn(i32, i32) -> bool);
+
+    impl OccupancyQuery for Layer {
+        fn res(&self) -> f32 {
+            1.0
+        }
+        fn bounds(&self) -> Aabb {
+            Aabb::new([0.0; 3], [self.0 as f32, self.0 as f32, 1.0])
+        }
+        fn state(&self, p: [f32; 3]) -> Cell {
+            if (self.1)(p[0] as i32, p[1] as i32) {
+                Cell::Occupied
+            } else {
+                Cell::Free
+            }
+        }
+        fn clearance(&self, _: [f32; 3]) -> f32 {
+            f32::INFINITY
+        }
+    }
+
+    #[test]
+    fn open_space_on_one_layer_is_uniform_and_the_search_stays_optimal() {
+        let w = Layer(60, |x, y| x == 30 && (5..55).contains(&y));
+        let lat = Lattice::over(&w, &w.bounds()).unwrap();
+        let mut sp = Space::default();
+        let rules = Rules {
+            start_clear: f32::INFINITY,
+            unknown_cost: 1.0,
+            ..Rules::default()
+        };
+        sp.begin(lat, rules);
+        assert!(sp.uniform(&w, [10, 10, 0]), "open space");
+        assert!(!sp.uniform(&w, [29, 20, 0]), "beside the wall");
+        assert!(!sp.uniform(&w, [0, 20, 0]), "at the map's edge");
+        let mut search = Search::default();
+        let mut out = Vec::new();
+        let mut cost = [0.0; 2];
+        for (c, kind) in cost.iter_mut().zip([SearchKind::Jps, SearchKind::Astar]) {
+            let budget = Budget {
+                max_scan: 1_000_000,
+                h_weight: 1.0,
+            };
+            sp.begin_search();
+            let (from, to) = ([2, 30, 0], [57, 28, 0]);
+            *c = search
+                .run(&w, &mut sp, kind, from, to, budget, &mut out)
+                .unwrap();
+            assert!(out.iter().all(|v| v[2] == 0));
+        }
+        assert!((cost[0] - cost[1]).abs() < 1e-3, "{cost:?}");
     }
 }

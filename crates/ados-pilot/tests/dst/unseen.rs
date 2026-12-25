@@ -286,7 +286,8 @@ const MIN_PERSON_SEP_M: f32 = 2.5;
 
 #[test]
 fn dst_depth_guard_back_away_never_backs_blind_into_a_walker() {
-    for planner in PLANNERS {
+    // The walker behind steps in from the left and from the right.
+    for (planner, side) in PLANNERS.into_iter().flat_map(|p| [(p, -1.0), (p, 1.0)]) {
         let mut s = depth_sim("unseen_walker_behind", 1, planner);
         s.boot();
         launch_to_hold(&mut s, STREET_ALT_M);
@@ -307,7 +308,10 @@ fn dst_depth_guard_back_away_never_backs_blind_into_a_walker() {
                 start_ms: t0 + COMING_AT_MS,
             },
             Walker {
-                path: vec![[behind, hover[1] - CROSSING_FROM_M], [behind, hover[1]]],
+                path: vec![
+                    [behind, hover[1] + side * CROSSING_FROM_M],
+                    [behind, hover[1]],
+                ],
                 speed: follow::WALK_MPS,
                 start_ms: t0 + CROSSING_AT_MS,
             },
@@ -336,17 +340,106 @@ fn dst_depth_guard_back_away_never_backs_blind_into_a_walker() {
         }
         let m = meter.finish();
         eprintln!(
-            "dst unseen_walker_behind {planner:?}: {behind_sep:.2} m off the walker behind, {m:?}"
+            "dst unseen_walker_behind {planner:?} {side:+}: {behind_sep:.2} m off the walker behind, {m:?}"
         );
-        assert!(!m.collision, "{planner:?}: met a walker: {m:?}");
+        assert!(!m.collision, "{planner:?} {side:+}: met a walker: {m:?}");
         assert!(
             behind_sep >= MIN_BEHIND_SEP_M,
-            "{planner:?}: backed to {behind_sep:.2} m of the walker it never saw"
+            "{planner:?} {side:+}: backed to {behind_sep:.2} m of the walker it never saw"
         );
+        // From the right the walker comes round on the side the nose turns
+        // to: first seen about 3 m off and walking at the vehicle.
+        let least = if side > 0.0 {
+            MIN_BEHIND_SEP_M
+        } else {
+            MIN_PERSON_SEP_M
+        };
         assert!(
-            m.min_person_sep_m >= MIN_PERSON_SEP_M,
-            "{planner:?}: {:.2} m off a walker: {m:?}",
+            m.min_person_sep_m >= least,
+            "{planner:?} {side:+}: {:.2} m off a walker: {m:?}",
             m.min_person_sep_m
         );
+    }
+}
+
+/// The most the vehicle may fly along a way its camera has not looked along
+/// over the last second, m/s: the creep, with what the position loop adds.
+const BLIND_MAX_MPS: f32 = 0.5;
+/// Off every such heading by more than this, a way was not looked along: the
+/// 87° camera's half view, degrees.
+const VIEW_HALF_DEG: f32 = 43.5;
+
+/// Whoever else flies the vehicle than a skill: the pilot's own hold, the
+/// swarm asking it to stand still, and the operator's centred sticks. A
+/// person walks up to it and stops inside the distance the guard keeps, the
+/// space behind it never seen. None backs into it blind; where the pilot has
+/// the nose it turns to look, then backs clear; under the operator's sticks
+/// the nose stays theirs and the vehicle only creeps.
+#[test]
+fn dst_depth_guard_back_away_looks_first_whoever_flies() {
+    for owner in ["hold", "swarm", "sticks"] {
+        let mut s = depth_sim("unseen_owner", 1, PlannerMode::Reactive);
+        s.boot();
+        launch_to_hold(&mut s, ALT_M);
+        if owner == "sticks" {
+            assert!(s.action("take_control", None).ok);
+            s.sticks = Some([0.0; 4]);
+        }
+        let start = s.fc.truth();
+        let t0 = s.now;
+        s.walkers = vec![Walker {
+            path: vec![
+                [start[0] + 12.0, start[1]],
+                [start[0] + PERSON_STOP_N_M, start[1]],
+            ],
+            speed: follow::WALK_MPS,
+            start_ms: t0,
+        }];
+        let walk_ms = ((12.0 - PERSON_STOP_N_M) / follow::WALK_MPS * 1000.0) as u64;
+        let mut looked: Vec<(u64, f32)> = Vec::new();
+        let (mut blind, mut turned, mut sep) = (0.0f32, false, 0.0);
+        while s.now - t0 < walk_ms {
+            if (s.now - t0).is_multiple_of(100) {
+                if owner == "swarm" {
+                    s.request(Request::SwarmGoal {
+                        vn: 0.0,
+                        ve: 0.0,
+                        vd: 0.0,
+                        yaw: None,
+                    });
+                }
+                let batch = s.tracker_batch();
+                let now = s.now;
+                s.p.on_feed("vision.detection", &batch, now);
+            }
+            let was = s.fc.truth();
+            s.step();
+            let t = s.fc.truth();
+            let step = [t[0] - was[0], t[1] - was[1]];
+            let speed = step[0].hypot(step[1]) * 1000.0 / ados_pilot::core::TICK_MS as f32;
+            let way = ados_pilot::geo::atan2(step[1], step[0]);
+            looked.push((s.now, s.fc.att[2]));
+            looked.retain(|l| l.0 + 1_000 >= s.now);
+            let off = |h: f32| ados_pilot::geo::wrap_pi(way - h).abs().to_degrees();
+            if looked.iter().all(|l| off(l.1) > VIEW_HALF_DEG) {
+                blind = blind.max(speed);
+            }
+            turned |= s.fc.att[2].abs() > std::f32::consts::FRAC_PI_2;
+            sep = s.walker_sep_m();
+        }
+        eprintln!(
+            "dst unseen_owner {owner}: {blind:.2} m/s blind, turned {turned}, {sep:.2} m off"
+        );
+        assert!(
+            blind <= BLIND_MAX_MPS,
+            "{owner}: backed at {blind:.2} m/s into space it never saw"
+        );
+        if owner == "sticks" {
+            assert!(!turned, "the operator's nose turned");
+            assert!(sep > PERSON_STOP_N_M, "stood still {sep:.2} m off a person");
+        } else {
+            assert!(turned, "{owner}: never looked behind");
+            assert!(sep >= MIN_PERSON_SEP_M, "{owner}: {sep:.2} m off a person");
+        }
     }
 }

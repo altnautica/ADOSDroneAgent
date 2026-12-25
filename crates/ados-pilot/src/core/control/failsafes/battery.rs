@@ -12,6 +12,8 @@ use crate::flows::banner;
 
 /// MAVLink severity of the low-battery announcement: CRITICAL.
 const LOW_BATT_SEVERITY: u8 = 2;
+/// ... and of an unknown charge: WARNING.
+const UNKNOWN_SEVERITY: u8 = 4;
 
 /// The banners a low-battery countdown shows.
 const COUNTDOWN_BANNERS: [&str; 3] = [
@@ -159,17 +161,31 @@ impl Failsafes {
 }
 
 impl Pilot {
-    pub(in crate::core::control) fn low_battery(&mut self, now_ms: u64) {
-        let Some(pct) = self.fc.battery_pct else {
-            self.fs.no_battery();
-            return;
-        };
+    /// The charge the low-battery failsafe acts at, %: the FC's low level, or
+    /// the reserve floor (`CAPACITY_RESERVE`) when it has none.
+    pub(in crate::core) fn battery_low_pct(&self) -> f32 {
         let p = &self.fc.params;
-        // No charge level on the FC: the reserve floor (`CAPACITY_RESERVE`).
-        let low_pct = match (p.get("BATT_LOW_MAH"), p.get("BATT_CAPACITY")) {
+        match (p.get("BATT_LOW_MAH"), p.get("BATT_CAPACITY")) {
             (Some(&l), Some(&c)) if l > 0.0 && c > 0.0 => l / c * 100.0,
             _ => crate::batt_failsafe::CAPACITY_RESERVE[0].1 * 100.0,
+        }
+    }
+
+    pub(in crate::core::control) fn low_battery(&mut self, now_ms: u64) {
+        let known = self.fc.battery(now_ms);
+        // A countdown already running still ends in its action: the last
+        // charge heard was low.
+        let counting = self.fs.rth_deadline_ms.is_some();
+        let last = self.fc.battery_pct.map(|s| s.v).filter(|_| counting);
+        let Some(pct) = known.or(last) else {
+            self.fs.no_battery();
+            self.battery_lost(now_ms);
+            return;
         };
+        if known.is_some() {
+            self.fs.battery_lost = false;
+        }
+        let low_pct = self.battery_low_pct();
         let airborne = self.fc.armed && !self.fc.landed();
         // A multirotor that may fly without GNSS lands where it is: a return
         // climbs to the RTL altitude, into the roof indoors. In a confined
@@ -199,7 +215,7 @@ impl Pilot {
             airborne,
             land,
             reserve,
-            held_off: matches!(self.owner(), Owner::FcMode) || self.sup.routed.is_some(),
+            held_off: matches!(self.owner(), Owner::FcMode) || self.flies_home(),
             countdown_s: self.settings.pilot.low_battery_countdown_s,
         };
         match self.fs.battery(now_ms, &b) {
@@ -293,17 +309,38 @@ impl Pilot {
         ));
     }
 
-    /// The operator stopped the low-battery countdown (Cancel, Pause).
-    pub(in crate::core) fn cancel_low_battery(&mut self, by: &str) {
-        if self.fs.cancel() {
+    /// The operator stopped the low-battery countdown (Cancel, Pause). True
+    /// when one was running.
+    pub(in crate::core) fn cancel_low_battery(&mut self, by: &str) -> bool {
+        let counting = self.fs.cancel();
+        if counting {
             tracing::warn!(
                 target: "ados_pilot",
-                pct = self.fc.battery_pct,
+                pct = self.fc.battery_pct.map(|s| s.v),
                 event = "cancelled",
                 by,
                 "pilot_battery_reserve"
             );
         }
+        counting
+    }
+
+    /// The FC stopped reporting its charge in flight: no low-battery return
+    /// protects the vehicle any more, and the operator is told, once.
+    fn battery_lost(&mut self, now_ms: u64) {
+        let flying = self.fc.armed && !self.fc.landed();
+        if self.fs.battery_lost || !flying || self.fc.battery_pct.is_none() {
+            return;
+        }
+        self.fs.battery_lost = true;
+        let key = "pilot.banner.battery_unknown";
+        tracing::warn!(target: "ados_pilot", event = "unknown", "pilot_battery_reserve");
+        self.fc.push_statustext(
+            UNKNOWN_SEVERITY,
+            crate::batt_failsafe::spec(key).to_owned(),
+            now_ms,
+        );
+        self.banner = Some(banner(key, &[], now_ms));
     }
 
     /// The charge covers the way home again: the countdown stopped, its

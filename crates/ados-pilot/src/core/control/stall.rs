@@ -281,7 +281,6 @@ impl Pilot {
         } else {
             self.revoke("rth");
             self.command_return("stall_no_operator", now_ms);
-            self.set_owner(Owner::FcMode, "rth");
             "pilot.banner.mission_stalled_returning"
         };
         // The hold is over, whatever passing condition it last showed.
@@ -421,7 +420,6 @@ impl Pilot {
         if total.is_some_and(|t| next >= t) {
             self.revoke("rth");
             self.command_return("mission_end", now_ms);
-            self.set_owner(Owner::FcMode, "rth");
             return;
         }
         self.set_mission_current(next);

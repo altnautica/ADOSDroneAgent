@@ -1,7 +1,10 @@
 //! Client requests: sticks sessions, actions, leases, gotos and swarm goals.
 
-use ados_protocol::pilot::{ActionResult, Holder, LeaseReply, Owner, Request};
+use ados_protocol::pilot::{
+    ActionResult, AvoidState, Holder, LeaseReply, Owner, Request, VehicleClass,
+};
 
+use super::action_log::ActionKey;
 use super::{Pilot, Reply, SwarmGoal};
 
 impl Pilot {
@@ -14,16 +17,15 @@ impl Pilot {
     /// `sid`, [`ados_protocol::pilot::surface_sid`]).
     pub fn on_request_from(&mut self, req: Request, sid: Option<&str>, now_ms: u64) -> Reply {
         match req {
-            Request::Input(i) if self.sim_speed.is_some_and(|s| (s - 1.0).abs() > 1e-3) => {
-                // An accelerated (or unpaced) simulation: no operator flies
-                // it. The link stays heard, so refusing is not a link loss.
+            Request::Input(i) if self.sticks_refusal().is_some() => {
+                // The link stays heard, so refusing is not a link loss.
                 self.fs.timers.on_surface(now_ms);
                 self.fs.timers.instances.heard(sid, &i.src, now_ms);
                 Reply::Action(ActionResult {
                     name: "input".into(),
                     id: None,
                     ok: false,
-                    err: Some("sim_speed".into()),
+                    err: self.sticks_refusal().map(Into::into),
                 })
             }
             Request::Input(i) => {
@@ -50,7 +52,11 @@ impl Pilot {
             Request::Release { src, session } => {
                 self.fs.timers.on_surface(now_ms);
                 self.fs.timers.instances.heard(sid, &src, now_ms);
-                if self.sessions.release(&src, session, now_ms) && self.owner() == Owner::Pilot {
+                // A pad put away never stops the climb a return begins with.
+                if self.sessions.release(&src, session, now_ms)
+                    && self.owner() == Owner::Pilot
+                    && self.sup.climb.is_none()
+                {
                     self.brake_hold(None);
                 }
                 Reply::None
@@ -59,7 +65,9 @@ impl Pilot {
                 self.fs.timers.on_surface(now_ms);
                 self.fs.timers.instances.heard(sid, &src, now_ms);
                 self.fs.timers.instances.session(sid, session);
-                self.sessions.take(&src, session);
+                if self.sticks_refusal().is_none() {
+                    self.sessions.take(&src, session, now_ms);
+                }
                 Reply::None
             }
             Request::Hb { src } => {
@@ -81,20 +89,31 @@ impl Pilot {
                     self.fs.timers.on_surface(now_ms);
                     self.fs.timers.instances.heard(sid, &a.src, now_ms);
                 }
+                if let Some(reply) = self.recent.repeated(&a, sid, now_ms) {
+                    return reply;
+                }
+                let key = ActionKey::of(&a, sid);
                 let res = self.action(&a.name, a.args.as_ref(), now_ms);
+                if res.is_ok() {
+                    self.hold_repositions(&a.name);
+                }
                 let result = ActionResult {
                     name: a.name,
                     id: a.id,
                     ok: res.is_ok(),
                     err: res.err(),
                 };
-                self.take
-                    .defer(result)
-                    .map_or_else(Reply::Action, Reply::Deferred)
+                let reply = self.reply_or_defer(result);
+                if let Some(key) = key {
+                    self.recent.record(key, &reply, now_ms);
+                }
+                reply
             }
-            Request::LeaseAcquire { holder, kind } => {
-                Reply::Lease(self.lease_acquire(holder, &kind, now_ms))
-            }
+            Request::LeaseAcquire {
+                holder,
+                kind,
+                activated_ms,
+            } => Reply::Lease(self.lease_acquire(holder, &kind, activated_ms, now_ms)),
             Request::LeaseRelease { lease_id } => {
                 if self.auth.release(lease_id) {
                     self.brake_hold(None);
@@ -108,21 +127,19 @@ impl Pilot {
             }
             Request::Goto { n, e, d, .. } => {
                 // The router's redirect of a ground station's reposition: it
-                // never pulls the FC out of its failsafe RTL or land (the
+                // never pulls the FC out of its failsafe RTL or land, nor the
+                // vehicle out of the operator's Pause, Land or Return (the
                 // router answers the sender TEMPORARILY_REJECTED).
-                if !self.fc_failsafe {
+                if !self.fc_failsafe && !self.reposition_held {
                     self.start_goto([n, e, d], now_ms);
                 }
                 Reply::None
             }
-            Request::SwarmGoal { vn, ve, vd, yaw } => {
-                self.on_swarm(SwarmGoal {
-                    vel: [vn, ve, vd],
-                    yaw,
-                    at_ms: now_ms,
-                });
-                Reply::None
-            }
+            Request::SwarmGoal { vn, ve, vd, yaw } => self.answer_swarm(SwarmGoal {
+                vel: [vn, ve, vd],
+                yaw,
+                at_ms: now_ms,
+            }),
             Request::ViewDemand(v) => {
                 self.view = v;
                 Reply::None
@@ -136,7 +153,27 @@ impl Pilot {
         }
     }
 
-    fn lease_acquire(&mut self, holder: Holder, kind: &str, now_ms: u64) -> LeaseReply {
+    /// Why no operator sticks are taken. An accelerated (or unpaced)
+    /// simulation: no operator flies it. A VTOL: ArduPlane drops the setpoints
+    /// they fly on; only the setup engine reads them, to end its flight.
+    fn sticks_refusal(&self) -> Option<&'static str> {
+        if self.sim_speed.is_some_and(|s| (s - 1.0).abs() > 1e-3) {
+            return Some("sim_speed");
+        }
+        let dropped = matches!(
+            self.fc.vehicle_class(),
+            VehicleClass::Vtol | VehicleClass::Surface
+        );
+        (dropped && self.owner() != Owner::Tuning).then_some("vehicle_class")
+    }
+
+    fn lease_acquire(
+        &mut self,
+        holder: Holder,
+        kind: &str,
+        activated_ms: Option<u64>,
+        now_ms: u64,
+    ) -> LeaseReply {
         let refuse = |err: &str, holder: Option<Holder>| LeaseReply {
             ok: false,
             lease_id: None,
@@ -149,13 +186,18 @@ impl Pilot {
         if !self.fc.armed {
             return refuse("disarmed", None);
         }
-        let class = self.fc.vehicle_class();
-        if class == ados_protocol::pilot::VehicleClass::Fixedwing || self.fc.vtol_forward() {
+        if let Some(err) = self.fc.unflown() {
+            return refuse(err, None);
+        }
+        if self.fc.vehicle_class() != VehicleClass::Multirotor {
             return refuse("vehicle_class", None);
         }
-        if self.fc.firmware != Some(crate::fc_profile::Firmware::Ardupilot)
-            || self.pos(now_ms).is_none()
-        {
+        // A skill flies close to what it cannot see: with no obstacle sensor
+        // it flies only where the operator turned avoidance off.
+        if self.obstacle_data_state(now_ms) == Some(AvoidState::Unavailable) {
+            return refuse("no_obstacle_data", None);
+        }
+        if self.pos(now_ms).is_none() {
             return refuse("not_guided_capable", None);
         }
         // A skill or the swarm never pulls the FC out of an RTL or land it
@@ -187,12 +229,21 @@ impl Pilot {
         if self.owner() == Owner::Tuning {
             return refuse("busy", None);
         }
+        // Once the operator took the vehicle, only a skill they switched on
+        // since then gets it.
+        if let Some(took) = self.operator_took_ms {
+            let activated = activated_ms.and_then(|t| self.on_pilot_clock(t, now_ms));
+            if activated.is_none_or(|t| t <= took) {
+                return refuse("operator_hold", None);
+            }
+        }
         match self.auth.grant(holder, now_ms) {
             Ok(id) => {
                 if !self.in_guided() {
                     let g = self.family().guided();
                     self.set_mode(g, now_ms);
                 }
+                self.landing = false;
                 self.goto = None;
                 self.swarm = None;
                 self.plan_ms = 0;
@@ -208,8 +259,46 @@ impl Pilot {
         }
     }
 
+    /// Host CLOCK_MONOTONIC `mono_ms` on the pilot's clock, which counts from
+    /// its own start and, on a simulator, at the simulator's pace. `None`
+    /// while the pilot has no host clock.
+    fn on_pilot_clock(&self, mono_ms: u64, now_ms: u64) -> Option<u64> {
+        let mono_now = (self.mono_ns)() / 1_000_000;
+        if mono_now == 0 {
+            return None;
+        }
+        let age = mono_now.saturating_sub(mono_ms);
+        let age = self.sim_speed.map_or(age, |s| (age as f64 * s) as u64);
+        Some(now_ms.saturating_sub(age))
+    }
+
+    /// The FC flies the pilot's local setpoints: ArduCopter. ArduPlane drops
+    /// them, and the pilot flies no other firmware.
+    pub(super) fn flies_setpoints(&self) -> bool {
+        self.fc.unflown().is_none() && self.fc.vehicle_class() == VehicleClass::Multirotor
+    }
+
+    /// After the operator's action `name`: a ground station's goto stream
+    /// does not undo their Pause, Land or Return, until another of their
+    /// actions moves the vehicle on.
+    fn hold_repositions(&mut self, name: &str) {
+        match name.split(':').next() {
+            Some("pause" | "land" | "rth") => self.reposition_held = true,
+            Some(
+                "take_control" | "hand_to_fc" | "goto" | "launch" | "takeoff" | "resume"
+                | "swarm_resume" | "vtol",
+            ) => self.reposition_held = false,
+            _ => {}
+        }
+    }
+
+    /// A ground station's redirected reposition is refused.
+    pub(super) fn goto_held(&self) -> bool {
+        self.reposition_held || !self.flies_setpoints()
+    }
+
     pub(super) fn start_goto(&mut self, target: [f32; 3], now_ms: u64) {
-        if !self.fc.armed || self.landed() || self.fc_failsafe {
+        if !self.fc.armed || self.landed() || self.fc_failsafe || !self.flies_setpoints() {
             return;
         }
         if self.position_unverified(now_ms).is_some() {
@@ -220,30 +309,13 @@ impl Pilot {
         if matches!(self.owner(), Owner::Tuning) || self.obstacle_data_state(now_ms).is_some() {
             return;
         }
-        self.goto = Some(target);
+        self.aim_goto(target);
         self.set_owner(Owner::Goto, "goto");
         if !self.in_guided() {
             let g = self.family().guided();
             self.set_mode(g, now_ms);
         }
         self.plan_ms = 0;
-    }
-
-    fn on_swarm(&mut self, g: SwarmGoal) {
-        if !self.fc.armed || !self.in_guided() || self.obstacle_data_stale(g.at_ms) {
-            return;
-        }
-        if self.position_unverified(g.at_ms).is_some() {
-            return;
-        }
-        match self.owner() {
-            Owner::Pilot if self.sessions.effective_axes().iter().all(|a| a.abs() < 0.3) => {
-                self.set_owner(Owner::Swarm, "swarm");
-            }
-            Owner::Swarm => {}
-            _ => return,
-        }
-        self.swarm = Some(g);
     }
 
     /// Brake to a hold as `pilot`. While an operator stick session owns the
@@ -261,6 +333,7 @@ impl Pilot {
         self.set_owner(Owner::Pilot, reason.unwrap_or("brake"));
         self.goto = None;
         self.swarm = None;
+        self.sup.climb = None;
         let now_ms = self.last_tick_ms.unwrap_or(0);
         let v = self
             .fc

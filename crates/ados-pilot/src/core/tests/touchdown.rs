@@ -414,7 +414,8 @@ fn no_touchdown_without_a_rangefinder_reading_at_the_floor() {
 #[test]
 fn ground_below_home_never_reads_as_the_floor() {
     // Home 3 m above the ground (a roof), no rangefinder: 5 m up reads 2 m
-    // above home, so the pilot hands over to LAND 3.6 m above the ground.
+    // above home. The height over the ground is not known, so the FC lands
+    // from there.
     let (_, s) = land_without_floor_evidence(5.0, Rf::Absent, -3.0);
     assert!(s.handover_vd.is_some());
     // Mid-way down the FC's LAND every action stays available.
@@ -470,8 +471,9 @@ fn land_slows_to_the_fc_landing_speed_before_the_hand_over() {
         max_cmd > 1.5,
         "the descent still starts fast ({max_cmd:.2} m/s)"
     );
-    // Higher up the descent reaches the profile's full speed first.
-    let (handover, contact, max_cmd) = land_profile(15.0, Some(("LAND_SPD_MS", 0.3)));
+    // Higher up, still within the rangefinder's reach, the descent reaches the
+    // profile's full speed first.
+    let (handover, contact, max_cmd) = land_profile(11.0, Some(("LAND_SPD_MS", 0.3)));
     assert!(
         handover <= 0.45 && contact <= 0.4,
         "{handover:.2} {contact:.2}"

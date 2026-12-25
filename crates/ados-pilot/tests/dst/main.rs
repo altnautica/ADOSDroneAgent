@@ -29,6 +29,7 @@
 //! `cargo test` skips it; `cargo test -p ados-pilot --test dst` runs it.
 
 mod bench;
+mod crossing;
 mod fc;
 mod fc_avoid;
 mod follow;
@@ -149,6 +150,21 @@ fn dst_position_reset_in_the_pilots_hold_holds_in_place() {
 #[test]
 fn dst_position_reset_under_an_unowned_guided_target_holds_in_place() {
     matrix("reset_idle");
+}
+
+/// Two aircraft of a swarm sent across each other's way at one height: each
+/// keeps the swarm's hard distance and still gets where it was sent.
+#[test]
+fn dst_two_aircraft_crossing_keep_their_distance() {
+    for seed in SEEDS {
+        let (nearest, arrived) = crossing::crossing(seed);
+        eprintln!("dst crossing s{seed}: {nearest:.2} m apart, arrived {arrived}");
+        assert!(
+            nearest >= crossing::HARD_M,
+            "crossing s{seed}: {nearest:.2} m apart"
+        );
+        assert!(arrived, "crossing s{seed}: never got there");
+    }
 }
 
 #[test]

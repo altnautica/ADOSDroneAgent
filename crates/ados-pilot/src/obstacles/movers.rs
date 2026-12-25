@@ -9,11 +9,13 @@
 //! map's slab read as a scan) are clustered every scan ([`scan`]); a small
 //! cluster low enough to stand on the ground, tracked from scan to scan,
 //! that travels further than any standing obstacle's visible face can shift
-//! becomes a mover of unknown kind, kept clear as a person.
+//! becomes a mover of unknown kind, kept clear as a person. The swarm's
+//! beacons add the fleet's other aircraft ([`aircraft`]).
 //!
 //! Three consumers read it: the separation guard keeps every person (and
 //! every unknown mover) [`PERSON_SEP_M`] off horizontally unless the
-//! vehicle flies [`OVER_HEAD_M`] over their head; the planners' grid gets
+//! vehicle flies [`OVER_HEAD_M`] over their head, and every aircraft beside
+//! the vehicle in height its own distance off; the planners' grid gets
 //! each mover's sweep over [`SWEEP_S`] ([`Movers::mark`]); the trajectory
 //! planner checks its plans against each mover's predicted position at the
 //! plan's own time ([`Mover::plan_keep_m`]). None of them counts the
@@ -86,6 +88,9 @@ pub struct Mover {
     pub vel: V2,
     pub sigma_m: f32,
     pub seen_ms: u64,
+    /// The least distance flown from an aircraft, m; 0 for every other kind,
+    /// whose distance goes by the kind.
+    pub hard_m: f32,
 }
 
 impl Mover {
@@ -105,18 +110,18 @@ impl Mover {
         self.sigma_m + SIGMA_GROW_MPS * self.ahead_s(t_ms)
     }
 
-    /// Whether the separation guard keeps it clear: a person, or a mover of
-    /// unknown kind (it may be one).
+    /// Whether it is kept clear as a person: one, or a mover of unknown kind
+    /// (it may be one).
     pub fn is_person(&self) -> bool {
-        self.kind != MoverKind::Vehicle
+        matches!(self.kind, MoverKind::Person | MoverKind::Unknown)
     }
 
     /// The horizontal distance kept from it (centre to centre), m.
     pub fn keep_m(&self) -> f32 {
-        if self.is_person() {
-            PERSON_SEP_M
-        } else {
-            VEHICLE_KEEP_M
+        match self.kind {
+            MoverKind::Person | MoverKind::Unknown => PERSON_SEP_M,
+            MoverKind::Vehicle => VEHICLE_KEEP_M,
+            MoverKind::Aircraft => self.hard_m,
         }
     }
 
@@ -144,7 +149,7 @@ impl Mover {
 
 /// What the flight is now, set by the pilot before each grid rebuild: the
 /// obstacle margin the planners keep, whether the vehicle flies
-/// [`OVER_HEAD_M`] over a person's head (then no mover is kept clear), and
+/// [`OVER_HEAD_M`] over a person's head (then no track is kept clear), and
 /// the skill's own subject.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MoverFlight {
@@ -186,6 +191,8 @@ fn at_subject(f: &MoverFlight, at: V2, sigma: f32) -> bool {
 pub struct Movers {
     tracks: Vec<Track>,
     next_id: u32,
+    /// The swarm's other aircraft, rebuilt every tick.
+    pub aircraft: Vec<Aircraft>,
     pub flight: MoverFlight,
     /// The band's memories for a 3D lidar's own scan, and when the last
     /// arrived ([`super::Obstacles::ingest_mover_scan`]).
@@ -194,6 +201,9 @@ pub struct Movers {
     /// the scans ([`scan`]).
     own: Option<(V2, u64)>,
     own_vel: V2,
+    /// How the newest engine batch's person boxes could be placed, and when
+    /// it arrived ([`vision::BoxPlace`]).
+    pub box_place: Option<(vision::BoxPlace, u64)>,
 }
 
 #[derive(Debug, Default)]
@@ -247,6 +257,7 @@ impl Movers {
                 vel: [0.0, 0.0],
                 sigma_m,
                 seen_ms: now_ms,
+                hard_m: 0.0,
             },
             ext,
             first: ne,
@@ -274,13 +285,14 @@ impl Movers {
             .is_some_and(|t| now_ms.saturating_sub(t) <= RAW_FRESH_MS)
     }
 
-    /// The FC's local frame stepped by `d` (an EKF reset): every track
-    /// moves with it.
+    /// The FC's local frame stepped by `d` (an EKF reset): every track and
+    /// aircraft moves with it.
     pub fn shift(&mut self, d: V2) {
         for t in &mut self.tracks {
             t.m.ne = geo::add(t.m.ne, d);
             t.first = geo::add(t.first, d);
         }
+        self.shift_aircraft(d);
         self.raw.walls.shift(d);
         self.raw.seen.shift(d);
         if let Some((p, _)) = self.own.as_mut() {
@@ -307,8 +319,8 @@ impl Movers {
             .map(|(i, _)| i)
     }
 
-    /// Every mover track held at `now_ms` (a cluster mover a camera track
-    /// already holds left out).
+    /// Every mover track held at `now_ms` (a cluster mover a camera track or
+    /// an aircraft beside the vehicle already holds left out).
     fn live(&self, now_ms: u64) -> impl Iterator<Item = &Track> {
         let live = move |t: &Track| t.moving && now_ms.saturating_sub(t.m.seen_ms) <= KEEP_MS;
         self.tracks.iter().filter(move |t| {
@@ -319,34 +331,41 @@ impl Movers {
                         .iter()
                         .filter(|v| v.ext.is_some() && live(v))
                         .all(|v| geo::dist(v.m.at(now_ms), at) > SAME_M)
+                        && !self.is_aircraft(at)
                 })
         })
     }
 
-    /// Every mover held at `now_ms` (a cluster mover a camera track already
-    /// holds left out).
+    /// Every mover the sensors track at `now_ms` (a cluster mover a camera
+    /// track or an aircraft already holds left out).
     pub fn list(&self, now_ms: u64) -> impl Iterator<Item = &Mover> {
         self.live(now_ms).map(|t| &t.m)
     }
 
-    /// The movers the vehicle keeps clear of at `now_ms`: none while it
-    /// flies over their heads ([`MoverFlight::over_head`]), and never the
-    /// skill's own subject: its camera track when the goal names it
-    /// ([`MoverFlight::subject_track`]), else (no track id, or a scan
-    /// cluster, which no camera names) a camera track once measured at the
-    /// goal's subject, or whatever lies at it now ([`at_subject`]).
+    /// The movers the vehicle keeps clear of at `now_ms`: every bystander
+    /// ([`Movers::bystanders`]) unless it flies over their heads
+    /// ([`MoverFlight::over_head`]), and every aircraft beside it in height.
     pub fn guarded(&self, now_ms: u64) -> impl Iterator<Item = &Mover> {
+        let over_head = self.flight.over_head;
+        self.bystanders(now_ms)
+            .filter(move |_| !over_head)
+            .chain(self.beside().map(|a| &a.m))
+    }
+
+    /// Every track at `now_ms` but the skill's own subject: its camera track
+    /// when the goal names it ([`MoverFlight::subject_track`]), else (no
+    /// track id, or a scan cluster, which no camera names) a camera track
+    /// once measured at the goal's subject, or whatever lies at it now
+    /// ([`at_subject`]).
+    pub fn bystanders(&self, now_ms: u64) -> impl Iterator<Item = &Mover> {
         let f = self.flight;
         let is_subject = move |t: &Track| {
             (t.subject && f.subject.is_some()) || at_subject(&f, t.m.at(now_ms), t.m.sigma_m)
         };
         self.live(now_ms)
-            .filter(move |t| {
-                !f.over_head
-                    && match (f.subject_track, t.ext) {
-                        (Some(id), Some(e)) => e.1 != u64::from(id),
-                        _ => !is_subject(t),
-                    }
+            .filter(move |t| match (f.subject_track, t.ext) {
+                (Some(id), Some(e)) => e.1 != u64::from(id),
+                _ => !is_subject(t),
             })
             .map(|t| &t.m)
     }
@@ -372,15 +391,15 @@ impl Movers {
     /// vehicle at `vehicle`: a disk at each predicted position that a route
     /// keeping the margin keeps [`Mover::plan_keep_m`] from, shrunk to leave
     /// the vehicle its margin and a cell where it is (a route still leaves
-    /// from there, and the guard pushes it out). A person within
-    /// [`SWEEP_HANDOFF_M`] of that distance is the separation guard's alone:
-    /// backing away from someone walking at the vehicle goes along their way,
-    /// which their sweep would close to the brake.
+    /// from there, and the guard pushes it out). A person or an aircraft
+    /// within [`SWEEP_HANDOFF_M`] of that distance is the separation guard's
+    /// alone: backing away from someone walking at the vehicle goes along
+    /// their way, which their sweep would close to the brake.
     pub fn mark(&self, grid: &mut Grid, vehicle: V2, now_ms: u64) {
         let margin = self.flight.margin;
         for m in self.guarded(now_ms) {
             let near = geo::dist(vehicle, m.at(now_ms)) < m.plan_keep_m(now_ms) + SWEEP_HANDOFF_M;
-            if m.is_person() && near {
+            if m.kind != MoverKind::Vehicle && near {
                 continue;
             }
             let mut last: Option<V2> = None;
@@ -415,10 +434,12 @@ fn mark_disk(grid: &mut Grid, c: V2, r: f32) {
     }
 }
 
+mod aircraft;
 mod scan;
 mod vision;
 
-pub use vision::CameraFrom;
+pub use aircraft::{Aircraft, Heard};
+pub use vision::{pose_of, BoxPlace, CameraFrom};
 
 #[cfg(test)]
 mod tests;

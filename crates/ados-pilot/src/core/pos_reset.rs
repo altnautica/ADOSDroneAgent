@@ -29,7 +29,6 @@ use serde_json::json;
 use super::actions::Launcher;
 use super::Pilot;
 use crate::fc::pos_reset::PosReset;
-use crate::fc::MASK_VELOCITY;
 use crate::flows::banner;
 use crate::geo;
 
@@ -57,7 +56,7 @@ impl Pilot {
         let hovering = match self.fc.vehicle_class() {
             VehicleClass::Multirotor => true,
             VehicleClass::Vtol => !self.fc.vtol_forward(),
-            VehicleClass::Fixedwing => false,
+            VehicleClass::Fixedwing | VehicleClass::Surface => false,
         };
         let acts = airborne && hovering && self.in_guided() && owner != Owner::Tuning;
         tracing::warn!(
@@ -85,10 +84,7 @@ impl Pilot {
             Launcher::taking_off(l) && !Launcher::handed_over(l)
         });
         if !fc_takes_off {
-            let m = self
-                .tx()
-                .setpoint(MASK_VELOCITY, [0.0; 3], [0.0; 3], 0.0, 0.0);
-            self.mav(m);
+            self.send_stop(now_ms);
             // A height-only step (a rangefinder or barometer switch near the
             // ground) leaves every horizontal point where it was: the moved
             // heights are enough, and what flies goes on.
@@ -160,6 +156,13 @@ impl Pilot {
             *f += d[2];
         }
         self.subject_track.rebase(d);
+        self.vertical.rebase(d[2]);
+        if let Some(g) = self.fc.ground.as_mut() {
+            g.shift(d);
+        }
+        if let Some(a) = self.fc.geo_anchor.as_mut() {
+            a.shift(d);
+        }
         self.sup.trail.shift(ne);
         if self.fc.home_local.is_some() {
             let m = self.tx().command(
@@ -173,6 +176,7 @@ impl Pilot {
         self.fc_hold = None;
         self.held_route.clear();
         self.obstacles.shift(ne);
+        self.traj.shift(d);
         self.overhead.shift(ne);
         self.world.shift(ne);
         if let Some(p) = self.pos_ne(now_ms) {

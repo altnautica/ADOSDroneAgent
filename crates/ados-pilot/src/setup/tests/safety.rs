@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavMessage, MavType};
 use serde_json::{json, Value};
 
-use super::{air_ready, ap_plane_params, Sim, A};
+use super::{air_ready, ap_plane_params, confirm_area, Sim, A};
 use crate::setup::fake_fc::PlaneTune;
 use crate::setup::out::Effect;
 use crate::setup::schema::{StepState, WizardState};
@@ -37,21 +37,22 @@ fn plane_params() -> BTreeMap<String, f32> {
     p
 }
 
-fn plane() -> Sim {
+pub(super) fn plane() -> Sim {
     let mut s = Sim::new(MavType::MAV_TYPE_FIXED_WING, plane_params());
     s.e.state.ground.state = WizardState::Done;
+    confirm_area(&mut s);
     s
 }
 
 /// A lone air step from the ground: run it and press start.
-fn start_step(s: &mut Sim, step: &str) {
+pub(super) fn start_step(s: &mut Sim, step: &str) {
     assert_eq!(s.e.run_step(A, step, s.now)["ok"], json!(true), "{step}");
     s.run(200);
     s.act(A, step, "start", json!({}));
 }
 
 /// Values of the PARAM_SETs for `name` from frame `from` on.
-fn param_sets(s: &Sim, from: usize, name: &str) -> Vec<f32> {
+pub(super) fn param_sets(s: &Sim, from: usize, name: &str) -> Vec<f32> {
     s.fc.sent[from..]
         .iter()
         .filter_map(|m| match m {
@@ -63,6 +64,27 @@ fn param_sets(s: &Sim, from: usize, name: &str) -> Vec<f32> {
             _ => None,
         })
         .collect()
+}
+
+/// The wizards know no ground or water vehicle: a rover reads the throttle
+/// of a stick frame around zero, so a copter's half throttle drives it off.
+#[test]
+fn a_rover_or_boat_starts_no_wizard() {
+    for kind in [
+        MavType::MAV_TYPE_GROUND_ROVER,
+        MavType::MAV_TYPE_SURFACE_BOAT,
+        MavType::MAV_TYPE_SUBMARINE,
+    ] {
+        let mut s = Sim::copter();
+        s.e.state.ground.state = WizardState::Done;
+        assert_eq!(s.e.wizard_blockers(A, s.now), Vec::<String>::new());
+        s.e.fc.mav_type = Some(kind);
+        for step in ["preflight", "autotune"] {
+            let r = s.e.run_step(A, step, s.now);
+            assert_eq!(r["err"], json!("unsupported_firmware"), "{kind:?} {step}");
+        }
+        assert_eq!(s.e.start(A, s.now)["err"], json!("unsupported_firmware"));
+    }
 }
 
 /// Mode commands (DO_SET_MODE custom modes) from frame `from` on.

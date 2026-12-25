@@ -1,8 +1,12 @@
 //! The flight controller's parameter table as the setup engine sees it:
-//! download, verified writes with read-back, and `.param` snapshots.
+//! download, verified writes with read-back, temporary writes ([`journal`])
+//! and `.param` snapshots.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
+
+mod journal;
+use journal::Journal;
 
 use ados_protocol::mavlink::ardupilotmega::{
     MavMessage, MavParamType, PARAM_REQUEST_LIST_DATA, PARAM_REQUEST_READ_DATA, PARAM_SET_DATA,
@@ -25,6 +29,8 @@ struct PendingWrite {
     tries: u8,
     /// Puts back a value the wizard changed (see [`ParamStore::set_back`]).
     back: bool,
+    /// A journal retry, which no step waits for.
+    replay: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +72,7 @@ pub struct ParamStore {
     failed: Vec<String>,
     reads: BTreeMap<String, PendingRead>,
     unreadable: Vec<String>,
+    journal: Journal,
     /// PX4 encodes integer parameters bytewise in the float field.
     bytewise: bool,
     target: (u8, u8),
@@ -151,18 +158,25 @@ impl ParamStore {
     /// of another value is still pending: that one may already be on its way,
     /// so the new value replaces it and is written.
     pub fn set(&mut self, name: &str, value: f32) {
-        self.queue(name, value, false);
+        if !self.settle_at(name, value) {
+            self.queue(name, value, false);
+        }
     }
 
-    /// Queues a write that puts back a value the wizard changed (a step's
-    /// temporary limit, the gains before a discarded tune). These are the
-    /// only writes that survive [`ParamStore::drop_forward_writes`].
+    /// Queues a write that puts back a value the FC changed for the wizard
+    /// (the gains before a discarded tune). Put-backs are the only writes
+    /// that survive [`ParamStore::drop_forward_writes`].
     pub fn set_back(&mut self, name: &str, value: f32) {
         self.queue(name, value, true);
     }
 
     fn queue(&mut self, name: &str, value: f32, back: bool) {
-        if !self.writes.contains_key(name) && self.get(name).is_some_and(|v| close(v, value)) {
+        // A journaled parameter is always written: a write whose reply was lost
+        // may have changed it since the FC last reported it.
+        if !self.writes.contains_key(name)
+            && !self.journal.has(name)
+            && self.get(name).is_some_and(|v| close(v, value))
+        {
             return;
         }
         self.failed.retain(|n| n != name);
@@ -173,6 +187,7 @@ impl ParamStore {
                 sent_ms: 0,
                 tries: 0,
                 back,
+                replay: false,
             },
         );
     }
@@ -180,11 +195,13 @@ impl ParamStore {
     /// The wizard stopped in flight: drops every pending write except the
     /// put-backs, so nothing the wizard was about to change reaches the FC.
     /// A forward write already sent may still land, so it becomes a put-back
-    /// of the value the FC last reported for it.
+    /// of the value the FC last reported for it. A temporary write is left to
+    /// [`ParamStore::put_back`], which knows the value from before it.
     pub fn drop_forward_writes(&mut self) {
         let values = &self.values;
+        let journal = &self.journal;
         self.writes.retain(|name, w| {
-            if w.back {
+            if w.back || journal.has(name) {
                 return true;
             }
             match values.get(name) {
@@ -194,6 +211,7 @@ impl ParamStore {
                         sent_ms: 0,
                         tries: 0,
                         back: true,
+                        replay: false,
                     };
                     true
                 }
@@ -202,9 +220,9 @@ impl ParamStore {
         });
     }
 
-    /// No write or read in flight.
+    /// No write or read in flight that a step waits for.
     pub fn idle(&self) -> bool {
-        self.writes.is_empty() && self.reads.is_empty()
+        self.writes.values().all(|w| w.replay) && self.reads.is_empty()
     }
 
     pub fn reading(&self, name: &str) -> bool {
@@ -250,10 +268,14 @@ impl ParamStore {
             self.by_index.insert(p.param_index, name.clone());
         }
         self.reads.remove(&name);
-        if let Some(w) = self.writes.get(&name) {
-            if close(w.value, value) {
-                self.writes.remove(&name);
-            }
+        self.journal.on_value(&name, value, self.writes.get(&name));
+        // A journaled write not sent yet stands: this report is older than it.
+        if self
+            .writes
+            .get(&name)
+            .is_some_and(|w| close(w.value, value) && (w.tries > 0 || !self.journal.has(&name)))
+        {
+            self.writes.remove(&name);
         }
         self.values.insert(name, (value, p.param_type));
     }
@@ -280,9 +302,13 @@ impl ParamStore {
                 self.last_value_ms = now_ms;
             }
         }
+        self.replay_journal(now_ms);
         let mut give_up = Vec::new();
         let bytewise = self.bytewise;
         for (name, w) in self.writes.iter_mut() {
+            if !self.journal.allows(name, w) {
+                continue;
+            }
             if w.tries > 0 && now_ms.saturating_sub(w.sent_ms) < WRITE_RETRY_MS {
                 continue;
             }
@@ -305,10 +331,13 @@ impl ParamStore {
             }));
             w.tries += 1;
             w.sent_ms = now_ms;
+            self.journal.note_sent(name);
         }
         for n in give_up {
-            self.writes.remove(&n);
-            self.failed.push(n);
+            self.journal.note_gave_up(&n, now_ms);
+            if self.writes.remove(&n).is_some_and(|w| !w.replay) {
+                self.failed.push(n);
+            }
         }
         let mut lost = Vec::new();
         for (name, r) in self.reads.iter_mut() {
@@ -334,7 +363,8 @@ impl ParamStore {
         }
     }
 
-    /// The table as a Mission Planner `.param` file (`NAME,VALUE` per line).
+    /// The table as a Mission Planner `.param` file (`NAME,VALUE` per line). A
+    /// temporary value is no setting: the one it replaced is written.
     pub fn to_param_file(&self, header: &str) -> String {
         let mut names: Vec<&String> = self.values.keys().collect();
         names.sort();
@@ -343,27 +373,35 @@ impl ParamStore {
             let _ = writeln!(s, "# {line}");
         }
         for n in names {
-            let (v, _) = self.values[n];
+            let v = self.journal.original(n).unwrap_or(self.values[n].0);
             let _ = writeln!(s, "{n},{}", fmt_value(v));
         }
         s
     }
 
-    /// Queues writes restoring `file` (a `.param` body), optionally only
-    /// names `keep` accepts. Returns how many writes were queued.
-    pub fn restore(&mut self, file: &str, keep: impl Fn(&str) -> bool) -> usize {
-        let mut n = 0;
-        for (name, value) in parse_param_file(file) {
-            if never_restore(&name) || !keep(&name) || !self.has(&name) {
-                continue;
-            }
-            if self.get(&name).is_some_and(|v| close(v, value)) {
-                continue;
-            }
-            self.set(&name, value);
-            n += 1;
+    /// The names in `file` (a `.param` body) whose saved value the FC does
+    /// not hold, with that value: counters, identities and names this FC has
+    /// not are left out.
+    fn to_restore(&self, file: &str) -> Vec<(String, f32)> {
+        let mut rows = parse_param_file(file);
+        rows.retain(|(name, value)| {
+            !never_restore(name) && self.get(name).is_some_and(|v| !close(v, *value))
+        });
+        rows
+    }
+
+    /// Queues the writes restoring `file`; returns how many.
+    pub fn restore(&mut self, file: &str) -> usize {
+        let rows = self.to_restore(file);
+        for (name, value) in &rows {
+            self.set(name, *value);
         }
-        n
+        rows.len()
+    }
+
+    /// The names whose value differs from `file`'s.
+    pub fn differing(&self, file: &str) -> Vec<String> {
+        self.to_restore(file).into_iter().map(|(n, _)| n).collect()
     }
 
     /// Test and engine hook: seed a value as if the FC had sent it.

@@ -1,18 +1,19 @@
 //! The subject brake: the subject a skill's goal names (`subject_ne`) is a
 //! person on the ground, and the pilot keeps the vehicle clear of them
-//! whatever the skill asks. Like the obstacle brake it has two tiers: a soft
-//! one on the goal profile's acceleration slows what the goal asks before
-//! the shaper ([`Pilot::subject_soft`]), and a hard one on the profile's
-//! stick acceleration cuts what the shaper flies when the subject closes
-//! faster than the goal profile can slow ([`Pilot::subject_cut`]). It needs
-//! no obstacle sensor, so it holds with avoidance off too. While the subject
-//! is near, the vehicle also climbs to fly clear over them.
+//! whatever the skill asks. Like the obstacle brake it acts twice in the
+//! limiter ([`super::limiter`]): on the goal profile's acceleration it slows
+//! what the goal asks before the shaper, and on the profile's braking it
+//! cuts what the shaper flies when the subject closes faster than the goal
+//! profile can slow. It needs no obstacle sensor, so it holds with avoidance
+//! off too. While the subject is near, the vehicle also climbs to fly clear
+//! over them.
 
-use ados_protocol::pilot::{AvoidState, Goal, Owner};
+use ados_protocol::pilot::{Goal, Owner};
 
-use super::{progress, stop_cap, STOPPED_MPS};
+use super::stop_cap;
 use crate::core::Pilot;
 use crate::geo::{self, V2};
+use crate::obstacles::Mover;
 use crate::planner;
 
 /// The subject's body: a cylinder of this radius standing on the ground,
@@ -34,9 +35,6 @@ pub const SUBJECT_PUSH_PER_S: f32 = 1.0;
 /// the shaper's jerk-limited lag past the soft cap then ends before the
 /// hard boundary, so an approach on the goal profile is never cut.
 pub const SUBJECT_SOFT_EXTRA_M: f32 = 0.4;
-/// Outside the kept distance the hard tier acts only within this of it,
-/// metres; further off the soft tier alone slows the vehicle.
-pub const SUBJECT_HARD_ZONE_M: f32 = 1.0;
 /// The subject's velocity, taken from successive goals, is smoothed over
 /// this long, seconds: a tracker's jitter on a standing subject reads as
 /// little motion.
@@ -45,16 +43,17 @@ pub const SUBJECT_VEL_SMOOTH_S: f32 = 0.5;
 /// (the subject stays named, so the brake stays armed).
 const SUBJECT_VEL_GAP_MS: u64 = 500;
 /// A subject stepping faster than this between goals, m/s, is no person
-/// moving but a new subject (a re-designation or a re-acquisition): it is
-/// named afresh, its velocity restarting from zero.
+/// moving but a corrected or a new subject (a re-designation or a
+/// re-acquisition): its velocity restarts from zero, and the brake stays
+/// armed.
 pub const SUBJECT_JUMP_MPS: f32 = 8.0;
 /// The step is judged over at least this long, seconds (a skill's 10 Hz
 /// goal period): two goals arriving close together never read as a jump.
 const SUBJECT_JUMP_MIN_S: f32 = 0.1;
-/// No braking for the subject, soft or hard, until this long after it is
-/// named (its first goal after none, a step faster than
-/// [`SUBJECT_JUMP_MPS`], a new lease or owner): the tracker's acquisition
-/// settles first. The climb clear does not wait.
+/// No braking for the subject until this long after it is named (its first
+/// goal after none, a new lease or owner): the tracker's acquisition settles
+/// first. The person guard keeps clear of them meanwhile, and the climb
+/// clear does not wait.
 pub const SUBJECT_ARM_MS: u64 = 3000;
 /// The vehicle climbs clear once the subject is within this of the kept
 /// distance, metres.
@@ -122,6 +121,13 @@ impl SubjectTrack {
             g.ne0 = geo::add(g.ne0, [s[0], s[1]]);
         }
     }
+
+    /// The brake is armed for the subject lease `lease_id`'s goals name.
+    pub(super) fn armed(&self, lease_id: u64, now_ms: u64) -> bool {
+        self.lease_id == Some(lease_id)
+            && self.last.is_some()
+            && now_ms >= self.named_ms + SUBJECT_ARM_MS
+    }
 }
 
 /// One tick's subject: where it is, the horizontal distance kept from it
@@ -187,10 +193,7 @@ impl Pilot {
                     // Written so that a step that is not a number reads as a
                     // jump, never as motion.
                     let moved = step <= SUBJECT_JUMP_MPS * dt.max(SUBJECT_JUMP_MIN_S);
-                    if !moved {
-                        t.vel = [0.0, 0.0];
-                        t.named_ms = at_ms;
-                    } else if dt_ms == 0 || dt_ms > SUBJECT_VEL_GAP_MS {
+                    if !moved || dt_ms == 0 || dt_ms > SUBJECT_VEL_GAP_MS {
                         t.vel = [0.0, 0.0];
                     } else {
                         let raw = geo::scale(geo::sub(ne, prev), 1.0 / dt);
@@ -220,7 +223,7 @@ impl Pilot {
         // person turns back).
         for m in self.obstacles.movers.subject_tracks(now_ms) {
             let p = m.at(now_ms);
-            let k = subject_keep(body, None) + SUBJECT_SIGMAS * m.sigma_at(now_ms);
+            let k = own_track_keep_m(body, m, now_ms);
             if geo::dist(pos_ne, p) - k < geo::dist(pos_ne, ne) - keep {
                 (ne, keep) = (p, k);
                 let u = geo::sub(pos_ne, p);
@@ -306,19 +309,22 @@ impl Pilot {
         planner::Keepout::new(ne, keep, margin, [pos[0], pos[1]])
     }
 
-    /// The direction from `pos` to the subject, the most a velocity may go
-    /// along it, and the distance to it. The cap is held relative to the
-    /// subject's own speed along the line, as the obstacle brake holds a
+    /// The direction from `pos` to the subject and the most a velocity may
+    /// go along it, the vehicle flying `vel`. The cap is held relative to
+    /// the subject's own speed along the line, as the obstacle brake holds a
     /// closing speed: outside `keep`, the subject's speed away (an approach
     /// counts against) plus what still stops the closing between them that
     /// far short of it, after the FC's lag, at `a` ([`stop_cap`]); inside
     /// it, backing away at the subject's approach (no credit for it walking
     /// away) plus [`SUBJECT_PUSH_PER_S`] per metre inside.
-    fn subject_cap(&self, s: &Subject, pos: V2, keep: f32, a: f32, now_ms: u64) -> (V2, f32, f32) {
-        let vel = self
-            .fc
-            .fresh_local(now_ms)
-            .map_or([0.0; 2], |l| [l.vn, l.ve]);
+    pub(super) fn subject_cap(
+        &self,
+        s: &Subject,
+        pos: V2,
+        vel: V2,
+        keep: f32,
+        a: f32,
+    ) -> (V2, f32) {
         let rel = geo::sub(s.ne, pos);
         let d = geo::norm(rel);
         let u = if d > 1e-6 {
@@ -336,82 +342,14 @@ impl Pilot {
         } else {
             s_u.min(0.0) - SUBJECT_PUSH_PER_S * (keep - d)
         };
-        (u, cap, d)
+        (u, cap)
     }
+}
 
-    /// The soft tier, before the shaper: what a goal asks (`want`, within
-    /// `v_cap`) held to the subject cap ([`Pilot::subject_cap`]) at the goal
-    /// limits' acceleration `a_h`, kept [`SUBJECT_SOFT_EXTRA_M`] further
-    /// off than the hard tier's, so the shaped velocity slows and settles
-    /// for the subject on the goal profile before the hard tier would have
-    /// to cut it. `None` while unarmed or when nothing is cut.
-    pub(super) fn subject_soft(
-        &mut self,
-        s: &Subject,
-        pos: V2,
-        want: V2,
-        a_h: f32,
-        v_cap: f32,
-        now_ms: u64,
-    ) -> Option<V2> {
-        if !s.armed {
-            return None;
-        }
-        let keep = s.keep + SUBJECT_SOFT_EXTRA_M;
-        let (u, cap, _) = self.subject_cap(s, pos, keep, a_h, now_ms);
-        if geo::dot(want, u) <= cap {
-            return None;
-        }
-        let (held, _) = hold_along(want, u, cap, v_cap);
-        // As the obstacle brake's soft tier: the avoid state says the brake
-        // slowed the goal.
-        self.brake_avoid = if progress(want, held) < STOPPED_MPS {
-            AvoidState::Blocked
-        } else {
-            AvoidState::Detour
-        };
-        Some(held)
-    }
-
-    /// The hard tier, a safety cut on a goal setpoint flown from `pos`:
-    /// `ask` is what the FC would fly (the shaped velocity `v` plus its
-    /// position loop's pull). Both are held to the subject cap
-    /// ([`Pilot::subject_cap`]) at the profile's stick acceleration, inside
-    /// the kept distance and within [`SUBJECT_HARD_ZONE_M`] of it; further
-    /// off only the soft tier acts. When either breaks the cap, `ask` with
-    /// its motion toward the subject cut to the cap is returned, to fly from
-    /// where the vehicle is: its sideways part is kept within `v_cap` (the
-    /// vehicle slides round the subject), its motion away never is; with
-    /// whether `v_cap` cut the slide. `None` while unarmed or when nothing
-    /// is cut.
-    pub(super) fn subject_cut(
-        &mut self,
-        s: &Subject,
-        pos: V2,
-        ask: V2,
-        v: V2,
-        v_cap: f32,
-        now_ms: u64,
-    ) -> Option<(V2, bool)> {
-        if !s.armed {
-            return None;
-        }
-        let a_h = self.limits_now(now_ms).a_h;
-        let (u, cap, d) = self.subject_cap(s, pos, s.keep, a_h, now_ms);
-        if d >= s.keep + SUBJECT_HARD_ZONE_M {
-            return None;
-        }
-        if geo::dot(ask, u) <= cap && geo::dot(v, u) <= cap {
-            return None;
-        }
-        let (cut, capped) = hold_along(ask, u, cap, v_cap);
-        self.brake_avoid = if progress(ask, cut) < STOPPED_MPS {
-            AvoidState::Blocked
-        } else {
-            AvoidState::Detour
-        };
-        Some((cut, capped))
-    }
+/// The horizontal distance kept from the subject's own camera track `m` for
+/// a vehicle of `body` radius: its sigma counted whole.
+pub(super) fn own_track_keep_m(body: f32, m: &Mover, now_ms: u64) -> f32 {
+    subject_keep(body, None) + SUBJECT_SIGMAS * m.sigma_at(now_ms)
 }
 
 /// The horizontal distance kept from the subject (centre to the vehicle's
@@ -431,20 +369,4 @@ pub(super) fn subject_keep(body: f32, sigma: Option<f32>) -> f32 {
         + body
         + SUBJECT_MARGIN_M
         + (SUBJECT_SIGMAS * sigma).min(SUBJECT_SIGMA_MAX_M)
-}
-
-/// `v` with its part along `u` held to at most `cap` and to `v_cap` either
-/// way, its sideways part kept within what `v_cap` leaves. With whether
-/// `v_cap` cut it.
-fn hold_along(v: V2, u: V2, cap: f32, v_cap: f32) -> (V2, bool) {
-    let toward = geo::dot(v, u);
-    let held = toward.min(cap);
-    let along = held.clamp(-v_cap, v_cap);
-    let side = geo::sub(v, geo::scale(u, toward));
-    let room = (v_cap * v_cap - along * along).max(0.0).sqrt();
-    let capped = geo::norm(side) > room + 1e-3 || held < -v_cap;
-    (
-        geo::add(geo::scale(u, along), geo::clamp_len(side, room)),
-        capped,
-    )
 }

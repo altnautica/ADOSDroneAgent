@@ -114,6 +114,11 @@ impl Action {
     pub fn danger(id: &str) -> Self {
         Self::new(id, ActionStyle::Danger, Confirm::Hold)
     }
+
+    /// The motors start and the aircraft flies: held, never tapped.
+    pub fn take_off(id: &str) -> Self {
+        Self::new(id, ActionStyle::Primary, Confirm::Hold)
+    }
 }
 
 /// The step frame every surface renders (contract C9 step schema).
@@ -181,6 +186,29 @@ pub struct SetupView {
     pub running: Option<Running>,
     pub wizards: Vec<WizardView>,
     pub report: Report,
+    /// The parameter snapshot being restored, or how the last restore ended.
+    pub revert: Option<Revert>,
+}
+
+/// How far a snapshot restore is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RevertState {
+    Writing,
+    Restarting,
+    Done,
+    Failed,
+}
+
+/// A snapshot restore: the FC's parameters written back, the FC restarted,
+/// and every value checked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Revert {
+    pub snapshot: String,
+    pub state: RevertState,
+    /// The parameters that did not take their saved value; empty when it
+    /// failed for the FC (armed, or not back from the restart).
+    pub failed: Vec<String>,
 }
 
 /// One frame of `WS /api/v1/fc-setup/stream`.

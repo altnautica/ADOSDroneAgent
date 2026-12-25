@@ -134,6 +134,49 @@ fn a_subject_beyond_the_grid_is_followed_around_what_blocks_the_way() {
     assert_eq!(p.target, None);
 }
 
+/// The goal 7 m north, its subject 3 m further, a wall 5 m north between
+/// them and the vehicle, from `west` to `east`.
+fn behind_a_wall(west: i32, east: i32) -> (Obstacles, Goal) {
+    let wall: Vec<V2> = (west * 5..=east * 5)
+        .map(|k| [5.0, k as f32 * 0.2])
+        .collect();
+    let goal = follow_goal(7.0, 0.0, [10.0, 0.0], 3.0, 180.0);
+    (obs_with(&wall, [0.0, 0.0]), goal)
+}
+
+#[test]
+fn a_detour_across_most_of_the_grid_is_found() {
+    let (o, goal) = behind_a_wall(-14, 14);
+    let p = plan(&o, &goal, [0.0, 0.0], 1.0);
+    assert_eq!(p.state, AvoidState::Detour, "{p:?}");
+    let out = p.path.iter().map(|q| q[1].abs()).fold(0.0, f32::max);
+    assert!(out > 14.0, "round the wall's end: {:?}", p.path);
+}
+
+#[test]
+fn a_detour_outside_the_fence_is_none() {
+    // The wall runs off the grid to the west: its east end is the only way.
+    let (o, goal) = behind_a_wall(-16, 2);
+    let from = [0.0, 0.0];
+    let at = |fence| {
+        let motion = Motion {
+            speed_mps: 1.0,
+            now_ms: 0,
+        };
+        let bounds = Bounds {
+            subject: None,
+            fence,
+        };
+        plan_committed(&o, &goal, from, 1.0, motion, &mut Commit::default(), bounds)
+    };
+    assert_eq!(at(None).state, AvoidState::Detour);
+    // The fence leaves the goal in and the wall's east end out.
+    let fence = Fence::new([5.0, -6.0], 8.8, from);
+    assert!(!fence.outside([7.0, 0.0], 0.0) && fence.outside([5.0, 3.1], CELL_M));
+    let p = at(Some(fence));
+    assert_eq!(p.state, AvoidState::Blocked, "{p:?}");
+}
+
 #[test]
 fn along_walks_the_polyline() {
     let p = along(&[[0.0, 0.0], [1.0, 0.0], [1.0, 3.0]], 2.0);

@@ -21,6 +21,8 @@ pub mod out;
 pub mod params;
 mod report;
 mod resume;
+mod return_height;
+mod revert;
 mod run;
 pub mod schema;
 pub mod service;
@@ -28,6 +30,7 @@ pub mod statustext;
 pub mod step;
 pub mod steps;
 pub mod store;
+pub mod takeoff_gate;
 
 #[cfg(test)]
 mod fake_fc;
@@ -71,6 +74,9 @@ const MSG_AUTOPILOT_VERSION: u32 = 148;
 /// Wait this long after AUTOPILOT_VERSION before filing under an identity, so
 /// the raw frame's `uid2` (a separate channel) is in.
 const IDENTITY_SETTLE_MS: u64 = 300;
+/// A put-back journal that did not reach the disk is filed again after this
+/// long, when no temporary write waits for it.
+const JOURNAL_RETRY_MS: u64 = 1000;
 
 /// The `setup_needed` readiness item: its message and the ground step that
 /// settles it (the item's `fix`).
@@ -84,12 +90,19 @@ struct Run {
     wizard: WizardId,
     steps: Vec<Box<dyn Step>>,
     idx: usize,
-    /// Only `idx` runs (Settings › Aircraft setup re-run).
+    /// Only this one step (Settings › Aircraft setup re-run), `preflight`
+    /// before a flight step whose open area is not confirmed here.
     single: bool,
     /// A VTOL has flown (or begun) a transition in this run. It comes back
     /// to a hover anywhere on its fixed-wing loiter, so from then on its
     /// drift limit stays the plane's box, in the hover too.
     fw_flown: bool,
+    /// The operator (or a lost link) ended the run while its take-off is
+    /// still on the ground: it spins down first, then the run aborts with
+    /// this reason and takeover.
+    stopping: Option<(&'static str, bool)>,
+    /// The step to go on with once `preflight` has passed again.
+    resume_at: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -134,6 +147,10 @@ pub struct Engine {
     fs_mode_seen: Option<u32>,
     /// The last air abort's blocker key and when (see [`Engine::last_abort`]).
     last_abort: Option<(String, u64)>,
+    /// See [`JOURNAL_RETRY_MS`].
+    journal_retry_ms: u64,
+    /// The snapshot restore under way, or the last one's outcome.
+    revert: Option<revert::Job>,
 }
 
 /// The vehicle class from the heartbeat type and `Q_ENABLE`.
@@ -217,6 +234,8 @@ impl Engine {
             fs_text_cursor: 0,
             fs_mode_seen: None,
             last_abort: None,
+            journal_retry_ms: 0,
+            revert: None,
         }
     }
 
@@ -244,6 +263,15 @@ impl Engine {
 
     fn running(&self) -> bool {
         self.run.is_some() || self.abort_flight.is_some()
+    }
+
+    /// The running step's take-off has motors running on the ground.
+    pub fn lifting_on_ground(&self) -> bool {
+        self.run
+            .as_ref()
+            .and_then(|r| r.steps.get(r.idx))
+            .and_then(|s| s.hop())
+            .is_some_and(flight::Hop::lifting_on_ground)
     }
 
     // ---------------------------------------------------------------- FC in
@@ -306,7 +334,8 @@ impl Engine {
 
     /// File the setup state under the aircraft identity once AUTOPILOT_VERSION
     /// has settled (its raw `uid2` frame comes on a separate channel). The
-    /// first identity sticks for the session.
+    /// first identity sticks for the session. Temporary parameter values a
+    /// run left on this FC go back from here on, armed or not.
     fn adopt_identity(&mut self, now: u64) {
         if self.uid.is_some() {
             return;
@@ -323,6 +352,7 @@ impl Engine {
         };
         self.state = self.store.load(&uid);
         self.state.uid_source = Some(source);
+        self.params.load_journal(&self.state.put_back);
         self.mark_interrupted();
         self.snapshot_body = self
             .state

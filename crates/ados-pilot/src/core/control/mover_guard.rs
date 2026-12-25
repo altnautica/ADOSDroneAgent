@@ -2,16 +2,17 @@
 //! unknown kind, which may be one, [`crate::obstacles::Movers`]) is kept at
 //! least [`PERSON_SEP_M`] off horizontally, its uncertainty and
 //! [`GUARD_ROOM_M`] on top, unless the vehicle flies [`OVER_HEAD_M`] over
-//! their head. It is the subject brake ([`super::subject_guard`]) applied to
-//! each of them: a soft tier on the goal profile before the shaper, a hard
-//! tier on the stick acceleration after it, each holding the speed toward
-//! the person to what still stops outside the kept distance given their own
-//! motion, and backing away inside it. It needs no planner: whatever the
-//! goal or the plan asks, the guard cuts it.
+//! their head. Each is a limit of the final limiter ([`super::limiter`]):
+//! the speed toward the person held to what still stops outside the kept
+//! distance given their own motion, and backing away inside it. It needs no
+//! planner and no scan: whatever the owner asks, tracks that exist are kept
+//! clear of. The swarm's other aircraft are kept clear of beside them
+//! ([`super::aircraft_guard`]).
 
-use ados_protocol::pilot::{Owner, SensingTier};
+use ados_protocol::pilot::{AvoidMode, Owner, SensingTier};
 
-use super::subject_guard::Subject;
+use super::aircraft_guard;
+use super::subject_guard::{own_track_keep_m, Subject};
 use crate::core::Pilot;
 use crate::geo::{self, V2};
 use crate::obstacles::{Mover, MoverFlight, OVER_HEAD_M, PERSON_H_M, PERSON_SEP_M};
@@ -33,15 +34,23 @@ pub fn guard_keep_m(m: &Mover, now_ms: u64) -> f32 {
     PERSON_SEP_M + GUARD_ROOM_M + (GUARD_SIGMAS * m.sigma_at(now_ms)).min(GUARD_SIGMA_MAX_M)
 }
 
-/// The people the guard keeps clear of this tick
-/// ([`Pilot::mover_guards()`]), held in one buffer the pilot reuses.
+/// Whom the guard keeps clear of this tick ([`Pilot::mover_guards()`]), held
+/// in buffers the pilot reuses.
 #[derive(Debug, Default)]
-pub(crate) struct MoverGuards(Vec<Subject>);
+pub(crate) struct MoverGuards {
+    people: Vec<Subject>,
+    aircraft: Vec<Subject>,
+}
 
 impl MoverGuards {
     /// The people kept clear of this tick.
     pub(super) fn people(&self) -> &[Subject] {
-        &self.0
+        &self.people
+    }
+
+    /// The swarm's aircraft kept clear of this tick.
+    pub(super) fn aircraft(&self) -> &[Subject] {
+        &self.aircraft
     }
 }
 
@@ -54,8 +63,8 @@ impl Pilot {
         let over_head = self
             .agl(now_ms)
             .is_some_and(|a| a - PERSON_H_M >= OVER_HEAD_M);
-        // The skill's own subject is kept by the subject brake: its camera
-        // track when the goal names it, else where the goal puts it.
+        // The skill's own subject: its camera track when the goal names it,
+        // else where the goal puts it.
         let goal = (self.owner() == Owner::Skill)
             .then(|| self.auth.lease()?.goal.as_ref())
             .flatten();
@@ -89,15 +98,31 @@ impl Pilot {
             .map(|(p, _)| geo::bearing_of(geo::sub(p, pos)))
     }
 
-    /// The people the guard keeps clear of now, as subjects of the subject
-    /// brake (armed at once: a tracker's person needs no settling), into
-    /// [`MoverGuards`] for this tick's [`Pilot::movers_soft`] and
-    /// [`Pilot::movers_cut`].
+    /// Before each tick flies: the people and the aircraft the limiter keeps
+    /// clear of now, as subjects armed at once (a tracker's person needs no
+    /// settling), into [`MoverGuards`]. A skill's own subject is one of the
+    /// people until the subject brake is armed, kept the distance that brake
+    /// will keep: the hand-over then steps nothing. Whoever owns motion, with
+    /// or without a scan; only an operator's sticks with avoidance switched
+    /// off fly where they are pointed.
     pub(super) fn mover_guards(&mut self, now_ms: u64) {
         self.mover_flight(now_ms);
-        let guards = &mut self.mover_guards.0;
-        guards.clear();
-        guards.extend(
+        let bare = self.settings.pilot.avoid == AvoidMode::Off
+            && self.owner() == Owner::Pilot
+            && self.sessions.owner.is_some();
+        let armed = self
+            .auth
+            .lease()
+            .is_some_and(|l| self.subject_track.armed(l.id, now_ms));
+        let body = self.settings.pilot.body_radius_m();
+        let least = self.intent_keep_m();
+        let guards = &mut self.mover_guards;
+        guards.people.clear();
+        guards.aircraft.clear();
+        if bare {
+            return;
+        }
+        guards.people.extend(
             self.obstacles
                 .movers
                 .guarded(now_ms)
@@ -109,50 +134,35 @@ impl Pilot {
                     armed: true,
                 }),
         );
+        let aircraft = aircraft_guard::guards(&self.obstacles.movers);
+        guards.aircraft.extend(aircraft);
+        let movers = &self.obstacles.movers;
+        if armed || movers.flight.subject.is_none() || movers.flight.over_head {
+            return;
+        }
+        guards.people.extend(
+            movers
+                .list(now_ms)
+                .filter(|m| m.is_person() && movers.bystanders(now_ms).all(|b| b.id != m.id))
+                .map(|m| Subject {
+                    ne: m.at(now_ms),
+                    keep: own_track_keep_m(body, m, now_ms).max(least),
+                    vel: m.vel,
+                    armed: false,
+                }),
+        );
     }
 
-    /// The soft tier for every guarded person in turn: `want` held so the
-    /// shaped velocity slows for each on the goal profile. `None` when
-    /// nothing was held.
-    pub(super) fn movers_soft(
-        &mut self,
-        pos: V2,
-        want: V2,
-        a_h: f32,
-        v_cap: f32,
-        now_ms: u64,
-    ) -> Option<V2> {
-        let mut out = None;
-        for i in 0..self.mover_guards.0.len() {
-            let s = self.mover_guards.0[i];
-            let w = out.unwrap_or(want);
-            if let Some(held) = self.subject_soft(&s, pos, w, a_h, v_cap, now_ms) {
-                out = Some(held);
-            }
-        }
-        out
-    }
-
-    /// The hard tier for every guarded person in turn: `ask` (what the FC
-    /// would fly) and the shaped `v` cut toward each, to fly from where the
-    /// vehicle is; with whether `v_cap` cut a slide. `None` when nothing was
-    /// cut.
-    pub(super) fn movers_cut(
-        &mut self,
-        pos: V2,
-        ask: V2,
-        v: V2,
-        v_cap: f32,
-        now_ms: u64,
-    ) -> Option<(V2, bool)> {
-        let mut out: Option<(V2, bool)> = None;
-        for i in 0..self.mover_guards.0.len() {
-            let s = self.mover_guards.0[i];
-            let (a, vv) = out.map_or((ask, v), |(c, _)| (c, c));
-            if let Some((cut, capped)) = self.subject_cut(&s, pos, a, vv, v_cap, now_ms) {
-                out = Some((cut, capped || out.is_some_and(|o| o.1)));
-            }
-        }
-        out
+    /// A tracked person (the skill's own subject aside) stands inside the
+    /// distance the guard keeps from them, at whatever height.
+    pub(in crate::core) fn person_near(&self, now_ms: u64) -> bool {
+        let Some(pos) = self.pos_ne(now_ms) else {
+            return false;
+        };
+        self.obstacles
+            .movers
+            .bystanders(now_ms)
+            .filter(|m| m.is_person())
+            .any(|m| geo::dist(m.at(now_ms), pos) < guard_keep_m(m, now_ms))
     }
 }

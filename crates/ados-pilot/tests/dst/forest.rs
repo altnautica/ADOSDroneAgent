@@ -30,6 +30,7 @@ pub(crate) fn lease(s: &mut Sim) -> u64 {
             skill_id: "follow-me".into(),
         },
         kind: "motion".into(),
+        activated_ms: Some(s.now),
     });
     match r {
         Reply::Lease(l) => l.lease_id.expect("lease granted"),

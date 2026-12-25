@@ -211,7 +211,7 @@ fn low_battery_flight(posxy: f32, pct: f32) -> World {
     assert!(matches!(w.action("take_control"), Reply::Action(a) if a.ok));
     w.run(100);
     assert_eq!(w.p.owner(), Owner::Pilot);
-    w.p.fc.battery_pct = Some(pct);
+    w.battery = Some(pct);
     w
 }
 
@@ -299,6 +299,9 @@ fn low_battery_without_a_charge_level_acts_at_the_wizard_floor() {
 fn low_battery_returns_a_confined_external_nav_copter_by_smart_rtl() {
     let mut w = low_battery_flight(EXTERNAL_NAV, 19.0);
     w.p.fc.params.insert("BATT_FS_LOW_ACT".into(), 4.0);
+    // A confined place always has something in the scan: an empty one is no
+    // obstacle data there.
+    w.scan_ranges = surface_behind(8.0);
     confined(&mut w);
     w.run(1_000);
     let s = w.p.state(w.now);
@@ -311,10 +314,36 @@ fn low_battery_returns_a_confined_external_nav_copter_by_smart_rtl() {
     assert!(!w.p.landing, "never lands in place first");
     assert_eq!(w.mode, copter::SMART_RTL);
     assert_eq!(w.set_modes(copter::RTL), 0, "never a plain RTL climb");
+    assert_eq!(banner_key(&w).as_deref(), SMART_RTL_BANNER);
+    assert_eq!(w.p.state(w.now).speed_cap, None);
+}
+
+const SMART_RTL_BANNER: Option<&str> = Some("pilot.banner.low_battery_smart_rtl");
+
+fn banner_key(w: &World) -> Option<String> {
+    w.p.state(w.now).banner.map(|b| b.text_key)
+}
+
+#[test]
+fn a_low_battery_return_flown_blind_slows_and_keeps_its_own_banner() {
+    let mut w = low_battery_flight(EXTERNAL_NAV, 19.0);
+    w.p.fc.params.insert("BATT_FS_LOW_ACT".into(), 4.0);
+    w.scan_ranges = surface_behind(8.0);
+    confined(&mut w);
+    w.run(9_000);
+    w.lidar = false;
+    w.run(3_000);
+    assert_eq!(w.mode, copter::SMART_RTL);
+    assert_eq!(banner_key(&w).as_deref(), SMART_RTL_BANNER);
     let s = w.p.state(w.now);
     assert_eq!(
-        s.banner.as_ref().map(|b| b.text_key.as_str()),
-        Some("pilot.banner.low_battery_smart_rtl")
+        s.speed_cap.map(|c| c.reason),
+        Some("obstacle-data-stale".into())
+    );
+    assert!(
+        s.statustext.iter().any(|t| t.text.contains("Lidar")),
+        "{:?}",
+        s.statustext
     );
 }
 
@@ -406,22 +435,18 @@ fn airborne_blocked_on(id: &str) -> World {
     }
     w.airborne(copter::LOITER);
     w.run(100);
-    match id {
-        "position" => no_position(&mut w),
-        // Firmware not identified: the next heartbeat would name it again,
-        // so the action is asked before any tick.
-        "firmware" => w.p.fc.firmware = None,
-        _ => {}
+    if id == "position" {
+        no_position(&mut w);
     }
     w
 }
 
 #[test]
 fn take_control_is_refused_on_every_guarded_block() {
-    for id in ["firmware", "position", "fc_profile", "battery_failsafe"] {
+    for id in ["position", "fc_profile", "battery_failsafe"] {
         let mut w = airborne_blocked_on(id);
         let items = w.p.readiness(w.now);
-        for other in ["firmware", "position", "fc_profile", "battery_failsafe"] {
+        for other in ["position", "fc_profile", "battery_failsafe"] {
             let blocks = items
                 .iter()
                 .any(|r| r.id == other && !r.ok && r.severity == Severity::Block);

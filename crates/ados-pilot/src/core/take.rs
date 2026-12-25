@@ -8,7 +8,7 @@
 use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavResult, COMMAND_ACK_DATA};
 use ados_protocol::pilot::{ActionResult, Owner};
 
-use super::{Out, Pilot};
+use super::Pilot;
 
 /// The FC must have answered within this long; a surface gives up on an
 /// action after 3 s.
@@ -43,7 +43,6 @@ struct Pending {
 #[derive(Debug, Default)]
 pub(super) struct Take {
     pending: Option<Pending>,
-    next_token: u64,
 }
 
 impl Take {
@@ -61,13 +60,12 @@ impl Take {
     }
 
     /// Hold back `result` when it is the ok of a Take control that now
-    /// waits on the FC: `Ok(token)` to answer later, else `Err(result)`.
-    pub(super) fn defer(&mut self, result: ActionResult) -> Result<u64, ActionResult> {
+    /// waits on the FC, to be answered later with `token`; else `Err(result)`.
+    pub(super) fn defer(&mut self, token: u64, result: ActionResult) -> Result<(), ActionResult> {
         match self.pending.as_mut() {
             Some(p) if p.reply.is_none() && result.ok => {
-                self.next_token += 1;
-                p.reply = Some((self.next_token, result));
-                Ok(self.next_token)
+                p.reply = Some((token, result));
+                Ok(())
             }
             _ => Err(result),
         }
@@ -176,6 +174,6 @@ impl Pilot {
         };
         result.ok = verdict.is_ok();
         result.err = verdict.err();
-        self.out.push(Out::Answer(token, result));
+        self.answer(token, result);
     }
 }

@@ -1,8 +1,11 @@
 //! Named actions (C1 `action`) and the `launch` sequence (C10).
 
+use ados_protocol::flight_modes::hold_mode;
 use ados_protocol::pilot::{AvoidMode, ControlMode, Owner, PlaceClass, Profile, VehicleClass};
 use serde_json::{json, Value};
 
+use super::arming::ArmCommand;
+use super::setup_lift::Ask;
 use super::{Out, Pilot};
 use crate::flows::{banner, Launch, LaunchStep};
 use crate::modes::plane;
@@ -18,6 +21,7 @@ const SKILL_START_MS: u64 = 10_000;
 type ActionRes = Result<(), String>;
 
 mod goto;
+mod land;
 mod launch;
 mod launcher;
 mod liftoff;
@@ -28,14 +32,17 @@ pub(super) use launcher::Launcher;
 /// Pilot actions a ground surface may send beyond the safety set.
 pub const SURFACE_OPS: &[&str] = &["goto"];
 
+/// Actions that only change a pilot setting and need no flight controller.
+pub(crate) fn sets_option(name: &str) -> bool {
+    matches!(
+        name.split(':').next(),
+        Some("profile" | "control_mode" | "avoid" | "place_class" | "rc_receiver")
+    )
+}
+
 impl Pilot {
     pub(super) fn action(&mut self, name: &str, args: Option<&Value>, now_ms: u64) -> ActionRes {
-        if !self.fc.linked(now_ms)
-            && !matches!(
-                name.split(':').next(),
-                Some("profile" | "control_mode" | "avoid" | "place_class" | "rc_receiver")
-            )
-        {
+        if !self.fc.linked(now_ms) && !sets_option(name) {
             return Err("no_fc".into());
         }
         self.take_superseded(name);
@@ -60,11 +67,21 @@ impl Pilot {
         ) {
             self.drop_return();
         }
+        // A setup take-off still on the ground is the wizard's to stop.
+        if Ask::of_action(name).is_some_and(|a| self.stop_setup_lift(a)) {
+            return Ok(());
+        }
         // An operator safety action always ends a tuning flight first.
         if matches!(name, "pause" | "rth" | "land" | "kill" | "take_control")
             && self.owner() == Owner::Tuning
         {
             self.exit_tuning(now_ms);
+        }
+        // Nothing but the stop is sent to a vehicle the pilot does not fly.
+        if let Some(err) = self.fc.unflown() {
+            if !matches!(name, "disarm" | "kill") && !sets_option(name) {
+                return Err(err.into());
+            }
         }
         // An operator stop while a lift-off is still on the ground spins it
         // down and disarms: there is nothing to hold or land yet.
@@ -94,14 +111,12 @@ impl Pilot {
                 if !self.landed() {
                     return Err("not_landed".into());
                 }
-                let m = self.tx().arm(false, false);
-                self.mav(m);
+                self.request_arming(ArmCommand::Disarm, now_ms);
                 Ok(())
             }
             "kill" => {
-                let m = self.tx().arm(false, true);
-                self.mav(m);
                 self.launcher.clear();
+                self.request_arming(ArmCommand::Kill, now_ms);
                 Ok(())
             }
             "takeoff" => self.start_launch(
@@ -129,24 +144,29 @@ impl Pilot {
             "airframe_reset" => self.airframe_reset(),
             "goto" => self.surface_goto(args, now_ms),
             "pause" => {
-                self.cancel_low_battery("pause");
-                self.fs.low_batt_cancelled = self.fc.armed;
+                // Only a countdown the operator stopped waits for the charge
+                // to recover: a Pause before one leaves the failsafe armed.
+                self.fs.low_batt_cancelled |= self.cancel_low_battery("pause");
                 self.do_pause(now_ms)
             }
             "rth_cancel" => {
-                self.cancel_low_battery("operator");
-                self.fs.low_batt_cancelled = true;
+                self.fs.low_batt_cancelled |= self.cancel_low_battery("operator");
                 Ok(())
             }
             "resume" => self.do_resume(now_ms),
             "take_control" => self.take_control(now_ms),
+            "swarm_resume" => self.swarm_resume(),
             "hand_to_fc" => {
                 let mode = args
                     .and_then(|a| a.get("mode"))
                     .and_then(Value::as_str)
                     .unwrap_or("loiter");
                 let fam = self.family();
-                let m = fam.hand_mode(mode);
+                let m = fam.hand_mode(mode, self.fc.vehicle_class() == VehicleClass::Vtol);
+                if self.fc.armed {
+                    self.note_operator_took(now_ms);
+                }
+                self.launcher.clear();
                 self.set_mode(m, now_ms);
                 self.set_owner(Owner::FcMode, "hand_to_fc");
                 let to = args
@@ -259,10 +279,18 @@ impl Pilot {
             return Ok(());
         }
         let items = self.readiness(now_ms);
-        match readiness::first_block(&items) {
-            Some(r) => Err(format!("not_ready:{}", r.id)),
-            None => Ok(()),
+        if let Some(r) = readiness::first_block(&items) {
+            return Err(format!("not_ready:{}", r.id));
         }
+        // At the low level the failsafe would act before the climb is done.
+        if self
+            .fc
+            .battery(now_ms)
+            .is_some_and(|p| p <= self.battery_low_pct())
+        {
+            return Err("battery_low".into());
+        }
+        Ok(())
     }
 
     fn do_arm(&mut self, now_ms: u64) -> ActionRes {
@@ -270,8 +298,7 @@ impl Pilot {
             return Err("armed".into());
         }
         self.ready_to_arm(now_ms)?;
-        let m = self.tx().arm(true, false);
-        self.mav(m);
+        self.request_arming(ArmCommand::Arm, now_ms);
         Ok(())
     }
 
@@ -286,46 +313,25 @@ impl Pilot {
         self.hold_reason = None;
     }
 
-    pub(super) fn do_land(&mut self, now_ms: u64) -> ActionRes {
-        if !self.fc.armed {
-            return Err("disarmed".into());
-        }
-        self.end_supervision();
-        self.revoke("land");
-        let fam = self.family();
-        match self.fc.vehicle_class() {
-            VehicleClass::Fixedwing => {
-                self.set_mode(fam.rtl(), now_ms);
-                self.set_owner(Owner::FcMode, "land");
-            }
-            VehicleClass::Vtol if self.fc.vtol_forward() => {
-                self.set_mode(plane::QRTL, now_ms);
-                self.set_owner(Owner::FcMode, "land");
-            }
-            // The FC is flying (a mission, or a mode of its own): it lands.
-            class if matches!(self.owner(), Owner::MissionFc | Owner::FcMode) => {
-                let m = fam.land(class == VehicleClass::Vtol);
-                self.set_mode(m, now_ms);
-                self.set_owner(Owner::FcMode, "land");
-                self.land_handed_over();
-            }
-            _ => {
-                self.brake_hold(None);
-                self.landing = true;
-            }
-        }
-        Ok(())
+    /// The FC holds position itself, in its own hold mode: what a VTOL does
+    /// where a multirotor would hold on the pilot's setpoints.
+    pub(super) fn hold_in_fc(&mut self, reason: &str, now_ms: u64) {
+        let m = hold_mode(self.fc.vehicle_class()).mode;
+        self.set_mode(m, now_ms);
+        self.set_owner(Owner::FcMode, reason);
     }
 
     /// The return: SmartRTL along the flown path, landing in place when the
-    /// FC cannot fly it. Never a straight RTL on a copter.
+    /// FC cannot fly it; at the height of its slot in a swarm. Never a
+    /// straight RTL on a copter that flies alone.
     pub(super) fn do_rth(&mut self, reason: &str, now_ms: u64) -> ActionRes {
         if !self.fc.armed {
             return Err("disarmed".into());
         }
+        self.note_operator_took(now_ms);
+        self.launcher.clear();
         self.revoke("rth");
         self.command_return(reason, now_ms);
-        self.set_owner(Owner::FcMode, "rth");
         self.fs.rth_deadline_ms = None;
         Ok(())
     }
@@ -351,6 +357,10 @@ impl Pilot {
         if self.owner() == Owner::Tuning {
             return Err("busy".into());
         }
+        // ArduPlane drops the setpoints a hold and the sticks fly on.
+        if self.fc.vehicle_class() == VehicleClass::Vtol {
+            return Err("vehicle_class".into());
+        }
         if self.control_mode() == ControlMode::Ados {
             self.ready_to_take(now_ms)?;
         }
@@ -370,6 +380,8 @@ impl Pilot {
         if self.owner() == Owner::MissionFc {
             self.mission_paused = true;
         }
+        self.note_operator_took(now_ms);
+        self.launcher.clear();
         self.clear_touchdown();
         self.set_owner(Owner::Pilot, "take_control");
         self.engage_pilot(now_ms);
@@ -386,7 +398,7 @@ impl Pilot {
     /// blocks before it in the list, and names the most basic one: a battery
     /// failsafe item never hides a missing position estimate.
     fn ready_to_take(&self, now_ms: u64) -> ActionRes {
-        const REFUSES: [&str; 4] = ["firmware", "position", "fc_profile", "battery_failsafe"];
+        const REFUSES: [&str; 3] = ["position", "fc_profile", "battery_failsafe"];
         let items = self.readiness(now_ms);
         let blocks = |id: &str| {
             items
@@ -402,7 +414,8 @@ impl Pilot {
     /// Start flying as `pilot` from the current state. The operator's
     /// sticks start from the reference flown just before, or one at the
     /// vehicle's position and velocity; the hold model (no stick session)
-    /// holds here.
+    /// holds here. A plane holds the heading and height it has; with either
+    /// unknown it is not commanded.
     pub(super) fn engage_pilot(&mut self, now_ms: u64) {
         let p = self.fc.fresh_local(now_ms);
         let yaw = self.yaw(now_ms);
@@ -411,14 +424,11 @@ impl Pilot {
         if let Some(p) = p {
             self.mr.hold_here([p.n, p.e, p.d], yaw);
         }
-        let lim = crate::fixedwing::PlaneLimits::from_params(|n| self.fc.params.get(n).copied());
-        let alt = self
-            .fc
-            .ekf_height(now_ms)
-            .unwrap_or(self.settings.pilot.min_agl_fw_m);
-        self.fw.engage(yaw.to_degrees(), alt, lim.airspeed_cruise);
+        self.fw
+            .engage(yaw.map(f32::to_degrees), self.fc.ekf_height(now_ms));
         self.hold_reason = None;
         self.landing = false;
+        self.sup.climb = None;
         self.fc_hold = None;
     }
 }

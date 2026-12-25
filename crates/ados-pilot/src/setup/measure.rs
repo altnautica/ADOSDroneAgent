@@ -4,6 +4,7 @@
 use std::f32::consts::PI;
 
 use super::fcstate::{FcState, RateSample};
+use super::out::Outbox;
 
 /// Vibration verdict thresholds (m/s²), contract C9.
 pub const VIBE_PASS: f32 = 30.0;
@@ -15,7 +16,23 @@ pub const OSC_RMS_RAD_S: f32 = 0.30;
 /// Window for the oscillation check (ms).
 pub const OSC_WINDOW_MS: u64 = 2000;
 
-pub fn vibe_verdict(max: f32) -> &'static str {
+/// Fewer samples than these are no measurement: 4 s of VIBRATION at 5 Hz, a
+/// second of ATTITUDE at 50 Hz.
+const MIN_VIBE_N: u32 = 20;
+const MIN_ATT_N: u32 = 50;
+
+/// Asks the FC for what the measurements read, fast enough for them: body
+/// rates and attitude, vibration, and the attitude it aims for (copter, wing).
+pub fn request_streams(out: &mut Outbox) {
+    for (id, hz) in [(30, 50.0), (241, 5.0), (83, 10.0), (62, 10.0)] {
+        out.message_interval(id, hz);
+    }
+}
+
+pub fn vibe_verdict(max: Option<f32>) -> &'static str {
+    let Some(max) = max else {
+        return "not_measured";
+    };
     if max < VIBE_PASS {
         "pass"
     } else if max < VIBE_WARN {
@@ -96,8 +113,10 @@ impl Acc {
         }
     }
 
+    /// `[roll, pitch]` error RMS (deg), `None` when too few samples came to
+    /// tell.
     pub fn att_err_rms(&self) -> Option<[f32; 2]> {
-        (self.err_n > 0).then(|| {
+        (self.err_n >= MIN_ATT_N).then(|| {
             [
                 (self.err_sq[0] / self.err_n as f32).sqrt(),
                 (self.err_sq[1] / self.err_n as f32).sqrt(),
@@ -105,8 +124,9 @@ impl Acc {
         })
     }
 
-    pub fn vibe_peak(&self) -> f32 {
-        self.vibe_max.iter().copied().fold(0.0, f32::max)
+    /// The highest reading on any axis, `None` when too few came to tell.
+    pub fn vibe_peak(&self) -> Option<f32> {
+        (self.vibe_n >= MIN_VIBE_N).then(|| self.vibe_max.iter().copied().fold(0.0, f32::max))
     }
 
     pub fn throttle_mean(&self) -> Option<f32> {

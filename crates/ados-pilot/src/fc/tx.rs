@@ -3,7 +3,7 @@
 use ados_protocol::mavlink::ardupilotmega::{
     AttitudeTargetTypemask, MavAutopilot, MavCmd, MavFrame, MavMessage, MavModeFlag, MavParamType,
     MavState, MavType, PositionTargetTypemask, COMMAND_INT_DATA, COMMAND_LONG_DATA, HEARTBEAT_DATA,
-    MANUAL_CONTROL_DATA, PARAM_REQUEST_READ_DATA, PARAM_SET_DATA, SET_ATTITUDE_TARGET_DATA,
+    PARAM_REQUEST_READ_DATA, PARAM_SET_DATA, SET_ATTITUDE_TARGET_DATA,
     SET_POSITION_TARGET_LOCAL_NED_DATA,
 };
 
@@ -135,18 +135,6 @@ impl Tx {
             MavCmd::MAV_CMD_COMPONENT_ARM_DISARM,
             [p1, p2, 0.0, 0.0, 0.0, 0.0, 0.0],
         )
-    }
-
-    pub fn manual_control(&self, axes: [f32; 4]) -> MavMessage {
-        let s = |v: f32| (v.clamp(-1.0, 1.0) * 1000.0) as i16;
-        MavMessage::MANUAL_CONTROL(MANUAL_CONTROL_DATA {
-            x: s(axes[1]),
-            y: s(axes[0]),
-            z: ((axes[2].clamp(-1.0, 1.0) + 1.0) * 500.0) as i16,
-            r: s(axes[3]),
-            buttons: 0,
-            target: self.sysid,
-        })
     }
 
     pub fn param_request(&self, name: &str) -> MavMessage {

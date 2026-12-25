@@ -5,8 +5,10 @@ use serde_json::{json, Map, Value};
 
 use super::doublets::Doublets;
 use super::fake_fc::{ap_copter_params, ap_plane_params, FakeFc, TICK};
+use super::fcstate::Class;
 use super::out::Effect;
 use super::schema::{StepState, WizardId, WizardState};
+use super::takeoff_gate::{open_area_m, AreaClear};
 use super::Engine;
 
 struct Sim {
@@ -775,63 +777,6 @@ fn compass_fitness_retry() {
 }
 
 #[test]
-fn motor_direction_fix_through_blh_rvmask() {
-    let mut p = ap_copter_params();
-    p.insert("MOT_PWM_TYPE".into(), 6.0);
-    let mut s = Sim::new(MavType::MAV_TYPE_QUADROTOR, p);
-    s.e.run_step(G, "outputs", s.now);
-    for seq in 1..=4 {
-        s.act(G, "outputs", "test", json!({}));
-        s.until(
-            |s| {
-                s.e.current_view().unwrap().live.get("question_key")
-                    == Some(&json!("setup.question.motor_position"))
-            },
-            5_000,
-        );
-        s.act(G, "outputs", "answer_yes", json!({}));
-        // Motor B (sequence 2) is motor 4 on output 4 in the quad X layout.
-        s.act(
-            G,
-            "outputs",
-            if seq == 2 { "answer_no" } else { "answer_yes" },
-            json!({}),
-        );
-    }
-    s.until(|s| s.e.current_view().is_none(), 20_000);
-    assert_eq!(s.step_state(G, "outputs"), StepState::Done);
-    assert_eq!(s.param("SERVO_BLH_RVMASK"), 8.0);
-    assert_eq!(s.param("SERVO_BLH_AUTO"), 1.0);
-    assert_eq!(s.fc.reboots, 1);
-    // Without DShot the same answer asks for two wires swapped.
-    let mut s = Sim::copter();
-    s.e.run_step(G, "outputs", s.now);
-    for seq in 1..=4 {
-        s.act(G, "outputs", "test", json!({}));
-        s.until(
-            |s| {
-                s.e.current_view().unwrap().live.get("question_key")
-                    == Some(&json!("setup.question.motor_position"))
-            },
-            5_000,
-        );
-        s.act(G, "outputs", "answer_yes", json!({}));
-        s.act(
-            G,
-            "outputs",
-            if seq == 3 { "answer_no" } else { "answer_yes" },
-            json!({}),
-        );
-    }
-    s.until(|s| s.state() == Some(StepState::Failed), 5_000);
-    assert_eq!(
-        s.e.current_view().unwrap().blockers,
-        vec!["setup.blocker.swap_motor_wires".to_string()]
-    );
-    assert_eq!(s.param("SERVO_BLH_RVMASK"), 0.0);
-}
-
-#[test]
 fn plane_surface_reversal() {
     let mut s = Sim::new(MavType::MAV_TYPE_FIXED_WING, ap_plane_params());
     s.fc.custom_mode = 5;
@@ -868,40 +813,6 @@ fn plane_surface_reversal() {
         .any(|m| matches!(m, MavMessage::MANUAL_CONTROL(c) if c.y == 300)));
 }
 
-#[test]
-fn snapshot_then_revert() {
-    let mut s = Sim::copter();
-    s.e.run_step(G, "frame", s.now);
-    s.act(
-        G,
-        "frame",
-        "apply",
-        json!({"frame_class": 1, "frame_type": 1, "prop_in": 7, "motor_kv": 1800, "cells": 4}),
-    );
-    s.until(|s| s.e.current_view().is_none(), 10_000);
-    let snaps = s.e.view(s.now).report.snapshots;
-    assert_eq!(
-        snaps.len(),
-        1,
-        "snapshot taken before the first parameter-changing step"
-    );
-    s.e.run_step(G, "initial_params", s.now);
-    s.act(G, "initial_params", "apply", json!({"chemistry": "lipo"}));
-    s.until(|s| s.e.current_view().is_none(), 10_000);
-    assert_eq!(s.step_state(G, "initial_params"), StepState::Done);
-    assert_eq!(s.param("INS_GYRO_FILTER"), 57.0);
-    assert_eq!(s.param("MOT_HOVER_LEARN"), 2.0);
-    let r = s.e.revert(None, s.now);
-    assert_eq!(r["ok"], json!(true), "{r}");
-    assert!(r["restored"].as_u64().unwrap() >= 10);
-    s.run(3000);
-    assert_eq!(s.param("INS_GYRO_FILTER"), 20.0);
-    assert_eq!(s.param("ATC_ACCEL_P_MAX"), 110_000.0);
-    assert_eq!(s.param("MOT_THST_EXPO"), 0.65);
-    // A snapshot name cannot leave the aircraft's directory.
-    assert_eq!(s.e.revert(Some("../state.json"), s.now)["ok"], json!(false));
-}
-
 /// Ground done, battery full: the air wizard may run.
 fn air_ready() -> Sim {
     let mut s = Sim::copter();
@@ -909,7 +820,16 @@ fn air_ready() -> Sim {
     s.e.state.data.prop_in = Some(10.0);
     s.e.state.data.motor_kv = Some(900.0);
     s.e.state.data.cells = Some(4.0);
+    confirm_area(&mut s);
     s
+}
+
+/// The operator confirmed the open area, wide enough for any class.
+fn confirm_area(s: &mut Sim) {
+    s.e.state.data.area = Some(AreaClear {
+        radius_m: open_area_m(Class::Fixedwing),
+        at: None,
+    });
 }
 
 #[test]
@@ -947,7 +867,7 @@ fn first_hover_measures_and_lands() {
     s.until(|s| s.e.current_view().is_none(), 80_000);
     assert_eq!(s.step_state(A, "first_hover"), StepState::Done);
     let r = s.result(A, "first_hover");
-    assert_eq!(r["vibration_verdict"], json!("pass"));
+    assert_eq!(r["vibration"], json!("pass"));
     assert_eq!(r["vibration_max"], json!([8.0, 9.0, 12.0]));
     assert!((r["hover_throttle"].as_f64().unwrap() - 0.35).abs() < 1e-6);
     assert!(!s.fc.armed);
@@ -1069,6 +989,17 @@ fn autotune_statustext_sequence_saves_gains() {
     assert_eq!(s.e.run_step(A, "autotune", s.now)["ok"], json!(true));
     s.run(100);
     s.act(A, "autotune", "start", json!({}));
+    s.until(
+        |s| action_ids(s).contains(&"resume_yaw".to_string()),
+        90_000,
+    );
+    // On a pack that is still good the second take-off is the operator's too.
+    assert!(!s.fc.armed);
+    assert_eq!(
+        s.e.current_view().unwrap().body_key,
+        "setup.autotune.body.yaw_ready"
+    );
+    s.act(A, "autotune", "resume_yaw", json!({}));
     s.until(|s| s.e.current_view().is_none(), 180_000);
     assert_eq!(
         s.step_state(A, "autotune"),
@@ -1096,17 +1027,16 @@ fn autotune_statustext_sequence_saves_gains() {
         .map(|p| p[1])
         .collect();
     assert_eq!(modes.iter().filter(|m| **m == 15.0).count(), 2, "{modes:?}");
-    // Centred sticks during the tune; throttle down to land in AUTOTUNE.
-    assert!(s
-        .fc
-        .sent
-        .iter()
-        .any(|m| matches!(m, MavMessage::MANUAL_CONTROL(c) if c.z == 500 && c.x == 0)));
-    assert!(s
-        .fc
-        .sent
-        .iter()
-        .any(|m| matches!(m, MavMessage::MANUAL_CONTROL(c) if c.z == 0)));
+    // Centred sticks during the tune, and never full down to land in AUTOTUNE.
+    let sticks = |z: std::ops::Range<i16>| {
+        s.fc.sent
+            .iter()
+            .filter(|m| matches!(m, MavMessage::MANUAL_CONTROL(c) if z.contains(&c.z)))
+            .count()
+    };
+    assert!(sticks(500..501) > 0);
+    assert!(sticks(200..400) > 0);
+    assert_eq!(sticks(0..200), 0);
 }
 
 #[test]
@@ -1654,7 +1584,7 @@ fn answer(s: &mut Sim, w: WizardId) {
         return;
     }
     let ids: Vec<String> = v.actions.iter().map(|a| a.id.clone()).collect();
-    let Some(a) = ["confirm_area", "apply", "start"]
+    let Some(a) = ["confirm_area", "apply", "start", "resume_yaw", "start_wing"]
         .iter()
         .find(|a| ids.iter().any(|i| i == *a))
     else {
@@ -1820,6 +1750,7 @@ fn vtol_first_hover_climbs_to_the_transition_height() {
     p.insert("Q_GUIDED_MODE".into(), 1.0);
     let mut s = Sim::new(MavType::MAV_TYPE_VTOL_TAILSITTER_DUOROTOR, p);
     s.e.state.ground.state = WizardState::Done;
+    confirm_area(&mut s);
     // A box kept from an earlier session, far away: this run starts its own.
     s.e.state.data.box_center = Some([500.0, 500.0]);
     s.e.state.data.box_latlon = Some((474_100_000, 85_100_000));
@@ -1869,6 +1800,7 @@ fn vtol_first_hover_hovers_in_place_then_flies_the_transition() {
     p.insert("Q_M_THST_HOVER".into(), 0.3);
     let mut s = Sim::new(MavType::MAV_TYPE_VTOL_TAILSITTER_DUOROTOR, p);
     s.e.state.ground.state = WizardState::Done;
+    confirm_area(&mut s);
     s.e.state.data.box_center = Some([-8.0, 0.0]);
     s.e.state.data.box_latlon = Some((474_000_000 - 719, 85_000_000));
     assert_eq!(s.e.run_step(A, "first_hover", s.now)["ok"], json!(true));
@@ -1948,6 +1880,8 @@ fn vtol_air_wizard_flies_every_step() {
     }
     let mut s = Sim::new(MavType::MAV_TYPE_VTOL_TAILSITTER_DUOROTOR, p);
     s.e.state.ground.state = WizardState::Done;
+    // The preflight asks for the wing's circle, not a hover's.
+    assert_eq!(open_area_m(Class::Vtol), 400);
     assert_eq!(s.e.start(A, s.now)["ok"], json!(true));
     drive_air(
         &mut s,
@@ -1969,10 +1903,17 @@ fn vtol_air_wizard_flies_every_step() {
 }
 
 mod no_rc;
+mod outputs;
+mod put_back;
 mod safety;
 
 mod liftoff;
 
 mod airframe;
 
+mod measured;
 mod resume;
+mod return_height;
+mod revert;
+mod takeoff_gate;
+mod tune;

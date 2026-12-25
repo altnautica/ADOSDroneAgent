@@ -2,22 +2,34 @@
 //!
 //! A track with a world position is placed there. A person track without
 //! one (the vision engine fills it only when it knows the vehicle's pose) is
-//! ranged here from its box: the camera's geometry the batch carries
-//! (`hfov_deg`, `mount_pitch_deg`, the frame size), the vehicle's attitude
-//! and its height above the ground. The box's foot edge meets the ground
-//! plane and its head edge a person's head plane; a box whose two edges
-//! disagree on the range, or whose head edge looks level or up, is no person
-//! standing on the ground (a trunk read as a person) and places nothing.
-//! Flown lower than a head, the foot edge alone places a box, with a wider
-//! error.
+//! ranged here from its box: the camera's pose at the frame's exposure
+//! (`camera_pose`, [`CameraPose`]) and frame size, which the batch carries,
+//! the vehicle's attitude then and its height above the ground. The box's
+//! foot edge meets the ground plane and its head edge a person's head plane;
+//! a box whose two edges disagree on the range, or whose head edge looks
+//! level or up, is no person standing on the ground (a trunk read as a
+//! person) and places nothing. Flown lower than a head, the foot edge alone
+//! places a box, with a wider error.
 
+use serde::Deserialize;
 use serde_json::Value;
 
+use ados_protocol::camera_pose::CameraPose;
 use ados_protocol::pilot::MoverKind;
 use ados_protocol::vision_rpc::is_owned_model_id;
 
 use super::{at_subject, Movers};
 use crate::geo::V2;
+
+/// The camera's pose at the frame's exposure, as a batch of the vision
+/// engine's own carries it. A plugin's batch vouches for no camera.
+pub fn pose_of(payload: &Value) -> Option<CameraPose> {
+    let model = payload.get("model_id").and_then(Value::as_str);
+    if model.is_none_or(is_owned_model_id) {
+        return None;
+    }
+    CameraPose::deserialize(payload.get("camera_pose")?).ok()
+}
 
 /// The one-sigma error of a camera track's world position, m.
 const VISION_SIGMA_M: f32 = 0.3;
@@ -35,9 +47,9 @@ const BOX_PERSON_H_M: f32 = 1.75;
 const BOX_EDGE_PX: f32 = 6.0;
 /// The ranges of a box's two edges agree within this ratio for a person.
 const BOX_AGREE: f32 = 1.6;
-/// Only a camera mounted within this of level is ranged on (a belly
-/// camera's box spans no head-to-feet height), degrees.
-const BOX_MOUNT_MAX_DEG: f32 = 45.0;
+/// Only a camera whose optical axis lies within this of level is ranged on (a
+/// box seen from above spans no head-to-feet height), degrees.
+const BOX_AXIS_MAX_DEG: f32 = 45.0;
 /// A plane less than this below the camera is not ranged on, m.
 const BOX_PLANE_MIN_M: f32 = 0.2;
 
@@ -51,57 +63,76 @@ pub struct CameraFrom {
     pub agl: f32,
 }
 
-/// A batch's camera: focal length and frame size, px, and mount pitch, rad
-/// (negative looks down). Cameras face forward (the roster has no mount
-/// yaw).
-#[derive(Debug, Clone, Copy)]
+/// Whether a batch's person boxes could be placed from the camera.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoxPlace {
+    /// Geometry and the vehicle's pose at the frame known: boxes placed.
+    On,
+    /// The camera is not calibrated (the roster leaves its field of view or
+    /// mount pitch unset), or the batch names no frame size: nothing is
+    /// placed.
+    NoGeometry,
+    /// Where the camera pointed when it took the frame is not known (no pose
+    /// on the batch, or a gimbal or zoom gone silent): nothing is placed.
+    NoCameraPose,
+    /// The camera looked too far down (or up) to range a person's box:
+    /// nothing is placed.
+    LooksDown,
+    /// Not where the vehicle was at the frame's capture, or its stamp is too
+    /// old: nothing is placed.
+    NoPose,
+}
+
+/// A batch's camera: its pose at the frame's exposure and the frame size, px.
+#[derive(Debug, Clone)]
 struct Lens {
-    f: f32,
+    pose: CameraPose,
     w: f32,
     h: f32,
-    pitch: f32,
 }
 
 impl Lens {
-    fn of(payload: &Value) -> Option<Self> {
-        let num = |k: &str| {
+    fn of(payload: &Value) -> Result<Self, BoxPlace> {
+        let size = |k: &str| {
             payload
                 .get(k)
                 .and_then(Value::as_f64)
                 .map(|x| x as f32)
-                .filter(|x| x.is_finite())
+                .filter(|x| x.is_finite() && *x > 0.0)
+                .ok_or(BoxPlace::NoGeometry)
         };
-        let hfov = num("hfov_deg").filter(|h| (1.0..179.0).contains(h))?;
-        let pitch = num("mount_pitch_deg").filter(|p| p.abs() <= BOX_MOUNT_MAX_DEG)?;
-        let w = num("frame_width").filter(|w| *w > 0.0)?;
-        let h = num("frame_height").filter(|h| *h > 0.0)?;
-        Some(Self {
-            f: w / 2.0 / (hfov.to_radians() / 2.0).tan(),
-            w,
-            h,
-            pitch: pitch.to_radians(),
+        let pose = pose_of(payload).ok_or(BoxPlace::NoCameraPose)?;
+        if !pose.calibrated {
+            return Err(BoxPlace::NoGeometry);
+        }
+        if !pose.usable() {
+            return Err(BoxPlace::NoCameraPose);
+        }
+        Ok(Self {
+            pose,
+            w: size("frame_width")?,
+            h: size("frame_height")?,
         })
     }
 
+    /// The optical axis lies within [`BOX_AXIS_MAX_DEG`] of level.
+    fn looks_out(&self, from: &CameraFrom) -> bool {
+        self.pose
+            .camera_to_ned(from.att.map(f64::from))
+            .is_some_and(|m| m[2][0].abs() <= f64::from(BOX_AXIS_MAX_DEG).to_radians().sin())
+    }
+
     /// The world NED direction of pixel (`u`, `v`) seen from `from`.
-    fn ray(&self, u: f32, v: f32, from: &CameraFrom) -> [f32; 3] {
-        let c = [
-            1.0,
-            (u - self.w / 2.0) / self.f,
-            (v - self.h / 2.0) / self.f,
-        ];
-        // Camera to body: the mount pitched up by `pitch`.
-        let (sp, cp) = self.pitch.sin_cos();
-        let b = [cp * c[0] + sp * c[2], c[1], -sp * c[0] + cp * c[2]];
-        // Body FRD to NED.
-        let (sr, cr) = from.att[0].sin_cos();
-        let (st, ct) = from.att[1].sin_cos();
-        let (sy, cy) = from.att[2].sin_cos();
-        [
-            ct * cy * b[0] + (sr * st * cy - cr * sy) * b[1] + (cr * st * cy + sr * sy) * b[2],
-            ct * sy * b[0] + (sr * st * sy + cr * cy) * b[1] + (cr * st * sy - sr * cy) * b[2],
-            -st * b[0] + sr * ct * b[1] + cr * ct * b[2],
-        ]
+    fn ray(&self, u: f32, v: f32, from: &CameraFrom) -> Option<[f32; 3]> {
+        let n = |x: f32, size: f32| f64::from(x / size);
+        self.pose
+            .ray_ned(
+                n(u, self.w),
+                n(v, self.h),
+                f64::from(self.w / self.h),
+                from.att.map(f64::from),
+            )
+            .map(|r| r.map(|x| x as f32))
     }
 
     /// Where the ray through pixel (`u`, `v`) meets the plane `below` m under
@@ -110,7 +141,7 @@ impl Lens {
         if below < BOX_PLANE_MIN_M {
             return None;
         }
-        let r = self.ray(u, v, from);
+        let r = self.ray(u, v, from)?;
         if r[2] <= 1e-3 {
             return None;
         }
@@ -195,15 +226,21 @@ fn world_ne(d: &Value) -> Option<[f32; 2]> {
 
 impl Movers {
     /// Take one `vision.detection` batch (its JSON form) that arrived while
-    /// the vehicle looked from `from`: every confirmed track with a world
-    /// position (local ENU, the FC's local origin) is a mover of its class,
-    /// and a confirmed person track without one is placed from its box
-    /// ([`Lens::place`]). A lost or tentative track measures nothing; a
-    /// track already held coasts on its prediction. Only the engine's own
-    /// models place anything: a batch naming no model, or a plugin's model
-    /// ([`is_owned_model_id`]: every batch a plugin publishes), is the
-    /// plugin's claim and measures nothing.
-    pub fn ingest_detections(&mut self, payload: &Value, from: Option<CameraFrom>, now_ms: u64) {
+    /// the vehicle looked from `from` (or why where it looked from is not
+    /// known): every confirmed track with a world position (local ENU, the
+    /// FC's local origin) is a mover of its class, and a confirmed person
+    /// track without one is placed from its box ([`Lens::place`]). A lost
+    /// or tentative track measures nothing; a track already held coasts on
+    /// its prediction. Only the engine's own models place anything: a batch
+    /// naming no model, or a plugin's model ([`is_owned_model_id`]: every
+    /// batch a plugin publishes), is the plugin's claim and measures
+    /// nothing.
+    pub fn ingest_detections(
+        &mut self,
+        payload: &Value,
+        from: Result<CameraFrom, BoxPlace>,
+        now_ms: u64,
+    ) {
         let model = payload.get("model_id").and_then(Value::as_str);
         if model.is_none_or(is_owned_model_id) {
             return;
@@ -217,7 +254,15 @@ impl Movers {
         let Some(dets) = payload.get("detections").and_then(Value::as_array) else {
             return;
         };
-        let lens = from.and_then(|f| Lens::of(payload).map(|l| (l, f)));
+        let lens = Lens::of(payload);
+        let place = match (&lens, &from) {
+            (Err(off), _) => *off,
+            (Ok(_), Err(off)) => *off,
+            (Ok(l), Ok(f)) if !l.looks_out(f) => BoxPlace::LooksDown,
+            (Ok(_), Ok(_)) => BoxPlace::On,
+        };
+        self.box_place = Some((place, now_ms));
+        let lens = lens.ok().zip(from.ok()).filter(|_| place == BoxPlace::On);
         for d in dets {
             let Some(tid) = d.get("track_id").and_then(Value::as_u64) else {
                 continue;
@@ -230,8 +275,9 @@ impl Movers {
             let placed = match world_ne(d) {
                 Some(ne) => Some((ne, VISION_SIGMA_M)),
                 None => lens
+                    .as_ref()
                     .filter(|_| kind == MoverKind::Person)
-                    .and_then(|(l, f)| l.place(d.get("bbox")?, &f)),
+                    .and_then(|(l, f)| l.place(d.get("bbox")?, f)),
             };
             let Some((ne, sigma)) = placed else {
                 continue;

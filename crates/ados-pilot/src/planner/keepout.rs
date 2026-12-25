@@ -3,16 +3,25 @@
 //! planner makes keeps the same distance from them, so a detour never
 //! takes the vehicle round a trunk and over the person standing beside it.
 
-use super::Narrows;
+use super::{Fence, Narrows};
 use crate::geo::{self, V2};
 use crate::obstacles::CELL_M;
 
-/// What a route keeps out of beyond the grid's obstacles: the narrows a
-/// stall marked, and the subject.
+/// What every route keeps to beyond the grid's obstacles, the straight way
+/// included: clear of the subject and inside the geofence.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Bounds {
+    pub subject: Option<Keepout>,
+    pub fence: Option<Fence>,
+}
+
+/// What a search keeps out of beyond the grid's obstacles: the narrows a
+/// stall marked, the subject, and space outside the geofence.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Bars<'a> {
     pub narrows: Option<&'a Narrows>,
     pub subject: Option<Keepout>,
+    pub fence: Option<Fence>,
 }
 
 impl Bars<'_> {

@@ -50,6 +50,11 @@ impl Class {
 
 /// How long a STATUSTEXT stays in the ring.
 const TEXT_RING: usize = 64;
+/// The FC's clock stepping back further than this is a new start: frames
+/// arrive out of order by far less.
+const BOOT_CLOCK_SLACK_MS: u32 = 1000;
+/// An FC that sends no clock and was silent this long has started again.
+const REBOOT_SILENCE_MS: u64 = 2000;
 
 /// A sample of body rates for the oscillation check.
 #[derive(Debug, Clone, Copy)]
@@ -80,6 +85,11 @@ pub struct FcState {
     pub version_ms: Option<u64>,
     /// `(roll, pitch, yaw)` rad and when.
     pub attitude: Option<([f32; 3], u64)>,
+    /// The FC's own clock (ATTITUDE `time_boot_ms`, 0 while it sends none):
+    /// a step back is a new start.
+    boot_clock_ms: u32,
+    /// When the FC was last seen to have started up again.
+    booted_ms: Option<u64>,
     /// Commanded `(roll, pitch)` rad from ATTITUDE_TARGET or NAV_CONTROLLER_OUTPUT.
     pub att_target: Option<([f32; 2], u64)>,
     pub vibration: Option<([f32; 3], u64)>,
@@ -96,7 +106,9 @@ pub struct FcState {
     pub wind: Option<(f32, f32, u64)>,
     pub landed: Option<MavLandedState>,
     pub vtol_state: Option<MavVtolState>,
-    pub battery_pct: Option<i8>,
+    /// The battery level, %, and when the FC sent it
+    /// ([`FcState::battery`]).
+    pub battery_pct: Option<(i8, u64)>,
     pub battery_v: Option<f32>,
     /// SYS_STATUS `onboard_control_sensors_present`: the sensors the FC
     /// reports fitted.
@@ -221,14 +233,6 @@ impl FcState {
             .map(|(r, _)| *r)
     }
 
-    /// STATUSTEXTs received at or after `since_ms`, oldest first.
-    pub fn texts_since(&self, since_ms: u64) -> impl Iterator<Item = &str> {
-        self.texts
-            .iter()
-            .filter(move |(_, t, _)| *t >= since_ms)
-            .map(|(_, _, s)| s.as_str())
-    }
-
     /// Texts with a sequence above `cursor`; returns them and the new cursor.
     pub fn texts_after(&self, cursor: u64) -> (Vec<String>, u64) {
         let v: Vec<String> = self
@@ -248,12 +252,22 @@ impl FcState {
         }
     }
 
-    /// Rangefinder height while fresh (≤ 500 ms) and under the trusted range.
+    /// The battery level, %, while the FC reports one.
+    pub fn battery(&self, now_ms: u64) -> Option<i8> {
+        self.battery_pct
+            .filter(|&(_, t)| now_ms.saturating_sub(t) < crate::fc::BATTERY_FRESH_MS)
+            .map(|(p, _)| p)
+    }
+
+    /// The FC started up again after `since_ms`.
+    pub fn booted_since(&self, since_ms: u64) -> bool {
+        self.booted_ms.is_some_and(|t| t > since_ms)
+    }
+
+    /// Rangefinder height while fresh (≤ 500 ms).
     pub fn rangefinder_agl(&self, now_ms: u64) -> Option<f32> {
         self.rangefinder
-            .filter(|&(v, t)| {
-                now_ms.saturating_sub(t) <= 500 && v < crate::fc::AGL_RANGEFINDER_MAX_M
-            })
+            .filter(|&(_, t)| now_ms.saturating_sub(t) <= 500)
             .map(|(v, _)| v)
     }
 
@@ -272,6 +286,13 @@ impl FcState {
                 }
                 self.sysid = header.system_id;
                 self.compid = header.component_id;
+                // With no boot clock to read, silence is all a reboot shows.
+                let silent = self
+                    .heartbeat_ms
+                    .is_some_and(|t| now_ms.saturating_sub(t) > REBOOT_SILENCE_MS);
+                if silent && self.boot_clock_ms == 0 {
+                    self.booted_ms = Some(now_ms);
+                }
                 self.heartbeat_ms = Some(now_ms);
                 self.autopilot = Some(h.autopilot);
                 self.mav_type = Some(h.mavtype);
@@ -289,6 +310,12 @@ impl FcState {
                 self.version_ms = Some(now_ms);
             }
             MavMessage::ATTITUDE(a) => {
+                if a.time_boot_ms > 0 {
+                    if a.time_boot_ms.saturating_add(BOOT_CLOCK_SLACK_MS) < self.boot_clock_ms {
+                        self.booted_ms = Some(now_ms);
+                    }
+                    self.boot_clock_ms = a.time_boot_ms;
+                }
                 self.attitude = Some(([a.roll, a.pitch, a.yaw], now_ms));
                 self.rates.push_back(RateSample {
                     t_ms: now_ms,
@@ -353,7 +380,7 @@ impl FcState {
             MavMessage::SYS_STATUS(s) => {
                 self.sensors_present = Some(s.onboard_control_sensors_present);
                 if s.battery_remaining >= 0 {
-                    self.battery_pct = Some(s.battery_remaining);
+                    self.battery_pct = Some((s.battery_remaining, now_ms));
                 }
                 if s.voltage_battery != u16::MAX && s.voltage_battery != 0 {
                     self.battery_v = Some(s.voltage_battery as f32 / 1000.0);
@@ -361,7 +388,7 @@ impl FcState {
             }
             MavMessage::BATTERY_STATUS(b) => {
                 if b.id == 0 && b.battery_remaining >= 0 {
-                    self.battery_pct = Some(b.battery_remaining);
+                    self.battery_pct = Some((b.battery_remaining, now_ms));
                 }
             }
             MavMessage::RC_CHANNELS(r) => {

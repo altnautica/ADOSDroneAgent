@@ -10,7 +10,9 @@
 //! lift-off found goes to the pilot's airframe health as an effect.
 
 use crate::fc::{Attitude, LocalPos};
-use crate::liftoff::prep::{self, Prep, PrepCmd, Prepared, FRESH_MS, SPINDOWN_MS};
+use crate::liftoff::prep::{
+    self, Prep, PrepCmd, Prepared, DISARM_RESEND_MS, FRESH_MS, SPINDOWN_MS,
+};
 use crate::liftoff::{Cmd, Inputs, Liftoff, Stop};
 use crate::setup::adapters::Mode;
 use crate::setup::fcstate::{Class, Fw};
@@ -34,6 +36,9 @@ pub enum Lift {
     HandedOver,
     /// Stopped on the ground and spun down: the hop fails with this code.
     Stopped(&'static str),
+    /// The position was lost off the ground: the FC is landing it, and the
+    /// hop fails with this code.
+    LostPosition(&'static str),
 }
 
 /// A supervised take-off in progress.
@@ -42,7 +47,7 @@ pub struct Supervised {
     prep: Prep,
     lo: Option<Liftoff>,
     stopped_ms: Option<u64>,
-    disarm_sent: bool,
+    disarm_ms: Option<u64>,
 }
 
 impl Supervised {
@@ -73,6 +78,19 @@ impl Supervised {
         self.lo.as_ref().is_some_and(|lo| lo.stopped().is_some())
     }
 
+    /// The motors run on the ground: not lifted yet, or spinning down after a
+    /// stop.
+    pub fn on_ground(&self) -> bool {
+        self.stopped() || self.lo.as_ref().is_some_and(Liftoff::on_ground)
+    }
+
+    /// Stop it on the ground: thrust to zero, then the disarm.
+    pub fn stop(&mut self, why: Stop) {
+        if let Some(lo) = self.lo.as_mut() {
+            lo.stop(why);
+        }
+    }
+
     /// One tick of the lift-off: the frame it asks for, or the spin-down
     /// once it stopped.
     pub fn tick(&mut self, cx: &mut Cx) -> Lift {
@@ -98,6 +116,10 @@ impl Supervised {
                 thrust,
             }) => cx.out.attitude_target(roll, pitch, yaw, thrust),
             Some(Cmd::Position { pos, vel, yaw }) => cx.out.position_moving(pos, vel, yaw),
+            Some(Cmd::Land) => {
+                super::set_mode(cx, super::land_mode(cx));
+                return Lift::LostPosition(Stop::NoPosition.code());
+            }
             None => {}
         }
         if lo.handed_over() {
@@ -108,25 +130,27 @@ impl Supervised {
     }
 
     /// Thrust at zero at the attitude it has, then a forced disarm on
-    /// confirmed ground contact, else the FC's Land. Done once the FC has
-    /// disarmed or left GUIDED.
+    /// confirmed ground contact, else the FC's Land, sent again until the FC
+    /// has disarmed or left GUIDED.
     fn spindown(&mut self, cx: &mut Cx, stop: Stop, inp: &Inputs) -> Lift {
         let ground = self.lo.as_ref().is_some_and(|lo| lo.ground_contact(inp));
         let since = *self.stopped_ms.get_or_insert(cx.now);
-        if self.disarm_sent {
-            return if cx.fc.armed && in_mode(cx, Mode::Guided) {
-                Lift::Lifting
-            } else {
-                Lift::Stopped(stop.code())
-            };
+        if self.disarm_ms.is_some() && !(cx.fc.armed && in_mode(cx, Mode::Guided)) {
+            return Lift::Stopped(stop.code());
         }
-        if cx.now.saturating_sub(since) < SPINDOWN_MS {
+        if self.disarm_ms.is_none() && cx.now.saturating_sub(since) < SPINDOWN_MS {
             if let Some(a) = inp.att {
                 cx.out.attitude_target(a.roll, a.pitch, a.yaw, 0.0);
             }
             return Lift::Lifting;
         }
-        self.disarm_sent = true;
+        if self
+            .disarm_ms
+            .is_some_and(|t| cx.now.saturating_sub(t) < DISARM_RESEND_MS)
+        {
+            return Lift::Lifting;
+        }
+        self.disarm_ms = Some(cx.now);
         tracing::warn!(reason = stop.code(), ground, "fc_setup_liftoff_stopped");
         if ground {
             cx.out.force_disarm();

@@ -4,8 +4,12 @@
 //! into the wind, set `AUTOTUNE_AXES` 3 (roll + pitch) and `AUTOTUNE_AGGR`
 //! 0.075, switch to AUTOTUNE and stream centred MANUAL_CONTROL at 50 Hz with
 //! the operator's sticks above 0.3 blended in. Gains are saved by landing
-//! and disarming in AUTOTUNE. Yaw follows with battery ≥ 50 %, or later as a
-//! resumable sub-step after a battery swap.
+//! and disarming in AUTOTUNE. Yaw, and a VTOL's wing, follow as take-offs of
+//! their own: the operator starts each, after a battery swap where the pack
+//! is too low.
+//!
+//! The step passes only when the FC reported every axis tuned and its gains
+//! read back.
 //!
 //! Plane: AUTOTUNE mode with `AUTOTUNE_LEVEL` 6; the pilot generates roll and
 //! pitch doublets and steers back to the box between them until both axes
@@ -22,13 +26,14 @@ use crate::setup::adapters::Mode;
 use crate::setup::doublets::Doublets;
 use crate::setup::fcstate::{Class, Fw};
 use crate::setup::flight::{self, height, plane_loiter, Hop, Leg, PLANE_LOITER_ALT_M};
-use crate::setup::schema::{obj, Action};
+use crate::setup::schema::{obj, Action, ActionStyle, Confirm};
 use crate::setup::statustext::{parse_tune, Axis, TuneEvent};
 use crate::setup::step::{step_core, ActErr, Cx, Step, StepCore};
 
 use super::plane_air::ToLoiter;
 
 mod helpers;
+mod landing;
 mod phases;
 
 pub const TUNE_ALT_M: f32 = 8.0;
@@ -39,7 +44,6 @@ pub const AXES_YAW: f32 = 12.0;
 pub const AXES_YAW_OLD: f32 = 4.0;
 pub const PLANE_LEVEL: f32 = 6.0;
 pub const PLANE_MAX_MS: u64 = 240_000;
-pub const YAW_MIN_BATTERY: i8 = 50;
 /// Operator stick deflection that is blended in.
 pub const BLEND: f32 = 0.3;
 const MANUAL_MS: u64 = 20;
@@ -83,8 +87,10 @@ enum Phase {
     },
     LandSave,
     Saved,
-    /// Waiting for the operator: battery swap before yaw.
+    /// On the ground, waiting for the operator to start the yaw round.
     YawWait,
+    /// On the ground, waiting for the operator to start the wing's tune.
+    WingWait,
     PlanePosition,
     PlaneTuning {
         since: u64,
@@ -112,6 +118,8 @@ pub struct Autotune {
     notes: Vec<Value>,
     /// The FC took the tune mode at least once this round.
     entered: bool,
+    /// A round ended without the FC reporting every axis of it tuned.
+    incomplete: bool,
 }
 
 impl Default for Autotune {
@@ -133,6 +141,7 @@ impl Default for Autotune {
             round_before: Map::new(),
             notes: Vec::new(),
             entered: false,
+            incomplete: false,
         }
     }
 }
@@ -155,6 +164,24 @@ impl Step for Autotune {
         true
     }
 
+    fn takes_off(&self, action: &str) -> bool {
+        matches!(action, "start" | "resume_yaw" | "start_wing")
+    }
+
+    fn hop(&self) -> Option<&Hop> {
+        Some(match self.stage {
+            Stage::Plane => self.to.hop(),
+            Stage::Copter => &self.hop,
+        })
+    }
+
+    fn hop_mut(&mut self) -> Option<&mut Hop> {
+        Some(match self.stage {
+            Stage::Plane => self.to.hop_mut(),
+            Stage::Copter => &mut self.hop,
+        })
+    }
+
     fn begin(&mut self, cx: &mut Cx) {
         *self = Autotune::default();
         self.core.body_variant = match (cx.adapter.fw, cx.adapter.class) {
@@ -163,9 +190,13 @@ impl Step for Autotune {
             (_, Class::Vtol) => Some("vtol"),
             _ => None,
         };
-        let mut actions = vec![Action::primary("start")];
+        let mut actions = vec![Action::take_off("start")];
         if cx.data.autotune_yaw_pending {
-            actions.push(Action::secondary("resume_yaw"));
+            actions.push(Action::new(
+                "resume_yaw",
+                ActionStyle::Secondary,
+                Confirm::Hold,
+            ));
         }
         actions.push(Action::danger("abort"));
         self.core.wait_user(actions);
@@ -183,7 +214,8 @@ impl Step for Autotune {
         }
         let axes = cx.inputs.axes;
         match self.phase {
-            Phase::Idle | Phase::YawWait => {}
+            Phase::Idle | Phase::WingWait => {}
+            Phase::YawWait => self.core.phase_key = Some(helpers::yaw_key(cx).into()),
             Phase::TakeOff => {
                 if self.hop.leg == Leg::Holding {
                     // Nose into the wind (WIND.direction is where it blows from).
@@ -323,8 +355,8 @@ impl Step for Autotune {
                     }
                     return;
                 }
-                // Throttle down in AUTOTUNE until landed, then disarm: the
-                // FC saves a completed tune on disarm in this mode.
+                // Down on the throttle stick in AUTOTUNE until landed, then
+                // disarm: the FC saves a completed tune on disarm in this mode.
                 if cx.fc.armed {
                     let landed = cx.fc.on_ground() && cx.fc.landed.is_some();
                     if landed {
@@ -333,25 +365,18 @@ impl Step for Autotune {
                             cx.out.arm(false);
                         }
                     } else {
-                        self.manual(cx, 0.0, 0.0, 0.0, 0.0);
+                        let z = landing::throttle(cx);
+                        self.manual(cx, 0.0, 0.0, z, 0.0);
                     }
                 } else {
-                    for e in self.tick_texts(cx) {
-                        if let TuneEvent::Saved(ax) = e {
-                            self.copter_done.extend(ax);
-                        }
-                    }
+                    self.note_saved(cx);
                     self.phase = Phase::Saved;
                     self.last_poll = cx.now;
                 }
             }
             Phase::Saved => {
                 // Let the save STATUSTEXT arrive.
-                for e in self.tick_texts(cx) {
-                    if let TuneEvent::Saved(ax) = e {
-                        self.copter_done.extend(ax);
-                    }
-                }
+                self.note_saved(cx);
                 if cx.now.saturating_sub(self.last_poll) >= 1500 {
                     flight::set_mode(cx, Mode::Loiter);
                     self.after_copter(cx);
@@ -383,11 +408,6 @@ impl Step for Autotune {
                 if cx.fc.armed && !matches!(self.phase, Phase::YawWait) {
                     return Err("bad_state");
                 }
-                // "Tune yaw now" is for after a battery swap: a yaw round started on the
-                // pack that just flew roll and pitch runs into the FC's battery failsafe.
-                if cx.fc.battery_pct.is_none_or(|p| p < YAW_MIN_BATTERY) {
-                    return Err("battery_low");
-                }
                 if self.before.is_empty() {
                     self.snapshot_gains(cx);
                 }
@@ -403,11 +423,16 @@ impl Step for Autotune {
                 }
                 self.notes.push(json!({"yaw": "skipped"}));
                 self.core.running();
-                if cx.adapter.class == Class::Vtol {
-                    self.start_plane(cx);
-                } else {
-                    self.read_gains(cx);
+                self.after_yaw(cx);
+                Ok(())
+            }
+            "start_wing" => {
+                if self.phase != Phase::WingWait {
+                    return Err("bad_state");
                 }
+                self.core.running();
+                self.core.actions = vec![Action::danger("abort")];
+                self.start_plane(cx);
                 Ok(())
             }
             _ => Err("unknown_action"),

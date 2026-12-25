@@ -386,8 +386,9 @@ impl Space {
         self.base(w, c)
     }
 
-    /// True when the voxel and all 26 neighbours are traversable and of one
-    /// class: no neighbour of it is ever forced, every move from it is valid.
+    /// True when the voxel and all 26 neighbours (on a one-layer lattice the
+    /// 8 of its layer) are traversable and of one class: no neighbour of it
+    /// is ever forced, every move the lattice has from it is valid.
     pub fn uniform<W: OccupancyQuery + ?Sized>(&mut self, w: &W, c: [i32; 3]) -> bool {
         let own = self.class(w, c);
         if own == BLOCKED {
@@ -402,7 +403,8 @@ impl Space {
             return f & HOMOG != 0;
         }
         let mut same = true;
-        'outer: for dz in -1..=1 {
+        let up = i32::from(!self.lat.planar());
+        'outer: for dz in -up..=up {
             for dy in -1..=1 {
                 for dx in -1..=1 {
                     if self.class(w, [c[0] + dx, c[1] + dy, c[2] + dz]) != own {

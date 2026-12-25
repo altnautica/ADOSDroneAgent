@@ -67,7 +67,8 @@ impl Pilot {
         };
         let walls = band(WALL_UP_M, WALL_DOWN_M);
         let seen = band(SEEN_HALF_M, SEEN_HALF_M);
-        let yaw = self.yaw(now_ms);
+        // The slab is read and kept in the same frame: any heading serves.
+        let yaw = self.yaw(now_ms).unwrap_or(0.0);
         let bins = self.world.scan(pos, yaw, walls, seen, WORLD_SCAN_MAX_M);
         let mut cells = Vec::new();
         if let Some(w) = walls {

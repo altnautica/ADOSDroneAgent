@@ -6,8 +6,9 @@
 use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavMessage, MavType};
 use serde_json::json;
 
-use super::{ap_copter_params, Sim, A, SETUP_STRINGS};
+use super::{ap_copter_params, confirm_area, Sim, A, SETUP_STRINGS};
 use crate::liftoff::sim::Airframe;
+use crate::liftoff::Stop;
 use crate::setup::out::Effect;
 use crate::setup::schema::{StepState, WizardState};
 
@@ -22,6 +23,7 @@ fn lift_ready(af: Airframe) -> Sim {
     s.e.state.data.prop_in = Some(10.0);
     s.e.state.data.motor_kv = Some(900.0);
     s.e.state.data.cells = Some(4.0);
+    confirm_area(&mut s);
     s.fc.inputs.supervised_liftoff = true;
     s.fc.inputs.liftoff_hover = af.hover;
     s.fc.airframe = Some(af);
@@ -32,6 +34,96 @@ fn start_hover(s: &mut Sim) {
     assert_eq!(s.e.run_step(A, "first_hover", s.now)["ok"], json!(true));
     s.run(100);
     s.act(A, "first_hover", "start", json!({}));
+}
+
+/// Runs until the motors turn on the skids, the lift-off under way.
+fn on_the_skids(s: &mut Sim) {
+    start_hover(s);
+    s.until(
+        |s| s.e.lifting_on_ground() && attitude_targets(s) > 5,
+        20_000,
+    );
+    assert!(s.fc.armed);
+    assert_eq!(s.fc.airframe.as_ref().unwrap().h, 0.0, "still down");
+}
+
+/// Thrust of the last attitude target, and how many forced disarms went out.
+fn spun_down(s: &Sim) -> (Option<f32>, usize) {
+    let thrust = s.fc.sent.iter().rev().find_map(|m| match m {
+        MavMessage::SET_ATTITUDE_TARGET(t) => Some(t.thrust),
+        _ => None,
+    });
+    let forced = s
+        .sent_cmds(MavCmd::MAV_CMD_COMPONENT_ARM_DISARM)
+        .iter()
+        .filter(|p| p[0] == 0.0 && p[1] == 21196.0)
+        .count();
+    (thrust, forced)
+}
+
+#[test]
+fn an_operator_stop_on_the_skids_spins_down_and_disarms() {
+    // The setup page's Abort, Pause on the cockpit, and a lost link: each
+    // ends the take-off where it stands, motors to idle before the disarm.
+    type Stopper = fn(&mut Sim);
+    let stops: [(Stopper, &str); 3] = [
+        (
+            |s| {
+                s.e.abort(A, s.now);
+            },
+            "operator_abort",
+        ),
+        (|s| s.fc.inputs.lift_stop = Some(Stop::Operator), "operator"),
+        (|s| s.fc.inputs.lift_stop = Some(Stop::Link), "link_loss"),
+    ];
+    for (stop, reason) in stops {
+        let mut s = lift_ready(Airframe::new(0.5, [0.0, 0.2]));
+        on_the_skids(&mut s);
+        let modes = s.sent_cmds(MavCmd::MAV_CMD_DO_SET_MODE).len();
+        stop(&mut s);
+        s.until(|s| !s.fc.armed, 5_000);
+        assert_eq!(spun_down(&s), (Some(0.0), 1), "{reason}");
+        s.fc.inputs.lift_stop = None;
+        s.until(|s| s.e.current_view().is_none(), 5_000);
+        assert_eq!(
+            s.e.state.air.steps["first_hover"]["blockers"],
+            json!([format!("setup.blocker.aborted_{reason}")])
+        );
+        assert!(!s.e.lifting_on_ground());
+        s.run(3_000);
+        assert!(!s.fc.armed && s.fc.alt < 0.05, "{reason}: never lifted");
+        assert_eq!(
+            s.sent_cmds(MavCmd::MAV_CMD_DO_SET_MODE).len(),
+            modes,
+            "{reason}: nothing to land"
+        );
+    }
+}
+
+#[test]
+fn a_position_lost_in_the_climb_is_the_fcs_landing_after_a_second() {
+    let mut s = lift_ready(Airframe::new(0.5, [0.0, 0.0]));
+    start_hover(&mut s);
+    s.until(|s| s.fc.alt > 0.5, 60_000);
+    s.fc.script.muted = vec![32];
+    s.run(600);
+    assert_eq!(s.fc.custom_mode, 4, "a short gap is flown through");
+    s.until(|s| s.fc.custom_mode == 9, 900);
+    s.until(
+        |s| s.step_state(A, "first_hover") == StepState::Failed,
+        1_000,
+    );
+    assert_eq!(
+        s.e.state.air.steps["first_hover"]["blockers"],
+        json!(["setup.blocker.liftoff_no_position"])
+    );
+    // Down and disarmed, with no setpoint over the landing.
+    let sent = s.fc.sent.len();
+    s.until(|s| !s.fc.armed, 30_000);
+    assert!(!s.fc.sent[sent..].iter().any(|m| matches!(
+        m,
+        MavMessage::SET_ATTITUDE_TARGET(_) | MavMessage::SET_POSITION_TARGET_LOCAL_NED(_)
+    )));
 }
 
 fn attitude_targets(s: &Sim) -> usize {

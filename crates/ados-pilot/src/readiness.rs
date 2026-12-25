@@ -1,7 +1,7 @@
 //! Readiness items shown in the pre-flight checklist and the chip.
 
 use ados_protocol::pilot::{
-    ControlMode, ParamDiff, PlaceClass, RcReceiver, Readiness, ReadinessFix, Severity,
+    ControlMode, ParamDiff, PlaceClass, RcReceiver, Readiness, ReadinessFix, Severity, VehicleClass,
 };
 
 use crate::fc::FcState;
@@ -178,21 +178,26 @@ pub fn items(
             "No flight controller heartbeat",
         )
     });
+    let flown = fc.vehicle_class() != VehicleClass::Surface;
     match fc.firmware {
+        // It drives in its own modes: a warning, as for PX4.
+        Some(_) if !flown => out.push(item(
+            "firmware",
+            false,
+            Severity::Warn,
+            "ADOS Pilot does not fly rovers, boats or submarines; use FC control",
+        )),
         Some(Firmware::Ardupilot) => {
             out.push(item("firmware", true, Severity::Block, "ArduPilot"));
         }
-        Some(Firmware::Px4) => {
-            let ok = mode != ControlMode::Ados;
-            out.push(item_with(
-                "firmware",
-                ok,
-                Severity::Block,
-                "ADOS Pilot flies ArduPilot; use FC control on PX4",
-                Vec::new(),
-                (!ok).then(detect_fix),
-            ))
-        }
+        // PX4 flies on its own controls: a warning, so it never reads as an
+        // aircraft that is not ready.
+        Some(Firmware::Px4) => out.push(item(
+            "firmware",
+            false,
+            Severity::Warn,
+            "ADOS Pilot flies ArduPilot; use FC control on PX4",
+        )),
         None => out.push(item_with(
             "firmware",
             false,
@@ -202,7 +207,7 @@ pub fn items(
             Some(detect_fix()),
         )),
     }
-    if let Some(fw) = fc.firmware {
+    if let Some(fw) = fc.firmware.filter(|_| flown) {
         out.push(profile_item(fc, fw, mode, place, rc, margin_m));
         out.extend(backstop_item(fc, fw, place, rc, margin_m));
         if fw == Firmware::Ardupilot {

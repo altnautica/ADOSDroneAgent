@@ -3,9 +3,9 @@
 //! Motors spin one at a time (DO_MOTOR_TEST at 5 % for 2 s; PX4
 //! ACTUATOR_TEST) behind a "Propellers are removed" hold-confirm, and the
 //! operator answers whether the right motor spun and whether it spun the
-//! right way. A wrong direction on a DShot ESC is fixed in
-//! `SERVO_BLH_RVMASK`; otherwise the step asks for two motor wires to be
-//! swapped.
+//! right way. A wrong direction on a DShot ESC is fixed in software and
+//! checked again after the reboot ([`dshot`]); otherwise the step asks for two
+//! motor wires to be swapped.
 //!
 //! Surfaces: ArduPilot refuses MAV_CMD_DO_SET_SERVO on any output assigned
 //! to a flight-control function (`AP_ServoRelayEvents::do_set_servo`), so
@@ -14,7 +14,7 @@
 //! flips `SERVOn_REVERSED`. Trims are then learned in flight
 //! (`SERVO_AUTO_TRIM` = 1).
 
-use ados_protocol::mavlink::ardupilotmega::MavCmd;
+use ados_protocol::mavlink::ardupilotmega::{MavCmd, MavResult};
 use serde_json::{json, Map, Value};
 
 use crate::setup::adapters::ardupilot_copter::{self, MotorDef};
@@ -23,6 +23,7 @@ use crate::setup::fcstate::{Class, Fw};
 use crate::setup::schema::{obj, Action, ActionStyle, Confirm};
 use crate::setup::step::{step_core, writes_settled, ActErr, Cx, Reboot, Rebooted, Step, StepCore};
 
+mod dshot;
 mod items;
 use items::*;
 
@@ -35,8 +36,6 @@ pub const SURFACE_DEMAND: f32 = 0.3;
 const SURFACE_HOLD_MS: u64 = 3000;
 /// MANUAL_CONTROL refresh while a surface is held.
 const MANUAL_PERIOD_MS: u64 = 100;
-/// PX4 actuator output function of motor 1.
-const PX4_MOTOR1: f32 = 101.0;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Item {
@@ -58,10 +57,13 @@ enum Ask {
     Ready,
     /// The output is moving.
     Moving {
+        since: u64,
         until: u64,
     },
     Position,
     Direction,
+    /// Which ESC type to reverse the motor on.
+    Esc,
     Surface,
 }
 
@@ -77,7 +79,13 @@ pub struct Outputs {
     swap: Vec<u8>,
     reversed_dshot: Vec<u8>,
     reversed_servo: Vec<u8>,
-    rvmask_changed: bool,
+    /// The operator's answer on the ESC type, once asked.
+    esc: Option<dshot::Esc>,
+    /// Motors reversed in software, to spin again after the reboot.
+    recheck: Vec<Item>,
+    rechecking: bool,
+    /// Outputs the first pass tests.
+    tested: usize,
     finishing: bool,
     reboot: Reboot,
     final_result: Map<String, Value>,
@@ -95,7 +103,10 @@ impl Default for Outputs {
             swap: Vec::new(),
             reversed_dshot: Vec::new(),
             reversed_servo: Vec::new(),
-            rvmask_changed: false,
+            esc: None,
+            recheck: Vec::new(),
+            rechecking: false,
+            tested: 0,
             finishing: false,
             reboot: Reboot::default(),
             final_result: Map::new(),
@@ -180,7 +191,7 @@ impl Outputs {
             cx.params.set("SERVO_AUTO_TRIM", 1.0);
         }
         self.final_result = obj([
-            ("tested", json!(self.items.len())),
+            ("tested", json!(self.tested)),
             ("reversed_dshot", json!(self.reversed_dshot)),
             ("reversed_servo", json!(self.reversed_servo)),
             ("swap_wires", json!(self.swap)),
@@ -194,32 +205,23 @@ impl Outputs {
     fn spin(&mut self, cx: &mut Cx) {
         match self.items.get(self.idx).cloned() {
             Some(Item::Motor { def, px4, .. }) => {
-                if px4 {
-                    cx.out.cmd(
-                        MavCmd::MAV_CMD_ACTUATOR_TEST,
-                        [
-                            MOTOR_PCT / 100.0,
-                            MOTOR_S,
-                            0.0,
-                            0.0,
-                            PX4_MOTOR1 + (def.num - 1) as f32,
-                            0.0,
-                            0.0,
-                        ],
-                    );
+                let params = if px4 {
+                    // The motor by its number: 1 is motor 1.
+                    let motor = def.num as f32;
+                    [MOTOR_PCT / 100.0, MOTOR_S, 0.0, 0.0, motor, 0.0, 0.0]
                 } else {
                     // Instance in test-sequence order, throttle in percent.
-                    cx.out.cmd(
-                        MavCmd::MAV_CMD_DO_MOTOR_TEST,
-                        [def.seq as f32, 0.0, MOTOR_PCT, MOTOR_S, 0.0, 0.0, 0.0],
-                    );
-                }
+                    [def.seq as f32, 0.0, MOTOR_PCT, MOTOR_S, 0.0, 0.0, 0.0]
+                };
+                cx.out.cmd(motor_test(px4), params);
                 self.ask = Ask::Moving {
+                    since: cx.now,
                     until: cx.now + (MOTOR_S * 1000.0) as u64,
                 };
             }
             Some(Item::Surface { .. }) => {
                 self.ask = Ask::Moving {
+                    since: cx.now,
                     until: cx.now + SURFACE_HOLD_MS,
                 };
                 self.last_manual = 0;
@@ -236,6 +238,24 @@ impl Outputs {
             ardupilot_plane::FN_RUDDER => (0.0, 0.0, SURFACE_DEMAND),
             _ => (-SURFACE_DEMAND, 0.0, 0.0),
         }
+    }
+}
+
+/// Why the running motor test counts for nothing: the FC refused it, or
+/// (`over`) never answered. A motor nobody turned must not be asked about.
+fn motor_refusal(cx: &Cx, px4: bool, since: u64, over: bool) -> Option<&'static str> {
+    match cx.fc.ack_since(motor_test(px4) as u32, since) {
+        Some(MavResult::MAV_RESULT_ACCEPTED | MavResult::MAV_RESULT_IN_PROGRESS) => None,
+        Some(_) => Some("setup.blocker.motor_test_refused"),
+        None => over.then_some("setup.blocker.motor_test_no_answer"),
+    }
+}
+
+fn motor_test(px4: bool) -> MavCmd {
+    if px4 {
+        MavCmd::MAV_CMD_ACTUATOR_TEST
+    } else {
+        MavCmd::MAV_CMD_DO_MOTOR_TEST
     }
 }
 
@@ -265,6 +285,7 @@ impl Step for Outputs {
                 }
             }
         }
+        self.tested = items.len();
         self.items = items;
         if self.items.is_empty() {
             self.core.skip("no_outputs");
@@ -277,10 +298,7 @@ impl Step for Outputs {
         if self.reboot.active() {
             match self.reboot.tick(cx) {
                 Rebooted::Waiting => {}
-                Rebooted::Back => {
-                    self.core.phase_key = None;
-                    self.complete();
-                }
+                Rebooted::Back => self.begin_recheck(cx),
                 Rebooted::Lost => {
                     self.core.phase_key = None;
                     self.core.fail("setup.blocker.timeout");
@@ -297,7 +315,7 @@ impl Step for Outputs {
                 }
                 Some(Ok(())) => {
                     self.finishing = false;
-                    if self.rvmask_changed {
+                    if !self.recheck.is_empty() {
                         self.core.phase_key = Some("rebooting".into());
                         self.reboot.start(cx);
                     } else {
@@ -307,13 +325,20 @@ impl Step for Outputs {
             }
             return;
         }
-        if let Ask::Moving { until } = self.ask {
+        if let Ask::Moving { since, until } = self.ask {
             let item = self.items.get(self.idx).cloned();
             if let Some(Item::Surface { function, .. }) = item {
                 if cx.now.saturating_sub(self.last_manual) >= MANUAL_PERIOD_MS {
                     self.last_manual = cx.now;
                     let (x, y, r) = Self::surface_demand(function);
                     cx.out.manual(x, y, 0.0, r);
+                }
+            }
+            if let Some(Item::Motor { px4, .. }) = item {
+                if let Some(blocker) = motor_refusal(cx, px4, since, cx.now >= until) {
+                    self.ask = Ask::Ready;
+                    self.core.fail(blocker);
+                    return;
                 }
             }
             if cx.now >= until {
@@ -385,35 +410,10 @@ impl Step for Outputs {
                 self.next(cx);
                 Ok(())
             }
-            ("answer_no", Ask::Direction) => {
-                let Some(Item::Motor { def, px4, .. }) = self.items.get(self.idx).cloned() else {
-                    return Err("bad_state");
-                };
-                let pwm_type = cx
-                    .params
-                    .get(&format!("{}_PWM_TYPE", cx.adapter.mot()))
-                    .unwrap_or(0.0);
-                let ch = channel_of(cx, 32 + def.num);
-                match (px4, pwm_type >= 4.0, ch) {
-                    (false, true, Some(ch)) => {
-                        let mask = cx.params.get("SERVO_BLH_RVMASK").unwrap_or(0.0) as u32;
-                        cx.params
-                            .set("SERVO_BLH_RVMASK", (mask ^ (1 << (ch - 1))) as f32);
-                        if cx.params.get("SERVO_BLH_AUTO").is_some_and(|v| v == 0.0)
-                            && cx.params.get("SERVO_BLH_MASK").unwrap_or(0.0) as u32
-                                & (1 << (ch - 1))
-                                == 0
-                        {
-                            cx.params.set("SERVO_BLH_AUTO", 1.0);
-                        }
-                        self.rvmask_changed = true;
-                        self.reversed_dshot.push(def.seq);
-                    }
-                    _ => self.swap.push(def.seq),
-                }
-                self.next(cx);
-                Ok(())
-            }
+            ("answer_no", Ask::Direction) => self.wrong_direction(cx),
+            ("esc_blheli32", Ask::Esc) => self.esc_answered(cx, Some(dshot::ESC_BLHELI32)),
+            ("esc_blheli_s", Ask::Esc) => self.esc_answered(cx, Some(dshot::ESC_BLHELI_S)),
+            ("esc_other", Ask::Esc) => self.esc_answered(cx, None),
             ("answer_no", Ask::Surface) => {
                 let Some(Item::Surface { channel, .. }) = self.items.get(self.idx).cloned() else {
                     return Err("bad_state");
@@ -441,6 +441,7 @@ impl Step for Outputs {
 
 impl Outputs {
     fn complete(&mut self) {
+        self.core.phase_key = None;
         let result = std::mem::take(&mut self.final_result);
         if !self.wrong_position.is_empty() {
             self.core.result = Some(result);

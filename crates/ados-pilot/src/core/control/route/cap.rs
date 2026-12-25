@@ -40,6 +40,8 @@ use crate::obstacles::SLICE_HALF_M;
 
 /// `speed_cap.reason` of the confined cap.
 pub const REASON_CONFINED_NEAR: &str = "confined-near";
+/// `speed_cap.reason` of a return flown on stale obstacle data.
+pub const REASON_DATA_STALE: &str = "obstacle-data-stale";
 /// The cap holds while an obstacle is within the required clearance plus this.
 pub const NEAR_EXTRA_M: f32 = 1.5;
 /// The confined cap, m/s.
@@ -129,7 +131,10 @@ impl Pilot {
             })
             .filter_map(|l| self.sloped_leg_mps(l, now_ms))
             .reduce(f32::min);
-        let cap = if near {
+        let blind = self.sup.blind.slow;
+        let cap = if blind {
+            Some("blind")
+        } else if near {
             Some("near")
         } else if pending {
             Some("infeasible")
@@ -140,7 +145,10 @@ impl Pilot {
         } else {
             None
         };
-        let mps = sloped.unwrap_or(CONFINED_CAP_MPS);
+        let mps = match sloped {
+            Some(v) if !blind => v,
+            _ => CONFINED_CAP_MPS,
+        };
         if cap != self.route.cap || (cap.is_some() && mps != self.route.cap_mps) {
             tracing::info!(
                 target: "ados_pilot",
@@ -273,14 +281,20 @@ impl Pilot {
     }
 
     /// The published cap: the confined one while it holds (the pilot's
-    /// setpoints near a wall, or the FC's flight slowed, at the speed sent),
-    /// else none.
+    /// setpoints near a wall, or the FC's flight slowed, at the speed sent)
+    /// or that of a return flown blind, else none.
     pub(in crate::core) fn confined_cap_wire(&self, pilot_flown: bool) -> Option<SpeedCap> {
         let mps = if pilot_flown {
             self.route.near.then_some(CONFINED_CAP_MPS)
         } else {
             self.route.fc_slowed.map(|s| s.mps)
         };
-        mps.map(|v| SpeedCap::new(REASON_CONFINED_NEAR, v))
+        let blind = !pilot_flown && self.route.cap == Some("blind");
+        let reason = if blind {
+            REASON_DATA_STALE
+        } else {
+            REASON_CONFINED_NEAR
+        };
+        mps.map(|v| SpeedCap::new(reason, v))
     }
 }

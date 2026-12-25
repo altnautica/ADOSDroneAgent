@@ -32,15 +32,23 @@ pub(super) fn motors(cx: &Cx) -> Result<(Option<&'static str>, Vec<Item>), ActEr
     if cx.adapter.fw == Fw::Px4 {
         let n = cx.params.get("CA_ROTOR_COUNT").unwrap_or(4.0) as u8;
         let v = (1..=n)
-            .map(|i| Item::Motor {
-                def: MotorDef {
-                    num: i,
-                    angle: 0,
-                    cw: false,
-                    seq: i,
-                },
-                px4: true,
-                dir: true,
+            .map(|i| {
+                // The mixer's own sign of the rotor's drag: positive turns
+                // counter-clockwise. Without one the FC names no direction.
+                let km = cx
+                    .params
+                    .get(&format!("CA_ROTOR{}_KM", i - 1))
+                    .unwrap_or(0.0);
+                Item::Motor {
+                    def: MotorDef {
+                        num: i,
+                        angle: 0,
+                        cw: km < 0.0,
+                        seq: i,
+                    },
+                    px4: true,
+                    dir: km != 0.0,
+                }
             })
             .collect();
         return Ok((None, v));

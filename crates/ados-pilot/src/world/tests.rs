@@ -19,7 +19,7 @@ fn snap(seq: u64, tier: VoxTier, fill: u8, body: [f32; 3]) -> VoxSnapshot {
         valid: true,
         seq,
         meta: VoxmapMeta {
-            stamp_ns: 0,
+            stamp_ns: seq * 1_000_000,
             res_m: RES,
             origin_cell: [-50, -50, -30],
             dims: DIMS,
@@ -85,6 +85,27 @@ fn a_map_is_live_only_while_its_seq_advances() {
     let mut torn = snap(8, VoxTier::Lidar3d, VOX_FREE, [0.0, 0.0, -4.0]);
     torn.valid = false;
     assert!(!w.offer(&mut torn, Some([0.0; 3]), 1_700));
+}
+
+#[test]
+fn a_map_whose_stamp_stops_is_stale_though_its_seq_runs() {
+    // The writer re-publishes on its timer after its sensors stop: `seq`
+    // runs on, the stamp and the body pose freeze while the vehicle moves.
+    let s = snap(2, VoxTier::Lidar3d, VOX_FREE, [0.0, 0.0, -4.0]);
+    let mut w = world(&s);
+    let tie = w.offset;
+    for (k, t) in [1_100u64, 1_200, 1_300, 1_400].into_iter().enumerate() {
+        let mut frozen = snap(3 + k as u64, VoxTier::Lidar3d, VOX_FREE, [0.0, 0.0, -4.0]);
+        frozen.meta.stamp_ns = s.meta.stamp_ns;
+        let moved = Some([t as f32 / 100.0, 0.0, -4.0]);
+        assert!(!w.offer(&mut frozen, moved, t), "no newer data at {t}");
+    }
+    assert_eq!(w.offset, tie, "the map stays tied where it was");
+    assert!(!w.live(1_400) && !w.live_3d(1_400), "frozen map is stale");
+    // Fresh data again: live.
+    let mut next = snap(9, VoxTier::Lidar3d, VOX_FREE, [0.0, 0.0, -4.0]);
+    assert!(w.offer(&mut next, Some([0.0, 0.0, -4.0]), 1_500));
+    assert!(w.live_3d(1_500));
 }
 
 #[test]

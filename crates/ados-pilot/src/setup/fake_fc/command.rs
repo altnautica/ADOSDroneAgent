@@ -73,11 +73,30 @@ impl FakeFc {
                 self.mag = Some((now, fit));
             }
             MAV_CMD_DO_CANCEL_MAG_CAL => self.mag = None,
-            MAV_CMD_SET_MESSAGE_INTERVAL if c.param1 as u32 == 194 => {
-                self.rate_streams = c.param2 > 0.0;
+            MAV_CMD_SET_MESSAGE_INTERVAL => {
+                let id = c.param1 as u32;
+                if c.param2 > 0.0 {
+                    self.streams.insert(id);
+                } else {
+                    self.streams.remove(&id);
+                }
+            }
+            MAV_CMD_DO_MOTOR_TEST | MAV_CMD_ACTUATOR_TEST => {
+                let Some(answer) = self.script.motor_test_ack else {
+                    return;
+                };
+                // PX4 counts its motors from 1: a number past them turns nothing.
+                let known = c.command == MAV_CMD_DO_MOTOR_TEST || (1.0..=12.0).contains(&c.param5);
+                result = if known {
+                    answer
+                } else {
+                    MavResult::MAV_RESULT_UNSUPPORTED
+                };
             }
             MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN => {
                 self.reboots += 1;
+                self.boot_reversals();
+                self.streams.clear();
                 self.rebooting_until = Some(if self.script.reboot_returns {
                     now + 3500
                 } else {
@@ -152,10 +171,12 @@ impl FakeFc {
                         for (n, v) in scaled {
                             self.set_param_notify(&n, v);
                         }
-                        self.queue.push_back(text(&format!(
-                            "AutoTune: Saved gains for {}",
-                            names.join(" ")
-                        )));
+                        if self.script.saved_text {
+                            self.queue.push_back(text(&format!(
+                                "AutoTune: Saved gains for {}",
+                                names.join(" ")
+                            )));
+                        }
                     }
                     self.armed = false;
                     self.autotune_since = None;

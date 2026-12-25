@@ -80,12 +80,13 @@ impl Multirotor {
         self.settle_s = 0.0;
     }
 
-    /// Capture a full hold at the current state.
-    pub fn hold_here(&mut self, pos: [f32; 3], yaw: f32) {
+    /// Capture a full hold at the current state; with the heading unknown it
+    /// is captured on the first tick that knows it.
+    pub fn hold_here(&mut self, pos: [f32; 3], yaw: Option<f32>) {
         self.shaper.reset([0.0, 0.0]);
         self.hold_ne = Some([pos[0], pos[1]]);
         self.hold_d = Some(pos[2]);
-        self.hold_yaw = Some(yaw);
+        self.hold_yaw = yaw;
         self.settle_s = 0.0;
     }
 

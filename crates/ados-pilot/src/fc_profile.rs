@@ -419,9 +419,11 @@ const PX4: &[ProfileParam] = &[
     p("COM_DL_LOSS_T", &[], 10.0),
 ];
 
-/// The profile for a firmware and vehicle class.
+/// The profile for a firmware and vehicle class: none for a vehicle the pilot
+/// does not fly.
 pub fn fc_profile(fw: Firmware, class: VehicleClass) -> &'static [ProfileParam] {
     match (fw, class) {
+        (_, VehicleClass::Surface) => &[],
         (Firmware::Px4, _) => PX4,
         (Firmware::Ardupilot, VehicleClass::Multirotor) => COPTER,
         (Firmware::Ardupilot, VehicleClass::Fixedwing) => PLANE,

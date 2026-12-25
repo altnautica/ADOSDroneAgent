@@ -1,6 +1,7 @@
 //! Mode, gain and stick helpers the autotune phases share.
 
 use super::*;
+use crate::setup::takeoff_gate::MIN_TAKEOFF_PCT;
 
 impl Autotune {
     pub(super) fn tune_mode(&self, cx: &Cx) -> Mode {
@@ -125,38 +126,76 @@ fn gain_axis(name: &str) -> Option<Axis> {
     }
 }
 
+/// What the wait before the yaw round asks for: a fresh battery, or only the
+/// operator's start.
+pub(super) fn yaw_key(cx: &Cx) -> &'static str {
+    if cx.fc.battery(cx.now).is_some_and(|p| p >= MIN_TAKEOFF_PCT) {
+        "yaw_ready"
+    } else {
+        "battery_swap"
+    }
+}
+
 impl Autotune {
+    /// The copter-style round landed: on to the next one, or to the end when
+    /// the FC did not report every axis of it saved.
     pub(super) fn after_copter(&mut self, cx: &mut Cx) {
+        let round: &[Axis] = if self.yaw_round {
+            &[Axis::Yaw]
+        } else {
+            &[Axis::Roll, Axis::Pitch]
+        };
+        if !round.iter().all(|a| self.copter_done.contains(a)) {
+            self.incomplete = true;
+            self.read_gains(cx);
+            return;
+        }
         if !self.yaw_round && cx.adapter.fw == Fw::ArduPilot {
-            if cx.fc.battery_pct.is_some_and(|p| p >= YAW_MIN_BATTERY) {
-                self.yaw_round = true;
-                self.start_copter_round(cx);
-            } else {
-                cx.data.autotune_yaw_pending = true;
-                self.phase = Phase::YawWait;
-                self.core.phase_key = Some("battery_swap".into());
-                self.core.wait_user(vec![
-                    Action::primary("resume_yaw"),
-                    Action::secondary("skip_yaw"),
-                ]);
-            }
+            cx.data.autotune_yaw_pending = true;
+            self.phase = Phase::YawWait;
+            self.core.phase_key = Some(yaw_key(cx).into());
+            self.core.wait_user(vec![
+                Action::take_off("resume_yaw"),
+                Action::secondary("skip_yaw"),
+            ]);
             return;
         }
         cx.data.autotune_yaw_pending = false;
-        if cx.adapter.class == Class::Vtol {
-            self.start_plane(cx);
+        self.after_yaw(cx);
+    }
+
+    /// The hover axes are finished: a VTOL's wing is next, once the operator
+    /// starts it.
+    pub(super) fn after_yaw(&mut self, cx: &mut Cx) {
+        if cx.adapter.class == Class::Vtol && cx.adapter.fw == Fw::ArduPilot {
+            self.phase = Phase::WingWait;
+            self.core.phase_key = Some("wing_ready".into());
+            self.core.wait_user(vec![
+                Action::take_off("start_wing"),
+                Action::danger("abort"),
+            ]);
         } else {
             self.read_gains(cx);
         }
     }
 
     pub(super) fn read_gains(&mut self, cx: &mut Cx) {
+        cx.params.take_unreadable();
         for n in cx.adapter.report_gains() {
             if cx.params.has(&n) {
                 cx.params.read(&n);
             }
         }
         self.phase = Phase::ReadGains;
+    }
+
+    /// The axes the FC says it saved.
+    pub(super) fn note_saved(&mut self, cx: &mut Cx) {
+        for e in self.tick_texts(cx) {
+            if let TuneEvent::Saved(ax) = e {
+                self.copter_done.extend(ax);
+            }
+        }
     }
 
     pub(super) fn tick_texts(&mut self, cx: &mut Cx) -> Vec<TuneEvent> {

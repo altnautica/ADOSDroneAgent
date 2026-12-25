@@ -3,6 +3,8 @@
 use super::sim::Airframe;
 use super::*;
 
+mod position;
+
 /// A lift-off flown against `af` for at most `ms`: the peak tilt from rest
 /// on the ground and up to 1.5 s after lift-off, the lift-off and stop.
 struct Run {
@@ -93,6 +95,7 @@ impl Run {
                 thrust,
             }) => self.af.target = Some(([roll, pitch, yaw], thrust)),
             Some(Cmd::Position { pos, .. }) => self.af.goal_h = Some(-pos[2]),
+            Some(Cmd::Land) => self.af.goal_h = Some(0.0),
             None => {
                 if let Some(t) = self.af.target.as_mut() {
                     t.1 = 0.0;
@@ -482,6 +485,7 @@ fn a_stop_reads_the_same_on_the_launch_and_in_the_spec() {
         Stop::NoRateData,
         Stop::Spool,
         Stop::FcLink,
+        Stop::NoPosition,
         Stop::Link,
         Stop::Operator,
         Stop::Timeout,

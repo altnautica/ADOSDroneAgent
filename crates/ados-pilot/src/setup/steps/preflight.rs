@@ -7,16 +7,9 @@ use serde_json::{json, Map, Value};
 use crate::setup::fcstate::Class;
 use crate::setup::schema::{obj, Action, ActionStyle, Confirm};
 use crate::setup::step::{step_core, ActErr, Cx, Step, StepCore};
+use crate::setup::takeoff_gate::{open_area_m, AreaClear};
 
 pub const MIN_BATTERY_PCT: i8 = 80;
-/// Clear radius the operator confirms (m).
-pub fn open_area_m(class: Class) -> u32 {
-    if class == Class::Fixedwing {
-        300
-    } else {
-        30
-    }
-}
 
 #[derive(Default)]
 pub struct Preflight {
@@ -31,9 +24,13 @@ pub fn blockers(cx: &Cx) -> Vec<String> {
     if cx.fc.armed {
         b.push("setup.blocker.armed".to_string());
     }
-    match cx.fc.battery_pct {
-        Some(p) if p >= MIN_BATTERY_PCT => {}
-        _ => b.push("setup.blocker.battery_low".to_string()),
+    match cx.fc.battery(cx.now) {
+        None => b.push("setup.blocker.battery_unknown".to_string()),
+        Some(p) if p < MIN_BATTERY_PCT => b.push("setup.blocker.battery_low".to_string()),
+        Some(_) => {}
+    }
+    if cx.params.putting_back() {
+        b.push("setup.blocker.params_put_back".to_string());
     }
     for r in &cx.inputs.readiness_blockers {
         b.push(r.clone());
@@ -46,15 +43,12 @@ impl Step for Preflight {
 
     fn begin(&mut self, cx: &mut Cx) {
         self.core = StepCore::default();
-        self.core
-            .args
-            .insert("open_area_m".into(), json!(open_area_m(cx.adapter.class)));
+        let radius = open_area_m(cx.adapter.class);
+        self.core.args.insert("open_area_m".into(), json!(radius));
         // Interpolated by the body ("nothing within {radius} m") and the battery blocker ("below {pct} %").
-        self.core
-            .args
-            .insert("radius".into(), json!(open_area_m(cx.adapter.class)));
+        self.core.args.insert("radius".into(), json!(radius));
         self.core.args.insert("pct".into(), json!(MIN_BATTERY_PCT));
-        self.core.body_variant = (cx.adapter.class == Class::Fixedwing).then_some("plane");
+        self.core.body_variant = (cx.adapter.class != Class::Multirotor).then_some("plane");
         self.refresh(cx);
     }
 
@@ -72,10 +66,14 @@ impl Step for Preflight {
         if !b.is_empty() {
             return Err("blocked");
         }
-        cx.data.area_confirmed = true;
+        let radius_m = open_area_m(cx.adapter.class);
+        cx.data.area = Some(AreaClear {
+            radius_m,
+            at: cx.fc.latlon,
+        });
         self.core.done(obj([
-            ("battery_pct", json!(cx.fc.battery_pct)),
-            ("open_area_m", json!(open_area_m(cx.adapter.class))),
+            ("battery_pct", json!(cx.fc.battery(cx.now))),
+            ("open_area_m", json!(radius_m)),
         ]));
         Ok(())
     }
@@ -84,8 +82,11 @@ impl Step for Preflight {
 impl Preflight {
     fn refresh(&mut self, cx: &Cx) {
         self.core.blockers = blockers(cx);
-        if let Some(p) = cx.fc.battery_pct {
-            self.core.set_live("battery_pct", p);
+        match cx.fc.battery(cx.now) {
+            Some(p) => self.core.set_live("battery_pct", p),
+            None => {
+                self.core.live.remove("battery_pct");
+            }
         }
         let confirm = Action::new("confirm_area", ActionStyle::Primary, Confirm::Hold);
         self.core.wait_user(if self.core.blockers.is_empty() {

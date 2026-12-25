@@ -15,6 +15,7 @@ mod level;
 mod movers;
 mod probe;
 mod project;
+mod rebuild;
 mod sight;
 mod surface;
 mod tiles;
@@ -27,7 +28,10 @@ use serde_json::Value;
 pub use band::{band_top_m, Climb, BAND_TOP_M, OVERHEAD_MARGIN_M, WALL_MEMORY_MS};
 pub use grid::{Grid, CELL_M, GRID_N};
 pub use level::level_hit;
-pub use movers::{CameraFrom, Mover, MoverFlight, Movers, OVER_HEAD_M, PERSON_H_M, PERSON_SEP_M};
+pub use movers::{
+    pose_of, Aircraft, BoxPlace, CameraFrom, Heard, Mover, MoverFlight, Movers, OVER_HEAD_M,
+    PERSON_H_M, PERSON_SEP_M,
+};
 pub use probe::{Bar, LegProbe};
 pub use project::{project_camera, Attitude, Scratch};
 #[cfg(test)]
@@ -158,6 +162,10 @@ pub struct Obstacles {
     /// Per world sector, the nearest ranges the closing speed is fitted to.
     tracks: Vec<closing::RangeTrack>,
     pub grid: Grid,
+    /// The grid without what moves, while anything does
+    /// ([`Obstacles::still`]).
+    still: Grid,
+    moving: bool,
     /// The pose's horizontal one-sigma uncertainty (m) and when it arrived.
     pose_sigma: Option<(f32, u64)>,
     /// The least σ the poses had in the window before the last occupancy
@@ -376,38 +384,6 @@ impl Obstacles {
         } else {
             &[]
         }
-    }
-
-    /// Rebuild the grid around `center` from tiles and the current scan.
-    pub fn rebuild(&mut self, center: V2, now_ms: u64) {
-        self.grid.reset(center);
-        if let Some(off) = self.offset {
-            let res = self.tile_res_m;
-            let span = res * self.tile_cells as f32;
-            for (&(ix, iy), tile) in &self.tiles {
-                let origin = [ix as f32 * span + off[0], iy as f32 * span + off[1]];
-                if !self.grid.overlaps(origin, span) {
-                    continue;
-                }
-                for (lx, ly) in tile.occupied() {
-                    let ne = [
-                        origin[0] + (lx as f32 + 0.5) * res,
-                        origin[1] + (ly as f32 + 0.5) * res,
-                    ];
-                    self.grid.mark(ne);
-                }
-            }
-        }
-        let fresh = self.scan_fresh(now_ms);
-        if fresh {
-            let walls = self.hits.iter().map(|h| h.ne);
-            for p in walls.chain(self.world_cells.iter().copied()) {
-                self.grid.mark(p);
-            }
-        }
-        // `center` is the vehicle: each mover's sweep leaves it room.
-        self.movers.mark(&mut self.grid, center, now_ms);
-        self.grid.transform();
     }
 
     /// The FC's local estimate stepped by `d` (an EKF position reset) while

@@ -14,6 +14,8 @@ pub const MIRROR_FILE: &str = "mission-mirror.json";
 const NAV_COMMANDS: [u16; 8] = [16, 17, 18, 19, 21, 22, 31, 82];
 /// MAV_CMD_DO_CHANGE_SPEED.
 const CMD_DO_CHANGE_SPEED: u16 = 178;
+/// MAV_CMD_DO_LAND_START.
+const CMD_DO_LAND_START: u16 = 189;
 /// The most navigation items the route carries.
 const ROUTE_CAP: usize = 256;
 /// How long the vehicle's own position counts as current, milliseconds: five
@@ -50,6 +52,8 @@ pub struct Route {
     truncated: bool,
     /// The horizontal DO_CHANGE_SPEED items (`seq`, `mps`).
     speeds: Vec<Value>,
+    /// The mission has a landing sequence (DO_LAND_START).
+    land_start: bool,
 }
 
 impl Route {
@@ -74,6 +78,7 @@ impl Route {
             .filter(|i| NAV_COMMANDS.contains(&i.command))
             .nth(ROUTE_CAP)
             .is_some();
+        let land_start = flown().any(|i| i.command == CMD_DO_LAND_START);
         let (rev, home_slot) = (file.rev, file.home_slot);
         let items = file
             .items
@@ -86,6 +91,7 @@ impl Route {
             items,
             truncated,
             speeds,
+            land_start,
         })
     }
 
@@ -127,6 +133,7 @@ impl Route {
             .collect();
         mission.insert("route".into(), Value::Array(route));
         mission.insert("speeds".into(), Value::Array(self.speeds.clone()));
+        mission.insert("land_start".into(), json!(self.land_start));
         if self.truncated {
             mission.insert("items_truncated".into(), json!(true));
         }
@@ -252,6 +259,19 @@ mod tests {
         // Latitude and longitude 0 is "here"; a terrain frame is not placed.
         assert!(r[2]["ned"].is_null() && r[2]["here"] == true);
         assert!(r[3]["ned"].is_null() && r[3]["here"] == false);
+    }
+
+    #[test]
+    fn a_landing_sequence_is_named_whether_or_not_it_has_a_place() {
+        for start in [
+            item(2, 189, 6, 47.0, 8.5, 0.0),
+            item(2, 189, 2, 0.0, 0.0, 0.0),
+        ] {
+            let with = Route::parse(&file(vec![item(1, 16, 6, 47.0, 8.5, 10.0), start])).unwrap();
+            assert_eq!(filled(&with, &snapshot())["land_start"], json!(true));
+        }
+        let without = Route::parse(&file(vec![item(1, 21, 6, 47.0, 8.5, 0.0)])).unwrap();
+        assert_eq!(filled(&without, &snapshot())["land_start"], json!(false));
     }
 
     #[test]

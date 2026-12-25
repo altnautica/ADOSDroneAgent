@@ -18,7 +18,8 @@ path = "src/main.rs"
 
 # The deterministic flight simulation takes most of an hour in a debug build,
 # so `cargo test` skips it. Run it with `cargo test -p ados-pilot --test dst`;
-# CI runs it weekly and on demand (deep-tests.yml).
+# CI runs it when what it is built from changes, on every release tag and
+# weekly (simulation.yml).
 [[test]]
 name = "dst"
 path = "tests/dst/main.rs"
@@ -34,6 +35,7 @@ dst = []
 ados-protocol = { workspace = true, features = ["mavlink", "tracing-layer"] }
 ados-planning = { path = "../ados-planning" }
 ados-config = { path = "../ados-config" }
+ados-swarm = { workspace = true }
 ados-time = { workspace = true }
 base64 = { workspace = true }
 libm = "0.2"

@@ -1,15 +1,14 @@
 //! Pilot choices written into `config.yaml` by one writer task. Writes
 //! coalesce per `section.key` as they are queued, so a stalled disk replaces
 //! a pending value rather than dropping the newest one. Each batch goes
-//! through a unique temp file that is synced before the rename, and the
-//! directory is synced after it, so a crash leaves the old file or the new
-//! one, never a torn one.
+//! through the shared config writer ([`ados_config::store`]), which locks the
+//! document against the node's other writers and keeps it owner-only.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use ados_config::store::{section, update_config, ConfigWriteError};
+use serde_norway::Value as Yaml;
 use tokio::sync::Notify;
 
 /// `section.key = value`.
@@ -97,75 +96,21 @@ impl Persister {
     }
 }
 
-/// Distinguishes temp files of writes within one process.
-static SEQ: AtomicU64 = AtomicU64::new(0);
-
 /// Write every `section.key = value` of `entries` into the YAML config,
 /// preserving every other key.
-pub fn write(path: &Path, entries: &[Entry]) -> Result<(), String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("read {}: {e}", path.display())),
-    };
-    let mut doc: serde_norway::Value = if text.trim().is_empty() {
-        serde_norway::Value::Mapping(Default::default())
-    } else {
-        serde_norway::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))?
-    };
-    let root = doc.as_mapping_mut().ok_or("config root is not a mapping")?;
-    for (section, key, value) in entries {
-        let entry = root
-            .entry(serde_norway::Value::from(*section))
-            .or_insert_with(|| serde_norway::Value::Mapping(Default::default()));
-        if !entry.is_mapping() {
-            *entry = serde_norway::Value::Mapping(Default::default());
-        }
-        if let Some(m) = entry.as_mapping_mut() {
+pub fn write(path: &Path, entries: &[Entry]) -> Result<(), ConfigWriteError> {
+    update_config(path, |root| {
+        for (name, key, value) in entries {
             // Integer-valued keys (the RC slot) are written as numbers.
             let v = value
                 .parse::<i64>()
-                .map(serde_norway::Value::from)
-                .unwrap_or_else(|_| serde_norway::Value::from(value.as_str()));
-            m.insert(serde_norway::Value::from(*key), v);
+                .map(Yaml::from)
+                .unwrap_or_else(|_| Yaml::from(value.as_str()));
+            section(root, name).insert(Yaml::from(*key), v);
         }
-    }
-    let out = serde_norway::to_string(&doc).map_err(|e| e.to_string())?;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(
-        ".pilot-tmp.{}.{}",
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    let tmp = PathBuf::from(tmp);
-    let synced = std::fs::File::create(&tmp).and_then(|mut f| {
-        f.write_all(out.as_bytes())?;
-        f.sync_all()
-    });
-    if let Err(e) = synced.and_then(|()| std::fs::rename(&tmp, path)) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("write {}: {e}", path.display()));
-    }
-    sync_parent(path)
-}
-
-/// Flush the rename to disk through the parent directory.
-#[cfg(unix)]
-fn sync_parent(path: &Path) -> Result<(), String> {
-    let dir = match path.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d,
-        _ => Path::new("."),
-    };
-    std::fs::File::open(dir)
-        .and_then(|d| d.sync_all())
-        .map_err(|e| format!("sync {}: {e}", dir.display()))
-}
-
-/// A directory cannot be opened as a file on non-unix hosts; the rename is
-/// the durability point there.
-#[cfg(not(unix))]
-fn sync_parent(_path: &Path) -> Result<(), String> {
-    Ok(())
+        Ok(())
+    })
+    .map(|_| ())
 }
 
 #[cfg(test)]
@@ -206,12 +151,6 @@ mod tests {
         })
         .await;
         assert_eq!(read(&p)["agent"]["name"], "test");
-        // No temp file is left behind.
-        let names: Vec<_> = std::fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
-        assert_eq!(names, vec![std::ffi::OsString::from("config.yaml")]);
     }
 
     #[tokio::test]
@@ -253,5 +192,53 @@ mod tests {
         w.send("pilot", "avoid", "off".into());
         w.flush();
         assert_eq!(Settings::load(&p).pilot.avoid, AvoidMode::Off);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_persist_keeps_the_config_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.yaml");
+        std::fs::write(&p, "security:\n  api_key: k\n").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        write(&p, &[("pilot", "avoid", "off".into())]).unwrap();
+        let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(read(&p)["security"]["api_key"], "k");
+    }
+
+    #[test]
+    fn persists_racing_another_writer_lose_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.yaml");
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for i in 0..10 {
+                    write(&p, &[("pilot", "seq", i.to_string())]).unwrap();
+                }
+            });
+            s.spawn(|| {
+                for i in 0..10 {
+                    update_config(&p, |root| {
+                        section(root, "other").insert(format!("k{i}").into(), i.into());
+                        Ok(())
+                    })
+                    .unwrap();
+                }
+            });
+        });
+        let doc = read(&p);
+        assert_eq!(doc["pilot"]["seq"], 9);
+        assert_eq!(doc["other"].as_mapping().unwrap().len(), 10);
+    }
+
+    #[test]
+    fn an_unparseable_config_is_an_error_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.yaml");
+        std::fs::write(&p, "agent: [unclosed\n").unwrap();
+        assert!(write(&p, &[("pilot", "avoid", "off".into())]).is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "agent: [unclosed\n");
     }
 }

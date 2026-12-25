@@ -52,20 +52,20 @@ pub fn profile_scale(p: Profile) -> (f32, f32) {
 
 #[derive(Debug, Clone, Default)]
 pub struct Fixedwing {
-    /// Target course, degrees [0, 360).
-    pub heading_deg: Option<f32>,
-    /// Target altitude above home, metres.
-    pub alt_m: Option<f32>,
-    pub airspeed: Option<f32>,
+    /// Target course, degrees [0, 360); `None` until engaged with one.
+    heading_deg: Option<f32>,
+    /// Target altitude above home, metres; `None` until engaged with one.
+    alt_m: Option<f32>,
     sent: Option<(f32, f32, f32)>,
     sent_ms: u64,
 }
 
 impl Fixedwing {
-    pub fn engage(&mut self, heading_deg: f32, alt_m: f32, cruise: f32) {
-        self.heading_deg = Some(heading_deg.rem_euclid(360.0));
-        self.alt_m = Some(alt_m);
-        self.airspeed = Some(cruise);
+    /// Hold this heading and altitude, at the cruise airspeed. With either
+    /// unknown nothing is commanded: no target is ever made up.
+    pub fn engage(&mut self, heading_deg: Option<f32>, alt_m: Option<f32>) {
+        self.heading_deg = heading_deg.map(|h| h.rem_euclid(360.0));
+        self.alt_m = alt_m;
         self.sent = None;
     }
 
@@ -84,7 +84,9 @@ impl Fixedwing {
         let (rate_dps, climb_frac) = profile_scale(profile);
         let [roll, pitch, thr, _] = axes;
         let e = 0.2;
-        let h = self.heading_deg.get_or_insert(0.0);
+        let (Some(h), Some(a)) = (self.heading_deg.as_mut(), self.alt_m.as_mut()) else {
+            return Vec::new();
+        };
         *h = (*h + expo(roll, e) * rate_dps * dt).rem_euclid(360.0);
         let climb = expo(pitch, e);
         let rate = if climb >= 0.0 {
@@ -92,7 +94,6 @@ impl Fixedwing {
         } else {
             climb * lim.sink_max
         } * climb_frac;
-        let a = self.alt_m.get_or_insert(min_alt_m);
         *a = (*a + rate * dt).max(min_alt_m);
         let t = expo(thr, e);
         let span = if t >= 0.0 {
@@ -100,12 +101,7 @@ impl Fixedwing {
         } else {
             lim.airspeed_cruise - lim.airspeed_min
         };
-        self.airspeed = Some(lim.airspeed_cruise + t * span);
-        let now = (
-            self.heading_deg.unwrap_or(0.0),
-            self.alt_m.unwrap_or(min_alt_m),
-            self.airspeed.unwrap_or(0.0),
-        );
+        let now = (*h, *a, lim.airspeed_cruise + t * span);
         if now_ms.saturating_sub(self.sent_ms) < SEND_PERIOD_MS {
             return Vec::new();
         }
@@ -159,7 +155,7 @@ mod tests {
             compid: 1,
         };
         let mut f = Fixedwing::default();
-        f.engage(90.0, 80.0, 15.0);
+        f.engage(Some(90.0), Some(80.0));
         let first = f.step([0.0; 4], Profile::Normal, &lim(), 30.0, 0.02, 1000, &tx);
         assert_eq!(first.len(), 3);
         let again = f.step([0.0; 4], Profile::Normal, &lim(), 30.0, 0.02, 1200, &tx);
@@ -173,7 +169,7 @@ mod tests {
             compid: 1,
         };
         let mut f = Fixedwing::default();
-        f.engage(0.0, 31.0, 15.0);
+        f.engage(Some(0.0), Some(31.0));
         for k in 0..50 {
             f.step(
                 [1.0, -1.0, 0.0, 0.0],
@@ -197,7 +193,7 @@ mod tests {
             compid: 1,
         };
         let mut f = Fixedwing::default();
-        f.engage(0.0, 80.0, 15.0);
+        f.engage(Some(0.0), Some(80.0));
         let mut sends = 0;
         for k in 0..50 {
             if !f
@@ -216,5 +212,20 @@ mod tests {
             }
         }
         assert!(sends <= 10, "{sends} bursts in 1 s");
+    }
+
+    #[test]
+    fn nothing_is_commanded_until_heading_and_altitude_are_known() {
+        let tx = Tx {
+            sysid: 1,
+            compid: 1,
+        };
+        let mut f = Fixedwing::default();
+        let stick = [0.5, 0.5, 0.5, 0.0];
+        for (h, a) in [(None, None), (Some(90.0), None), (None, Some(80.0))] {
+            f.engage(h, a);
+            let sent = f.step(stick, Profile::Normal, &lim(), 30.0, 0.02, 1000, &tx);
+            assert!(sent.is_empty(), "{h:?} {a:?}: {sent:?}");
+        }
     }
 }

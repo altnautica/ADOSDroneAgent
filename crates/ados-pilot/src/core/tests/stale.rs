@@ -258,13 +258,36 @@ fn assert_no_vantage_held(w: &World) {
     assert!(sp_speed(w) < 1e-3, "flown: {}", sp_speed(w));
 }
 
-/// No lidar fitted: the empty map would see the subject from anywhere, so
-/// the goal holds as no vantage instead of reading arrived.
+/// No lidar fitted: a skill gets no lease, and one granted while avoidance
+/// was off holds where it is once avoidance is on again.
 #[test]
-fn no_lidar_holds_a_vantage_goal_as_no_vantage() {
-    let w = vantage_without_scans(no_lidar());
+fn no_lidar_refuses_a_skill_and_holds_one_that_has_the_lease() {
+    let mut w = no_lidar();
+    w.airborne(copter::GUIDED);
+    let r = w.lease_reply(Some(0));
+    assert_eq!(r.err.as_deref(), Some("no_obstacle_data"), "{r:?}");
+    w.p.settings.pilot.avoid = AvoidMode::Off;
+    let id = w.lease();
+    w.goal(id, 20.0, 0.0);
+    w.run(500);
+    assert!(sp_speed(&w) > 0.1, "flown with avoidance off");
+    w.p.settings.pilot.avoid = AvoidMode::Brake;
+    for _ in 0..5 {
+        w.goal(id, 20.0, 0.0);
+        w.run(200);
+    }
     assert_eq!(avoid_state(&w), "unavailable");
-    assert_no_vantage_held(&w);
+    assert_eq!(w.p.owner(), Owner::Skill, "the lease is kept");
+    assert_eq!(hold_reason(&w).as_deref(), Some("no-obstacle-data"));
+    assert!(sp_speed(&w) < 1e-3, "flown: {}", sp_speed(&w));
+    // An obstacle sensor that starts up lets it fly on.
+    w.lidar = true;
+    for _ in 0..5 {
+        w.goal(id, 20.0, 0.0);
+        w.run(200);
+    }
+    assert_eq!(hold_reason(&w), None);
+    assert!(sp_speed(&w) > 0.1);
 }
 
 /// Avoidance off and no scan: the same, reported as off.

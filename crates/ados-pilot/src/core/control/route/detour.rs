@@ -11,9 +11,11 @@
 //!   proven unreachable ([`Pilot::unreachable`]): it lies inside a seen
 //!   obstacle, or the route search over known and unknown space (unknown
 //!   counted passable) ends with no way to it within
-//!   [`crate::planner::ROUTE_REACH_M`]. A search out of budget is no proof.
-//!   The skip counts toward the automatic-skip budget; with the budget
-//!   spent no immediate skip is made and the hold waits for the operator.
+//!   [`crate::planner::ROUTE_REACH_M`]. Only what stands still counts, and
+//!   the proof must stand for [`PROOF_STANDS_MS`]; a search out of budget
+//!   is no proof. The skip counts toward the automatic-skip budget; with the
+//!   budget spent no immediate skip is made and the hold waits for the
+//!   operator.
 //! - Otherwise, under `bypass`, the pilot flies its planner (as a goto, so
 //!   both planners route it) to the leg's next free point: the first point
 //!   of the leg past the blockage that keeps the margin plus
@@ -40,6 +42,9 @@ use crate::geo::{self, V2};
 pub const MAX_DETOURS: u32 = 2;
 /// A proof is tried at most this often while a hold holds, ms.
 const PROOF_EVERY_MS: u64 = 1000;
+/// A waypoint is skipped once every proof has read it unreachable for this
+/// long, ms: two proofs, the second on a map ten more scans have updated.
+const PROOF_STANDS_MS: u64 = 1000;
 /// The free point, and the way on from it, keep this much beyond the
 /// margin, m.
 pub const DETOUR_EXTRA_M: f32 = 0.5;
@@ -76,12 +81,14 @@ pub struct Detour {
     blocked_since: Option<u64>,
 }
 
-/// What was tried for one item's blocked leg.
+/// What was tried for one item's blocked leg this flight.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Tries {
     seq: Option<u32>,
     detours: u32,
     proof_ms: Option<u64>,
+    /// Since when every proof has read the item unreachable.
+    proven_ms: Option<u64>,
 }
 
 /// `p` on the way from `a` to `b` at fraction `t`.
@@ -135,7 +142,8 @@ impl Pilot {
     /// the route search over known and unknown space ends without one
     /// (never on a search out of budget, beyond the reach, or with the
     /// vehicle itself inside a tile's clearance). A planar map proves
-    /// nothing about another height.
+    /// nothing about another height, and what moves proves nothing at all:
+    /// it walks on ([`crate::obstacles::Obstacles::still`]).
     fn unreachable(&mut self, pos: V2, wp: [f32; 3], d: f32, now_ms: u64) -> Option<&'static str> {
         if (wp[2] - d).abs() > PROOF_BAND_M {
             return None;
@@ -144,7 +152,7 @@ impl Pilot {
         let margin = self.margin();
         let c = self.required_clearance(now_ms);
         let inside = HARD_STOP_FRAC * margin - (c.required - c.margin);
-        let grid = &self.obstacles.grid;
+        let grid = self.obstacles.still();
         if grid.clearance(at).is_some_and(|c| c < inside) {
             return Some(GAP_INSIDE);
         }
@@ -207,9 +215,16 @@ impl Pilot {
         let at = [wp[0], wp[1]];
         let margin = self.margin();
         if !self.way_blocked(pos, at, margin) {
+            self.route.tries.proven_ms = None;
             return false;
         }
-        if let Some(reason) = self.unreachable(pos, wp, l.d, now_ms) {
+        let proof = self.unreachable(pos, wp, l.d, now_ms);
+        let tries = &mut self.route.tries;
+        tries.proven_ms = proof.map(|_| tries.proven_ms.unwrap_or(now_ms));
+        if let (Some(reason), Some(since)) = (proof, tries.proven_ms) {
+            if now_ms.saturating_sub(since) < PROOF_STANDS_MS {
+                return false;
+            }
             if self.skip_unreachable(seq, reason, now_ms) {
                 return true;
             }
@@ -263,8 +278,11 @@ impl Pilot {
     /// planner keeps blocked or that outlasts its budget holds the mission
     /// with a stall (or skips a waypoint proven unreachable); one someone
     /// else took ends (an operator's stick takeover leaves the mission
-    /// paused for `resume`).
+    /// paused for `resume`). A new flight has every item's detours again.
     pub(in crate::core) fn detour_tick(&mut self, now_ms: u64) {
+        if !self.fc.armed {
+            self.route.tries = Tries::default();
+        }
         let Some(d) = self.route.detour else {
             return;
         };
@@ -371,3 +389,6 @@ impl Pilot {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

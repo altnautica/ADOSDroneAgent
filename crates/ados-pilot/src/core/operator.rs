@@ -1,9 +1,12 @@
 //! Operator-facing queries and settings: readiness, the RC ADOS slot, leaving
 //! the tuning owner, link loss and the control mode in force.
 
-use ados_protocol::pilot::{ControlMode, Owner};
+use ados_protocol::pilot::{ControlMode, Owner, VehicleClass};
 
 use super::{Out, Pilot};
+
+/// A detection batch this recent shows the vision engine is running, ms.
+const CAMERA_PERSONS_RECENT_MS: u64 = 5_000;
 
 impl Pilot {
     /// Every readiness item, including the setup engine's.
@@ -25,7 +28,9 @@ impl Pilot {
             &sensors,
             now_ms,
         );
-        if let Some(v) = &self.setup_needed {
+        // A vehicle the pilot does not fly has no aircraft setup here.
+        let set_up = self.fc.vehicle_class() != VehicleClass::Surface;
+        if let Some(v) = self.setup_needed.as_ref().filter(|_| set_up) {
             items.push(ados_protocol::pilot::Readiness {
                 id: "setup_needed".into(),
                 ok: v.is_none(),
@@ -75,7 +80,38 @@ impl Pilot {
         if let Some(item) = self.liftoff_switch_item() {
             items.push(item);
         }
+        items.extend(self.camera_persons_item(now_ms));
         items
+    }
+
+    /// `camera_persons`, while the vision engine sends batches: whether the
+    /// people its camera boxes can be placed for the person guard. Without a
+    /// calibrated camera, or while where it points is not known, they cannot,
+    /// and the checklist says so.
+    fn camera_persons_item(&self, now_ms: u64) -> Option<ados_protocol::pilot::Readiness> {
+        use crate::obstacles::BoxPlace;
+        let (place, at) = self.obstacles.movers.box_place?;
+        if now_ms.saturating_sub(at) > CAMERA_PERSONS_RECENT_MS {
+            return None;
+        }
+        let msg = match place {
+            BoxPlace::On | BoxPlace::NoPose => "Camera places people for the person guard",
+            BoxPlace::NoGeometry => {
+                "Camera not calibrated: set its field of view and mount pitch to place people"
+            }
+            BoxPlace::NoCameraPose => {
+                "Camera people not placed: where the camera points is not known"
+            }
+            BoxPlace::LooksDown => "Camera people not placed: the camera looks down",
+        };
+        Some(ados_protocol::pilot::Readiness {
+            id: "camera_persons".into(),
+            ok: matches!(place, BoxPlace::On | BoxPlace::NoPose),
+            severity: ados_protocol::pilot::Severity::Warn,
+            msg: msg.into(),
+            params: Vec::new(),
+            fix: None,
+        })
     }
 
     /// `place_class`, in a confined place only: the margin is measured from
@@ -168,31 +204,41 @@ impl Pilot {
     }
 
     /// Leave the setup engine's `tuning` owner. Airborne: fly as `pilot` from a
-    /// hold here (back in GUIDED); on the ground: idle or whatever came before.
-    /// During an FC failsafe the FC keeps flying it (`fc_mode`), and so it does
-    /// after the wizard's own return or land (its abort RTL), even before the
-    /// FC's heartbeat shows that mode.
+    /// hold here (back in GUIDED), or on a VTOL in the FC's own hold; on the
+    /// ground: idle or whatever came before. During an FC failsafe the FC keeps
+    /// flying it (`fc_mode`), and so it does after the wizard's own return or
+    /// land (its abort RTL), even before the FC's heartbeat shows that mode,
+    /// and always on a firmware the pilot does not fly.
     pub fn exit_tuning(&mut self, now_ms: u64) {
         if self.owner() != Owner::Tuning {
             return;
         }
         self.auth.exit_tuning();
+        let asked = std::mem::take(&mut self.setup_lift);
+        if !self.fc.armed {
+            self.set_owner(Owner::Idle, "tuning-end");
+            return;
+        }
+        if self.fc.landed() {
+            return;
+        }
         let returning = self.is_returning(self.fc.custom_mode)
             || self.own_mode.is_some_and(|(m, t)| {
                 now_ms.saturating_sub(t) < super::OWN_MODE_WINDOW_MS && self.is_returning(m)
             });
-        if self.fc.armed && !self.fc.landed() && (returning || self.fc_failsafe) {
+        if returning || self.fc_failsafe || self.fc.unflown().is_some() {
             self.set_owner(Owner::FcMode, "tuning-end");
-        } else if self.fc.armed && !self.fc.landed() {
+        } else if self.fc.vehicle_class() == VehicleClass::Vtol {
+            self.hold_in_fc("tuning-end", now_ms);
+        } else {
             if !self.in_guided() {
                 let g = self.family().guided();
                 self.set_mode(g, now_ms);
             }
             self.set_owner(Owner::Pilot, "tuning-end");
             self.engage_pilot(now_ms);
-        } else if !self.fc.armed {
-            self.set_owner(Owner::Idle, "tuning-end");
         }
+        self.finish_setup_stop(asked, now_ms);
     }
 
     /// A mode in which the FC returns or lands on its own.
@@ -217,8 +263,12 @@ impl Pilot {
             .is_some_and(|s| s >= window)
     }
 
-    /// The control mode now in force.
+    /// The control mode now in force: the configured one on a vehicle the
+    /// pilot flies, else the FC's own controls ([`crate::fc::FcState::unflown`]).
     pub fn control_mode(&self) -> ControlMode {
-        self.settings.control.mode
+        match self.fc.unflown() {
+            None => self.settings.control.mode,
+            Some(_) => ControlMode::FcManual,
+        }
     }
 }

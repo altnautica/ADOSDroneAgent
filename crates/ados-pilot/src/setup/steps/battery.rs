@@ -26,9 +26,14 @@ pub struct Battery {
     result: Map<String, Value>,
 }
 
-/// Cell count a pack voltage suggests.
+/// Cell count a pack voltage suggests, near its middle charge.
 pub fn cells_from_voltage(v: f32) -> u8 {
     (v / NOMINAL_CELL_V).round().clamp(1.0, 14.0) as u8
+}
+
+/// A pack of `cells` can read `v` at some charge.
+fn cells_fit(v: f32, cells: f32) -> bool {
+    (3.0..=4.35).contains(&(v / cells.max(1.0)))
 }
 
 impl Battery {
@@ -133,6 +138,11 @@ impl Step for Battery {
         let measured = arg_f32(args, "measured_v")
             .filter(|v| *v >= 0.0)
             .ok_or("bad_args")?;
+        // The count the operator gave with the frame: a half-empty pack reads
+        // as one cell less.
+        if cx.adapter.fw == Fw::Px4 && cx.data.cells.is_none() {
+            return Err("frame_first");
+        }
         let (cap_name, mult_name) = Self::names(cx.adapter.fw);
         let mut result = obj([("capacity_mah", json!(capacity))]);
         if cx.adapter.fw == Fw::ArduPilot && cx.params.get("BATT_MONITOR").unwrap_or(0.0) == 0.0 {
@@ -161,12 +171,17 @@ impl Step for Battery {
             result.insert("measured_v".into(), json!(measured));
             result.insert("reported_v".into(), json!(reported));
         }
-        let cells = cells_from_voltage(if measured > 1.0 { measured } else { reported });
-        if reported > 1.0 || measured > 1.0 {
-            cx.data.cells.get_or_insert(cells as f32);
-            result.insert("cells_detected".into(), json!(cells));
+        let volts = if measured > 1.0 { measured } else { reported };
+        if volts > 1.0 {
+            result.insert("cells_detected".into(), json!(cells_from_voltage(volts)));
+        }
+        if let Some(cells) = cx.data.cells {
+            result.insert("cells".into(), json!(cells));
+            if volts > 1.0 {
+                result.insert("cells_match".into(), json!(cells_fit(volts, cells)));
+            }
             if cx.adapter.fw == Fw::Px4 {
-                cx.params.set("BAT1_N_CELLS", cells as f32);
+                cx.params.set("BAT1_N_CELLS", cells);
             }
         }
         self.result = result;

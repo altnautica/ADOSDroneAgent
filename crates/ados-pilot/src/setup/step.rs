@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 
 use super::adapters::Adapter;
 use super::fcstate::FcState;
+use super::flight::Hop;
 use super::out::Outbox;
 use super::params::ParamStore;
 use super::schema::{Action, StepState, StepView, WizardId};
@@ -39,6 +40,12 @@ pub struct PilotInputs {
     /// The hover thrust the lift-off ramps against, as the pilot's launch
     /// uses it (the learned hover, else `MOT_THST_HOVER`).
     pub liftoff_hover: f32,
+    /// The operator (or the pilot's link-loss watch) stops the take-off
+    /// while it is still on the ground.
+    pub lift_stop: Option<crate::liftoff::Stop>,
+    /// The height above home the swarm has this vehicle return at; `None`
+    /// outside a swarm.
+    pub return_layer_m: Option<f32>,
 }
 
 /// Values carried between steps and persisted per aircraft.
@@ -60,7 +67,10 @@ pub struct WizardData {
     /// its own box against these first-hover tracking numbers.
     pub baseline_track_err_deg: Option<[f32; 2]>,
     pub snapshot: Option<String>,
-    pub area_confirmed: bool,
+    /// The open area the operator confirmed, for this session only: who
+    /// walked into the field since is not known tomorrow.
+    #[serde(skip)]
+    pub area: Option<super::takeoff_gate::AreaClear>,
     /// Tuning-box centre `(n, e)` in LOCAL_NED. Set at the run's first
     /// take-off and never persisted: a box from another flight (another
     /// field, or a local origin from another boot) would aim the loiters at
@@ -227,6 +237,21 @@ pub trait Step: Send {
         None
     }
 
+    /// `action` leads to a take-off: it is refused on the ground while a
+    /// take-off condition fails ([`super::takeoff_gate::refusal`]).
+    fn takes_off(&self, action: &str) -> bool {
+        action == "start"
+    }
+
+    /// The step's take-off, hold and landing, for a step that flies one.
+    fn hop(&self) -> Option<&Hop> {
+        None
+    }
+
+    fn hop_mut(&mut self) -> Option<&mut Hop> {
+        None
+    }
+
     fn begin(&mut self, cx: &mut Cx);
     fn on_msg(&mut self, _msg: &MavMessage, _cx: &mut Cx) {}
     fn tick(&mut self, cx: &mut Cx);
@@ -284,18 +309,31 @@ pub enum Rebooted {
     Lost,
 }
 
+/// The reboot command is sent again after this long with the FC still
+/// running, and at most this many times: one that went out while the link
+/// dropped a frame rebooted nothing.
+const REBOOT_RESEND_MS: u64 = 10_000;
+const REBOOT_SENDS: u32 = 3;
+
 /// Reboots the FC and waits for it to come back with its parameter table.
+/// Only a new start counts as back ([`FcState::booted_since`]): an FC that
+/// never took the command still runs on its old boot-time values.
 #[derive(Debug, Clone, Default)]
 pub struct Reboot {
-    sent_ms: Option<u64>,
+    /// When the reboot was first asked for, and last.
+    sent_ms: Option<(u64, u64)>,
+    sends: u32,
     requested_params: bool,
 }
 
 impl Reboot {
     pub fn start(&mut self, cx: &mut Cx) {
         cx.out.reboot();
-        self.sent_ms = Some(cx.now);
-        self.requested_params = false;
+        *self = Self {
+            sent_ms: Some((cx.now, cx.now)),
+            sends: 1,
+            requested_params: false,
+        };
     }
 
     pub fn active(&self) -> bool {
@@ -303,17 +341,23 @@ impl Reboot {
     }
 
     pub fn tick(&mut self, cx: &mut Cx) -> Rebooted {
-        let Some(sent) = self.sent_ms else {
+        let Some((first, last)) = self.sent_ms else {
             return Rebooted::Back;
         };
-        if cx.now.saturating_sub(sent) > REBOOT_TIMEOUT_MS {
+        if cx.now.saturating_sub(first) > REBOOT_TIMEOUT_MS {
             self.sent_ms = None;
             return Rebooted::Lost;
         }
-        // A heartbeat after a 3 s quiet period is the rebooted FC.
-        let back = cx.now.saturating_sub(sent) > 3000
-            && cx.fc.heartbeat_ms.is_some_and(|t| t > sent + 3000);
-        if !back {
+        if !cx.fc.booted_since(first) {
+            let still_running = cx.fc.link_alive(cx.now);
+            if still_running
+                && self.sends < REBOOT_SENDS
+                && cx.now.saturating_sub(last) >= REBOOT_RESEND_MS
+            {
+                cx.out.reboot();
+                self.sent_ms = Some((first, cx.now));
+                self.sends += 1;
+            }
             return Rebooted::Waiting;
         }
         if !self.requested_params {

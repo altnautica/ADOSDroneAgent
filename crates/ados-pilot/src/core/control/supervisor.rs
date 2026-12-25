@@ -2,14 +2,14 @@
 //! RTL) under `ados`, the pilot still brakes for obstacles and watches for a
 //! mission or return that stopped making progress ([`super::stall`]). A
 //! stopped FC flight holds in GUIDED as `pilot` and resumes in the FC mode it
-//! left once the way ahead is clear. Every return the pilot commands is a
-//! SmartRTL along the flown path, and it lands in place when the FC cannot fly
-//! one.
+//! left once the way ahead is clear. The return itself is ordered in
+//! [`super::ordered_return`].
 
 use ados_protocol::pilot::{AvoidMode, ControlMode, Owner};
 use serde_json::json;
 
 use super::super::Pilot;
+use super::ordered_return::{LayerClimb, ReturnReq};
 use super::{
     brake_limit, max_abs, progress, CONFINED_CAP_MPS, HOLD_OBSTACLE_CLOSE, HOLD_OBSTACLE_STALE,
     PREEMPT_AXIS,
@@ -35,8 +35,6 @@ const RESUME_PROBE_MPS: f32 = 2.0;
 /// during the landing countdown at most this many times a flight; after
 /// that the countdown lands.
 pub const RETURN_BLOCKED_RESUMES: u32 = 2;
-/// A commanded SmartRTL the FC does not fly within this long lands instead.
-pub const RETURN_CONFIRM_MS: u64 = 1000;
 
 /// The FC flight a supervisor hold resumes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,9 +66,8 @@ pub struct SupHold {
 pub struct Supervisor {
     pub hold: Option<SupHold>,
     pub stall: super::stall::Stall,
-    /// SmartRTL commanded (time, the FC mode it was asked from), not yet
-    /// flying.
-    pub return_req: Option<(u64, u32)>,
+    /// A return commanded, not yet flying.
+    pub return_req: Option<ReturnReq>,
     /// The pending return is the low-battery action at this charge: its
     /// outcome is announced as such.
     pub return_battery_pct: Option<f32>,
@@ -82,6 +79,10 @@ pub struct Supervisor {
     pub return_resumes: u32,
     /// A blocked FC return the pilot flies home itself.
     pub routed: Option<super::route_home::Routed>,
+    /// The climb to the slot's return height a return begins with.
+    pub climb: Option<LayerClimb>,
+    /// The FC's flight while the obstacle data is stale.
+    pub blind: super::blind::Blind,
 }
 
 impl Pilot {
@@ -111,6 +112,7 @@ impl Pilot {
 
     /// Every tick after the replan.
     pub(super) fn supervise(&mut self, now_ms: u64) {
+        self.watch_climb(now_ms);
         self.check_return(now_ms);
         self.record_trail(now_ms);
         self.detour_tick(now_ms);
@@ -119,6 +121,7 @@ impl Pilot {
             self.end_supervision();
         }
         let Some(watch) = self.supervised() else {
+            self.sup.blind = Default::default();
             self.sup.stall.clear();
             return;
         };
@@ -215,7 +218,8 @@ impl Pilot {
 
     /// The nearest obstacle seen: distance and world bearing (deg).
     fn nearest_obstacle(&self, pos: V2, now_ms: u64) -> Option<(f32, f32)> {
-        let yaw = self.yaw(now_ms);
+        // World bearings from the sectors' own start: any heading serves.
+        let yaw = self.yaw(now_ms).unwrap_or(0.0);
         let sectors = self.obstacles.sectors(pos, yaw, now_ms);
         let step = 360.0 / sectors.len().max(1) as f32;
         sectors
@@ -232,8 +236,9 @@ impl Pilot {
     /// The proximity brake on the FC's own flight: the speed flown against
     /// what the obstacles allow (the stick brake's rule).
     fn auto_brake(&mut self, watch: Resume, now_ms: u64) {
-        if self.settings.pilot.avoid == AvoidMode::Off || self.obstacle_data_state(now_ms).is_some()
-        {
+        let state = self.obstacle_data_state(now_ms);
+        self.watch_blind(watch, state, now_ms);
+        if self.settings.pilot.avoid == AvoidMode::Off || state.is_some() {
             return;
         }
         let Some(l) = self.fc.fresh_local(now_ms) else {
@@ -241,9 +246,9 @@ impl Pilot {
         };
         let pos = [l.n, l.e];
         let vel = [l.vn, l.ve];
-        let a_h = self.limits_now(now_ms).a_h;
         let geom = self.brake_geom(self.settings.pilot.effective_margin_m());
-        let b = brake_limit(&self.obstacles, pos, vel, vel, a_h, geom, now_ms);
+        let a = self.brake_mps2();
+        let b = brake_limit(&self.obstacles, pos, vel, vel, a, geom, now_ms);
         let speed = vel[0].hypot(vel[1]);
         if !(b.close || speed - progress(vel, b.v) > BRAKE_EXCESS_MPS) {
             return;
@@ -303,9 +308,9 @@ impl Pilot {
             Some(d) => {
                 let k = probe_mps / d[0].hypot(d[1]);
                 let ask = [d[0] * k, d[1] * k];
-                let a_h = self.limits_now(now_ms).a_h;
                 let geom = self.brake_geom(margin);
-                let b = brake_limit(&self.obstacles, pos, [l.vn, l.ve], ask, a_h, geom, now_ms);
+                let a = self.brake_mps2();
+                let b = brake_limit(&self.obstacles, pos, [l.vn, l.ve], ask, a, geom, now_ms);
                 if confined {
                     !b.close && probe_mps - progress(ask, b.v) <= BRAKE_EXCESS_MPS / 2.0
                 } else {
@@ -391,9 +396,14 @@ impl Pilot {
             }
             Resume::Return => {
                 self.sup.restore_failsafe = h.failsafe_cause;
-                self.set_mode(copter::SMART_RTL, now_ms);
+                let mode = self.resumed_return(now_ms);
+                self.set_mode(mode, now_ms);
                 self.set_owner(Owner::FcMode, "supervisor-resume");
-                self.sup.return_req = Some((now_ms, copter::GUIDED));
+                self.sup.return_req = Some(ReturnReq {
+                    at_ms: now_ms,
+                    asked_in: copter::GUIDED,
+                    mode,
+                });
             }
         }
         tracing::info!(target: "ados_pilot", resume = ?h.resume, route = h.route, "pilot_supervisor_resume");
@@ -404,64 +414,6 @@ impl Pilot {
         let m = self.mission.as_ref()?;
         let t = m.target.as_ref().filter(|t| Some(t.seq) == m.seq)?;
         t.ned.map(|n| [n[0] as f32, n[1] as f32, n[2] as f32])
-    }
-
-    /// The return: SmartRTL along the flown path on a copter (the FC lands
-    /// when it has no path), the FC's RTL on a plane.
-    pub(in crate::core) fn command_return(&mut self, reason: &str, now_ms: u64) {
-        self.end_supervision();
-        self.sup.return_battery_pct = None;
-        let fam = self.family();
-        if fam == Family::Copter {
-            let asked_in = self.fc.custom_mode;
-            self.set_mode(copter::SMART_RTL, now_ms);
-            self.sup.return_req = Some((now_ms, asked_in));
-            tracing::info!(target: "ados_pilot", mode = "smart_rtl", reason, "pilot_return");
-        } else {
-            self.set_mode(fam.rtl(), now_ms);
-            tracing::info!(target: "ados_pilot", mode = "rtl", reason, "pilot_return");
-        }
-    }
-
-    /// Drop a pending return request (an operator action took over).
-    pub(in crate::core) fn drop_return(&mut self) {
-        self.sup.return_req = None;
-        self.sup.return_battery_pct = None;
-    }
-
-    /// The FC refused a mode command (a failed COMMAND_ACK).
-    pub(in crate::core) fn mode_refused(&mut self, now_ms: u64) {
-        if self.sup.return_req.is_some() && self.fc.custom_mode != copter::SMART_RTL {
-            self.return_fallback("refused", now_ms);
-        }
-    }
-
-    /// A commanded SmartRTL: the FC flying it ends the request (a
-    /// low-battery return is announced then); the FC still in the mode it
-    /// was asked from `RETURN_CONFIRM_MS` later lands in place; any other
-    /// mode is someone else's (an operator, an FC failsafe) and is never
-    /// overridden.
-    fn check_return(&mut self, now_ms: u64) {
-        let Some((t, asked_in)) = self.sup.return_req else {
-            return;
-        };
-        if !self.fc.armed || self.fc.landed() {
-            self.drop_return();
-            return;
-        }
-        let mode = self.fc.custom_mode;
-        if mode == copter::SMART_RTL {
-            self.sup.return_req = None;
-            if let Some(pct) = self.sup.return_battery_pct.take() {
-                tracing::warn!(target: "ados_pilot", pct, action = "rth", taken = "smart_rtl", "pilot_low_battery_action");
-                self.announce_low_battery("rth", "pilot.banner.low_battery_smart_rtl", pct, now_ms);
-            }
-        } else if mode != asked_in {
-            tracing::info!(target: "ados_pilot", mode, reason = "superseded", "pilot_return");
-            self.drop_return();
-        } else if now_ms.saturating_sub(t) >= RETURN_CONFIRM_MS {
-            self.return_fallback("no_mode_change", now_ms);
-        }
     }
 
     /// The `mission_stall` of the published state.

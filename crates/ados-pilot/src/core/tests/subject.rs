@@ -223,31 +223,26 @@ fn the_back_away_stops_for_an_obstacle_behind() {
     assert!(nearest >= 1.4, "backed within {nearest:.2} m of the wall");
 }
 
-/// A subject that steps faster than 8 m/s between goals (a re-designation
-/// or a re-acquisition) is a new subject: no velocity is read from the
-/// step, and the brake waits 3 s again. Read as motion, the 5 m step onto
-/// the vehicle would have backed it away at metres per second.
+/// A subject that steps faster than 8 m/s between goals (a corrected
+/// position, a re-designation): no velocity is read from the step, and the
+/// brake stays armed. Read as motion, the 5 m step onto the vehicle would
+/// have backed it away at metres per second; disarmed, the vehicle would
+/// have stayed a metre from them for 3 s.
 #[test]
-fn a_subject_jump_is_named_afresh() {
+fn a_subject_jump_keeps_the_brake_and_reads_no_velocity() {
     let (mut w, id, _) = armed_at(6.0);
     let near = [w.pos[0] + 1.0, w.pos[1]];
-    let t0 = w.now;
-    while w.now < t0 + ARM_MS - 100 {
-        if (w.now - t0).is_multiple_of(100) {
-            send(&mut w, id, follow(0.0, Some(near), -5.0));
-        }
-        w.run(20);
-        assert!(!subject_cut(&w), "braked {} ms after the jump", w.now - t0);
-        assert!(setpoint(&w).0[0].abs() < 1e-3, "moved after the jump");
-    }
-    fly_for(&mut w, id, 120, |_, _| follow(0.0, Some(near), -5.0));
+    fly_for(&mut w, id, 60, |_, _| follow(0.0, Some(near), -5.0));
+    assert!(subject_cut(&w), "disarmed by the jump");
     let v = setpoint(&w).0[0];
-    // Armed again: the push from 0.3 m inside, and no approach read.
     assert!(
-        (-0.35..=-0.28).contains(&v),
-        "backing away at {:.2} m/s",
+        (-0.35..=-0.25).contains(&v),
+        "backing away at {:.2} m/s from 0.3 m inside",
         -v
     );
+    fly_for(&mut w, id, 2_000, |_, _| follow(0.0, Some(near), -5.0));
+    let gap = near[0] - w.pos[0];
+    assert!(gap >= KEEP - 0.1, "{gap:.2} m from the subject");
 }
 
 /// A subject walking at 1.5 m/s onto a vehicle commanded to stay: the

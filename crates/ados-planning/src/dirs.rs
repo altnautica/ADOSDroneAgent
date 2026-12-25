@@ -44,6 +44,8 @@ pub(crate) struct Dirs {
     /// The natural successors other than the direction itself.
     pub sub_list: [[u8; 6]; 26],
     pub sub_n: [u8; 26],
+    /// The moves that keep the layer: all a one-layer lattice has.
+    pub flat: u32,
     /// Cube cells a move from the centre needs (target and side cells).
     pub need: [u32; 26],
     /// Cube index of each direction's target.
@@ -117,6 +119,7 @@ impl Dirs {
             natural: [0; 26],
             sub_list: [[0; 6]; 26],
             sub_n: [0; 26],
+            flat: 0,
             need: [0; 26],
             cube: [0; 26],
             rev: [0; 26],
@@ -129,6 +132,9 @@ impl Dirs {
         for d in 0..26 {
             let o = off[d];
             t.nnz[d] = nnz(o);
+            if o[2] == 0 {
+                t.flat |= 1 << d;
+            }
             t.len[d] = (t.nnz[d] as f32).sqrt();
             t.cube[d] = cube_index(o) as u8;
             t.rev[d] = index_of([-o[0], -o[1], -o[2]]).unwrap_or(d) as u8;

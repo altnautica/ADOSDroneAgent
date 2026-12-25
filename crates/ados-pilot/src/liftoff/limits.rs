@@ -142,5 +142,9 @@ pub(super) const CLIMB_MIN_MPS: f32 = 0.15;
 /// drift and eases it to rest at this deceleration, so the position
 /// controller answers with a small lean rather than a jump.
 pub(super) const DRIFT_DECEL_MPS2: f32 = 0.5;
+/// No position for this long, on top of the half second the last one counts
+/// as fresh (1 s in all), and the FC's own landing takes over off the ground;
+/// on the ground the lift-off stops.
+pub(super) const POSITION_LOST_MS: u64 = 500;
 /// The ground phases give up after this long.
 pub(super) const GROUND_TIMEOUT_MS: u64 = 60_000;

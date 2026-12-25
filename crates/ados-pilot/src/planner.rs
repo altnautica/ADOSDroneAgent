@@ -1,25 +1,25 @@
 //! The skill and goto planner (C2): keep the goal when it is clear, otherwise
 //! search detour candidates on the skill's ring and route to the best
-//! reachable one with A* over the clearance grid, preferring wide gaps; a
+//! reachable one with a flood over the clearance grid, preferring wide gaps; a
 //! chosen detour is held from one replan to the next ([`commit`]). The
 //! trajectory planner ([`traj`]) flies instead under `pilot.planner =
 //! trajectory`, and runs beside this one in shadow otherwise.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
-
 use ados_protocol::pilot::{AvoidState, Goal, GoalKind};
 
 use crate::geo::{self, V2};
-use crate::obstacles::{Grid, Obstacles, CELL_M, GRID_N};
+use crate::obstacles::{Grid, Obstacles, CELL_M};
 
 mod backup;
 mod carrot;
 mod commit;
+mod fence;
+mod flood;
 mod keep;
 mod keepout;
 mod map2d;
 mod route_goal;
+mod tile_memory;
 mod traj;
 mod view;
 pub use backup::{Committed, TrajRef, CARROT_S};
@@ -29,16 +29,16 @@ pub use commit::{
     plan_committed, Commit, Motion, Narrows, RECHOOSE_GOAL_M, RELEASE_PLANS, RELEASE_ROOM_M,
     STALL_MPS, STALL_MS, STALL_PLANS, STALL_RADIUS_M,
 };
+pub use fence::Fence;
+pub use flood::{flood, Flood, GAP_COST, GAP_ROOM_M, PREFER_CAP_M, PREFER_COST};
 use keepout::Bars;
-pub use keepout::Keepout;
-pub use route_goal::{Router, ROUTE_REACH_M};
+pub use keepout::{Bounds, Keepout};
+pub use route_goal::{RouteAsk, Router, ROUTE_REACH_M};
 pub use traj::{Outcome, TrajGoal, TrajPlanner, TRAJ_PERIOD_MS, TRAJ_ROOM_M};
 pub use view::{
     sees_subject, Prediction, Sight, SubjectView, ViewAsk, ViewChoice, ViewPlanner, VIEW_PERIOD_MS,
 };
 
-/// Expansion budget per search.
-pub const MAX_EXPANSIONS: usize = 4000;
 /// The waypoint sits this far along the found path.
 pub const LOOKAHEAD_M: f32 = 2.0;
 
@@ -157,8 +157,8 @@ fn ring(goal: &Goal, from: V2, side: f32) -> Vec<(V2, f32, Spot)> {
     out
 }
 
-/// Plan one goal from `from`, with no route held from before and no subject
-/// kept out of ([`plan_committed`] with a fresh [`Commit`]).
+/// Plan one goal from `from`, with no route held from before, no subject
+/// kept out of and no geofence ([`plan_committed`] with a fresh [`Commit`]).
 pub fn plan(obs: &Obstacles, goal: &Goal, from: V2, margin: f32) -> Plan {
     let motion = Motion {
         speed_mps: f32::INFINITY,
@@ -171,7 +171,7 @@ pub fn plan(obs: &Obstacles, goal: &Goal, from: V2, margin: f32) -> Plan {
         margin,
         motion,
         &mut Commit::default(),
-        None,
+        Bounds::default(),
     )
 }
 
@@ -205,13 +205,14 @@ enum Choose {
 /// The cheapest reachable detour candidate of those `choose` allows, routed
 /// from `from` with the search staying near `prefer` (the route flown
 /// before; empty for none) and out of `bars` (a stall's narrows, the
-/// subject), with [`ROUTE_ROOM_M`] beyond the margin when any candidate is
-/// reachable with it. A candidate off the grid (a subject more than half
-/// the grid away) is routed toward through the grid's edge
-/// ([`Flood::exit_toward`]): the grid knows nothing beyond it, so the way
-/// out that leaves the least straight distance still to go is flown. When
-/// the narrows leave no candidate reachable, the route ignores them: they
-/// never shut the only way out. The subject is never ignored.
+/// subject, space outside the geofence), with [`ROUTE_ROOM_M`] beyond the
+/// margin when any candidate is reachable with it. A candidate off the grid
+/// (a subject more than half the grid away) is routed toward through the
+/// grid's edge ([`flood::Search::route`]): the grid knows nothing beyond it,
+/// so the way out that leaves the least straight distance still to go is
+/// flown. When the narrows leave no candidate reachable, the route ignores
+/// them: they never shut the only way out. The subject and the fence are
+/// never ignored.
 fn detour(
     obs: &Obstacles,
     goal: &Goal,
@@ -248,15 +249,22 @@ fn route(
 ) -> Option<(Plan, Spot)> {
     let grid = &obs.grid;
     let subject = goal.subject_ne;
-    // One flood serves every candidate off the grid.
-    let mut flooded: Option<Option<Flood>> = None;
     let side = match choose {
         Choose::Only(_) => 0.0,
         Choose::Any { side } => side,
     };
-    for (cand, _, spot) in ring(goal, from, side) {
+    let spots = ring(goal, from, side);
+    if spots.is_empty() {
+        return None;
+    }
+    // One flood serves every candidate.
+    let mut search = flood::Search::new(grid, from, margin, prefer, bars)?;
+    for (cand, _, spot) in spots {
         let other = matches!(choose, Choose::Only(o) if o != spot);
-        if other || bars.clearance(cand, clearance(grid, cand)) < margin {
+        if other
+            || bars.clearance(cand, clearance(grid, cand)) < margin
+            || fenced(bars.fence, cand, 0.0)
+        {
             continue;
         }
         if let Some(s) = subject {
@@ -264,17 +272,7 @@ fn route(
                 continue;
             }
         }
-        let path = match grid.cell(cand) {
-            Some(cell) => search(grid, from, Some(cell), margin, MAX_EXPANSIONS, prefer, bars)
-                .and_then(|f| f.path(grid, cand)),
-            None => flooded
-                .get_or_insert_with(|| {
-                    search(grid, from, None, margin, GRID_N * GRID_N, prefer, bars)
-                })
-                .as_ref()
-                .and_then(|f| f.exit_toward(grid, cand)),
-        };
-        if let Some(path) = path {
+        if let Some(path) = search.route(cand) {
             let wp = carrot::carrot(grid, &path, margin, bars.subject);
             let minc = path
                 .iter()
@@ -293,202 +291,10 @@ fn route(
     None
 }
 
-/// Costs and parents of a search over the grid from one point.
-pub struct Flood {
-    from: V2,
-    g: Vec<f32>,
-    parent: Vec<u32>,
-}
-
-impl Flood {
-    /// The route from the search's start to `to`, if the search reached the
-    /// cell holding it.
-    pub fn path(&self, grid: &Grid, to: V2) -> Option<Vec<V2>> {
-        let (i, j) = grid.cell(to)?;
-        let mut k = i * GRID_N + j;
-        if !self.g[k].is_finite() {
-            return None;
-        }
-        let mut path = vec![to];
-        while self.parent[k] != u32::MAX {
-            k = self.parent[k] as usize;
-            path.push(grid.center_of(k / GRID_N, k % GRID_N));
-        }
-        path.pop();
-        path.push(self.from);
-        path.reverse();
-        Some(path)
-    }
-
-    /// The route to `to`, off the grid, through the edge cell the search
-    /// reached where the route's cost plus the straight distance on to `to`
-    /// is least, with `to` as its last point. `None` when no edge cell was
-    /// reached nearer `to` than the start.
-    pub fn exit_toward(&self, grid: &Grid, to: V2) -> Option<Vec<V2>> {
-        let last = GRID_N - 1;
-        let start = geo::dist(self.from, to);
-        let edge = (0..GRID_N).flat_map(|k| [(0, k), (last, k), (k, 0), (k, last)]);
-        let (_, exit) = edge
-            .filter_map(|(i, j)| {
-                let g = self.g[i * GRID_N + j];
-                let c = grid.center_of(i, j);
-                let rest = geo::dist(c, to);
-                (g.is_finite() && rest < start).then_some((g + rest, c))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))?;
-        let mut path = self.path(grid, exit)?;
-        path.push(to);
-        Some(path)
-    }
-}
-
-/// Within this much clearance beyond the margin a route's length costs up to
-/// [`GAP_COST`] times more, metres: of two gaps the vehicle fits, the wider
-/// one is preferred, and through a gap the route keeps to its middle.
-pub const GAP_ROOM_M: f32 = 0.6;
-/// The extra cost per metre at the margin itself ([`GAP_ROOM_M`]).
-pub const GAP_COST: f32 = 1.0;
-/// The extra cost per metre per metre a route strays from the one flown
-/// before (up to [`PREFER_CAP_M`]): a held detour stays on the side of a
-/// trunk it chose unless the other side is clearly shorter.
-pub const PREFER_COST: f32 = 0.5;
-pub const PREFER_CAP_M: f32 = 1.5;
-
-/// Distance from `p` to the polyline `path` (infinite for an empty one).
-fn dist_to_path(path: &[V2], p: V2) -> f32 {
-    match path {
-        [] => f32::INFINITY,
-        [only] => geo::dist(*only, p),
-        _ => path
-            .windows(2)
-            .map(|w| {
-                let ab = geo::sub(w[1], w[0]);
-                let l2 = geo::dot(ab, ab);
-                let t = if l2 > 1e-9 {
-                    (geo::dot(geo::sub(p, w[0]), ab) / l2).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                geo::dist(geo::add(w[0], geo::scale(ab, t)), p)
-            })
-            .fold(f32::INFINITY, f32::min),
-    }
-}
-
-/// Best-first search over 8 neighbours from `from`; step cost
-/// `len·(1 + gap) + 0.5 / max(clearance, 0.25)`, where `gap` grows to
-/// [`GAP_COST`] as the clearance falls to the margin ([`GAP_ROOM_M`]), plus
-/// [`PREFER_COST`] per metre of distance from `prefer` (a route flown
-/// before; empty for none); the clearance counts the subject's disk, cells
-/// under `margin` clearance are blocked except near the start, and so are
-/// the cells the narrows bar ([`Narrows::bars`]). With a `goal` it is A*
-/// and stops there; without one it floods every reachable cell. `None` when
-/// `from` is off the grid, or a goal was given and not reached within
-/// `max_expansions`.
-fn search(
-    grid: &Grid,
-    from: V2,
-    goal: Option<(usize, usize)>,
-    margin: f32,
-    max_expansions: usize,
-    prefer: &[V2],
-    bars: Bars<'_>,
-) -> Option<Flood> {
-    let (si, sj) = grid.cell(from)?;
-    let idx = |i: usize, j: usize| i * GRID_N + j;
-    let h = |i: usize, j: usize| {
-        goal.map_or(0.0, |(gi, gj)| {
-            let di = i.abs_diff(gi) as f32;
-            let dj = j.abs_diff(gj) as f32;
-            (di.max(dj) + (std::f32::consts::SQRT_2 - 1.0) * di.min(dj)) * CELL_M
-        })
-    };
-    let mut f = Flood {
-        from,
-        g: vec![f32::INFINITY; GRID_N * GRID_N],
-        parent: vec![u32::MAX; GRID_N * GRID_N],
-    };
-    let mut open = BinaryHeap::new();
-    f.g[idx(si, sj)] = 0.0;
-    open.push(Reverse((ordered(h(si, sj)), si as u16, sj as u16)));
-    let mut expansions = 0;
-    while let Some(Reverse((key, i, j))) = open.pop() {
-        let (i, j) = (i as usize, j as usize);
-        let gi0 = f.g[idx(i, j)];
-        // A cell pushed again at a lower cost was already expanded.
-        if key > ordered(gi0 + h(i, j)) {
-            continue;
-        }
-        if Some((i, j)) == goal {
-            return Some(f);
-        }
-        expansions += 1;
-        if expansions > max_expansions {
-            break;
-        }
-        for (di, dj) in [
-            (-1i32, 0i32),
-            (1, 0),
-            (0, -1),
-            (0, 1),
-            (-1, -1),
-            (-1, 1),
-            (1, -1),
-            (1, 1),
-        ] {
-            let (ni, nj) = (i as i32 + di, j as i32 + dj);
-            if ni < 0 || nj < 0 || ni >= GRID_N as i32 || nj >= GRID_N as i32 {
-                continue;
-            }
-            let (ni, nj) = (ni as usize, nj as usize);
-            let p = grid.center_of(ni, nj);
-            let c = bars.clearance(p, grid.clearance_cell(ni, nj).unwrap_or(f32::INFINITY));
-            if c < margin && geo::dist(p, from) >= margin {
-                continue;
-            }
-            if bars.narrows.is_some_and(|n| n.bars(p, c)) {
-                continue;
-            }
-            let len = if di != 0 && dj != 0 {
-                CELL_M * std::f32::consts::SQRT_2
-            } else {
-                CELL_M
-            };
-            let gap = GAP_COST * ((margin + GAP_ROOM_M - c) / GAP_ROOM_M).clamp(0.0, 1.0);
-            let stray = if prefer.is_empty() {
-                0.0
-            } else {
-                PREFER_COST * dist_to_path(prefer, p).min(PREFER_CAP_M)
-            };
-            let cost = gi0 + len * (1.0 + gap + stray) + 0.5 / c.max(0.25);
-            let k = idx(ni, nj);
-            if cost < f.g[k] {
-                f.g[k] = cost;
-                f.parent[k] = idx(i, j) as u32;
-                open.push(Reverse((ordered(cost + h(ni, nj)), ni as u16, nj as u16)));
-            }
-        }
-    }
-    goal.is_none().then_some(f)
-}
-
-/// Every cell reachable from `from` at `margin`, in one search: routes to
-/// many candidate points cost one flood instead of one A* each.
-pub fn flood(grid: &Grid, from: V2, margin: f32) -> Option<Flood> {
-    search(
-        grid,
-        from,
-        None,
-        margin,
-        GRID_N * GRID_N,
-        &[],
-        Bars::default(),
-    )
-}
-
-fn ordered(v: f32) -> u32 {
-    // Non-negative floats order like their bit patterns.
-    v.max(0.0).to_bits()
+/// True when all of a square cell of `edge` m centred at `p` lies outside
+/// the geofence, if there is one.
+fn fenced(fence: Option<Fence>, p: V2, edge: f32) -> bool {
+    fence.is_some_and(|f| f.outside(p, edge))
 }
 
 #[cfg(test)]

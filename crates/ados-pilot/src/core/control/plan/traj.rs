@@ -73,8 +73,12 @@ impl Pilot {
     /// (nothing committed, the reference slower than [`HOLD_CAPTURE_MPS`])
     /// the plan starts at rest: a plan that first undoes a hover's drift
     /// backward loops out of the view and is refused, replan after replan.
+    /// Without a heading there is no plan: nothing flies.
     fn traj_replan(&mut self, goal: &Goal, pos: [f32; 3], now_ms: u64) -> Outcome {
-        let r = self.goal_ref(pos, self.yaw(now_ms), now_ms);
+        let Some(yaw) = self.yaw(now_ms) else {
+            return Outcome::Blocked;
+        };
+        let r = self.goal_ref(pos, yaw, now_ms);
         let start = match self.traj.sample(now_ms) {
             Some(t)
                 if geo::dist(t.p, r.p) < TRACK_TOL_M && geo::dist(t.v, r.sh.v) < TRACK_TOL_MPS =>
@@ -105,12 +109,14 @@ impl Pilot {
         let forward = self.forward_view(now_ms);
         let g = TrajGoal {
             pos: [pos[0], pos[1]],
+            down: pos[2],
             start,
             goal: [goal.n, goal.e],
             goal_vel: [goal.vn, goal.ve],
             margin,
-            heading: forward.then(|| self.yaw(now_ms)),
+            heading: forward.then_some(yaw),
             subject: self.route_keepout(goal, pos, margin),
+            fence: Some(self.plan_fence([pos[0], pos[1]])),
             limits: Limits {
                 v_max: v_cap,
                 a_max,

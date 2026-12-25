@@ -2,7 +2,7 @@
 //! parameter server, the calibration command protocols, motor test, mode
 //! changes, arming, a one-axis vertical flight model and an AUTOTUNE script.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ados_protocol::mavlink::ardupilotmega::*;
 
@@ -40,6 +40,14 @@ pub struct Script {
     /// The FC applies a PARAM_SET of these names but its PARAM_VALUE reply is
     /// lost: the write lands while the wizard still has it pending.
     pub unacked_params: Vec<String>,
+    /// The axes a wing's AUTOTUNE finishes, after `autotune_s`.
+    pub wing_axes: Vec<&'static str>,
+    /// The "Saved gains" text of a copter-style tune arrives.
+    pub saved_text: bool,
+    /// The answer to a motor test, `None` for none.
+    pub motor_test_ack: Option<MavResult>,
+    /// Message ids the FC never sends, asked for or not (30, 32, 62, 241).
+    pub muted: Vec<u32>,
 }
 
 /// Vertical speed (m/s) of a fixed-wing in AUTOTUNE: `-sink`, less
@@ -64,11 +72,16 @@ impl Default for Script {
             sensors_present: None,
             plane_tune: None,
             unacked_params: Vec::new(),
+            wing_axes: vec!["Roll", "Pitch"],
+            saved_text: true,
+            motor_test_ack: Some(MavResult::MAV_RESULT_ACCEPTED),
+            muted: Vec::new(),
         }
     }
 }
 
 pub struct FakeFc {
+    pub autopilot: MavAutopilot,
     pub mav_type: MavType,
     pub params: BTreeMap<String, f32>,
     pub custom_mode: u32,
@@ -130,13 +143,21 @@ pub struct FakeFc {
     ekf_creep_m: f32,
     /// The airframe flies the attitude and position targets (GUIDED, armed).
     af_engaged: bool,
-    /// PID_TUNING was asked for with SET_MESSAGE_INTERVAL.
-    rate_streams: bool,
+    /// Messages asked for with SET_MESSAGE_INTERVAL.
+    streams: BTreeSet<u32>,
+    /// Since when a wing has been in AUTOTUNE.
+    wing_since: Option<u64>,
+    /// Output channels (bit 0 = output 1) whose motor is wired to turn the
+    /// wrong way.
+    pub wired_wrong: u32,
+    /// Channels the ESCs were told to reverse at the last boot.
+    reversed: u32,
 }
 
 impl FakeFc {
     pub fn new(mav_type: MavType, params: BTreeMap<String, f32>) -> Self {
         FakeFc {
+            autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
             mav_type,
             params,
             custom_mode: 0,
@@ -179,8 +200,28 @@ impl FakeFc {
             ekf_creep_mps: 0.0,
             ekf_creep_m: 0.0,
             af_engaged: false,
-            rate_streams: false,
+            streams: BTreeSet::new(),
+            wing_since: None,
+            wired_wrong: 0,
+            reversed: 0,
         }
+    }
+
+    /// The motor on output `ch` turns the wrong way.
+    pub fn turns_wrong(&self, ch: u8) -> bool {
+        (self.wired_wrong ^ self.reversed) & (1 << (ch - 1)) != 0
+    }
+
+    /// At boot ArduPilot sends the reversals in `SERVO_BLH_RVMASK`, and none
+    /// while `SERVO_DSHOT_ESC` names no ESC type.
+    fn boot_reversals(&mut self) {
+        let p = |n: &str| self.params.get(n).copied().unwrap_or(0.0);
+        let known = p("SERVO_DSHOT_ESC") > 0.0 && (4.0..=7.0).contains(&p("MOT_PWM_TYPE"));
+        self.reversed = if known {
+            p("SERVO_BLH_RVMASK") as u32
+        } else {
+            0
+        };
     }
 
     fn is_copter(&self) -> bool {

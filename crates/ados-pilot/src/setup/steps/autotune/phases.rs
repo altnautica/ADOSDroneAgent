@@ -80,6 +80,7 @@ impl Autotune {
         let both = self.plane_done.contains(&Axis::Roll) && self.plane_done.contains(&Axis::Pitch);
         if both || el >= PLANE_MAX_MS {
             if !both {
+                self.incomplete = true;
                 self.notes.push(
                     json!({"plane": "time_limit", "axes_done": format!("{:?}", self.plane_done)}),
                 );
@@ -125,9 +126,10 @@ impl Autotune {
             .iter()
             .map(|a| format!("{a:?}").to_lowercase())
             .collect();
+        let unread = cx.params.take_unreadable();
         self.phase = Phase::Idle;
         self.core.phase_key = None;
-        self.core.done(obj([
+        let report = obj([
             (
                 "gains_before",
                 Value::Object(std::mem::take(&mut self.before)),
@@ -137,7 +139,14 @@ impl Autotune {
             ("copter_axes_saved", json!(copter_axes)),
             ("plane_axes_done", json!(plane_axes)),
             ("yaw_pending", json!(cx.data.autotune_yaw_pending)),
+            ("gains_not_read", json!(unread)),
             ("notes", Value::Array(std::mem::take(&mut self.notes))),
-        ]));
+        ]);
+        if self.incomplete || !unread.is_empty() {
+            self.core.result = Some(report);
+            self.core.fail("setup.blocker.autotune_failed");
+        } else {
+            self.core.done(report);
+        }
     }
 }

@@ -1,6 +1,7 @@
 use ados_protocol::mavlink::ardupilotmega::*;
 use ados_protocol::pilot::{
-    ActionReq, ActionResult, Goal, GoalKind, GoalStatus, Holder, Input, Request, VantageSpec,
+    ActionReq, ActionResult, Goal, GoalKind, GoalStatus, Holder, Input, LeaseReply, Request,
+    VantageSpec,
 };
 
 use crate::config::Settings;
@@ -25,11 +26,17 @@ pub struct World {
     /// GPS_RAW_INT `fix_type` the scripted FC reports (`None`: no GPS
     /// message). A 3-D fix by default, so flight is not speed-capped.
     pub gps_fix: Option<u8>,
+    /// The battery level the scripted FC reports, % (`None`: it sends none).
+    pub battery: Option<f32>,
     pub landed: bool,
     pub sent: Vec<MavMessage>,
     pub revoked: Vec<(u64, String)>,
     /// HEARTBEAT `type` the scripted FC reports.
     pub mavtype: MavType,
+    /// HEARTBEAT `autopilot` the scripted FC reports.
+    pub autopilot: MavAutopilot,
+    /// EXTENDED_SYS_STATE `vtol_state` the scripted FC reports.
+    pub vtol_state: MavVtolState,
     /// Modes the scripted FC refuses to arm in.
     pub unarmable: Vec<u32>,
     /// The scripted FC refuses DO_SET_MODE to this mode with this result,
@@ -156,6 +163,8 @@ impl World {
             gps_fix: Some(3),
             revoked: Vec::new(),
             mavtype: MavType::MAV_TYPE_QUADROTOR,
+            autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+            vtol_state: MavVtolState::MAV_VTOL_STATE_UNDEFINED,
             unarmable: Vec::new(),
             refuse_mode: None,
             acks: false,
@@ -175,6 +184,7 @@ impl World {
             fc_table: None,
             slow_params: Vec::new(),
             reads_this_beat: 0,
+            battery: None,
         };
         w.feed();
         // The pilot has read the FC's table before a test starts: answer
@@ -207,7 +217,7 @@ impl World {
         MavMessage::HEARTBEAT(HEARTBEAT_DATA {
             custom_mode: self.mode,
             mavtype: self.mavtype,
-            autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+            autopilot: self.autopilot,
             base_mode: base,
             system_status: MavState::MAV_STATE_ACTIVE,
             mavlink_version: 3,
@@ -218,6 +228,9 @@ impl World {
     pub fn feed(&mut self) {
         for m in std::mem::take(&mut self.inbox) {
             self.p.on_fc(FC_SYS, FC_COMP, &m, self.now);
+        }
+        if let Some(v) = self.battery {
+            self.p.fc.battery_pct = Some(crate::fc::Stamped { v, at_ms: self.now });
         }
         let mut msgs = vec![self.heartbeat()];
         if self.local {
@@ -242,7 +255,7 @@ impl World {
                 yawspeed: 0.0,
             }),
             MavMessage::EXTENDED_SYS_STATE(EXTENDED_SYS_STATE_DATA {
-                vtol_state: MavVtolState::MAV_VTOL_STATE_UNDEFINED,
+                vtol_state: self.vtol_state,
                 landed_state: if self.landed {
                     MavLandedState::MAV_LANDED_STATE_ON_GROUND
                 } else {
@@ -550,16 +563,30 @@ impl World {
         }
     }
 
+    /// A follow skill's motion lease, the skill switched on just now.
     pub fn lease(&mut self) -> u64 {
+        let r = self.lease_reply(Some(0));
+        r.lease_id.unwrap_or_else(|| panic!("lease granted: {r:?}"))
+    }
+
+    /// The answer to a follow skill's lease request, the skill switched on
+    /// `ago_ms` before now (`None`: when is not known).
+    pub fn lease_reply(&mut self, ago_ms: Option<u64>) -> LeaseReply {
+        /// The host clock while the request is made, ms.
+        const MONO_MS: u64 = 1_000_000;
+        let clock = self.p.mono_ns;
+        self.p.mono_ns = || MONO_MS * 1_000_000;
         let r = self.req(Request::LeaseAcquire {
             holder: Holder {
                 plugin_id: "com.example.follow".into(),
                 skill_id: "follow-me".into(),
             },
             kind: "motion".into(),
+            activated_ms: ago_ms.map(|a| MONO_MS - a),
         });
+        self.p.mono_ns = clock;
         match r {
-            Reply::Lease(l) => l.lease_id.expect("lease granted"),
+            Reply::Lease(l) => l,
             other => panic!("{other:?}"),
         }
     }

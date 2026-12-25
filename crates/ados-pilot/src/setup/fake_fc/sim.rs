@@ -1,5 +1,7 @@
 //! The fake FC's telemetry stream and flight models.
 
+use ados_protocol::mavlink::Message as _;
+
 use super::*;
 
 impl FakeFc {
@@ -14,7 +16,7 @@ impl FakeFc {
             self.queue.push_back(MavMessage::HEARTBEAT(HEARTBEAT_DATA {
                 custom_mode: self.custom_mode,
                 mavtype: self.mav_type,
-                autopilot: MavAutopilot::MAV_AUTOPILOT_ARDUPILOTMEGA,
+                autopilot: self.autopilot,
                 base_mode: base | MavModeFlag::MAV_MODE_FLAG_CUSTOM_MODE_ENABLED,
                 system_status: MavState::MAV_STATE_STANDBY,
                 mavlink_version: 3,
@@ -106,14 +108,29 @@ impl FakeFc {
                 climb,
                 ..Default::default()
             }));
-            self.queue.push_back(MavMessage::VIBRATION(VIBRATION_DATA {
-                vibration_x: 8.0,
-                vibration_y: 9.0,
-                vibration_z: 12.0,
-                ..Default::default()
-            }));
+            if !self.script.muted.contains(&241) {
+                self.queue.push_back(MavMessage::VIBRATION(VIBRATION_DATA {
+                    vibration_x: 8.0,
+                    vibration_y: 9.0,
+                    vibration_z: 12.0,
+                    ..Default::default()
+                }));
+            }
+            if self.sends(62) {
+                self.queue.push_back(MavMessage::NAV_CONTROLLER_OUTPUT(
+                    NAV_CONTROLLER_OUTPUT_DATA::default(),
+                ));
+            }
+        } else if self.airframe.is_none() && self.sends(30) {
+            self.queue
+                .push_back(MavMessage::ATTITUDE(ATTITUDE_DATA::default()));
         }
         self.airframe_telemetry();
+    }
+
+    /// A stream that comes only once asked for.
+    fn sends(&self, id: u32) -> bool {
+        self.streams.contains(&id) && !self.script.muted.contains(&id)
     }
 
     /// With an airframe: its attitude and local position every tick, and the
@@ -147,7 +164,7 @@ impl FakeFc {
                 ..Default::default()
             }));
         }
-        if self.armed && self.rate_streams {
+        if self.armed && self.streams.contains(&194) {
             for (axis, i) in [
                 (PidTuningAxis::PID_TUNING_ROLL, af.i[0]),
                 (PidTuningAxis::PID_TUNING_PITCH, af.i[1]),
@@ -167,6 +184,7 @@ impl FakeFc {
                 ..Default::default()
             }));
         }
+        msgs.retain(|m| !self.script.muted.contains(&m.message_id()));
         self.queue.extend(msgs);
     }
 
@@ -217,6 +235,7 @@ impl FakeFc {
             self.takeoff_alt = Some(self.alt);
         }
         self.vtol_physics(now, dt);
+        self.wing_tune(now);
         let plane_tune = self
             .script
             .plane_tune
@@ -234,8 +253,13 @@ impl FakeFc {
         let land =
             self.custom_mode == self.mode_land() && !self.vtol_fw && self.vtol_trans.is_none();
         let autotune = self.custom_mode == self.mode_autotune();
-        if land || (autotune && self.is_copter() && self.manual_z < 0.3) {
-            self.alt = (self.alt - 1.5 * dt).max(0.0);
+        let sink = if autotune && self.is_copter() {
+            self.stick_sink()
+        } else {
+            0.0
+        };
+        if land || sink > 0.0 {
+            self.alt = (self.alt - if land { 1.5 } else { sink } * dt).max(0.0);
         } else if let Some(t) = self.takeoff_alt {
             if self.alt < t {
                 self.alt = (self.alt + 2.0 * dt).min(t);
@@ -260,6 +284,31 @@ impl FakeFc {
             if el >= self.script.autotune_s * 1000 && !self.autotune_success {
                 self.autotune_success = true;
                 self.queue.push_back(text("AutoTune: Success"));
+            }
+        }
+    }
+
+    /// The descent the stick asks for in AUTOTUNE, m/s: ArduCopter leaves
+    /// `THR_DZ` either side of the centre alone, a QuadPlane nothing.
+    fn stick_sink(&self) -> f32 {
+        let bottom = if self.is_vtol() { 0.5 } else { 0.4 };
+        2.5 * ((bottom - self.manual_z) / bottom).max(0.0)
+    }
+
+    /// A wing in AUTOTUNE finishes its axes after `autotune_s`.
+    fn wing_tune(&mut self, now: u64) {
+        let tuning = self.custom_mode == 8
+            && (!self.is_copter() || self.vtol_fw)
+            && self.script.plane_tune.is_none();
+        if !tuning {
+            self.wing_since = None;
+            return;
+        }
+        let el = now - *self.wing_since.get_or_insert(now);
+        let done = self.script.autotune_s * 1000;
+        if (done..done + TICK).contains(&el) {
+            for axis in &self.script.wing_axes {
+                self.queue.push_back(text(&format!("{axis}: Finished")));
             }
         }
     }

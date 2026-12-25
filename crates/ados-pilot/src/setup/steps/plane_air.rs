@@ -9,8 +9,8 @@ use serde_json::{json, Map, Value};
 
 use crate::setup::adapters::{ardupilot_plane, Mode};
 use crate::setup::fcstate::Class;
-use crate::setup::flight::{self, height, plane_loiter, PLANE_LOITER_ALT_M};
-use crate::setup::measure::Acc;
+use crate::setup::flight::{self, height, plane_loiter, Hop, PLANE_LOITER_ALT_M};
+use crate::setup::measure::{request_streams, Acc};
 use crate::setup::schema::{obj, Action};
 use crate::setup::step::{writes_settled, ActErr, Cx, Step, StepCore};
 
@@ -28,6 +28,8 @@ const TECS_SETTLE_MS: u64 = 3000;
 const TECS_FLOOR_M: f32 = 50.0;
 /// Measured TECS limits are scaled by this.
 pub const TECS_MARGIN: f32 = 0.8;
+/// What the TECS stages measure, in order.
+const TECS_LIMITS: [&str; 3] = ["TECS_CLMB_MAX", "TECS_SINK_MIN", "TECS_SINK_MAX"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -55,10 +57,11 @@ pub struct PlaneAir {
     result: Map<String, Value>,
     /// TECS stage samples (m/s, positive up).
     climb: Vec<f32>,
-    restore: Vec<(String, f32)>,
-    /// The values from before the step of the limits a stage measured and
-    /// wrote: kept when the step completes, put back when it aborts.
-    measured: Vec<(String, f32)>,
+    /// Parameters a TECS stage raised for itself: always put back.
+    raised: Vec<&'static str>,
+    /// Parameters the step set or measured: kept when it completes, put back
+    /// when it stops short.
+    measured: Vec<&'static str>,
 }
 
 impl PlaneAir {
@@ -71,7 +74,7 @@ impl PlaneAir {
             acc: Acc::default(),
             result: Map::new(),
             climb: Vec::new(),
-            restore: Vec::new(),
+            raised: Vec::new(),
             measured: Vec::new(),
         }
     }
@@ -102,10 +105,8 @@ impl PlaneAir {
             _ => None,
         };
         if let Some(n) = switch {
-            // An abort puts the switch back as it was.
-            let before = cx.params.get(n).unwrap_or(0.0);
-            self.measured.push((n.into(), before));
-            cx.params.set(n, 1.0);
+            self.measured.push(n);
+            cx.params.set_temporary(n, 1.0);
         }
         match self.kind {
             Kind::TrimAir | Kind::AirspeedCal => {}
@@ -126,20 +127,12 @@ impl PlaneAir {
         self.climb.clear();
         match stage {
             0 => {
-                if let Some(old) = cx.params.get("TECS_CLMB_MAX") {
-                    self.restore.push(("TECS_CLMB_MAX".into(), old));
-                    cx.params.set("TECS_CLMB_MAX", 20.0);
-                }
+                self.raise(cx, "TECS_CLMB_MAX", 20.0);
                 flight::change_alt(cx, h + 150.0, 0.0);
             }
             1 | 2 => {
                 for (n, v) in [("TECS_SINK_MAX", 20.0f32), ("THR_MAX", 0.0)] {
-                    if !self.restore.iter().any(|(r, _)| r == n) {
-                        if let Some(old) = cx.params.get(n) {
-                            self.restore.push((n.into(), old));
-                        }
-                    }
-                    cx.params.set(n, v);
+                    self.raise(cx, n, v);
                 }
                 if stage == 2 {
                     if let Some(n) = cx.params.first_present(ardupilot_plane::AIRSPEED_MAX) {
@@ -158,10 +151,18 @@ impl PlaneAir {
         };
     }
 
+    /// Sets a limit for the running stage only.
+    fn raise(&mut self, cx: &mut Cx, name: &'static str, v: f32) {
+        if !self.raised.contains(&name) {
+            self.raised.push(name);
+        }
+        cx.params.set_temporary(name, v);
+    }
+
     /// Puts the FC limits the stages raised back.
     fn put_back(&mut self, cx: &mut Cx) {
-        for (n, v) in self.restore.drain(..) {
-            cx.params.set_back(&n, v);
+        for n in self.raised.drain(..) {
+            cx.params.put_back(n);
         }
     }
 
@@ -170,23 +171,24 @@ impl PlaneAir {
     /// pending, and if that write already went out it lands first.
     fn put_back_all(&mut self, cx: &mut Cx) {
         self.put_back(cx);
-        for (n, v) in self.measured.drain(..) {
-            cx.params.set_back(&n, v);
+        for n in self.measured.drain(..) {
+            cx.params.put_back(n);
         }
     }
 
-    /// Writes a measured limit, keeping the value from before the step for an abort.
-    fn write_measured(&mut self, cx: &mut Cx, name: &str, v: f32) {
-        let before = match self.restore.iter().position(|(n, _)| n == name) {
-            Some(i) => Some(self.restore.remove(i).1),
-            None => cx.params.get(name),
-        };
-        if let Some(b) = before {
-            if !self.measured.iter().any(|(n, _)| n == name) {
-                self.measured.push((name.into(), b));
-            }
+    /// Writes a measured limit. It lasts once the step completes.
+    fn write_measured(&mut self, cx: &mut Cx, name: &'static str, v: f32) {
+        self.raised.retain(|n| *n != name);
+        if !self.measured.contains(&name) {
+            self.measured.push(name);
         }
-        cx.params.set(name, v);
+        cx.params.set_temporary(name, v);
+    }
+
+    /// A value the stage needs was refused: it could not have been put back.
+    fn refused(&self, cx: &Cx) -> bool {
+        let mut names = self.raised.iter().chain(&self.measured);
+        names.any(|n| !cx.params.holds(n))
     }
 
     fn end_tecs(&mut self, cx: &mut Cx) {
@@ -207,8 +209,8 @@ impl PlaneAir {
         match self.kind {
             Kind::FirstFlight => {
                 let err = self.acc.att_err_rms();
-                cx.data.baseline_track_err_deg = err;
                 let thr = self.acc.throttle_mean();
+                cx.data.baseline_track_err_deg = err;
                 cx.data.cruise_throttle = thr;
                 if let Some(t) = thr {
                     cx.params.set("TRIM_THROTTLE", t.round());
@@ -243,8 +245,11 @@ impl PlaneAir {
     }
 
     fn read_back(&mut self, cx: &mut Cx) {
-        match self.kind {
-            Kind::FirstFlight => {}
+        let missing: Vec<&str> = match self.kind {
+            Kind::FirstFlight => ["trim_throttle", "track_err_rms_deg"]
+                .into_iter()
+                .filter(|k| self.result.get(*k).is_none_or(Value::is_null))
+                .collect(),
             Kind::TrimAir => {
                 let trims: Map<String, Value> = Self::surface_channels(cx)
                     .into_iter()
@@ -255,13 +260,41 @@ impl PlaneAir {
                     })
                     .collect();
                 self.result = obj([("trims", Value::Object(trims))]);
+                Vec::new()
             }
             Kind::AirspeedCal => {
-                self.result = obj([("arspd_ratio", json!(cx.params.get("ARSPD_RATIO")))]);
+                let ratio = cx.params.get("ARSPD_RATIO");
+                self.result = obj([("arspd_ratio", json!(ratio))]);
+                ratio
+                    .is_none()
+                    .then_some("arspd_ratio")
+                    .into_iter()
+                    .collect()
             }
-            Kind::TecsMeasure => {}
+            Kind::TecsMeasure => TECS_LIMITS
+                .into_iter()
+                .filter(|k| !self.result.contains_key(*k))
+                .collect(),
+        };
+        if !missing.is_empty() {
+            self.result.insert("not_measured".into(), json!(missing));
         }
+        // A TECS stage that never saturated leaves its limit as it was; the
+        // others stand on their own.
+        let nothing = match self.kind {
+            Kind::TecsMeasure => missing.len() == TECS_LIMITS.len(),
+            _ => !missing.is_empty(),
+        };
         self.phase = Phase::Idle;
+        if nothing {
+            self.put_back_all(cx);
+            self.core.result = Some(std::mem::take(&mut self.result));
+            self.core.fail("setup.blocker.not_measured");
+            return;
+        }
+        for n in self.measured.drain(..) {
+            cx.params.keep(n);
+        }
         self.core.done(std::mem::take(&mut self.result));
     }
 }
@@ -297,6 +330,14 @@ impl Step for PlaneAir {
             .then_some(flight::PLANE_FLOOR_M)
     }
 
+    fn hop(&self) -> Option<&Hop> {
+        Some(self.to.hop())
+    }
+
+    fn hop_mut(&mut self) -> Option<&mut Hop> {
+        Some(self.to.hop_mut())
+    }
+
     fn optional(&self) -> bool {
         self.kind != Kind::FirstFlight
     }
@@ -315,7 +356,7 @@ impl Step for PlaneAir {
         *self = PlaneAir::new(self.kind);
         self.core.body_variant = (cx.adapter.class == Class::Vtol).then_some("vtol");
         self.core
-            .wait_user(vec![Action::primary("start"), Action::danger("abort")]);
+            .wait_user(vec![Action::take_off("start"), Action::danger("abort")]);
     }
 
     fn tick(&mut self, cx: &mut Cx) {
@@ -361,6 +402,14 @@ impl Step for PlaneAir {
                     self.put_back_all(cx);
                     self.phase = Phase::Idle;
                     self.core.fail("setup.blocker.mode_changed");
+                    return;
+                }
+                if self.refused(cx) {
+                    cx.params.take_failed();
+                    self.put_back_all(cx);
+                    self.end_tecs(cx);
+                    self.phase = Phase::Idle;
+                    self.core.fail("setup.blocker.param_write_failed");
                     return;
                 }
                 let el = cx.now.saturating_sub(since);
@@ -411,6 +460,7 @@ impl Step for PlaneAir {
             Phase::ReadBack => match writes_settled(cx) {
                 None => {}
                 Some(Err(_)) => {
+                    self.put_back_all(cx);
                     self.phase = Phase::Idle;
                     self.core.fail("setup.blocker.param_write_failed");
                 }
@@ -422,6 +472,7 @@ impl Step for PlaneAir {
     fn action(&mut self, id: &str, _args: &Map<String, Value>, cx: &mut Cx) -> Result<(), ActErr> {
         match id {
             "start" => {
+                request_streams(cx.out);
                 self.acc = Acc::default();
                 self.result.clear();
                 self.to.start(cx);

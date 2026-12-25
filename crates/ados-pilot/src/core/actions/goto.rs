@@ -1,7 +1,7 @@
 //! A surface's "fly here" (C1 `goto`).
 
 use ados_protocol::geo::LocalTangent;
-use ados_protocol::pilot::{AvoidState, ControlMode, Owner};
+use ados_protocol::pilot::{AvoidState, ControlMode, Owner, VehicleClass};
 use serde_json::Value;
 
 use super::ActionRes;
@@ -17,6 +17,10 @@ impl Pilot {
         };
         if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) || !alt.is_finite() {
             return Err("bad_args".into());
+        }
+        // ArduPlane drops the setpoints a goto flies on.
+        if self.fc.vehicle_class() != VehicleClass::Multirotor {
+            return Err("vehicle_class".into());
         }
         if !self.fc.armed {
             return Err("not_armed".into());

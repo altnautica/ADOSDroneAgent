@@ -7,7 +7,9 @@ use serde_json::{json, Map, Value};
 
 use crate::setup::fcstate::{Class, Fw};
 use crate::setup::flight::{height, vtol_climb_here, Hop, Leg, Transition};
-use crate::setup::measure::{band_rms, vibe_verdict, Acc, ATT_ERR_PASS_DEG, OSC_RMS_RAD_S};
+use crate::setup::measure::{
+    band_rms, request_streams, vibe_verdict, Acc, ATT_ERR_PASS_DEG, OSC_RMS_RAD_S,
+};
 use crate::setup::schema::{obj, Action};
 use crate::setup::step::{step_core, ActErr, Cx, Step, StepCore};
 
@@ -19,6 +21,8 @@ pub const MAX_START_WIND: f32 = 6.0;
 const VTOL_TRANSITION_ALT_M: f32 = 30.0;
 /// Time in forward flight before transitioning back.
 const VTOL_FW_MS: u64 = 15_000;
+/// Forward flight settles this long before it is measured.
+const VTOL_FW_SETTLE_MS: u64 = 3000;
 /// Give up on the VTOL climb (and land) after this long.
 const VTOL_CLIMB_TIMEOUT_MS: u64 = 60_000;
 /// Re-send the climb target this often while it is not reached.
@@ -42,6 +46,10 @@ pub struct FirstHover {
     hop: Hop,
     phase: Phase,
     acc: Acc,
+    /// A VTOL's forward flight: what `verify` compares the tuned wing with.
+    fw_acc: Acc,
+    /// The rates came fast enough to see an oscillation.
+    osc_seen: bool,
     result: Map<String, Value>,
 }
 
@@ -52,6 +60,8 @@ impl Default for FirstHover {
             hop: Hop::default(),
             phase: Phase::Idle,
             acc: Acc::default(),
+            fw_acc: Acc::default(),
+            osc_seen: false,
             result: Map::new(),
         }
     }
@@ -70,15 +80,33 @@ impl FirstHover {
             ("vibration_max", json!(self.acc.vibe_max)),
             ("vibration", json!(vibe_verdict(peak))),
             ("att_err_rms_deg", json!(err)),
-            (
-                "att_err_pass",
-                json!(err.is_some_and(|e| e[0] < ATT_ERR_PASS_DEG && e[1] < ATT_ERR_PASS_DEG)),
-            ),
         ]);
+        if let Some(e) = err {
+            let pass = e[0] < ATT_ERR_PASS_DEG && e[1] < ATT_ERR_PASS_DEG;
+            r.insert("att_err_pass".into(), json!(pass));
+        }
         if let Some((_, s, _)) = cx.fc.wind {
             r.insert("wind_mps".into(), json!(s));
         }
         r
+    }
+
+    /// What the flight was for and did not measure: a stream the FC did not
+    /// send is no pass.
+    fn missing(&self, cx: &Cx, hover: Option<f32>) -> Vec<&'static str> {
+        let ardupilot = cx.adapter.fw == Fw::ArduPilot;
+        let wing = ardupilot && cx.adapter.class == Class::Vtol;
+        [
+            ("vibration", self.acc.vibe_peak().is_none()),
+            ("attitude_error", self.acc.att_err_rms().is_none()),
+            ("oscillation", !self.osc_seen),
+            // PX4 keeps its hover estimate to itself.
+            ("hover_throttle", ardupilot && hover.is_none()),
+            ("track_error", wing && self.fw_acc.att_err_rms().is_none()),
+        ]
+        .into_iter()
+        .filter_map(|(name, missing)| missing.then_some(name))
+        .collect()
     }
 }
 
@@ -89,11 +117,19 @@ impl Step for FirstHover {
         true
     }
 
+    fn hop(&self) -> Option<&Hop> {
+        Some(&self.hop)
+    }
+
+    fn hop_mut(&mut self) -> Option<&mut Hop> {
+        Some(&mut self.hop)
+    }
+
     fn begin(&mut self, cx: &mut Cx) {
         *self = FirstHover::default();
         self.core.body_variant = (cx.adapter.class == Class::Vtol).then_some("vtol");
         self.core
-            .wait_user(vec![Action::primary("start"), Action::danger("abort")]);
+            .wait_user(vec![Action::take_off("start"), Action::danger("abort")]);
     }
 
     fn tick(&mut self, cx: &mut Cx) {
@@ -132,6 +168,7 @@ impl Step for FirstHover {
                 }
                 if el > 3000 {
                     if let Some(rms) = band_rms(&cx.fc.rates, cx.now) {
+                        self.osc_seen = true;
                         self.core.set_live("osc_rms", json!(rms));
                         if rms[0] > OSC_RMS_RAD_S || rms[1] > OSC_RMS_RAD_S {
                             let p = cx.adapter.atc();
@@ -195,7 +232,11 @@ impl Step for FirstHover {
                 };
             }
             Phase::FwHold { since } => {
-                if cx.now.saturating_sub(since) >= VTOL_FW_MS {
+                let el = cx.now.saturating_sub(since);
+                if el > VTOL_FW_SETTLE_MS {
+                    self.fw_acc.sample(cx.fc, cx.now);
+                }
+                if el >= VTOL_FW_MS {
                     self.result.insert("transition_fw".into(), json!(true));
                     self.phase = Phase::Mc(Transition::to_mc(cx));
                 }
@@ -235,20 +276,32 @@ impl Step for FirstHover {
             }
             Phase::ReadBack => {
                 if cx.params.idle() {
-                    let name = format!("{}_THST_HOVER", cx.adapter.mot());
-                    let hover = cx.params.get(&name);
+                    let hover = cx.params.get(&format!("{}_THST_HOVER", cx.adapter.mot()));
+                    let missing = self.missing(cx, hover);
                     cx.data.hover_throttle = hover;
                     cx.data.baseline_att_err_deg = self.acc.att_err_rms();
-                    self.result.insert("hover_throttle".into(), json!(hover));
+                    if let Some(e) = self.fw_acc.att_err_rms() {
+                        cx.data.baseline_track_err_deg = Some(e);
+                        self.result.insert("track_err_rms_deg".into(), json!(e));
+                    }
                     self.phase = Phase::Idle;
                     let vib = vibe_verdict(self.acc.vibe_peak());
                     let mut result = std::mem::take(&mut self.result);
-                    if vib == "fail" {
-                        self.core.result = Some(result);
-                        self.core.fail("setup.blocker.vibration");
+                    result.insert("hover_throttle".into(), json!(hover));
+                    let blocker = if vib == "fail" {
+                        Some("setup.blocker.vibration")
+                    } else if !missing.is_empty() {
+                        result.insert("not_measured".into(), json!(missing));
+                        Some("setup.blocker.not_measured")
                     } else {
-                        result.insert("vibration_verdict".into(), json!(vib));
-                        self.core.done(result);
+                        None
+                    };
+                    match blocker {
+                        Some(b) => {
+                            self.core.result = Some(result);
+                            self.core.fail(b);
+                        }
+                        None => self.core.done(result),
                     }
                 }
             }
@@ -258,7 +311,10 @@ impl Step for FirstHover {
     fn action(&mut self, id: &str, _args: &Map<String, Value>, cx: &mut Cx) -> Result<(), ActErr> {
         match id {
             "start" => {
+                request_streams(cx.out);
                 self.acc = Acc::default();
+                self.fw_acc = Acc::default();
+                self.osc_seen = false;
                 self.result.clear();
                 self.hop.start(cx, HOVER_ALT_M);
                 self.phase = Phase::Flying;

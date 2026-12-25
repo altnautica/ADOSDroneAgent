@@ -5,6 +5,8 @@
 use ados_protocol::pilot::{Banner, Gate, InputSession};
 use serde_json::{Map, Value};
 
+use crate::failsafe::INPUT_STALE_MS;
+
 /// Axes below this count as centred for the gate.
 pub const GATE_CENTRED: f32 = 0.1;
 /// Centred this long to pass the gate.
@@ -41,6 +43,8 @@ pub struct Sessions {
     released: Option<(String, u32, u64)>,
     /// The `seq` of the owner's last accepted frame; `None` until its first.
     last_seq: Option<u32>,
+    /// When the owner took the sticks or last sent an accepted frame.
+    heard_ms: u64,
 }
 
 /// See [`Sessions::released`].
@@ -64,7 +68,9 @@ pub fn seq_newer(seq: u32, last: u32) -> bool {
 impl Sessions {
     /// Offer one input frame. The first live session owns the sticks; a
     /// frame of the owner's session whose `seq` is not newer than its last
-    /// accepted one is dropped.
+    /// accepted one is dropped. A new session of the owner's own surface (a
+    /// restarted controller service, another pad) replaces an owner whose
+    /// input has gone stale, through the centred-sticks gate.
     pub fn offer(
         &mut self,
         src: &str,
@@ -74,6 +80,13 @@ impl Sessions {
         buttons: u32,
         now_ms: u64,
     ) -> Accept {
+        if self.owner.as_ref().is_some_and(|o| {
+            o.src == src
+                && o.session != session
+                && now_ms.saturating_sub(self.heard_ms) > INPUT_STALE_MS
+        }) {
+            self.take(src, session, now_ms);
+        }
         match &self.owner {
             Some(o) if o.src != src || o.session != session => return Accept::OtherSession,
             Some(_) => {
@@ -104,12 +117,13 @@ impl Sessions {
         });
         self.buttons = buttons;
         self.last_seq = Some(seq);
+        self.heard_ms = now_ms;
         self.update_gate(now_ms);
         Accept::Accepted
     }
 
     /// Hand the sticks to another surface (`session.take`).
-    pub fn take(&mut self, src: &str, session: u32) {
+    pub fn take(&mut self, src: &str, session: u32, now_ms: u64) {
         self.owner = Some(InputSession {
             src: src.to_owned(),
             session,
@@ -117,6 +131,7 @@ impl Sessions {
         });
         self.axes = [0.0; 4];
         self.last_seq = None;
+        self.heard_ms = now_ms;
         self.arm_gate();
     }
 
@@ -281,9 +296,43 @@ mod tests {
             s.offer("android", 9, 1, [0.5; 4], 0, 10),
             Accept::OtherSession
         );
-        s.take("android", 9);
+        s.take("android", 9, 15);
         assert_eq!(s.owner.as_ref().unwrap().src, "android");
         assert_eq!(s.offer("mc", 1, 2, [0.0; 4], 0, 20), Accept::OtherSession);
+    }
+
+    #[test]
+    fn a_new_session_replaces_a_silent_owner_of_the_same_surface_gated() {
+        let forward = [0.0, 1.0, 0.0, 0.0];
+        let mut s = Sessions::default();
+        s.offer("gs-native", 1, 1, [0.0; 4], 0, 0);
+        s.offer("gs-native", 1, 2, forward, 0, 600);
+        assert_eq!(
+            s.offer("gs-native", 2, 1, forward, 0, 900),
+            Accept::OtherSession,
+            "the owner is still live"
+        );
+        assert_eq!(
+            s.offer("mc", 9, 1, forward, 0, 901),
+            Accept::OtherSession,
+            "another surface needs session.take"
+        );
+        assert_eq!(
+            s.offer("gs-native", 2, 2, forward, 0, 901),
+            Accept::Accepted
+        );
+        assert_eq!(s.owner.as_ref().unwrap().session, 2);
+        assert!(s.gate_pending());
+        assert_eq!(s.effective_axes(), [0.0; 4], "deflected sticks wait");
+        assert_eq!(
+            s.offer("gs-native", 1, 3, forward, 0, 920),
+            Accept::OtherSession,
+            "a late frame of the old session"
+        );
+        s.offer("gs-native", 2, 3, [0.0; 4], 0, 1000);
+        s.offer("gs-native", 2, 4, [0.0; 4], 0, 1500);
+        s.offer("gs-native", 2, 5, forward, 0, 1520);
+        assert_eq!(s.effective_axes(), forward);
     }
 
     #[test]
@@ -325,7 +374,7 @@ mod tests {
         assert_eq!(s.offer("mc", 1, 10, [0.0; 4], 0, 40), Accept::Stale);
         assert_eq!(s.offer("mc", 1, 11, [0.0; 4], 0, 60), Accept::Accepted);
         // Across the wrap.
-        s.take("mc", 2);
+        s.take("mc", 2, 70);
         assert_eq!(
             s.offer("mc", 2, u32::MAX, [0.0; 4], 0, 80),
             Accept::Accepted
@@ -333,7 +382,7 @@ mod tests {
         assert_eq!(s.offer("mc", 2, 0, [0.0; 4], 0, 100), Accept::Accepted);
         assert_eq!(s.offer("mc", 2, u32::MAX, [0.0; 4], 0, 120), Accept::Stale);
         // A new session starts its own count.
-        s.take("android", 7);
+        s.take("android", 7, 130);
         assert_eq!(s.offer("android", 7, 1, [0.0; 4], 0, 140), Accept::Accepted);
     }
 

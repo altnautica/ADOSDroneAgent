@@ -3,14 +3,11 @@
 //! stepped the velocity setpoint at once, and the FC flew the step at its
 //! lean limit: under a canopy the stop from 2 m/s and the push back out
 //! swung the copter past 20° each way. Now the answer may speed up, turn
-//! or push away from the velocity last sent only at the goal limits'
+//! or push away from the velocity last sent only at the owner's own
 //! acceleration. A cut in the speed flown still holds at once: it is what
 //! keeps the stop inside the room the brake's caps leave.
 
 use crate::geo::{self, V2};
-
-/// The velocity last sent counts for this long, ms; older, the FC's own.
-const SENT_FRESH_MS: u64 = 100;
 
 /// `answer` reached from `prev` over `dt` seconds: the speed along `prev`
 /// falls to the answer's at once and rises at most `a_h`; the rest of the
@@ -50,31 +47,6 @@ fn slew_free(prev: V2, answer: V2, a_h: f32, dt: f32) -> V2 {
     };
     let side = geo::sub(answer, geo::scale(e, along));
     geo::add(geo::scale(e, flown), geo::clamp_len(side, a_h * dt))
-}
-
-impl crate::core::Pilot {
-    /// The brake's `answer` slewed ([`slew`]) from the horizontal velocity
-    /// last sent (the newer of the last slewed answer and the last setpoint;
-    /// else the FC's), one tick of `dt` seconds on.
-    pub(super) fn brake_slew(&mut self, answer: V2, a_h: f32, dt: f32, now_ms: u64) -> V2 {
-        let fresh = |at: u64| now_ms.saturating_sub(at) <= SENT_FRESH_MS;
-        let sent = self
-            .prev_command
-            .filter(|c| fresh(c.at_ms))
-            .map(|c| ([c.sp_vel[0], c.sp_vel[1]], c.at_ms));
-        let slewed = self.brake_sent.filter(|(_, at)| fresh(*at));
-        let prev = match (slewed, sent) {
-            (Some((v, a)), Some((_, b))) if a >= b => Some(v),
-            (_, Some((v, _))) => Some(v),
-            (Some((v, _)), None) => Some(v),
-            (None, None) => None,
-        }
-        .or_else(|| self.fc.fresh_local(now_ms).map(|l| [l.vn, l.ve]))
-        .unwrap_or([0.0; 2]);
-        let v = slew(prev, answer, a_h, dt);
-        self.brake_sent = Some((v, now_ms));
-        v
-    }
 }
 
 #[cfg(test)]

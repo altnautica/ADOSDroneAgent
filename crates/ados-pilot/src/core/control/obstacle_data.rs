@@ -2,9 +2,14 @@
 //! and with avoid on, whether its scans are stale, missing altogether, or
 //! arriving with nothing in them where something should be.
 
-use ados_protocol::pilot::{AvoidMode, AvoidState, PlaceClass};
+use ados_protocol::pilot::{AvoidMode, AvoidState, Owner, PlaceClass};
 
 use super::super::Pilot;
+use super::HOLD_OBSTACLE_STALE;
+
+/// `hold_reason` while a skill holds the lease with avoidance on and no
+/// obstacle sensor.
+pub const HOLD_NO_OBSTACLE_DATA: &str = "no-obstacle-data";
 
 impl Pilot {
     /// A lidar is expected on this vehicle: it scanned this boot, the
@@ -65,5 +70,16 @@ impl Pilot {
     /// Avoid is on but there is nothing to avoid with: brakes never act.
     pub(super) fn obstacle_data_unavailable(&self, now_ms: u64) -> bool {
         self.obstacle_data_state(now_ms) == Some(AvoidState::Unavailable)
+    }
+
+    /// Why a skill goal or a goto holds instead of flying: its scans went
+    /// stale, or a skill's lease outlived the obstacle data it was granted
+    /// on.
+    pub(super) fn goal_data_hold(&self, now_ms: u64) -> Option<&'static str> {
+        match self.obstacle_data_state(now_ms)? {
+            AvoidState::Stale => Some(HOLD_OBSTACLE_STALE),
+            AvoidState::Unavailable if self.owner() == Owner::Skill => Some(HOLD_NO_OBSTACLE_DATA),
+            _ => None,
+        }
     }
 }

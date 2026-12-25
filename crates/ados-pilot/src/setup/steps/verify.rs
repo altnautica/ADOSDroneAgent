@@ -12,12 +12,14 @@ use serde_json::{json, Map, Value};
 use crate::setup::adapters::Mode;
 use crate::setup::fcstate::{Class, Fw};
 use crate::setup::flight::{self, height, plane_loiter, Hop, Leg, Transition, PLANE_LOITER_ALT_M};
-use crate::setup::measure::{overshoot, Acc};
+use crate::setup::measure::{overshoot, request_streams, Acc};
 use crate::setup::params::parse_param_file;
 use crate::setup::schema::Action;
 use crate::setup::step::{step_core, writes_settled, ActErr, Cx, Step, StepCore};
 
 use super::plane_air::ToLoiter;
+
+mod hover;
 
 pub const BOX_SPEED: f32 = 3.0;
 pub const BOX_LEG_MS: u64 = 3000;
@@ -72,14 +74,19 @@ pub struct Verify {
     core: StepCore,
     hop: Hop,
     to: ToLoiter,
+    /// The fixed-wing part is flying: the take-off is [`ToLoiter`]'s.
+    on_wing: bool,
     phase: Phase,
     hover: Acc,
     box_acc: Acc,
     plane_acc: Acc,
-    peaks: [f32; 4],
+    /// Peak speed along each box leg, m/s.
+    peaks: [Option<f32>; 4],
     leg_yaw: f32,
     last_manual: u64,
     result: Map<String, Value>,
+    /// What the flight or the first one did not measure.
+    missing: Vec<&'static str>,
 }
 
 impl Default for Verify {
@@ -88,14 +95,16 @@ impl Default for Verify {
             core: StepCore::default(),
             hop: Hop::default(),
             to: ToLoiter::default(),
+            on_wing: false,
             phase: Phase::Idle,
             hover: Acc::default(),
             box_acc: Acc::default(),
             plane_acc: Acc::default(),
-            peaks: [0.0; 4],
+            peaks: [None; 4],
             leg_yaw: 0.0,
             last_manual: 0,
             result: Map::new(),
+            missing: Vec::new(),
         }
     }
 }
@@ -116,6 +125,7 @@ fn copter_part(cx: &Cx) -> bool {
 
 impl Verify {
     fn start_copter(&mut self, cx: &mut Cx) {
+        self.on_wing = false;
         self.hop.start(cx, VERIFY_ALT_M);
         self.phase = Phase::TakeOff;
     }
@@ -124,10 +134,15 @@ impl Verify {
         let err = self.plane_acc.att_err_rms();
         self.result
             .insert("plane_track_err_rms_deg".into(), json!(err));
-        if let (Some(e), Some(b)) = (err, cx.data.baseline_track_err_deg) {
-            let c = compare(e, b);
-            self.result
-                .insert("plane_worse".into(), json!([c[0].2, c[1].2]));
+        let base = cx.data.baseline_track_err_deg;
+        match err.zip(base) {
+            Some((e, b)) => {
+                let c = compare(e, b);
+                self.result
+                    .insert("plane_worse".into(), json!([c[0].2, c[1].2]));
+            }
+            None if err.is_none() => self.missing.push("track_error"),
+            None => self.missing.push("first_track_error"),
         }
         if cx.adapter.class == Class::Vtol {
             self.phase = Phase::ToMc(Transition::to_mc(cx));
@@ -154,8 +169,14 @@ impl Verify {
                 Action::danger("revert_gains"),
                 Action::secondary("keep_gains"),
             ]);
-        } else {
+        } else if self.missing.is_empty() {
             self.core.done(std::mem::take(&mut self.result));
+        } else {
+            // Nothing to compare is not the same as nothing worse.
+            self.result
+                .insert("not_measured".into(), json!(self.missing));
+            self.core.result = Some(std::mem::take(&mut self.result));
+            self.core.fail("setup.blocker.not_measured");
         }
         self.phase = Phase::Idle;
     }
@@ -180,6 +201,22 @@ impl Step for Verify {
             .then_some(flight::PLANE_FLOOR_M)
     }
 
+    fn hop(&self) -> Option<&Hop> {
+        Some(if self.on_wing {
+            self.to.hop()
+        } else {
+            &self.hop
+        })
+    }
+
+    fn hop_mut(&mut self) -> Option<&mut Hop> {
+        Some(if self.on_wing {
+            self.to.hop_mut()
+        } else {
+            &mut self.hop
+        })
+    }
+
     fn begin(&mut self, cx: &mut Cx) {
         *self = Verify::default();
         self.core.body_variant = match cx.adapter.class {
@@ -188,7 +225,7 @@ impl Step for Verify {
             Class::Multirotor => None,
         };
         self.core
-            .wait_user(vec![Action::primary("start"), Action::danger("abort")]);
+            .wait_user(vec![Action::take_off("start"), Action::danger("abort")]);
     }
 
     fn tick(&mut self, cx: &mut Cx) {
@@ -213,6 +250,12 @@ impl Step for Verify {
                 if cx.now.saturating_sub(since) >= HOVER_MS {
                     self.leg_yaw = cx.fc.attitude.map(|(a, _)| a[2]).unwrap_or(0.0);
                     self.hop.leg = Leg::Idle;
+                    // ArduPlane takes no velocity setpoints: its hover is all
+                    // there is to compare.
+                    if plane_part(cx) {
+                        self.after_hover(cx);
+                        return;
+                    }
                     self.phase = Phase::Leg {
                         i: 0,
                         since: cx.now,
@@ -226,10 +269,7 @@ impl Step for Verify {
                 let ve = BOX_SPEED * (f * s + r * c);
                 cx.out.velocity(vn, ve, 0.0, self.leg_yaw);
                 self.box_acc.sample(cx.fc, cx.now);
-                if let Some((l, _)) = cx.fc.local {
-                    let along = (l[3] * vn + l[4] * ve) / BOX_SPEED;
-                    self.peaks[i] = self.peaks[i].max(along);
-                }
+                self.note_peak(cx, i);
                 self.core.progress = Some(0.2 + 0.15 * i as f32);
                 if cx.now.saturating_sub(since) >= BOX_LEG_MS {
                     self.phase = Phase::Brake { i, since: cx.now };
@@ -238,12 +278,7 @@ impl Step for Verify {
             Phase::Brake { i, since } => {
                 cx.out.velocity(0.0, 0.0, 0.0, self.leg_yaw);
                 self.box_acc.sample(cx.fc, cx.now);
-                if let Some((l, _)) = cx.fc.local {
-                    let (f, r) = LEGS[i];
-                    let (s, c) = self.leg_yaw.sin_cos();
-                    let along = l[3] * (f * c - r * s) + l[4] * (f * s + r * c);
-                    self.peaks[i] = self.peaks[i].max(along);
-                }
+                self.note_peak(cx, i);
                 if cx.now.saturating_sub(since) >= BOX_BRAKE_MS {
                     if i + 1 < LEGS.len() {
                         self.phase = Phase::Leg {
@@ -251,27 +286,7 @@ impl Step for Verify {
                             since: cx.now,
                         };
                     } else {
-                        let hover = self.hover.att_err_rms();
-                        let boxe = self.box_acc.att_err_rms();
-                        let os: Vec<f32> = self
-                            .peaks
-                            .iter()
-                            .map(|p| (overshoot(*p, BOX_SPEED) * 100.0).round() / 100.0)
-                            .collect();
-                        self.result
-                            .insert("hover_att_err_rms_deg".into(), json!(hover));
-                        self.result
-                            .insert("box_att_err_rms_deg".into(), json!(boxe));
-                        self.result.insert("box_overshoot".into(), json!(os));
-                        if let (Some(h), Some(b)) = (hover, cx.data.baseline_att_err_deg) {
-                            let c = compare(h, b);
-                            self.result
-                                .insert("copter_worse".into(), json!([c[0].2, c[1].2]));
-                            self.result
-                                .insert("baseline_att_err_rms_deg".into(), json!(b));
-                        }
-                        self.hop.land(cx);
-                        self.phase = Phase::Land;
+                        self.after_hover(cx);
                     }
                 }
             }
@@ -404,7 +419,9 @@ impl Step for Verify {
                 self.core.phase_key = None;
                 self.core.running();
                 self.core.actions = vec![Action::danger("abort")];
+                request_streams(cx.out);
                 if plane_part(cx) {
+                    self.on_wing = true;
                     self.to.start(cx);
                     self.phase = Phase::PlanePosition;
                 } else if copter_part(cx) {

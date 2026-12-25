@@ -202,15 +202,17 @@ impl Pilot {
         if !self.on_extnav(nav) {
             return None;
         }
-        let reason = match nav.health.as_deref()? {
-            "lost" => REASON_EXTNAV_LOST,
+        // Navigation names no health while it has none to vouch for: a set
+        // that flies on its position flies on nothing.
+        let reason = match nav.health.as_deref() {
+            None | Some("lost") => REASON_EXTNAV_LOST,
             _ if self.sigma_past_limit(nav) => {
                 return Some(
                     PositionUnverified::new(REASON_EXTNAV_DEGRADED)
                         .with_detail(Some(POSE_SIGMA_WIDE.to_owned())),
                 );
             }
-            "degraded" if degraded_reason_unverifies(nav.reason.as_deref()) => {
+            Some("degraded") if degraded_reason_unverifies(nav.reason.as_deref()) => {
                 REASON_EXTNAV_DEGRADED
             }
             _ => return None,
