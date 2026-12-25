@@ -1,49 +1,43 @@
 use super::*;
 
-fn run(seq: &[(Option<u64>, bool)]) -> Vec<Verdict> {
+/// Poll once per interval with `(path bytes, packets delivered this interval)`.
+fn run(seq: &[(Option<u64>, u64)]) -> Vec<Verdict> {
     let mut wd = StallWatchdog::new();
     let t0 = Instant::now();
+    let mut delivered = 0;
     seq.iter()
         .enumerate()
-        .map(|(i, (b, rx))| wd.observe(*b, *rx, t0 + POLL_INTERVAL * i as u32))
+        .map(|(i, (bytes, packets))| {
+            delivered += packets;
+            wd.observe(*bytes, delivered, t0 + POLL_INTERVAL * i as u32)
+        })
         .collect()
 }
 
 #[test]
-fn watchdog_restarts_on_stall_with_rx() {
-    // Grows once, then flat for 12 s with RX active.
-    let mut seq = vec![(Some(100), true), (Some(200), true)];
-    seq.extend(std::iter::repeat_n((Some(200), true), 6));
+fn a_flat_counter_while_video_is_delivered_restarts_the_server() {
+    // Grows once, then flat for 12 s with video arriving.
+    let mut seq = vec![(Some(100), 50), (Some(200), 50)];
+    seq.extend(std::iter::repeat_n((Some(200), 50), 6));
     let v = run(&seq);
     assert!(v[..7].iter().all(|v| *v == Verdict::Healthy));
     assert_eq!(v[7], Verdict::Restart);
 
-    // An unreachable API while RX flows is also a stall.
-    let mut seq = vec![(Some(5), true)];
-    seq.extend(std::iter::repeat_n((None, true), 6));
+    // An unreachable API while video flows is also a stall.
+    let mut seq = vec![(Some(5), 50)];
+    seq.extend(std::iter::repeat_n((None, 50), 6));
     assert_eq!(*run(&seq).last().unwrap(), Verdict::Restart);
 }
 
 #[test]
-fn idle_without_rx_no_restart() {
-    let seq: Vec<_> = std::iter::repeat_n((Some(0), false), 30).collect();
+fn a_flat_counter_with_nothing_delivered_is_idle() {
+    let seq: Vec<_> = std::iter::repeat_n((Some(0), 0), 30).collect();
     assert!(run(&seq).iter().all(|v| *v == Verdict::Healthy));
 
-    // RX idle partway resets the window.
-    let mut seq = vec![(Some(10), true)];
-    seq.extend(std::iter::repeat_n((Some(10), true), 4));
-    seq.push((Some(10), false));
-    seq.extend(std::iter::repeat_n((Some(10), true), 5));
+    // A poll with nothing delivered restarts the window.
+    let mut seq = vec![(Some(10), 50)];
+    seq.extend(std::iter::repeat_n((Some(10), 50), 4));
+    seq.push((Some(10), 0));
+    seq.extend(std::iter::repeat_n((Some(10), 50), 5));
     assert!(run(&seq).iter().all(|v| *v == Verdict::Healthy));
-}
-
-#[test]
-fn rx_active_reads_snapshot() {
-    let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("wfb-stats.json");
-    assert!(!rx_active(&p));
-    std::fs::write(&p, br#"{"packets_received": 0}"#).unwrap();
-    assert!(!rx_active(&p));
-    std::fs::write(&p, br#"{"packets_received": 42}"#).unwrap();
-    assert!(rx_active(&p));
 }

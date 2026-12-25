@@ -1,5 +1,7 @@
 //! Per-tick link measurement resolution.
 
+use crate::bitrate::LinkSample;
+
 /// Where this tick's link measurement came from.
 ///
 /// Surfaced on the snapshot so an operator can tell a rung chosen from a real
@@ -24,10 +26,13 @@ impl SampleSource {
 }
 
 /// One tick's resolved link measurement.
+#[derive(Debug, Clone, Copy)]
 pub struct ResolvedSample {
     pub loss_percent: f64,
     pub rssi_dbm: f64,
     pub snr_db: f64,
+    /// Payloads the receiver's FEC rebuilt, percent of those due.
+    pub recovered_percent: Option<f64>,
     pub source: SampleSource,
 }
 
@@ -35,6 +40,15 @@ impl ResolvedSample {
     /// Whether the ladders may act on this sample.
     pub fn has_sample(&self) -> bool {
         self.source != SampleSource::None
+    }
+
+    /// The measurement the bitrate ladder steps on, `None` without one.
+    pub fn link(&self) -> Option<LinkSample> {
+        self.has_sample().then_some(LinkSample {
+            loss_percent: self.loss_percent,
+            rssi_dbm: self.rssi_dbm,
+            recovered_percent: self.recovered_percent,
+        })
     }
 }
 
@@ -59,12 +73,14 @@ pub fn resolve_sample(
             loss_percent: p.loss_percent,
             rssi_dbm: p.rssi_dbm,
             snr_db: p.snr_db,
+            recovered_percent: p.recovered_percent,
             source: SampleSource::Peer,
         },
         _ => ResolvedSample {
             loss_percent: 0.0,
             rssi_dbm: -100.0,
             snr_db: 0.0,
+            recovered_percent: None,
             source: SampleSource::None,
         },
     }

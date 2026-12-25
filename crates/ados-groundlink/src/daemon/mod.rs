@@ -9,18 +9,16 @@
 //! started while the `/etc/ados/mesh/role` sentinel names another role exits
 //! cleanly without touching the adapter.
 //!
-//! Direct-role detail: per generation it spawns the data RX + both control
-//! planes, starts the video fan-out and the presence emit/listen loops as
-//! sub-services, and runs the stats reader, the valid-packet watchdog, and the
-//! stdout-silence zombie watchdog concurrently. When the data RX exits (or a
-//! watchdog terminates it), the generation ends and the loop respawns with a
-//! bounded backoff.
+//! Direct-role detail: per generation it spawns every slot's receivers and the
+//! ground transmitters, starts the video fan-out and the presence emit/listen
+//! loops as sub-services, and runs the stats readers, the valid-packet watchdog,
+//! and the stdout-silence zombie watchdog concurrently. A receiver that dies is
+//! respawned in place; when the primary video receiver cannot be kept up (or a
+//! watchdog terminates it), the generation ends and the loop respawns after a
+//! fixed wait.
 //!
-//! Adapter detection for the direct receive plane takes the already-prepared
-//! interface from config; the relay/receiver roles run the shared radio
-//! selector themselves (adapter detect + monitor mode) before spawning their
-//! forwarder/aggregator. The rx-key pairing gate and regulatory-domain/tx-power
-//! application stay where they were.
+//! Every role resolves its adapters and brings them up through the same
+//! regulatory gate, monitor mode, TX power and rendezvous channel.
 
 mod direct;
 mod generation;
@@ -44,10 +42,10 @@ use anyhow::Result;
 use tokio::sync::Mutex;
 
 use ados_radio::config::WfbConfig;
-use ados_radio::link_quality::LinkStats;
 
 use crate::wfb_rx::{
-    self, DataRxHandle, GroundBackend, SharedValidCounter, SlotReceivers, SystemClock, WfbRxManager,
+    self, DataRxHandle, FleetReceivers, GroundBackend, ServedDrone, SharedValidCounter, SlotLinks,
+    StatsContext, SystemClock,
 };
 use crate::{
     fanout, presence, FleetRegistry, GsPresenceCache, FLEET_RECONCILE_INTERVAL, FLEET_REGISTRY_PATH,

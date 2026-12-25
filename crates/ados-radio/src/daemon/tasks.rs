@@ -104,8 +104,9 @@ impl GroupTasks {
         let recvq_cancel = cancel.clone();
         let recvq_counters = g.counters.clone();
         let recvq_stats = data_stats.clone();
+        let recvq_queue = svc.ladder.video_queue.clone();
         let watchdog2 = tokio::spawn(async move {
-            video_recvq_watchdog(recvq_stats, recvq_counters, recvq_cancel).await
+            video_recvq_watchdog(recvq_stats, recvq_queue, recvq_counters, recvq_cancel).await
         });
 
         // Auxiliary application-stream liveness watchdog. Idles while the aux pair
@@ -157,27 +158,28 @@ impl GroupTasks {
             }
         });
 
-        // Adaptive bitrate / FEC / MCS controller. Off by default (it only
-        // refreshes the snapshot when disabled); when enabled it retunes the data
-        // plane's FEC and modulation on the running transmitter through the
-        // wfb_tx management socket, and publishes the rung's bitrate to the video
-        // encoder as a ceiling. It never ends on its own, so it is not part of
-        // the respawn-trigger select arm — it's aborted alongside the other
-        // siblings on respawn/shutdown.
+        // Adaptive bitrate / FEC / MCS controller, on the rung the ladder was on
+        // when the previous group died. Unarmed (the operator's manual tier) it only
+        // refreshes the snapshot; armed it retunes the data plane's FEC and
+        // modulation on the running transmitter through the wfb_tx management
+        // socket, and publishes the rung's bitrate to the video encoder as a
+        // ceiling. It never ends on its own, so it is not part of the
+        // respawn-trigger select arm — it's aborted alongside the other siblings
+        // on respawn/shutdown.
         let bc_cancel = cancel.clone();
         let bc_proc = g.proc.clone();
         let bc_snapshot = svc.bitrate_snapshot.clone();
-        let bc_enabled = svc.adaptive_enabled.clone();
+        let bc_ladder = svc.ladder.clone();
         // The ladder's top-rung cap and the rung wfb_tx was actually spawned on,
         // so the ladder starts believing reality rather than its own default.
         let bc_mcs_cap = svc.cfg.adaptive_mcs_max;
         let bc_mcs_start = g.spawn_cfg.mcs_index;
         // The watchdog counters carry the transmit-queue congestion flag, which
-        // drives the bitrate ladder whenever the receiving peer's link report
-        // is missing or stale.
+        // the bitrate ladder counts as a bad sample whatever the receiving peer
+        // reports.
         let bc_counters = g.counters.clone();
         let bitrate_ctrl = tokio::spawn(async move {
-            BitrateController::new(bc_enabled, bc_mcs_cap, bc_mcs_start)
+            BitrateController::new(bc_ladder, bc_mcs_cap, bc_mcs_start)
                 .run(bc_proc, bc_snapshot, bc_counters, bc_cancel)
                 .await;
         });
@@ -190,7 +192,7 @@ impl GroupTasks {
         // every respawn, the same lifecycle as the heartbeat + watchdogs).
         let cmd_state = CmdState {
             proc: g.proc.clone(),
-            adaptive_enabled: svc.adaptive_enabled.clone(),
+            adaptive_enabled: svc.ladder.enabled.clone(),
             tx_power: svc.tx_power.clone(),
             unrestricted: svc.unrestricted,
         };

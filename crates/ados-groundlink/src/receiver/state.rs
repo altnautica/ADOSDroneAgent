@@ -5,6 +5,8 @@ impl Default for ReceiverState {
         Self {
             role: "receiver".to_string(),
             drone_iface: String::new(),
+            channel: None,
+            local_fragments: None,
             listen_port: 5800,
             accept_local_nic: true,
             mesh_iface: "bat0".to_string(),
@@ -19,6 +21,13 @@ impl Default for ReceiverState {
 }
 
 impl ReceiverState {
+    /// Mark the aggregator down. Its output rate goes with it: nothing leaves
+    /// a stopped aggregator, and the last rate would read as live.
+    pub(super) fn set_down(&mut self) {
+        self.up = false;
+        self.output_kbps = 0;
+    }
+
     /// Atomically write the state to `wfb-receiver.json` (Contract-E path). The
     /// run-dir path resolves via `run_path` (honouring the `ADOS_RUN_DIR`
     /// override); the write itself is delegated to `write_to` so tests can target

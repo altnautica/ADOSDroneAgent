@@ -36,6 +36,7 @@ mod execute;
 mod keyed;
 mod presence;
 mod radio;
+mod reactive;
 mod sidecars;
 
 /// The attribute an implementation of [`ControlPlane`] / [`HopRadio`] needs.
@@ -49,6 +50,7 @@ use presence::*;
 pub(crate) use presence::{emit_presence_beacons, proof_only_listener};
 pub use radio::{ControlPlane, HopRadio};
 use radio::{LiveRadio, LoopbackControl};
+use reactive::InterferenceWatch;
 pub(crate) use sidecars::write_hop_key_unavailable;
 use sidecars::*;
 
@@ -61,28 +63,6 @@ use sidecars::*;
 /// already required a non-stale peer, which is always fresher than the skip
 /// window, so every tick hit the skip and the periodic hop never executed.
 pub(crate) const PEER_FRESH_SKIP_SECS: f64 = 12.0;
-
-/// Decide whether a reactive hop should fire from the live link stats.
-///
-/// `cooldown_allowed` is `HopState::reactive_allowed()` (link established + the
-/// 30 s reactive cooldown met). A reactive hop fires only on REAL data: the
-/// stats RX must have produced a non-empty timestamp AND a non-zero packet
-/// count, because the default `LinkStats` (rssi -100, 0 packets, empty
-/// timestamp) would otherwise trip the RSSI threshold and hop every cycle on a
-/// drone-only rig that never runs the stats RX (no rx.key). With real data, a
-/// hop fires when loss or RSSI crosses its configured threshold.
-pub(crate) fn reactive_should_fire(
-    cooldown_allowed: bool,
-    link: &LinkStats,
-    loss_threshold_percent: f64,
-    rssi_threshold_dbm: f64,
-) -> bool {
-    if !cooldown_allowed {
-        return false;
-    }
-    let has_real = !link.timestamp.is_empty() && link.packets_received > 0;
-    has_real && (link.loss_percent > loss_threshold_percent || link.rssi_dbm < rssi_threshold_dbm)
-}
 
 /// Decide an operator-initiated manual hop request's verdict. Pure (no I/O), so
 /// every rejection path is unit-testable without standing up the supervisor.
@@ -244,12 +224,12 @@ pub async fn run_hop_loop<R: HopRadio>(
     // answered a manual hop again.
     let mut children = tokio::task::JoinSet::new();
     // Acked target channels flow from the listener to the hop loop.
-    let (ack_tx, mut ack_rx) = tokio::sync::mpsc::channel::<u8>(8);
+    let (ack_tx, ack_rx) = tokio::sync::mpsc::channel::<u8>(8);
     children.spawn(listen_return(
         radio.clone(),
         ack_port,
         pair_key,
-        device_id,
+        device_id.clone(),
         state.clone(),
         rx_proof,
         proof_reference,
@@ -289,6 +269,25 @@ pub async fn run_hop_loop<R: HopRadio>(
     let hop_period_secs = (cfg.hop_period_seconds as u64).max(HOP_PERIOD_FLOOR_SECS);
     let mut hop_tick = tokio::time::interval(Duration::from_secs(hop_period_secs));
     let mut stale_tick = tokio::time::interval(Duration::from_secs(5));
+    // The receivers report once a second.
+    let mut sample_tick = tokio::time::interval(Duration::from_secs(1));
+    for tick in [&mut stale_tick, &mut sample_tick] {
+        // A hop takes seconds; the ticks it held up are not owed.
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    }
+    let mut interference = InterferenceWatch::new(
+        cfg.hop_loss_threshold_percent as f64,
+        cfg.hop_rssi_threshold_dbm as f64,
+    );
+    let mut hopper = Hopper {
+        radio: radio.clone(),
+        state: state.clone(),
+        ack_rx,
+        pair_key,
+        device_id,
+        restart_count,
+        arrival: tokio::task::JoinSet::new(),
+    };
 
     loop {
         // `biased`: the arms are polled in this fixed order, so one sequence of
@@ -297,6 +296,19 @@ pub async fn run_hop_loop<R: HopRadio>(
         // the fixed order starves none.
         tokio::select! {
             biased;
+            // The uplink's own reception: every interval that decoded is the
+            // peer heard on this channel, and one sample of the channel.
+            _ = sample_tick.tick() => {
+                let now = tokio::time::Instant::now().into_std();
+                let heard = interference.observe(&*link.lock().await, now);
+                if heard {
+                    state.lock().await.on_peer_heard();
+                }
+                if caps.keyed_active() {
+                    // These samples span many channels.
+                    interference.clear();
+                }
+            }
             _ = hop_tick.tick() => {
                 // Keyed hopping owns the channel while it runs.
                 if caps.keyed_active() {
@@ -337,11 +349,7 @@ pub async fn run_hop_loop<R: HopRadio>(
                 if target == cur {
                     continue;
                 }
-                try_execute_hop(
-                    &*radio, &state, &mut ack_rx, &pair_key,
-                    target, HopTrigger::Periodic, "periodic", &restart_count,
-                )
-                .await;
+                hopper.hop(target, HopTrigger::Periodic).await;
             }
             // Reactive trigger + peer-stale return-to-home (every 5 s).
             _ = stale_tick.tick() => {
@@ -350,52 +358,28 @@ pub async fn run_hop_loop<R: HopRadio>(
                 if radio.bind_active() || caps.keyed_active() {
                     continue;
                 }
-                // Reactive: the live link crossed a loss/RSSI threshold. Gated on
-                // REAL data (timestamp + packets) so default stats never trip it.
-                let do_reactive = {
-                    let cooldown_allowed = state.lock().await.reactive_allowed();
-                    let l = link.lock().await;
-                    reactive_should_fire(
-                        cooldown_allowed,
-                        &l,
-                        cfg.hop_loss_threshold_percent as f64,
-                        cfg.hop_rssi_threshold_dbm as f64,
-                    )
-                };
-                if do_reactive {
+                // Reactive: the channel is interfered with, and the last attempt
+                // is long enough ago.
+                let now = tokio::time::Instant::now().into_std();
+                if interference.hop_due(now) && state.lock().await.reactive_allowed() {
                     let cur = state.lock().await.channel;
                     let target = radio.pick_hop_target(cur, enabled_opt).await;
                     radio.restore_monitor_if_needed(cur).await;
-                    if target != cur {
+                    if target == cur {
+                        // The scan alone cost seconds of video: it waits out the
+                        // cooldown too.
+                        state.lock().await.start_cooldown();
+                    } else {
                         tracing::info!(target, "hop_reactive_trigger");
-                        try_execute_hop(
-                            &*radio, &state, &mut ack_rx, &pair_key,
-                            target, HopTrigger::Reactive, "reactive", &restart_count,
-                        )
-                        .await;
+                        hopper.hop(target, HopTrigger::Reactive).await;
                     }
+                    interference.clear();
                 }
 
-                let (return_home, home) = {
-                    let s = state.lock().await;
-                    (s.should_return_home(), s.home_channel)
-                };
                 // Re-read the sentinel: the reactive hop above can take seconds,
                 // and a bind that opened meanwhile owns the adapter.
-                if return_home && !radio.bind_active() {
-                    tracing::info!(home, "hop_return_home");
-                    // Always attempt the channel set AND the respawn (never leave
-                    // the radio group dead), but a silent `iw set channel` failure
-                    // makes the recorded outcome false: respawning the radio on
-                    // the wrong channel is not a successful return home.
-                    let channel_ok = radio.set_channel(home).await;
-                    let spawn_ok = radio.respawn_group().await;
-                    if spawn_ok {
-                        restart_count.fetch_add(1, Ordering::Relaxed);
-                    } else {
-                        tracing::warn!("return_home_restart_failed");
-                    }
-                    state.lock().await.record_return_home(channel_ok && spawn_ok);
+                if state.lock().await.should_return_home() && !radio.bind_active() {
+                    hopper.return_home().await;
                 }
 
                 // Keep the shared operating channel in sync with the hop state's
@@ -446,14 +430,10 @@ pub async fn run_hop_loop<R: HopRadio>(
                 let _ = req.reply.send(verdict);
                 if accepted {
                     tracing::info!(target, "hop_manual_trigger");
-                    // Re-assert monitor + retune is folded into try_execute_hop's
+                    // Re-assert monitor + retune is folded into the hopper's
                     // set_channel; the manual path uses the SAME announce + ACK +
                     // dwell-sync as the periodic/reactive paths (never bypassed).
-                    try_execute_hop(
-                        &*radio, &state, &mut ack_rx, &pair_key,
-                        target, HopTrigger::Manual, "manual", &restart_count,
-                    )
-                    .await;
+                    hopper.hop(target, HopTrigger::Manual).await;
                     operating_channel.store(state.lock().await.channel as u64, Ordering::Relaxed);
                 }
             }

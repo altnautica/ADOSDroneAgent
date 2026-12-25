@@ -92,6 +92,9 @@ pub struct McsRung {
     pub required_snr_db: f64,
 }
 
+/// 802.11n one-stream PHY rate of each MCS index at 20 MHz, long GI, in Mbps.
+const HT20_MBPS: [f64; 8] = [6.5, 13.0, 19.5, 26.0, 39.0, 52.0, 58.5, 65.0];
+
 /// The ladder, ascending. `min_snr_db` on the floor rung is negative infinity:
 /// there is nothing below MCS 1 to fall to, so it accepts any measurement
 /// including the pre-measurement 0.0 sentinel.
@@ -99,31 +102,31 @@ pub const MCS_LADDER: [McsRung; 5] = [
     McsRung {
         mcs_index: 1,
         min_snr_db: f64::NEG_INFINITY,
-        phy_mbps: 13.0,
+        phy_mbps: HT20_MBPS[1],
         required_snr_db: 5.0,
     },
     McsRung {
         mcs_index: 2,
         min_snr_db: 15.0,
-        phy_mbps: 19.5,
+        phy_mbps: HT20_MBPS[2],
         required_snr_db: 9.0,
     },
     McsRung {
         mcs_index: 3,
         min_snr_db: 21.0,
-        phy_mbps: 26.0,
+        phy_mbps: HT20_MBPS[3],
         required_snr_db: 11.0,
     },
     McsRung {
         mcs_index: 4,
         min_snr_db: 24.0,
-        phy_mbps: 39.0,
+        phy_mbps: HT20_MBPS[4],
         required_snr_db: 15.0,
     },
     McsRung {
         mcs_index: 5,
         min_snr_db: 30.0,
-        phy_mbps: 52.0,
+        phy_mbps: HT20_MBPS[5],
         required_snr_db: 18.0,
     },
 ];
@@ -179,8 +182,9 @@ pub fn snr_offset_db(phy: &LinkPhy) -> f64 {
     width - if phy.ldpc { LDPC_SNR_GAIN_DB } else { 0.0 }
 }
 
-/// A rung's PHY rate on `phy`: the 20 MHz figure scaled by data subcarriers
-/// (108/52 at 40 MHz) or by the narrower clock (1/2 at 10, 1/4 at 5 MHz).
+/// An MCS index's PHY rate on `phy`: the 20 MHz figure scaled by data
+/// subcarriers (108/52 at 40 MHz) or by the narrower clock (1/2 at 10, 1/4 at
+/// 5 MHz). `None` above MCS 7.
 pub fn phy_mbps(mcs_index: u8, phy: &LinkPhy) -> Option<f64> {
     let (num, den) = match phy.width_mhz {
         5 => (1.0, 4.0),
@@ -188,7 +192,9 @@ pub fn phy_mbps(mcs_index: u8, phy: &LinkPhy) -> Option<f64> {
         40 => (108.0, 52.0),
         _ => (1.0, 1.0),
     };
-    rung(mcs_index).map(|r| r.phy_mbps * num / den)
+    HT20_MBPS
+        .get(usize::from(mcs_index))
+        .map(|mbps| mbps * num / den)
 }
 
 /// [`rung_for_snr`] with every threshold moved by [`snr_offset_db`].

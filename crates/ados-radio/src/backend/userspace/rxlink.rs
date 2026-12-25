@@ -37,6 +37,7 @@ impl RxLink {
             fec_recovered: d(now.fec_recovered, p.fec_recovered),
             lost: d(now.packets_lost, p.packets_lost),
             bad: d(now.packets_bad, p.packets_bad),
+            outgoing: d(now.packets_outgoing, p.packets_outgoing),
             bytes_out: d(now.bytes_outgoing, p.bytes_outgoing),
         };
         let signal = interval_signal(&p.antennas, &now.antennas, self.phy);

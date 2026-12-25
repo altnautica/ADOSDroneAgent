@@ -130,15 +130,15 @@ pub(super) async fn wait_for_slot_change<R: Fn() -> u8>(
 }
 
 /// The default ground-station fan-out wiring: listen on the hero's video egress,
-/// forward to the mediamtx ingest and the LCD tap, all on localhost.
+/// forward to the media ingest and the LCD tap, all on localhost.
 /// `fallback_slot` is the generation's primary, served whenever no live hero
 /// selection is published. `counters` is the shared handle the stats reader also
 /// holds so the sidecar surfaces the forwarded/drop totals.
 ///
-/// The two downstream ports are single-stream surfaces (one mediamtx ingest, one
+/// The two downstream ports are single-stream surfaces (one media ingest, one
 /// LCD tap), so exactly one slot is fanned out at a time: the operator's hero.
 /// Apart from the receive chain's primary, only the hero slot's video receiver
-/// runs (see `wfb_rx::SlotReceivers`), and nothing reads any slot's video port
+/// runs (see `wfb_rx::receivers`), and nothing reads any slot's video port
 /// but this one: another drone's video is not served by this ground station
 /// until it is made the hero. That is what makes serving the
 /// RIGHT slot here the whole of what the operator sees, and why the fleet
@@ -150,7 +150,7 @@ pub async fn run_default_fanout(
     let hero_path = PathBuf::from(crate::fleet_hero::hero_path());
     let registry_path = PathBuf::from(crate::fleet::FLEET_REGISTRY_PATH);
     let targets = [
-        (std::net::Ipv4Addr::LOCALHOST, MEDIAMTX_PORT).into(),
+        (std::net::Ipv4Addr::LOCALHOST, INGEST_PORT).into(),
         (std::net::Ipv4Addr::LOCALHOST, LCD_PORT).into(),
     ];
     run_repointing_fanout(

@@ -18,7 +18,9 @@ use std::sync::Arc;
 use ados_proc::logcap::cap_log;
 use ados_proc::{GroupChild, Spec, StderrMode, StdoutMode};
 
-use crate::config::WfbConfig;
+use crate::config::{WfbConfig, CONTROL_MCS};
+use crate::session_epoch::{KeyEpochs, PlaneEpochs};
+use crate::video_queue::VideoQueue;
 
 mod args;
 mod aux_plane;
@@ -57,6 +59,8 @@ const AUX_RX_LOG: &str = "wfb-drone-aux-rx.log";
 #[derive(Debug, Default)]
 pub struct TxPlaneCounters {
     lines: AtomicU64,
+    packets_in: AtomicU64,
+    packets_dropped: AtomicU64,
     bytes_in: AtomicU64,
     bytes_injected: AtomicU64,
 }
@@ -67,6 +71,11 @@ pub struct TxPlaneTotals {
     /// Stats lines printed. `wfb_tx` prints one every second from the top of its
     /// poll loop whether or not traffic moved, so this proves the loop turns.
     pub lines: u64,
+    /// Datagrams offered on the plane's UDP ingress, dropped ones included.
+    pub packets_in: u64,
+    /// Packets the transmitter dropped: its ingress queue overflowed, or the
+    /// radio did not take them.
+    pub packets_dropped: u64,
     /// Bytes read off the plane's UDP ingress.
     pub bytes_in: u64,
     /// Bytes successfully injected onto the radio.
@@ -110,6 +119,15 @@ pub async fn cap_plane_logs() {
 /// to the `-p` value [`data_tx_args`] pushes, or a live retune would be sent to
 /// the wrong transmitter.
 const DATA_RADIO_PORT: u8 = 0;
+/// The radio ports of the two uplink receivers ([`rx_control_args`],
+/// [`aux_rx_args`]).
+const CONTROL_RADIO_PORT: u8 = 1;
+const AUX_RX_RADIO_PORT: u8 = 3;
+
+/// The session epochs of the control uplink receiver on `link_id`.
+fn control_uplink_epochs(key_path: &Path, link_id: u32) -> PlaneEpochs {
+    KeyEpochs::for_key(key_path).plane(link_id, CONTROL_RADIO_PORT)
+}
 
 /// Tally of how the live data-plane retunes were applied.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -191,6 +209,8 @@ pub struct RadioProcesses {
     data_fec_k: u8,
     data_fec_n: u8,
     data_mcs_index: u8,
+    /// Sizes the data plane's ingress queue at every spawn.
+    video_queue: VideoQueue,
     /// Which path the live data-plane retunes took (management socket vs
     /// respawn). Reported through the heartbeat: a rig whose `respawn` counter
     /// grows is a rig where `-C` never reached the transmitter, and every tier

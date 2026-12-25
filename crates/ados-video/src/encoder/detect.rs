@@ -146,9 +146,11 @@ pub fn encoder_label(kind: EncoderKind, cmd: &[String]) -> String {
 
 /// Whether [`encoder_label`] names a hardware encoder. Published as its own
 /// sidecar field so no consumer has to sniff the label string to find out that
-/// a node is burning its CPU on the software fallback.
-pub fn encoder_is_hardware(label: &str) -> bool {
-    label == "rpicam-vid"
+/// a node is burning its CPU on the software fallback. `rpicam-vid` is one only
+/// where the board has an encode block: on Pi-5-class silicon (`pi5_class`) it
+/// runs x264.
+pub fn encoder_is_hardware(label: &str, pi5_class: bool) -> bool {
+    (label == "rpicam-vid" && !pi5_class)
         || label.contains("v4l2m2m")
         || label.contains("mpp")
         || label.contains("omxh264videoenc")

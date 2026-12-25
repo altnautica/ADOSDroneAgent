@@ -20,6 +20,9 @@ use crate::{mesh, receiver, relay};
 /// check on top.
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(5);
 
+/// How long a relay or receiver loop gets to wind down after a stop signal.
+const ROLE_STOP_BUDGET: Duration = Duration::from_secs(10);
+
 /// The run role the service dispatches on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Role {
@@ -265,7 +268,7 @@ async fn run_relay_or_receiver(
     let snap = mesh::MeshSnapshot::new(role_label, &mesh_cfg.bat_iface, &mesh_cfg.carrier);
     tokio::spawn(mesh::run_poll_loop(snap, Some(ingest.clone())));
 
-    let role_task = {
+    let mut role_task = {
         let shutdown = shutdown.clone();
         let ingest = Some(ingest.clone());
         tokio::spawn(async move {
@@ -277,12 +280,15 @@ async fn run_relay_or_receiver(
         })
     };
     tokio::select! {
-        _ = role_task => {}
+        _ = &mut role_task => {}
         signal = stop.recv() => {
             tracing::info!(signal, "stop signal received");
             shutdown.trigger();
+            // The loop stops its children, writes its down state and hands the
+            // adapters back to the kernel; past this the exit kills the rest.
+            if tokio::time::timeout(ROLE_STOP_BUDGET, &mut role_task).await.is_err() {
+                tracing::warn!("role_loop_did_not_stop_in_time");
+            }
         }
     }
-    // Give the loop a moment to flush its down-state on signal-triggered exit.
-    tokio::time::sleep(Duration::from_millis(200)).await;
 }

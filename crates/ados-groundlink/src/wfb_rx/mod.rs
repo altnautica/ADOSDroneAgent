@@ -12,10 +12,10 @@
 //!
 //! Per slot S (`link_id(fleet_id, S)`):
 //!   - **data RX** `wfb_rx -p 0 -i <link> -c 127.0.0.1 -u <VIDEO_RX_PORT_BASE+S>
-//!     -K <rx.key> -l 1000 <iface>` decodes the FEC video stream. Only the
-//!     PRIMARY slot's instance pipes stdout: its per-second `PKT`/`RX_ANT`
-//!     stats lines drive the link monitor and its liveness anchors the
-//!     generation.
+//!     -K <rx.key> -l 1000 <iface>` decodes the FEC video stream. It
+//!     runs for the served slot, whose per-second `PKT`/`RX_ANT` stats lines
+//!     are the published link, and for the primary slot, whose liveness
+//!     anchors the generation.
 //!   - **rx control** `wfb_rx -p 1 -i <link> -c 127.0.0.1 -u
 //!     <CONTROL_RX_PORT_BASE+S> …` decodes inbound HopAnnounce/Presence frames
 //!     onto the port the presence listener binds for that slot.
@@ -28,7 +28,7 @@
 //!
 //! Ground-station transmit, once per fleet (`link_id(fleet_id, 0)`):
 //!   - **tx control** `wfb_tx -p 1 -i <link> -u 5810 -K <rx.key> -k 1 -n 2
-//!     -B 20 -M <mcs> <iface>` transmits HopAck/Presence back over the air from
+//!     -B 20 -M <control mcs> <iface>` transmits HopAck/Presence back over the air from
 //!     the loopback ingress 5810.
 //!   - **aux TX** `wfb_tx -p 3 -i <link> -u 5602 …` carries the uplink half of
 //!     the aux pair.
@@ -44,21 +44,24 @@
 //! Every child runs as an `ados_proc::GroupChild` (its own process group,
 //! killed as a group on teardown or drop), so the orphan-child bug class is
 //! structurally impossible here; the GS-specific arg sets live in `args`.
-//! The run loop wires the stats
-//! stream into the valid-packet watchdog (its counter/presence/acquirer seams)
+//! A receiver that dies is respawned alone (`receivers`). The run loop wires
+//! the stats streams into the valid-packet watchdog (its counter/presence/acquirer seams)
 //! and the acquirer, writes the ground `wfb-stats.json` sidecar, and runs the
 //! stdout-silence zombie watchdog.
 //!
 //! Module layout:
-//! - `args`: the receive-chain arg builders, ports, lifecycle-state strings,
-//!   `DEFAULT_REG_DOMAIN`, and the shared rx-key path.
+//! - `args`: the receive-chain arg builders, ports, `DEFAULT_REG_DOMAIN`, and
+//!   the shared rx-key path.
 //! - `seams`: the shared counter / channel setters / clock / data-RX handle
 //!   that implement the watchdog + acquirer seams, plus the live-channel read.
 //! - `stats`: `build_gs_stats` + the reg-blocked sidecar writer.
 //! - `adapter_stats`: the per-adapter receive counters and the diversity block.
+//! - `links`: the measured link of every slot, and which slot is served.
 //! - `loops`: the stdout stats reader + the stdout-silence zombie watchdog.
 //! - `prepare`: interface bring-up on every WFB adapter.
-//! - `spawn`: the primary chain + per-slot receiver spawns.
+//! - `receivers`: the per-slot receivers, supervised one by one.
+//! - `spawn`: how each receiver and transmitter process is started.
+//! - `ground_tx`: the ground transmitters, started and stopped as one.
 //! - `backend`: the radio backend seam the receive loop drives (bring-up,
 //!   retune, plane counters, shutdown) over this manager.
 //! - this module root: the `WfbRxManager` (config + resolved adapters +
@@ -82,9 +85,12 @@ use crate::watchdog::{Clock, FileLockedChannelHint, LockedChannelHint, ValidPack
 pub mod adapter_stats;
 pub mod args;
 pub mod backend;
+mod ground_tx;
+pub mod links;
 pub mod loops;
 mod prepare;
 pub mod radio;
+pub mod receivers;
 pub mod seams;
 mod spawn;
 pub mod stats;
@@ -93,17 +99,19 @@ pub use adapter_stats::AdapterStatsTracker;
 pub use args::{
     aux_rx_port, control_rx_port, data_rx_args, gs_aux_rx_args, gs_aux_tx_args, gs_rx_control_args,
     gs_tx_control_args, video_rx_port, AUX_TX_PORT, DEFAULT_REG_DOMAIN, RX_HEALTH_POLL_INTERVAL_S,
-    STATE_ACTIVE, STATE_BLOCKED_UNPAIRED, STATE_NO_ADAPTER, STATE_NO_INJECTION, STATE_REG_BLOCKED,
-    STATE_SEARCHING, TX_CONTROL_PORT,
+    TX_CONTROL_PORT,
 };
 pub use backend::{select_ground_backend, DirectGroundBackend, GroundBackend, GroundPlanes};
-pub use loops::{stats_reader_loop, zombie_watchdog};
+pub use ground_tx::{GroundTx, TxStdout};
+pub use links::{ServedDrone, SlotLinks};
+pub use loops::{stats_reader_loop, zombie_watchdog, StatsContext};
 pub use radio::{GroundRadio, IfaceBringUp, KernelRadio, Program};
+pub use receivers::FleetReceivers;
 pub use seams::{
     DataRxHandle, GroupChannelSetter, IwChannelSetter, RadioGroup, SharedValidCounter, SystemClock,
 };
+pub use spawn::ground_epochs;
 pub(crate) use spawn::spawn_wfb;
-pub use spawn::{GroundTx, PrimaryChain, ProvisionalReceivers, SlotReceivers, TxStdout};
 pub use stats::{
     build_gs_stats, write_blocked_unpaired_sidecar, write_no_adapter_sidecar,
     write_no_injection_sidecar, write_reg_blocked_sidecar, GsAdapterInfo, GsChannelTruth,
@@ -372,143 +380,4 @@ pub fn default_hint() -> Arc<dyn LockedChannelHint> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn manager_enabled_channels_default_empty() {
-        // Until prepare_interfaces runs, the permitted set is empty (the acquirer
-        // reads empty as "do not restrict").
-        let m = WfbRxManager::new(WfbConfig::default());
-        assert!(m.enabled_channels().is_empty());
-    }
-
-    /// The receiver tunes the channel the regulatory gate verified: a rendezvous
-    /// pin wins over the home channel, exactly as on the drone, so both rigs
-    /// meet where the gate looked.
-    #[test]
-    fn the_receiver_tunes_the_rendezvous_channel() {
-        let pinned = WfbConfig {
-            channel: 149,
-            rendezvous_channel: Some(153),
-            ..WfbConfig::default()
-        };
-        assert_eq!(WfbRxManager::new(pinned).channel(), 153);
-        let unpinned = WfbConfig {
-            channel: 157,
-            ..WfbConfig::default()
-        };
-        assert_eq!(WfbRxManager::new(unpinned).channel(), 157);
-    }
-
-    #[test]
-    fn an_empty_registry_still_yields_one_receivable_slot() {
-        // A freshly-imaged ground station has no registry. Returning the empty
-        // set would spawn ZERO receivers and leave the rig structurally deaf
-        // with nothing logged as wrong, so it falls back to the slot
-        // `FleetRegistry::allocate` issues first — where the first provisioned
-        // drone will be.
-        let slots = fleet_slots(&crate::fleet::FleetRegistry::default());
-        assert_eq!(slots, vec![FIRST_DRONE_SLOT]);
-
-        let mut registry = crate::fleet::FleetRegistry::default();
-        assert_eq!(registry.allocate("first-drone"), Some(FIRST_DRONE_SLOT));
-    }
-
-    #[test]
-    fn registered_slots_drive_the_receive_chain_in_ascending_order() {
-        // The lowest registered slot is the PRIMARY (its video RX anchors the
-        // generation), so the order is load-bearing, not cosmetic.
-        let mut registry = crate::fleet::FleetRegistry::default();
-        registry.allocate("drone-a").unwrap();
-        registry.allocate("drone-b").unwrap();
-        registry.allocate("drone-c").unwrap();
-        registry.release("drone-a");
-        // Slot 1 is free again, so the survivors are 2 and 3 and the primary
-        // stays 2 — never the provisional 1 with nobody registered on it. Slot 1
-        // is still heard, after them, for a drone bound with no issued slot.
-        assert_eq!(fleet_slots(&registry), vec![2, 3, FIRST_DRONE_SLOT]);
-    }
-
-    #[test]
-    fn the_provisional_slot_is_heard_beside_any_registry() {
-        // An auto-paired drone transmits on the first slot until the registry
-        // issues its own. A ground deaf to that slot could never decode its
-        // beacon, so it could never enrol it or tell it where to go.
-        for drones in 0..4usize {
-            let mut registry = crate::fleet::FleetRegistry::default();
-            for i in 0..drones {
-                registry.allocate(&format!("drone-{i:04}")).unwrap();
-            }
-            if drones > 0 {
-                registry.release("drone-0000");
-            }
-            let slots = fleet_slots(&registry);
-            assert!(slots.contains(&FIRST_DRONE_SLOT), "{drones}: {slots:?}");
-            let unique: std::collections::BTreeSet<u8> = slots.iter().copied().collect();
-            assert_eq!(unique.len(), slots.len(), "no slot twice: {slots:?}");
-        }
-        // A registry that holds slot 1 lists it once, as the primary.
-        let mut registry = crate::fleet::FleetRegistry::default();
-        registry.allocate("drone-a").unwrap();
-        registry.allocate("drone-b").unwrap();
-        assert_eq!(fleet_slots(&registry), vec![1, 2]);
-    }
-
-    #[test]
-    fn a_hop_counts_registered_drones_and_an_unregistered_sender() {
-        // The provisional listen slot is not an aircraft: a lone registered
-        // drone on slot 2 still has its hop followed.
-        let mut registry = crate::fleet::FleetRegistry::default();
-        registry.allocate("drone-a").unwrap();
-        registry.allocate("drone-b").unwrap();
-        registry.release("drone-a");
-        assert_eq!(hop_fleet_size(&registry, 2), 1);
-        // An unissued drone hopping from slot 1 beside it is a second aircraft:
-        // following it would strand the registered one.
-        assert_eq!(hop_fleet_size(&registry, FIRST_DRONE_SLOT), 2);
-        // The lone auto-paired drone of an empty registry is followed.
-        let empty = crate::fleet::FleetRegistry::default();
-        assert_eq!(hop_fleet_size(&empty, FIRST_DRONE_SLOT), 1);
-    }
-
-    #[test]
-    fn each_slot_decodes_to_its_own_three_ports() {
-        // A shared egress would cross two drones' lanes: N H.264 streams on one
-        // port is an undecodable mux, and one aux port would blend two vehicles'
-        // MAVLink into one ingest.
-        let mut seen = std::collections::BTreeSet::new();
-        for slot in 1..=ados_radio::config::FLEET_MAX_SLOTS {
-            assert!(seen.insert(video_rx_port(slot)));
-            assert!(seen.insert(aux_rx_port(slot)));
-            assert!(seen.insert(control_rx_port(slot)));
-        }
-        assert_eq!(seen.len(), ados_radio::config::FLEET_MAX_SLOTS as usize * 3);
-    }
-
-    #[test]
-    fn a_ground_off_the_default_fleet_also_serves_the_default_first_slot() {
-        use ados_radio::config::{link_id, DEFAULT_FLEET_ID, SLOT_GROUND};
-        // On the default fleet its own first slot and uplink are already the
-        // addresses an unaddressed drone uses: nothing extra runs.
-        assert_eq!(provisional_links(DEFAULT_FLEET_ID), None);
-        // On any other fleet the ground receives where that drone transmits
-        // and transmits where that drone's uplink receivers listen.
-        let links = provisional_links(7).expect("fleet 7 serves the default fleet too");
-        assert_eq!(links.drone, link_id(DEFAULT_FLEET_ID, FIRST_DRONE_SLOT));
-        assert_eq!(links.ground, link_id(DEFAULT_FLEET_ID, SLOT_GROUND));
-        assert_ne!(links.drone, link_id(7, FIRST_DRONE_SLOT));
-        assert_ne!(links.ground, link_id(7, SLOT_GROUND));
-        // Its frames decode onto ports of their own, never a slot's.
-        for slot in 0..=ados_radio::config::FLEET_MAX_SLOTS {
-            for port in [
-                video_rx_port(slot),
-                aux_rx_port(slot),
-                control_rx_port(slot),
-            ] {
-                assert_ne!(port, ados_radio::config::PROVISIONAL_AUX_RX_PORT);
-                assert_ne!(port, ados_radio::config::PROVISIONAL_CONTROL_RX_PORT);
-            }
-        }
-    }
-}
+mod tests;

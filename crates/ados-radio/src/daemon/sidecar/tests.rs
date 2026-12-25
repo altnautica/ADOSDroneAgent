@@ -1,12 +1,11 @@
 use super::*;
-use crate::reg_gate::STATE_REG_BLOCKED;
 
 /// Build a stats body over an injected link reading + bitrate snapshot,
 /// with everything else at its default. Only the loss provenance is under
 /// test here.
 fn stats_body(link: &LinkStats, bitrate: &BitrateSnapshot) -> serde_json::Value {
     build_stats_value(
-        "connected",
+        LinkState::Connected,
         &ChannelTruth::default(),
         &RegSnapshot::default(),
         5,
@@ -56,24 +55,6 @@ fn no_usable_sample_publishes_null_not_a_zero() {
 }
 
 #[test]
-fn reg_posture_default_is_unrestricted() {
-    let p = RegPosture::default();
-    assert_eq!(p.mode, "unrestricted");
-    assert!(p.pinned_region.is_none());
-}
-
-#[test]
-fn reg_posture_new_reflects_mode() {
-    let unrestricted = RegPosture::new(true, "US");
-    assert_eq!(unrestricted.mode, "unrestricted");
-    assert!(unrestricted.pinned_region.is_none());
-
-    let region = RegPosture::new(false, "DE");
-    assert_eq!(region.mode, "region");
-    assert_eq!(region.pinned_region.as_deref(), Some("DE"));
-}
-
-#[test]
 fn channel_truth_configured_reports_rendezvous_for_all_channels() {
     // Before the interface exists, the truth reports the rendezvous home for
     // actual/rendezvous/operating, with the link not proven and no tx.
@@ -83,6 +64,7 @@ fn channel_truth_configured_reports_rendezvous_for_all_channels() {
     assert_eq!(t.operating, 149);
     assert!(!t.locked);
     assert!(!t.rf_unverified);
+    assert!(t.hop_state.is_none());
 }
 
 // Serialize tests that mutate the process-global `ADOS_RUN_DIR` env var; the
@@ -109,6 +91,7 @@ fn sidecar_carries_truthful_channel_and_reg_fields() {
         operating: 157,
         locked: true,
         rf_unverified: false,
+        hop_state: Some("locked"),
     };
     let reg = RegSnapshot {
         domain: Some("US".to_string()),
@@ -117,7 +100,7 @@ fn sidecar_carries_truthful_channel_and_reg_fields() {
         ..RegSnapshot::default()
     };
     write_stats_sidecar(
-        "connected",
+        LinkState::Connected,
         &channels,
         &reg,
         5,
@@ -144,6 +127,7 @@ fn sidecar_carries_truthful_channel_and_reg_fields() {
     // channel_locked is the proof-derived value, not hardcoded true.
     assert_eq!(v["channel_locked"], true);
     assert_eq!(v["rf_unverified"], false);
+    assert_eq!(v["hop_state"], "locked");
     // No adapter record was passed, so no backend is claimed.
     assert_eq!(v["backend"], serde_json::Value::Null);
     // link_state mirrors the lifecycle state string. The default LinkStats
@@ -157,17 +141,14 @@ fn sidecar_carries_truthful_channel_and_reg_fields() {
     assert!(v["snr_db"].is_null());
     assert!(v["noise_dbm"].is_null());
     assert_eq!(v["packets_received"], 0);
-    // Default RegSnapshot posture: unrestricted with no pinned region. The
-    // cross-surface contract keys carry the honest operating-region state.
-    assert_eq!(v["regPosture"], "unrestricted");
-    assert!(v["pinnedRegion"].is_null());
-    assert_eq!(v["regVerified"], true);
+    // No posture was passed, so none is claimed.
+    assert!(v["reg_posture"].is_null());
 
     std::env::remove_var("ADOS_RUN_DIR");
 }
 
 #[test]
-fn sidecar_surfaces_pinned_region_posture() {
+fn sidecar_surfaces_the_regulatory_posture() {
     let _guard = SIDECAR_ENV_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     std::env::set_var("ADOS_RUN_DIR", dir.path());
@@ -176,10 +157,10 @@ fn sidecar_surfaces_pinned_region_posture() {
         domain: Some("DE".to_string()),
         verified: true,
         enabled_channels: vec![149],
-        posture: RegPosture::new(false, "DE"),
+        posture: Some(RegPosture::new("DE", true)),
     };
     write_stats_sidecar(
-        "connected",
+        LinkState::Connected,
         &ChannelTruth::configured(149),
         &reg,
         5,
@@ -193,9 +174,11 @@ fn sidecar_surfaces_pinned_region_posture() {
         None,
     );
     let v = read_sidecar(dir.path());
-    assert_eq!(v["regPosture"], "region");
-    assert_eq!(v["pinnedRegion"], "DE");
-    assert_eq!(v["regVerified"], true);
+    assert_eq!(
+        v["reg_posture"],
+        serde_json::json!({"mode": "region", "domain": "DE", "strict": true})
+    );
+    assert_eq!(v["reg_verified"], true);
 
     std::env::remove_var("ADOS_RUN_DIR");
 }
@@ -207,7 +190,7 @@ fn json_object_to_fields_round_trips_nulls_arrays_and_number_kinds() {
     // round-trip: null stays null, the channel array stays an array, an int
     // stays an int (not a float), and a negative reading keeps its sign.
     let body = serde_json::json!({
-        "pinnedRegion": serde_json::Value::Null,
+        "hop_state": serde_json::Value::Null,
         "enabled_channels": [149, 153, 157, 161, 165],
         "actual_channel": 161,
         "rssi_dbm": -53.0,
@@ -234,7 +217,7 @@ fn json_object_to_fields_round_trips_nulls_arrays_and_number_kinds() {
     let back = serde_json::to_value(decoded.detail).unwrap();
     assert_eq!(back, body);
     // The null channel must survive as a JSON null, not be dropped.
-    assert!(back["pinnedRegion"].is_null());
+    assert!(back["hop_state"].is_null());
     // The array round-trips as an array.
     assert_eq!(
         back["enabled_channels"],
@@ -258,6 +241,7 @@ fn build_stats_value_matches_the_sidecar_file_body() {
         operating: 157,
         locked: true,
         rf_unverified: false,
+        hop_state: None,
     };
     let reg = RegSnapshot {
         domain: Some("US".to_string()),
@@ -266,7 +250,7 @@ fn build_stats_value_matches_the_sidecar_file_body() {
         ..RegSnapshot::default()
     };
     let built = build_stats_value(
-        "connected",
+        LinkState::Connected,
         &channels,
         &reg,
         5,
@@ -279,7 +263,7 @@ fn build_stats_value_matches_the_sidecar_file_body() {
         &BitrateSnapshot::default(),
     );
     write_stats_sidecar(
-        "connected",
+        LinkState::Connected,
         &channels,
         &reg,
         5,
@@ -316,7 +300,7 @@ async fn write_stats_sidecar_emits_the_status_event_on_a_degraded_write() {
     let stats = emitter.stats();
     let before = stats.enqueued();
     write_stats_sidecar(
-        STATE_REG_BLOCKED,
+        LinkState::RegBlocked,
         &ChannelTruth::configured(149),
         &RegSnapshot::default(),
         5,
@@ -342,7 +326,7 @@ async fn write_stats_sidecar_emits_the_status_event_on_a_degraded_write() {
     );
     let none_stats = none_emitter.stats();
     write_stats_sidecar(
-        STATE_REG_BLOCKED,
+        LinkState::RegBlocked,
         &ChannelTruth::configured(149),
         &RegSnapshot::default(),
         5,
@@ -369,7 +353,7 @@ fn stats_report_no_adapter_verdicts_before_a_scan() {
     // rendered it as a measured-healthy green USB link for hardware
     // nothing ever enumerated.
     let body = build_stats_value(
-        "unpaired",
+        LinkState::Unpaired,
         &ChannelTruth::configured(149),
         &RegSnapshot::default(),
         5,
@@ -398,7 +382,7 @@ fn stats_report_no_adapter_verdicts_before_a_scan() {
 fn stats_report_the_measured_tx_power_or_null() {
     let body = |counters: &WatchdogCounters| {
         build_stats_value(
-            "connected",
+            LinkState::Connected,
             &ChannelTruth::configured(149),
             &RegSnapshot::default(),
             5,
@@ -427,7 +411,7 @@ fn stats_report_a_measured_no_adapter_verdict_after_a_scan() {
     // verdict is a MEASURED false (the loud stranded-radio signal must
     // still fire), while the USB fields stay null — nothing enumerated.
     let body = build_stats_value(
-        "no_adapter",
+        LinkState::NoAdapter,
         &ChannelTruth::configured(149),
         &RegSnapshot::default(),
         5,
@@ -461,7 +445,7 @@ fn stats_report_a_resolved_adapters_verdicts_as_real_booleans() {
             daemon_version: Some("1.0.0".to_string()),
         };
         let body = build_stats_value(
-            "connected",
+            LinkState::Connected,
             &ChannelTruth::configured(149),
             &RegSnapshot::default(),
             5,
@@ -492,7 +476,7 @@ fn stats_report_a_resolved_adapters_verdicts_as_real_booleans() {
         daemon_version: None,
     };
     let body = build_stats_value(
-        "connected",
+        LinkState::Connected,
         &ChannelTruth::configured(149),
         &RegSnapshot::default(),
         5,
@@ -522,6 +506,7 @@ fn sidecar_reports_rf_unverified_and_unlocked_when_transmitting_blind() {
         operating: 149,
         locked: false,
         rf_unverified: true,
+        hop_state: Some("searching"),
     };
     let reg = RegSnapshot {
         domain: Some("BO".to_string()),
@@ -530,7 +515,7 @@ fn sidecar_reports_rf_unverified_and_unlocked_when_transmitting_blind() {
         ..RegSnapshot::default()
     };
     write_stats_sidecar(
-        STATE_REG_BLOCKED,
+        LinkState::RegBlocked,
         &channels,
         &reg,
         5,
@@ -568,7 +553,7 @@ fn sidecar_state_agrees_with_the_rf_unverified_boolean() {
         true,  // transmitting
         false, // no confirmed reception
     );
-    assert_eq!(state, crate::link_state::LinkState::RfUnverified);
+    assert_eq!(state, LinkState::RfUnverified);
 
     let channels = ChannelTruth {
         actual: 149,
@@ -576,9 +561,10 @@ fn sidecar_state_agrees_with_the_rf_unverified_boolean() {
         operating: 149,
         locked: false,
         rf_unverified: true,
+        hop_state: Some("searching"),
     };
     let body = build_stats_value(
-        state.as_str(),
+        state,
         &channels,
         &RegSnapshot::default(),
         5,

@@ -18,7 +18,7 @@ fn a_framebus_source_on_a_vendor_board_takes_the_omx_encoder() {
     assert!(
         line.contains(&format!(
             "filesrc location={} ! rawvideoparse width=1280 height=800 format=rgb framerate=20/1",
-            fifo()
+            crate::encoder::gstreamer::gst_quote(&fifo())
         )),
         "{line}"
     );
@@ -42,7 +42,7 @@ fn a_framebus_source_on_a_vendor_board_takes_the_omx_encoder() {
     // holds the probed (ffmpeg) kind.
     let label = encoder_label(p.kind, &cmd);
     assert_eq!(label, "gstreamer-omxh264videoenc");
-    assert!(encoder_is_hardware(&label));
+    assert!(encoder_is_hardware(&label, false));
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn a_vendor_board_without_the_omx_element_keeps_libx264() {
     assert!(has_pair(&cmd, "-i", &fifo()), "{cmd:?}");
     let label = encoder_label(p.kind, &cmd);
     assert_eq!(label, "ffmpeg-libx264");
-    assert!(!encoder_is_hardware(&label));
+    assert!(!encoder_is_hardware(&label, false));
 }
 
 #[test]

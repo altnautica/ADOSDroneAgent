@@ -117,10 +117,10 @@ fn manual_hop_unknown_enabled_set_does_not_restrict() {
     assert_eq!(v, HopVerdict::Accepted { channel: 36 });
 }
 
-/// The manual-hop path drives `try_execute_hop` through the SAME announce
+/// The manual-hop path drives `Hopper::hop` through the SAME announce
 /// path the periodic/reactive triggers use, so the GS follows. Rather than
 /// stand up the radio (set_channel/respawn fork real binaries), this asserts
-/// the exact announce `try_execute_hop` sends for a manual hop — built with
+/// the exact announce it sends for a manual hop — built with
 /// `HopTrigger::Manual` — decodes on the GS-side `parse_hop_announce` as the
 /// "manual" trigger on the announce wire. The announce is what the GS hears
 /// and ACKs; a coordinated follow is impossible if the trigger byte is wrong.
@@ -134,7 +134,7 @@ async fn manual_trigger_announce_is_decodable_by_the_gs_follow_path() {
     let gs = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let gs_addr = gs.local_addr().unwrap();
 
-    // Exactly what try_execute_hop builds + sends for a manual hop.
+    // Exactly what the hopper builds + sends for a manual hop.
     let pkt = build_hop_announce(
         HOP_COUNTDOWN.as_millis() as u64,
         153,
@@ -149,18 +149,6 @@ async fn manual_trigger_announce_is_decodable_by_the_gs_follow_path() {
     // as "manual" (so the follow is recorded honestly) on the requested
     // channel.
     assert_eq!(parse_hop_announce(&buf[..n], &key), Some((153, "manual")));
-}
-
-fn tripping_link() -> LinkStats {
-    // Real data: non-empty timestamp + packets flowing, with loss/RSSI past
-    // the default thresholds (loss 20% > 10, rssi -80 < -75).
-    LinkStats {
-        timestamp: "2026-05-30T00:00:00+00:00".to_string(),
-        packets_received: 500,
-        loss_percent: 20.0,
-        rssi_dbm: -80.0,
-        ..LinkStats::default()
-    }
 }
 
 /// The hop-period floor applied at the hop-supervisor tick build site. A
@@ -189,64 +177,6 @@ fn hop_period_floor_leaves_longer_periods_untouched() {
     assert_eq!(floored_hop_period(16), 16);
     assert_eq!(floored_hop_period(60), 60);
     assert_eq!(floored_hop_period(300), 300);
-}
-
-#[test]
-fn default_link_stats_never_fires_reactive() {
-    // The default LinkStats has rssi -100 (< -75) but no real data (empty
-    // timestamp, 0 packets) so the gate must NOT fire. This is the
-    // drone-only-rig case that would otherwise hop every cycle forever.
-    let link = LinkStats::default();
-    assert!(!reactive_should_fire(true, &link, 10.0, -75.0));
-}
-
-#[test]
-fn real_data_over_threshold_fires_once_then_cooldown_blocks() {
-    let link = tripping_link();
-    // First fire: cooldown allowed + real data over threshold.
-    assert!(reactive_should_fire(true, &link, 10.0, -75.0));
-    // Cooldown not yet met (a hop just happened) so blocked even though the
-    // link still trips the thresholds.
-    assert!(!reactive_should_fire(false, &link, 10.0, -75.0));
-}
-
-#[test]
-fn real_data_under_threshold_does_not_fire() {
-    // Real data but a healthy link (low loss, strong RSSI) so no reactive hop.
-    let link = LinkStats {
-        timestamp: "2026-05-30T00:00:00+00:00".to_string(),
-        packets_received: 500,
-        loss_percent: 2.0,
-        rssi_dbm: -55.0,
-        ..LinkStats::default()
-    };
-    assert!(!reactive_should_fire(true, &link, 10.0, -75.0));
-}
-
-#[test]
-fn reactive_cooldown_observed_through_hop_state() {
-    // A freshly recorded hop blocks the next reactive for 30 s. Pair the
-    // HopState cooldown (reactive_allowed) with the predicate to confirm the
-    // loop's actual gate respects the cooldown.
-    let mut s = HopState::new(149);
-    s.on_peer_beacon(gs_beacon());
-    // Before any hop the cooldown is met (None last_hop_at).
-    assert!(s.reactive_allowed());
-    assert!(reactive_should_fire(
-        s.reactive_allowed(),
-        &tripping_link(),
-        10.0,
-        -75.0
-    ));
-    // Record a hop so the 30 s cooldown starts and reactive is blocked.
-    s.record_hop(153, "reactive", true);
-    assert!(!s.reactive_allowed());
-    assert!(!reactive_should_fire(
-        s.reactive_allowed(),
-        &tripping_link(),
-        10.0,
-        -75.0
-    ));
 }
 
 #[test]

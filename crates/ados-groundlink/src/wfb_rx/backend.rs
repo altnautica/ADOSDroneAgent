@@ -25,11 +25,11 @@ use ados_radio::backend::{
     RadioError,
 };
 use ados_radio::config::WfbConfig;
-use ados_radio::link_quality::LinkStats;
 use ados_radio::reg_gate::Posture;
 
 use crate::acquire::ChannelSetter;
 
+use super::links::SlotLinks;
 use super::radio::{GroundRadio, KernelRadio};
 use super::seams::{GroupChannelSetter, RadioGroup, SharedValidCounter};
 use super::WfbRxManager;
@@ -66,11 +66,11 @@ pub trait GroundBackend: Send + Sync {
 }
 
 /// The counters one receive generation feeds: the valid-decode counter the
-/// stats reader advances and the link block it publishes.
+/// stats readers advance and the per-slot link blocks they record.
 #[derive(Clone)]
 pub struct GroundPlanes {
     pub valid: SharedValidCounter,
-    pub link: Arc<tokio::sync::Mutex<LinkStats>>,
+    pub links: SlotLinks,
 }
 
 /// The direct receive plane over its radio backend.
@@ -169,8 +169,8 @@ impl GroundBackend for DirectGroundBackend {
         })
     }
 
-    /// The primary slot's valid-decode count and the last decoded interval,
-    /// from the counters the stats reader feeds. The receiver injects no video.
+    /// The valid-decode count of every video receiver and when the served slot
+    /// last decoded, from the counters the stats readers feed. The receiver injects no video.
     fn plane_stats(&self) -> BoxFuture<'_, PlaneStats> {
         Box::pin(async move {
             let adapter_usb_mbps = self.manager.adapter().usb_speed_mbps;
@@ -181,7 +181,7 @@ impl GroundBackend for DirectGroundBackend {
                     ..PlaneStats::default()
                 };
             };
-            let last_valid_rx = planes.link.lock().await.measured_at;
+            let last_valid_rx = planes.links.served(std::time::Instant::now()).measured_at;
             PlaneStats {
                 data_rx_packets: u64::try_from(planes.valid.get()).ok(),
                 last_valid_rx,

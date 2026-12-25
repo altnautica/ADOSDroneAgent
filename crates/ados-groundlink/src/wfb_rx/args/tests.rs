@@ -1,7 +1,10 @@
 //! Receive-chain arg builder tests.
 
+use super::vendored::RxCommand;
 use super::*;
 use ados_radio::config::{link_id, WfbConfig, FLEET_MAX_SLOTS, SLOT_GROUND};
+
+const EPOCH_FLOOR: u64 = 1_800_000_000;
 
 /// Read the value following `flag` in an arg vector.
 fn arg_after(args: &[String], flag: &str) -> String {
@@ -13,6 +16,56 @@ fn one(iface: &str) -> Vec<String> {
     vec![iface.to_string()]
 }
 
+/// Every `wfb_rx` this crate starts, read back the way `wfb_rx` reads it. A
+/// receiver and a forwarder must name exactly the interfaces they were given,
+/// and an aggregator none, since it never opens one.
+#[test]
+fn every_wfb_rx_command_line_is_one_the_vendored_program_takes() {
+    let ifaces = vec!["wlan1".to_string(), "wlan2".to_string()];
+    let key = Path::new("/etc/ados/wfb/rx.key");
+    let link = link_id(1, 2);
+    for (args, port) in [
+        (data_rx_args(&ifaces, key, 5902, link, EPOCH_FLOOR), "0"),
+        (
+            gs_rx_control_args(&ifaces, key, 5932, link, EPOCH_FLOOR),
+            "1",
+        ),
+        (gs_aux_rx_args(&ifaces, key, 5962, link, EPOCH_FLOOR), "2"),
+    ] {
+        let cmd = RxCommand::parse(&args);
+        assert_eq!(cmd.interfaces, ifaces);
+        assert_eq!(cmd.value('p'), Some(port));
+        assert_eq!(cmd.value('i'), Some("258"));
+        assert_eq!(cmd.value('e'), Some("1800000000"));
+        assert_eq!(cmd.value('f'), None);
+        assert_eq!(cmd.value('a'), None);
+    }
+
+    let receiver = std::net::Ipv4Addr::new(192, 168, 1, 50);
+    let forward = RxCommand::parse(&crate::forwarder::forward_args(
+        &ifaces, receiver, 5800, link,
+    ));
+    assert_eq!(forward.interfaces, ifaces);
+    assert_eq!(forward.value('f'), Some(""));
+    assert_eq!(forward.value('c'), Some("192.168.1.50"));
+    assert_eq!(forward.value('u'), Some("5800"));
+    assert_eq!(forward.value('p'), Some("0"));
+    assert_eq!(forward.value('i'), Some("258"));
+
+    let aggregate = RxCommand::parse(&crate::receiver::aggregate_args(
+        5800,
+        key,
+        link,
+        EPOCH_FLOOR,
+    ));
+    assert_eq!(aggregate.interfaces, Vec::<String>::new());
+    assert_eq!(aggregate.value('a'), Some("5800"));
+    assert_eq!(aggregate.value('c'), Some("127.0.0.1"));
+    assert_eq!(aggregate.value('u'), Some("5600"));
+    assert_eq!(aggregate.value('i'), Some("258"));
+    assert_eq!(aggregate.value('e'), Some("1800000000"));
+}
+
 #[test]
 fn data_rx_args_layout() {
     // wfb_rx -p 0 -i <drone link> -c 127.0.0.1 -u <slot port> -K <rx.key> -l 1000 <iface>
@@ -21,6 +74,7 @@ fn data_rx_args_layout() {
         Path::new("/etc/ados/wfb/rx.key"),
         video_rx_port(1),
         link_id(1, 1),
+        EPOCH_FLOOR,
     );
     assert_eq!(
         a,
@@ -35,6 +89,8 @@ fn data_rx_args_layout() {
             "5901",
             "-K",
             "/etc/ados/wfb/rx.key",
+            "-e",
+            "1800000000",
             "-l",
             "1000",
             "wlan1"
@@ -81,9 +137,9 @@ fn every_receiver_listens_on_each_rx_adapter_in_order_and_skips_mesh_and_tx_only
     let rx = plan.rx_ifaces();
     let key = Path::new("/k");
     for args in [
-        data_rx_args(&rx, key, video_rx_port(1), link_id(1, 1)),
-        gs_aux_rx_args(&rx, key, aux_rx_port(1), link_id(1, 1)),
-        gs_rx_control_args(&rx, key, control_rx_port(1), link_id(1, 1)),
+        data_rx_args(&rx, key, video_rx_port(1), link_id(1, 1), EPOCH_FLOOR),
+        gs_aux_rx_args(&rx, key, aux_rx_port(1), link_id(1, 1), EPOCH_FLOOR),
+        gs_rx_control_args(&rx, key, control_rx_port(1), link_id(1, 1), EPOCH_FLOOR),
     ] {
         let after_stats = args.iter().position(|a| a == "1000").unwrap() + 1;
         assert_eq!(&args[after_stats..], ["wlan1", "wlan3", "wlan4"]);
@@ -99,7 +155,13 @@ fn every_receiver_listens_on_each_rx_adapter_in_order_and_skips_mesh_and_tx_only
         true,
     ))
     .unwrap();
-    let args = data_rx_args(&auto.rx_ifaces(), key, video_rx_port(1), link_id(1, 1));
+    let args = data_rx_args(
+        &auto.rx_ifaces(),
+        key,
+        video_rx_port(1),
+        link_id(1, 1),
+        EPOCH_FLOOR,
+    );
     assert_eq!(
         &args[args.len() - 4..],
         ["wlan1", "wlan2", "wlan3", "wlan4"]
@@ -116,6 +178,7 @@ fn gs_aux_rx_uses_radio_id_2_and_the_slot_aux_port() {
         Path::new("/etc/ados/wfb/rx.key"),
         aux_rx_port(3),
         link_id(1, 3),
+        EPOCH_FLOOR,
     );
     assert_eq!(a[0], "-p");
     assert_eq!(a[1], "2");
@@ -228,6 +291,7 @@ fn the_aux_pair_is_opposite_on_the_ground_to_the_drone() {
         Path::new("/k"),
         aux_rx_port(1),
         link_id(1, 1),
+        EPOCH_FLOOR,
     );
     let tx = gs_aux_tx_args(
         "wlan1",
@@ -260,6 +324,7 @@ fn gs_rx_control_decodes_to_the_slot_control_port() {
         Path::new("/k"),
         control_rx_port(2),
         link_id(1, 2),
+        EPOCH_FLOOR,
     );
     assert_eq!(arg_after(&a, "-u"), control_rx_port(2).to_string());
     assert_eq!(a[1], "1"); // radio_id 1
@@ -296,7 +361,13 @@ fn the_ground_uplink_and_a_drone_downlink_never_share_a_channel_id() {
         let drone = link_id(1, slot);
         assert_ne!(ctrl, drone.to_string());
         let video = arg_after(
-            &data_rx_args(&one("wlan1"), Path::new("/k"), video_rx_port(slot), drone),
+            &data_rx_args(
+                &one("wlan1"),
+                Path::new("/k"),
+                video_rx_port(slot),
+                drone,
+                EPOCH_FLOOR,
+            ),
             "-i",
         );
         assert_eq!(video, drone.to_string());
@@ -313,17 +384,17 @@ fn every_receive_builder_emits_the_link_id_after_the_radio_port() {
     let cases: [(&str, Vec<String>, u32); 5] = [
         (
             "data_rx",
-            data_rx_args(&one("wlan1"), key, video_rx_port(6), drone),
+            data_rx_args(&one("wlan1"), key, video_rx_port(6), drone, EPOCH_FLOOR),
             drone,
         ),
         (
             "aux_rx",
-            gs_aux_rx_args(&one("wlan1"), key, aux_rx_port(6), drone),
+            gs_aux_rx_args(&one("wlan1"), key, aux_rx_port(6), drone, EPOCH_FLOOR),
             drone,
         ),
         (
             "rx_control",
-            gs_rx_control_args(&one("wlan1"), key, control_rx_port(6), drone),
+            gs_rx_control_args(&one("wlan1"), key, control_rx_port(6), drone, EPOCH_FLOOR),
             drone,
         ),
         (

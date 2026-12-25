@@ -167,15 +167,17 @@ impl Drop for ManagedProcess {
     }
 }
 
-/// Sweep orphaned subprocesses left by a previously crashed run: `pgrep -f --
-/// <pattern>` and `SIGKILL` each match except our own PID. The `--` matters —
-/// a pattern that starts with `-` (e.g. an ffmpeg `-i /dev/video0`) would
-/// otherwise be parsed as a pgrep flag. Best-effort + idempotent; called
-/// before every (re)spawn so a stale publisher can't fight the fresh one for
-/// the mediamtx `/main` slot or the UDP 5600 wfb ingress.
-pub async fn kill_orphans(pattern: &str) {
+/// Sweep orphaned subprocesses left by a previously crashed run: `SIGKILL` every
+/// process but our own whose command line contains `text`. Best-effort +
+/// idempotent; called before every (re)spawn so a stale publisher can't fight
+/// the fresh one for the mediamtx `/main` slot or the UDP 5600 wfb ingress.
+pub async fn kill_orphans(text: &str) {
+    kill_matches(&regex_literal(text)).await;
+}
+
+async fn kill_matches(expression: &str) {
     // pgrep missing or wedged → nothing to do.
-    let Some(output) = pgrep(pattern).await else {
+    let Some(output) = pgrep(expression).await else {
         return;
     };
     let me = std::process::id();
@@ -190,12 +192,41 @@ pub async fn kill_orphans(pattern: &str) {
     }
 }
 
-/// `pgrep -f -- <pattern>`'s stdout (PIDs, one per line), or `None` when pgrep
-/// could not run or did not answer in time. A no-match exit (1) is an empty
-/// list, not a failure.
-async fn pgrep(pattern: &str) -> Option<String> {
+/// [`kill_orphans`] for the processes reading `input` through ffmpeg's `-i`.
+/// The whole argument has to match, so a sweep for `/dev/video1` never reaches
+/// the encoder that holds `/dev/video10`.
+pub async fn kill_input_orphans(input: &str) {
+    kill_matches(&input_pattern(input)).await;
+}
+
+/// The `pgrep` expression for a process whose ffmpeg input is exactly `input`.
+fn input_pattern(input: &str) -> String {
+    format!("-i {}( |$)", regex_literal(input))
+}
+
+/// `text` as an extended regular expression that matches it literally. A camera
+/// URL carries `?`, `.` and `+`, all of which `pgrep` would read as operators.
+fn regex_literal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(
+            c,
+            '\\' | '.' | '^' | '$' | '*' | '+' | '?' | '(' | ')' | '[' | ']' | '{' | '}' | '|'
+        ) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `pgrep -f -- <expression>`'s stdout (PIDs, one per line), or `None` when
+/// pgrep could not run or did not answer in time. A no-match exit (1) is an
+/// empty list, not a failure. The `--` matters: an expression that starts with
+/// `-` (`-i /dev/video0`) would otherwise be parsed as a pgrep flag.
+async fn pgrep(expression: &str) -> Option<String> {
     const PGREP_TIMEOUT: Duration = Duration::from_secs(5);
-    match ados_proc::run::run("pgrep", &["-f", "--", pattern], &[], PGREP_TIMEOUT).await {
+    match ados_proc::run::run("pgrep", &["-f", "--", expression], &[], PGREP_TIMEOUT).await {
         ados_proc::RunOutcome::Exited { stdout, .. } => Some(stdout),
         _ => None,
     }
@@ -217,7 +248,7 @@ async fn pgrep(pattern: &str) -> Option<String> {
 /// `/proc/<pid>/cmdline`, and it fails CLOSED: a command line that cannot be
 /// read or cannot be positively identified as a publisher is never signalled.
 pub async fn kill_publisher_orphans(uri: &str) {
-    let Some(output) = pgrep(uri).await else {
+    let Some(output) = pgrep(&regex_literal(uri)).await else {
         return;
     };
     let me = std::process::id();
@@ -362,6 +393,19 @@ mod tests {
     #[tokio::test]
     async fn kill_publisher_orphans_no_match_is_noop() {
         kill_publisher_orphans("rtsp://localhost:59999/ados-no-such-path-xyzzy").await;
+    }
+
+    #[test]
+    fn a_sweep_pattern_matches_its_input_literally_and_whole() {
+        assert_eq!(
+            input_pattern("rtsp://user:p+ss@cam.local/s?channel=1"),
+            r"-i rtsp://user:p\+ss@cam\.local/s\?channel=1( |$)"
+        );
+        assert_eq!(input_pattern("/dev/video1"), "-i /dev/video1( |$)");
+        assert_eq!(
+            regex_literal(r"a.b\c[d]{e}^$|(f)*"),
+            r"a\.b\\c\[d\]\{e\}\^\$\|\(f\)\*"
+        );
     }
 
     #[test]

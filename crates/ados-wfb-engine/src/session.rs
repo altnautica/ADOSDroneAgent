@@ -5,7 +5,8 @@
 //! Session data is `epoch:u64 | channel_id:u32 | fec_type:u8 | k:u8 | n:u8 |
 //! session_key:[u8; 32]`, big-endian, optionally followed by TLV attributes
 //! that receivers skip. A transmitter re-announces its packet every second
-//! while active; receivers adopt a new session when its key changes.
+//! while active; receivers adopt a new session when its key changes and its
+//! epoch is not below the one they hold.
 
 use crate::crypto::{AuthError, KeyRng, SessionBox, BOX_MAC_LEN, BOX_NONCE_LEN, SESSION_KEY_LEN};
 use crate::wire::{FEC_VDM_RS, MAX_SESSION_PACKET_SIZE, PACKET_SESSION};

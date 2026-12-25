@@ -52,6 +52,9 @@ impl VideoOrchestrator {
         let mut probe_done = false;
 
         loop {
+            // At least once a second (the telemetry tick), whatever the pipeline is
+            // doing.
+            self.watchdog.beat(0);
             // Both input arms run only while the primary's input is down: the
             // fast re-check while the inbound counter is flat, the source probe
             // while a network source is unreachable and the encoder held.
@@ -142,12 +145,17 @@ impl VideoOrchestrator {
     }
 
     /// One iteration of the run loop's body, factored out so the `select!`
-    /// arm stays small. Handles the Running health ladder and the
-    /// Error/Stopped retry-from-error path.
+    /// arm stays small. Keeps the media server's access in step with the node's
+    /// pairing, then handles the Running health ladder and the Error/Stopped
+    /// retry-from-error path.
     pub(super) async fn tick_once(&mut self) {
+        self.mediamtx.follow_pairing().await;
         match self.state {
             PipelineState::Running => self.tick_running().await,
-            PipelineState::Error | PipelineState::Stopped => self.tick_retry_from_error().await,
+            PipelineState::Error | PipelineState::Stopped => {
+                self.tick_legs_without_primary().await;
+                self.tick_retry_from_error().await;
+            }
             PipelineState::Starting => {
                 // A transient Starting state outside start_stream() shouldn't
                 // persist; nothing to do this tick.
@@ -159,39 +167,55 @@ impl VideoOrchestrator {
     /// consumer of `main` ([`Self::tick_consumers`]). Every ladder acts on this
     /// tick and retries on the next one; nothing in here sleeps, so the run
     /// loop stays responsive to shutdown and to an attention switch.
+    ///
+    /// The camera-state sidecar is stamped on every tick, whatever the health: a
+    /// source outage that left the last `streaming` stamp in place would read as
+    /// live video for as long as readers trust the file.
     pub(super) async fn tick_running(&mut self) {
         let health = self.check_health_detail().await;
-        let health_ok = health.is_ok();
-        // Sample per-leg liveness, then re-stamp the leg-list sidecar EVERY tick,
-        // regardless of the PRIMARY's health: the advertised legs are static
-        // (resolved at startup) and the secondary legs are served by mediamtx
-        // independently of the primary, so an unhealthy primary (mid
-        // restart-ladder) must not let the sidecar go stale and drop the healthy
-        // secondary legs from the heartbeat/switcher.
-        self.sample_leg_liveness().await;
-        self.refresh_video_streams().await;
-        if health_ok {
+        self.tick_legs().await;
+
+        let Err(failure) = health else {
             self.note_healthy_tick();
             self.refresh_camera_state().await;
+            self.tick_consumers().await;
+            return;
+        };
+        // A held encoder (its network source unreachable) is the source
+        // probe's to bring back; the tick only steps in when mediamtx
+        // itself is gone.
+        let held = self.source_wait.is_some()
+            && failure == HealthFailure::EncoderExited
+            && self.mediamtx.is_running();
+        if !held {
+            self.recover_primary(failure).await;
         }
+        self.refresh_camera_state().await;
+    }
 
-        // Supervise the isolated secondary-leg encoders (best-effort respawn of
-        // any dead one). Independent of the primary's health ladder below.
+    /// Per-leg upkeep, independent of the primary's health: sample each leg's
+    /// liveness, re-stamp the leg-list sidecar (an unhealthy primary must not
+    /// let it go stale and drop the healthy secondary legs from the switcher),
+    /// and respawn any dead secondary encoder.
+    async fn tick_legs(&mut self) {
+        self.sample_leg_liveness().await;
+        self.refresh_video_streams().await;
         self.supervise_secondary_encoders().await;
+    }
 
-        if let Err(failure) = health {
-            // A held encoder (its network source unreachable) is the source
-            // probe's to bring back; the tick only steps in when mediamtx
-            // itself is gone.
-            let held = self.source_wait.is_some()
-                && failure == HealthFailure::EncoderExited
-                && self.mediamtx.is_running();
-            if !held {
-                self.recover_primary(failure).await;
-            }
+    /// [`Self::tick_legs`] while the primary is down, for the legs that are
+    /// served without it. A media server that stopped answering is stopped here;
+    /// the start attempt that follows brings a fresh one up.
+    async fn tick_legs_without_primary(&mut self) {
+        if !self.has_secondary_legs() || !self.mediamtx.is_running() {
             return;
         }
-        self.tick_consumers().await;
+        if !self.mediamtx.api_answers().await {
+            tracing::warn!("mediamtx_api_not_answering: restarting mediamtx");
+            self.mediamtx.stop().await;
+            return;
+        }
+        self.tick_legs().await;
     }
 
     /// The consumer ladders, run on every tick the primary is healthy: wfb tap

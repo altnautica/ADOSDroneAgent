@@ -6,6 +6,7 @@ use ados_protocol::shutdown::Shutdown;
 use super::*;
 
 mod input_stage;
+mod outage_status;
 mod telemetry;
 
 fn test_orch() -> VideoOrchestrator {

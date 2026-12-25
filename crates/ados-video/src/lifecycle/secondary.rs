@@ -64,14 +64,28 @@ impl VideoOrchestrator {
         }
     }
 
+    /// Whether this node serves any leg besides the primary.
+    pub(crate) fn has_secondary_legs(&self) -> bool {
+        self.legs.iter().any(|l| !l.is_primary)
+    }
+
+    /// Bring up the media server and every secondary leg, whatever becomes of
+    /// the primary. A node with only the primary has nothing to serve yet.
+    pub(super) async fn start_secondary_legs(&mut self) {
+        if self.has_secondary_legs() && self.ensure_media_server().await {
+            self.start_secondary_encoders().await;
+        }
+    }
+
     /// Build + spawn the owned encoders for the LOCAL secondary legs (each
     /// publishes its camera into `rtsp://localhost:<port>/<id>`). Best-effort +
     /// strictly additive: a failure on one leg leaves the primary + the other
     /// legs fully up (separate processes). Idempotent — a leg already running is
     /// left alone. Skips the primary (the inline pipeline owns it) and network
-    /// pulls (mediamtx owns them).
+    /// pulls (mediamtx owns them). Needs only the media server they publish
+    /// into, not a running primary.
     pub async fn start_secondary_encoders(&mut self) {
-        if self.state != PipelineState::Running {
+        if !self.mediamtx.is_running() {
             return;
         }
         let port = self.mediamtx.rtsp_port();
@@ -168,12 +182,8 @@ impl VideoOrchestrator {
 
     /// Best-effort respawn of any DEAD or MUTE secondary-leg encoder. Isolated
     /// from the primary restart ladder; a leg that stays broken is retried on
-    /// every health tick, forever, like every other ladder. Called at the end of
-    /// the running tick.
+    /// every health tick, forever, like every other ladder.
     pub async fn supervise_secondary_encoders(&mut self) {
-        if self.state != PipelineState::Running {
-            return;
-        }
         // "Dead" is NOT just "exited". `sample_leg_liveness` derives a per-leg
         // `live` flag from each leg's mediamtx inbound-byte counter; process
         // liveness is never proof of work, so a leg the byte counter says is not

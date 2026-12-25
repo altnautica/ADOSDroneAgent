@@ -71,6 +71,7 @@ impl RadioProcesses {
             cfg,
             &key_path,
             self.own_link_id,
+            KeyEpochs::for_key(&key_path).claim(),
             self.aux_stats.clone(),
         )
         .await
@@ -158,6 +159,7 @@ impl RadioProcesses {
             &aux_cfg,
             &key_path,
             self.own_link_id,
+            KeyEpochs::for_key(&key_path).claim(),
             self.aux_stats.clone(),
         )
         .await;

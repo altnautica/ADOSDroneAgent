@@ -8,8 +8,8 @@ use super::*;
 /// frame, so the retune happens at the cap rather than being parked.
 pub(super) const MAX_FOLLOW_WAIT: Duration = Duration::from_secs(3);
 
-/// How long after a follow the new channel must deliver valid packets before
-/// the ground station reverts to the channel it left.
+/// How long after a follow the drone must be heard on the new channel before the
+/// ground station reverts to the channel it left.
 pub const FOLLOW_VERIFY_WINDOW: Duration = Duration::from_secs(5);
 
 /// Why a verified HopAnnounce is not followed, or `None` to follow it.
@@ -47,6 +47,7 @@ impl HopFollower {
             setter,
             radio_group,
             valid: Arc::new(Mutex::new(None)),
+            control: SharedValidCounter::new(),
             pending: Arc::new(Mutex::new(None)),
             verify_window: FOLLOW_VERIFY_WINDOW,
         }
@@ -81,6 +82,16 @@ impl HopFollower {
         }
     }
 
+    /// Count a verified frame of the drone's toward the follow in progress.
+    /// `on` is the channel the frame says the drone is on, when it says so: a
+    /// frame that names another one was sent before the hop.
+    fn drone_heard(&self, on: Option<u8>) {
+        let target = *self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if target.is_some() && on.is_none_or(|on| Some(on) == target) {
+            self.control.add(1);
+        }
+    }
+
     /// Retune `iface` to `channel` after `delay`, then verify. A follow that
     /// does not hold goes back to the channel the radio was on just before the
     /// retune, read live; `hint` (the presence cache's peer channel) stands in
@@ -109,9 +120,9 @@ impl HopFollower {
         let Some(counter) = counter else {
             return FollowOutcome::Followed;
         };
-        let before = counter.get();
+        let before = (counter.get(), self.control.get());
         tokio::time::sleep(self.verify_window).await;
-        if counter.get() > before {
+        if counter.get() > before.0 || self.control.get() > before.1 {
             return FollowOutcome::Followed;
         }
         tracing::warn!(
@@ -271,6 +282,9 @@ pub async fn handle_control_frame_on<P: ControlPort>(
             let Some(peer) = verified_beacon(frame, pair_key, own_device_id) else {
                 return;
             };
+            if let Some(follower) = follower.filter(|_| peer.role == "drone") {
+                follower.drone_heard(Some(peer.channel));
+            }
             cache.record_peer(
                 peer.device_id,
                 peer.role,
@@ -281,7 +295,10 @@ pub async fn handle_control_frame_on<P: ControlPort>(
         }
         ados_radio::hop::caps::RADIO_CAPS_LEN => {
             if let Some(c) = ados_radio::hop::caps::parse_radio_caps(frame, pair_key) {
-                cache.caps().observe(c, std::time::Instant::now());
+                let theirs = cache.caps().observe(c, std::time::Instant::now());
+                if let Some(follower) = follower.filter(|_| theirs) {
+                    follower.drone_heard(None);
+                }
             }
         }
         _ => {}

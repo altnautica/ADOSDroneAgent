@@ -10,6 +10,7 @@ fn a_real_pkt_line_yields_the_ingress_and_injection_bytes() {
     assert_eq!(
         pkt,
         TxPkt {
+            packets_in: 12,
             bytes_in: 1480,
             bytes_injected: 1608,
             packets_dropped: 0,
@@ -31,6 +32,7 @@ fn non_pkt_lines_are_ignored_rather_than_treated_as_a_fault() {
 
 fn pkt(bytes_in: u64, bytes_injected: u64) -> TxPkt {
     TxPkt {
+        packets_in: 1,
         bytes_in,
         bytes_injected,
         packets_dropped: 0,

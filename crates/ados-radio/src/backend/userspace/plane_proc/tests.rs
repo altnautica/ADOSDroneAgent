@@ -62,6 +62,7 @@ fn engine_frames(kp: &KeyPair, link_id: u32, radio_port: u8, payload: &[u8]) -> 
         fec_timeout_ms: 0,
         frame_type: FrameType::Data,
         rate,
+        epoch: 0,
     };
     let mut tx = WfbTx::new(cfg, kp).unwrap();
     let mut frames = Vec::new();
@@ -94,6 +95,7 @@ async fn a_receive_plane_decodes_its_adapter_frames_onto_udp() {
         host: "127.0.0.1".into(),
         udp_out: sink.local_addr().unwrap().port(),
         key: key_file(dir.path(), "gs.key", &keys.gs),
+        epoch_floor: 0,
         log_ms: 1000,
         adapters: vec!["1-1".into()],
     };
@@ -139,6 +141,7 @@ async fn a_transmit_plane_turns_udp_into_frames_on_its_adapter() {
         link_id: 0x0100,
         udp_in: port,
         key: key_file(dir.path(), "gs.key", &keys.gs),
+        epoch: 0,
         fec_k: 1,
         fec_n: 2,
         fec_timeout_ms: 0,
@@ -156,6 +159,7 @@ async fn a_transmit_plane_turns_udp_into_frames_on_its_adapter() {
         RxConfig {
             link_id: 0x0100,
             radio_port: 3,
+            epoch_floor: 0,
         },
         &keys.drone,
     );

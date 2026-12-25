@@ -4,13 +4,18 @@ use ados_protocol::vision_status::SourceError;
 /// A fake device tree: a `dev` dir standing in for `/dev`, a sysfs class dir
 /// and a USB device the camera's V4L2 node hangs off.
 struct Fake {
-    dir: tempfile::TempDir,
+    /// The tree's real path: device paths are reported with links resolved, and
+    /// the temp directory itself is a link on macOS.
+    root: PathBuf,
+    _dir: tempfile::TempDir,
 }
 
 impl Fake {
     fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
         let f = Self {
-            dir: tempfile::tempdir().unwrap(),
+            root: dir.path().canonicalize().unwrap(),
+            _dir: dir,
         };
         std::fs::create_dir_all(f.path("dev")).unwrap();
         std::fs::create_dir_all(f.path("sys_v4l")).unwrap();
@@ -18,7 +23,7 @@ impl Fake {
     }
 
     fn path(&self, rel: &str) -> PathBuf {
-        self.dir.path().join(rel)
+        self.root.join(rel)
     }
 
     fn sources(&self) -> PresenceSources {

@@ -12,6 +12,8 @@ pub struct RxArgs {
     pub host: String,
     pub udp_out: u16,
     pub key: PathBuf,
+    /// Sessions below this epoch are refused.
+    pub epoch_floor: u64,
     /// Stats interval.
     pub log_ms: u64,
     /// Receiving adapters; their order numbers the antennas in `RX_ANT`.
@@ -25,6 +27,8 @@ pub struct TxArgs {
     pub link_id: u32,
     pub udp_in: u16,
     pub key: PathBuf,
+    /// Epoch of every session this plane starts.
+    pub epoch: u64,
     pub fec_k: u8,
     pub fec_n: u8,
     pub fec_timeout_ms: u32,
@@ -77,6 +81,7 @@ pub fn parse(args: &[String]) -> Result<Plane, String> {
                 host: opts.c.unwrap_or_else(|| "127.0.0.1".into()),
                 udp_out: u16_of(req(opts.u, "u")?)?,
                 key: opts.key.ok_or("-K is required")?,
+                epoch_floor: opts.e.unwrap_or(0),
                 log_ms: opts.l.unwrap_or(DEFAULT_LOG_MS),
                 adapters: positional,
             }))
@@ -89,6 +94,7 @@ pub fn parse(args: &[String]) -> Result<Plane, String> {
                 link_id: req(opts.i, "i")?,
                 udp_in: u16_of(req(opts.u, "u")?)?,
                 key: opts.key.ok_or("-K is required")?,
+                epoch: opts.e.unwrap_or(0),
                 fec_k: opts.k.unwrap_or(DEFAULT_FEC_K),
                 fec_n: opts.n.unwrap_or(DEFAULT_FEC_N),
                 fec_timeout_ms: opts.t.unwrap_or(0),
@@ -120,6 +126,7 @@ struct Opts {
     c: Option<String>,
     u: Option<u32>,
     key: Option<PathBuf>,
+    e: Option<u64>,
     l: Option<u64>,
     k: Option<u8>,
     n: Option<u8>,
@@ -142,6 +149,7 @@ impl Opts {
             "c" => self.c = Some(v.to_owned()),
             "u" => self.u = Some(num(flag, v)?),
             "K" => self.key = Some(PathBuf::from(v)),
+            "e" => self.e = Some(num(flag, v)?),
             "l" => self.l = Some(num(flag, v)?),
             "k" => self.k = Some(num(flag, v)?),
             "n" => self.n = Some(num(flag, v)?),
@@ -179,6 +187,8 @@ mod tests {
             "5801",
             "-K",
             "/k",
+            "-e",
+            "41",
             "-l",
             "1000",
             "1-1.2",
@@ -191,19 +201,21 @@ mod tests {
             (r.radio_port, r.link_id, r.udp_out, r.log_ms),
             (2, 7669, 5801, 1000)
         );
+        assert_eq!(r.epoch_floor, 41);
         assert_eq!(r.adapters, vec!["1-1.2", "1-1.3"]);
     }
 
     #[test]
     fn ground_transmitter_arguments_parse() {
         let a = s(&[
-            "tx", "-p", "3", "-i", "7680", "-u", "5602", "-K", "/k", "-k", "1", "-n", "2", "-B",
-            "20", "-M", "2", "auto",
+            "tx", "-p", "3", "-i", "7680", "-u", "5602", "-K", "/k", "-e", "42", "-k", "1", "-n",
+            "2", "-B", "20", "-M", "2", "auto",
         ]);
         let Plane::Tx(t) = parse(&a).unwrap() else {
             panic!()
         };
         assert_eq!((t.radio_port, t.fec_k, t.fec_n, t.mcs), (3, 1, 2, 2));
+        assert_eq!(t.epoch, 42);
         assert_eq!((t.adapter.as_str(), t.stbc, t.ldpc), ("auto", false, false));
     }
 

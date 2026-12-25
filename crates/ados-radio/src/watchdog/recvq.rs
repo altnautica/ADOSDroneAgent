@@ -1,17 +1,26 @@
 //! UDP receive-queue backlog watchdog.
 
 use super::*;
+use crate::video_queue::VideoQueue;
+
+/// How often the video queue is looked at. As fast as the bitrate controller
+/// ticks, so each of its ticks judges a reading of its own.
+pub(super) const RECVQ_POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// How long the transmitter may show no read before a deep queue counts as not
+/// draining. Its totals move once a second, so one poll can miss a step.
+pub(super) const RECVQ_DRAIN_GRACE: Duration = Duration::from_secs(3);
+/// Dropped packets per hundred offered that count as congestion on their own.
+const DROP_PERCENT: u64 = 5;
 
 /// Everything the receive-queue watchdog observes about the world outside its
-/// own state machine: the kernel queue depth and the data plane's ingress total
-/// it cross-checks, the monotonic clock its sustained-window arithmetic runs on,
+/// own state machine: the kernel queue depth and the data plane's own totals it
+/// cross-checks, the monotonic clock its sustained-window arithmetic runs on,
 /// and the wait between polls. Behind this seam a scenario is a list of values;
 /// [`ProcSignals`] is the production implementation.
 pub trait RecvqSignals: Send + Sync {
-    /// Cumulative bytes the data plane has read off its UDP ingress — the
-    /// evidence that it is actually emptying the socket rather than merely
-    /// still being alive.
-    fn ingress_bytes(&self) -> u64;
+    /// The data plane's cumulative stats totals — the evidence that it is
+    /// actually emptying the socket rather than merely still being alive.
+    fn totals(&self) -> TxPlaneTotals;
 
     /// Kernel receive-queue depth in bytes for `port`.
     fn udp_recvq(&self, port: u16) -> impl Future<Output = Option<u64>> + Send;
@@ -34,8 +43,8 @@ pub struct ProcSignals {
 }
 
 impl RecvqSignals for ProcSignals {
-    fn ingress_bytes(&self) -> u64 {
-        self.stats.totals().bytes_in
+    fn totals(&self) -> TxPlaneTotals {
+        self.stats.totals()
     }
 
     async fn udp_recvq(&self, port: u16) -> Option<u64> {
@@ -52,9 +61,10 @@ impl RecvqSignals for ProcSignals {
 }
 
 /// Watch the UDP 5600 kernel receive queue. Returns when the queue has been
-/// sustained over 256 KiB for 15s **while `wfb_tx` is not draining it**.
-/// Updates the shared counters with the live `tx_video_stalled` flag, the last
-/// observed queue depth, and the stall-kill count on fire.
+/// deeper than `queue` allows for 15s **while `wfb_tx` is not draining it**.
+/// Updates the shared counters with the live `tx_video_stalled` and
+/// `tx_video_backpressured` flags, the last observed queue depth, and the
+/// stall-kill count on fire.
 ///
 /// A deep queue on its own is not evidence of a wedge. Two very different
 /// conditions produce the same queue depth:
@@ -64,16 +74,19 @@ impl RecvqSignals for ProcSignals {
 /// - **Backpressured**: `wfb_tx` is reading as fast as the air allows, but the
 ///   encoder is offering more than the current MCS and FEC can carry; its
 ///   ingress total advances. Killing it drops the link for a full radio-group
-///   respawn, resets the adaptive bitrate controller, and leaves the encoder
-///   still over-feeding, so the queue refills and the kill repeats on a fixed
-///   period (observed on a bench rig as 26 consecutive kills at 23 s
-///   intervals). Backpressure is logged periodically instead.
+///   respawn and leaves the encoder still over-feeding, so the queue refills and
+///   the kill repeats on a fixed period. Backpressure is the bitrate ladder's to
+///   resolve, and is logged periodically.
+///
+/// A transmitter that keeps up with its socket but drops what it read (the
+/// userspace planes, whose queue is the radio driver's) is backpressured too.
 pub async fn video_recvq_watchdog(
     stats: Arc<TxPlaneCounters>,
+    queue: VideoQueue,
     counters: CounterHandle,
     cancel: Shutdown,
 ) -> WatchdogFired {
-    video_recvq_watchdog_with(ProcSignals { stats }, counters, cancel).await
+    video_recvq_watchdog_with(ProcSignals { stats }, queue, counters, cancel).await
 }
 
 /// [`video_recvq_watchdog`] with its view of the outside world supplied. The
@@ -81,27 +94,31 @@ pub async fn video_recvq_watchdog(
 /// it with a scripted one.
 pub async fn video_recvq_watchdog_with<S: RecvqSignals>(
     signals: S,
+    queue: VideoQueue,
     counters: CounterHandle,
     cancel: Shutdown,
 ) -> WatchdogFired {
     let mut high_since: Option<Instant> = None;
-    let mut prev_ingress: u64 = 0;
+    let mut progress = IngressProgress::new(signals.now(), signals.totals());
     let mut last_backpressure_log = signals.now() - BACKPRESSURE_LOG_INTERVAL;
 
     loop {
         tokio::select! {
-            _ = signals.wait(POLL_INTERVAL) => {}
+            _ = signals.wait(RECVQ_POLL_INTERVAL) => {}
             _ = cancel.wait() => return WatchdogFired::Cancelled,
         }
         // One clock reading per poll, so every window below is measured against
         // the same instant and a slow tick cannot make two of them disagree.
         let now = signals.now();
         let q = signals.udp_recvq(5600).await.unwrap_or(0);
-        let ingress = signals.ingress_bytes();
-        let draining = ingress > prev_ingress;
-        prev_ingress = ingress;
+        progress.observe(now, signals.totals());
 
-        let tick = recvq_tick_decision(q, draining);
+        let tick = recvq_tick_decision(
+            q,
+            queue.backlog_bytes(),
+            progress.draining(now),
+            progress.dropping,
+        );
         {
             let mut c = counters.lock().await;
             c.tx_video_recvq_bytes = q;
@@ -133,6 +150,7 @@ pub async fn video_recvq_watchdog_with<S: RecvqSignals>(
                 {
                     tracing::warn!(
                         queue_bytes = q,
+                        dropping = progress.dropping,
                         "wfb_tx_video_backpressured: draining, offered rate exceeds link capacity"
                     );
                     last_backpressure_log = now;
@@ -143,6 +161,45 @@ pub async fn video_recvq_watchdog_with<S: RecvqSignals>(
     }
 }
 
+/// What the transmitter's own totals say about its ingress.
+struct IngressProgress {
+    prev: TxPlaneTotals,
+    read_at: Instant,
+    /// The last stats interval dropped more than [`DROP_PERCENT`] of what was
+    /// offered. Held until the next stats line.
+    dropping: bool,
+}
+
+impl IngressProgress {
+    fn new(now: Instant, totals: TxPlaneTotals) -> Self {
+        Self {
+            prev: totals,
+            read_at: now,
+            dropping: false,
+        }
+    }
+
+    fn observe(&mut self, now: Instant, totals: TxPlaneTotals) {
+        if totals.lines == self.prev.lines {
+            return;
+        }
+        if totals.bytes_in > self.prev.bytes_in {
+            self.read_at = now;
+        }
+        let offered = totals.packets_in.saturating_sub(self.prev.packets_in);
+        let dropped = totals
+            .packets_dropped
+            .saturating_sub(self.prev.packets_dropped);
+        self.dropping = dropped * 100 > offered * DROP_PERCENT;
+        self.prev = totals;
+    }
+
+    /// Whether the transmitter read anything within [`RECVQ_DRAIN_GRACE`].
+    fn draining(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.read_at) < RECVQ_DRAIN_GRACE
+    }
+}
+
 /// What one receive-queue poll concludes. Split out as a pure decision so the
 /// wedge-versus-backpressure rule is testable without a live `/proc`, matching
 /// [`aux_tick_decision`].
@@ -150,22 +207,27 @@ pub async fn video_recvq_watchdog_with<S: RecvqSignals>(
 pub(super) enum RecvqTick {
     /// Below the backlog threshold. Nothing to do.
     Clear,
-    /// Deep, but `wfb_tx` is reading it. Healthy and saturated: report, never
-    /// restart.
+    /// Deep, but `wfb_tx` is reading it; or it reads and then drops. Healthy and
+    /// saturated: report, never restart.
     Backpressured,
     /// Deep with no read progress. Sustained, this is a wedge.
     Wedged,
 }
 
-/// Classify one poll. `draining` is whether the data plane's ingress total advanced
-/// since the previous poll, i.e. whether it read anything at all.
-pub(super) fn recvq_tick_decision(queue_bytes: u64, draining: bool) -> RecvqTick {
-    if queue_bytes <= RECVQ_BACKLOG_THRESHOLD_BYTES {
-        RecvqTick::Clear
-    } else if draining {
-        RecvqTick::Backpressured
-    } else {
-        RecvqTick::Wedged
+/// Classify one poll. `draining` is whether the data plane is reading its
+/// ingress, `dropping` whether it drops a real share of what it is offered.
+pub(super) fn recvq_tick_decision(
+    queue_bytes: u64,
+    backlog_bytes: u64,
+    draining: bool,
+    dropping: bool,
+) -> RecvqTick {
+    let deep = queue_bytes > backlog_bytes;
+    match (deep, draining) {
+        (true, false) => RecvqTick::Wedged,
+        (true, true) => RecvqTick::Backpressured,
+        (false, true) if dropping => RecvqTick::Backpressured,
+        (false, _) => RecvqTick::Clear,
     }
 }
 

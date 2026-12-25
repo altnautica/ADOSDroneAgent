@@ -12,6 +12,8 @@
 //! * [`status`] — control mode, the emergency latch, the runtime sidecar.
 //! * [`rc`] — an EdgeTX/OpenTX radio's channels, sticks and switch actions.
 //! * [`wire`] — `pilot.v1` frames.
+//! * [`repeat`] — each action again until the drone echoes it.
+//! * [`stream`] — the pad's stick session.
 //! * `linux`, `runner` — the device IO and the 50 Hz loop (Linux only).
 
 pub mod bindings;
@@ -21,8 +23,10 @@ pub mod gestures;
 pub mod linux;
 pub mod pad;
 pub mod rc;
+pub mod repeat;
 #[cfg(target_os = "linux")]
 pub mod runner;
 pub mod spec;
 pub mod status;
+pub mod stream;
 pub mod wire;

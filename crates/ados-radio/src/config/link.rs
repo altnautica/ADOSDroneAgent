@@ -1,4 +1,13 @@
-//! Link presets read from `video.wfb`.
+//! Link presets read from `video.wfb`, and the fixed rate of the control lanes.
+
+use crate::mcs_ladder::MCS_FLOOR;
+
+/// The MCS of the control lanes (hop announces, acks, presence) and, unless
+/// `aux_mcs_index` says otherwise, of the aux lanes, on the drone and on the
+/// ground uplink. Fixed at the ladder's floor whatever the preset or the live
+/// data tier: these lanes carry commands and the reports the ladder steps on, so
+/// they have to outlast the video as the link fades.
+pub const CONTROL_MCS: u8 = MCS_FLOOR;
 
 /// Operator-facing radio link presets, each mapping to the trio of wfb-ng
 /// tunables `(mcs_index, fec_k, fec_n)`. Tuned for RTL8812EU radios on a 20 MHz

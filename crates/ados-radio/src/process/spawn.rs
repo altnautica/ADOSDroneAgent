@@ -14,22 +14,40 @@ impl RadioProcesses {
         cfg: &WfbConfig,
         key_path: &Path,
         link: std::sync::Arc<tokio::sync::Mutex<crate::link_quality::LinkStats>>,
+        video_queue: &VideoQueue,
     ) -> std::io::Result<Self> {
         let own_link_id = crate::config::link_id(cfg.fleet_id, cfg.fleet_slot);
         let uplink_link_id = crate::config::link_id(cfg.fleet_id, crate::config::SLOT_GROUND);
         let data_stats = Arc::new(TxPlaneCounters::default());
         let control_stats = Arc::new(TxPlaneCounters::default());
         let rx_stats_lines = Arc::new(AtomicU64::new(0));
-        let data_tx =
-            WfbProcess::spawn_data_tx(iface, cfg, key_path, own_link_id, data_stats.clone())
-                .await?;
-        let tx_control =
-            WfbProcess::spawn_tx_control(iface, cfg, key_path, own_link_id, control_stats.clone())
-                .await?;
+        let epoch = KeyEpochs::for_key(key_path).claim();
+        let data_tx = WfbProcess::spawn_data_tx(
+            iface,
+            cfg,
+            key_path,
+            own_link_id,
+            epoch,
+            video_queue.socket_bytes(),
+            data_stats.clone(),
+        )
+        .await?;
+        let tx_control = WfbProcess::spawn_tx_control(
+            iface,
+            key_path,
+            own_link_id,
+            epoch,
+            control_stats.clone(),
+        )
+        .await?;
         let mut rx_control = WfbProcess::spawn_rx_control(iface, key_path, uplink_link_id).await?;
         let uplink = UplinkFeed::new(link);
-        let stats_reader =
-            Self::spawn_stats_reader(&mut rx_control, uplink.clone(), rx_stats_lines.clone());
+        let stats_reader = Self::spawn_stats_reader(
+            &mut rx_control,
+            uplink.clone(),
+            control_uplink_epochs(key_path, uplink_link_id),
+            rx_stats_lines.clone(),
+        );
 
         tracing::info!(
             fleet_id = cfg.fleet_id,
@@ -61,6 +79,7 @@ impl RadioProcesses {
             data_fec_k: cfg.fec_k,
             data_fec_n: cfg.fec_n,
             data_mcs_index: cfg.mcs_index,
+            video_queue: video_queue.clone(),
             applies: ApplyCounters::default(),
         })
     }
@@ -76,6 +95,7 @@ impl RadioProcesses {
     pub(super) fn spawn_stats_reader(
         rx_control: &mut WfbProcess,
         uplink: Arc<UplinkFeed>,
+        epochs: PlaneEpochs,
         rx_stats_lines: Arc<AtomicU64>,
     ) -> Option<tokio::task::JoinHandle<()>> {
         match rx_control.take_stdout() {
@@ -83,6 +103,7 @@ impl RadioProcesses {
                 out,
                 uplink,
                 crate::link_quality::UplinkPlane::Control,
+                epochs,
                 Some(rx_stats_lines),
             ))),
             None => {

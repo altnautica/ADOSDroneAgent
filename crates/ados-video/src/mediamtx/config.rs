@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use super::access::{auth_internal_users, AuthInternalUser};
 use super::*;
 
 /// A path config entry. `sourceOnDemand` is omitted for the publisher source
@@ -55,7 +56,8 @@ struct PathDefaults {
 /// keys verbatim via `rename`. Every key here is checked against upstream's
 /// reference `mediamtx.yml`: mediamtx REJECTS an unrecognised key outright, so
 /// a typo does not degrade — it leaves the node with no media server at all.
-#[derive(Debug, Serialize)]
+/// Not `Debug`: it holds the server's passwords.
+#[derive(Serialize)]
 struct MediamtxConfig {
     #[serde(rename = "logLevel")]
     log_level: String,
@@ -77,6 +79,8 @@ struct MediamtxConfig {
     playback: bool,
     #[serde(rename = "playbackAddress")]
     playback_address: String,
+    #[serde(rename = "playbackAllowOrigins")]
+    playback_allow_origins: Vec<String>,
     rtsp: bool,
     #[serde(rename = "rtspAddress")]
     rtsp_address: String,
@@ -91,11 +95,12 @@ struct MediamtxConfig {
     // all, so wfb_tx's control sockets never race it for 8000/8001.
     #[serde(rename = "rtspTransports")]
     rtsp_transports: Vec<String>,
-    /// Off. mediamtx enables RTMP (:1935) and SRT (:8890) by default on every
-    /// interface; nothing here publishes or reads over either, so they would
-    /// only be two more network-facing ways into the stream.
+    /// Off. mediamtx enables RTMP (:1935), SRT (:8890) and MoQ (:8892, :8893)
+    /// by default on every interface; nothing here publishes or reads over any
+    /// of them, so they would only be more network-facing ways into the stream.
     rtmp: bool,
     srt: bool,
+    moq: bool,
     webrtc: bool,
     #[serde(rename = "webrtcAddress")]
     webrtc_address: String,
@@ -144,21 +149,6 @@ struct MediamtxConfig {
     auth_internal_users: Vec<AuthInternalUser>,
 }
 
-/// One `authInternalUsers` entry: who (`any` = no credential) may do what,
-/// from which source addresses (empty = any address).
-#[derive(Debug, Serialize)]
-struct AuthInternalUser {
-    user: String,
-    pass: String,
-    ips: Vec<String>,
-    permissions: Vec<AuthPermission>,
-}
-
-#[derive(Debug, Serialize)]
-struct AuthPermission {
-    action: String,
-}
-
 /// Every HTTP listener (WHEP signalling, HLS, the control API, the playback
 /// server) binds this address. They are reached only through the agent's
 /// credentialed `/whep`, `/hls` and recording routes on the LAN front, so
@@ -166,44 +156,12 @@ struct AuthPermission {
 /// listener that faces the network, because the browser's media flows to it.
 const LOOPBACK_BIND: &str = "127.0.0.1";
 
-/// Source addresses mediamtx treats as on-box.
-const LOOPBACK_SOURCES: [&str; 2] = ["127.0.0.1", "::1"];
-
-/// The permission table. Upstream's default lets any address publish, which
-/// would let a LAN peer push its own stream onto `main` and evict the encoder.
-/// Publishing (and the playback, API, metrics and pprof actions) is therefore
-/// loopback-only. Reading stays open to any address because the RTSP listener
-/// still faces the network: an offload compute node pulls the live feed from
-/// `rtsp://<node>:8554/main`, and the HTTP listeners are loopback-bound anyway.
-fn auth_internal_users() -> Vec<AuthInternalUser> {
-    let permissions = |actions: &[&str]| {
-        actions
-            .iter()
-            .map(|a| AuthPermission {
-                action: (*a).to_string(),
-            })
-            .collect()
-    };
-    vec![
-        AuthInternalUser {
-            user: "any".into(),
-            pass: String::new(),
-            ips: LOOPBACK_SOURCES.iter().map(|s| (*s).to_string()).collect(),
-            permissions: permissions(&["publish", "read", "playback", "api", "metrics", "pprof"]),
-        },
-        AuthInternalUser {
-            user: "any".into(),
-            pass: String::new(),
-            ips: Vec::new(),
-            permissions: permissions(&["read"]),
-        },
-    ]
-}
-
 /// Inputs to the pure config renderer.
 pub struct ConfigParams<'a> {
     /// Which node this is for. The only sanctioned source of value divergence.
     pub profile: MediamtxProfile,
+    /// The passwords the server takes.
+    pub credentials: &'a Credentials,
     pub api_port: u16,
     pub rtsp_port: u16,
     pub webrtc_port: u16,
@@ -233,11 +191,13 @@ impl<'a> ConfigParams<'a> {
     /// having to restate the six port defaults.
     pub fn new(
         profile: MediamtxProfile,
+        credentials: &'a Credentials,
         lan_ips: &'a [String],
         streams: &'a [(String, String)],
     ) -> Self {
         Self {
             profile,
+            credentials,
             api_port: DEFAULT_API_PORT,
             rtsp_port: DEFAULT_RTSP_PORT,
             webrtc_port: DEFAULT_WEBRTC_PORT,
@@ -323,17 +283,22 @@ pub fn mediamtx_config_yaml(params: &ConfigParams) -> String {
         // flight they recorded a minute ago.
         playback: true,
         playback_address: format!("{LOOPBACK_BIND}:{}", params.playback_port),
+        playback_allow_origins: Vec::new(),
         // All interfaces: the encoder publishes over loopback, but an offload
         // compute node on the LAN pulls the live feed from this listener. Who may
-        // publish is restricted by `authInternalUsers` instead.
+        // publish, and who may read, is `authInternalUsers`' to say.
         rtsp: true,
         rtsp_address,
         rtsp_transports: vec!["tcp".into()],
         rtmp: false,
         srt: false,
+        moq: false,
         webrtc: true,
         webrtc_address: format!("{LOOPBACK_BIND}:{}", params.webrtc_port),
-        webrtc_allow_origins: vec!["*".into()],
+        // No cross-origin reader on any HTTP listener: browsers reach these
+        // through the agent's front, which decides origins itself, so a page
+        // from elsewhere gets nothing from the loopback ports.
+        webrtc_allow_origins: Vec::new(),
         webrtc_ips_from_interfaces: !params.loopback_only,
         webrtc_ips_from_interfaces_list: phys_ifaces,
         webrtc_handshake_timeout: WEBRTC_HANDSHAKE_TIMEOUT.into(),
@@ -362,7 +327,7 @@ pub fn mediamtx_config_yaml(params: &ConfigParams) -> String {
         hls_segment_count: 7,
         hls_segment_duration: "1s".into(),
         hls_part_duration: HLS_PART_DURATION.into(),
-        hls_allow_origins: vec!["*".into()],
+        hls_allow_origins: Vec::new(),
         webrtc_additional_hosts: additional_hosts,
         path_defaults: PathDefaults {
             use_absolute_timestamp: false,
@@ -376,7 +341,7 @@ pub fn mediamtx_config_yaml(params: &ConfigParams) -> String {
             run_on_record_segment_complete: rec.on_segment_complete.clone(),
         },
         paths,
-        auth_internal_users: auth_internal_users(),
+        auth_internal_users: auth_internal_users(params.credentials),
     };
 
     serde_norway::to_string(&config).expect("a struct with string keys always serializes to YAML")

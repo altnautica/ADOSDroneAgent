@@ -118,6 +118,11 @@ impl HotplugTracker {
         }
     }
 
+    /// The gamepads the last poll saw.
+    pub fn attached(&self) -> &Snapshot {
+        &self.last_seen
+    }
+
     /// Load the persisted primary from the sidecar and build a tracker.
     pub fn from_sidecar(path: &Path) -> Self {
         let primary = GroundStationInput::load(path).and_then(|g| g.primary);

@@ -1,5 +1,12 @@
 use super::*;
 
+/// The tap socket a config that names none gets, in this host's run dir.
+fn default_sink() -> String {
+    ados_protocol::paths::run_path("vision-tap-main.sock")
+        .to_string_lossy()
+        .into_owned()
+}
+
 #[test]
 fn defaults_match_the_config_schema() {
     ados_config::schema::assert_slice_conforms::<CameraConfig>("/video/camera");
@@ -64,7 +71,6 @@ pub(super) fn write_tmp(yaml: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     (dir, path)
 }
 
-#[cfg(unix)]
 #[test]
 fn agent_video_defaults_on_missing_file() {
     let c = AgentVideoConfig::load_from(std::path::Path::new("/nonexistent/config.yaml"));
@@ -77,9 +83,8 @@ fn agent_video_defaults_on_missing_file() {
     assert!(!c.vision.enabled);
     assert_eq!(c.vision.fps, 10);
     assert_eq!(c.vision.width, 640);
-    assert_eq!(c.vision.height, 480);
     assert_eq!(c.vision.format, "rgb24");
-    assert_eq!(c.vision.sink, "/run/ados/vision-tap-main.sock");
+    assert_eq!(c.vision.sink, default_sink());
 }
 
 #[test]
@@ -90,7 +95,6 @@ video:
     enabled: true
     fps: 5
     width: 1280
-    height: 720
     format: nv12
     sink: /run/ados/custom.sock
 ";
@@ -99,13 +103,11 @@ video:
     assert!(c.vision.enabled);
     assert_eq!(c.vision.fps, 5);
     assert_eq!(c.vision.width, 1280);
-    assert_eq!(c.vision.height, 720);
     assert_eq!(c.vision.format, "nv12");
     assert_eq!(c.vision.sink, "/run/ados/custom.sock");
     assert_eq!(c.vision.pixel_format(), "nv12");
 }
 
-#[cfg(unix)]
 #[test]
 fn vision_tap_partial_block_fills_defaults() {
     // Only enabled flipped on; everything else must take the defaults.
@@ -115,9 +117,8 @@ fn vision_tap_partial_block_fills_defaults() {
     assert!(c.vision.enabled);
     assert_eq!(c.vision.fps, 10);
     assert_eq!(c.vision.width, 640);
-    assert_eq!(c.vision.height, 480);
     assert_eq!(c.vision.format, "rgb24");
-    assert_eq!(c.vision.sink, "/run/ados/vision-tap-main.sock");
+    assert_eq!(c.vision.sink, default_sink());
 }
 
 #[test]

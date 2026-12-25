@@ -12,6 +12,8 @@
 //!   [`STATE_BOUND_MS`].
 //! * No hop or return home starts while a bind owns the adapter, and a manual
 //!   hop is never accepted then (checked where they happen).
+//! * No automatic hop starts in a signal fade: the loss there is range, and
+//!   every other channel is as far away (checked at the scan, `drone.rs`).
 //! * The live generation's supervisor holds the control-plane return port
 //!   within [`PORT_BOUND_MS`] of its bring-up, and answers a manual hop request
 //!   within [`MANUAL_BOUND`].

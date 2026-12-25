@@ -147,6 +147,8 @@ fn apply_preset_aggressive_forces_trio() {
     assert_eq!(c.mcs_index, 5);
     assert_eq!(c.fec_k, 8);
     assert_eq!(c.fec_n, 10);
+    // A preset moves the video alone: the lanes under it keep the floor rate.
+    assert_eq!(c.aux_mcs(), CONTROL_MCS);
 }
 
 #[test]
@@ -339,9 +341,9 @@ fn aux_stream_defaults_are_permitted_and_clear_of_other_planes() {
     assert_eq!(c.aux_rx_port, shared.rx);
     assert_eq!(c.aux_fec_k, 1);
     assert_eq!(c.aux_fec_n, 2);
-    // No explicit aux MCS → the aux pair rides the data-plane rate.
+    // No explicit aux MCS → the aux pair runs at the control rate.
     assert!(c.aux_mcs_index.is_none());
-    assert_eq!(c.aux_mcs(), c.mcs_index);
+    assert_eq!(c.aux_mcs(), CONTROL_MCS);
     // The aux ports are distinct from the data/control/stats ports.
     for reserved in [5600u16, 5601, 5803, 5810] {
         assert_ne!(c.aux_tx_port, reserved);

@@ -120,6 +120,11 @@ impl Tunnel {
         self.tx.tick(now, out);
     }
 
+    /// The highest session epoch accepted from the peer.
+    pub fn rx_epoch(&self) -> u64 {
+        self.rx.epoch()
+    }
+
     /// Handles one received MPDU; recovered IP packets go to `out`.
     pub fn on_frame(&mut self, mpdu: &[u8], meta: &RxMeta, out: &mut Vec<Vec<u8>>) {
         let mut decoded = std::mem::take(&mut self.decoded);
@@ -208,10 +213,12 @@ mod tests {
             fec_timeout_ms: 0,
             frame_type: FrameType::Data,
             rate: rate(),
+            epoch: 0,
         };
         let rx = |port| RxConfig {
             link_id: 0x00a0_b0c0,
             radio_port: port,
+            epoch_floor: 0,
         };
         let drone = Tunnel::from_parts(
             WfbTx::with_rng(cfg(0x7f), &keys.drone, KeyRng::from_seed([5; 32])).unwrap(),

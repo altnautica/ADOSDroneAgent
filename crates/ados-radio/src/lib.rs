@@ -30,6 +30,8 @@ pub mod reg_event;
 pub mod reg_gate;
 pub mod reg_reassert;
 pub mod rf_unverified;
+pub mod session_epoch;
 pub mod tx_cmd;
 pub mod tx_liveness;
+pub mod video_queue;
 pub mod watchdog;

@@ -176,6 +176,8 @@ pub struct BringUp<'a> {
     /// The requested and applied TX power. The bring-up records what it
     /// applied here.
     pub tx_power: &'a TxPowerState,
+    /// Sizes the video queue in front of the data-plane transmitter.
+    pub video_queue: &'a crate::video_queue::VideoQueue,
     /// The uplink link block the planes' receivers feed.
     pub link: Arc<tokio::sync::Mutex<LinkStats>>,
     /// Where discrete verdicts (the regulatory re-assert) are shipped.

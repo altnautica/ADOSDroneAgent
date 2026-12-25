@@ -57,17 +57,33 @@ fn connectors(sysfs: &Path) -> Vec<PathBuf> {
     dirs
 }
 
+/// What a connector's `status` file says; `None` when it cannot be read or
+/// the driver does not know (`unknown`).
+fn connected_state(connector: &Path) -> Option<bool> {
+    match std::fs::read_to_string(connector.join("status"))
+        .ok()?
+        .trim()
+    {
+        "connected" => Some(true),
+        "disconnected" => Some(false),
+        _ => None,
+    }
+}
+
 fn is_connected(connector: &Path) -> bool {
-    std::fs::read_to_string(connector.join("status")).is_ok_and(|s| s.trim() == "connected")
+    connected_state(connector) == Some(true)
 }
 
 /// True when a DRM display is available: a connector on any card reports
-/// `connected` (on some boards the display is `card1`, not `card0`), or, when
-/// no status reads connected, any `card*` node exists (DRM is up but the
-/// connector state is unreadable).
+/// `connected` (on some boards the display is `card1`, not `card0`). Only
+/// when no connector's state can be read does any `card*` node count as one.
 pub fn hdmi_present(paths: &DrmPaths) -> bool {
-    if connectors(&paths.sysfs).iter().any(|c| is_connected(c)) {
-        return true;
+    let known: Vec<bool> = connectors(&paths.sysfs)
+        .iter()
+        .filter_map(|c| connected_state(c))
+        .collect();
+    if !known.is_empty() {
+        return known.contains(&true);
     }
     std::fs::read_dir(&paths.dev).is_ok_and(|entries| {
         entries

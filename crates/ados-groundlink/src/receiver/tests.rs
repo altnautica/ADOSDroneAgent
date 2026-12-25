@@ -3,46 +3,6 @@ use super::*;
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
-#[test]
-fn aggregate_args_with_local_nic() {
-    // wfb_rx -p 0 -i <link> -c 127.0.0.1 -u 5600 -a 5800 -K <rx.key> <iface>...
-    let a = aggregate_args(
-        &["wlan0".to_string(), "wlan1".to_string()],
-        5800,
-        true,
-        Path::new("/etc/ados/wfb/rx.key"),
-        ados_radio::config::link_id(1, 1),
-    );
-    assert_eq!(
-        a,
-        vec![
-            "-p",
-            "0",
-            "-i",
-            "257",
-            "-c",
-            "127.0.0.1",
-            "-u",
-            "5600",
-            "-a",
-            "5800",
-            "-K",
-            "/etc/ados/wfb/rx.key",
-            "wlan0",
-            "wlan1"
-        ]
-    );
-}
-
-#[test]
-fn aggregate_args_without_local_nic_drops_iface() {
-    let a = aggregate_args(&["wlan0".to_string()], 5800, false, Path::new("/k"), 257);
-    assert!(!a.contains(&"wlan0".to_string()));
-    // The aggregator still listens on the relay forward port.
-    let ai = a.iter().position(|x| x == "-a").unwrap();
-    assert_eq!(a[ai + 1], "5800");
-}
-
 /// The aggregator's stats line is `wfb_rx`'s own eleven-field `PKT` line on
 /// stdout (`vendor/wfb-ng/src/rx.cpp:501`); nothing else carries counters.
 #[test]
@@ -77,6 +37,8 @@ fn receiver_state_json_shape_flattens_relays() {
     for k in [
         "role",
         "drone_iface",
+        "channel",
+        "local_fragments",
         "listen_port",
         "accept_local_nic",
         "mesh_iface",
@@ -175,13 +137,21 @@ async fn tail_folds_aggregator_counters() {
     let state = Arc::new(Mutex::new(ReceiverState::default()));
     let lines = Arc::new(AtomicU64::new(0));
     let script =
-        "printf '1\\tPKT\\t10:0:0:0:10:8:1:0:0:8:1000\\n2\\tPKT\\t10:0:0:0:10:7:2:0:0:7:2000\\n'";
+        "printf '1\\tSESSION\\t70:1:8:12\\n1\\tPKT\\t10:0:0:0:10:8:1:0:0:8:1000\\n2\\tPKT\\t10:0:0:0:10:7:2:0:0:7:2000\\n'";
     let mut child = tokio::process::Command::new("sh")
         .args(["-c", script])
         .stdout(std::process::Stdio::piped())
         .spawn()
         .expect("spawn sh");
-    tail_aggregator_stats(child.stdout.take().unwrap(), state.clone(), lines.clone()).await;
+    let epochs = ados_radio::session_epoch::KeyEpochs::default().plane(257, 0);
+    tail_aggregator_stats(
+        child.stdout.take().unwrap(),
+        state.clone(),
+        lines.clone(),
+        epochs.clone(),
+    )
+    .await;
+    assert_eq!(epochs.floor(), 70);
     let _ = child.wait().await;
     let s = state.lock().await;
     assert_eq!(s.fragments_after_dedup, 15);
@@ -191,14 +161,15 @@ async fn tail_folds_aggregator_counters() {
 }
 
 #[test]
-fn receiver_fixture_round_trips_with_python_shape() {
-    // The exact JSON the Python `_write_state` produced for a receiver
-    // aggregating the local NIC plus one relay forward. Deserialize into the
-    // Rust struct, then re-serialize and assert the key set + values are
-    // preserved (no field drift), including the nested relay entry.
+fn a_full_receiver_sidecar_round_trips() {
+    // A receiver aggregating its own radio plus one relay forward: every key
+    // and value survives the read and the write back, the nested relay entry
+    // included.
     let fixture = r#"{
         "role": "receiver",
         "drone_iface": "wlan1",
+        "channel": 149,
+        "local_fragments": 5120,
         "listen_port": 5800,
         "accept_local_nic": true,
         "mesh_iface": "bat0",
@@ -214,6 +185,8 @@ fn receiver_fixture_round_trips_with_python_shape() {
     let s: ReceiverState = serde_json::from_str(fixture).expect("deserialize receiver fixture");
     assert_eq!(s.role, "receiver");
     assert_eq!(s.drone_iface, "wlan1");
+    assert_eq!(s.channel, Some(149));
+    assert_eq!(s.local_fragments, Some(5120));
     assert_eq!(s.listen_port, 5800);
     assert!(s.accept_local_nic);
     assert_eq!(s.mesh_iface, "bat0");
@@ -263,6 +236,41 @@ fn relay_fragments_count_only_resolved_relays() {
     assert_eq!(s.relays[0].fragments, Some(80));
     // No resolved address: stays unmeasured.
     assert_eq!(s.relays[1].fragments, None);
+}
+
+#[test]
+fn the_local_radio_is_counted_apart_from_the_relays() {
+    let mut s = ReceiverState::default();
+    upsert_relays(&mut s, &["aa:bb:cc:dd:ee:01".into()], 1);
+    let relay_ip = Ipv4Addr::new(192, 168, 1, 50);
+    let arp = HashMap::from([(relay_ip, "aa:bb:cc:dd:ee:01".to_string())]);
+    // Nothing heard over loopback yet: unmeasured, never a zero.
+    let relay_only = HashMap::from([(relay_ip, 40u64)]);
+    fold_relay_fragments(&mut s, &relay_only, &arp);
+    fold_local_fragments(&mut s, &relay_only);
+    assert_eq!(s.local_fragments, None);
+
+    let both = HashMap::from([(relay_ip, 40u64), (Ipv4Addr::LOCALHOST, 90)]);
+    for _ in 0..2 {
+        fold_relay_fragments(&mut s, &both, &arp);
+        fold_local_fragments(&mut s, &both);
+    }
+    assert_eq!(s.local_fragments, Some(180));
+    assert_eq!(s.relays[0].fragments, Some(120));
+}
+
+#[test]
+fn a_stopped_aggregator_reports_no_output_rate() {
+    let mut s = ReceiverState {
+        up: true,
+        output_kbps: 4200,
+        fec_repaired: 24,
+        ..Default::default()
+    };
+    s.set_down();
+    assert!(!s.up);
+    assert_eq!(s.output_kbps, 0);
+    assert_eq!(s.fec_repaired, 24, "a running total is not a rate");
 }
 
 #[test]

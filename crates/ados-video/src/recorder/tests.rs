@@ -1,15 +1,54 @@
 use super::capture::segment_path;
+#[cfg(unix)]
+use super::capture::tend;
 use super::*;
 #[cfg(unix)]
 use serde_json::json;
 use std::path::Path;
-use tokio::sync::Mutex;
 
-/// Serializes the tests that mutate the process-global `PATH` so a parallel
-/// test in this crate cannot clobber it mid-flight. Held for the whole body of
-/// each PATH-mutating test. A `tokio` Mutex so the guard is safe to hold across
-/// the `.await` points in the recorder start/stop calls.
-static PATH_LOCK: Mutex<()> = Mutex::const_new(());
+/// A stand-in ffmpeg running `script` with `$out` set to the output path, the
+/// last argument. Handed to the recorder by path, never through `PATH`, which
+/// is process-global: a fake found there runs in place of the real ffmpeg of
+/// any test beside this one.
+#[cfg(unix)]
+fn fake_ffmpeg(dir: &Path, script: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let fake = dir.join("fake-ffmpeg");
+    std::fs::write(&fake, format!("#!/bin/sh\nfor out; do :; done\n{script}\n")).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fake.to_string_lossy().into_owned()
+}
+
+/// Start a capture. A script written moments ago can refuse to exec with
+/// ETXTBSY while a fork running concurrently in another test still holds the
+/// write descriptor it inherited, which is retried briefly.
+#[cfg(unix)]
+async fn start(rec: &GroundStationRecorder, hint: &str) -> RecordingStarted {
+    let mut busy_retries = 0;
+    loop {
+        match rec.start(Some(hint)).await {
+            Ok(started) => return started,
+            Err(e) if e.message.contains("Text file busy") && busy_retries < 50 => {
+                busy_retries += 1;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(e) => panic!("start succeeds: {e:?}"),
+        }
+    }
+}
+
+/// Wait for `path` to hold something. A freshly written script can take
+/// hundreds of milliseconds to run for the first time.
+#[cfg(unix)]
+async fn written(path: &Path) -> bool {
+    for _ in 0..200 {
+        if segment_has_data(path) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
 
 #[test]
 fn filename_has_no_hint_when_absent() {
@@ -83,55 +122,31 @@ async fn stop_when_idle_is_not_active_error() {
 
 #[tokio::test]
 async fn start_without_ffmpeg_is_ffmpeg_not_found() {
-    let _guard = PATH_LOCK.lock().await;
-    // Empty PATH → ffmpeg is absent → the 503 error code, before any spawn.
-    let path_save = std::env::var("PATH").ok();
     let dir = tempfile::tempdir().unwrap();
-    let rec = GroundStationRecorder::new(dir.path(), DEFAULT_RTSP_URL);
-    // Set an empty PATH for this check; restore after.
-    std::env::set_var("PATH", "");
-    let err = rec.start(None).await.unwrap_err();
-    if let Some(p) = path_save {
-        std::env::set_var("PATH", p);
-    } else {
-        std::env::remove_var("PATH");
+    for absent in [
+        "ados-no-such-ffmpeg".to_string(),
+        dir.path().join("ffmpeg").to_string_lossy().into_owned(),
+    ] {
+        let rec =
+            GroundStationRecorder::new(dir.path(), DEFAULT_RTSP_URL).with_ffmpeg(absent.clone());
+        let err = rec.start(None).await.unwrap_err();
+        assert_eq!(err.code, "E_FFMPEG_NOT_FOUND", "{absent}");
     }
-    assert_eq!(err.code, "E_FFMPEG_NOT_FOUND");
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn start_and_stop_full_cycle_against_a_fake_ffmpeg() {
-    let _guard = PATH_LOCK.lock().await;
-    // Put a fake `ffmpeg` on the PATH that just sleeps, so start succeeds and
-    // stop terminates it. The fake writes a few bytes to the output path it is
-    // handed so the stop summary reports a real size.
+    // The fake writes a few bytes to the output path it is handed, so the stop
+    // summary reports a real size, then idles until it is terminated.
     let bindir = tempfile::tempdir().unwrap();
-    let fake = bindir.path().join("ffmpeg");
-    std::fs::write(
-            &fake,
-            "#!/bin/sh\n# the last arg is the output path; write to it then sleep\nfor out; do :; done\nprintf 'data' > \"$out\"\nsleep 30\n",
-        )
-        .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
     let recdir = tempfile::tempdir().unwrap();
-    let rec = GroundStationRecorder::new(recdir.path(), DEFAULT_RTSP_URL);
+    let rec = GroundStationRecorder::new(recdir.path(), DEFAULT_RTSP_URL).with_ffmpeg(fake_ffmpeg(
+        bindir.path(),
+        "printf 'data' > \"$out\"\nsleep 30",
+    ));
 
-    let path_save = std::env::var("PATH").ok();
-    // Prepend the fake dir so `ffmpeg` resolves to the fake, but keep the real
-    // PATH so the fake's own `sh`/`printf`/`sleep` still resolve.
-    let combined = match &path_save {
-        Some(orig) => format!("{}:{}", bindir.path().display(), orig),
-        None => bindir.path().display().to_string(),
-    };
-    std::env::set_var("PATH", &combined);
-
-    let started = rec.start(Some("cycle")).await.expect("start succeeds");
+    let started = start(&rec, "cycle").await;
     // Sorted keys: the bytes the route's `json!` body had.
     let wire = serde_json::to_string(&started).unwrap();
     assert_eq!(wire, serde_json::to_value(&started).unwrap().to_string());
@@ -150,19 +165,15 @@ async fn start_and_stop_full_cycle_against_a_fake_ffmpeg() {
     let busy = rec.start(None).await.unwrap_err();
     assert_eq!(busy.code, "E_RECORDING_ACTIVE");
 
-    // Give the fake a moment to write the output file.
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(written(Path::new(started["path"].as_str().unwrap())).await);
+    assert!(rec.is_capturing().await, "video is being written");
 
     let stopped = rec.stop().await.expect("stop succeeds");
     let wire = serde_json::to_string(&stopped).unwrap();
     assert_eq!(wire, serde_json::to_value(&stopped).unwrap().to_string());
     let stopped = serde_json::to_value(stopped).unwrap();
-    if let Some(p) = path_save {
-        std::env::set_var("PATH", p);
-    } else {
-        std::env::remove_var("PATH");
-    }
     assert!(!rec.is_active().await, "idle after stop");
+    assert!(!rec.is_capturing().await);
     // The stop body shape: the four fields, the filename echoed.
     assert_eq!(stopped["filename"].as_str().unwrap(), started_name);
     assert!(stopped["stopped_at"].as_str().unwrap().ends_with("+00:00"));
@@ -179,50 +190,19 @@ async fn start_and_stop_full_cycle_against_a_fake_ffmpeg() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_chatty_ffmpeg_keeps_recording() {
-    let _guard = PATH_LOCK.lock().await;
     let bindir = tempfile::tempdir().unwrap();
-    let fake = bindir.path().join("ffmpeg");
-    std::fs::write(
-            &fake,
-            "#!/bin/sh\nfor out; do :; done\n\
-             i=0; while [ $i -lt 4000 ]; do echo \"frame=$i fps=30 q=23.0 size=512kB time=00:00:01 bitrate=4000kbits/s speed=1x\" >&2; i=$((i+1)); done\n\
-             printf 'data' > \"$out\"\nsleep 30\n",
-        )
-        .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
     let recdir = tempfile::tempdir().unwrap();
-    let rec = GroundStationRecorder::new(recdir.path(), DEFAULT_RTSP_URL);
-    let path_save = std::env::var("PATH").ok();
-    let combined = match &path_save {
-        Some(orig) => format!("{}:{}", bindir.path().display(), orig),
-        None => bindir.path().display().to_string(),
-    };
-    std::env::set_var("PATH", &combined);
+    let rec = GroundStationRecorder::new(recdir.path(), DEFAULT_RTSP_URL).with_ffmpeg(fake_ffmpeg(
+        bindir.path(),
+        "i=0; while [ $i -lt 4000 ]; do echo \"frame=$i fps=30 q=23.0 size=512kB time=00:00:01 bitrate=4000kbits/s speed=1x\" >&2; i=$((i+1)); done\n\
+         printf 'data' > \"$out\"\nsleep 30",
+    ));
 
-    let started =
-        serde_json::to_value(rec.start(Some("chatty")).await.expect("start succeeds")).unwrap();
-    let out_path = std::path::PathBuf::from(started["path"].as_str().unwrap());
-    let mut written = false;
-    for _ in 0..100 {
-        if std::fs::read(&out_path).is_ok_and(|b| b == b"data") {
-            written = true;
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
+    let started = start(&rec, "chatty").await;
+    let wrote = written(Path::new(&started.path)).await;
     let _ = rec.stop().await;
-    if let Some(p) = path_save {
-        std::env::set_var("PATH", p);
-    } else {
-        std::env::remove_var("PATH");
-    }
     assert!(
-        written,
+        wrote,
         "the capture blocked on a full stderr pipe and never wrote its output"
     );
 }
@@ -238,55 +218,19 @@ async fn a_chatty_ffmpeg_keeps_recording() {
 #[cfg(unix)]
 #[tokio::test]
 async fn the_capture_is_muxed_as_a_fragmented_mp4() {
-    let _guard = PATH_LOCK.lock().await;
     let bindir = tempfile::tempdir().unwrap();
-    let fake = bindir.path().join("ffmpeg");
-    // Record the argv beside the output file, then idle so the capture
-    // stays "in flight" while the assertions run.
-    std::fs::write(
-        &fake,
-        "#!/bin/sh\nfor out; do :; done\nprintf '%s\\n' \"$@\" > \"$out.argv\"\nsleep 30\n",
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
     let recdir = tempfile::tempdir().unwrap();
-    let rec = GroundStationRecorder::new(recdir.path(), DEFAULT_RTSP_URL);
+    // Record the argv beside the output file, then idle so the capture
+    // stays "in flight" while the assertions run. The rename makes the file
+    // appear whole.
+    let rec = GroundStationRecorder::new(recdir.path(), DEFAULT_RTSP_URL).with_ffmpeg(fake_ffmpeg(
+        bindir.path(),
+        "printf '%s\\n' \"$@\" > \"$out.tmp\"\nmv \"$out.tmp\" \"$out.argv\"\nsleep 30",
+    ));
 
-    let path_save = std::env::var("PATH").ok();
-    let combined = match &path_save {
-        Some(orig) => format!("{}:{}", bindir.path().display(), orig),
-        None => bindir.path().display().to_string(),
-    };
-    std::env::set_var("PATH", &combined);
-
-    // A script written moments ago can refuse to exec with ETXTBSY while a
-    // fork running concurrently in another test still holds the write
-    // descriptor it inherited. That is a test-timing artefact, not the
-    // recorder's behaviour, so retry it briefly.
-    let mut busy_retries = 0;
-    let started = loop {
-        match rec.start(Some("frag")).await {
-            Ok(started) => break serde_json::to_value(started).unwrap(),
-            Err(e) if e.message.contains("Text file busy") && busy_retries < 20 => {
-                busy_retries += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-            Err(e) => panic!("start succeeds: {e:?}"),
-        }
-    };
-    let out_path = started["path"].as_str().unwrap().to_string();
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let out_path = start(&rec, "frag").await.path;
+    assert!(written(Path::new(&format!("{out_path}.argv"))).await);
     let _ = rec.stop().await;
-    if let Some(p) = path_save {
-        std::env::set_var("PATH", p);
-    } else {
-        std::env::remove_var("PATH");
-    }
 
     let argv: Vec<String> = std::fs::read_to_string(format!("{out_path}.argv"))
         .expect("the fake ffmpeg recorded its argv")
@@ -330,50 +274,21 @@ fn segments_are_numbered_beside_the_first_file() {
 #[cfg(unix)]
 #[tokio::test]
 async fn an_interrupted_capture_continues_in_a_new_segment() {
-    // The fake's own `sleep` resolves on PATH, which sibling tests mutate.
-    let _guard = PATH_LOCK.lock().await;
-    let bindir = tempfile::tempdir().unwrap();
-    let fake = bindir.path().join("fake-ffmpeg");
     // The first segment ends at once (an RTSP EOF); later ones keep going.
-    std::fs::write(
-        &fake,
-        "#!/bin/sh\nfor out; do :; done\nprintf 'data' > \"$out\"\n\
-             case \"$out\" in *_part*) sleep 30 ;; *) exit 1 ;; esac\n",
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    let bindir = tempfile::tempdir().unwrap();
     let recdir = tempfile::tempdir().unwrap();
-    let rec = GroundStationRecorder::new(recdir.path(), DEFAULT_RTSP_URL)
-        .with_ffmpeg(fake.to_string_lossy().into_owned());
+    let rec = GroundStationRecorder::new(recdir.path(), DEFAULT_RTSP_URL).with_ffmpeg(fake_ffmpeg(
+        bindir.path(),
+        "printf 'data' > \"$out\"\ncase \"$out\" in *_part*) sleep 30 ;; *) exit 1 ;; esac",
+    ));
 
-    let mut busy_retries = 0;
-    let started = loop {
-        match rec.start(Some("seg")).await {
-            Ok(started) => break serde_json::to_value(started).unwrap(),
-            Err(e) if e.message.contains("Text file busy") && busy_retries < 20 => {
-                busy_retries += 1;
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            Err(e) => panic!("start succeeds: {e:?}"),
-        }
-    };
-    let first = started["filename"].as_str().unwrap().to_string();
+    let first = start(&rec, "seg").await.filename;
     let second = format!("{}_part2.mp4", first.trim_end_matches(".mp4"));
-    let second_path = recdir.path().join(&second);
-    let mut seen = false;
-    for _ in 0..80 {
-        if second_path.exists() {
-            seen = true;
-            break;
-        }
-        // Still wanted between segments.
-        assert!(rec.is_active().await);
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(seen, "a new segment starts after the capture exits");
+    assert!(
+        written(&recdir.path().join(&second)).await,
+        "a new segment starts after the capture exits"
+    );
+    assert!(rec.is_active().await);
 
     let stopped = serde_json::to_value(rec.stop().await.expect("stop succeeds")).unwrap();
     assert_eq!(stopped["filename"].as_str().unwrap(), first);
@@ -381,4 +296,61 @@ async fn an_interrupted_capture_continues_in_a_new_segment() {
     assert_eq!(stopped["interrupted_count"], 1);
     assert_eq!(stopped["size_bytes"].as_u64().unwrap(), 8);
     assert!(!rec.is_active().await);
+}
+
+#[cfg(unix)]
+fn setup(ffmpeg: &str, free_bytes: fn(&Path) -> Option<u64>) -> CaptureSetup {
+    CaptureSetup {
+        rtsp_url: DEFAULT_RTSP_URL.to_string(),
+        ffmpeg: ffmpeg.to_string(),
+        free_bytes,
+    }
+}
+
+/// A long source outage: every run exits without writing a file (`false` takes
+/// any arguments and fails). The capture stays wanted on its first file name
+/// instead of collecting a segment name per attempt.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_run_that_writes_nothing_uses_no_segment() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("flight.mp4");
+    let setup = setup("false", |_| None);
+    let mut inner = Inner::default();
+    for _ in 0..5 {
+        tend(&mut inner, &setup, &first);
+        assert_eq!(inner.segments, std::slice::from_ref(&first));
+        let run = inner.process.as_mut().expect("a run was started");
+        for _ in 0..200 {
+            if !run.is_running() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(!run.is_running());
+    }
+    assert_eq!(inner.interrupted_count, 0, "no video was cut short");
+}
+
+/// A volume that fills up while recording starts no further run until there is
+/// space again.
+#[cfg(unix)]
+#[tokio::test]
+async fn no_run_is_started_on_a_full_volume() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("flight.mp4");
+    std::fs::write(&first, b"data").unwrap();
+    let mut inner = Inner {
+        segments: vec![first.clone()],
+        ..Inner::default()
+    };
+    let full = setup("false", |_| Some(MIN_FREE_BYTES - 1));
+    tend(&mut inner, &full, &first);
+    assert!(inner.process.is_none());
+    assert_eq!(inner.segments, std::slice::from_ref(&first));
+
+    let freed = setup("false", |_| Some(MIN_FREE_BYTES));
+    tend(&mut inner, &freed, &first);
+    assert!(inner.process.is_some());
+    assert_eq!(inner.segments, [first.clone(), segment_path(&first, 2)]);
 }

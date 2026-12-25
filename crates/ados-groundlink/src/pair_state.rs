@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use serde_json::{json, Value};
 
+use ados_config::store::{section, section_path, update_config};
 use ados_supervisor::process_manager::select;
 
 use crate::paths::SETUP_COMPLETE_PATH;
@@ -261,48 +262,30 @@ where
 }
 
 /// Merge the persisted pair fields under `video.wfb` (canonical) and mirror onto
-/// `ground_station.{paired_drone_id,paired_at}` for the GS profile. A `None` peer/paired-at
-/// clears the field; `auto_pair_enabled` is set when supplied. The merge
-/// preserves every other config key and is atomic (tmp + rename), 0600.
+/// `ground_station.{paired_drone_id,paired_at}`, through the shared config
+/// writer. A `None` peer/paired-at clears the field; `auto_pair_enabled` is set
+/// when supplied. A document that exists but cannot be read or parsed is an
+/// error and stays as it is.
 fn persist_pair_state_at(
     path: &Path,
     peer_device_id: Option<&str>,
     paired_at: Option<&str>,
     auto_pair_enabled: Option<bool>,
 ) -> Result<(), String> {
-    use serde_norway::Value as Yaml;
-
-    let mut data: Yaml = match std::fs::read_to_string(path) {
-        Ok(text) => match serde_norway::from_str::<Yaml>(&text) {
-            Ok(v) if v.is_mapping() => v,
-            _ => Yaml::Mapping(serde_norway::Mapping::new()),
-        },
-        Err(_) => Yaml::Mapping(serde_norway::Mapping::new()),
-    };
-
-    {
-        let wfb = video_wfb_section_mut(&mut data).ok_or("config root is not a mapping")?;
+    update_config(path, |root| {
+        let wfb = section_path(root, &["video", "wfb"]);
         set_or_remove_str(wfb, "paired_with_device_id", peer_device_id);
         set_or_remove_str(wfb, "paired_at", paired_at);
         if let Some(flag) = auto_pair_enabled {
-            wfb.insert(
-                Yaml::String("auto_pair_enabled".to_string()),
-                Yaml::Bool(flag),
-            );
+            wfb.insert("auto_pair_enabled".into(), flag.into());
         }
-    }
-    {
-        let gs = ground_station_section_mut(&mut data).ok_or("config root is not a mapping")?;
-        if peer_device_id.is_none() {
-            gs.remove(Yaml::String("paired_drone_id".to_string()));
-            gs.remove(Yaml::String("paired_at".to_string()));
-        } else {
-            set_or_remove_str(gs, "paired_drone_id", peer_device_id);
-            set_or_remove_str(gs, "paired_at", paired_at);
-        }
-    }
-
-    write_config_atomic(path, &data)
+        let gs = section(root, "ground_station");
+        set_or_remove_str(gs, "paired_drone_id", peer_device_id);
+        set_or_remove_str(gs, "paired_at", peer_device_id.and(paired_at));
+        Ok(())
+    })
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 /// Set a string field, or remove it when the value is `None`. Mirrors the
@@ -318,50 +301,6 @@ fn set_or_remove_str(map: &mut serde_norway::Mapping, key: &str, value: Option<&
             map.remove(k);
         }
     }
-}
-
-/// Navigate/create `video.wfb` as a mutable mapping. `None` only when the root is
-/// not a mapping (mirrors the create-on-conflict behaviour of the tx-power /
-/// gs-wfb merges).
-fn video_wfb_section_mut(data: &mut serde_norway::Value) -> Option<&mut serde_norway::Mapping> {
-    section_path_mut(data, &["video", "wfb"])
-}
-
-/// Navigate/create the `ground_station` mapping.
-fn ground_station_section_mut(
-    data: &mut serde_norway::Value,
-) -> Option<&mut serde_norway::Mapping> {
-    section_path_mut(data, &["ground_station"])
-}
-
-/// Navigate/create a nested mapping path, replacing a non-mapping node along the
-/// way with an empty mapping. Returns `None` only when the document root is not a
-/// mapping.
-fn section_path_mut<'a>(
-    data: &'a mut serde_norway::Value,
-    path: &[&str],
-) -> Option<&'a mut serde_norway::Mapping> {
-    use serde_norway::Value as Yaml;
-    let mut cur = data.as_mapping_mut()?;
-    for (i, key) in path.iter().enumerate() {
-        let entry = cur
-            .entry(Yaml::String((*key).to_string()))
-            .or_insert_with(|| Yaml::Mapping(serde_norway::Mapping::new()));
-        if !entry.is_mapping() {
-            *entry = Yaml::Mapping(serde_norway::Mapping::new());
-        }
-        cur = entry.as_mapping_mut()?;
-        let _ = i;
-    }
-    Some(cur)
-}
-
-/// Serialize + atomically write the config (tmp + rename), 0600 (the file carries
-/// secrets). No flock: the front's single-writer position makes one
-/// unnecessary.
-fn write_config_atomic(path: &Path, data: &serde_norway::Value) -> Result<(), String> {
-    let body = serde_norway::to_string(data).map_err(|e| e.to_string())?;
-    atomic_write(path, body.as_bytes(), 0o600)
 }
 
 #[cfg(test)]
@@ -536,5 +475,16 @@ mod tests {
                 .and_then(|c| c.as_i64()),
             Some(149)
         );
+    }
+
+    #[tokio::test]
+    async fn an_unparseable_config_fails_the_pair_and_is_kept() {
+        let e = env();
+        let corrupt = "agent:\n  name: gs-1\nvideo: [unclosed\n";
+        std::fs::write(&e.paths.config, corrupt).unwrap();
+        let err = apply_keypair_gs_at(&e.paths, &b64_64_bytes(2), Some("drone-7")).await;
+        assert!(matches!(err, Err(PairError::Io(_))), "{err:?}");
+        assert!(unpair_gs_at(&e.paths).await.is_err());
+        assert_eq!(std::fs::read_to_string(&e.paths.config).unwrap(), corrupt);
     }
 }

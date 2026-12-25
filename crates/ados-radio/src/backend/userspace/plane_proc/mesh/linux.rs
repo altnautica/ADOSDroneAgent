@@ -24,6 +24,7 @@ use super::{
 use crate::backend::userspace::client::RadiodClient;
 use crate::config::WfbConfig;
 use crate::reg_gate::Posture;
+use crate::session_epoch::{KeyEpochs, PlaneEpochs};
 
 async fn request(client: &RadiodClient, m: Msg, what: &str) -> Result<(), String> {
     match client.request(m).await {
@@ -56,7 +57,7 @@ async fn control(
     request(client, Msg::SetTxPower { id, qdbm }, "power").await
 }
 
-fn tx_config(link_id: u32) -> TxConfig {
+fn tx_config(link_id: u32, epoch: u64) -> TxConfig {
     TxConfig {
         link_id,
         radio_port: MESH_PORT,
@@ -65,12 +66,14 @@ fn tx_config(link_id: u32) -> TxConfig {
         fec_timeout_ms: 0,
         frame_type: FrameType::Data,
         rate: rate(),
+        epoch,
     }
 }
 
 /// A peer's receive tunnel and when it last delivered.
 struct Peer {
     tunnel: Tunnel,
+    epochs: PlaneEpochs,
     heard: Instant,
 }
 
@@ -80,6 +83,7 @@ fn peer<'a>(
     peers: &'a mut HashMap<u32, Peer>,
     link: u32,
     key: &KeyPair,
+    epochs: &KeyEpochs,
 ) -> Result<&'a mut Peer, String> {
     if !peers.contains_key(&link) && peers.len() >= MAX_PEERS {
         if let Some(&quiet) = peers.iter().min_by_key(|(_, p)| p.heard).map(|(l, _)| l) {
@@ -89,16 +93,19 @@ fn peer<'a>(
     match peers.entry(link) {
         Entry::Occupied(e) => Ok(e.into_mut()),
         Entry::Vacant(e) => {
+            let epochs = epochs.plane(link, MESH_PORT);
             let rx = RxConfig {
                 link_id: link,
                 radio_port: MESH_PORT,
+                epoch_floor: epochs.floor(),
             };
             // The transmit half of a peer tunnel is never used.
-            let tunnel =
-                Tunnel::new(tx_config(link), rx, key).map_err(|e| format!("link engine: {e}"))?;
+            let tunnel = Tunnel::new(tx_config(link, 0), rx, key)
+                .map_err(|e| format!("link engine: {e}"))?;
             tracing::info!(link = format_args!("{link:06x}"), "mesh_peer_heard");
             Ok(e.insert(Peer {
                 tunnel,
+                epochs,
                 heard: Instant::now(),
             }))
         }
@@ -110,6 +117,7 @@ pub async fn run(a: &MeshArgs) -> Result<(), String> {
     let cfg = WfbConfig::load_from(&config_path);
     let posture = Posture::load(&config_path);
     let key = load_keypair(&a.key).map_err(|e| format!("{}: {e}", a.key.display()))?;
+    let epochs = KeyEpochs::for_key(&a.key);
     let own = node_link_id(&a.mesh_id, &a.device_id);
 
     let file =
@@ -152,9 +160,10 @@ pub async fn run(a: &MeshArgs) -> Result<(), String> {
     let own_rx = RxConfig {
         link_id: own,
         radio_port: MESH_PORT,
+        epoch_floor: 0,
     };
-    let mut tunnel =
-        Tunnel::new(tx_config(own), own_rx, &key).map_err(|e| format!("link engine: {e}"))?;
+    let mut tunnel = Tunnel::new(tx_config(own, epochs.claim()), own_rx, &key)
+        .map_err(|e| format!("link engine: {e}"))?;
     let mut peers: HashMap<u32, Peer> = HashMap::new();
     tracing::info!(
         radio = ?a.radio,
@@ -205,11 +214,12 @@ pub async fn run(a: &MeshArgs) -> Result<(), String> {
                     adapter: m.id,
                     tsf_us: m.tsf_us,
                 };
-                let p = peer(&mut peers, link, &key)?;
+                let p = peer(&mut peers, link, &key, &epochs)?;
                 p.tunnel.on_frame(&m.mpdu, &meta, &mut packets);
                 if !packets.is_empty() {
                     p.heard = Instant::now();
                 }
+                p.epochs.accepted(p.tunnel.rx_epoch()).await;
                 for pkt in packets.drain(..) {
                     // A full TAP queue drops the frame; batman-adv retries.
                     let _ = (&mut tap.get_ref()).write(&pkt);

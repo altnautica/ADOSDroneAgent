@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use ados_radio_wire::StatsMsg;
+use ados_wfb_engine::wire::FEC_VDM_RS;
 use ados_wfb_engine::RxStats;
 
 use crate::backend::userspace::planes::on_air::on_air;
@@ -69,8 +70,9 @@ impl RxReport {
         }
     }
 
-    /// Close the interval at the receiver's counters: the `RX_ANT` lines, then
-    /// the `PKT` line that ends the dump.
+    /// Close the interval at the receiver's counters: the `RX_ANT` lines, a
+    /// `SESSION` line when the session changed, then the `PKT` line that ends
+    /// the dump.
     pub fn lines(&mut self, ts_ms: u64, now: &RxStats) -> Vec<String> {
         let mut out: Vec<String> = std::mem::take(&mut self.ants)
             .into_iter()
@@ -93,6 +95,12 @@ impl RxReport {
             })
             .collect();
         let p = &self.prev;
+        if let Some(s) = now.session.filter(|s| p.session != Some(*s)) {
+            out.push(format!(
+                "{ts_ms}\tSESSION\t{}:{FEC_VDM_RS}:{}:{}",
+                s.epoch, s.fec_k, s.fec_n
+            ));
+        }
         let d = |a: u64, b: u64| a.saturating_sub(b);
         let data = d(now.packets_received, p.packets_received);
         out.push(format!(
@@ -206,6 +214,25 @@ mod tests {
         // The next interval counts only what came after.
         let lines = r.lines(6, &now);
         assert_eq!(lines, vec!["6\tPKT\t0:0:0:0:0:0:0:0:0:0:0".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_new_session_is_announced_once_for_the_epoch_floor() {
+        let mut r = RxReport::default();
+        let now = RxStats {
+            session: Some(ados_wfb_engine::SessionInfo {
+                epoch: 1_800_000_000,
+                fec_k: 1,
+                fec_n: 2,
+            }),
+            ..RxStats::default()
+        };
+        let plane = crate::session_epoch::KeyEpochs::default().plane(0x0100, 1);
+        for line in r.lines(5, &now) {
+            plane.on_stats_line(&line).await;
+        }
+        assert_eq!(plane.floor(), 1_800_000_000);
+        assert!(r.lines(6, &now).iter().all(|l| !l.contains("SESSION")));
     }
 
     #[test]

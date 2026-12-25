@@ -241,7 +241,9 @@ mod tests {
             EncoderEnv::detect(),
         );
         let mediamtx = MediamtxManager::new(dir.path());
-        o.mediamtx = mediamtx.with_ports(api_port, 18554, 18889, 18888);
+        o.mediamtx = mediamtx
+            .with_ports(api_port, 18554, 18889, 18888)
+            .with_api_key(ados_protocol::mediamtx_api::ApiKey::new("test-key"));
         o.camera_state_path = Some(dir.path().join("camera-state.json"));
         o.video_streams_path = Some(dir.path().join("video-streams.json"));
         // A tap session whose program exits at once stands in for ffmpeg.

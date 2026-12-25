@@ -3,8 +3,9 @@
 //! Watches the live link-quality stats and drives two independent ladders off
 //! one 1 Hz sample:
 //!
-//! - the **bitrate/FEC ladder** ([`Hysteresis`] over [`DEFAULT_TIERS`]), stepped on packet-loss + RSSI
-//!   hysteresis, which applies the rung's Reed-Solomon `(k, n)` to the live data
+//! - the **bitrate/FEC ladder** ([`Hysteresis`] over [`DEFAULT_TIERS`]), stepped on what the
+//!   receiver measured (loss, RSSI, how much FEC had to rebuild) and on the local
+//!   transmit queue, which applies the rung's Reed-Solomon `(k, n)` to the live data
 //!   plane and the rung's `bitrate_kbps` to the video encoder as a ceiling;
 //! - the **SNR/MCS ladder** ([`crate::mcs_ladder`]), which tracks measured SNR up
 //!   and down a five-rung modulation table under a configured cap.
@@ -18,11 +19,11 @@
 //! is pinned at 20 MHz and TX power is left to the adapter's own
 //! ramp-until-accepted path. See [`crate::tx_cmd::PINNED_BANDWIDTH_MHZ`].
 //!
-//! The encoder half is no longer a cross-process no-op. The rung's bitrate is
-//! published to `ados-video` as a ceiling composed under the hero/thumbnail
-//! profile (`min(profile, ceiling)`), so a degrading link emits FEWER on-air
-//! bytes rather than more — previously the rescue rung tripled FEC on an
-//! already-strained channel while the encoder kept pushing 4000 kbps.
+//! The rung's bitrate is published to `ados-video` as a ceiling composed under
+//! the hero/thumbnail profile (`min(profile, ceiling)`), so a degrading link
+//! emits FEWER on-air bytes rather than more. The ceiling is also held to a
+//! fixed share of what the live modulation and FEC ratio can carry, so a narrow
+//! channel is never offered a rung it cannot fit.
 //!
 //! ON by default (`adaptive_bitrate_enabled` defaults true), flippable at
 //! runtime through the command socket. When off, the loop still ticks at its
@@ -30,43 +31,57 @@
 //! consumers, it never touches the data plane, and it clears the encoder ceiling
 //! (an unarmed ladder must not clamp the encoder).
 //!
-//! Hysteresis (1 Hz sampling on the bench):
-//! - **Step down** after a sustained bad window: `loss > 5%` OR `rssi < -75` for
-//!   5 consecutive samples (5 s). A degrading link is the urgent case. The MCS
+//! While it is on, the ladder owns the FEC ratio and the ceiling: both are
+//! compared with the rung every tick and re-applied when they differ, so a plane
+//! that came up on another ratio does not keep it.
+//!
+//! Hysteresis (1 Hz sampling):
+//! - **Step down** after 5 consecutive bad ticks: `loss > 5%`, `rssi < -75`, FEC
+//!   rebuilding more than a third of what the rung's parity can carry, or a
+//!   backed-up transmit queue. A degrading link is the urgent case. The MCS
 //!   ladder is harsher still — 2 samples — because losing modulation margin
 //!   shows up as a dead link, not a soft-degraded one.
-//! - **Step up** after a sustained clean window: `loss < 1%` AND `rssi > -65`
-//!   for 30 consecutive samples (30 s). Conservative, to avoid ping-pong.
+//! - **Step up** after 30 consecutive clean receiver samples: `loss < 1%`,
+//!   `rssi > -65` and little for FEC to rebuild. Conservative, to avoid
+//!   ping-pong. Without a receiver report the rung holds; nothing local proves
+//!   reception.
 //! - **Step-down cooldown** 5 s, **step-up cooldown** 30 s, so the link settles
 //!   on a new rung before the next decision.
 //! - An intermediate sample (neither bad nor clean) decays both streaks toward
 //!   zero so a marginal period triggers nothing.
 //!
-//! Numeric thresholds, streak lengths, cooldowns, and the rung ladder are
-//! byte-identical to the Python controller they replace.
+//! The rung itself outlives a radio group ([`LadderState`]): a respawn on a weak
+//! link comes back on the rung the link was on.
 
 mod controller;
 mod tiers;
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::Mutex;
 
 use crate::config::WfbConfig;
+use crate::video_queue::VideoQueue;
 
 pub use controller::{resolve_sample, BitrateController, ResolvedSample, SampleSource};
-pub use tiers::{BitrateTier, Hysteresis, TierAction, DEFAULT_TIERS};
+pub use tiers::{BitrateTier, Hysteresis, LinkSample, TierAction, DEFAULT_TIERS};
 
 /// Step-down trip thresholds + the consecutive bad-sample count required.
 const STEP_DOWN_LOSS_PCT: f64 = 5.0;
 const STEP_DOWN_RSSI_DBM: f64 = -75.0;
 const STEP_DOWN_REQUIRED_BAD_SAMPLES: u32 = 5;
+/// The part of a rung's parity FEC may be using before the rung counts as
+/// strained. At a third, random loss still decodes; a block starts failing near
+/// the whole.
+const STEP_DOWN_STRAIN_SHARE: f64 = 1.0 / 3.0;
 
 /// Step-up trip thresholds + the consecutive clean-sample count required.
 const STEP_UP_LOSS_PCT: f64 = 1.0;
 const STEP_UP_RSSI_DBM: f64 = -65.0;
+/// The part of the next rung's parity FEC may be using for a clean sample.
+const STEP_UP_STRAIN_SHARE: f64 = STEP_DOWN_STRAIN_SHARE / 2.0;
 /// Shared with the SNR/MCS ladder ([`crate::mcs_ladder`]), which climbs on the
 /// same 30-sample patience against a 2-sample drop.
 pub(crate) const STEP_UP_REQUIRED_CLEAN_SAMPLES: u32 = 30;
@@ -86,6 +101,8 @@ const DEFAULT_TICK_INTERVAL: Duration = Duration::from_secs(1);
 pub struct BitrateSnapshot {
     pub link_preset: String,
     pub adaptive_bitrate_enabled: bool,
+    /// The encoder ceiling the controller wants: the rung's bitrate, held to
+    /// what the live modulation and FEC ratio carry.
     pub recommended_bitrate_kbps: u32,
     pub tier_idx: usize,
     pub tier_name: &'static str,
@@ -177,13 +194,29 @@ pub fn new_snapshot(cfg: &WfbConfig) -> SnapshotHandle {
 /// The controller reads this each tick instead of a fixed bool so the operator
 /// command socket's auto/manual tier toggle takes effect live: `auto` arms the
 /// flag (the controller resumes stepping FEC/MCS on link quality), `manual`
-/// clears it (the operator's pinned trio stands). One flag is shared across radio
-/// respawns so the choice survives a watchdog kill or a channel hop.
+/// clears it (the operator's pinned trio stands).
 pub type EnabledHandle = Arc<AtomicBool>;
 
-/// Construct the shared enable handle, seeded from config.
-pub fn new_enabled(cfg: &WfbConfig) -> EnabledHandle {
-    Arc::new(AtomicBool::new(cfg.adaptive_bitrate_enabled))
+/// What the ladder keeps for the life of the service, handed to the controller
+/// of every radio-group generation.
+#[derive(Debug, Clone)]
+pub struct LadderState {
+    pub enabled: EnabledHandle,
+    /// The rung in force.
+    tier_idx: Arc<AtomicUsize>,
+    /// The video queue's size, which follows the ceiling.
+    pub video_queue: VideoQueue,
+}
+
+impl LadderState {
+    /// The top rung, enabled as configured.
+    pub fn new(cfg: &WfbConfig) -> Self {
+        Self {
+            enabled: Arc::new(AtomicBool::new(cfg.adaptive_bitrate_enabled)),
+            tier_idx: Arc::default(),
+            video_queue: VideoQueue::default(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -233,18 +266,14 @@ mod tests {
     }
 
     #[test]
-    fn new_enabled_seeds_from_config() {
-        // The shared handle the command socket flips is seeded from config so a
-        // rig that boots with adaptive on stays on until an operator toggles it.
-        let on = WfbConfig {
-            adaptive_bitrate_enabled: true,
-            ..WfbConfig::default()
-        };
-        assert!(new_enabled(&on).load(Ordering::Relaxed));
-        let off = WfbConfig {
-            adaptive_bitrate_enabled: false,
-            ..WfbConfig::default()
-        };
-        assert!(!new_enabled(&off).load(Ordering::Relaxed));
+    fn the_ladder_starts_as_configured_on_the_top_rung() {
+        for on in [true, false] {
+            let ladder = LadderState::new(&WfbConfig {
+                adaptive_bitrate_enabled: on,
+                ..WfbConfig::default()
+            });
+            assert_eq!(ladder.enabled.load(Ordering::Relaxed), on);
+            assert_eq!(ladder.tier_idx.load(Ordering::Relaxed), 0);
+        }
     }
 }

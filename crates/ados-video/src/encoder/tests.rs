@@ -1152,11 +1152,11 @@ fn probe_present_device_selects_h264_v4l2m2m() {
 fn validate_source_rejects_disallowed_chars() {
     assert!(matches!(
         validate_source("rm; rf"),
-        Err(EncoderError::InvalidSource(_))
+        Err(EncoderError::InvalidSource { .. })
     ));
     assert!(matches!(
         validate_source("a$(whoami)"),
-        Err(EncoderError::InvalidSource(_))
+        Err(EncoderError::InvalidSource { .. })
     ));
     assert_eq!(validate_source("-").unwrap(), "-");
     assert_eq!(validate_source("/dev/video0").unwrap(), "/dev/video0");
@@ -1170,7 +1170,7 @@ fn validate_source_rejects_disallowed_chars() {
 fn build_rejects_bad_source() {
     let p = params(EncoderKind::Ffmpeg, 1280, 720, 30, 4000);
     let err = build_encoder_command(&p, "bad source", RTSP_OUT, None, &rockchip());
-    assert!(matches!(err, Err(EncoderError::InvalidSource(_))));
+    assert!(matches!(err, Err(EncoderError::InvalidSource { .. })));
 }
 
 #[test]
@@ -1228,7 +1228,7 @@ fn encoder_label_names_the_codec_element_the_command_actually_runs() {
     );
     assert!(sw.iter().any(|a| a == "libx264"), "fixture sanity");
     assert_eq!(encoder_label(EncoderKind::Ffmpeg, &sw), "ffmpeg-libx264");
-    assert!(!encoder_is_hardware("ffmpeg-libx264"));
+    assert!(!encoder_is_hardware("ffmpeg-libx264", false));
 
     let hw = build(
         &params(EncoderKind::Ffmpeg, 1280, 720, 30, 4000),
@@ -1242,7 +1242,7 @@ fn encoder_label_names_the_codec_element_the_command_actually_runs() {
         encoder_label(EncoderKind::Ffmpeg, &hw),
         "ffmpeg-h264_v4l2m2m"
     );
-    assert!(encoder_is_hardware("ffmpeg-h264_v4l2m2m"));
+    assert!(encoder_is_hardware("ffmpeg-h264_v4l2m2m", false));
 
     // CSI: the backend answers before the argv is looked at, because the
     // rpicam pipeline hands its elementary stream to a `-c copy` ffmpeg and
@@ -1259,7 +1259,7 @@ fn encoder_label_names_the_codec_element_the_command_actually_runs() {
         encoder_label(EncoderKind::RpicamVid, &csi_cmd),
         "rpicam-vid"
     );
-    assert!(encoder_is_hardware("rpicam-vid"));
+    assert!(encoder_is_hardware("rpicam-vid", false));
 
     // GStreamer, both halves of the Rockchip split.
     let gst_hw = build(
@@ -1274,7 +1274,7 @@ fn encoder_label_names_the_codec_element_the_command_actually_runs() {
         encoder_label(EncoderKind::Gstreamer, &gst_hw),
         "gstreamer-mpph264enc"
     );
-    assert!(encoder_is_hardware("gstreamer-mpph264enc"));
+    assert!(encoder_is_hardware("gstreamer-mpph264enc", false));
 
     let gst_sw = build(
         &params(EncoderKind::Gstreamer, 1280, 720, 30, 4000),
@@ -1288,7 +1288,7 @@ fn encoder_label_names_the_codec_element_the_command_actually_runs() {
         encoder_label(EncoderKind::Gstreamer, &gst_sw),
         "gstreamer-x264enc"
     );
-    assert!(!encoder_is_hardware("gstreamer-x264enc"));
+    assert!(!encoder_is_hardware("gstreamer-x264enc", false));
 
     // A command with no recognised element is labelled unknown rather than
     // guessed at.
@@ -1299,7 +1299,7 @@ fn encoder_label_names_the_codec_element_the_command_actually_runs() {
         ),
         "ffmpeg-unknown"
     );
-    assert!(!encoder_is_hardware("ffmpeg-unknown"));
+    assert!(!encoder_is_hardware("ffmpeg-unknown", false));
 }
 
 #[test]
@@ -1486,7 +1486,7 @@ fn gst_omx_selects_omxh264videoenc_with_nv12_and_low_latency() {
     );
     assert_eq!(got, expected("gst_omx_argv"));
     assert!(got.iter().any(|a| a == "omxh264videoenc"));
-    assert!(encoder_is_hardware("gstreamer-omxh264videoenc"));
+    assert!(encoder_is_hardware("gstreamer-omxh264videoenc", false));
 }
 
 #[test]
@@ -1567,7 +1567,7 @@ fn gst_explicit_omx_and_software_override() {
     assert_eq!(sw, expected("gst_omx_sw_override"));
     assert!(!sw.iter().any(|a| a == "omxh264videoenc"));
     assert!(sw.iter().any(|a| a == "x264enc"));
-    assert!(!encoder_is_hardware("gstreamer-x264enc"));
+    assert!(!encoder_is_hardware("gstreamer-x264enc", false));
 }
 
 // --- encoder override selection -----------------------------------
@@ -1596,7 +1596,7 @@ fn ffmpeg_override_software_and_v4l2m2m() {
     );
     assert_eq!(sw, expected("ffmpeg_override_software"));
     assert!(sw.iter().any(|a| a == "libx264"));
-    assert!(!encoder_is_hardware("ffmpeg-libx264"));
+    assert!(!encoder_is_hardware("ffmpeg-libx264", false));
 
     // v4l2m2m → force the HW M2M wrapper even when the probe found no device
     // (an operator explicitly opting into the wrapper takes the risk).
@@ -1621,7 +1621,7 @@ fn ffmpeg_override_software_and_v4l2m2m() {
     );
     assert_eq!(hw, expected("ffmpeg_override_v4l2m2m"));
     assert!(hw.iter().any(|a| a == "h264_v4l2m2m"));
-    assert!(encoder_is_hardware("ffmpeg-h264_v4l2m2m"));
+    assert!(encoder_is_hardware("ffmpeg-h264_v4l2m2m", false));
 }
 
 #[test]
@@ -1729,8 +1729,8 @@ fn omx_encoder_label_and_hardware_flag() {
         encoder_label(EncoderKind::Gstreamer, &got),
         "gstreamer-omxh264videoenc"
     );
-    assert!(encoder_is_hardware("gstreamer-omxh264videoenc"));
-    assert!(!encoder_is_hardware("gstreamer-x264enc"));
+    assert!(encoder_is_hardware("gstreamer-omxh264videoenc", false));
+    assert!(!encoder_is_hardware("gstreamer-x264enc", false));
 }
 
 #[test]
@@ -2052,13 +2052,16 @@ fn the_radio_rtp_copy_comes_out_of_the_encoder_not_a_re_read() {
     );
     let spec = cmd.last().expect("the tee spec is the last token");
     assert_eq!(
-        cmd[cmd.len() - 2],
-        "tee",
+        cmd[cmd.len() - 4..cmd.len() - 1],
+        ["tee", "-fifo_options", super::tap_splice::RTSP_FIFO_OPTIONS],
         "the output muxer is the tee: {cmd:?}"
     );
+    // The RTSP branch runs on a queue of its own, so a stalled media server
+    // cannot block the encoder; the radio branch is written directly.
     assert!(spec.contains(&format!(
-        "[f=rtsp:rtsp_transport=tcp:max_delay=0:flush_packets=1]{RTSP_OUT}"
+        "[f=rtsp:use_fifo=1:rtsp_transport=tcp:max_delay=0:flush_packets=1]{RTSP_OUT}"
     )));
+    assert_eq!(spec.matches("use_fifo").count(), 1);
     assert!(spec.contains(&format!(
         "[f=rtp:payload_type={}:ssrc={}:max_delay=0:flush_packets=1]{}",
         crate::wfb_tee::WFB_TEE_PAYLOAD_TYPE,
@@ -2143,6 +2146,7 @@ fn the_sei_splice_keeps_both_publish_branches() {
         "no muxer left on the encode half"
     );
     assert!(!encode.contains("-map 0:v"));
+    assert!(!encode.contains("-fifo_options"));
     assert!(!encode.contains("-rtsp_transport"));
     assert!(!encode.contains("-muxdelay"));
     // No Python stage anywhere: the injector runs in-process.
@@ -2150,7 +2154,7 @@ fn the_sei_splice_keeps_both_publish_branches() {
     // The publish half re-mounts BOTH destinations, through the same
     // output-stage builder the non-SEI path uses.
     assert_eq!(split.publish[0], "ffmpeg");
-    assert!(publish.contains("-f h264 -i -"));
+    assert!(publish.contains("-use_wallclock_as_timestamps 1 -f h264 -i -"));
     assert!(publish.contains("-f tee"));
     assert!(publish.contains(RTSP_OUT));
     assert!(publish.contains(&crate::wfb_tee::rtp_destination_url()));
@@ -2314,3 +2318,6 @@ mod framebus;
 
 #[path = "orientation_tests.rs"]
 mod orientation;
+
+#[path = "argv_rules_tests.rs"]
+mod argv_rules;

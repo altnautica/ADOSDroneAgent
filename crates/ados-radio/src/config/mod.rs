@@ -16,7 +16,7 @@ pub use adapters::{
     AdapterEntry, AdapterMatch, AdapterRole, RadioAdaptersConfig, RADIO_CONFIG_POINTER,
 };
 pub use fleet::*;
-pub use link::link_preset_trio;
+pub use link::{link_preset_trio, CONTROL_MCS};
 pub use profile::{ground_station_from_config_text, profile_is_ground_station, PROFILE_CONF};
 pub use regulatory::{RegulatoryConfig, RegulatoryMode};
 pub use relay::{RelayConfig, ROLE_ENDPOINT, ROLE_RELAY};
@@ -245,8 +245,8 @@ pub struct WfbConfig {
     /// light control-plane ratio (k=1, n=2).
     #[serde(default = "default_aux_fec_n")]
     pub aux_fec_n: u8,
-    /// Optional MCS index for the auxiliary stream. `None` reuses the data-plane
-    /// `mcs_index`, so the aux pair rides the same modulation rate by default.
+    /// Optional MCS index for the auxiliary stream. `None` is [`CONTROL_MCS`],
+    /// whatever the data plane runs.
     #[serde(default)]
     pub aux_mcs_index: Option<u8>,
     /// Which radio backend drives the WFB link. `auto` (the default) takes the
@@ -456,10 +456,9 @@ impl WfbConfig {
     }
 
     /// The MCS index the auxiliary stream uses: the explicit `aux_mcs_index`
-    /// override when set, else the data-plane `mcs_index` so the aux pair rides
-    /// the same modulation rate by default.
+    /// override when set, else [`CONTROL_MCS`].
     pub fn aux_mcs(&self) -> u8 {
-        self.aux_mcs_index.unwrap_or(self.mcs_index)
+        self.aux_mcs_index.unwrap_or(CONTROL_MCS)
     }
 
     /// Override `mcs_index`/`fec_k`/`fec_n` from `wfb_link_preset`.

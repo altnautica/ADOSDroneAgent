@@ -2,8 +2,9 @@
 //! every WFB interface up, spawn the receive chain and its watchdogs, run the
 //! generation to completion, tear down and respawn.
 
-use super::generation::{reconcile_fleet, spawn_link_telemetry};
+use super::generation::{keep_receivers, served_drone, spawn_link_telemetry};
 use super::*;
+use ados_radio::session_epoch::KeyEpochs;
 
 /// The receive manager's main loop: spawn a generation, run it to completion,
 /// restart with bounded backoff. Every radio verb goes through `backend`.
@@ -30,6 +31,8 @@ pub(super) async fn receive_loop(
     // key landing is picked up promptly, but the sidecar only needs to stay
     // fresh, not be rewritten twelve times a minute on a flash card.
     let mut unpaired_published: Option<std::time::Instant> = None;
+    // Receivers respawned in place, over the service lifetime.
+    let child_restarts = Arc::new(AtomicU32::new(0));
     loop {
         // One stamp per pass, before the pairing gate. Every arm below either
         // completes a pass and comes back here or is itself inside a generation
@@ -108,7 +111,7 @@ pub(super) async fn receive_loop(
                     .set_adapter(wfb_rx::GsAdapterInfo::default());
                 tracing::warn!("ground_no_wfb_adapter_found");
                 // Replace whatever the last generation published: an adapter
-                // pulled mid-session must not leave `active` on the sidecar.
+                // pulled mid-session must not leave `connected` on the sidecar.
                 wfb_rx::write_no_adapter_sidecar(
                     &config.interface,
                     config.rendezvous_channel(),
@@ -184,48 +187,70 @@ pub(super) async fn receive_loop(
         }
         let manager = backend.manager();
 
-        // Resolve this generation's fleet slots and spawn the receive chain.
-        // The lowest registered slot is the PRIMARY: its video RX carries the
-        // stats stream, anchors the generation's liveness, and is the link the
-        // channel acquirer sweeps for. Every other slot (the other registered
-        // drones, and the provisional slot an unissued drone transmits on) gets
-        // its own additive video/aux/control trio on the same receiving
-        // adapters. `fleet_slots` orders them that way; re-sorting here would
-        // make an empty provisional slot the primary.
-        let slots = wfb_rx::fleet_slots(&FleetRegistry::load(std::path::Path::new(
-            FLEET_REGISTRY_PATH,
-        )));
+        // Resolve this generation's fleet slots. The lowest registered slot is
+        // the PRIMARY: its video receiver anchors the generation's liveness.
+        // Every other slot (the other registered drones, and the provisional
+        // slot an unissued drone transmits on) gets its own receivers on the
+        // same adapters. `fleet_slots` orders them that way; re-sorting here
+        // would make an empty provisional slot the primary.
+        let registry_path = std::path::Path::new(FLEET_REGISTRY_PATH);
+        let slots = wfb_rx::fleet_slots(&FleetRegistry::load(registry_path));
         let primary_slot = slots[0];
-        let mut chain = match manager.spawn_receive_chain(primary_slot).await {
-            Ok(chain) => chain,
+
+        // Shared liveness state for this generation. The counter takes the
+        // valid decodes of every video receiver, so a radio on the fleet's
+        // channel reads as linked whichever drone is heard.
+        let counter = SharedValidCounter::new();
+        hop_follower.set_valid_counter(counter.clone());
+        let hero_path = std::path::PathBuf::from(crate::fleet_hero::hero_path());
+        let links = SlotLinks::new(served_drone(primary_slot, &hero_path, registry_path));
+        backend.attach_planes(wfb_rx::GroundPlanes {
+            valid: counter.clone(),
+            links: links.clone(),
+        });
+        let zombie_kills = Arc::new(AtomicU32::new(0));
+        // Live receive-health publish seam: the valid-packet watchdog writes its
+        // reacquire-kill total + the valid-decode silence here, and the stats
+        // reader pulls them onto the sidecar so the GS heartbeat carries the real
+        // values instead of hardcoded zeros.
+        let rx_health = wfb_rx::SharedRxHealth::new();
+
+        // What the stats readers put on the sidecar beside the link block: the
+        // rendezvous home, the regulatory snapshot the gate resolved, and the
+        // resolved adapter facts, symmetric with the drone side.
+        let fanout_counters = fanout::FanoutCounters::new();
+        let ctx = Arc::new(StatsContext {
+            counter: counter.clone(),
+            links: links.clone(),
+            clock: clock.clone(),
+            interface: interface.clone(),
+            radio: setter.clone(),
+            channel: manager.channel(),
+            rendezvous: manager.rendezvous_channel(),
+            reg: manager.reg_snapshot().clone(),
+            cfg: config.clone(),
+            adapter: manager.adapter().clone(),
+            plan: plan.clone(),
+            health: rx_health.clone(),
+            zombie_kills: zombie_kills.clone(),
+            child_restarts: child_restarts.clone(),
+            ingest: ingest.clone(),
+            fanout: fanout_counters.clone(),
+            aux: aux_counters.clone(),
+        });
+        let mut receivers = match FleetReceivers::start(
+            manager,
+            ctx,
+            primary_slot,
+            &slots[1..],
+            std::time::Instant::now(),
+        ) {
+            Ok(receivers) => receivers,
             Err(e) => {
                 tracing::error!(error = %e, slot = primary_slot, "ground_wfb_rx_failed_to_start");
+                backend.detach_planes();
                 tokio::time::sleep(RETRY_INTERVAL).await;
                 continue;
-            }
-        };
-        // Secondary slots are best-effort: a failure to spawn one drone's
-        // receivers must not take the whole fleet's receive plane down, and the
-        // reconcile tick below retries it on the next pass.
-        let mut secondaries: std::collections::BTreeMap<u8, SlotReceivers> =
-            std::collections::BTreeMap::new();
-        for &slot in &slots[1..] {
-            match manager.spawn_slot_receivers(slot, false).await {
-                Ok(r) => {
-                    secondaries.insert(slot, r);
-                }
-                Err(e) => tracing::error!(error = %e, slot, "ground_slot_rx_failed_to_start"),
-            }
-        }
-        // Off the default fleet, the receivers for a drone this ground paired
-        // but has not yet addressed (it waits on the default fleet's first
-        // slot). Held for the generation; best-effort like a secondary slot,
-        // and the next generation retries a failed spawn.
-        let _provisional = match manager.spawn_provisional_receivers().await {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::error!(error = %e, "ground_provisional_rx_failed_to_start");
-                None
             }
         };
         tracing::info!(
@@ -235,52 +260,31 @@ pub(super) async fn receive_loop(
             "ground_receive_chain_spawned"
         );
 
-        let stdout = chain.video.take_stdout();
         // The two ground transmitters run unless the box stands by for a
         // phone holding the uplink; the uplink state decides, and a change of
         // it is applied inside the generation without touching a receiver.
         // The generation reports each ask it carried out, so a take is
         // confirmed only once this generation's own pair exited.
         let (mut gen_tx, mut asks) =
-            super::uplink_tx::GenTx::attach(crate::uplink::uplink(), chain.tx);
+            super::uplink_tx::GenTx::attach(crate::uplink::uplink(), manager.ground_tx());
         if !gen_tx
             .apply(asks.first(), || manager.spawn_uplink_watcher())
             .await
         {
+            backend.detach_planes();
             tokio::time::sleep(RETRY_INTERVAL).await;
             continue;
         }
-        // The rest of the chain (the primary's aux + control receivers) is
-        // held for the generation's lifetime; its `Drop` killpg's each process
-        // group when this iteration ends.
-        let _primary_rest = (chain.aux, chain.control);
-        let rx_handle = DataRxHandle::new(chain.video);
+        let rx_handle = receivers.primary_rx();
 
-        // Shared liveness state for this generation.
-        let counter = SharedValidCounter::new();
-        hop_follower.set_valid_counter(counter.clone());
-        let link = Arc::new(Mutex::new(LinkStats::default()));
-        backend.attach_planes(wfb_rx::GroundPlanes {
-            valid: counter.clone(),
-            link: link.clone(),
-        });
-        let last_stdout_at = Arc::new(Mutex::new(clock.monotonic()));
-        let zombie_kills = Arc::new(AtomicU32::new(0));
-        // Live receive-health publish seam: the valid-packet watchdog writes its
-        // reacquire-kill total + the valid-decode silence here, and the stats
-        // reader pulls them onto the sidecar so the GS heartbeat carries the real
-        // values instead of hardcoded zeros.
-        let rx_health = wfb_rx::SharedRxHealth::new();
-
-        // Fan-out as a sub-service (the HERO slot's video egress → 5600 mediamtx
-        // + 5605 LCD), aborted with the generation. It follows the operator's
+        // Fan-out as a sub-service (the HERO slot's video egress → 5600 media
+        // ingest + 5605 LCD), aborted with the generation. It follows the operator's
         // hero selection, published as a sidecar by the hero route, and re-points
         // itself when that changes; the primary slot is what it serves when no
         // live selection exists, which is the boot state and the permanent state
         // of a single-drone fleet. The shared counters are read by the stats
         // reader so the wfb-stats sidecar surfaces the forwarded/drop totals (the
         // fan-out hop, otherwise blind to the cross-process diagnostics).
-        let fanout_counters = fanout::FanoutCounters::new();
         let fanout_task = tokio::spawn(fanout::run_default_fanout(
             primary_slot,
             fanout_counters.clone(),
@@ -291,51 +295,21 @@ pub(super) async fn receive_loop(
         // drone-side downlink video radio) and a lock/unlock event on a real
         // link-state transition. Aborted with the generation. Best-effort; an
         // absent logging daemon drops the samples without disturbing receive.
-        let telemetry_task = spawn_link_telemetry(&ingest, &link);
+        let telemetry_task = spawn_link_telemetry(&ingest, &links);
 
-        // 1 Hz link-quality feedback to the transmitting drone. The drone cannot
-        // measure its own downlink, so its adaptive bitrate ladder has no loss
-        // sample to step on; this receiver has one and reports it up the aux
-        // uplink. Aborted with the generation, exactly like the telemetry task,
-        // so a receive chain that is being torn down stops asserting a link
-        // quality it is no longer measuring.
-        let feedback_task = {
-            let link = link.clone();
-            let port = config.aux_tx_port;
-            tokio::spawn(crate::link_feedback::run(link, port, primary_slot))
-        };
-
-        // Stats reader: feeds the counter + LinkStats + the sidecar. Carries the
-        // rendezvous home, the regulatory snapshot the gate resolved, and the
-        // resolved adapter facts so the sidecar surfaces the truthful channel,
-        // reg picture, and adapter/USB health, symmetric with the drone side.
-        let stats_task = stdout.map(|out| {
-            tokio::spawn(wfb_rx::stats_reader_loop(
-                out,
-                counter.clone(),
-                link.clone(),
-                last_stdout_at.clone(),
-                clock.clone(),
-                interface.clone(),
-                setter.clone(),
-                manager.channel(),
-                manager.rendezvous_channel(),
-                manager.reg_snapshot().clone(),
-                config.clone(),
-                manager.adapter().clone(),
-                wfb_rx::AdapterStatsTracker::new(&plan),
-                Some(rx_health.clone()),
-                zombie_kills.clone(),
-                Some(ingest.clone()),
-                fanout_counters.clone(),
-                aux_counters.clone(),
-            ))
-        });
+        // 1 Hz link-quality feedback to every drone whose video is measured. A
+        // drone cannot measure its own downlink, so its adaptive bitrate ladder
+        // has no loss sample to step on; this station has one and reports it up
+        // the aux uplink. Aborted with the generation, exactly like the telemetry
+        // task, so a receive chain that is being torn down stops asserting a
+        // link quality it is no longer measuring.
+        let feedback_task =
+            tokio::spawn(crate::link_feedback::run(links.clone(), config.aux_tx_port));
 
         // Zombie watchdog (stdout-silence).
         let mut zombie_task = tokio::spawn(wfb_rx::zombie_watchdog(
             rx_handle.clone(),
-            last_stdout_at.clone(),
+            receivers.primary_stdout_at(),
             clock.clone(),
             zombie_kills.clone(),
         ));
@@ -359,24 +333,21 @@ pub(super) async fn receive_loop(
             watchdog.run().await;
         });
 
-        // Re-read the fleet registry on a slow tick and add/remove the SECONDARY
-        // slots' receivers in place. Pairing a 25th drone must not interrupt the
-        // other 24, so a registry change reconciles inside the generation rather
-        // than restarting the whole chain. Dropping a `SlotReceivers` killpg's
-        // its three process groups, which is the despawn.
-        //
-        // Returning from this arm ENDS the generation, and it only returns when
-        // the PRIMARY slot is released: the primary's video RX is the stats
-        // stream and the channel acquirer's target, so a new primary has to be
-        // chosen by a fresh generation.
-        let reconcile = reconcile_fleet(manager, primary_slot, &mut secondaries, &progress);
-        tokio::pin!(reconcile);
+        // The per-second supervision of the receivers. It returns, ending the
+        // generation, only when the primary slot is released: a new primary has
+        // to be chosen by a fresh generation.
+        let keep = keep_receivers(&mut receivers, primary_slot, &progress);
+        tokio::pin!(keep);
 
-        // The generation ends when any of: the data RX exits, the zombie
-        // watchdog kills it, the valid-packet watchdog terminates it, a running
-        // ground transmitter stops producing bytes, or the primary slot leaves
-        // the fleet. A change of the uplink state is applied in place and the
-        // generation goes on.
+        let outranked = uplink_outranked(counter.clone(), wfb_rx::ground_epochs());
+        tokio::pin!(outranked);
+        let mut reclaimed = false;
+
+        // The generation ends when any of: the primary video receiver cannot be
+        // kept up, the zombie watchdog kills it, the valid-packet watchdog
+        // terminates it, a running ground transmitter stops producing bytes, or
+        // the primary slot leaves the fleet. A change of the uplink state is
+        // applied in place and the generation goes on.
         // `&mut` the watchdog handles so the arm that did NOT win is not
         // dropped-and-detached here — a dropped JoinHandle leaves the task
         // running, so the zombie + valid-packet watchdogs would pile up across
@@ -391,7 +362,14 @@ pub(super) async fn receive_loop(
                 _ = &mut zombie_task => break,
                 _ = &mut watchdog_task => break,
                 _ = gen_tx.wait_stall() => break,
-                _ = &mut reconcile => break,
+                _ = &mut keep => break,
+                _ = &mut outranked, if !reclaimed => {
+                    reclaimed = true;
+                    tracing::info!("ground_tx_restarting_above_the_drone_epoch");
+                    if !gen_tx.restart().await {
+                        break;
+                    }
+                }
                 ask = asks.next() => {
                     // The sender is the process-wide uplink; it never drops.
                     let Some(ask) = ask else { break };
@@ -403,8 +381,8 @@ pub(super) async fn receive_loop(
         }
 
         // Tear down the generation's sub-tasks before respawning. The two
-        // watchdog handles are aborted alongside the fan-out / telemetry / stats
-        // tasks (an already-finished task's abort is a no-op), so no generation's
+        // watchdog handles are aborted alongside the fan-out / telemetry /
+        // feedback tasks (an already-finished task's abort is a no-op), so no generation's
         // watchdog survives into the next, mirroring the air-side abort-siblings
         // discipline. Closing `gen_tx` stops both transmitters, waits until
         // both exited, and only then detaches the generation from the uplink,
@@ -414,9 +392,6 @@ pub(super) async fn receive_loop(
         fanout_task.abort();
         telemetry_task.abort();
         feedback_task.abort();
-        if let Some(t) = stats_task {
-            t.abort();
-        }
         gen_tx.close().await;
         backend.detach_planes();
 
@@ -424,7 +399,24 @@ pub(super) async fn receive_loop(
     }
 }
 
-/// Poll the data-RX handle until it reports not-running. One arm of the
+/// Resolve when the first downlink this generation decodes runs above the
+/// epoch the ground transmits on; park forever when it does not.
+///
+/// A drone claims its epoch above every uplink it ever accepted, so one ahead
+/// of this box may be refusing it: another ground flew the drone since, and
+/// this box's clock is behind. Judged once, at first contact. Later the drone
+/// overtakes this box each time it restarts a transmitter, which says nothing
+/// about what it accepts.
+async fn uplink_outranked(valid: SharedValidCounter, epochs: KeyEpochs) {
+    while valid.get() == 0 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    if !epochs.behind() {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// Poll the primary video receiver until it is given up. One arm of the
 /// generation's completion select.
 pub(super) async fn wait_for_exit(rx: Arc<DataRxHandle>) {
     use crate::watchdog::RxProcess;

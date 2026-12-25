@@ -10,10 +10,9 @@
 //! In aggregator mode the antenna id carries the forwarder's source address:
 //! `vendor/wfb-ng/src/rx.cpp:539` sets
 //! `antenna_id = (uint64_t)ntohl(sockaddr->sin_addr.s_addr) << 32`, and line
-//! 542 ORs in `wlan_idx << 8 | ant`. Packets from the local monitor adapter
-//! carry no sockaddr, so their upper 32 bits are zero. The upper half is
-//! therefore the relay's IPv4 on the mesh, which `/proc/net/arp` maps to the
-//! relay's MAC.
+//! 542 ORs in `wlan_idx << 8 | ant`. The upper half is therefore a relay's IPv4
+//! on the mesh, which `/proc/net/arp` maps to the relay's MAC, or loopback for
+//! this node's own radio, whose forwarder runs beside the aggregator.
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
@@ -42,8 +41,8 @@ pub fn parse_rx_ant<'a>(lines: impl IntoIterator<Item = &'a str>) -> HashMap<u64
     out
 }
 
-/// The forwarder IPv4 an aggregator antenna id carries, or `None` for the
-/// local monitor adapter (upper 32 bits zero).
+/// The forwarder IPv4 an aggregator antenna id carries, or `None` when it
+/// carries none (upper 32 bits zero).
 pub fn source_ipv4(ant_id: u64) -> Option<Ipv4Addr> {
     let ip = (ant_id >> 32) as u32;
     (ip != 0).then_some(Ipv4Addr::from(ip))
@@ -120,20 +119,23 @@ mod tests {
                 "1\tRX_ANT\t5745:1:20\t{:x}\t17:-70:-68:-66:10:12:14",
                 ant(relay_b, 0, 0)
             ),
-            // The local monitor adapter: no forwarder address.
-            "1\tRX_ANT\t5745:1:20\t1\t90:-50:-49:-48:25:26:27".to_string(),
+            // This node's own radio, forwarded over loopback.
+            format!(
+                "1\tRX_ANT\t5745:1:20\t{:x}\t90:-50:-49:-48:25:26:27",
+                ant(Ipv4Addr::LOCALHOST, 0, 1)
+            ),
             "1\tPKT\t10:0:0:0:10:8:1:0:0:8:1000".to_string(),
         ];
         let per_antenna = parse_rx_ant(lines.iter().map(String::as_str));
         assert_eq!(per_antenna.get(&ant(relay_a, 0, 0)), Some(&42));
         assert_eq!(per_antenna.get(&ant(relay_a, 0, 1)), Some(&38));
-        assert_eq!(per_antenna.get(&1), Some(&90));
         assert_eq!(per_antenna.len(), 4);
 
         let per_source = per_source_packets(&per_antenna);
         assert_eq!(per_source.get(&relay_a), Some(&42));
         assert_eq!(per_source.get(&relay_b), Some(&17));
-        assert_eq!(per_source.len(), 2, "the local adapter is not a relay");
+        assert_eq!(per_source.get(&Ipv4Addr::LOCALHOST), Some(&90));
+        assert_eq!(per_source.len(), 3);
     }
 
     #[test]

@@ -39,6 +39,7 @@ fn tx_config(k: u8, n: u8) -> TxConfig {
             stbc: false,
             vht: false,
         },
+        epoch: 0,
     }
 }
 
@@ -47,6 +48,7 @@ fn rx(keys: &LinkKeys) -> WfbRx {
         RxConfig {
             link_id: LINK_ID,
             radio_port: 0,
+            epoch_floor: 0,
         },
         &keys.gs,
     )
@@ -198,7 +200,7 @@ proptest! {
     #[test]
     fn arbitrary_tunnel_frames_yield_nothing(mpdu in proptest::collection::vec(any::<u8>(), 0..600)) {
         let keys = keys();
-        let rx_cfg = RxConfig { link_id: LINK_ID, radio_port: 0x7f };
+        let rx_cfg = RxConfig { link_id: LINK_ID, radio_port: 0x7f, epoch_floor: 0 };
         let mut tunnel = Tunnel::new(tx_config(1, 2), rx_cfg, &keys.gs).unwrap();
         let mut out = Vec::new();
         tunnel.on_frame(&mpdu, &META, &mut out);

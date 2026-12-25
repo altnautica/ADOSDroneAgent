@@ -310,6 +310,9 @@ async fn receive_loop(
 /// The valid-decode counters: every 100 ms each ground whose receive chain is
 /// up and tuned to the live drone's channel decodes its video, less the loss.
 pub async fn traffic(w: Shared) {
+    if !lock(&w).f.video {
+        return;
+    }
     let mut tick = tokio::time::interval(Duration::from_millis(100));
     loop {
         tick.tick().await;
@@ -318,7 +321,11 @@ pub async fn traffic(w: Shared) {
         if !g.drone.alive || ch == 0 || g.outage {
             continue;
         }
-        let loss = if g.faults_on { g.f.loss } else { 0.0 };
+        let loss = if g.faults_on {
+            g.f.loss + g.fade_loss()
+        } else {
+            0.0
+        };
         for i in 0..g.grounds.len() {
             let tuned = g.grounds[i].rx_alive && g.grounds[i].channel == ch;
             if tuned && !g.rng.chance(loss) {

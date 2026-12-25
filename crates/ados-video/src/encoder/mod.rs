@@ -43,15 +43,18 @@ mod gstreamer;
 mod rpicam;
 mod sei;
 mod tap_splice;
+mod validate;
 
 pub use detect::{binary_present, detect_encoder_for_camera, encoder_is_hardware, encoder_label};
 pub use env::{soc_is_pi5_class, EncoderEnv};
 pub use rpicam::input_queue_depth;
 pub use sei::{wrap_with_sei_inject, SeiSplit, SEI_STAGE_TOKEN};
+pub use validate::EncoderError;
 
 use ffmpeg::build_ffmpeg_command;
 use gstreamer::build_gstreamer_command;
 use rpicam::build_rpicam_command;
+use validate::{validate_codec, validate_path, validate_source};
 
 /// Which encoder backend a command targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,108 +165,23 @@ impl EncoderParams {
     }
 }
 
-/// Allowlist for camera source / output strings: alphanumeric, slashes, dots,
-/// hyphens, underscores, colons. `-` (stdin/stdout) is allowed verbatim. A
-/// `framebus://<id>` source passes as is; the builder turns it into the pipe.
-fn validate_source(source: &str) -> Result<&str, EncoderError> {
-    if source == "-" {
-        return Ok(source);
-    }
-    let ok = !source.is_empty()
-        && source
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '.' | '-' | ':'));
-    if ok {
-        Ok(source)
-    } else {
-        Err(EncoderError::InvalidSource(source.to_string()))
-    }
-}
-
-/// The only wire codec this builder can produce a shippable stream for.
-///
-/// H.264 is not a preference here, it is the only value with a tuning arm.
-/// `h265` / `hevc` / `mjpeg` parse clean out of `video.camera.codec` and used
-/// to be mapped straight onto `libx265` / `mjpeg`, where **neither** tuning
-/// block in [`build_ffmpeg_command`] fires: no `-g`, so the GOP is whatever
-/// the encoder defaults to, and no in-band parameter-set bitstream filter, so
-/// SPS/PPS/VPS never reach the wire. Meanwhile the primary leg's radio branch
-/// frames every payload as RTP payload type 96 — H.264 per RFC 6184 — against
-/// a fixed receiver SDP, and the browser leg is pinned to an H.264 profile.
-/// A node that configured one of them therefore published an unbounded-GOP
-/// stream with no in-band headers into an H.264-typed leg: nothing decodes on
-/// the ground, and the pipeline still reported `streaming`. Refusing the
-/// build names the real cause instead of shipping that.
-///
-/// Exactly one spelling is accepted. There is no `H264` alias: the `rpicam-vid`
-/// arm passes this value verbatim to `--codec`, which only knows the lowercase
-/// form, so the alias was never a working configuration on that arm.
-fn validate_codec(codec: &str) -> Result<(), EncoderError> {
-    if codec == "h264" {
-        Ok(())
-    } else {
-        Err(EncoderError::UnsupportedCodec(codec.to_string()))
-    }
-}
-
-/// Error from the encoder command builder.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EncoderError {
-    /// A source / output string contained a disallowed character.
-    InvalidSource(String),
-    /// The configured wire codec has no tuning arm, so it cannot be published
-    /// without breaking the radio and browser legs. Only `h264` is accepted;
-    /// the `Display` text carries the full reason.
-    UnsupportedCodec(String),
-    /// A `framebus://` source was given without the raw frame format the
-    /// encoder must read it in.
-    MissingFramebusFormat(String),
-}
-
-impl std::fmt::Display for EncoderError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            EncoderError::InvalidSource(s) => write!(
-                f,
-                "Invalid source path: {s:?}. Only alphanumeric, slashes, dots, \
-                 hyphens, underscores, and colons are allowed."
-            ),
-            EncoderError::UnsupportedCodec(c) => write!(
-                f,
-                "Unsupported video codec {c:?}. Only \"h264\" is emitted with a \
-                 bounded keyframe interval (-g) and in-band SPS/PPS before every \
-                 IDR, and the radio leg frames every payload as RTP payload type \
-                 96 (H.264, RFC 6184) against a fixed receiver SDP — so any other \
-                 codec goes on air untuned and undecodable. Set \
-                 video.camera.codec to \"h264\"."
-            ),
-            EncoderError::MissingFramebusFormat(s) => write!(
-                f,
-                "Frame-bus source {s:?} has no raw frame format; the camera's \
-                 cameras[].format must reach the encoder."
-            ),
-        }
-    }
-}
-
-impl std::error::Error for EncoderError {}
-
 /// The longest GOP (keyframe interval, in frames) any encoder arm is given. At
 /// the default 30 fps that is one second, the most a radio FEC recovery or a
 /// late joiner should ever wait for the next keyframe.
 pub const MAX_GOP_FRAMES: u32 = 30;
 
-/// The effective GOP (keyframe) interval for a camera, always in
-/// `1..=MAX_GOP_FRAMES`. An explicit `keyframe_interval` (frames) wins; the
-/// default 0 yields a short low-latency GOP of half a second at the configured
-/// fps so radio FEC recovers fast.
+/// The effective GOP (keyframe) interval for a camera: at least one frame, at
+/// most one second at the configured fps and never more than
+/// [`MAX_GOP_FRAMES`]. An explicit `keyframe_interval` (frames) wins inside
+/// those bounds; the default 0 yields a short low-latency GOP of half a second
+/// so radio FEC recovers fast.
 fn gop_interval(params: &EncoderParams) -> u32 {
     let gop = if params.keyframe_interval > 0 {
         params.keyframe_interval
     } else {
         params.fps / 2
     };
-    gop.clamp(1, MAX_GOP_FRAMES)
+    gop.clamp(1, params.fps.clamp(1, MAX_GOP_FRAMES))
 }
 
 /// The H.264 quantizer floor handed to the `h264_v4l2m2m` hardware encoder.
@@ -421,7 +339,7 @@ pub fn build_encoder_command(
     env: &EncoderEnv,
 ) -> Result<Vec<String>, EncoderError> {
     let source = validate_source(source)?;
-    let output = validate_source(output)?;
+    let output = validate_path(output)?;
     // Refuse a codec no arm tunes, BEFORE anything is spawned. All three
     // builder families are gated here rather than each arm checking for itself:
     // the GStreamer arm ignores `codec` entirely and the rpicam arm forwards it
@@ -446,7 +364,7 @@ pub fn build_encoder_command(
         framebus.is_some(),
     );
     let cmd = match kind {
-        EncoderKind::RpicamVid => build_rpicam_command(params, source, output, env),
+        EncoderKind::RpicamVid => build_rpicam_command(params, source, output, env)?,
         EncoderKind::Ffmpeg => {
             build_ffmpeg_command(params, source, output, camera, env, framebus.as_ref())
         }

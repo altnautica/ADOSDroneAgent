@@ -35,3 +35,13 @@ pub(super) fn fold_relay_fragments(
         relay.fragments = Some(relay.fragments.unwrap_or(0).saturating_add(added));
     }
 }
+
+/// Fold one interval's packets from this node's own radio, which reach the
+/// aggregator over loopback. `null` until the first arrives; after that a quiet
+/// interval counts as measured, so the total holds.
+pub(super) fn fold_local_fragments(state: &mut ReceiverState, per_source: &HashMap<Ipv4Addr, u64>) {
+    if let Some(&added) = per_source.get(&Ipv4Addr::LOCALHOST) {
+        let total = state.local_fragments.unwrap_or(0);
+        state.local_fragments = Some(total.saturating_add(added as i64));
+    }
+}

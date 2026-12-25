@@ -10,12 +10,16 @@ use super::*;
 /// primaries / transfer / matrix into the SPS VUI so browsers render natural
 /// colour instead of a magenta cast. For non-RTSP sinks the direct rpicam
 /// output is kept.
+///
+/// `rpicam-vid` turns the image by 0 or 180 degrees only (a quarter turn needs
+/// a transpose it does not support and exits at start), so 90 and 270 are
+/// refused here with the reason.
 pub(super) fn build_rpicam_command(
     params: &EncoderParams,
     source: &str,
     output: &str,
     env: &EncoderEnv,
-) -> Vec<String> {
+) -> Result<Vec<String>, EncoderError> {
     // The GOP contract, not a hardcoded frame count. `gop_interval` yields
     // frames (default = fps/2, a 0.5s GOP), and `--intra` takes a frame count,
     // so it is passed straight through. The previous hardcoded `--intra 30`
@@ -57,6 +61,18 @@ pub(super) fn build_rpicam_command(
         gop.to_string(),
     ];
 
+    match params.rotation {
+        0 => {}
+        180 => rpicam_args.extend(["--rotation", "180"].map(String::from)),
+        other => return Err(EncoderError::UnsupportedRotation(other)),
+    }
+    if params.hflip {
+        rpicam_args.push("--hflip".into());
+    }
+    if params.vflip {
+        rpicam_args.push("--vflip".into());
+    }
+
     if env.pi5_class {
         // Pi-5-class silicon (BCM2712: Pi 5, CM5) has NO hardware H.264
         // encoder — VideoCore VII dropped the encode block VideoCore VI
@@ -92,6 +108,11 @@ pub(super) fn build_rpicam_command(
             "nobuffer".into(),
             "-flags".into(),
             "low_delay".into(),
+            // Raw Annex-B carries no timestamps: stamp each frame with the time
+            // it arrives, or the muxer counts frames at the rate the SPS names
+            // (25 fps when it names none) and drifts from real time.
+            "-use_wallclock_as_timestamps".into(),
+            "1".into(),
             "-f".into(),
             "h264".into(),
             "-i".into(),
@@ -118,16 +139,16 @@ pub(super) fn build_rpicam_command(
         ];
         let rpicam_str = join_shell(&rpicam_args);
         let ffmpeg_str = join_shell(&ffmpeg_args);
-        return vec![
+        return Ok(vec![
             "bash".into(),
             "-c".into(),
             format!("{rpicam_str} | {ffmpeg_str}"),
-        ];
+        ]);
     }
 
     rpicam_args.push("-o".into());
     rpicam_args.push(output.to_string());
-    rpicam_args
+    Ok(rpicam_args)
 }
 
 /// Join an argv into a single shell command string, quoting each token the

@@ -1,26 +1,29 @@
 //! Per-generation helpers of the direct receive loop: the 1 Hz receive-link
-//! telemetry task and the in-generation fleet reconcile.
+//! telemetry task and the in-generation supervision of the fleet's receivers.
+
+use std::path::Path;
+use std::time::Instant;
 
 use super::*;
 
-/// 1 Hz receive-link telemetry for one generation: ship the link's RSSI / SNR /
+/// 1 Hz receive-link telemetry for one generation: ship the served link's RSSI / SNR /
 /// uncorrected-FEC (the uplink command radio, mirroring the drone-side downlink
 /// video radio) and a lock/unlock event on a real link-state transition.
 /// Aborted with the generation. Best-effort; an absent logging daemon drops the
 /// samples without disturbing receive.
 pub(super) fn spawn_link_telemetry(
     ingest: &ados_protocol::logd::emitter::IngestEmitter,
-    link: &Arc<Mutex<LinkStats>>,
+    links: &SlotLinks,
 ) -> tokio::task::JoinHandle<()> {
     let emitter = ingest.clone();
-    let link = link.clone();
+    let links = links.clone();
     tokio::spawn(async move {
         use ados_protocol::logd::{Fields, Level, Value};
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         let mut prev_locked: Option<bool> = None;
         loop {
             tick.tick().await;
-            let stats = link.lock().await.clone();
+            let stats = links.served(Instant::now());
             let rx_key_present = ados_radio::paths::wfb_rx_key().exists();
             // A ground station is a receive end: it never injects the
             // video plane, so `tx_live` is false and the unverified
@@ -55,96 +58,55 @@ pub(super) fn spawn_link_telemetry(
     })
 }
 
-/// Re-read the fleet registry on a slow tick and add/remove the SECONDARY
-/// slots' receivers in place, and bring each secondary's video receiver up or
-/// down as the hero selection moves. Returns (ending the generation) only when
-/// the PRIMARY slot is released.
-pub(super) async fn reconcile_fleet(
-    manager: &WfbRxManager,
+/// The drone whose video the fan-out serves right now: the published hero
+/// while it is registered, otherwise the drone in `primary_slot`.
+pub(super) fn served_drone(
     primary_slot: u8,
-    secondaries: &mut std::collections::BTreeMap<u8, SlotReceivers>,
+    hero_path: &Path,
+    registry_path: &Path,
+) -> ServedDrone {
+    let slot = fanout::resolve_fanout_slot(primary_slot, hero_path, registry_path);
+    ServedDrone {
+        slot,
+        device_id: FleetRegistry::load(registry_path)
+            .slots()
+            .find(|s| s.slot == slot)
+            .map(|s| s.device_id.clone()),
+    }
+}
+
+/// Keep the generation's receivers: once a second follow the hero and respawn
+/// whatever died, and on a slow tick follow the fleet registry, so pairing one
+/// more drone never interrupts the others. Returns (ending the generation)
+/// only when the PRIMARY slot is released.
+pub(super) async fn keep_receivers(
+    receivers: &mut FleetReceivers<'_>,
+    primary_slot: u8,
     progress: &ados_supervisor::sdnotify::MonitorProgress,
 ) {
-    let mut tick = tokio::time::interval(FLEET_RECONCILE_INTERVAL);
-    tick.tick().await; // the first tick completes immediately
-    let mut hero_tick = tokio::time::interval(Duration::from_secs(1));
-    hero_tick.tick().await;
+    let mut registry_tick = tokio::time::interval(FLEET_RECONCILE_INTERVAL);
+    registry_tick.tick().await; // the first tick completes immediately
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
     let hero_path = std::path::PathBuf::from(crate::fleet_hero::hero_path());
+    let registry_path = Path::new(FLEET_REGISTRY_PATH);
     loop {
         tokio::select! {
-            _ = tick.tick() => {
-                let want: std::collections::BTreeSet<u8> = wfb_rx::fleet_slots(
-                    &FleetRegistry::load(std::path::Path::new(FLEET_REGISTRY_PATH)),
-                )
-                .into_iter()
-                .collect();
-                if !want.contains(&primary_slot) {
-                    tracing::info!(primary_slot, "ground_primary_slot_released");
+            _ = registry_tick.tick() => {
+                let want = wfb_rx::fleet_slots(&FleetRegistry::load(registry_path))
+                    .into_iter()
+                    .collect();
+                if !receivers.follow_registry(&want, Instant::now()) {
                     return;
                 }
-                secondaries.retain(|slot, _| {
-                    let keep = want.contains(slot);
-                    if !keep {
-                        tracing::info!(slot, "ground_slot_rx_despawned");
-                    }
-                    keep
-                });
-                // Collect the missing slots before spawning: the filter
-                // borrows `secondaries` and the insert needs it mutably.
-                let missing: Vec<u8> = want
-                    .iter()
-                    .copied()
-                    .filter(|s| *s != primary_slot && !secondaries.contains_key(s))
-                    .collect();
-                for slot in missing {
-                    match manager.spawn_slot_receivers(slot, false).await {
-                        Ok(r) => {
-                            secondaries.insert(slot, r);
-                            tracing::info!(slot, "ground_slot_rx_spawned");
-                        }
-                        Err(e) => {
-                            tracing::error!(
-                                error = %e, slot, "ground_slot_rx_failed_to_start"
-                            )
-                        }
-                    }
-                }
             }
-            // Video bring-back, driven off the 1 s hero poll: only the
-            // hero slot's video egress is read, so a secondary slot
-            // decodes a full-FEC video stream nobody consumes. Bring the
-            // video receiver up when the slot BECOMES the hero and drop
-            // it (killpg) when it is unpromoted. `aux` + `control` were
-            // spawned unconditionally and stay up either way.
-            _ = hero_tick.tick() => {
+            _ = tick.tick() => {
                 // The steady-state progress stamp. A healthy generation
                 // can hold the select for hours, so without a stamp from
                 // inside it the watchdog would conclude the loop had
                 // wedged and restart a perfectly good receive plane.
                 progress.mark();
-                let hero = fanout::resolve_fanout_slot(
-                    primary_slot,
-                    &hero_path,
-                    std::path::Path::new(FLEET_REGISTRY_PATH),
-                );
-                for (slot, rx) in secondaries.iter_mut() {
-                    let is_hero = *slot == hero;
-                    if is_hero && !rx.decoding_video() {
-                        match manager.spawn_slot_video(*slot).await {
-                            Ok(v) => {
-                                rx.video = Some(v);
-                                tracing::info!(slot, "ground_slot_video_brought_up");
-                            }
-                            Err(e) => tracing::error!(
-                                error = %e, slot, "ground_slot_video_failed_to_start"
-                            ),
-                        }
-                    } else if !is_hero && rx.decoding_video() {
-                        // Dropping the receiver killpg's its group.
-                        rx.video = None;
-                        tracing::info!(slot, "ground_slot_video_unwatched");
-                    }
-                }
+                let served = served_drone(primary_slot, &hero_path, registry_path);
+                receivers.tick(served, Instant::now()).await;
             }
         }
     }

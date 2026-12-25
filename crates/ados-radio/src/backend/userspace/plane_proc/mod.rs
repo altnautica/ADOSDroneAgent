@@ -181,6 +181,7 @@ async fn run_rx_on(client: RadiodClient, mut pushes: Pushes, a: RxArgs) -> Resul
         RxConfig {
             link_id: a.link_id,
             radio_port: a.radio_port,
+            epoch_floor: a.epoch_floor,
         },
         &key,
     );
@@ -254,6 +255,7 @@ async fn run_tx_on(client: RadiodClient, mut pushes: Pushes, a: TxArgs) -> Resul
             fec_timeout_ms: a.fec_timeout_ms,
             frame_type: FrameType::Data,
             rate,
+            epoch: a.epoch,
         },
         &key,
     )

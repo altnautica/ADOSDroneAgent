@@ -1,8 +1,8 @@
 //! WFB relay: FEC-forward fragments to a receiver over batman-adv.
 //!
-//! Ports `wfb_relay.py`'s FEC supervision. The drone-facing RTL8812 adapter
-//! runs `wfb_rx -p 0 -f <receiver_ip>:<port>` to forward video fragments to the
-//! receiver; `wfb-relay.json` is written atomically. In forwarder mode `wfb_rx`
+//! The drone-facing adapters are brought up on the rendezvous channel
+//! ([`crate::role_radio`]) and one [`Forwarder`] sends the served drone's video
+//! fragments to the receiver; `wfb-relay.json` is written atomically. In forwarder mode `wfb_rx`
 //! prints no stats (`vendor/wfb-ng/src/rx.hpp`: `Forwarder::dump_stats` is
 //! empty), so the fragment counters are published as `null` — unmeasured, never
 //! a fabricated zero; the receiver's combined counters are the measurement.
@@ -12,21 +12,24 @@
 //! `(ip, port)`, filtering to the mesh `/24` so it never picks a receiver on the
 //! shared LAN. On a receiver change the old forwarder is terminated (SIGTERM,
 //! 3s grace, SIGKILL) and a fresh one spawned; a forwarder that exits on its own
-//! is respawned on the next pass; a receiver-loss grace window marks the link
+//! is respawned on the next pass, and the link reads up only once a forwarder has
+//! survived its start; a receiver-loss grace window marks the link
 //! down, emits `receiver_unreachable` across the cross-process event seam, and
 //! tears the forwarder down.
 
+use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ados_protocol::shutdown::Shutdown;
 use serde_json::json;
 use tokio::sync::Mutex;
 
+use crate::forwarder::{Forwarder, ForwarderState};
 use crate::gs_config::GroundStationConfig;
 use crate::mesh_events;
-use ados_proc::{GroupChild, StdoutMode};
+use crate::role_radio::RoleRadio;
 
 /// Receiver-loss grace window: how long the relay tolerates the receiver
 /// dropping off mDNS before it marks the link down.
@@ -35,9 +38,7 @@ const RECEIVER_LOST_GRACE_MS: i64 = 15_000;
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// mDNS resolve timeout per poll.
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(3);
-/// Forwarder graceful-shutdown grace between SIGTERM and SIGKILL.
-const FORWARDER_GRACE: Duration = Duration::from_secs(3);
-/// Fixed retry for drone-facing adapter detection while none is usable. No cap:
+/// Fixed retry for the drone-facing radio while none is usable. No cap:
 /// an adapter plugged in after boot is picked up within one interval.
 const ADAPTER_RETRY: Duration = Duration::from_secs(5);
 /// The forwarder's stderr log (diagnostics only; a file never fills the way an
@@ -51,6 +52,9 @@ const FORWARDER_LOG: &str = "wfb-gs-forwarder.log";
 pub struct RelayState {
     pub role: String,
     pub drone_iface: String,
+    /// The channel the drone-facing radio is on. `None`: not up, or unreadable.
+    #[serde(default)]
+    pub channel: Option<u8>,
     pub receiver_ip: Option<String>,
     pub receiver_port: i64,
     pub receiver_last_seen_ms: i64,
@@ -72,6 +76,7 @@ impl Default for RelayState {
         Self {
             role: "relay".to_string(),
             drone_iface: String::new(),
+            channel: None,
             receiver_ip: None,
             receiver_port: 5800,
             receiver_last_seen_ms: 0,
@@ -133,49 +138,6 @@ impl RelayState {
     }
 }
 
-/// Build the `wfb_rx -f` FEC-forward args for the drone-facing adapters. Uses the
-/// rx key (decrypts the drone uplink). Every receiving adapter trails the
-/// options, so the forwarder captures on all of them.
-///
-/// `link_id` is the transmitting drone's (`link_id(fleet_id, slot)`). `wfb_rx`
-/// filters on a `channel_id` built from it, so a forwarder without `-i` sits on
-/// wfb-ng's default link id 0, which no drone transmits on, and forwards
-/// nothing.
-pub fn forward_args(
-    drone_ifaces: &[String],
-    receiver_ip: &str,
-    receiver_port: u16,
-    rx_key: &Path,
-    link_id: u32,
-) -> Vec<String> {
-    let mut args: Vec<String> = vec![
-        "-p".into(),
-        "0".into(),
-        "-i".into(),
-        link_id.to_string(),
-        "-f".into(),
-        format!("{receiver_ip}:{receiver_port}"),
-        "-K".into(),
-        rx_key.to_string_lossy().into_owned(),
-    ];
-    args.extend(drone_ifaces.iter().cloned());
-    args
-}
-
-/// Spawn the FEC forwarder for `(receiver_ip, receiver_port)` on the
-/// drone-facing adapters, in its own process group (setpgid/killpg). The
-/// forwarder prints no stats; stderr goes to its log file.
-pub async fn spawn_forwarder(
-    drone_ifaces: &[String],
-    receiver_ip: &str,
-    receiver_port: u16,
-    link_id: u32,
-) -> std::io::Result<GroupChild> {
-    let rx_key = &ados_radio::paths::wfb_rx_key();
-    let args = forward_args(drone_ifaces, receiver_ip, receiver_port, rx_key, link_id);
-    crate::wfb_rx::spawn_wfb("wfb_rx", &args, StdoutMode::Null, Some(FORWARDER_LOG))
-}
-
 /// True when the receiver should be treated as lost: a previously-seen
 /// receiver has gone silent past the grace window while the link was up.
 /// A receiver never seen (`last_seen_ms == 0`) is not stale.
@@ -183,21 +145,15 @@ fn receiver_is_stale(last_seen_ms: i64, was_up: bool, now_ms: i64) -> bool {
     last_seen_ms > 0 && was_up && (now_ms - last_seen_ms) > RECEIVER_LOST_GRACE_MS
 }
 
-/// True when a held forwarder has exited on its own, so the pass must forget it
-/// and let the receiver reconcile spawn a fresh one. Pure over the observation.
-fn forwarder_needs_respawn(held: bool, running: bool) -> bool {
-    held && !running
-}
-
 /// Run the relay role to completion (until `shutdown` fires).
 ///
-/// Detects the drone-facing adapters + monitor mode (via the shared adapter
-/// resolver, with the last adapter left to the mesh carrier when no roles are
-/// configured), then loops: re-resolve the receiver over mDNS on `bat0`; on a
-/// receiver change tear down the old forwarder and spawn a fresh one (emitting
-/// `relay_connected`); on receiver loss past the grace window mark the link
-/// down and emit `receiver_unreachable`; write `wfb-relay.json` every poll. On
-/// shutdown the forwarder is terminated gracefully and `up=false` is persisted.
+/// Brings the drone-facing adapters up (the last adapter left to the mesh
+/// carrier when no roles are configured), then loops: re-resolve the receiver
+/// over mDNS on `bat0`; on a receiver change stop the old forwarder and start a
+/// fresh one; once it has survived its start mark the link up and emit
+/// `relay_connected`; on receiver loss past the grace window mark the link down
+/// and emit `receiver_unreachable`; write `wfb-relay.json` every poll. On
+/// shutdown the forwarder is stopped gracefully and `up=false` is persisted.
 pub async fn run(
     shutdown: Shutdown,
     ingest: Option<ados_protocol::logd::emitter::IngestEmitter>,
@@ -213,64 +169,68 @@ pub async fn run(
         ..Default::default()
     }));
 
-    // Detect the drone-facing adapters and put them into monitor mode (the
-    // shared resolver denies the control iface + management WiFi and verifies
-    // the readback). With none usable, publish the down state and retry on a
-    // fixed interval, stamping progress so a correctly parked relay is not
-    // restarted by the systemd watchdog; an adapter plugged in later is
-    // picked up.
-    let mut reported_missing = false;
-    let plan = loop {
+    // Bring the drone-facing radio up. While none is usable or the regulatory
+    // gate refuses, publish the down state and retry on a fixed interval,
+    // stamping progress so a correctly parked relay is not restarted by the
+    // systemd watchdog; an adapter plugged in later is picked up.
+    let mut reported = false;
+    let radio = loop {
         progress.mark();
-        if let Some(plan) = resolve_drone_plan(!reported_missing).await {
-            break plan;
+        if let Some(mut radio) = RoleRadio::resolve("relay", !reported).await {
+            {
+                // The sidecar names the first drone-facing adapter (the
+                // forwarder captures on all of them) and the adapter left to
+                // the mesh carrier, which the mesh manager binds to batman-adv.
+                let mut s = state.lock().await;
+                s.drone_iface = radio.rx_ifaces()[0].clone();
+                s.mesh_adapter = radio.mesh_adapter();
+            }
+            if radio.prepare(!reported).await {
+                break radio;
+            }
         }
-        if !reported_missing {
-            tracing::error!("wfb_relay_no_adapter");
-            reported_missing = true;
+        if !reported {
+            tracing::error!("wfb_relay_radio_not_ready");
+            reported = true;
         }
-        state.lock().await.up = false;
         let _ = state.lock().await.write_and_emit(ingest.as_ref());
         tokio::select! {
             _ = shutdown.wait() => return,
             _ = tokio::time::sleep(ADAPTER_RETRY) => {}
         }
     };
-    let drone_ifaces = plan.rx_ifaces();
-    {
-        // The sidecar names the first drone-facing adapter (the forwarder
-        // captures on all of them) and the adapter left to the mesh carrier,
-        // which the mesh manager binds to batman-adv.
-        let mut s = state.lock().await;
-        s.drone_iface = drone_ifaces[0].clone();
-        s.mesh_adapter = plan.mesh().map(|m| m.ifname().to_string());
-    }
 
-    if !ados_radio::paths::wfb_rx_key().exists() {
-        tracing::warn!("wfb_relay_keys_missing");
-    }
-
-    let mut forwarder: Option<GroupChild> = None;
+    let mut forwarder: Option<Forwarder> = None;
     // The receiver the forwarder feeds and the drone link it forwards. A change
     // in either (a new receiver, or the operator picking a different hero)
     // replaces the forwarder.
-    let mut current_target: Option<(String, u16, u32)> = None;
+    let mut current_target: Option<(Ipv4Addr, u16, u32)> = None;
     let mut reported_no_drone = false;
 
     loop {
         // One stamp per pass: mDNS resolve, forwarder reconcile, state write.
         progress.mark();
-        // A forwarder that exited on its own is forgotten here, so the
-        // receiver reconcile below spawns a fresh one on this same pass.
-        let running = match forwarder.as_mut() {
-            Some(p) => p.is_running(),
-            None => false,
-        };
-        if forwarder_needs_respawn(forwarder.is_some(), running) {
-            tracing::warn!("wfb_relay_forwarder_exited_respawning");
-            forwarder = None;
-            current_target = None;
-            state.lock().await.up = false;
+        match forwarder.as_mut().map(|f| f.state(Instant::now())) {
+            // Forgotten here, so the receiver reconcile below starts a fresh
+            // one on this same pass.
+            Some(ForwarderState::Exited) => {
+                tracing::warn!("wfb_relay_forwarder_exited_respawning");
+                forwarder = None;
+                current_target = None;
+                state.lock().await.up = false;
+            }
+            Some(ForwarderState::Up) => {
+                let mut s = state.lock().await;
+                if !s.up {
+                    s.up = true;
+                    mesh_events::emit(
+                        mesh_events::KIND_RELAY_CONNECTED,
+                        json!({ "receiver_ip": s.receiver_ip, "receiver_port": s.receiver_port }),
+                    );
+                    tracing::info!(target = ?current_target, "wfb_relay_forwarding");
+                }
+            }
+            Some(ForwarderState::Settling) | None => {}
         }
         let resolved =
             crate::mdns::resolve_receiver(&service_type, &mesh_iface, RESOLVE_TIMEOUT).await;
@@ -280,50 +240,46 @@ pub async fn run(
             tracing::warn!("wfb_relay_no_registered_drone");
         }
         reported_no_drone = link.is_none();
+        let receiver = resolved.and_then(|(ip, port)| Some((ip.parse::<Ipv4Addr>().ok()?, port)));
 
-        if let (Some((ip, port)), Some(link_id)) = (resolved.clone(), link) {
+        if let (Some((ip, port)), Some(link_id)) = (receiver, link) {
             state.lock().await.receiver_last_seen_ms = now;
-            if current_target.as_ref() != Some(&(ip.clone(), port, link_id)) {
-                // Receiver or drone changed (or the forwarder died): tear down
-                // the old forwarder, spawn fresh.
-                if let Some(mut old) = forwarder.take() {
-                    old.terminate(FORWARDER_GRACE).await;
+            if current_target != Some((ip, port, link_id)) {
+                // Receiver or drone changed (or the forwarder died): stop the
+                // old forwarder, start a fresh one.
+                if let Some(old) = forwarder.take() {
+                    old.stop().await;
                 }
                 {
                     let mut s = state.lock().await;
-                    s.receiver_ip = Some(ip.clone());
+                    s.receiver_ip = Some(ip.to_string());
                     s.receiver_port = port as i64;
+                    s.up = false;
                 }
-                match spawn_forwarder(&drone_ifaces, &ip, port, link_id).await {
-                    Ok(proc) => {
-                        forwarder = Some(proc);
-                        state.lock().await.up = true;
-                        current_target = Some((ip.clone(), port, link_id));
-                        mesh_events::emit(
-                            mesh_events::KIND_RELAY_CONNECTED,
-                            json!({ "receiver_ip": ip, "receiver_port": port }),
-                        );
-                        tracing::info!(receiver = %ip, port, link_id, "wfb_relay_forwarding");
+                match Forwarder::start(radio.rx_ifaces(), ip, port, link_id, FORWARDER_LOG) {
+                    Ok(started) => {
+                        forwarder = Some(started);
+                        current_target = Some((ip, port, link_id));
                     }
                     Err(e) => {
                         tracing::error!(error = %e, "wfb_relay_spawn_failed");
-                        state.lock().await.up = false;
+                        current_target = None;
                     }
                 }
             }
         } else if link.is_none() {
             // No drone to forward: nothing this relay forwards is real.
-            if let Some(mut old) = forwarder.take() {
-                old.terminate(FORWARDER_GRACE).await;
+            if let Some(old) = forwarder.take() {
+                old.stop().await;
             }
             current_target = None;
-            if resolved.is_some() {
+            if receiver.is_some() {
                 state.lock().await.receiver_last_seen_ms = now;
             }
             state.lock().await.up = false;
         } else {
             // No receiver this poll: if we had one and the grace window passed,
-            // mark the link down, emit the event, and tear the forwarder down.
+            // mark the link down, emit the event, and stop the forwarder.
             let (last_seen, was_up, last_ip) = {
                 let s = state.lock().await;
                 (s.receiver_last_seen_ms, s.up, s.receiver_ip.clone())
@@ -335,16 +291,21 @@ pub async fn run(
                     mesh_events::KIND_RECEIVER_UNREACHABLE,
                     json!({ "last_receiver": last_ip, "stale_ms": stale }),
                 );
-                if let Some(mut old) = forwarder.take() {
-                    old.terminate(FORWARDER_GRACE).await;
+                if let Some(old) = forwarder.take() {
+                    old.stop().await;
                 }
                 current_target = None;
                 tracing::warn!(stale_ms = stale, "wfb_relay_receiver_unreachable");
             }
         }
 
-        if let Err(e) = state.lock().await.write_and_emit(ingest.as_ref()) {
-            tracing::debug!(error = %e, "relay_state_write_failed");
+        let channel = radio.live_channel().await;
+        {
+            let mut s = state.lock().await;
+            s.channel = channel;
+            if let Err(e) = s.write_and_emit(ingest.as_ref()) {
+                tracing::debug!(error = %e, "relay_state_write_failed");
+            }
         }
 
         tokio::select! {
@@ -353,268 +314,20 @@ pub async fn run(
         }
     }
 
-    // Clean shutdown: terminate the forwarder and persist the down state.
-    if let Some(mut proc) = forwarder.take() {
-        proc.terminate(FORWARDER_GRACE).await;
+    // Clean shutdown: stop the forwarder, persist the down state and hand the
+    // adapters back to the kernel.
+    if let Some(running) = forwarder.take() {
+        running.stop().await;
     }
     {
         let mut s = state.lock().await;
         s.up = false;
+        s.channel = None;
+        let _ = s.write_and_emit(ingest.as_ref());
     }
-    let _ = state.lock().await.write_and_emit(ingest.as_ref());
-    // Restore the drone-facing adapters to managed mode so the kernel /
-    // NetworkManager can re-enumerate them instead of finding them stranded in
-    // monitor mode after the unit stops (the mirror of the drone-side teardown).
-    for iface in &drone_ifaces {
-        tracing::info!(interface = %iface, "restoring drone-facing adapter to managed mode");
-        ados_radio::adapter::set_managed_mode(iface).await;
-    }
+    radio.release().await;
     tracing::info!("wfb_relay_stopped");
 }
 
-/// Detect and monitor-mode the drone-facing adapters via the shared adapter
-/// resolver, returning the resolved layout. The resolver denies the control
-/// iface + management WiFi and verifies the monitor-mode readback (4× retry).
-/// `report` emits the adapter-missing event (the first failure only, so a
-/// fixed-interval retry does not flood the event log).
-async fn resolve_drone_plan(report: bool) -> Option<ados_radio::adapter::AdapterPlan> {
-    let emit = |reason: &str, detail: String| {
-        if report {
-            mesh_events::emit(
-                mesh_events::KIND_WFB_ADAPTER_MISSING,
-                json!({ "side": "relay", "reason": reason, "detail": detail }),
-            );
-        }
-    };
-    match crate::adapter_plan::resolve("", true).await {
-        crate::adapter_plan::Resolution::Ready(plan) => Some(plan),
-        crate::adapter_plan::Resolution::NoInjection(sel) => {
-            tracing::warn!(iface = %sel.ifname, "wfb_relay_monitor_mode_failed");
-            emit(
-                "monitor_mode_failed",
-                format!("Could not put {} into monitor mode.", sel.ifname),
-            );
-            None
-        }
-        crate::adapter_plan::Resolution::NoAdapter => {
-            emit(
-                "adapter_not_found",
-                "No monitor-capable WFB adapter detected on the relay node.".to_string(),
-            );
-            None
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_forwarder_listens_on_the_drone_s_link_id() {
-        // wfb_rx -p 0 -i <link> -f <ip>:<port> -K <rx.key> <iface>. Without
-        // `-i` the forwarder sat on link id 0 and captured nothing from a
-        // fleet drone, which transmits on link_id(fleet_id, slot >= 1).
-        let link = ados_radio::config::link_id(1, 2);
-        let a = forward_args(
-            &["wlan0".to_string(), "wlan1".to_string()],
-            "10.0.0.5",
-            5800,
-            Path::new("/etc/ados/wfb/rx.key"),
-            link,
-        );
-        assert_eq!(
-            a,
-            vec![
-                "-p",
-                "0",
-                "-i",
-                "258",
-                "-f",
-                "10.0.0.5:5800",
-                "-K",
-                "/etc/ados/wfb/rx.key",
-                "wlan0",
-                "wlan1"
-            ]
-        );
-        assert_eq!(link, 258);
-    }
-
-    /// A forwarder that exited on its own is respawned; a live one, or no
-    /// forwarder at all, is left alone.
-    #[test]
-    fn an_exited_forwarder_is_respawned() {
-        assert!(forwarder_needs_respawn(true, false));
-        assert!(!forwarder_needs_respawn(true, true));
-        assert!(!forwarder_needs_respawn(false, false));
-    }
-
-    /// The forwarder reports no counters, so a fresh relay state publishes
-    /// them as null rather than a zero it never measured.
-    #[test]
-    fn fragment_counters_are_null_not_zero() {
-        let v = serde_json::to_value(RelayState::default()).unwrap();
-        assert!(v["fragments_seen"].is_null());
-        assert!(v["fragments_forwarded"].is_null());
-    }
-
-    #[test]
-    fn relay_state_json_shape() {
-        let s = RelayState {
-            drone_iface: "wlan0".into(),
-            receiver_ip: Some("10.0.0.5".into()),
-            up: true,
-            ..Default::default()
-        };
-        let v = serde_json::to_value(&s).unwrap();
-        for k in [
-            "role",
-            "drone_iface",
-            "receiver_ip",
-            "receiver_port",
-            "receiver_last_seen_ms",
-            "fragments_seen",
-            "fragments_forwarded",
-            "up",
-            "mesh_iface",
-            "mesh_adapter",
-        ] {
-            assert!(v.get(k).is_some(), "missing key {k}");
-        }
-        assert_eq!(v["role"], "relay");
-        assert_eq!(v["receiver_ip"], "10.0.0.5");
-    }
-
-    #[test]
-    fn receiver_staleness_decision() {
-        // No prior receiver → never stale.
-        assert!(!receiver_is_stale(0, true, 1_000_000));
-        // Up but within grace → not stale.
-        assert!(!receiver_is_stale(100_000, true, 110_000));
-        // Up and past grace → stale.
-        assert!(receiver_is_stale(
-            100_000,
-            true,
-            100_000 + RECEIVER_LOST_GRACE_MS + 1
-        ));
-        // Already down → not re-fired.
-        assert!(!receiver_is_stale(
-            100_000,
-            false,
-            100_000 + RECEIVER_LOST_GRACE_MS + 1
-        ));
-    }
-
-    #[test]
-    fn relay_fixture_round_trips_with_python_shape() {
-        // The exact JSON the Python `_write_state` produced for a relay forwarding
-        // to a live receiver. Deserialize into the Rust struct, then re-serialize
-        // and assert the key set + values are preserved (no field drift).
-        let fixture = r#"{
-            "role": "relay",
-            "drone_iface": "wlan1",
-            "receiver_ip": "10.42.0.5",
-            "receiver_port": 5800,
-            "receiver_last_seen_ms": 1717000000000,
-            "fragments_seen": 12345,
-            "fragments_forwarded": 12000,
-            "up": true,
-            "mesh_iface": "bat0",
-            "mesh_adapter": "wlan2"
-        }"#;
-        let s: RelayState = serde_json::from_str(fixture).expect("deserialize relay fixture");
-        assert_eq!(s.role, "relay");
-        assert_eq!(s.drone_iface, "wlan1");
-        assert_eq!(s.receiver_ip.as_deref(), Some("10.42.0.5"));
-        assert_eq!(s.receiver_port, 5800);
-        assert_eq!(s.receiver_last_seen_ms, 1_717_000_000_000);
-        assert_eq!(s.fragments_seen, Some(12345));
-        assert_eq!(s.fragments_forwarded, Some(12000));
-        assert!(s.up);
-        assert_eq!(s.mesh_iface, "bat0");
-        assert_eq!(s.mesh_adapter.as_deref(), Some("wlan2"));
-
-        // Round-trip back to the same key set + values as the fixture.
-        let re = serde_json::to_value(&s).unwrap();
-        let orig: serde_json::Value = serde_json::from_str(fixture).unwrap();
-        assert_eq!(re, orig);
-    }
-
-    #[test]
-    fn relay_fixture_null_receiver_ip_locks_option() {
-        // A relay with no resolved receiver writes `receiver_ip: null`; the Rust
-        // `Option<String>` must accept it as `None` (not a deserialize error).
-        let fixture = r#"{
-            "role": "relay",
-            "drone_iface": "wlan1",
-            "receiver_ip": null,
-            "receiver_port": 5800,
-            "receiver_last_seen_ms": 0,
-            "fragments_seen": 0,
-            "fragments_forwarded": 0,
-            "up": false,
-            "mesh_iface": "bat0"
-        }"#;
-        let s: RelayState = serde_json::from_str(fixture).expect("deserialize null receiver_ip");
-        assert!(s.receiver_ip.is_none());
-        assert!(!s.up);
-        // Re-serializing keeps `receiver_ip: null`.
-        let re = serde_json::to_value(&s).unwrap();
-        assert!(re["receiver_ip"].is_null());
-    }
-
-    #[test]
-    fn relay_state_write_to_writes_the_sidecar() {
-        // The write seam persists the state to the given path. No env mutation:
-        // the temp path is threaded in explicitly, so this test cannot race any
-        // other test under the parallel runner.
-        let dir = tempfile::tempdir().unwrap();
-        let s = RelayState {
-            drone_iface: "wlan1".into(),
-            up: true,
-            ..Default::default()
-        };
-        let path = dir.path().join("wfb-relay.json");
-        s.write_to(&path).unwrap();
-        let written = std::fs::read_to_string(&path).unwrap();
-        let v: serde_json::Value = serde_json::from_str(&written).unwrap();
-        assert_eq!(v["drone_iface"], "wlan1");
-        assert_eq!(v["up"], true);
-    }
-
-    #[tokio::test]
-    async fn write_and_emit_enqueues_one_event_with_an_emitter_and_none_without() {
-        // The emitting write ships exactly one gs.relay_state event when an
-        // emitter is supplied and nothing with None, regardless of whether the
-        // file write succeeds (it is best-effort). The emitter records every
-        // enqueue independent of a listening daemon. The on-disk file path is
-        // covered by `relay_state_write_to_writes_the_sidecar`; this test threads
-        // the temp path in explicitly (no `ADOS_RUN_DIR` mutation) so it never
-        // races a sibling test under the parallel runner.
-        let dir = tempfile::tempdir().unwrap();
-        let s = RelayState {
-            drone_iface: "wlan1".into(),
-            receiver_ip: Some("10.42.0.5".into()),
-            up: true,
-            ..Default::default()
-        };
-        let path = dir.path().join("wfb-relay.json");
-
-        let emitter = ados_protocol::logd::emitter::IngestEmitter::with_socket(
-            "ados-groundlink",
-            dir.path().join("ingest.sock"),
-        );
-        let stats = emitter.stats();
-        let _ = s.write_and_emit_to(&path, Some(&emitter));
-        assert_eq!(stats.enqueued(), 1);
-
-        let none_emitter = ados_protocol::logd::emitter::IngestEmitter::with_socket(
-            "ados-groundlink",
-            dir.path().join("ingest2.sock"),
-        );
-        let none_stats = none_emitter.stats();
-        let _ = s.write_and_emit_to(&path, None);
-        assert_eq!(none_stats.enqueued(), 0);
-    }
-}
+mod tests;

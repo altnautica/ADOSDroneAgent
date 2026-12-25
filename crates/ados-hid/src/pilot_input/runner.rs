@@ -11,13 +11,15 @@ use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
 
 use super::bindings::{ControlsDoc, ELRS_EMERGENCY_ACTION};
-use super::feedback::{feedback_alert, lightbar_rgb, PilotView, RumbleQueue};
+use super::feedback::{feedback_alert, lightbar_rgb, Alert, PilotView, RumbleQueue};
 use super::gestures::{Context, Gestures};
 use super::linux::OpenPad;
 use super::pad::{pilot_axes, Driver, PadMap};
 use super::rc::{self, RcSettings, RcSwitches};
+use super::repeat::ActionRepeater;
 use super::spec::{ds4, stop_hold_ms};
 use super::status::{wall_ms, ControlMode, GsInputState, ModeTracker};
+use super::stream::StickStream;
 use super::wire;
 
 /// What the relay link shares with the pad loop.
@@ -153,9 +155,8 @@ pub async fn run(mut cfg: RunnerConfig) {
     let mut rc_settings = cfg.rc.borrow().clone();
     let mut rc_arm_block: Option<&'static str> = None;
     let mut pad: Option<(OpenPad, Reader)> = None;
-    let mut session: u32 = 0;
-    let mut seq: u32 = 0;
-    let mut streaming = false;
+    let mut sticks = StickStream::default();
+    let mut actions = ActionRepeater::default();
     let mut prev_state: Option<Value> = None;
     let mut last_sidecar: Option<(u64, GsInputState)> = None;
 
@@ -189,8 +190,9 @@ pub async fn run(mut cfg: RunnerConfig) {
                             Reader::Gamepad(PadMap::for_driver(p.driver))
                         };
                         pad = Some((p, reader));
-                        session = wire::new_session();
-                        seq = 0;
+                        if let Some(release) = sticks.open() {
+                            let _ = tx.try_send(release);
+                        }
                         gestures.reset();
                     }
                     Err(e) => tracing::debug!(id, error = %e, "native pad open failed"),
@@ -211,7 +213,7 @@ pub async fn run(mut cfg: RunnerConfig) {
                         let t = sw.tick(&ch, axes[2], &rc_settings, stop_hold_ms(), now);
                         for a in &t.actions {
                             tracing::info!(action = a.name, "native rc action");
-                            let _ = tx.try_send(wire::action(a.name));
+                            let _ = tx.try_send(actions.press(a.name, now));
                         }
                         rc_arm_block = t.arm_block;
                         Polled::Rc(axes)
@@ -248,7 +250,7 @@ pub async fn run(mut cfg: RunnerConfig) {
                 if a == ELRS_EMERGENCY_ACTION {
                     shared.lock().unwrap().modes.emergency();
                 }
-                let _ = tx.try_send(wire::action(a));
+                let _ = tx.try_send(actions.press(a, now));
             }
             for c in out.cues {
                 rumble.cue(c, now);
@@ -273,12 +275,19 @@ pub async fn run(mut cfg: RunnerConfig) {
                 }
                 Polled::Rc(axes) => (*axes, 0),
             };
-            seq = seq.wrapping_add(1);
-            let _ = tx.try_send(wire::input(session, seq, now, axes, buttons));
-        } else if streaming {
-            let _ = tx.try_send(wire::release(session));
+            let _ = tx.try_send(sticks.frame(now, axes, buttons));
+        } else if let Some(release) = sticks.stop() {
+            let _ = tx.try_send(release);
         }
-        streaming = should_stream;
+
+        let delivery = actions.tick(live.as_ref(), now);
+        for m in delivery.send {
+            let _ = tx.try_send(m);
+        }
+        for f in delivery.failed {
+            tracing::warn!(action = %f.name, err = ?f.err, "native action not done");
+            rumble.alert(Alert::Warning, now);
+        }
 
         let bar = view.lightbar_state(now);
         if let Some(a) = feedback_alert(prev_state.as_ref(), live.as_ref()) {
@@ -300,7 +309,7 @@ pub async fn run(mut cfg: RunnerConfig) {
             ts_ms: 0,
             native_sticks: view.relay_up,
             pilot_relay: view.relay_up,
-            streaming,
+            streaming: sticks.streaming(),
             control_mode: mode,
             control_mode_source: mode_src,
             // Filled only when written: the battery read is a sysfs read.

@@ -118,7 +118,11 @@ pub struct LinkStats {
     pub fec_recovered: i64,
     pub fec_failed: i64,
     pub bitrate_kbps: i64,
+    /// Payloads that never arrived, percent of those due this interval.
     pub loss_percent: f64,
+    /// Payloads FEC had to rebuild, percent of those due this interval. It rises
+    /// with loss on the air while `loss_percent` still reads zero.
+    pub recovered_percent: f64,
     /// One-glance verdict derived from the counters above (deaf / no_peer /
     /// mis_keyed / jammed / healthy / searching).
     pub link_diag: LinkDiag,
@@ -189,6 +193,7 @@ impl Default for LinkStats {
             fec_failed: 0,
             bitrate_kbps: 0,
             loss_percent: 0.0,
+            recovered_percent: 0.0,
             link_diag: LinkDiag::Searching,
             timestamp: String::new(),
             uplink_plane: None,
@@ -220,6 +225,8 @@ struct Pkt {
     fec_recovered: i64,
     lost: i64,
     bad: i64,
+    /// Payloads delivered.
+    outgoing: i64,
     b_outgoing: i64,
 }
 
@@ -280,6 +287,7 @@ fn parse_pkt(line: &str) -> Option<Pkt> {
         fec_recovered: f[6].parse().ok()?,
         lost: f[7].parse().ok()?,
         bad: f[8].parse().ok()?,
+        outgoing: f[9].parse().ok()?,
         b_outgoing: f[10].parse().ok()?,
     })
 }
@@ -360,11 +368,16 @@ impl LinkQualityMonitor {
         let _ = pkt.uniq; // parsed for completeness; not surfaced.
                           // bitrate = bytes-out-this-interval × 8 / interval (PKT counters reset each interval).
         let bitrate_kbps = (pkt.b_outgoing as f64 * 8.0 / STATS_INTERVAL_S / 1000.0) as i64;
-        let denom = pkt.data + pkt.lost;
-        let loss_pct = if denom > 0 {
-            pkt.lost as f64 / denom as f64 * 100.0
-        } else {
-            0.0
+        // Both ratios are over the payloads due. `data` is no denominator: it
+        // counts every decoded fragment, parity and per-adapter copies included,
+        // while `lost` counts payloads.
+        let due = pkt.outgoing + pkt.lost;
+        let percent_of_due = |n: i64| {
+            if due > 0 {
+                (n as f64 / due as f64 * 10_000.0).round() / 100.0
+            } else {
+                0.0
+            }
         };
         let link_diag = link_diag_of(self.last_pkt.is_some(), &pkt);
         let stats = LinkStats {
@@ -387,7 +400,8 @@ impl LinkQualityMonitor {
             fec_recovered: pkt.fec_recovered,
             fec_failed: pkt.lost, // upstream "lost" = beyond-FEC failures
             bitrate_kbps,
-            loss_percent: (loss_pct * 100.0).round() / 100.0,
+            loss_percent: percent_of_due(pkt.lost),
+            recovered_percent: percent_of_due(pkt.fec_recovered),
             link_diag,
             timestamp: now_iso.to_string(),
             uplink_plane: None,
@@ -597,8 +611,11 @@ mod tests {
         assert_eq!(s.fec_failed, 20);
         // bitrate = 250000 * 8 / 1 / 1000 = 2000 kbps
         assert_eq!(s.bitrate_kbps, 2000);
-        // loss = 20 / (180+20) * 100 = 10.0
-        assert_eq!(s.loss_percent, 10.0);
+        // loss = lost 20 / (delivered 160 + lost 20); the 180 decoded fragments
+        // count parity too and would understate it.
+        assert_eq!(s.loss_percent, 11.11);
+        // recovered = 5 / (160 + 20)
+        assert_eq!(s.recovered_percent, 2.78);
         // The formerly-discarded diagnostic counters are now surfaced.
         assert_eq!(s.packets_all, 200);
         assert_eq!(s.decrypt_errors, 0);

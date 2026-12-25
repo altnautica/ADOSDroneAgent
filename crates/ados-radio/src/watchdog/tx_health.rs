@@ -29,11 +29,14 @@ impl TxPlaneTracker {
         if totals.lines > self.prev.lines {
             self.window.observe(
                 TxPkt {
+                    packets_in: totals.packets_in.saturating_sub(self.prev.packets_in),
                     bytes_in: totals.bytes_in.saturating_sub(self.prev.bytes_in),
                     bytes_injected: totals
                         .bytes_injected
                         .saturating_sub(self.prev.bytes_injected),
-                    packets_dropped: 0,
+                    packets_dropped: totals
+                        .packets_dropped
+                        .saturating_sub(self.prev.packets_dropped),
                 },
                 now,
             );

@@ -16,18 +16,19 @@
 //! The API queries hit mediamtx's control API on 127.0.0.1:9997 by PATH NAME
 //! (`/v3/paths/get/<name>`), never by list index: the path list also carries
 //! the WHEP consumer path, so `items[0]` can be an unrelated never-ready path.
-//!
-//! The workspace has no async HTTP client (`ureq` is blocking), so this module
-//! carries a ~40-line async HTTP/1.1 GET over a raw `tokio` TCP stream. It only
-//! ever talks to loopback, so HTTP/1.0-style `Connection: close` + read-to-EOF
-//! is enough; no chunked-transfer or keep-alive handling is needed.
+//! Every start gets its own API password, rendered into the config and published
+//! for the status readers ([`ados_protocol::mediamtx_api`]). A LAN reader of the
+//! RTSP listener needs the password derived from the node's pairing
+//! ([`ados_protocol::rtsp_read`]).
 
 use std::time::Duration;
 
+mod access;
 mod config;
 mod manager;
 pub(crate) mod net;
 
+pub use access::Credentials;
 pub use config::{mediamtx_config_yaml, ConfigParams};
 pub use manager::MediamtxManager;
 pub use net::{detect_lan_ips, physical_lan_interfaces, wait_for_tcp_port};
@@ -157,8 +158,9 @@ pub enum MediamtxProfile {
     /// The drone. Encoder publishes locally; readers are browser WHEP clients
     /// on the LAN plus the wfb radio tap.
     Air,
-    /// The ground station. The media server's native `udp+rtp` source takes the
-    /// radio-decoded stream; readers are browser WHEP clients on the LAN.
+    /// The ground station. The ground media service publishes the radio-decoded
+    /// stream onto path `main` over loopback RTSP; readers are browser WHEP
+    /// clients on the LAN.
     Ground,
 }
 

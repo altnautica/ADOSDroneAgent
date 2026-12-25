@@ -6,6 +6,9 @@ impl TxPlaneCounters {
     /// Fold one parsed stats line into the totals.
     pub fn record(&self, pkt: &crate::tx_liveness::TxPkt) {
         self.lines.fetch_add(1, Ordering::Relaxed);
+        self.packets_in.fetch_add(pkt.packets_in, Ordering::Relaxed);
+        self.packets_dropped
+            .fetch_add(pkt.packets_dropped, Ordering::Relaxed);
         self.bytes_in.fetch_add(pkt.bytes_in, Ordering::Relaxed);
         self.bytes_injected
             .fetch_add(pkt.bytes_injected, Ordering::Relaxed);
@@ -15,6 +18,8 @@ impl TxPlaneCounters {
     pub fn totals(&self) -> TxPlaneTotals {
         TxPlaneTotals {
             lines: self.lines.load(Ordering::Relaxed),
+            packets_in: self.packets_in.load(Ordering::Relaxed),
+            packets_dropped: self.packets_dropped.load(Ordering::Relaxed),
             bytes_in: self.bytes_in.load(Ordering::Relaxed),
             bytes_injected: self.bytes_injected.load(Ordering::Relaxed),
         }
@@ -30,10 +35,12 @@ impl WfbProcess {
         cfg: &WfbConfig,
         key_path: &Path,
         link_id: u32,
+        epoch: u64,
+        rcv_buf: u32,
         stats: Arc<TxPlaneCounters>,
     ) -> std::io::Result<Self> {
         Self::spawn_tx_plane(
-            &data_tx_args(iface, cfg, key_path, link_id),
+            &data_tx_args(iface, cfg, key_path, link_id, epoch, rcv_buf),
             DATA_TX_LOG,
             stats,
         )
@@ -45,13 +52,13 @@ impl WfbProcess {
     /// the control-plane watchdog's transmit counter.
     pub async fn spawn_tx_control(
         iface: &str,
-        cfg: &WfbConfig,
         key_path: &Path,
         link_id: u32,
+        epoch: u64,
         stats: Arc<TxPlaneCounters>,
     ) -> std::io::Result<Self> {
         Self::spawn_tx_plane(
-            &tx_control_args(iface, cfg, key_path, link_id),
+            &tx_control_args(iface, key_path, link_id, epoch),
             TX_CONTROL_LOG,
             stats,
         )
@@ -73,7 +80,12 @@ impl WfbProcess {
     ) -> std::io::Result<Self> {
         Self::spawn_in_group(
             "wfb_rx",
-            &rx_control_args(iface, key_path, link_id),
+            &rx_control_args(
+                iface,
+                key_path,
+                link_id,
+                control_uplink_epochs(key_path, link_id).floor(),
+            ),
             RX_CONTROL_LOG,
         )
         .await
@@ -87,10 +99,11 @@ impl WfbProcess {
         cfg: &WfbConfig,
         key_path: &Path,
         link_id: u32,
+        epoch: u64,
         stats: Arc<TxPlaneCounters>,
     ) -> std::io::Result<Self> {
         Self::spawn_tx_plane(
-            &aux_tx_args(iface, cfg, key_path, link_id),
+            &aux_tx_args(iface, cfg, key_path, link_id, epoch),
             AUX_TX_LOG,
             stats,
         )
@@ -111,9 +124,10 @@ impl WfbProcess {
         link_id: u32,
         uplink: Arc<UplinkFeed>,
     ) -> std::io::Result<Self> {
+        let epochs = KeyEpochs::for_key(key_path).plane(link_id, AUX_RX_RADIO_PORT);
         let mut p = Self::spawn_in_group(
             "wfb_rx",
-            &aux_rx_args(iface, cfg, key_path, link_id),
+            &aux_rx_args(iface, cfg, key_path, link_id, epochs.floor()),
             AUX_RX_LOG,
         )
         .await?;
@@ -122,6 +136,7 @@ impl WfbProcess {
                 out,
                 uplink,
                 crate::link_quality::UplinkPlane::Aux,
+                epochs,
                 None,
             ))
         });

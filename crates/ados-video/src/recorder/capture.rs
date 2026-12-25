@@ -4,6 +4,16 @@ use std::path::Path;
 
 use super::*;
 
+/// What every run of a capture is started with.
+#[derive(Clone)]
+pub(super) struct CaptureSetup {
+    pub(super) rtsp_url: String,
+    /// The ffmpeg program: `ffmpeg` resolved on `PATH`, or an explicit path.
+    pub(super) ffmpeg: String,
+    /// The free space on a directory's volume ([`free_bytes`]; tests fix it).
+    pub(super) free_bytes: fn(&Path) -> Option<u64>,
+}
+
 /// Spawn one capture segment into `output_path`.
 ///
 /// Reads the local RTSP source over TCP and remuxes to MP4 with `-c copy` (no
@@ -24,8 +34,7 @@ use super::*;
 /// ffmpeg's stderr is drained: a pipe nobody reads fills at 64 KB and blocks
 /// the muxer's next write.
 pub(super) fn spawn_capture(
-    ffmpeg: &str,
-    rtsp_url: &str,
+    setup: &CaptureSetup,
     output_path: &Path,
 ) -> std::io::Result<ManagedProcess> {
     let args: Vec<String> = vec![
@@ -33,7 +42,7 @@ pub(super) fn spawn_capture(
         "-rtsp_transport".to_string(),
         "tcp".to_string(),
         "-i".to_string(),
-        rtsp_url.to_string(),
+        setup.rtsp_url.clone(),
         "-c".to_string(),
         "copy".to_string(),
         "-movflags".to_string(),
@@ -42,7 +51,7 @@ pub(super) fn spawn_capture(
         "1".to_string(),
         output_path.to_string_lossy().to_string(),
     ];
-    let mut process = ManagedProcess::spawn("gs-recorder", ffmpeg, &args)?;
+    let mut process = ManagedProcess::spawn("gs-recorder", &setup.ffmpeg, &args)?;
     if let Some(stderr) = process.take_stderr() {
         tokio::spawn(crate::stderr_drain::drain_plain(stderr, "gs-recorder"));
     }
@@ -58,41 +67,68 @@ pub(super) fn segment_path(first: &Path, n: usize) -> PathBuf {
     first.with_file_name(format!("{stem}_part{n}.mp4"))
 }
 
-/// Keep a wanted capture running: every [`SUPERVISE_INTERVAL`], if the ffmpeg
-/// child has exited (or a previous respawn failed), start the next segment.
-pub(super) async fn supervise(
-    inner: Arc<Mutex<Inner>>,
-    ffmpeg: String,
-    rtsp_url: String,
-    first: PathBuf,
-) {
+/// Whether a segment file exists and holds anything. ffmpeg creates the file
+/// only once its input has opened, so a run against an absent source leaves
+/// none.
+pub(super) fn segment_has_data(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.len() > 0)
+}
+
+/// Whether the volume holding `dir` is known to be below [`MIN_FREE_BYTES`].
+pub(super) fn low_on_space(dir: &Path, setup: &CaptureSetup) -> bool {
+    (setup.free_bytes)(dir).is_some_and(|free| free < MIN_FREE_BYTES)
+}
+
+/// Keep a wanted capture running: every [`SUPERVISE_INTERVAL`], start the next
+/// segment if the ffmpeg child is not running.
+pub(super) async fn supervise(inner: Arc<Mutex<Inner>>, setup: CaptureSetup, first: PathBuf) {
     loop {
         tokio::time::sleep(SUPERVISE_INTERVAL).await;
         let mut guard = inner.lock().await;
         if !guard.wanted {
             return;
         }
-        let alive = guard.process.as_mut().is_some_and(|p| p.is_running());
-        if alive {
-            continue;
+        tend(&mut guard, &setup, &first);
+    }
+}
+
+/// One supervision step. A run that ended without writing anything gives its
+/// file name back, so a long source outage leaves no trail of names with no
+/// file behind them; and a full volume starts no run until space is freed.
+pub(super) fn tend(inner: &mut Inner, setup: &CaptureSetup, first: &Path) {
+    if inner.process.as_mut().is_some_and(|p| p.is_running()) {
+        return;
+    }
+    let ended = inner.process.take().is_some();
+    if inner.segments.last().is_some_and(|p| !segment_has_data(p)) {
+        inner.segments.pop();
+    } else if ended {
+        inner.interrupted_count += 1;
+        tracing::warn!(
+            interrupted_count = inner.interrupted_count,
+            "recording_interrupted: capture exited while wanted; starting a new segment"
+        );
+    }
+    let low = first.parent().is_some_and(|dir| low_on_space(dir, setup));
+    if low && !inner.space_low {
+        tracing::warn!("recording_paused: less than 64 MiB free on the recordings volume");
+    }
+    inner.space_low = low;
+    if low {
+        return;
+    }
+    let next = match inner.segments.len() {
+        0 => first.to_path_buf(),
+        n => segment_path(first, n + 1),
+    };
+    match spawn_capture(setup, &next) {
+        Ok(p) => {
+            tracing::info!(path = %next.display(), "recording_segment_started");
+            inner.process = Some(p);
+            inner.segments.push(next);
         }
-        if guard.process.take().is_some() {
-            guard.interrupted_count += 1;
-            tracing::warn!(
-                interrupted_count = guard.interrupted_count,
-                "recording_interrupted: capture exited while wanted; starting a new segment"
-            );
-        }
-        let next = segment_path(&first, guard.segments.len() + 1);
-        match spawn_capture(&ffmpeg, &rtsp_url, &next) {
-            Ok(p) => {
-                tracing::info!(path = %next.display(), "recording_segment_started");
-                guard.process = Some(p);
-                guard.segments.push(next);
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "recording_segment_spawn_failed; retrying");
-            }
+        Err(e) => {
+            tracing::warn!(error = %e, "recording_segment_spawn_failed; retrying");
         }
     }
 }

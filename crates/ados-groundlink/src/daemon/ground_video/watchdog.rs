@@ -1,24 +1,20 @@
 //! Inbound-stall detection for the ground mediamtx.
 //!
 //! mediamtx's `bytesReceived` on path `main` is the proof that radio video is
-//! reaching the media server. It is only expected to grow while the radio is
-//! delivering: the wfb-stats sidecar's `packets_received` is the per-interval
-//! count of valid decoded packets. So a flat counter with no RX is the healthy
-//! idle state of a ground station with no drone in range, and only a flat
-//! counter for [`STALL_WINDOW`] of continuous RX means the UDP listener wedged.
+//! reaching the media server. It is only expected to grow while the radio
+//! delivers the served drone's video, which the ingest counts as it arrives. So
+//! a flat counter with nothing delivered is the healthy idle state of a ground
+//! station with no drone in range, and only a flat counter for [`STALL_WINDOW`]
+//! of continuous delivery means the media server wedged.
 
-use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-/// Poll cadence for the mediamtx path counter and the RX snapshot.
+/// Poll cadence for the mediamtx path counter and the delivered count.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
-/// How long `bytesReceived` may stay flat while RX is active before mediamtx
-/// is restarted.
+/// How long `bytesReceived` may stay flat while video is delivered before
+/// mediamtx is restarted.
 pub const STALL_WINDOW: Duration = Duration::from_secs(12);
-
-/// A wfb-stats snapshot older than this no longer describes the radio.
-pub const RX_STATS_FRESH: Duration = Duration::from_secs(10);
 
 /// What the caller should do after one poll.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,8 +27,9 @@ pub enum Verdict {
 #[derive(Debug, Default)]
 pub struct StallWatchdog {
     last_bytes: Option<u64>,
-    /// When the counter last grew, or RX last went idle (the window starts
-    /// only once RX is active).
+    last_delivered: u64,
+    /// When the counter last grew, or a poll last found nothing delivered (the
+    /// window starts only once video arrives).
     last_progress: Option<Instant>,
 }
 
@@ -42,8 +39,10 @@ impl StallWatchdog {
     }
 
     /// `bytes` is the path counter (`None` when the API did not answer);
-    /// `rx_active` is whether the radio delivered packets in the last interval.
-    pub fn observe(&mut self, bytes: Option<u64>, rx_active: bool, now: Instant) -> Verdict {
+    /// `delivered` is the running total of packets the radio handed over.
+    pub fn observe(&mut self, bytes: Option<u64>, delivered: u64, now: Instant) -> Verdict {
+        let delivering = delivered != self.last_delivered;
+        self.last_delivered = delivered;
         let grew = match (self.last_bytes, bytes) {
             (Some(prev), Some(cur)) => cur != prev,
             (None, Some(_)) => true,
@@ -52,7 +51,7 @@ impl StallWatchdog {
         if bytes.is_some() {
             self.last_bytes = bytes;
         }
-        if grew || !rx_active {
+        if grew || !delivering {
             self.last_progress = Some(now);
             return Verdict::Healthy;
         }
@@ -63,30 +62,6 @@ impl StallWatchdog {
             Verdict::Healthy
         }
     }
-}
-
-/// Whether the wfb-stats snapshot at `path` is fresh and reports packets in its
-/// last interval. Missing, stale or malformed counts as no RX.
-pub fn rx_active(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    let fresh = meta
-        .modified()
-        .ok()
-        .and_then(|m| SystemTime::now().duration_since(m).ok())
-        .is_some_and(|age| age <= RX_STATS_FRESH);
-    if !fresh {
-        return false;
-    }
-    std::fs::read(path)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| {
-            v.get("packets_received")
-                .and_then(serde_json::Value::as_i64)
-        })
-        .is_some_and(|n| n > 0)
 }
 
 #[cfg(test)]

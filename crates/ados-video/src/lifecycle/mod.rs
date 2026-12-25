@@ -23,7 +23,7 @@ use crate::encoder::{
 use crate::health::{PipelineState, StartError};
 use crate::mediamtx::MAIN_PATH;
 use crate::orchestrator::VideoOrchestrator;
-use crate::process::{kill_orphans, kill_publisher_orphans, ManagedProcess};
+use crate::process::{kill_input_orphans, kill_orphans, kill_publisher_orphans, ManagedProcess};
 use crate::sei_tap::sei_tap_args;
 #[cfg(any(unix, test))]
 use crate::tap;
@@ -34,6 +34,7 @@ use crate::tap_lazy::{run_lazy_vision_tap, TapGeometry, TapLegState};
 use crate::wfb_tee::{drain_wfb_tee_stderr, orphan_pattern, spawn_wfb_tee, ProgressTracker};
 
 mod leaves;
+mod primary;
 mod secondary;
 mod startup;
 
@@ -73,5 +74,7 @@ impl PrimaryCommand {
 
 #[cfg(test)]
 mod presence_tests;
+#[cfg(test)]
+mod start_tests;
 #[cfg(test)]
 mod tests;

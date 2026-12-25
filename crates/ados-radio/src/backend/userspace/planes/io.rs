@@ -99,12 +99,12 @@ pub(super) async fn tick_loop(tx: TxList, client: Arc<RadiodClient>, adapter: u3
 }
 
 /// Once a second, close each receive plane's link interval (one receiver stats
-/// dump) and fold each transmit plane's interval into its watchdog counters
-/// (the way the process planes fold one transmitter stats line), counting as
-/// injected only what the adapter's own counters show went out. A daemon that
-/// does not answer leaves the transmit interval open and `reports` still, so
-/// the watchdogs see the silence. `radio` is the adapter's counters from before
-/// any plane sent.
+/// dump), save the session epoch it reached, and fold each transmit plane's
+/// interval into its watchdog counters (the way the process planes fold one
+/// transmitter stats line), counting as injected only what the adapter's own
+/// counters show went out. A daemon that does not answer leaves the transmit
+/// interval open and `reports` still, so the watchdogs see the silence. `radio`
+/// is the adapter's counters from before any plane sent.
 pub(super) async fn report_loop(
     tx: TxList,
     rx: RxList,
@@ -120,7 +120,11 @@ pub(super) async fn report_loop(
         iv.tick().await;
         let now_iso = crate::link_quality::now_iso();
         for side in read(&rx) {
-            let stats = side.wfb.lock().unwrap_or_else(|e| e.into_inner()).stats();
+            let (stats, epoch) = {
+                let wfb = side.wfb.lock().unwrap_or_else(|e| e.into_inner());
+                (wfb.stats(), wfb.epoch())
+            };
+            side.epochs.accepted(epoch).await;
             side.link
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -132,11 +136,12 @@ pub(super) async fn report_loop(
             .into_iter()
             .map(|side| {
                 let c = &side.counters;
-                let now = (
-                    c.bytes_in.load(Ordering::Relaxed),
-                    c.frame_bytes.load(Ordering::Relaxed),
-                    c.frames_dropped.load(Ordering::Relaxed),
-                );
+                let now = Reported {
+                    datagrams: c.datagrams.load(Ordering::Relaxed),
+                    bytes_in: c.bytes_in.load(Ordering::Relaxed),
+                    frame_bytes: c.frame_bytes.load(Ordering::Relaxed),
+                    frames_dropped: c.frames_dropped.load(Ordering::Relaxed),
+                };
                 (side, now)
             })
             .collect();
@@ -157,9 +162,10 @@ pub(super) async fn report_loop(
                 0
             };
             side.stats.record(&TxPkt {
-                bytes_in: now.0 - prev.0,
-                bytes_injected: air.share(now.1 - prev.1),
-                packets_dropped: now.2 - prev.2 + radio_drops,
+                packets_in: now.datagrams - prev.datagrams,
+                bytes_in: now.bytes_in - prev.bytes_in,
+                bytes_injected: air.share(now.frame_bytes - prev.frame_bytes),
+                packets_dropped: now.frames_dropped - prev.frames_dropped + radio_drops,
             });
             *prev = now;
         }

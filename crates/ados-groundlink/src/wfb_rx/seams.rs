@@ -8,7 +8,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use tokio::sync::Mutex;
@@ -238,42 +238,70 @@ impl Clock for SystemClock {
     }
 }
 
-/// Wraps a live wfb child so the watchdog can poll liveness + terminate it.
-/// The data-RX child is shared (the stats reader takes its stdout; the watchdog
-/// holds this handle to assert liveness and request a restart).
+/// One slot's video receiver, shared between its supervisor and the watchdogs.
+///
+/// A receiver that dies is replaced in place, so to the watchdogs
+/// ([`RxProcess`]) it keeps running until it is ended for good: by a watchdog's
+/// [`terminate`](RxProcess::terminate), or by the supervisor when it cannot be
+/// kept up.
 pub struct DataRxHandle {
-    proc: Mutex<Option<GroupChild>>,
+    /// `None` between a death or a kill and the replacement.
+    proc: std::sync::Mutex<Option<GroupChild>>,
+    ended: AtomicBool,
     terminated: AtomicU32,
 }
 
 impl DataRxHandle {
     pub fn new(proc: GroupChild) -> Arc<Self> {
         Arc::new(Self {
-            proc: Mutex::new(Some(proc)),
+            proc: std::sync::Mutex::new(Some(proc)),
+            ended: AtomicBool::new(false),
             terminated: AtomicU32::new(0),
         })
+    }
+
+    fn child(&self) -> std::sync::MutexGuard<'_, Option<GroupChild>> {
+        self.proc.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the current process is alive.
+    pub(super) fn child_running(&self) -> bool {
+        self.child().as_mut().is_some_and(GroupChild::is_running)
+    }
+
+    /// Take over a new process; it is stopped at once when the receiver was
+    /// ended meanwhile.
+    pub(super) fn replace(&self, proc: GroupChild) {
+        let mut child = self.child();
+        if !self.ended.load(Ordering::SeqCst) {
+            *child = Some(proc);
+        }
+    }
+
+    /// Kill the current process. Dropping the child kills its whole process
+    /// group.
+    pub(super) fn kill_child(&self) {
+        self.child().take();
+    }
+
+    /// Stop for good: the process, and what stands on it.
+    pub(super) fn end(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        self.kill_child();
+    }
+
+    pub(super) fn pid(&self) -> Option<u32> {
+        self.child().as_ref()?.pid()
     }
 }
 
 impl RxProcess for DataRxHandle {
     fn is_running(&self) -> bool {
-        // try_lock so a liveness poll never blocks behind a kill; treat a
-        // contended lock as "alive" (the killer holds it only momentarily).
-        match self.proc.try_lock() {
-            Ok(mut guard) => guard.as_mut().map(|p| p.is_running()).unwrap_or(false),
-            Err(_) => true,
-        }
+        !self.ended.load(Ordering::SeqCst)
     }
     fn terminate(&self) {
         self.terminated.fetch_add(1, Ordering::SeqCst);
-        // Best-effort: take the process out and drop it so its `Drop` fires the
-        // synchronous killpg without this fn having to await a wait. Dropping
-        // the handle is the structural kill (the whole process group dies); the
-        // run loop respawns it on the next generation. A contended lock means a
-        // kill is already in flight, so skip.
-        if let Ok(mut guard) = self.proc.try_lock() {
-            guard.take();
-        }
+        self.end();
     }
     fn terminate_count(&self) -> u32 {
         self.terminated.load(Ordering::SeqCst)
@@ -281,204 +309,4 @@ impl RxProcess for DataRxHandle {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::acquire::ChannelAcquirer;
-    use std::collections::BTreeSet;
-    use std::sync::atomic::AtomicBool;
-    use std::time::Duration;
-
-    /// A retune command that never exits, standing in for the wedged RTL driver
-    /// `rtl_modprobe` exists to recover from. `sleep` is on every host `iw` is
-    /// not, so the bound is asserted on a dev machine and on the SBC alike.
-    fn never_exits() -> ados_proc::Cmd {
-        ados_proc::Cmd::new("sleep").arg("600")
-    }
-
-    /// Records every `(iface, channel)` call; fails on `fail_on`.
-    struct Recording {
-        calls: std::sync::Mutex<Vec<(String, u8)>>,
-        fail_on: &'static str,
-    }
-
-    impl ChannelSetter for Recording {
-        fn set_channel<'a>(
-            &'a self,
-            interface: &'a str,
-            channel: u8,
-        ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-            self.calls
-                .lock()
-                .unwrap()
-                .push((interface.to_string(), channel));
-            let ok = interface != self.fail_on;
-            Box::pin(async move { ok })
-        }
-    }
-
-    #[tokio::test]
-    async fn a_group_retune_tunes_every_receive_adapter() {
-        let inner = Arc::new(Recording {
-            calls: std::sync::Mutex::new(Vec::new()),
-            fail_on: "wlan3",
-        });
-        let group: RadioGroup = Arc::new(Mutex::new(vec![
-            "wlan1".into(),
-            "wlan2".into(),
-            "wlan3".into(),
-        ]));
-        let setter = GroupChannelSetter::new(inner.clone(), group);
-        // A failing secondary adapter does not fail the requested retune.
-        assert!(setter.set_channel("wlan1", 157).await);
-        assert_eq!(
-            *inner.calls.lock().unwrap(),
-            vec![
-                ("wlan1".to_string(), 157),
-                ("wlan2".to_string(), 157),
-                ("wlan3".to_string(), 157),
-            ]
-        );
-        // The requested interface's own failure is the verdict.
-        inner.calls.lock().unwrap().clear();
-        assert!(!setter.set_channel("wlan3", 161).await);
-        assert_eq!(inner.calls.lock().unwrap().len(), 3);
-    }
-
-    #[tokio::test]
-    async fn a_retune_that_never_returns_is_a_bounded_failure() {
-        // Before the bound this future simply never resolved, and both callers —
-        // the valid-packet watchdog's channel sweep and the hop follower — parked
-        // on it for the rest of the process lifetime. The ground station could
-        // then never retune to the channel the drone hopped to, with no exit
-        // signal and no restart; recovery took a power cycle or SSH.
-        let started = tokio::time::Instant::now();
-        let verdict = run_retune_bounded(never_exits(), 149, Duration::from_millis(150)).await;
-        assert!(
-            !verdict,
-            "a retune that never completes must report failure, not hang"
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "the bound must resolve well inside the 600 s the child would take"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_wedged_retune_lets_the_sweep_reach_the_next_channel() {
-        // The consequence that matters: the acquirer must keep sweeping. The
-        // first candidate wedges, so the setter bounds it and reports false; the
-        // acquirer moves on and locks the channel the peer is actually on.
-        struct WedgeThenSucceed {
-            wedge_channel: u8,
-            decoding: Arc<AtomicBool>,
-            attempts: Arc<Mutex<Vec<u8>>>,
-        }
-        impl ChannelSetter for WedgeThenSucceed {
-            fn set_channel<'a>(
-                &'a self,
-                _interface: &'a str,
-                channel: u8,
-            ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-                Box::pin(async move {
-                    self.attempts.lock().await.push(channel);
-                    if channel == self.wedge_channel {
-                        // Exactly what the production setter does with a hung
-                        // `iw`: bound it, reap it, report failure.
-                        return run_retune_bounded(
-                            never_exits(),
-                            channel,
-                            Duration::from_millis(50),
-                        )
-                        .await;
-                    }
-                    // A healthy retune, after which the peer's frames decode.
-                    self.decoding.store(true, Ordering::SeqCst);
-                    true
-                })
-            }
-        }
-
-        let counter = SharedValidCounter::new();
-        let decoding = Arc::new(AtomicBool::new(false));
-        let attempts = Arc::new(Mutex::new(Vec::new()));
-        // The counter advances only once a successful retune landed, so a lock
-        // can never be credited to the wedged channel.
-        let reader = {
-            let counter = counter.clone();
-            let decoding = decoding.clone();
-            move || {
-                if decoding.load(Ordering::SeqCst) {
-                    counter.add(1);
-                }
-                counter.get()
-            }
-        };
-        let setter = Arc::new(WedgeThenSucceed {
-            wedge_channel: 36,
-            decoding: decoding.clone(),
-            attempts: attempts.clone(),
-        });
-        let mut acq = ChannelAcquirer::new(
-            "wlan1",
-            "custom",
-            Arc::new(reader),
-            setter,
-            0.02,
-            1,
-            Some(BTreeSet::from([36u8, 40u8])),
-        );
-        let locked = tokio::time::timeout(Duration::from_secs(10), acq.acquire())
-            .await
-            .expect("the sweep must not stall on the wedged channel");
-        assert_eq!(
-            locked,
-            Some(40),
-            "the sweep must advance past the wedged channel and lock the next one"
-        );
-        assert_eq!(
-            attempts.lock().await.as_slice(),
-            &[36, 40],
-            "the wedged channel must be tried and abandoned, in order"
-        );
-    }
-
-    #[test]
-    fn shared_counter_accumulates_positive_intervals_only() {
-        let c = SharedValidCounter::new();
-        assert_eq!(c.get(), 0);
-        c.add(5);
-        c.add(0); // ignored
-        c.add(3);
-        assert_eq!(c.get(), 8);
-        assert_eq!(c.valid_packets(), 8);
-    }
-
-    #[test]
-    fn system_clock_is_monotone() {
-        let clk = SystemClock::default();
-        let a = clk.monotonic();
-        let b = clk.monotonic();
-        assert!(b >= a);
-    }
-
-    #[test]
-    fn parse_iface_channel_reads_channel_token() {
-        // The live-channel readback the stats loop uses for `actual_channel`.
-        let info = "Interface wlan0\n\tifindex 5\n\ttype monitor\n\
-                    \tchannel 149 (5745 MHz), width: 20 MHz, center1: 5745 MHz\n";
-        assert_eq!(parse_iface_channel(info), Some(149));
-        let other = "Interface wlan0\n\tchannel 44 (5220 MHz), width: 20 MHz\n";
-        assert_eq!(parse_iface_channel(other), Some(44));
-    }
-
-    #[test]
-    fn parse_iface_channel_no_channel_is_none() {
-        assert_eq!(
-            parse_iface_channel("Interface wlan0\n\ttype managed\n"),
-            None
-        );
-        assert_eq!(parse_iface_channel(""), None);
-        assert_eq!(parse_iface_channel("\tchannel\n"), None);
-    }
-}
+mod tests;

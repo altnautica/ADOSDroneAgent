@@ -15,8 +15,8 @@ use ados_radio_wire::{
     RateKind, RxMsg, StatsMsg, TxMsg, TX_FLAG_LDPC, TX_FLAG_PRIORITY, TX_FLAG_SGI, TX_FLAG_STBC,
 };
 use ados_wfb_engine::{
-    FrameType, KeyPair, OutFrame, RateSel, RxConfig, RxMeta, RxStats, TxConfig, TxError, TxStats,
-    WfbRx, WfbTx,
+    load_keypair, FrameType, KeyError, KeyPair, OutFrame, RateSel, RxConfig, RxMeta, RxStats,
+    TxConfig, TxError, TxStats, WfbRx, WfbTx,
 };
 use bytes::Bytes;
 use tokio::net::UdpSocket;
@@ -28,6 +28,7 @@ use super::rxlink::RxLink;
 use crate::hop::caps::LinkPhy;
 use crate::link_quality::LinkStats;
 use crate::process::TxPlaneCounters;
+use crate::session_epoch::{KeyEpochs, PlaneEpochs};
 use crate::tx_liveness::TxPkt;
 
 mod io;
@@ -52,6 +53,8 @@ pub struct TxPlane {
     pub fec_k: u8,
     pub fec_n: u8,
     pub fec_timeout_ms: u32,
+    /// The MCS the plane starts on. Only the data plane's moves afterwards.
+    pub mcs: u8,
 }
 
 /// One receive plane.
@@ -75,6 +78,15 @@ pub struct TxCounters {
     pub frames_dropped: AtomicU64,
 }
 
+/// A [`TxCounters`] reading, kept from one per-second report to the next.
+#[derive(Debug, Default, Clone, Copy)]
+struct Reported {
+    datagrams: u64,
+    bytes_in: u64,
+    frame_bytes: u64,
+    frames_dropped: u64,
+}
+
 struct TxSide {
     plane: TxPlane,
     local: std::net::SocketAddr,
@@ -83,13 +95,14 @@ struct TxSide {
     /// Per-second reports in the shape the transmit watchdogs read.
     stats: Arc<TxPlaneCounters>,
     /// Counter values at the last report.
-    reported: std::sync::Mutex<(u64, u64, u64)>,
+    reported: std::sync::Mutex<Reported>,
     ingest: std::sync::Mutex<Option<JoinHandle<()>>>,
 }
 
 struct RxSide {
     plane: RxPlane,
     wfb: std::sync::Mutex<WfbRx>,
+    epochs: PlaneEpochs,
     last_valid: std::sync::Mutex<Option<Instant>>,
     link: std::sync::Mutex<RxLink>,
     /// Non-blocking std socket: a send never waits, and needs no runtime
@@ -127,17 +140,34 @@ fn read<T>(l: &RwLock<Vec<Arc<T>>>) -> Vec<Arc<T>> {
     l.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// A link's key and the session epochs kept for it.
+#[derive(Debug, Clone)]
+pub struct LinkKey {
+    pub pair: KeyPair,
+    pub epochs: KeyEpochs,
+}
+
+impl LinkKey {
+    pub fn load(path: &std::path::Path) -> Result<Self, KeyError> {
+        Ok(Self {
+            pair: load_keypair(path)?,
+            epochs: KeyEpochs::for_key(path),
+        })
+    }
+}
+
 /// Running planes of one adapter.
 pub struct UserspacePlanes {
     adapter: u32,
     client: Arc<RadiodClient>,
-    key: KeyPair,
+    key: LinkKey,
     tx: TxList,
     rx: RxList,
     tasks: Vec<JoinHandle<()>>,
+    /// Every knob but the MCS, which each plane sets for itself.
     rate: RateSel,
     /// The data plane's MCS, moved by the bitrate controller. The control and
-    /// aux planes keep the one in `rate`, so they outlast the video as the
+    /// aux planes keep the one they started on, so they outlast the video as the
     /// link fades.
     data_mcs: AtomicU8,
     /// The data plane's width and coding toward the peer, over `rate`; the
@@ -155,7 +185,7 @@ impl UserspacePlanes {
         client: Arc<RadiodClient>,
         rx_frames: mpsc::Receiver<RxMsg>,
         adapter: u32,
-        key: &KeyPair,
+        key: &LinkKey,
         rate: RateSel,
         tx_planes: &[TxPlane],
         rx_planes: &[RxPlane],
@@ -176,6 +206,10 @@ impl UserspacePlanes {
             )),
             tokio::spawn(rx_loop(rx_frames, Arc::clone(&rx), adapter)),
         ];
+        let data_mcs = tx_planes
+            .iter()
+            .find(|p| p.radio_port == DATA_RADIO_PORT)
+            .map_or(rate.mcs, |p| p.mcs);
         let planes = Self {
             adapter,
             client,
@@ -184,7 +218,7 @@ impl UserspacePlanes {
             rx,
             tasks,
             rate,
-            data_mcs: AtomicU8::new(rate.mcs),
+            data_mcs: AtomicU8::new(data_mcs),
             data_phy: std::sync::Mutex::new(None),
             reports,
         };
@@ -215,7 +249,8 @@ impl UserspacePlanes {
         RxLinks(Arc::clone(&self.rx))
     }
 
-    /// Start a transmit plane at the current modulation.
+    /// Start a transmit plane: the data plane at the current modulation, any
+    /// other at its own.
     pub async fn add_tx(&self, p: TxPlane) -> Result<(), PlaneError> {
         let cfg = TxConfig {
             link_id: p.link_id,
@@ -224,16 +259,17 @@ impl UserspacePlanes {
             fec_n: p.fec_n,
             fec_timeout_ms: p.fec_timeout_ms,
             frame_type: FrameType::Data,
-            rate: self.plane_rate(p.radio_port),
+            rate: self.plane_rate(&p),
+            epoch: self.key.epochs.claim(),
         };
         let sock = UdpSocket::bind(("127.0.0.1", p.udp_in)).await?;
         let side = Arc::new(TxSide {
             plane: p,
             local: sock.local_addr()?,
-            wfb: Mutex::new(WfbTx::new(cfg, &self.key)?),
+            wfb: Mutex::new(WfbTx::new(cfg, &self.key.pair)?),
             counters: TxCounters::default(),
             stats: Arc::default(),
-            reported: std::sync::Mutex::new((0, 0, 0)),
+            reported: std::sync::Mutex::default(),
             ingest: std::sync::Mutex::new(None),
         });
         let task = tokio::spawn(udp_to_air(
@@ -255,16 +291,19 @@ impl UserspacePlanes {
         let out = std::net::UdpSocket::bind("127.0.0.1:0")?;
         out.set_nonblocking(true)?;
         out.connect(("127.0.0.1", p.udp_out))?;
+        let epochs = self.key.epochs.plane(p.link_id, p.radio_port);
         let cfg = RxConfig {
             link_id: p.link_id,
             radio_port: p.radio_port,
+            epoch_floor: epochs.floor(),
         };
         self.rx
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .push(Arc::new(RxSide {
                 plane: p,
-                wfb: std::sync::Mutex::new(WfbRx::new(cfg, &self.key)),
+                wfb: std::sync::Mutex::new(WfbRx::new(cfg, &self.key.pair)),
+                epochs,
                 last_valid: std::sync::Mutex::new(None),
                 link: std::sync::Mutex::new(RxLink::default()),
                 out,
@@ -324,7 +363,7 @@ impl UserspacePlanes {
     async fn apply_data_rate(&self) {
         if let Ok(side) = self.tx_side(DATA_RADIO_PORT) {
             let mut wfb = side.wfb.lock().await;
-            wfb.set_rate(self.plane_rate(DATA_RADIO_PORT));
+            wfb.set_rate(self.plane_rate(&side.plane));
         }
     }
 
@@ -333,10 +372,11 @@ impl UserspacePlanes {
         *self.data_phy.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The rate the plane on `radio_port` transmits at.
-    fn plane_rate(&self, radio_port: u8) -> RateSel {
+    /// The rate `plane` transmits at.
+    fn plane_rate(&self, plane: &TxPlane) -> RateSel {
         let mut r = self.rate;
-        if radio_port == DATA_RADIO_PORT {
+        r.mcs = plane.mcs;
+        if plane.radio_port == DATA_RADIO_PORT {
             r.mcs = self.data_mcs.load(Ordering::Relaxed);
             if let Some(p) = self.data_phy() {
                 r.width_mhz = p.width_mhz;

@@ -66,6 +66,14 @@ pub struct Faults {
     pub ground_refuses: Option<u8>,
     /// Gap between interference episodes on one channel, seconds.
     pub interference_every_s: (f32, f32),
+    /// The drone streams video.
+    pub video: bool,
+    /// Gap between signal fades (the drone at the edge of range: weak signal and
+    /// loss on every channel), and their length, seconds.
+    pub fade: Option<((f32, f32), (f32, f32))>,
+    /// Nothing but the grounds' beacons is on the uplink, so it carries no
+    /// steady packets to measure.
+    pub uplink_quiet: bool,
 }
 
 impl Default for Faults {
@@ -86,6 +94,9 @@ impl Default for Faults {
             periodic: false,
             ground_refuses: None,
             interference_every_s: (40.0, 80.0),
+            video: true,
+            fade: None,
+            uplink_quiet: false,
         }
     }
 }
@@ -207,6 +218,7 @@ pub struct Stats {
     pub bringups: u32,
     pub return_homes: u32,
     pub outages: u32,
+    pub fades: u32,
     pub binds: u32,
     pub manual_accepted: u32,
     pub manual_rejected: u32,
@@ -232,6 +244,8 @@ pub struct World {
     pub manual_tx: Option<mpsc::Sender<ManualHopRequest>>,
     pub bind_open: bool,
     pub outage: bool,
+    /// When the signal fade in progress began, ms.
+    pub fade_since_ms: Option<u64>,
     /// The channel under interference now.
     pub bad: Option<u8>,
     /// Last crash, bring-up, outage edge or failed respawn, ms: a hop check
@@ -291,12 +305,22 @@ impl World {
             manual_tx: None,
             bind_open: false,
             outage: false,
+            fade_since_ms: None,
             bad: None,
             disrupted_ms: None,
             crash: None,
             state_split_since: None,
             drone_failed_ms: None,
             stats: Stats::default(),
+        }
+    }
+
+    /// What a signal fade adds to every frame's loss.
+    pub fn fade_loss(&self) -> f32 {
+        if self.fade_since_ms.is_some() {
+            0.3
+        } else {
+            0.0
         }
     }
 
@@ -392,9 +416,12 @@ pub fn transmit(w: &Shared, g: &mut World, from: Node, pkt: &[u8]) {
     for to in receivers {
         // The quiet tail is lossless: a late double beacon loss there would
         // start a legitimate return home with no time left to settle.
-        let mut loss = if g.faults_on { g.f.loss } else { 0.0 };
-        if is_ack && g.faults_on {
-            loss += g.f.ack_loss;
+        let mut loss = 0.0;
+        if g.faults_on {
+            loss = g.f.loss + g.fade_loss();
+            if is_ack {
+                loss += g.f.ack_loss;
+            }
         }
         let dup = g.f.dup;
         let copies = if g.faults_on && g.rng.chance(dup) {

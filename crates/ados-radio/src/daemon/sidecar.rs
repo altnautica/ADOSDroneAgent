@@ -1,13 +1,14 @@
 //! Contract E sidecar truth structs + writers for the radio service.
 //!
-//! The truth structs ([`ChannelTruth`], [`RegSnapshot`], [`RegPosture`],
-//! [`AdapterInfo`]) carry the honest channel / regulatory / adapter picture the
+//! The truth structs ([`ChannelTruth`], [`RegSnapshot`], [`AdapterInfo`])
+//! carry the honest channel / regulatory / adapter picture the
 //! `wfb-stats.json` sidecar surfaces, so the GCS / OLED / webapp see where the
 //! radio ACTUALLY is, not where it was configured to be. `write_stats_sidecar`
 //! renders the full schema the REST handler merges over its base;
 //! `write_adapters_sidecar` writes the detected-adapter list; the key fingerprint
 //! + device-id readers feed the pair-identity block.
 
+use ados_protocol::wfb_status::{LinkState, RegPosture};
 use serde_json::json;
 
 use crate::backend::BackendKind;
@@ -72,6 +73,8 @@ impl AdapterInfo {
 /// - `rf_unverified` is raised when the transmit counter is advancing yet no
 ///   return signal has been heard within the grace window (the
 ///   transmitting-zero-reception case).
+/// - `hop_state` is where the hop supervisor is (`HopState::phase`, or `idle`
+///   with hopping disabled); `None` before the group is up.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ChannelTruth {
     pub(crate) actual: u8,
@@ -79,6 +82,7 @@ pub(crate) struct ChannelTruth {
     pub(crate) operating: u8,
     pub(crate) locked: bool,
     pub(crate) rf_unverified: bool,
+    pub(crate) hop_state: Option<&'static str>,
 }
 
 impl ChannelTruth {
@@ -94,6 +98,7 @@ impl ChannelTruth {
             operating: rendezvous,
             locked: false,
             rf_unverified: false,
+            hop_state: None,
         }
     }
 }
@@ -104,55 +109,15 @@ impl ChannelTruth {
 /// `verified` is true only when it matched the wanted domain; `enabled_channels`
 /// is the domain's permitted channel set (empty = could not determine).
 ///
-/// `posture` is the operator-facing operating-region posture ("unrestricted" |
-/// "region") and `pinned_region` the pinned country when in region mode (None
-/// under unrestricted). These additive fields drive the honest "unrestricted —
-/// operator responsible for local RF compliance" surfacing on the GCS / OLED /
-/// webapp; the rest of the snapshot is unchanged.
+/// `posture` is the operating-region posture the radio brought up under, which
+/// the surfaces show as "unrestricted, operator responsible for local RF
+/// compliance" or as the pinned region.
 #[derive(Clone, Default)]
 pub(crate) struct RegSnapshot {
     pub(crate) domain: Option<String>,
     pub(crate) verified: bool,
     pub(crate) enabled_channels: Vec<u8>,
-    pub(crate) posture: RegPosture,
-}
-
-/// The operator-facing operating-region posture, surfaced on every sidecar so the
-/// GCS / OLED / webapp can show the amber unrestricted badge. Default unrestricted
-/// with no pinned region (the fresh-box posture).
-#[derive(Clone)]
-pub(crate) struct RegPosture {
-    /// "unrestricted" (default) | "region".
-    pub(crate) mode: &'static str,
-    /// The pinned ISO 3166-1 alpha-2 country, or None under unrestricted.
-    pub(crate) pinned_region: Option<String>,
-}
-
-impl Default for RegPosture {
-    fn default() -> Self {
-        // The fresh-box posture: unrestricted, no pinned region.
-        RegPosture {
-            mode: "unrestricted",
-            pinned_region: None,
-        }
-    }
-}
-
-impl RegPosture {
-    /// Build from the resolved operating mode + the wanted region domain.
-    pub(crate) fn new(unrestricted: bool, region_domain: &str) -> Self {
-        if unrestricted {
-            RegPosture {
-                mode: "unrestricted",
-                pinned_region: None,
-            }
-        } else {
-            RegPosture {
-                mode: "region",
-                pinned_region: Some(region_domain.to_string()),
-            }
-        }
-    }
+    pub(crate) posture: Option<RegPosture>,
 }
 
 /// Write the full detected-adapter list to `/run/ados/wfb-adapters.json`
@@ -182,7 +147,7 @@ pub(crate) fn write_adapters_sidecar(adapters: &[crate::adapter::WifiAdapterInfo
 /// `manager.get_status` exactly.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_stats_value(
-    state: &str,
+    state: LinkState,
     channels: &ChannelTruth,
     reg: &RegSnapshot,
     effective_tx_dbm: i8,
@@ -245,15 +210,11 @@ pub(crate) fn build_stats_value(
         "reg_domain": reg.domain,
         "reg_verified": reg.verified,
         "enabled_channels": reg.enabled_channels,
-        // Operating-region posture (additive): "unrestricted" (radio radiates on
-        // the home channel with no pinned region; operator owns local compliance)
-        // or "region" (the strict gate is enforced for the pinned country). The
-        // GCS / OLED / webapp surface the amber unrestricted badge from these. The
-        // camelCase keys match the cross-surface heartbeat contract; `regVerified`
-        // mirrors `reg_verified` for the same readers.
-        "regPosture": reg.posture.mode,
-        "pinnedRegion": reg.posture.pinned_region,
-        "regVerified": reg.verified,
+        // Operating-region posture `{mode, domain, strict}`: "unrestricted" (the
+        // radio radiates on the home channel with no pinned region; the operator
+        // owns local compliance) or "region" (the pinned country, its gate strict
+        // or not). The ground station writes the same shape.
+        "reg_posture": reg.posture,
         // Transmitting yet no confirmed reception within the grace window — the
         // loose-antenna / forbidden-band-cap / dead-peer case. False while the
         // link is proven OR while the transmit counter is flat (idle).
@@ -289,6 +250,9 @@ pub(crate) fn build_stats_value(
         // decode stats of its own, so this is true only when a verified return
         // signal (a control-plane ack or a peer beacon) was heard recently.
         "channel_locked": channels.locked,
+        // The hop supervisor: "idle" (hopping disabled), "searching" (no peer
+        // heard), "locked" (the peer is there) or "hopping".
+        "hop_state": channels.hop_state,
         // Which radio backend selected and drives the adapter: "kernel" (Linux
         // monitor mode + wfb_tx/wfb_rx) or "userspace" (the radio driver
         // daemon + the in-process link engine), so Mission Control can badge
@@ -331,7 +295,7 @@ pub(crate) fn build_stats_value(
         "tx_bytes_per_s": (rates.tx_bytes_per_s * 10.0).round() / 10.0,
         "valid_rx_packets_per_s": (rates.valid_rx_packets_per_s * 100.0).round() / 100.0,
         // Adaptive bitrate / FEC / MCS controller. `recommended_bitrate_kbps` is
-        // the rung the controller chose; `encoder_bitrate_kbps` is what
+        // the encoder ceiling the controller chose; `encoder_bitrate_kbps` is what
         // `ados-video` reports actually running (the rung applied as a ceiling
         // under the hero/thumbnail profile, i.e. `min(profile, ceiling)`), so the
         // panel can tell intent from reality. `null` there means `ados-video`
@@ -349,9 +313,9 @@ pub(crate) fn build_stats_value(
         // Which measurement drove the rung: "peer" (the receiving station's
         // report of what it decoded, the only measurement of this node's
         // downlink) or "none" (no usable sample, so the modulation rung falls to
-        // its floor and the bitrate rung follows queue congestion). Without this
-        // a rung chosen for want of any signal is indistinguishable from one
-        // chosen on a good sample.
+        // its floor and the bitrate rung holds, or steps down on queue
+        // congestion). Without this a rung chosen for want of any signal is
+        // indistinguishable from one chosen on a good sample.
         "sample_source": bitrate.sample_source,
         // The downlink loss the `sample_source` measurement carries, or null
         // when there is no usable sample.
@@ -423,7 +387,7 @@ pub(crate) fn build_stats_value(
 /// or saturated logging daemon drops the event without disturbing the radio loop.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_stats_sidecar(
-    state: &str,
+    state: LinkState,
     channels: &ChannelTruth,
     reg: &RegSnapshot,
     effective_tx_dbm: i8,

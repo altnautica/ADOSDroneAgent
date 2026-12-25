@@ -7,13 +7,10 @@
 
 mod mpv;
 
+use ados_protocol::wfb_status::{LinkState, RegPosture};
 use ados_radio::config::WfbConfig;
 use ados_radio::link_quality::LinkStats;
 use ados_radio::reg_gate::Posture;
-
-use super::args::{
-    STATE_BLOCKED_UNPAIRED, STATE_NO_ADAPTER, STATE_NO_INJECTION, STATE_REG_BLOCKED,
-};
 
 use mpv::json_to_mpv;
 
@@ -37,19 +34,6 @@ pub struct GsRegSnapshot {
     pub verified: bool,
     pub enabled_channels: Vec<u8>,
     pub posture: Option<Posture>,
-}
-
-/// The `reg_posture` sidecar value: `{"domain", "strict"}` where `domain` is
-/// the domain the posture forces on the PHY (`null` under the unrestricted
-/// posture), or `null` when no posture was resolved.
-fn reg_posture_json(posture: Option<&Posture>) -> serde_json::Value {
-    match posture {
-        Some(p) => serde_json::json!({
-            "domain": (!p.is_unrestricted()).then(|| p.domain_to_set.clone()),
-            "strict": p.strict,
-        }),
-        None => serde_json::Value::Null,
-    }
 }
 
 /// The posture from the agent config, for the sidecar writers that run before
@@ -139,7 +123,7 @@ pub fn build_gs_stats(
     channels: GsChannelTruth,
     reg: &GsRegSnapshot,
     cfg: &WfbConfig,
-    state: &str,
+    state: LinkState,
     acquire_state: &str,
     channel_locked: bool,
     valid_rx_packets_per_s: f64,
@@ -197,7 +181,10 @@ pub fn build_gs_stats(
         // The regulatory posture this plane runs under, resolved from the same
         // config by the same resolver as the drone, so both ends can be
         // compared field for field.
-        "reg_posture": reg_posture_json(reg.posture.as_ref()),
+        "reg_posture": reg
+            .posture
+            .as_ref()
+            .map(|p| RegPosture::new(&p.domain_to_set, p.strict)),
         // The GS proves the link by its own valid-decode count, not by a TX
         // counter: the transmitting-zero-reception verdict is a transmit-side
         // measurement this plane never performs. The key rides for schema
@@ -223,9 +210,7 @@ pub fn build_gs_stats(
         // honesty gate (`None` until a frame decoded and reported a PHY group),
         // and an `RX_ANT` line only exists for frames actually received.
         //
-        // Single-drone truth: only the primary slot's `wfb_rx` feeds the stats
-        // reader, so on a multi-slot fleet this is the PRIMARY drone's rung, not
-        // a fleet aggregate. Per-drone measured MCS needs a stats stream per slot.
+        // The served drone's rung, like the rest of the link block.
         "mcs_index": snap.mcs_index,
         // The channel width frames arrived at. Pinned at 20 MHz by every ADOS
         // transmitter, so anything else is a peer worth noticing.

@@ -1,6 +1,13 @@
 use super::*;
 use crate::config::{link_id, FLEET_MAX_SLOTS, SLOT_GROUND};
 
+mod link_ids;
+mod rates;
+
+const EPOCH: u64 = 1_800_000_000;
+/// The ingress queue the data transmitter is given.
+const RCV_BUF: u32 = 150_000;
+
 /// A plane that writes more than a pipe's worth of stderr must keep running
 /// to completion. `wfb_tx` prints a dropped-packets line every stats interval
 /// while congested; with stderr on an undrained pipe it blocks in
@@ -71,7 +78,7 @@ async fn tx_plane_stats_lines_accumulate_into_the_plane_totals() {
     let mut child = tokio::process::Command::new("sh")
         .args([
             "-c",
-            "printf '1\\tPKT\\t0:2:200:2:230:0:0\\nSession restarted\\n2\\tPKT\\t0:1:100:1:115:0:0\\n'",
+            "printf '1\\tPKT\\t0:2:200:2:230:0:0\\nSession restarted\\n2\\tPKT\\t0:4:100:1:115:3:0\\n'",
         ])
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -83,6 +90,8 @@ async fn tx_plane_stats_lines_accumulate_into_the_plane_totals() {
         stats.totals(),
         TxPlaneTotals {
             lines: 2,
+            packets_in: 6,
+            packets_dropped: 3,
             bytes_in: 300,
             bytes_injected: 345,
         }
@@ -115,9 +124,9 @@ fn every_tx_plane_binds_its_own_management_port() {
     let cfg = WfbConfig::default();
     let key = Path::new("/etc/ados/wfb/tx.key");
     let planes = [
-        data_tx_args("wlan1", &cfg, key, link_id(1, 3)),
-        tx_control_args("wlan1", &cfg, key, link_id(1, 3)),
-        aux_tx_args("wlan1", &cfg, key, link_id(1, 3)),
+        data_tx_args("wlan1", &cfg, key, link_id(1, 3), EPOCH, RCV_BUF),
+        tx_control_args("wlan1", key, link_id(1, 3), EPOCH),
+        aux_tx_args("wlan1", &cfg, key, link_id(1, 3), EPOCH),
     ];
     let mut seen = Vec::new();
     for args in &planes {
@@ -148,8 +157,8 @@ fn receive_planes_carry_no_management_port() {
     let cfg = WfbConfig::default();
     let key = Path::new("/etc/ados/wfb/rx.key");
     for args in [
-        rx_control_args("wlan1", key, link_id(1, 0)),
-        aux_rx_args("wlan1", &cfg, key, link_id(1, 0)),
+        rx_control_args("wlan1", key, link_id(1, 0), EPOCH),
+        aux_rx_args("wlan1", &cfg, key, link_id(1, 0), EPOCH),
     ] {
         assert!(
             !args.iter().any(|a| a == "-C"),
@@ -184,6 +193,8 @@ fn respawn_data_cfg_reuses_retained_tunables_not_boot_config() {
         &data_cfg,
         Path::new("/etc/ados/wfb/tx.key"),
         link_id(1, 3),
+        EPOCH,
+        RCV_BUF,
     );
     assert_eq!(arg_after(&args, "-k"), "4");
     assert_eq!(arg_after(&args, "-n"), "8");
@@ -198,6 +209,8 @@ fn data_tx_args_layout() {
         &cfg,
         Path::new("/etc/ados/wfb/tx.key"),
         link_id(1, 3),
+        EPOCH,
+        RCV_BUF,
     );
     assert_eq!(
         a,
@@ -210,8 +223,12 @@ fn data_tx_args_layout() {
             "8000", // TX_CMD_PORT_BASE + radio_port 0
             "-u",
             "5600",
+            "-R",
+            "150000",
             "-K",
             "/etc/ados/wfb/tx.key",
+            "-e",
+            "1800000000",
             "-k",
             "8",
             "-n",
@@ -227,13 +244,12 @@ fn data_tx_args_layout() {
 
 #[test]
 fn tx_control_args_layout() {
-    // wfb_tx -p 1 -i <link> -C 8001 -u 5803 -K <key> -k 1 -n 2 -B 20 -M <mcs> <iface>
-    let cfg = WfbConfig::default();
+    // wfb_tx -p 1 -i <link> -C 8001 -u 5803 -K <key> -k 1 -n 2 -B 20 -M 1 <iface>
     let a = tx_control_args(
         "wlan1",
-        &cfg,
         Path::new("/etc/ados/wfb/tx.key"),
         link_id(1, 3),
+        EPOCH,
     );
     assert_eq!(
         a,
@@ -248,6 +264,8 @@ fn tx_control_args_layout() {
             "5803",
             "-K",
             "/etc/ados/wfb/tx.key",
+            "-e",
+            "1800000000",
             "-k",
             "1",
             "-n",
@@ -268,6 +286,7 @@ fn rx_control_args_layout() {
         "wlan1",
         Path::new("/etc/ados/wfb/tx.key"),
         link_id(1, SLOT_GROUND),
+        EPOCH,
     );
     assert_eq!(
         a,
@@ -282,6 +301,8 @@ fn rx_control_args_layout() {
             "5810",
             "-K",
             "/etc/ados/wfb/tx.key",
+            "-e",
+            "1800000000",
             "-l",
             "1000",
             "wlan1"
@@ -327,6 +348,8 @@ fn data_tx_args_track_set_fec_inputs() {
         &cfg,
         Path::new("/etc/ados/wfb/tx.key"),
         link_id(1, 1),
+        EPOCH,
+        RCV_BUF,
     );
     assert_eq!(arg_after(&a, "-k"), "8");
     assert_eq!(arg_after(&a, "-n"), "10");
@@ -349,8 +372,8 @@ fn manual_tier_validation_rejects_bad_inputs() {
 fn control_planes_use_lighter_fec_than_data() {
     let cfg = WfbConfig::default();
     let link = link_id(1, 1);
-    let data = data_tx_args("wlan1", &cfg, Path::new("/k"), link);
-    let ctrl = tx_control_args("wlan1", &cfg, Path::new("/k"), link);
+    let data = data_tx_args("wlan1", &cfg, Path::new("/k"), link, EPOCH, RCV_BUF);
+    let ctrl = tx_control_args("wlan1", Path::new("/k"), link, EPOCH);
     // data plane: k=8 n=12; control plane: k=1 n=2.
     assert_eq!(arg_after(&data, "-k"), "8");
     assert_eq!(arg_after(&ctrl, "-k"), "1");
@@ -359,21 +382,19 @@ fn control_planes_use_lighter_fec_than_data() {
 #[test]
 fn aux_tx_args_use_radio_id_2_and_aux_port_and_fec() {
     // The aux tx must sit on radio_id 2 (separate from data 0 / control 1)
-    // with the aux ingress port and the light aux FEC, riding the data-plane
-    // MCS by default.
+    // with the aux ingress port and the light aux FEC.
     let cfg = WfbConfig::default();
     let a = aux_tx_args(
         "wlan1",
         &cfg,
         Path::new("/etc/ados/wfb/tx.key"),
         link_id(1, 1),
+        EPOCH,
     );
     assert_eq!(arg_after(&a, "-p"), "2");
     assert_eq!(arg_after(&a, "-u"), cfg.aux_tx_port.to_string());
     assert_eq!(arg_after(&a, "-k"), cfg.aux_fec_k.to_string());
     assert_eq!(arg_after(&a, "-n"), cfg.aux_fec_n.to_string());
-    // No aux MCS override → the aux pair rides the data-plane rate.
-    assert_eq!(arg_after(&a, "-M"), cfg.mcs_index.to_string());
     assert_eq!(a.last().unwrap(), "wlan1");
 }
 
@@ -387,24 +408,13 @@ fn aux_rx_args_use_radio_id_3_and_loopback_reemit() {
         &cfg,
         Path::new("/etc/ados/wfb/tx.key"),
         link_id(1, SLOT_GROUND),
+        EPOCH,
     );
     assert_eq!(arg_after(&a, "-p"), "3");
     assert_eq!(arg_after(&a, "-c"), "127.0.0.1");
     assert_eq!(arg_after(&a, "-u"), cfg.aux_rx_port.to_string());
     // The re-emit port differs from the tx ingress.
     assert_ne!(cfg.aux_rx_port, cfg.aux_tx_port);
-}
-
-#[test]
-fn aux_tx_args_honour_an_explicit_aux_mcs_override() {
-    let cfg = WfbConfig {
-        mcs_index: 1,
-        aux_mcs_index: Some(5),
-        ..WfbConfig::default()
-    };
-    let a = aux_tx_args("wlan1", &cfg, Path::new("/k"), link_id(1, 1));
-    // The aux pair uses the override, not the data-plane MCS.
-    assert_eq!(arg_after(&a, "-M"), "5");
 }
 
 #[test]
@@ -417,10 +427,10 @@ fn aux_radio_ids_never_collide_with_data_or_control_planes() {
     let own = link_id(1, 1);
     let up = link_id(1, SLOT_GROUND);
     let ids = [
-        arg_after(&data_tx_args("wlan1", &cfg, key, own), "-p"),
-        arg_after(&tx_control_args("wlan1", &cfg, key, own), "-p"),
-        arg_after(&aux_tx_args("wlan1", &cfg, key, own), "-p"),
-        arg_after(&aux_rx_args("wlan1", &cfg, key, up), "-p"),
+        arg_after(&data_tx_args("wlan1", &cfg, key, own, EPOCH, RCV_BUF), "-p"),
+        arg_after(&tx_control_args("wlan1", key, own, EPOCH), "-p"),
+        arg_after(&aux_tx_args("wlan1", &cfg, key, own, EPOCH), "-p"),
+        arg_after(&aux_rx_args("wlan1", &cfg, key, up, EPOCH), "-p"),
     ];
     for i in 0..ids.len() {
         for j in (i + 1)..ids.len() {
@@ -441,111 +451,34 @@ fn aux_settings_round_trip_through_a_cfg_view() {
         mcs_index: 3,
     };
     let cfg = s.to_cfg();
-    let a = aux_tx_args("wlan1", &cfg, Path::new("/k"), link_id(1, 1));
+    let a = aux_tx_args("wlan1", &cfg, Path::new("/k"), link_id(1, 1), EPOCH);
     assert_eq!(arg_after(&a, "-u"), "5620");
     assert_eq!(arg_after(&a, "-k"), "2");
     assert_eq!(arg_after(&a, "-n"), "4");
     assert_eq!(arg_after(&a, "-M"), "3");
-    let r = aux_rx_args("wlan1", &cfg, Path::new("/k"), link_id(1, SLOT_GROUND));
+    let r = aux_rx_args(
+        "wlan1",
+        &cfg,
+        Path::new("/k"),
+        link_id(1, SLOT_GROUND),
+        EPOCH,
+    );
     assert_eq!(arg_after(&r, "-u"), "5621");
 }
 
 #[test]
-fn every_builder_emits_the_link_id_immediately_after_the_radio_port() {
-    // `-i` must follow the `-p` pair in every builder. Position is not
-    // cosmetic here: an arg vector that carries `-p` but drops `-i` silently
-    // falls back to wfb-ng's default link_id 0, which every un-keyed process
-    // in radio range also uses — the exact FEC-thrash collision the fleet
-    // addressing exists to prevent. A positional assertion catches a builder
-    // that was extended without threading the id.
+fn every_plane_carries_its_session_epoch() {
+    // A transmitter without `-e` starts at epoch 0, which every receiver that
+    // ever accepted a session refuses; a receiver without it forgets its floor.
     let cfg = WfbConfig::default();
     let key = Path::new("/k");
-    let own = link_id(7, 9);
-    let up = link_id(7, SLOT_GROUND);
-    let cases: [(&str, Vec<String>, u32); 5] = [
-        ("data_tx", data_tx_args("wlan1", &cfg, key, own), own),
-        ("tx_control", tx_control_args("wlan1", &cfg, key, own), own),
-        ("rx_control", rx_control_args("wlan1", key, up), up),
-        ("aux_tx", aux_tx_args("wlan1", &cfg, key, own), own),
-        ("aux_rx", aux_rx_args("wlan1", &cfg, key, up), up),
-    ];
-    for (name, args, want) in cases {
-        let p = args
-            .iter()
-            .position(|x| x == "-p")
-            .unwrap_or_else(|| panic!("{name}: no -p"));
-        assert_eq!(args[p + 2], "-i", "{name}: -i must follow the -p pair");
-        assert_eq!(args[p + 3], want.to_string(), "{name}: wrong link_id");
+    for args in [
+        data_tx_args("wlan1", &cfg, key, 0x0101, 7, RCV_BUF),
+        tx_control_args("wlan1", key, 0x0101, 7),
+        aux_tx_args("wlan1", &cfg, key, 0x0101, 7),
+        rx_control_args("wlan1", key, 0x0100, 7),
+        aux_rx_args("wlan1", &cfg, key, 0x0100, 7),
+    ] {
+        assert_eq!(arg_after(&args, "-e"), "7", "{args:?}");
     }
-}
-
-#[test]
-fn drone_transmit_and_uplink_receive_carry_different_link_ids() {
-    // The asymmetry the whole fleet design rests on: a drone TRANSMITS under
-    // its own slot but RECEIVES the ground station's single shared uplink.
-    // If the receive side were keyed to the drone's own slot it would listen
-    // to a channel_id nobody transmits on and the uplink would go silent;
-    // if the transmit side were keyed to slot 0 every drone in the fleet
-    // would collide on one channel_id.
-    let cfg = WfbConfig::default();
-    let key = Path::new("/k");
-    let own = link_id(1, 5);
-    let up = link_id(1, SLOT_GROUND);
-    assert_ne!(own, up);
-
-    let tx = arg_after(&tx_control_args("wlan1", &cfg, key, own), "-i");
-    let rx = arg_after(&rx_control_args("wlan1", key, up), "-i");
-    assert_eq!(tx, own.to_string());
-    assert_eq!(rx, up.to_string());
-    assert_ne!(tx, rx, "control TX and control RX must not share a link_id");
-
-    let aux_tx = arg_after(&aux_tx_args("wlan1", &cfg, key, own), "-i");
-    let aux_rx = arg_after(&aux_rx_args("wlan1", &cfg, key, up), "-i");
-    assert_ne!(aux_tx, aux_rx, "aux TX and aux RX must not share a link_id");
-
-    // Every receiver — including the one the link block is measured from —
-    // is keyed to the uplink. A drone cannot measure its own downlink: one
-    // radio in monitor mode does not capture its own injected frames, so a
-    // receiver keyed to this drone's own slot would decode nothing at all.
-    let stats = arg_after(&rx_control_args("wlan1", key, up), "-i");
-    assert_eq!(stats, up.to_string());
-    assert_ne!(
-        stats,
-        own.to_string(),
-        "the link-stats receiver must never be keyed to this drone's own slot"
-    );
-}
-
-#[test]
-fn no_two_slots_in_a_fleet_share_a_transmit_channel_id() {
-    // Every drone's four planes must land on their own channel_id across the
-    // whole 24-slot fleet plus the ground station's uplink pair. Asserted at
-    // the argv level (what the process actually receives), not just on the
-    // `link_id` helper.
-    let cfg = WfbConfig::default();
-    let key = Path::new("/k");
-    let fleet = 1u16;
-    let up = link_id(fleet, SLOT_GROUND);
-    let mut seen = std::collections::BTreeSet::new();
-
-    // The ground station's two uplink transmitters (control p1, aux p3).
-    assert!(seen.insert(channel_id_of(&tx_control_args("wlan1", &cfg, key, up))));
-    assert!(seen.insert(channel_id_of(&aux_tx_args("wlan1", &cfg, key, up))));
-
-    for slot in 1..=FLEET_MAX_SLOTS {
-        let own = link_id(fleet, slot);
-        for args in [
-            data_tx_args("wlan1", &cfg, key, own),
-            tx_control_args("wlan1", &cfg, key, own),
-            aux_tx_args("wlan1", &cfg, key, own),
-        ] {
-            let ch = channel_id_of(&args);
-            assert!(seen.insert(ch), "duplicate channel_id {ch} at slot {slot}");
-        }
-        // Every receiver is keyed to the uplink, so no receiver contributes a
-        // transmit channel_id here. A drone's own transmit channel_ids must
-        // stay disjoint from the ground station's uplink pair asserted above.
-    }
-    // 2 ground uplink transmitters + 24 slots x 3 distinct transmit planes.
-    assert_eq!(seen.len(), 2 + FLEET_MAX_SLOTS as usize * 3);
 }

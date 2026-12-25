@@ -27,6 +27,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use ados_config::camera_source::redact_userinfo;
 use ados_protocol::vision_status::{VisionStatus, VISION_STATUS_FILE};
 use serde::Serialize;
 
@@ -277,6 +278,7 @@ fn judge(
         .filter(|_| leg.capture)
         .and_then(|v| v.source_errors.iter().find(|e| e.camera == leg.id));
     let present = !matches!(found, Found::Gone);
+    let shown = |error: &str| Some(redact_userinfo(error).into_owned());
     let (state, reason) = match (present, failure) {
         (false, _) => (
             CameraState::Missing,
@@ -285,8 +287,8 @@ fn judge(
                 loc.usb.as_ref().map_or(loc.source, |(fp, _)| *fp)
             )),
         ),
-        (true, Some(e)) if e.is_silence() => (CameraState::Missing, Some(e.error.clone())),
-        (true, Some(e)) => (CameraState::Error, Some(e.error.clone())),
+        (true, Some(e)) if e.is_silence() => (CameraState::Missing, shown(&e.error)),
+        (true, Some(e)) => (CameraState::Error, shown(&e.error)),
         (true, None) => (CameraState::Ready, None),
     };
     // A gone camera keeps its configured locator named, so recovery knows what

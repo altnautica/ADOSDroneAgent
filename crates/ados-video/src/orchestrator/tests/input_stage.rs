@@ -17,7 +17,7 @@ use crate::recovery::STAGE_STOP_GRACE;
 
 /// A stand-in for the mediamtx control API: every `GET` answers 200 with the
 /// `main` path's `ready` flag read from `ready`.
-async fn fake_mediamtx_api(ready: Arc<AtomicBool>) -> u16 {
+pub(super) async fn fake_mediamtx_api(ready: Arc<AtomicBool>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -46,7 +46,7 @@ async fn fake_mediamtx_api(ready: Arc<AtomicBool>) -> u16 {
 }
 
 /// A free TCP port with nothing listening on it.
-fn closed_port() -> u16 {
+pub(super) fn closed_port() -> u16 {
     let parked = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     parked.local_addr().unwrap().port()
 }
@@ -61,7 +61,7 @@ fn deaf_stage(label: &str) -> ManagedProcess {
 /// A streaming primary whose network source is `source` and whose mediamtx
 /// API answers from `ready`; mediamtx itself is a stand-in process, so a
 /// recovery that restarts mediamtx shows as a changed or missing PID.
-async fn streaming_orch(
+pub(super) async fn streaming_orch(
     dir: &std::path::Path,
     source: &str,
     ready: Arc<AtomicBool>,
@@ -77,7 +77,9 @@ async fn streaming_orch(
         EncoderEnv::detect(),
     );
     let api = fake_mediamtx_api(ready).await;
-    let mut mediamtx = MediamtxManager::new(dir).with_ports(api, closed_port(), 0, 0);
+    let mut mediamtx = MediamtxManager::new(dir)
+        .with_ports(api, closed_port(), 0, 0)
+        .with_api_key(ados_protocol::mediamtx_api::ApiKey::new("test-key"));
     let args = vec!["30".to_string()];
     mediamtx.adopt_process(ManagedProcess::spawn("mediamtx", "sleep", &args).unwrap());
     o.mediamtx = mediamtx;

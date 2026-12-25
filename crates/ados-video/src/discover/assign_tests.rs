@@ -37,38 +37,48 @@ fn the_configured_device_wins_over_the_probe_pick() {
     // cameras: [{id: eo, role: primary, source: /dev/video2},
     //           {id: nav, source: /dev/video0, capture: true}]
     let mut r = probe();
-    r.assign_primary("/dev/video2", &["/dev/video0"]);
+    r.assign_primary("/dev/video2", &["/dev/video0"], true);
     assert_eq!(primary_path(&r), Some("/dev/video2"));
     assert_eq!(r.primary.as_ref().unwrap().name, "usb /dev/video2");
 }
 
 #[test]
-fn a_captured_device_is_never_the_primary() {
-    // A hint source: the probe's pick is owned, so the next ranked camera.
+fn a_device_of_another_leg_is_never_the_primary() {
+    // A hint source: the probe's pick is taken, so the next ranked camera.
     let mut r = probe();
-    r.assign_primary("csi", &["/dev/video0"]);
+    r.assign_primary("csi", &["/dev/video0"], true);
     assert_eq!(primary_path(&r), Some("/dev/video2"));
-    // A configured device the vision engine owns is not honoured either.
+    // A configured device another leg has is not honoured, nor replaced.
     let mut r = probe();
-    r.assign_primary("/dev/video0", &["/dev/video0", "/dev/video2"]);
-    assert_eq!(primary_path(&r), Some("/dev/video4"));
-    // Every real camera owned: no primary, never the codec node.
+    r.assign_primary("/dev/video0", &["/dev/video0", "/dev/video2"], true);
+    assert_eq!(primary_path(&r), None);
+    // Every real camera taken: no primary, never the codec node.
     let mut r = probe();
-    r.assign_primary("csi", &["/dev/video0", "/dev/video2", "/dev/video4"]);
+    r.assign_primary("csi", &["/dev/video0", "/dev/video2", "/dev/video4"], true);
     assert_eq!(primary_path(&r), None);
 }
 
 #[test]
-fn without_a_roster_override_the_probe_pick_stands() {
+fn a_declared_primary_that_is_absent_is_never_substituted() {
+    // The front camera dropped off; the belly camera and a spare are present.
     let mut r = probe();
-    r.assign_primary("csi", &[]);
-    assert_eq!(primary_path(&r), Some("/dev/video0"));
-    // A configured device the probe did not find leaves the pick as is.
+    r.assign_primary("/dev/video8", &["/dev/video2"], true);
+    assert_eq!(primary_path(&r), None);
+    // The cameras found are still listed for the other legs.
+    assert_eq!(r.cameras.len(), 4);
+}
+
+#[test]
+fn without_a_roster_the_probe_pick_stands() {
     let mut r = probe();
-    r.assign_primary("/dev/video8", &[]);
+    r.assign_primary("csi", &[], false);
     assert_eq!(primary_path(&r), Some("/dev/video0"));
-    // So does an empty probe.
+    // A single-camera node whose device was renamed keeps its picture.
+    let mut r = probe();
+    r.assign_primary("/dev/video8", &[], false);
+    assert_eq!(primary_path(&r), Some("/dev/video0"));
+    // An empty probe has nothing to assign.
     let mut r = DiscoveryResult::empty();
-    r.assign_primary("/dev/video2", &["/dev/video0"]);
+    r.assign_primary("/dev/video2", &[], false);
     assert_eq!(primary_path(&r), None);
 }

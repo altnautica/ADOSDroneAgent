@@ -90,24 +90,8 @@ impl<'u, T: TxPair, W> GenTx<'u, T, W> {
         };
         if ask.transmit {
             self.watcher_rx = None;
-            if !tx.is_running() {
-                self.stopped.send_replace(false);
-                let streams = match tx.start().await {
-                    Ok(s) => s,
-                    Err(e) => {
-                        tracing::error!(error = %e, "ground_tx_failed_to_start");
-                        return false;
-                    }
-                };
-                self.control_watch = streams.control.map(|out| self.watch("tx_control", out));
-                self.aux_watch = streams.aux.map(|out| self.watch("aux_tx", out));
-                if self.control_watch.is_none() || self.aux_watch.is_none() {
-                    tracing::warn!(
-                        tx_control_watched = self.control_watch.is_some(),
-                        aux_tx_watched = self.aux_watch.is_some(),
-                        "ground_tx_liveness_unwatched: a transmitter stats stream was unavailable"
-                    );
-                }
+            if !tx.is_running() && !self.start_pair().await {
+                return false;
             }
             self.uplink.report_applied(ask.version, true);
             return true;
@@ -128,6 +112,44 @@ impl<'u, T: TxPair, W> GenTx<'u, T, W> {
             }
         }
         true
+    }
+
+    /// Start both transmitters and watch each; false when they could not start.
+    async fn start_pair(&mut self) -> bool {
+        let Some(tx) = self.tx.as_mut() else {
+            return false;
+        };
+        self.stopped.send_replace(false);
+        let streams = match tx.start().await {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::error!(error = %e, "ground_tx_failed_to_start");
+                return false;
+            }
+        };
+        self.control_watch = streams.control.map(|out| self.watch("tx_control", out));
+        self.aux_watch = streams.aux.map(|out| self.watch("aux_tx", out));
+        if self.control_watch.is_none() || self.aux_watch.is_none() {
+            tracing::warn!(
+                tx_control_watched = self.control_watch.is_some(),
+                aux_tx_watched = self.aux_watch.is_some(),
+                "ground_tx_liveness_unwatched: a transmitter stats stream was unavailable"
+            );
+        }
+        true
+    }
+
+    /// Restart running transmitters in place, each on a newly claimed session
+    /// epoch; a pair stopped for standby stays stopped. False when they could
+    /// not start again, which ends the generation.
+    pub async fn restart(&mut self) -> bool {
+        let Some(tx) = self.tx.as_mut().filter(|tx| tx.is_running()) else {
+            return true;
+        };
+        self.stopped.send_replace(true);
+        tx.stop().await;
+        self.abort_watches();
+        self.start_pair().await
     }
 
     /// End the generation: stop both transmitters and wait until both exited,

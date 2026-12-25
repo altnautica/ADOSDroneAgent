@@ -9,8 +9,8 @@ impl RadioProcesses {
     /// group (data + both control planes follow the channel), and the naive path
     /// spawned from `cfg` alone — silently reverting any operator-pinned manual
     /// link tier or adaptive FEC/MCS the data plane had applied. This rebuilds the
-    /// data plane from the retained trio and keeps the control planes on the
-    /// boot-time control rate, so a hop preserves the running data tier.
+    /// data plane from the retained trio, so a hop preserves the running data tier;
+    /// the control planes run their own fixed rate whatever the tier.
     ///
     /// Returns `false` if the group respawn fails (the radio group is then dead;
     /// the supervisor's outer loop respawns from scratch).
@@ -20,16 +20,17 @@ impl RadioProcesses {
         link: std::sync::Arc<tokio::sync::Mutex<crate::link_quality::LinkStats>>,
     ) -> bool {
         self.kill_all().await;
-        // The data plane spawns from the retained trio; the control planes keep
-        // the boot-time control rate (their own fixed FEC + the management MCS).
         let data_cfg =
             data_cfg_from_retained(cfg, self.data_fec_k, self.data_fec_n, self.data_mcs_index);
         let key_path = self.tx_key_path.clone();
+        let epoch = KeyEpochs::for_key(&key_path).claim();
         let data_tx = match WfbProcess::spawn_data_tx(
             &self.iface,
             &data_cfg,
             &key_path,
             self.own_link_id,
+            epoch,
+            self.video_queue.socket_bytes(),
             self.data_stats.clone(),
         )
         .await
@@ -42,9 +43,9 @@ impl RadioProcesses {
         };
         let tx_control = match WfbProcess::spawn_tx_control(
             &self.iface,
-            cfg,
             &key_path,
             self.own_link_id,
+            epoch,
             self.control_stats.clone(),
         )
         .await
@@ -67,6 +68,7 @@ impl RadioProcesses {
         let stats_reader = Self::spawn_stats_reader(
             &mut rx_control,
             self.uplink.clone(),
+            control_uplink_epochs(&key_path, self.uplink_link_id),
             self.rx_stats_lines.clone(),
         );
         self.data_tx = data_tx;
@@ -86,6 +88,7 @@ impl RadioProcesses {
                 &aux_cfg,
                 &key_path,
                 self.own_link_id,
+                epoch,
                 self.aux_stats.clone(),
             )
             .await;
@@ -138,11 +141,14 @@ impl RadioProcesses {
             ..WfbConfig::default()
         };
         self.data_tx.kill().await;
+        let epoch = KeyEpochs::for_key(&self.tx_key_path).claim();
         match WfbProcess::spawn_data_tx(
             &self.iface,
             &cfg,
             &self.tx_key_path,
             self.own_link_id,
+            epoch,
+            self.video_queue.socket_bytes(),
             self.data_stats.clone(),
         )
         .await
@@ -211,18 +217,21 @@ impl UplinkFeed {
 /// Read one uplink `wfb_rx`'s stdout line-by-line, feed its link-quality
 /// monitor, and fold every snapshot into the shared uplink block the sidecar and
 /// reactive-hop logic read. Every stats line also advances `rx_stats_lines` when
-/// given (the control plane's watchdog counter). Ends on EOF (process death) or
+/// given (the control plane's watchdog counter), and every accepted session
+/// raises the plane's saved epoch floor. Ends on EOF (process death) or
 /// task abort; on EOF this receiver's measurement stops standing for the link,
 /// so a dead receiver's last reading is never reported as live.
 pub(super) async fn stats_reader_loop(
     stdout: tokio::process::ChildStdout,
     uplink: Arc<UplinkFeed>,
     plane: crate::link_quality::UplinkPlane,
+    epochs: PlaneEpochs,
     rx_stats_lines: Option<Arc<AtomicU64>>,
 ) {
     let mut lines = ados_proc::lines::BoundedLines::new(stdout);
     let mut mon = crate::link_quality::LinkQualityMonitor::new();
     while let Some(line) = lines.next_line().await {
+        epochs.on_stats_line(&line).await;
         let now_iso = crate::link_quality::now_iso();
         if let Some(stats) = mon.feed_line(&line, &now_iso) {
             if let Some(n) = &rx_stats_lines {

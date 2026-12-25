@@ -1,4 +1,4 @@
-//! Report what this receiver actually decoded back to the transmitting drone.
+//! Report what this receiver actually decoded back to each transmitting drone.
 //!
 //! The drone's adaptive bitrate ladder needs a measured loss figure, and a
 //! transmitting node structurally cannot produce one for its own downlink: a
@@ -14,14 +14,14 @@
 //! deliver a stale measurement late — a late loss figure is worse than none,
 //! because the ladder would act on a link state that has already moved.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ados_protocol::aux_mux::{self, AuxChannel};
 use ados_protocol::link_feedback::LinkFeedback;
 use ados_radio::link_quality::LinkStats;
 use tokio::net::UdpSocket;
-use tokio::sync::Mutex;
+
+use crate::wfb_rx::SlotLinks;
 
 /// How often a sample is reported. Matches the drone ladder's own 1 Hz tick, so
 /// each tick there has at most one fresh sample to consider and the two sides
@@ -50,8 +50,26 @@ pub fn feedback_from(stats: &LinkStats, target_slot: u8) -> LinkFeedback {
         fec_failed: stats.fec_failed.clamp(0, i64::from(u32::MAX)) as u32,
         bitrate_kbps: stats.bitrate_kbps.clamp(0, i64::from(u32::MAX)) as u32,
         has_measurement,
+        recovered_percent: has_measurement.then_some(stats.recovered_percent),
         target_slot,
     }
+}
+
+/// One aux frame per slot whose video receiver is reporting at `now`, each
+/// addressed to the drone it measures. The uplink reaches the whole fleet in
+/// one transmission, so a frame without its slot would hand every drone the
+/// loss of one.
+fn feedback_frames(links: &SlotLinks, now: Instant) -> Vec<Vec<u8>> {
+    links
+        .measured(now)
+        .iter()
+        .filter_map(|(slot, stats)| {
+            aux_mux::encode(
+                AuxChannel::LinkFeedback,
+                &feedback_from(stats, *slot).encode(),
+            )
+        })
+        .collect()
 }
 
 /// 1 Hz feedback emitter. Runs until the task is aborted with its generation.
@@ -59,13 +77,7 @@ pub fn feedback_from(stats: &LinkStats, target_slot: u8) -> LinkFeedback {
 /// `aux_tx_port` is the ground station's aux uplink ingress — the same port the
 /// relay-proxy request lane and the GCS uplink already write to, so this adds a
 /// channel to a lane that is already spawned rather than a second transmitter.
-///
-/// `measured_slot` is the slot these stats actually describe. This station runs
-/// ONE stats reader, on the primary chain, so today that is the primary slot
-/// and every other drone correctly gets no sample. The uplink reaches the whole
-/// fleet in one transmission, so without this the record would read as every
-/// drone's own link and hand the fleet the primary's loss.
-pub async fn run(link: Arc<Mutex<LinkStats>>, aux_tx_port: u16, measured_slot: u8) {
+pub async fn run(links: SlotLinks, aux_tx_port: u16) {
     let sock = match UdpSocket::bind("127.0.0.1:0").await {
         Ok(s) => s,
         Err(e) => {
@@ -78,21 +90,15 @@ pub async fn run(link: Arc<Mutex<LinkStats>>, aux_tx_port: u16, measured_slot: u
     let mut send_errors: u64 = 0;
     loop {
         tick.tick().await;
-        let stats = link.lock().await.clone();
-        let payload = feedback_from(&stats, measured_slot).encode();
-        let Some(frame) = aux_mux::encode(AuxChannel::LinkFeedback, &payload) else {
-            // Structurally impossible for a fixed 20-byte record, but encoding
-            // is fallible at the type level and a silent `unwrap` here would
-            // take the whole emitter down on a future field addition.
-            tracing::warn!(len = payload.len(), "link_feedback_frame_too_long");
-            continue;
-        };
-        if let Err(e) = sock.send_to(&frame, &target).await {
-            send_errors = send_errors.saturating_add(1);
-            // Log the first failure and then every 60th, so a persistently down
-            // uplink leaves a trail without flooding a 1 Hz loop into the log.
-            if send_errors == 1 || send_errors.is_multiple_of(60) {
-                tracing::warn!(error = %e, target = %target, send_errors, "link_feedback_send_failed");
+        for frame in feedback_frames(&links, Instant::now()) {
+            if let Err(e) = sock.send_to(&frame, &target).await {
+                send_errors = send_errors.saturating_add(1);
+                // Log the first failure and then every 60th, so a persistently
+                // down uplink leaves a trail without flooding a 1 Hz loop into
+                // the log.
+                if send_errors == 1 || send_errors.is_multiple_of(60) {
+                    tracing::warn!(error = %e, target = %target, send_errors, "link_feedback_send_failed");
+                }
             }
         }
     }
@@ -106,6 +112,7 @@ mod tests {
         LinkStats {
             packets_received: 485,
             loss_percent: 24.29,
+            recovered_percent: 3.5,
             rssi_dbm: -36.0,
             snr_db: 12.4,
             fec_failed: 25,
@@ -120,6 +127,7 @@ mod tests {
         let fb = feedback_from(&measured(), 1);
         assert!(fb.has_measurement);
         assert!((fb.loss_percent - 24.29).abs() < 0.001);
+        assert_eq!(fb.recovered_percent, Some(3.5));
         assert_eq!(fb.packets_received, 485);
         assert_eq!(fb.fec_failed, 25);
         assert_eq!(fb.bitrate_kbps, 2242);
@@ -177,12 +185,33 @@ mod tests {
     }
 
     #[test]
-    fn the_emitted_frame_round_trips_through_the_aux_mux() {
-        let payload = feedback_from(&measured(), 1).encode();
-        let frame = aux_mux::encode(AuxChannel::LinkFeedback, &payload).expect("frame");
-        let (channel, inner) = aux_mux::decode(&frame).expect("decode");
-        assert_eq!(channel, AuxChannel::LinkFeedback);
-        let back = LinkFeedback::decode(inner).expect("record");
-        assert!((back.loss_percent - 24.29).abs() < 0.01);
+    fn every_measured_drone_gets_its_own_link_and_a_silent_one_gets_nothing() {
+        let now = Instant::now();
+        let links = SlotLinks::default();
+        links.record(1, measured(), now);
+        links.record(
+            2,
+            LinkStats {
+                loss_percent: 1.0,
+                ..measured()
+            },
+            now,
+        );
+        let decode = |at: Instant| -> Vec<(u8, f64)> {
+            feedback_frames(&links, at)
+                .iter()
+                .map(|frame| {
+                    let (channel, inner) = aux_mux::decode(frame).expect("decode");
+                    assert_eq!(channel, AuxChannel::LinkFeedback);
+                    let fb = LinkFeedback::decode(inner).expect("record");
+                    (fb.target_slot, fb.loss_percent)
+                })
+                .collect()
+        };
+        assert_eq!(decode(now), vec![(1, 24.29), (2, 1.0)]);
+        // A receiver that stopped reporting has no measurement to repeat.
+        let later = now + crate::wfb_rx::links::LINK_FRESH;
+        links.record(2, measured(), later);
+        assert_eq!(decode(later), vec![(2, 24.29)]);
     }
 }

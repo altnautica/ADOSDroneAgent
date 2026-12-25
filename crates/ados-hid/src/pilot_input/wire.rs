@@ -44,16 +44,20 @@ pub fn release(session: u32) -> Value {
     json!({"op":"release","src":SRC,"session":session})
 }
 
-/// A binding action onto the pilot `action` name. The spec's `rth_cancel`
+/// The pilot `action` name of a binding action. The spec's `rth_cancel`
 /// binding (PS during RTH) cancels to a hold, which is the pilot's `pause`;
 /// the pilot's own `rth_cancel` only cancels a low-battery countdown.
-pub fn action(binding_action: &str) -> Value {
-    let name = if binding_action == "rth_cancel" {
+pub fn pilot_action(binding_action: &str) -> &str {
+    if binding_action == "rth_cancel" {
         "pause"
     } else {
         binding_action
-    };
-    json!({"op":"action","name":name,"src":SRC})
+    }
+}
+
+/// A pilot action; `id` names the press, for the drone's echo of it.
+pub fn action(name: &str, id: &str) -> Value {
+    json!({"op":"action","name":name,"src":SRC,"id":id})
 }
 
 pub fn subscribe() -> Value {
@@ -81,7 +85,8 @@ mod tests {
         let msg = input(7, 3, 1234, [0.5, -1.0, 0.0, 0.25], 0b101);
         let mut buf = Vec::new();
         write_msg(&mut buf, &msg).await.unwrap();
-        write_msg(&mut buf, &action("rth_cancel")).await.unwrap();
+        let pause = action(pilot_action("rth_cancel"), "a1");
+        write_msg(&mut buf, &pause).await.unwrap();
         let mut r = &buf[..];
         let back = read_msg(&mut r).await.unwrap().unwrap();
         assert_eq!(back["op"], "input");
@@ -91,7 +96,7 @@ mod tests {
         // The pilot's own decoder accepts the bodies.
         let body = encode(&msg).unwrap();
         ados_protocol::pilot::decode_request(&body).unwrap();
-        ados_protocol::pilot::decode_request(&encode(&action("rth_cancel")).unwrap()).unwrap();
+        ados_protocol::pilot::decode_request(&encode(&pause).unwrap()).unwrap();
         ados_protocol::pilot::decode_request(&encode(&release(7)).unwrap()).unwrap();
         assert_eq!(read_msg(&mut r).await.unwrap().unwrap()["name"], "pause");
         assert!(read_msg(&mut r).await.unwrap().is_none());

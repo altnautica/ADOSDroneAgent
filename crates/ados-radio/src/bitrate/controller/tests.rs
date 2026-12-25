@@ -1,8 +1,18 @@
-use super::*;
-use ados_protocol::link_feedback::{LinkFeedback, LinkFeedbackSidecar};
-use std::sync::atomic::AtomicBool;
-#[cfg(unix)]
+use std::sync::Arc;
+
 use tokio::sync::Mutex;
+
+use super::*;
+use crate::config::WfbConfig;
+use ados_protocol::link_feedback::{LinkFeedback, LinkFeedbackSidecar};
+
+mod ticks;
+
+/// A controller on a fresh ladder.
+fn controller(mcs_cap: u8, starting_mcs: u8) -> BitrateController {
+    let ladder = LadderState::new(&WfbConfig::default());
+    BitrateController::new(ladder, mcs_cap, starting_mcs)
+}
 
 fn peer_report(loss: f64, at_ms: u64) -> LinkFeedbackSidecar {
     LinkFeedbackSidecar::stamped(
@@ -15,6 +25,7 @@ fn peer_report(loss: f64, at_ms: u64) -> LinkFeedbackSidecar {
             bitrate_kbps: 2242,
             has_measurement: true,
             target_slot: 1,
+            recovered_percent: Some(4.0),
         },
         at_ms,
     )
@@ -27,6 +38,7 @@ fn the_peers_report_drives_the_ladders() {
     assert_eq!(s.source, SampleSource::Peer);
     assert!(s.has_sample(), "the ladder must be able to act");
     assert!((s.loss_percent - 24.29).abs() < 0.01);
+    assert_eq!(s.link().unwrap().recovered_percent, Some(4.0));
 }
 
 #[test]
@@ -51,6 +63,7 @@ fn a_peer_that_heard_nothing_is_not_a_clean_link() {
             bitrate_kbps: 0,
             has_measurement: false,
             target_slot: 1,
+            recovered_percent: None,
         },
         10_000,
     );
@@ -72,34 +85,15 @@ fn no_peer_report_at_all_leaves_the_node_without_a_sample() {
     );
 }
 
-#[test]
-fn shared_enable_handle_is_read_live_not_captured() {
-    // The controller must read the shared flag, not snapshot it at
-    // construction: flipping the handle AFTER the controller is built changes
-    // what the next tick would do. Constructing the controller over a shared
-    // handle and then flipping it proves the wiring without running a tick
-    // (which would fork wfb_tx).
-    let flag: EnabledHandle = Arc::new(AtomicBool::new(false));
-    let ctrl = BitrateController::with_tiers_shared(
-        DEFAULT_TIERS.to_vec(),
-        flag.clone(),
-        DEFAULT_TICK_INTERVAL,
-    );
-    // The controller and the command-socket side hold the SAME atomic.
-    assert!(!ctrl.enabled.load(Ordering::Relaxed));
-    flag.store(true, Ordering::Relaxed);
-    assert!(ctrl.enabled.load(Ordering::Relaxed));
-}
-
 /// The controller seeds its MCS ladder from the configured cap and the rung
 /// `wfb_tx` was actually spawned on, not from the ladder's own defaults.
 #[test]
 fn controller_seeds_the_mcs_ladder_from_config() {
-    let ctrl = BitrateController::new(Arc::new(AtomicBool::new(true)), 5, 3);
+    let ctrl = controller(5, 3);
     assert_eq!(ctrl.mcs.cap(), 5);
     assert_eq!(ctrl.mcs.current(), 3);
     // An out-of-range cap is clamped rather than trusted.
-    let capped = BitrateController::new(Arc::new(AtomicBool::new(true)), 7, 1);
+    let capped = controller(7, 1);
     assert_eq!(capped.mcs.cap(), mcs_ladder::LADDER_MAX_MCS);
 }
 
@@ -288,9 +282,9 @@ async fn reconcile_publishes_over_the_socket_then_goes_quiet() {
         }
     });
 
-    let mut ctrl =
-        BitrateController::with_tiers(DEFAULT_TIERS.to_vec(), true, DEFAULT_TICK_INTERVAL)
-            .with_encoder_paths(&sock, &sidecar);
+    let mut ctrl = controller(5, 1);
+    ctrl.encoder_sock = sock;
+    ctrl.encoder_sidecar = sidecar.clone();
 
     // No sidecar yet and nothing asserted: a 1200 ceiling must be published.
     ctrl.reconcile_encoder_ceiling(Some(1200), None).await;
@@ -326,9 +320,9 @@ async fn reconcile_survives_an_unreachable_encoder() {
     let dir = tempfile::tempdir().unwrap();
     let sock = dir.path().join("absent.sock");
     let sidecar = dir.path().join("absent.json");
-    let mut ctrl =
-        BitrateController::with_tiers(DEFAULT_TIERS.to_vec(), true, DEFAULT_TICK_INTERVAL)
-            .with_encoder_paths(&sock, &sidecar);
+    let mut ctrl = controller(5, 1);
+    ctrl.encoder_sock = sock;
+    ctrl.encoder_sidecar = sidecar;
 
     ctrl.reconcile_encoder_ceiling(Some(1200), None).await;
     assert_eq!(

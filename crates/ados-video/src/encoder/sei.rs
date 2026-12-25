@@ -79,6 +79,7 @@ pub fn wrap_with_sei_inject(cmd: &[String], output_uri: &str) -> Option<SeiSplit
     strip_flag_with_value(&mut encoded, "-f");
     if fanout {
         strip_flag_with_value(&mut encoded, "-map");
+        strip_flag_with_value(&mut encoded, "-fifo_options");
     }
     strip_flag_with_value(&mut encoded, "-rtsp_transport");
     strip_flag_with_value(&mut encoded, "-muxpreload");
@@ -101,6 +102,9 @@ pub fn wrap_with_sei_inject(cmd: &[String], output_uri: &str) -> Option<SeiSplit
         "nobuffer",
         "-flags",
         "low_delay",
+        // Raw Annex-B carries no timestamps; stamp frames as they arrive.
+        "-use_wallclock_as_timestamps",
+        "1",
         "-f",
         "h264",
         "-i",

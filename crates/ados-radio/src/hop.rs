@@ -58,6 +58,17 @@ pub enum HopTrigger {
     Manual = 2,
 }
 
+impl HopTrigger {
+    /// The trigger's name in the hop history of both ends.
+    pub fn label(self) -> &'static str {
+        match self {
+            HopTrigger::Periodic => "periodic",
+            HopTrigger::Reactive => "reactive",
+            HopTrigger::Manual => "manual",
+        }
+    }
+}
+
 /// Build the 32-byte pair key by SHA-256 of the HMAC derivation string + the
 /// 64-byte `/etc/drone.key` shared secret.  Before bind the cold-start
 /// constant is used instead.
@@ -257,11 +268,11 @@ pub fn parse_hop_announce(pkt: &[u8], pair_key: &[u8; 32]) -> Option<(u8, &'stat
     }
     let channel = pkt[17];
     let trigger = match pkt[18] {
-        x if x == HopTrigger::Reactive as u8 => "reactive",
-        x if x == HopTrigger::Manual as u8 => "manual",
-        _ => "periodic",
+        x if x == HopTrigger::Reactive as u8 => HopTrigger::Reactive,
+        x if x == HopTrigger::Manual as u8 => HopTrigger::Manual,
+        _ => HopTrigger::Periodic,
     };
-    Some((channel, trigger))
+    Some((channel, trigger.label()))
 }
 
 pub mod caps;
@@ -426,145 +437,6 @@ mod tests {
     }
 
     #[test]
-    fn respawn_channel_hopped_fresh_vs_stale() {
-        let now = Instant::now();
-        let mut state = HopState::new(149);
-        // Never linked: home.
-        assert_eq!(respawn_channel(&state, now), 149);
-        state.was_linked = true;
-        state.channel = 157;
-        // Hopped with a fresh peer: stay on the hopped channel.
-        state.peer_last_seen = Some(now - Duration::from_secs(3));
-        assert_eq!(respawn_channel(&state, now), 157);
-        // Hopped but the peer went stale: return home.
-        state.peer_last_seen = Some(now - Duration::from_secs(30));
-        assert_eq!(respawn_channel(&state, now), 149);
-    }
-
-    #[test]
-    fn a_bring_up_on_home_moves_the_record_so_the_next_respawn_stays_home() {
-        // Hopped to 157, the peer went stale, the group came back on home.
-        let now = Instant::now();
-        let mut state = HopState::new(149);
-        state.was_linked = true;
-        state.channel = 157;
-        state.peer_last_seen = Some(now - Duration::from_secs(30));
-        let ch = respawn_channel(&state, now);
-        assert_eq!(ch, 149);
-        state.record_bring_up(ch);
-        // The peer is heard on home again; a later respawn stays there.
-        state.peer_last_seen = Some(now);
-        assert_eq!(state.channel, 149);
-        assert_eq!(respawn_channel(&state, now), 149);
-    }
-
-    #[test]
-    fn hop_state_blocks_hop_before_link() {
-        let state = HopState::new(149);
-        assert!(!state.can_hop()); // _was_linked = false
-    }
-
-    #[test]
-    fn hop_state_allows_hop_after_peer_seen() {
-        let mut state = HopState::new(149);
-        state.on_peer_ack();
-        // Fresh peer (< 25s): can hop.
-        assert!(state.can_hop());
-    }
-
-    #[test]
-    fn hop_state_should_return_home_when_stale_and_off_home() {
-        // Manually set was_linked + stale peer + wrong channel.
-        let mut state = HopState::new(149);
-        state.was_linked = true;
-        state.peer_last_seen = Some(Instant::now() - Duration::from_secs(30));
-        state.channel = 36; // not home
-        assert!(state.should_return_home());
-    }
-
-    #[test]
-    fn a_stale_peer_on_home_is_returned_once_per_outage() {
-        // The record says home, but the radio may not be there: the return runs
-        // once, then not again until the peer is heard and lost anew.
-        let mut state = HopState::new(149);
-        state.was_linked = true;
-        state.peer_last_seen = Some(Instant::now() - Duration::from_secs(30));
-        state.channel = 149;
-        assert!(state.should_return_home());
-        state.record_return_home(false);
-        assert!(state.should_return_home(), "a failed return is retried");
-        state.record_return_home(true);
-        assert!(!state.should_return_home());
-
-        state.on_peer_ack();
-        assert!(!state.should_return_home(), "a live peer needs no return");
-        state.peer_last_seen = Some(Instant::now() - Duration::from_secs(30));
-        assert!(state.should_return_home(), "a new outage returns again");
-    }
-
-    #[test]
-    fn off_home_a_stale_peer_keeps_the_return_due_until_it_lands() {
-        let mut state = HopState::new(149);
-        state.was_linked = true;
-        state.peer_last_seen = Some(Instant::now() - Duration::from_secs(30));
-        state.channel = 36;
-        state.record_return_home(false);
-        assert_eq!(state.channel, 36);
-        assert!(state.should_return_home());
-        state.record_return_home(true);
-        assert_eq!(state.channel, 149);
-        assert!(!state.should_return_home());
-    }
-
-    #[test]
-    fn a_peer_ack_is_presence_so_an_acked_hop_is_not_returned_home() {
-        // The peer's beacons were lost (the last one 30 s ago), then it acked a
-        // hop: it is following the drone, so the return home must not fire.
-        let mut state = HopState::new(149);
-        state.was_linked = true;
-        state.peer_last_seen = Some(Instant::now() - Duration::from_secs(30));
-        assert!(state.should_return_home());
-        state.on_peer_ack();
-        state.record_hop(153, "reactive", true);
-        assert!(!state.peer_is_stale());
-        assert!(!state.should_return_home());
-        assert_eq!(state.channel, 153);
-    }
-
-    #[test]
-    fn peer_fresh_within_window() {
-        let mut state = HopState::new(149);
-        // No peer ever seen → never fresh.
-        assert!(!state.peer_fresh_within(60.0));
-        // A peer seen just now is fresh within 60s.
-        state.on_peer_ack();
-        assert!(state.peer_fresh_within(60.0));
-        // A peer seen 90s ago is NOT fresh within 60s.
-        state.peer_last_seen = Some(Instant::now() - Duration::from_secs(90));
-        assert!(!state.peer_fresh_within(60.0));
-    }
-
-    #[test]
-    fn periodic_hop_window_is_reachable_when_skip_is_below_stale() {
-        // The periodic-hop arm fires only when `can_hop()` holds (peer NOT stale,
-        // i.e. seen within PEER_STALE_SECS) AND the peer is NOT fresh within the
-        // supervisor's skip window. For that intersection to be non-empty the skip
-        // window must be below PEER_STALE_SECS. Model a skip window at half the
-        // stale threshold and a peer aged into the gap (skip < age < stale): the
-        // peer passes can_hop yet is no longer "fresh", so the scan is reachable.
-        let skip = PEER_STALE_SECS / 2.0;
-        let age = (skip + PEER_STALE_SECS) / 2.0; // strictly between skip and stale
-        let mut state = HopState::new(149);
-        state.on_peer_ack();
-        state.peer_last_seen = Some(Instant::now() - Duration::from_secs_f64(age));
-        // Not stale → can_hop holds (was_linked set by on_peer_ack, no prior hop).
-        assert!(!state.peer_is_stale());
-        assert!(state.can_hop());
-        // Past the skip window → the periodic scan is NOT skipped.
-        assert!(!state.peer_fresh_within(skip));
-    }
-
-    #[test]
     fn hop_announce_roundtrip_constants() {
         assert_eq!(hop_announce_rounds(), 30);
         assert_eq!(hop_announce_interval(), Duration::from_millis(100));
@@ -617,41 +489,5 @@ mod tests {
         // A 68-byte PresenceBeacon must not parse as a HopAnnounce (length gate).
         let presence = build_presence_beacon("d1", true, 149, -50, 0, &key);
         assert_eq!(parse_hop_announce(&presence, &key), None);
-    }
-
-    #[test]
-    fn on_peer_beacon_drives_link_gate_and_peer_cache() {
-        let mut s = HopState::new(149);
-        assert!(!s.can_hop()); // not linked yet
-        s.on_peer_beacon(PeerPresence {
-            device_id: "gs1".into(),
-            role: "gs".into(),
-            channel: 149,
-            rssi_dbm: -48,
-        });
-        assert!(s.can_hop());
-        assert_eq!(s.peer().unwrap().device_id, "gs1");
-        assert!(s.peer_last_seen_unix().is_some());
-    }
-
-    #[test]
-    fn record_hop_appends_history_and_caps_exposure_at_32() {
-        let mut s = HopState::new(149);
-        for i in 0..40u8 {
-            s.record_hop(36 + (i % 5), "periodic", true);
-        }
-        // Only the last 32 are exposed even though 40 were recorded.
-        assert_eq!(s.history().len(), 32);
-        assert!(s.last_hop_at_unix().is_some());
-    }
-
-    #[test]
-    fn record_hop_failure_keeps_channel_but_logs_history() {
-        let mut s = HopState::new(149);
-        s.record_hop(157, "reactive", false);
-        assert_eq!(s.channel, 149); // failed hop does not change channel
-        assert_eq!(s.history().len(), 1);
-        assert!(!s.history()[0].ok);
-        assert_eq!(s.history()[0].trigger, "reactive");
     }
 }

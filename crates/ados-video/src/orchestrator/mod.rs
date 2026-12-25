@@ -24,6 +24,8 @@
 //! a progress tracker to the encoder would conflate two independent liveness
 //! signals.
 
+use ados_protocol::service_notify::LoopWatchdog;
+
 use crate::config::{AgentVideoConfig, CameraConfig, ResolvedLeg};
 use crate::discover::{self, DiscoveryResult};
 use crate::encoder::{EncoderEnv, EncoderKind};
@@ -233,6 +235,8 @@ pub struct VideoOrchestrator {
     /// Fired by SIGUSR1 (a fresh `/dev/video*` node) so a pipeline sitting in
     /// the error state retries at once instead of on the next health tick.
     pub(crate) camera_plugged: Arc<Notify>,
+    /// The unit's watchdog, fed by the run loop; the default feeds nothing.
+    pub(crate) watchdog: LoopWatchdog,
 
     /// The camera probe a discovery runs ([`discover::probe_host`]; tests
     /// substitute a fixed roster).
@@ -366,6 +370,7 @@ impl VideoOrchestrator {
             last_discovery_at: None,
             restart_lock: Arc::new(Mutex::new(())),
             camera_plugged: Arc::new(Notify::new()),
+            watchdog: LoopWatchdog::default(),
             camera_probe: discover::probe_host,
             sei_tap_program: "ffmpeg",
             sei_clock: None,

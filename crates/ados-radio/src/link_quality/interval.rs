@@ -14,6 +14,8 @@ pub struct RxInterval {
     pub fec_recovered: i64,
     pub lost: i64,
     pub bad: i64,
+    /// Payloads delivered.
+    pub outgoing: i64,
     pub bytes_out: i64,
 }
 
@@ -56,6 +58,7 @@ impl LinkQualityMonitor {
             fec_recovered: iv.fec_recovered,
             lost: iv.lost,
             bad: iv.bad,
+            outgoing: iv.outgoing,
             b_outgoing: iv.bytes_out,
         });
         self.build(now_iso)
@@ -83,6 +86,7 @@ mod tests {
             fec_recovered: 3,
             lost: 1,
             bad: 0,
+            outgoing: 39,
             bytes_out: 8000,
         };
         let sig = RxSignal {

@@ -34,6 +34,14 @@ pub(super) fn framebus_input_rate(target_fps: u32, raw_fps: u32) -> u32 {
     }
 }
 
+/// The libx264 rate cap: the VBV buffer, in kbit, holding four average frames
+/// at the rate the encoder really runs at. Without one a keyframe spends as
+/// many bits as it likes and lands in the radio queue as a burst.
+pub(super) fn vbv_bufsize_kbit(bitrate_kbps: u32, fps: u32) -> u32 {
+    let kbit = u64::from(bitrate_kbps) * 4 / u64::from(fps.max(1));
+    u32::try_from(kbit).unwrap_or(u32::MAX).max(1)
+}
+
 /// `ffmpeg` command for USB / IP / frame-bus camera encoding.
 ///
 /// Network sources skip the v4l2 wrapper. V4L2 sources prepend the
@@ -230,6 +238,11 @@ pub(super) fn build_ffmpeg_command(
 
     // Encoder-specific tuning.
     if ffmpeg_codec == "libx264" {
+        let fps = framebus.map_or(params.fps, |fb| framebus_input_rate(params.fps, fb.raw.fps));
+        cmd.push("-maxrate".into());
+        cmd.push(format!("{}k", params.bitrate_kbps));
+        cmd.push("-bufsize".into());
+        cmd.push(format!("{}k", vbv_bufsize_kbit(params.bitrate_kbps, fps)));
         // Pin the encoder to High profile / level 4.1 / 4:2:0 (avc1.640029)
         // which the browser MSE player hardcodes; force a 0.5s GOP and the
         // low-latency x264-params. intra-refresh is forbidden — it removes

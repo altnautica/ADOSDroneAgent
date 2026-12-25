@@ -21,7 +21,7 @@ use ados_radio_wire::{
 use ados_wfb_engine::RateSel;
 use tokio::sync::mpsc;
 
-use crate::config::{link_id, WfbConfig, SLOT_GROUND};
+use crate::config::{link_id, WfbConfig, CONTROL_MCS, SLOT_GROUND};
 use client::{AdapterEvent, ClientError, RadiodClient};
 use planes::{RxPlane, TxPlane};
 
@@ -49,6 +49,7 @@ pub fn drone_planes(cfg: &WfbConfig) -> (Vec<TxPlane>, Vec<RxPlane>) {
                 fec_k: cfg.fec_k,
                 fec_n: cfg.fec_n,
                 fec_timeout_ms: 0,
+                mcs: cfg.mcs_index,
             },
             TxPlane {
                 name: "control",
@@ -58,6 +59,7 @@ pub fn drone_planes(cfg: &WfbConfig) -> (Vec<TxPlane>, Vec<RxPlane>) {
                 fec_k: 1,
                 fec_n: 2,
                 fec_timeout_ms: 0,
+                mcs: CONTROL_MCS,
             },
         ],
         vec![RxPlane {
@@ -80,6 +82,7 @@ pub fn aux_planes(cfg: &WfbConfig) -> (TxPlane, RxPlane) {
             fec_k: cfg.aux_fec_k,
             fec_n: cfg.aux_fec_n,
             fec_timeout_ms: 0,
+            mcs: cfg.aux_mcs(),
         },
         RxPlane {
             name: "aux",
@@ -90,11 +93,12 @@ pub fn aux_planes(cfg: &WfbConfig) -> (TxPlane, RxPlane) {
     )
 }
 
-/// Modulation the planes start with: the configured MCS, HT, the base width
-/// ([`base_width`]), the kernel path's defaults for every other knob.
-pub fn rate_from_cfg(cfg: &WfbConfig) -> RateSel {
+/// What every plane's modulation starts from: HT, the base width
+/// ([`base_width`]), the kernel path's defaults for every other knob. Each plane
+/// brings its own MCS ([`TxPlane::mcs`]).
+pub fn base_rate(cfg: &WfbConfig) -> RateSel {
     RateSel {
-        mcs: cfg.mcs_index,
+        mcs: CONTROL_MCS,
         width_mhz: base_width(cfg),
         sgi: false,
         ldpc: false,

@@ -98,13 +98,7 @@ impl VideoOrchestrator {
         // Re-arm the startup-grace window: the fresh encoder has not published
         // yet, and without this the inbound-flow watchdog reads the respawn gap
         // as a stall and cold-starts the whole pipeline underneath us.
-        let now = Instant::now();
-        self.started_at = now;
-        self.first_packet_seen = false;
-        self.inbound_bytes_value = -1;
-        self.inbound_bytes_changed_at = now;
-        self.video_inbound_bytes_per_s = 0.0;
-        self.inbound_flat = false;
+        self.rearm_startup_grace();
         tracing::info!(
             encoder = ?kind,
             encoder_respawns = self.encoder_respawns,
@@ -199,12 +193,16 @@ impl VideoOrchestrator {
                 return;
             }
         };
+        // The leg holds the hero lease while it decodes, so the hero picture's
+        // shape is the one it taps.
+        let hero = (self.hero_base.width, self.hero_base.height);
+        let (width, height) = tap::tap_size(v.width, hero, self.camera_cfg.rotation);
         let geometry = TapGeometry {
             format: tap::frame_format_from_str(v.pixel_format()),
-            width: v.width,
-            height: v.height,
+            width,
+            height,
         };
-        let (port, fps, width, height) = (self.mediamtx.rtsp_port(), v.fps, v.width, v.height);
+        let (port, fps) = (self.mediamtx.rtsp_port(), v.fps);
         let pixel_format = v.pixel_format().to_string();
         let spawn = move || spawn_vision_tap(port, fps, width, height, &pixel_format);
         let state = Arc::new(TapLegState::default());
@@ -219,8 +217,8 @@ impl VideoOrchestrator {
         tracing::info!(
             sink = %v.sink,
             fps = v.fps,
-            width = v.width,
-            height = v.height,
+            width,
+            height,
             format = %v.pixel_format(),
             "vision_tap_listening"
         );
@@ -298,8 +296,8 @@ impl VideoOrchestrator {
         tracing::info!("headless_sei_tap_started");
     }
 
-    /// Roll back a partial start: tear down anything spawned after mediamtx.start(),
-    /// then mark Error.
+    /// Tear down the primary's stages after a failed start. The media server
+    /// stays up when secondary legs are served from it.
     pub(super) async fn teardown_after_partial_start(&mut self) {
         self.stop_wfb_tee().await;
         self.stop_vision_tap().await;
@@ -309,7 +307,8 @@ impl VideoOrchestrator {
         if let Some(mut enc) = self.encoder.take() {
             enc.terminate(Duration::from_secs(2)).await;
         }
-        self.mediamtx.stop().await;
-        self.state = PipelineState::Error;
+        if !self.has_secondary_legs() {
+            self.mediamtx.stop().await;
+        }
     }
 }

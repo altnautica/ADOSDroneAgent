@@ -1,6 +1,29 @@
-//! Encoder-ceiling publish and retry.
+//! The encoder ceiling: its size, its publish and its retry.
 
 use super::*;
+use crate::hop::caps::LinkPhy;
+
+/// The share of the live PHY rate the video, FEC parity included, may take. The
+/// rest is framing, the control and aux lanes, and what the channel is busy with.
+const VIDEO_AIRTIME_SHARE: f64 = 0.6;
+
+/// The ceiling for a rung of `tier_kbps` on a data plane at `mcs` and `phy` with
+/// the FEC ratio `(k, n)`: the rung's bitrate, or what [`VIDEO_AIRTIME_SHARE`]
+/// of the PHY rate carries after parity when that is less. An index with no known
+/// rate leaves the rung as it is.
+pub(super) fn carried_ceiling_kbps(
+    tier_kbps: u32,
+    mcs: u8,
+    phy: &LinkPhy,
+    (fec_k, fec_n): (u8, u8),
+) -> u32 {
+    let Some(phy_mbps) = mcs_ladder::phy_mbps(mcs, phy) else {
+        return tier_kbps;
+    };
+    let carried =
+        phy_mbps * 1000.0 * VIDEO_AIRTIME_SHARE * f64::from(fec_k) / f64::from(fec_n.max(1));
+    tier_kbps.min(carried.round() as u32)
+}
 
 /// Gap between retries of a failed encoder-ceiling publish. Fixed and uncapped:
 /// an encoder that comes back after an outage gets its ceiling within one gap,

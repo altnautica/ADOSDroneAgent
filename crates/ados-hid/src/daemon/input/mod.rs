@@ -15,6 +15,8 @@
 //! truth for which gamepad is bound, so the daemon reads it rather than tracking
 //! a separate copy.
 //!
+//! While the pad stays connected it heartbeats the claim it holds.
+//!
 //! On a host with no `/dev/input` gamepads the poll simply reports an empty set;
 //! the daemon stays up so a later hotplug is caught. Modelled on the supervisor
 //! main loop.
@@ -39,6 +41,10 @@ use crate::sidecar::GS_INPUT_JSON;
 /// Client id the auto-claim runs under, matching the kiosk hint the arbiter's
 /// hotplug integration uses.
 const CLIENT_HINT: &str = "hdmi-kiosk";
+
+/// How often a connected pad's claim is heartbeated: three beats fit in the
+/// arbiter's 30 s timeout.
+const PIC_HEARTBEAT_EVERY: Duration = Duration::from_secs(10);
 
 fn init_logging() {
     use ados_protocol::logd::layer::LogdLayer;
@@ -171,6 +177,8 @@ async fn serve() -> Result<()> {
 
     let mut sigterm = signal(SignalKind::terminate())?;
     let mut sigint = signal(SignalKind::interrupt())?;
+    // Due at once, so a restart picks up a claim that is already ageing.
+    let mut beat_at: Option<tokio::time::Instant> = None;
 
     loop {
         tokio::select! {
@@ -187,6 +195,16 @@ async fn serve() -> Result<()> {
                     t.poll(snapshot)
                 };
                 handle_outcome(&outcome, state_path).await;
+                if beat_at.is_none_or(|t| t.elapsed() >= PIC_HEARTBEAT_EVERY) {
+                    beat_at = Some(tokio::time::Instant::now());
+                    let attached = tracker.lock().await.attached().clone();
+                    let beat = heartbeat_claim(&attached);
+                    match tokio::time::timeout(super::PROBE_BOUND, beat).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => tracing::debug!(error = %e, "pic heartbeat failed"),
+                        Err(_) => tracing::debug!("pic heartbeat timed out"),
+                    }
+                }
             }
             _ = keepalive.tick() => {
                 if super::socket_answers(&command_sock, br#"{"op":"get_primary"}"#).await {
@@ -307,6 +325,32 @@ async fn forward_primary_disconnect(device_id: &str) -> std::io::Result<bool> {
     };
     let reply = pic_request(&req).await?;
     Ok(reply.get("ok").and_then(|v| v.as_bool()) == Some(true))
+}
+
+/// Keep the pad's claim alive: the arbiter drops a claim nobody heartbeats
+/// for 30 s, which would hand the lane to an autonomous injector while the
+/// operator flies.
+async fn heartbeat_claim(attached: &Snapshot) -> std::io::Result<()> {
+    if attached.is_empty() {
+        return Ok(());
+    }
+    let state = pic_request(&serde_json::json!({"op": "get_state"})).await?;
+    if let Some(req) = claim_heartbeat(&state, attached) {
+        pic_request(&req).await?;
+    }
+    Ok(())
+}
+
+/// The `heartbeat` op for the claim a connected pad holds, or `None` when
+/// someone else holds it or the pad it is bound to is gone.
+fn claim_heartbeat(state: &serde_json::Value, attached: &Snapshot) -> Option<serde_json::Value> {
+    if state.get("claimed_by").and_then(|v| v.as_str()) != Some(CLIENT_HINT) {
+        return None;
+    }
+    let bound = state.get("primary_gamepad_id").and_then(|v| v.as_str());
+    bound
+        .map_or(!attached.is_empty(), |id| attached.contains_key(id))
+        .then(|| serde_json::json!({"op": "heartbeat", "client_id": CLIENT_HINT}))
 }
 
 /// The `disconnect` op for a removed gamepad, or `None` when the device is not

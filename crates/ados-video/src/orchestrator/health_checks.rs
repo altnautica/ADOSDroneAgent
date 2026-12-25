@@ -12,6 +12,7 @@ use crate::wfb_tee::{
 use std::time::Instant;
 
 use super::VideoOrchestrator;
+use crate::process::ManagedProcess;
 
 impl VideoOrchestrator {
     /// Stop the encoding pipeline and mediamtx: every stage at once (see
@@ -32,6 +33,16 @@ impl VideoOrchestrator {
         tracing::info!("pipeline_stopped");
     }
 
+    /// Stop the primary's stages and leave mediamtx and the secondary legs
+    /// serving: for a restart whose fault is the primary's alone.
+    pub(crate) async fn stop_primary(&mut self) {
+        let source = self.camera_cfg.source.clone();
+        self.renew_framebus_for(&source);
+        self.stop_primary_with(Vec::new()).await;
+        self.state = PipelineState::Stopped;
+        self.encoder_label = None;
+    }
+
     /// Stop every stage but mediamtx: the vision tap, then the radio tap, the
     /// secondary encoders, the SEI tap and the primary encoder
     /// all at once, each bounded by [`crate::recovery::STAGE_STOP_GRACE`].
@@ -43,16 +54,19 @@ impl VideoOrchestrator {
     /// first (the encoders get end-of-file and exit), and what is left is
     /// stopped in parallel under one short grace.
     pub(crate) async fn stop_stages(&mut self) {
+        self.framebus_feeds.renew_all();
+        let secondaries = std::mem::take(&mut self.secondary_encoders)
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
+        self.stop_primary_with(secondaries).await;
+    }
+
+    /// Stop the primary's stages together with `stages`.
+    async fn stop_primary_with(&mut self, mut stages: Vec<ManagedProcess>) {
         self.source_wait = None;
         self.stop_vision_tap().await;
-        self.framebus_feeds.renew_all();
-        let mut stages = Vec::new();
         stages.extend(self.wfb_tee.take());
-        stages.extend(
-            std::mem::take(&mut self.secondary_encoders)
-                .into_iter()
-                .map(|(_, p)| p),
-        );
         stages.extend(self.sei_tap.take());
         self.sei_tap_started_at = None;
         stages.extend(self.encoder.take());
@@ -62,6 +76,18 @@ impl VideoOrchestrator {
         if !self.encoder_emits_wfb_rtp {
             crate::process::kill_orphans(&crate::wfb_tee::orphan_pattern()).await;
         }
+    }
+
+    /// Start the startup-grace window over: nothing has reached mediamtx since
+    /// now, so a fresh encoder (or a fresh mediamtx) is not read as a stall.
+    pub(crate) fn rearm_startup_grace(&mut self) {
+        let now = Instant::now();
+        self.started_at = now;
+        self.first_packet_seen = false;
+        self.inbound_bytes_value = -1;
+        self.inbound_bytes_changed_at = now;
+        self.video_inbound_bytes_per_s = 0.0;
+        self.inbound_flat = false;
     }
 
     /// One health probe: encoder PID alive + mediamtx alive + the startup-grace /

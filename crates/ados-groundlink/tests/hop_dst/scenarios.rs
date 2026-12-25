@@ -130,9 +130,37 @@ pub const ALL: &[Scenario] = &[
         },
     },
     Scenario {
+        name: "no_video",
+        faults: || Faults {
+            video: false,
+            loss: 0.1,
+            ..Faults::default()
+        },
+        covers: |s| {
+            need(
+                s.hops_executed > 0 && s.hop_checks > 0,
+                "an executed, checked hop of a drone with its camera off",
+            )
+        },
+    },
+    Scenario {
+        name: "range_fade",
+        faults: || Faults {
+            fade: Some(((30.0, 90.0), (20.0, 60.0))),
+            ..Faults::default()
+        },
+        covers: |s| {
+            need(
+                s.fades > 0 && s.hops_executed > 0,
+                "signal fades, and hops from interference between them",
+            )
+        },
+    },
+    Scenario {
         name: "periodic",
         faults: || Faults {
             periodic: true,
+            uplink_quiet: true,
             loss: 0.4,
             ..Faults::default()
         },
@@ -156,6 +184,9 @@ pub const ALL: &[Scenario] = &[
             periodic: true,
             ground_refuses: None,
             interference_every_s: (30.0, 60.0),
+            video: true,
+            fade: None,
+            uplink_quiet: false,
         },
         covers: |s| need(s.hops_executed > 0 && s.crashes > 0, "hops and crashes"),
     },

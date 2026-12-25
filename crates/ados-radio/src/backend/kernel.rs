@@ -191,14 +191,21 @@ impl RadioBackend for KernelMonitorBackend {
         // The data wfb_tx, the tx/rx control planes and the stats reader, each
         // in its own session. The control plane carries HopAnnounce/HopAck over
         // the air, so it MUST run for FHSS.
-        let processes =
-            match RadioProcesses::spawn(iface, req.cfg, &wfb_tx_key(), req.link.clone()).await {
-                Ok(p) => plane_handle(p),
-                Err(e) => {
-                    tracing::warn!(error = %e, "wfb_spawn_failed");
-                    return Err(RadioError::PlanesNotStarted(e));
-                }
-            };
+        let processes = match RadioProcesses::spawn(
+            iface,
+            req.cfg,
+            &wfb_tx_key(),
+            req.link.clone(),
+            req.video_queue,
+        )
+        .await
+        {
+            Ok(p) => plane_handle(p),
+            Err(e) => {
+                tracing::warn!(error = %e, "wfb_spawn_failed");
+                return Err(RadioError::PlanesNotStarted(e));
+            }
+        };
         let data_stats = processes.lock().await.data_stats();
         *self.live() = Some(Live {
             iface: iface.to_string(),

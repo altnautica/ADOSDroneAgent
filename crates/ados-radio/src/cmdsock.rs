@@ -223,8 +223,9 @@ enum Command {
     },
     /// Apply a named link preset's `(mcs, fec_k, fec_n)` trio to the live data
     /// plane. Unlike [`Command::TierManual`] it does NOT disable the adaptive
-    /// controller: the preset sets the base trio and an armed controller keeps
-    /// stepping FEC from there. The preset name is validated at parse time.
+    /// controller: an armed ladder owns the FEC ratio and puts it back to its
+    /// rung's on the next tick, and steps the modulation from the preset's. The
+    /// preset name is validated at parse time.
     SetPreset {
         preset: String,
     },
@@ -372,9 +373,10 @@ async fn apply(cmd: Command, state: &CmdState) -> Value {
         }
         Command::SetPreset { preset } => {
             // Resolve the named preset to its trio and pin it on the data plane in
-            // one respawn. The adaptive flag is left untouched (the preset is the
-            // base trio an armed controller steps from). The name is parse-time
-            // validated, so the None arm is unreachable but stays defensive.
+            // one respawn. The adaptive flag is left untouched: with the ladder
+            // armed only the preset's modulation outlasts its next tick. The name
+            // is parse-time validated, so the None arm is unreachable but stays
+            // defensive.
             match crate::config::link_preset_trio(&preset) {
                 Some((mcs, fec_k, fec_n)) => {
                     if state

@@ -3,13 +3,12 @@
 use std::sync::{Arc, Mutex as StdMutex};
 
 use ados_radio_wire::{AdapterInfo, AdapterState};
-use ados_wfb_engine::load_keypair;
 use tokio::task::JoinHandle;
 
 use super::control::UserspaceControl;
-use super::planes::UserspacePlanes;
+use super::planes::{LinkKey, UserspacePlanes};
 use super::rxlink::uplink_loop;
-use super::{base_width, drone_planes, phy, rate_from_cfg, Session};
+use super::{base_rate, base_width, drone_planes, phy, Session};
 use crate::adapter::{DetectedAdapter, WifiAdapterInfo};
 use crate::backend::{
     BackendAvailability, BackendKind, BringUp, Detection, LivePlanes, PlaneStats, RadioBackend,
@@ -206,7 +205,7 @@ impl RadioBackend for UserspaceUsbBackend {
         if let Err(e) = session.set_cca(req.cfg.cca_disabled).await {
             tracing::warn!(error = %e, "radio.userspace.cca_not_applied");
         }
-        let key = load_keypair(&wfb_tx_key()).map_err(io)?;
+        let key = LinkKey::load(&wfb_tx_key()).map_err(io)?;
         let rx = session.take_rx().ok_or(RadioError::NotUp)?;
         let mut events = session.take_events().ok_or(RadioError::NotUp)?;
         let (tx_planes, rx_planes) = drone_planes(req.cfg);
@@ -216,7 +215,7 @@ impl RadioBackend for UserspaceUsbBackend {
             rx,
             adapter,
             &key,
-            rate_from_cfg(req.cfg),
+            base_rate(req.cfg),
             &tx_planes,
             &rx_planes,
         )

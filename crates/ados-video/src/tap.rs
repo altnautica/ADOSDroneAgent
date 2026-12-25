@@ -37,6 +37,7 @@ use std::time::Duration;
 #[cfg(unix)]
 use ados_protocol::framebus::mono_ns;
 use ados_protocol::framebus::FrameFormat;
+use ados_protocol::tap::square_pixel_filter;
 #[cfg(unix)]
 use ados_protocol::tap::write_tap_frame;
 #[cfg(unix)]
@@ -62,6 +63,21 @@ pub use crate::wfb_tee::WFB_TEE_PROGRESS_TIMEOUT as VISION_TAP_PROGRESS_TIMEOUT;
 #[cfg(unix)]
 const ENGINE_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The size of the frames tapped from a stream of `source` pixels, turned by
+/// `rotation` degrees before it is encoded: `width` wide, and as high as keeps
+/// the source's shape, so a person is as wide for their height in the tapped
+/// frame as in the picture. Both are even, which nv12 and yuv420p need.
+pub fn tap_size(width: u32, source: (u32, u32), rotation: u32) -> (u32, u32) {
+    let (w, h) = match rotation {
+        90 | 270 => (source.1, source.0),
+        _ => source,
+    };
+    let width = (width & !1).max(2);
+    let height = (f64::from(width) * f64::from(h.max(1)) / f64::from(w.max(1)) / 2.0).round();
+    // The tap header holds each side in 16 bits.
+    (width, (height as u32 * 2).clamp(2, 0xFFFE))
+}
+
 /// Build the exact `ffmpeg` arg vector for the decoupled vision frame tap.
 ///
 /// Returns the arguments (the program is `ffmpeg`). Unlike the wfb tap this leg
@@ -72,9 +88,12 @@ const ENGINE_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// - `-rtsp_transport tcp` pulls the local stream over loopback TCP (no UDP
 ///   frag of large keyframe NALs);
 /// - `-fflags nobuffer -flags low_delay` keep the input demuxer from buffering;
-/// - `-vf fps=<fps>,scale=<w>:<h>` drops to the target rate and resizes BEFORE
-///   the pixel-format conversion so the reframer gets exactly the geometry the
-///   engine asked for at the rate it can keep up with;
+/// - `-vf fps=<fps>,<fit>` drops to the target rate and resizes BEFORE the
+///   pixel-format conversion so the reframer gets exactly the geometry the
+///   engine asked for at the rate it can keep up with. The fit never stretches
+///   ([`ados_protocol::tap::square_pixel_filter`]): with a frame of
+///   [`tap_size`] it is a plain scale, and a network camera whose picture is not
+///   the shape its config declares is padded or cropped top and bottom;
 /// - `-pix_fmt <format>` lands rgb24 / nv12 / yuv420p planar bytes;
 /// - `-f rawvideo pipe:1` emits fixed-size headerless frames to stdout (the
 ///   reframer sizes each frame from w/h/format, then prepends the ADVT header);
@@ -100,7 +119,7 @@ pub fn vision_tap_args(
         rtsp_in.to_string(),
         "-an".into(),
         "-vf".into(),
-        format!("fps={fps},scale={width}:{height}"),
+        format!("fps={fps},{}", square_pixel_filter(width, height)),
         "-pix_fmt".into(),
         pixel_format.to_string(),
         "-f".into(),
@@ -347,7 +366,7 @@ mod tests {
         let rtsp_in = local_rtsp_url(8554);
         assert_eq!(rtsp_in, "rtsp://localhost:8554/main");
 
-        let got = vision_tap_args(&rtsp_in, 10, 640, 480, "rgb24");
+        let got = vision_tap_args(&rtsp_in, 10, 640, 360, "rgb24");
         let expected: Vec<String> = [
             "-fflags",
             "nobuffer",
@@ -359,7 +378,7 @@ mod tests {
             "rtsp://localhost:8554/main",
             "-an",
             "-vf",
-            "fps=10,scale=640:480",
+            "fps=10,scale=640:-2,pad=640:max(ih\\,360):0:(oh-ih)/2,crop=640:360",
             "-pix_fmt",
             "rgb24",
             "-f",
@@ -378,7 +397,8 @@ mod tests {
     fn vision_tap_args_honours_format_and_geometry() {
         let got = vision_tap_args("rtsp://localhost:8554/main", 5, 1280, 720, "nv12");
         let vf = got.iter().position(|t| t == "-vf").unwrap();
-        assert_eq!(got[vf + 1], "fps=5,scale=1280:720");
+        assert!(got[vf + 1].starts_with("fps=5,scale=1280:-2,"));
+        assert!(got[vf + 1].ends_with(",crop=1280:720"));
         let pf = got.iter().position(|t| t == "-pix_fmt").unwrap();
         assert_eq!(got[pf + 1], "nv12");
         // rawvideo, never a copy: a decode is mandatory for the vision engine.
@@ -390,9 +410,22 @@ mod tests {
 
     #[test]
     fn vision_tap_args_floors_fps_at_one() {
-        let got = vision_tap_args("rtsp://localhost:8554/main", 0, 640, 480, "rgb24");
+        let got = vision_tap_args("rtsp://localhost:8554/main", 0, 640, 360, "rgb24");
         let vf = got.iter().position(|t| t == "-vf").unwrap();
-        assert_eq!(got[vf + 1], "fps=1,scale=640:480");
+        assert!(got[vf + 1].starts_with("fps=1,"));
+    }
+
+    #[test]
+    fn the_tapped_frame_keeps_the_shape_of_the_source() {
+        assert_eq!(tap_size(640, (1280, 720), 0), (640, 360));
+        assert_eq!(tap_size(640, (1920, 1080), 180), (640, 360));
+        assert_eq!(tap_size(640, (640, 480), 0), (640, 480));
+        // A quarter turn swaps the picture's sides.
+        assert_eq!(tap_size(640, (1280, 720), 90), (640, 1138));
+        assert_eq!(tap_size(640, (1280, 720), 270), (640, 1138));
+        // Even sides, and never none.
+        assert_eq!(tap_size(641, (1366, 768), 0), (640, 360));
+        assert_eq!(tap_size(0, (0, 0), 0), (2, 2));
     }
 
     #[test]

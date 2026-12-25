@@ -1,5 +1,4 @@
-//! Receive-chain subprocess arguments, ports, lifecycle-state strings, and the
-//! shared rx-key path.
+//! Receive-chain subprocess arguments, ports and the shared rx-key path.
 //!
 //! The GS arg sets differ from the drone-side `ados_radio::process` builders
 //! (the ports are mirrored between rigs, so they are NOT reused verbatim), so
@@ -18,8 +17,8 @@ pub const DEFAULT_REG_DOMAIN: &str = "US";
 /// Per-slot loopback egress port for a drone's video (`wfb_rx -p 0`). The
 /// ground station runs one receiver per registered fleet slot, so each needs
 /// its own egress: N H.264 streams cannot share one UDP port — they would
-/// interleave into an undecodable mux. The fan-out reads the primary slot's
-/// port here.
+/// interleave into an undecodable mux. The fan-out reads the served
+/// slot's port.
 pub const fn video_rx_port(slot: u8) -> u16 {
     ados_radio::config::VIDEO_RX_PORT_BASE + slot as u16
 }
@@ -56,36 +55,11 @@ pub const AUX_TX_PORT: u16 = 5602;
 /// wfb stats poll interval: the zombie watchdog cadence.
 pub const RX_HEALTH_POLL_INTERVAL_S: f64 = 5.0;
 
-/// The receive plane's top-level lifecycle string for the sidecar `state`
-/// field. The drone side writes a sibling top-level `state`; the GS heartbeat
-/// reads the sidecar raw, so without this key the GS link block reports a null
-/// state. "active" once the data RX is up; "searching" while it is not.
-pub const STATE_ACTIVE: &str = "active";
-pub const STATE_SEARCHING: &str = "searching";
-/// The receive plane refuses to bring up monitor mode / spawn the receive chain until
-/// the wanted regulatory domain verifies and the rendezvous channel is permitted.
-pub const STATE_REG_BLOCKED: &str = "reg_blocked";
-/// A receive adapter was selected but injection setup did not establish (the
-/// usual cause is a slow-USB link that cannot carry usable RF). No receive chain
-/// is running, so a stuck receive plane surfaces this state — carrying the
-/// adapter's USB speed/degraded facts — instead of going silent while the run
-/// loop retries. Distinct from `reg_blocked` (a regulatory-gate refusal) and from
-/// `searching` (a chain is up, hunting for the channel).
-pub const STATE_NO_INJECTION: &str = "no_injection";
-/// No receive key is on disk, so there is nothing to receive and the run loop
-/// blocks before it even looks for an adapter. Without a sidecar for this state a
-/// blocked ground station published NOTHING AT ALL — no interface, no state, no
-/// reason — and its half of an unlinked pair was invisible to every surface
-/// except the journal. That is why a drone holding a key from a reflashed peer
-/// and a ground station holding no key at all could sit facing each other for a
-/// whole session with nothing on screen to say so. Distinct from `reg_blocked`
-/// (the gate refused), `no_injection` (the adapter would not inject) and
-/// `searching` (a chain is up, hunting).
-pub const STATE_BLOCKED_UNPAIRED: &str = "blocked_unpaired";
-/// The receive key is present but no receive adapter could be found: none
-/// plugged in, or the one in use was removed. Written so the sidecar stops
-/// carrying the previous generation's `active` body.
-pub const STATE_NO_ADAPTER: &str = "no_adapter";
+/// The radio ports (`-p`) the ground receives on: video, control and the aux
+/// downlink.
+pub(super) const VIDEO_RADIO_PORT: u8 = 0;
+pub(super) const CONTROL_RADIO_PORT: u8 = 1;
+pub(super) const AUX_RADIO_PORT: u8 = 2;
 
 /// Data-plane RX `wfb_rx` args for the ground profile. `-l 1000` enables the
 /// per-second stats lines on stdout (without it the monitor stays empty and the
@@ -101,27 +75,39 @@ pub const STATE_NO_ADAPTER: &str = "no_adapter";
 /// `ifaces` are every receiving adapter, trailing in order: `wfb_rx` captures
 /// on each and combines their frames before FEC decode, and numbers them in
 /// this order in its per-antenna stats (`antenna_id = wlan_idx << 8 | chain`).
+///
+/// `epoch_floor` (`-e`) refuses sessions below it
+/// ([`ados_radio::session_epoch`]).
 pub fn data_rx_args(
     ifaces: &[String],
     rx_key: &Path,
     channel_port: u16,
     link_id: u32,
+    epoch_floor: u64,
 ) -> Vec<String> {
-    rx_args("0", ifaces, rx_key, channel_port, link_id)
+    rx_args(
+        VIDEO_RADIO_PORT,
+        ifaces,
+        rx_key,
+        channel_port,
+        link_id,
+        epoch_floor,
+    )
 }
 
 /// The shared shape of every ground receiver: radio port, link id, loopback
 /// egress, key, stats interval, then every receiving interface.
 fn rx_args(
-    radio_port: &str,
+    radio_port: u8,
     ifaces: &[String],
     rx_key: &Path,
     egress_port: u16,
     link_id: u32,
+    epoch_floor: u64,
 ) -> Vec<String> {
     let mut args: Vec<String> = vec![
         "-p".into(),
-        radio_port.into(),
+        radio_port.to_string(),
         "-i".into(),
         link_id.to_string(),
         "-c".into(),
@@ -130,6 +116,8 @@ fn rx_args(
         egress_port.to_string(),
         "-K".into(),
         rx_key.to_string_lossy().into_owned(),
+        "-e".into(),
+        epoch_floor.to_string(),
         "-l".into(),
         "1000".into(),
     ];
@@ -149,8 +137,16 @@ pub fn gs_aux_rx_args(
     rx_key: &Path,
     aux_port: u16,
     link_id: u32,
+    epoch_floor: u64,
 ) -> Vec<String> {
-    rx_args("2", ifaces, rx_key, aux_port, link_id)
+    rx_args(
+        AUX_RADIO_PORT,
+        ifaces,
+        rx_key,
+        aux_port,
+        link_id,
+        epoch_floor,
+    )
 }
 
 /// GS aux-uplink TX `wfb_tx` args: radio_id 3, loopback ingress `aux_tx_port`,
@@ -215,8 +211,16 @@ pub fn gs_rx_control_args(
     rx_key: &Path,
     control_port: u16,
     link_id: u32,
+    epoch_floor: u64,
 ) -> Vec<String> {
-    rx_args("1", ifaces, rx_key, control_port, link_id)
+    rx_args(
+        CONTROL_RADIO_PORT,
+        ifaces,
+        rx_key,
+        control_port,
+        link_id,
+        epoch_floor,
+    )
 }
 
 /// GS tx-control `wfb_tx` args: radio_id 1, loopback ingress 5810, light FEC.
@@ -256,3 +260,5 @@ pub(super) fn rx_key_path() -> PathBuf {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod vendored;

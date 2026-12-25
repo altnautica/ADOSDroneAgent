@@ -58,6 +58,7 @@ pub fn simulate(seed: u64, faults: Faults) -> Run {
         tasks.push(tokio::spawn(check::operator(w.clone())));
         tasks.push(tokio::spawn(interference(w.clone())));
         tasks.push(tokio::spawn(outages(w.clone())));
+        tasks.push(tokio::spawn(fades(w.clone())));
         tasks.push(tokio::spawn(binds(w.clone())));
         tasks.push(tokio::spawn(snapshots(w.clone())));
 
@@ -71,6 +72,7 @@ pub fn simulate(seed: u64, faults: Faults) -> Run {
                 g.disrupt();
             }
             g.bind_open = false;
+            g.fade_since_ms = None;
             g.log("quiet tail");
         }
         sleep(TAIL).await;
@@ -148,6 +150,33 @@ async fn outages(w: Shared) {
             g.outage = false;
             g.disrupt();
             g.log("outage over");
+        }
+    }
+}
+
+/// Signal fades: the drone flies to the edge of range and back.
+async fn fades(w: Shared) {
+    let Some((every, len)) = lock(&w).f.fade else {
+        return;
+    };
+    loop {
+        let gap = lock(&w).rng.secs(every);
+        sleep(Duration::from_millis(gap)).await;
+        let dur = {
+            let mut g = lock(&w);
+            if !g.faults_on {
+                return;
+            }
+            g.fade_since_ms = Some(g.now_ms());
+            g.stats.fades += 1;
+            let dur = g.rng.secs(len);
+            g.log(format!("fade for {dur} ms"));
+            dur
+        };
+        sleep(Duration::from_millis(dur)).await;
+        let mut g = lock(&w);
+        if g.fade_since_ms.take().is_some() {
+            g.log("fade over");
         }
     }
 }

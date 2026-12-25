@@ -261,3 +261,27 @@ async fn closing_a_generation_stops_the_pair_before_it_detaches() {
     assert_eq!(events(&log), ["start", "stop", "standby_reply"]);
     assert!(matches!(u.state(), UplinkState::Standby(_)));
 }
+
+/// A restart cycles a running pair and leaves one stopped for standby alone,
+/// so it never puts the box back on the air beside a phone.
+#[tokio::test(start_paused = true)]
+async fn a_restart_cycles_only_a_running_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let u = new_uplink(&dir);
+    let log = Log::default();
+    let (mut gen_tx, asks) = GenTx::attach(&u, FakeTx::new(&log));
+    assert!(gen_tx.apply(asks.first(), watcher(&log)).await);
+    assert!(gen_tx.restart().await);
+    assert_eq!(events(&log), ["start", "stop", "start"]);
+
+    let standby = TxAsk {
+        transmit: false,
+        version: asks.first().version + 1,
+    };
+    assert!(gen_tx.apply(standby, watcher(&log)).await);
+    assert!(gen_tx.restart().await);
+    assert_eq!(
+        events(&log),
+        ["start", "stop", "start", "stop", "watcher_up"]
+    );
+}

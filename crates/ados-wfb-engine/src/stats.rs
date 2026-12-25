@@ -59,7 +59,8 @@ pub struct RxStats {
     pub packets_all: u64,
     pub bytes_all: u64,
     /// Fragments or session packets that failed authentication or carried a
-    /// session for another link (wrong key, wrong channel id, stale epoch).
+    /// session this plane refuses (wrong key, wrong channel id, an old epoch,
+    /// a retired session key).
     pub decrypt_errors: u64,
     /// Session packets accepted, repeats of the current one included.
     pub session_packets: u64,

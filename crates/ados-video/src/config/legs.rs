@@ -1,6 +1,7 @@
 //! The top-level `cameras:` list as stream legs: per-leg declarations and the
 //! resolved legs the orchestrator drives.
 
+use ados_config::camera_source::is_network_url;
 use ados_config::cameras::{framebus_source, CaptureFormat};
 use ados_protocol::framebus::FrameFormat;
 use serde::{Deserialize, Serialize};
@@ -8,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::camera::{
     bounded_keyframe_interval, default_bitrate_kbps, default_codec, default_encoder, default_flip,
     default_fps, default_height, default_keyframe_interval, default_rotation, default_source,
-    default_width, is_network_url, CameraConfig, CameraProfile,
+    default_width, CameraConfig, CameraProfile,
 };
 
 fn default_id() -> String {

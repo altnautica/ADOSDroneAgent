@@ -18,6 +18,7 @@ fn tx_plane(name: &'static str, radio_port: u8) -> TxPlane {
         fec_k: 1,
         fec_n: 2,
         fec_timeout_ms: 0,
+        mcs: 1,
     }
 }
 
@@ -27,7 +28,7 @@ async fn drone(r: &mut Rig) -> UserspacePlanes {
         Arc::clone(&r.session.client),
         r.session.take_rx().unwrap(),
         r.session.adapter.id,
-        &generate_keys().unwrap().drone,
+        &unsaved(&generate_keys().unwrap().drone),
         rate(),
         &[tx_plane("data", 0), tx_plane("control", 1)],
         &[],
@@ -117,7 +118,7 @@ async fn an_mcs_change_moves_only_the_data_plane() {
         ..LinkPhy::BASELINE
     };
     assert!(ctl.set_data_phy(wide).await);
-    // An aux plane opened now starts at the configured rate too.
+    // An aux plane opened now starts at its own rate too.
     ctl.planes().add_tx(tx_plane("aux", 2)).await.unwrap();
     for port in [0, 1, 2] {
         offer(ctl.planes(), port).await;
@@ -136,6 +137,26 @@ async fn an_mcs_change_moves_only_the_data_plane() {
         rates.into_iter().collect::<Vec<_>>(),
         [(0, (4, 40)), (1, (1, 20)), (2, (1, 20))]
     );
+}
+
+/// A respawn brings the group up on the tier the ladder reached: the video
+/// starts there, the lanes under it at the floor rate all the same.
+#[test]
+fn control_mcs_never_follows_the_data_tier() {
+    for mcs in [0, 3, 5, 7] {
+        let cfg = crate::process::data_cfg_from_retained(&WfbConfig::default(), 4, 12, mcs);
+        let (tx, _) = drone_planes(&cfg);
+        let (aux, _) = aux_planes(&cfg);
+        let started: Vec<_> = tx.iter().chain([&aux]).map(|p| (p.name, p.mcs)).collect();
+        assert_eq!(
+            started,
+            [
+                ("data", mcs),
+                ("control", CONTROL_MCS),
+                ("aux", CONTROL_MCS)
+            ]
+        );
+    }
 }
 
 #[test]

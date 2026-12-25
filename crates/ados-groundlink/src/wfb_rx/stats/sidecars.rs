@@ -8,7 +8,7 @@ use super::*;
 /// When an `IngestEmitter` is passed, the SAME body is shipped to the logging
 /// store as a single full-snapshot `link.wfb_status` event right after the file
 /// write, so the durable read source and the on-disk sidecar stay in lockstep on
-/// this degraded-state write too — not only on the per-line active writes in the
+/// this degraded-state write too — not only on the per-line writes in the
 /// stats reader. A store-first read therefore never lags the `reg_blocked` file.
 /// Best-effort: an absent logging daemon drops the event without disturbing the
 /// retry loop.
@@ -43,7 +43,7 @@ pub fn write_reg_blocked_sidecar(
         channels,
         reg,
         cfg,
-        STATE_REG_BLOCKED,
+        LinkState::RegBlocked,
         crate::acquire::AcquireState::Searching.as_str(),
         false, // not channel-locked
         0.0,   // no valid decodes
@@ -119,7 +119,7 @@ pub fn write_no_injection_sidecar(
         channels,
         &configured_posture(),
         cfg,
-        STATE_NO_INJECTION,
+        LinkState::NoInjection,
         crate::acquire::AcquireState::Searching.as_str(),
         false, // not channel-locked
         0.0,   // no valid decodes
@@ -167,14 +167,14 @@ pub fn write_blocked_unpaired_sidecar(
     cfg: &WfbConfig,
     ingest: Option<&ados_protocol::logd::emitter::IngestEmitter>,
 ) {
-    write_unexamined_sidecar(interface, channel, cfg, STATE_BLOCKED_UNPAIRED, ingest);
+    write_unexamined_sidecar(interface, channel, cfg, LinkState::BlockedUnpaired, ingest);
 }
 
 /// Write a `no_adapter` ground sidecar: the receive key is present but no
 /// receive adapter could be found (unplugged, or never attached).
 ///
 /// Without this write the sidecar kept the previous generation's body, so an
-/// adapter pulled mid-session left `state: active` on every surface that did
+/// adapter pulled mid-session left `state: connected` on every surface that did
 /// not apply its own staleness rule. Like the unpaired arm nothing has been
 /// examined, so every hardware verdict is the honest unknown.
 pub fn write_no_adapter_sidecar(
@@ -183,7 +183,7 @@ pub fn write_no_adapter_sidecar(
     cfg: &WfbConfig,
     ingest: Option<&ados_protocol::logd::emitter::IngestEmitter>,
 ) {
-    write_unexamined_sidecar(interface, channel, cfg, STATE_NO_ADAPTER, ingest);
+    write_unexamined_sidecar(interface, channel, cfg, LinkState::NoAdapter, ingest);
 }
 
 /// The shared body of the blocked arms that examined no hardware: `state`
@@ -192,7 +192,7 @@ pub(super) fn write_unexamined_sidecar(
     interface: &str,
     channel: u8,
     cfg: &WfbConfig,
-    state: &str,
+    state: LinkState,
     ingest: Option<&ados_protocol::logd::emitter::IngestEmitter>,
 ) {
     let v = unexamined_stats(interface, channel, cfg, state, &configured_posture());
@@ -214,7 +214,7 @@ pub(super) fn unexamined_stats(
     interface: &str,
     channel: u8,
     cfg: &WfbConfig,
-    state: &str,
+    state: LinkState,
     reg: &GsRegSnapshot,
 ) -> serde_json::Value {
     let snap = LinkStats::default();

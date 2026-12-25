@@ -227,7 +227,7 @@ fn op_of(line: &[u8]) -> Option<String> {
 
 /// Parse + route one request to the arbiter. Pure async over the shared handle
 /// — unit-testable without a socket.
-async fn dispatch(line: &[u8], arbiter: &SharedArbiter) -> Value {
+pub(crate) async fn dispatch(line: &[u8], arbiter: &SharedArbiter) -> Value {
     let req: Request = match serde_json::from_slice(line) {
         Ok(r) => r,
         Err(e) => return json!({"ok": false, "error": format!("E_BAD_REQUEST: {e}")}),

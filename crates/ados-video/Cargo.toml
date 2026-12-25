@@ -43,6 +43,8 @@ memmap2 = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"
+# Signals the test process itself.
+nix = { workspace = true }
 # Integration-test only: drive the real vision-engine tap reader against this
 # crate's tap server. No cycle — ados-vision does not depend on ados-video.
 ados-vision-engine = { path = "../ados-vision-engine" }

@@ -57,6 +57,12 @@ pub enum PipelineState {
 pub enum StartError {
     /// No camera won the auto-assign (transient USB hotplug, or no camera).
     NoPrimaryCamera,
+    /// The declared primary's device is not present. No other camera is opened
+    /// in its place.
+    PrimaryCameraMissing,
+    /// The primary is a network camera that does not accept a connection: the
+    /// encoder is held until it answers.
+    CameraSourceUnreachable,
     /// No encoder backend available for the camera.
     NoEncoder,
     /// The encoder argv could not be composed for the discovered camera.
@@ -65,6 +71,8 @@ pub enum StartError {
     /// publishing it would put an unbounded-GOP stream with no in-band
     /// parameter sets onto an H.264-framed leg. Config error, never transient.
     UnsupportedCodec,
+    /// The configured rotation is one the CSI capture tool cannot apply.
+    UnsupportedRotation,
     /// The encoder subprocess failed to spawn.
     EncoderSpawnFailed,
     /// mediamtx failed to start.
@@ -82,6 +90,14 @@ impl StartError {
             StartError::NoPrimaryCamera => {
                 "no camera was discovered (check the CSI ribbon / USB enumeration)"
             }
+            StartError::PrimaryCameraMissing => {
+                "the primary camera's configured device is not present (check its cable and \
+                 the camera's source in the agent config); no other camera is used in its place"
+            }
+            StartError::CameraSourceUnreachable => {
+                "camera_source_unreachable: the network camera does not accept a connection \
+                 (check its power, its link and the camera's source address)"
+            }
             StartError::NoEncoder => {
                 "no encoder backend is available for this camera (CSI needs rpicam-vid + ffmpeg; \
                  USB/IP needs ffmpeg + gst-launch)"
@@ -94,6 +110,10 @@ impl StartError {
                 "video.camera.codec names a codec this pipeline cannot frame (only \"h264\" \
                  carries a bounded keyframe interval and in-band SPS/PPS, and the radio leg \
                  is typed H.264)"
+            }
+            StartError::UnsupportedRotation => {
+                "a CSI camera can only be rotated by 0 or 180 degrees (check the camera's \
+                 rotation in the agent config)"
             }
             StartError::EncoderSpawnFailed => {
                 "the encoder process failed to start (check its stderr in the ados-video journal)"

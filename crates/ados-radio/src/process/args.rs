@@ -44,7 +44,18 @@ pub(super) fn key_str(key_path: &Path) -> String {
 /// `-C` binds the wfb-ng 24.08 management socket ([`crate::tx_cmd`]) on
 /// `8000 + radio_port`, so the adaptive controller can retune FEC and MCS on the
 /// running transmitter instead of killing and respawning it (a 1-2 s video gap).
-pub fn data_tx_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u32) -> Vec<String> {
+///
+/// `-e` is the epoch of every session this process starts
+/// ([`crate::session_epoch`]). `-R rcv_buf` bounds the UDP 5600 queue in bytes
+/// ([`crate::video_queue`]); the host default holds seconds of video.
+pub fn data_tx_args(
+    iface: &str,
+    cfg: &WfbConfig,
+    key_path: &Path,
+    link_id: u32,
+    epoch: u64,
+    rcv_buf: u32,
+) -> Vec<String> {
     vec![
         "-p".into(),
         "0".into(),
@@ -54,8 +65,12 @@ pub fn data_tx_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u32)
         crate::tx_cmd::control_port(0).to_string(),
         "-u".into(),
         "5600".into(),
+        "-R".into(),
+        rcv_buf.to_string(),
         "-K".into(),
         key_str(key_path),
+        "-e".into(),
+        epoch.to_string(),
         "-k".into(),
         cfg.fec_k.to_string(),
         "-n".into(),
@@ -70,9 +85,10 @@ pub fn data_tx_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u32)
 
 /// Control-plane `wfb_tx` args (radio_id 1, UDP 5803, light FEC k=1/n=2).
 /// `link_id` is this drone's own: HopAck / PresenceBeacon travel downlink, so
-/// they are keyed to the drone that emitted them. `-C` binds this plane's own
-/// management socket (see [`data_tx_args`]).
-pub fn tx_control_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u32) -> Vec<String> {
+/// they are keyed to the drone that emitted them. The rate is [`CONTROL_MCS`],
+/// never the data tier's. `-C` binds this plane's own management socket (see
+/// [`data_tx_args`]).
+pub fn tx_control_args(iface: &str, key_path: &Path, link_id: u32, epoch: u64) -> Vec<String> {
     vec![
         "-p".into(),
         "1".into(),
@@ -84,6 +100,8 @@ pub fn tx_control_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u
         "5803".into(),
         "-K".into(),
         key_str(key_path),
+        "-e".into(),
+        epoch.to_string(),
         "-k".into(),
         "1".into(),
         "-n".into(),
@@ -91,7 +109,7 @@ pub fn tx_control_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u
         "-B".into(),
         "20".into(),
         "-M".into(),
-        cfg.mcs_index.to_string(),
+        CONTROL_MCS.to_string(),
         iface.into(),
     ]
 }
@@ -110,7 +128,15 @@ pub fn tx_control_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u
 /// for the process lifetime while `wfb-stats.json` reported the untouched
 /// sentinels as a reading. Meanwhile this receiver's correctly-keyed stats
 /// stream went to `/dev/null`. The caller now pipes and reads it.
-pub fn rx_control_args(iface: &str, key_path: &Path, link_id: u32) -> Vec<String> {
+///
+/// `-e` is the epoch floor: sessions below it are refused
+/// ([`crate::session_epoch`]).
+pub fn rx_control_args(
+    iface: &str,
+    key_path: &Path,
+    link_id: u32,
+    epoch_floor: u64,
+) -> Vec<String> {
     vec![
         "-p".into(),
         "1".into(),
@@ -122,6 +148,8 @@ pub fn rx_control_args(iface: &str, key_path: &Path, link_id: u32) -> Vec<String
         "5810".into(),
         "-K".into(),
         key_str(key_path),
+        "-e".into(),
+        epoch_floor.to_string(),
         "-l".into(),
         "1000".into(),
         iface.into(),
@@ -136,7 +164,13 @@ pub fn rx_control_args(iface: &str, key_path: &Path, link_id: u32) -> Vec<String
 ///
 /// `link_id` is this drone's own — the aux downlink is the drone talking. `-C`
 /// binds this plane's own management socket (see [`data_tx_args`]).
-pub fn aux_tx_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u32) -> Vec<String> {
+pub fn aux_tx_args(
+    iface: &str,
+    cfg: &WfbConfig,
+    key_path: &Path,
+    link_id: u32,
+    epoch: u64,
+) -> Vec<String> {
     vec![
         "-p".into(),
         "2".into(),
@@ -148,6 +182,8 @@ pub fn aux_tx_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u32) 
         cfg.aux_tx_port.to_string(),
         "-K".into(),
         key_str(key_path),
+        "-e".into(),
+        epoch.to_string(),
         "-k".into(),
         cfg.aux_fec_k.to_string(),
         "-n".into(),
@@ -167,7 +203,13 @@ pub fn aux_tx_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u32) 
 ///
 /// `link_id` is the GROUND STATION's: like the control uplink, the aux uplink is
 /// one shared transmitter the whole fleet receives.
-pub fn aux_rx_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u32) -> Vec<String> {
+pub fn aux_rx_args(
+    iface: &str,
+    cfg: &WfbConfig,
+    key_path: &Path,
+    link_id: u32,
+    epoch_floor: u64,
+) -> Vec<String> {
     vec![
         "-p".into(),
         "3".into(),
@@ -179,6 +221,8 @@ pub fn aux_rx_args(iface: &str, cfg: &WfbConfig, key_path: &Path, link_id: u32) 
         cfg.aux_rx_port.to_string(),
         "-K".into(),
         key_str(key_path),
+        "-e".into(),
+        epoch_floor.to_string(),
         "-l".into(),
         "1000".into(),
         iface.into(),

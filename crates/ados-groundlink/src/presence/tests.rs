@@ -6,6 +6,8 @@ use ados_radio::hop::derive_pair_key;
 use std::future::Future;
 use std::pin::Pin;
 
+mod follow_control;
+
 /// The cold-start pair key, which a dev host without `/etc/drone.key` runs on.
 fn test_key() -> [u8; 32] {
     derive_pair_key(None)

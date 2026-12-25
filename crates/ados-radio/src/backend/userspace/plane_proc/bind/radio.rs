@@ -106,6 +106,8 @@ pub async fn open(p: BindProfile, client_name: String) -> Result<BindRadio, Stri
     let (mask, value) = channel_filter(ados_wfb_engine::channel_id(link_id(), p.rx_port));
     request(&client, Msg::SubscribeRx { id, mask, value }, "subscribe").await?;
 
+    // Every rig shares the bind key and a bind runs once, so its sessions keep
+    // no epoch: a floor would only refuse the next rig.
     let tx = TxConfig {
         link_id: link_id(),
         radio_port: p.tx_port,
@@ -114,10 +116,12 @@ pub async fn open(p: BindProfile, client_name: String) -> Result<BindRadio, Stri
         fec_timeout_ms: 0,
         frame_type: FrameType::Data,
         rate: rate(),
+        epoch: 0,
     };
     let rx = RxConfig {
         link_id: link_id(),
         radio_port: p.rx_port,
+        epoch_floor: 0,
     };
     let tunnel = Tunnel::new(tx, rx, &key).map_err(|e| format!("link engine: {e}"))?;
     Ok(BindRadio {

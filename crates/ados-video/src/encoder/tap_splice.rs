@@ -1,5 +1,13 @@
 //! Shared `ffmpeg` publish stage, including the `tee` RTP fan-out to the radio.
 
+/// How the tee's RTSP branch runs behind its `fifo` muxer: a queue of two
+/// seconds at 30 fps that drops instead of blocking the encoder, and a
+/// reconnect once a second, forever and whatever the error, restarting on a
+/// keyframe. ffmpeg applies these to `use_fifo` branches only.
+pub(super) const RTSP_FIFO_OPTIONS: &str =
+    "queue_size=60:drop_pkts_on_overflow=1:attempt_recovery=1:\
+     recover_any_error=1:recovery_wait_time=1:restart_with_keyframe=1";
+
 /// The output half of an `ffmpeg` publish argv: the muxer flags, the muxer
 /// selection, and the destination(s).
 ///
@@ -38,6 +46,8 @@ pub(super) fn ffmpeg_output_stage(output: &str, rtp_fanout: bool) -> Vec<String>
             out.push("0:v".into());
             out.push("-f".into());
             out.push("tee".into());
+            out.push("-fifo_options".into());
+            out.push(RTSP_FIFO_OPTIONS.into());
             out.push(tee_spec(output));
         } else {
             // TCP RTSP avoids UDP fragmentation of large keyframe NALs.
@@ -73,19 +83,20 @@ pub(super) fn ffmpeg_output_stage(output: &str, rtp_fanout: bool) -> Vec<String>
 /// type, SSRC, packet size and destination all come from [`crate::wfb_tee`], so
 /// the receiver's static SDP keeps describing the stream exactly.
 ///
-/// Deliberately NO `onfail=ignore`: if the radio branch cannot be opened, this
-/// encoder MUST fail and be restarted by the supervisor rather than quietly
-/// serving LAN video with a dead radio leg. That shared fate is what replaces
-/// the retired tap's own progress watchdog — one encode, one process, one
-/// liveness signal, with the bytes-on-air counter (`wfb_tx`) as the
-/// independent downstream check.
+/// The two branches fail differently, on purpose. The RTSP branch runs behind a
+/// `fifo` muxer ([`RTSP_FIFO_OPTIONS`]) on a thread of its own: a media server
+/// that stalls, crashes or restarts costs LAN viewers their picture until the
+/// branch reconnects, and the radio does not notice. The radio branch is written
+/// directly, with NO `onfail=ignore`: if it cannot be opened, this encoder MUST
+/// fail and be restarted by the supervisor rather than quietly serving LAN
+/// video with a dead radio leg.
 ///
 /// Per-branch options are `AVFormatContext` options only (`max_delay`,
 /// `flush_packets`, `rtsp_transport`, `payload_type`, `ssrc`); the CLI-level
 /// mux-delay strip is emitted by [`ffmpeg_output_stage`].
 pub(super) fn tee_spec(rtsp_output: &str) -> String {
     format!(
-        "[f=rtsp:rtsp_transport=tcp:max_delay=0:flush_packets=1]{rtsp_output}\
+        "[f=rtsp:use_fifo=1:rtsp_transport=tcp:max_delay=0:flush_packets=1]{rtsp_output}\
          |[f=rtp:payload_type={pt}:ssrc={ssrc}:max_delay=0:flush_packets=1]{rtp}",
         pt = crate::wfb_tee::WFB_TEE_PAYLOAD_TYPE,
         ssrc = crate::wfb_tee::WFB_TEE_SSRC,

@@ -92,12 +92,12 @@ async fn drain_classified<R: AsyncRead + Unpin>(
     let mut last_suppressed_line = String::new();
 
     while let Some(raw) = lines.next_line().await {
-        let text = raw.trim_end();
+        let text = loggable(&raw);
         if text.is_empty() {
             continue;
         }
         if let Some(counter) = encoder_errors {
-            if is_encoder_side_error(text) {
+            if is_encoder_side_error(&text) {
                 counter.fetch_add(1, Ordering::AcqRel);
             }
         }
@@ -149,6 +149,12 @@ async fn drain_classified<R: AsyncRead + Unpin>(
         logged: total_logged,
         suppressed,
     }
+}
+
+/// A child's line as it may be logged: trimmed, and with the login of any
+/// camera URL ffmpeg quotes in it removed.
+pub(crate) fn loggable(raw: &str) -> std::borrow::Cow<'_, str> {
+    ados_config::camera_source::redact_userinfo(raw.trim_end())
 }
 
 #[cfg(test)]
@@ -215,6 +221,14 @@ mod tests {
         ] {
             assert!(!is_encoder_side_error(line), "{line}");
         }
+    }
+
+    #[test]
+    fn a_camera_login_never_reaches_the_log() {
+        assert_eq!(
+            loggable("[in#0 @ 0x55] Error opening rtsp://user:secret@cam.local/s?ch=1: 401 \n"),
+            "[in#0 @ 0x55] Error opening rtsp://***@cam.local/s?ch=1: 401"
+        );
     }
 
     #[tokio::test]

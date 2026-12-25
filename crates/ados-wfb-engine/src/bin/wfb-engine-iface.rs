@@ -131,6 +131,7 @@ mod linux {
                 stbc: false,
                 vht: false,
             },
+            epoch: 0,
         };
         let mut wfb = WfbTx::new(cfg, &kp)?;
         let fd = packet_socket(iface)?;
@@ -161,6 +162,7 @@ mod linux {
             RxConfig {
                 link_id: link.parse()?,
                 radio_port: port.parse()?,
+                epoch_floor: 0,
             },
             &kp,
         );

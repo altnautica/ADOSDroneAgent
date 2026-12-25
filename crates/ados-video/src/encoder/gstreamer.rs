@@ -183,7 +183,7 @@ pub(super) fn build_gstreamer_command(
              'video/x-h264,stream-format=byte-stream' ! fdsink fd=1"
         );
         let ffmpeg_cmd = format!(
-            "ffmpeg -y -fflags nobuffer -f h264 -i pipe:0 \
+            "ffmpeg -y -fflags nobuffer -use_wallclock_as_timestamps 1 -f h264 -i pipe:0 \
              -c:v copy \
              -max_delay 0 -muxdelay 0 -muxpreload 0 -flush_packets 1 \
              -rtsp_transport tcp -f rtsp {safe_output}"

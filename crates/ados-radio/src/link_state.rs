@@ -1,8 +1,6 @@
-//! WFB link connection state — the `state` string the radio sidecar surfaces.
-//!
-//! The wire strings match the Python `LinkState` `StrEnum` values exactly so the
-//! REST handler and the GCS Radio panel render the same vocabulary regardless of
-//! which implementation writes the sidecar.
+//! WFB link connection state: which `LinkState` the radio sidecar surfaces.
+
+use ados_protocol::wfb_status::LinkState;
 
 use crate::link_proof::is_rf_unverified;
 use crate::link_quality::LinkStats;
@@ -11,47 +9,6 @@ use crate::link_quality::LinkStats;
 const DEGRADED_LOSS_PERCENT: f64 = 50.0;
 /// RSSI below this dBm marks the link degraded.
 const DEGRADED_RSSI_DBM: f64 = -85.0;
-
-/// WFB link connection state. The `as_str` wire strings are byte-identical to
-/// the Python `LinkState` `StrEnum` values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LinkState {
-    Disconnected,
-    Unpaired,
-    AutoPairing,
-    Binding,
-    Connecting,
-    Connected,
-    Degraded,
-    /// Injecting RF with no confirmed reception: the transmit counter is
-    /// advancing yet no verified return signal was heard inside the grace
-    /// window. Distinct from `Degraded`, which requires a REAL decoded
-    /// measurement — this is the case where there is no measurement at all.
-    RfUnverified,
-}
-
-impl LinkState {
-    /// The status-surface wire string.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            LinkState::Disconnected => "disconnected",
-            LinkState::Unpaired => "unpaired",
-            LinkState::AutoPairing => "auto_pairing",
-            LinkState::Binding => "binding",
-            LinkState::Connecting => "connecting",
-            LinkState::Connected => "connected",
-            LinkState::Degraded => "degraded",
-            LinkState::RfUnverified => "rf_unverified",
-        }
-    }
-
-    /// Whether the link is locked: a usable, connected link. The single source of
-    /// truth for the lock/unlock transition the telemetry producers emit, so the
-    /// "is the link up" question has one answer derived from this enum.
-    pub fn is_locked(self) -> bool {
-        matches!(self, LinkState::Connected)
-    }
-}
 
 /// Derive the radio link state for the sidecar.
 ///
@@ -86,9 +43,8 @@ impl LinkState {
 /// signal decoded" — NOT a bad link — and a transmit-dominant drone (its video
 /// reaches the peer, yet it decodes no inbound stream) sits on that sentinel.
 /// Calling the sentinel `degraded` reported a healthy injecting drone as
-/// degraded. The same `packets_received`-based real-measurement gate the
-/// reactive hop applies (`hop_supervisor::reactive_should_fire`) is used here so
-/// the status surface and the hop logic agree on what counts as a measurement.
+/// degraded. The reactive hop judges only decoded intervals too, so the status
+/// surface and the hop logic agree on what counts as a measurement.
 pub fn derive_link_state(
     tx_key_present: bool,
     bind_active: bool,
@@ -124,36 +80,6 @@ pub fn derive_link_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn wire_strings() {
-        assert_eq!(LinkState::Disconnected.as_str(), "disconnected");
-        assert_eq!(LinkState::Unpaired.as_str(), "unpaired");
-        assert_eq!(LinkState::AutoPairing.as_str(), "auto_pairing");
-        assert_eq!(LinkState::Binding.as_str(), "binding");
-        assert_eq!(LinkState::Connecting.as_str(), "connecting");
-        assert_eq!(LinkState::Connected.as_str(), "connected");
-        assert_eq!(LinkState::Degraded.as_str(), "degraded");
-        assert_eq!(LinkState::RfUnverified.as_str(), "rf_unverified");
-    }
-
-    #[test]
-    fn only_connected_is_locked() {
-        assert!(LinkState::Connected.is_locked());
-        for s in [
-            LinkState::Disconnected,
-            LinkState::Unpaired,
-            LinkState::AutoPairing,
-            LinkState::Binding,
-            LinkState::Connecting,
-            LinkState::Degraded,
-            // Injecting blind is not a usable link: an unproven transmit path
-            // must never read as locked.
-            LinkState::RfUnverified,
-        ] {
-            assert!(!s.is_locked(), "{} must not be locked", s.as_str());
-        }
-    }
 
     fn good_link() -> LinkStats {
         // A healthy decoded link: low loss, strong RSSI, packets flowing.

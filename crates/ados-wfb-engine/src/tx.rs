@@ -21,11 +21,6 @@ use crate::wire::{
     MAX_BLOCK_IDX, MAX_PAYLOAD_SIZE, PACKET_DATA, SESSION_ANNOUNCE_INTERVAL,
 };
 
-/// Epoch carried in session packets. Receivers only drop sessions older than
-/// the epoch they hold, so a constant epoch lets a restarted transmitter be
-/// picked up at once.
-const EPOCH: u64 = 0;
-
 /// PHY settings for a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RateSel {
@@ -51,6 +46,10 @@ pub struct TxConfig {
     pub fec_timeout_ms: u32,
     pub frame_type: FrameType,
     pub rate: RateSel,
+    /// Epoch of every session of this transmitter. Receivers refuse a session
+    /// below the highest epoch they accepted, so each run of a transmitter
+    /// takes a higher one than the last.
+    pub epoch: u64,
 }
 
 /// One frame to inject.
@@ -93,6 +92,7 @@ pub struct WfbTx {
     sbox: SessionBox,
     rng: KeyRng,
     session: TxSession,
+    epoch: u64,
     fec: Fec,
     block_idx: u64,
     fragment_idx: u8,
@@ -118,7 +118,8 @@ impl WfbTx {
         let fec = Fec::new(cfg.fec_k, cfg.fec_n)?;
         let channel_id = frame::channel_id(cfg.link_id, cfg.radio_port);
         let sbox = SessionBox::new(&kp.secret, &kp.peer_public);
-        let session = TxSession::start(&mut rng, &sbox, EPOCH, channel_id, cfg.fec_k, cfg.fec_n);
+        let session =
+            TxSession::start(&mut rng, &sbox, cfg.epoch, channel_id, cfg.fec_k, cfg.fec_n);
         Ok(Self {
             framer: Framer {
                 channel_id,
@@ -131,6 +132,7 @@ impl WfbTx {
             sbox,
             rng,
             session,
+            epoch: cfg.epoch,
             fragments: vec![Vec::new(); fec.k()],
             parity: vec![Vec::new(); fec.n() - fec.k()],
             fec,
@@ -224,7 +226,7 @@ impl WfbTx {
         self.session = TxSession::start(
             &mut self.rng,
             &self.sbox,
-            EPOCH,
+            self.epoch,
             self.framer.channel_id,
             self.stats.fec_k,
             self.stats.fec_n,
@@ -356,6 +358,7 @@ pub(crate) mod tests {
             fec_timeout_ms,
             frame_type: FrameType::Data,
             rate: rate(),
+            epoch: 0,
         }
     }
 

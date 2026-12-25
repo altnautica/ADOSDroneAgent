@@ -3,8 +3,8 @@
 //! The receive-side wfb decoder outputs the FEC-decoded RTP H.264 stream to a
 //! single internal UDP port. Two consumers want to read it:
 //!
-//! 1. The mediamtx-gs media server's native `udp+rtp` source — for the
-//!    browser WHEP stream.
+//! 1. The ground media service's ingest, which publishes it on mediamtx — for
+//!    the browser WHEP stream.
 //! 2. The on-device LCD video tap — for the local screen.
 //!
 //! Only one process can bind a UDP port at a time, and `SO_REUSEPORT`
@@ -49,15 +49,15 @@ pub use repoint::{
 pub use watch::fanout_decision;
 use watch::watch_for_fanout_stall;
 
-/// Downstream port for the mediamtx-gs native `udp+rtp` source.
-pub const MEDIAMTX_PORT: u16 = 5600;
+/// Downstream port of the ground media service's ingest.
+pub const INGEST_PORT: u16 = 5600;
 /// Downstream port for the on-device LCD video tap.
 pub const LCD_PORT: u16 = 5605;
 
 /// Shared cumulative fan-out counters, cloneable across the tasks that need to
 /// read them.
 ///
-/// The fan-out sits BETWEEN the wfb_rx decode and the mediamtx-gs source — a hop
+/// The fan-out sits BETWEEN the wfb_rx decode and the media ingest — a hop
 /// that was otherwise blind to the cross-process diagnostics. The stats reader
 /// folds these totals onto the `wfb-stats.json` sidecar so the video-pipeline
 /// harness can confirm the fan-out is actually forwarding (decoded packets
@@ -112,7 +112,7 @@ const FANOUT_SOCKET_BUFFER_BYTES: usize = 4 * 1024 * 1024;
 /// obtained value is logged rather than asserted. Failure is non-fatal and must
 /// stay that way: forwarding with the default buffer is a small buffer, while
 /// failing the bind over a refused socket option is going dark.
-fn set_recv_buffer(sock: &UdpSocket) {
+pub(crate) fn set_recv_buffer(sock: &UdpSocket) {
     let opts = socket2::SockRef::from(sock);
     if let Err(e) = opts.set_recv_buffer_size(FANOUT_SOCKET_BUFFER_BYTES) {
         tracing::warn!(

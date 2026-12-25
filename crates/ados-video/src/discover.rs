@@ -12,6 +12,7 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use ados_config::camera_source::redact_userinfo;
 use serde::{Deserialize, Serialize};
 
 pub use ados_hal_probe::probe::cameras::{CameraFormat, DiscoveredCamera, ROLE_CAMERA};
@@ -20,6 +21,7 @@ use crate::camera_state::CameraStateSnapshot;
 use crate::encoder::{CameraInfo, CameraType};
 
 mod assign;
+pub(crate) use assign::names_device;
 #[cfg(test)]
 mod formats_tests;
 
@@ -75,7 +77,7 @@ impl DiscoveryResult {
             primary: None,
             total_cameras: u32::try_from(total).unwrap_or(u32::MAX),
         };
-        result.assign_primary("", &[]);
+        result.assign_primary("", &[], false);
         result
     }
 
@@ -163,12 +165,14 @@ impl DiscoveryResult {
     }
 
     /// The camera-state sidecar snapshot for this result, applying the
-    /// ready-gate (a primary plus at least one live camera → `ready`).
+    /// ready-gate (a primary plus at least one live camera → `ready`). A network
+    /// camera is named without its login: every status surface reads this file.
     pub fn camera_state_snapshot(&self) -> CameraStateSnapshot {
+        let shown = |s: &str| Some(redact_userinfo(s).into_owned());
         let primary = self
             .primary
             .as_ref()
-            .map(|p| (Some(p.device_path.clone()), Some(p.name.clone())));
+            .map(|p| (shown(&p.device_path), shown(&p.name)));
         CameraStateSnapshot::from_discovery(primary, self.total_cameras)
     }
 }
@@ -347,6 +351,18 @@ mod tests {
         assert_eq!(s.state, ados_protocol::camera_state::CameraState::Ready);
         assert_eq!(s.primary_path.as_deref(), Some(url));
         assert_eq!(s.total_cameras, 1);
+    }
+
+    #[test]
+    fn a_network_camera_is_published_without_its_login() {
+        let url = "rtsp://user:secret@10.0.0.9:554/live?channel=1";
+        let r = DiscoveryResult::for_network_source(url);
+        // The encoder still opens the full URL.
+        assert_eq!(r.primary_camera_info().unwrap().device_path, url);
+        let s = r.camera_state_snapshot();
+        let shown = "rtsp://***@10.0.0.9:554/live?channel=1";
+        assert_eq!(s.primary_path.as_deref(), Some(shown));
+        assert_eq!(s.primary_name.as_deref(), Some(shown));
     }
 
     #[test]

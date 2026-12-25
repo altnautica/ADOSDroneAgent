@@ -28,6 +28,9 @@ use crate::world::{hop_target, key, lock, transmit, CrashSnap, Node, ReturnPort,
 pub const DRONE_ID: &str = "drone-sim-0001";
 /// The production respawn delay (`service.rs` `RESPAWN_DELAY`).
 const RESPAWN_DELAY: Duration = Duration::from_secs(2);
+/// How long into a fade its samples are in for certain: the report cadence, the
+/// supervisor's sample tick and the tick it decides on.
+const FADE_SEEN_MS: u64 = 3_000;
 
 /// One radio-group generation's view of the drone radio.
 pub struct SimRadio {
@@ -194,6 +197,10 @@ impl HopRadio for SimRadio {
             let mut g = lock(&self.w);
             if g.bind_open {
                 g.violate("a hop was started while a bind owns the adapter".to_string());
+            }
+            let faded_for = g.fade_since_ms.map(|t| g.now_ms() - t);
+            if !g.f.periodic && faded_for.is_some_and(|ms| ms > FADE_SEEN_MS) {
+                g.violate("a hop was started in a signal fade".to_string());
             }
             g.rng.ms(500, 2500)
         };
@@ -394,9 +401,13 @@ pub async fn crasher(w: Shared) {
     }
 }
 
-/// The uplink stats the reactive trigger reads: real packets while a ground
-/// is on the drone's channel, with the loss the channel's interference makes.
+/// The uplink stats the reactive trigger reads: real packets while a ground is
+/// on the drone's channel, lossy and strong under the channel's interference,
+/// lossy and weak in a fade.
 pub async fn link_feed(w: Shared, d: Arc<Drone>) {
+    if lock(&w).f.uplink_quiet {
+        return;
+    }
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
         tick.tick().await;
@@ -406,11 +417,19 @@ pub async fn link_feed(w: Shared, d: Arc<Drone>) {
             let up =
                 g.drone.alive && ch != 0 && !g.outage && g.grounds.iter().any(|r| r.channel == ch);
             if up {
+                let (loss_percent, rssi_dbm) = if g.fade_since_ms.is_some() {
+                    (30.0, -82.0)
+                } else if g.bad == Some(ch) {
+                    (25.0, -55.0)
+                } else {
+                    (1.0, -55.0)
+                };
                 LinkStats {
                     timestamp: "sim".to_string(),
                     packets_received: 500,
-                    loss_percent: if g.bad == Some(ch) { 25.0 } else { 1.0 },
-                    rssi_dbm: -55.0,
+                    loss_percent,
+                    rssi_dbm,
+                    measured_at: Some(Instant::now().into_std()),
                     ..LinkStats::default()
                 }
             } else {

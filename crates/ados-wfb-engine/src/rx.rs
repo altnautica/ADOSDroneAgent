@@ -2,11 +2,20 @@
 //! payloads out.
 //!
 //! A receiver holds at most one session. A session packet that opens with the
-//! receiver's key pair, names this plane's channel id, carries an epoch no
-//! older than the current one and valid FEC parameters is accepted; a new
-//! session key resets the reorder window. Repeats of the accepted packet are
-//! counted without being opened again. Data fragments are authenticated with
-//! the session key and fed to the reorder window.
+//! receiver's key pair, names this plane's channel id, carries an acceptable
+//! epoch and valid FEC parameters is accepted; a new session key resets the
+//! reorder window. Repeats of the accepted packet are counted without being
+//! opened again. Data fragments are authenticated with the session key and fed
+//! to the reorder window.
+//!
+//! A session packet authenticates its sender but not its age, so a recorded
+//! one opens as well as a live one. Two rules keep recordings out: an epoch
+//! below the highest accepted one is refused, and so is a session key this
+//! receiver already moved on from. The epoch floor survives a restart through
+//! [`RxConfig::epoch_floor`]. An epoch equal to the floor is accepted: the
+//! transmitter may still be running the session that set it.
+
+use std::collections::HashSet;
 
 use crate::crypto::{self, SessionBox, SESSION_KEY_LEN};
 use crate::frame;
@@ -25,6 +34,10 @@ pub struct RxConfig {
     /// 24-bit link id; higher bits are ignored.
     pub link_id: u32,
     pub radio_port: u8,
+    /// Sessions with a lower epoch are refused: the last [`WfbRx::epoch`] of
+    /// this plane's previous run, or 0 when none is known, which accepts
+    /// whichever authentic session is heard first.
+    pub epoch_floor: u64,
 }
 
 /// Radio metadata of one received frame.
@@ -43,8 +56,12 @@ pub struct RxMeta {
 pub struct WfbRx {
     channel_id: u32,
     sbox: SessionBox,
+    /// The highest epoch accepted so far.
     epoch: u64,
     session_key: Option<[u8; SESSION_KEY_LEN]>,
+    /// Keys replaced by a later session of the same `epoch`. Older epochs are
+    /// refused as such, so the set empties whenever the epoch rises.
+    retired: HashSet<[u8; SESSION_KEY_LEN]>,
     /// The last accepted session packet, to skip identical repeats.
     last_session: Vec<u8>,
     ring: Option<Ring>,
@@ -58,8 +75,9 @@ impl WfbRx {
         Self {
             channel_id: frame::channel_id(cfg.link_id, cfg.radio_port),
             sbox: SessionBox::new(&kp.secret, &kp.peer_public),
-            epoch: 0,
+            epoch: cfg.epoch_floor,
             session_key: None,
+            retired: HashSet::new(),
             last_session: Vec::new(),
             ring: None,
             plain: Vec::new(),
@@ -70,6 +88,11 @@ impl WfbRx {
     /// Channel id this receiver accepts.
     pub fn channel_id(&self) -> u32 {
         self.channel_id
+    }
+
+    /// The highest epoch accepted so far, the floor for this plane's next run.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
     }
 
     /// Handles one received MPDU (802.11 header included, no FCS). Frames of
@@ -126,6 +149,7 @@ impl WfbRx {
             return;
         };
         let acceptable = data.epoch >= self.epoch
+            && !self.retired.contains(&data.session_key)
             && data.channel_id == self.channel_id
             && data.fec_type == FEC_VDM_RS
             && data.fec_k >= 1
@@ -139,7 +163,12 @@ impl WfbRx {
                 self.stats.decrypt_errors += 1;
                 return;
             };
-            self.epoch = data.epoch;
+            if data.epoch > self.epoch {
+                self.epoch = data.epoch;
+                self.retired.clear();
+            } else if let Some(old) = self.session_key {
+                self.retired.insert(old);
+            }
             self.session_key = Some(data.session_key);
             self.ring = Some(ring);
             self.stats.session = Some(SessionInfo {

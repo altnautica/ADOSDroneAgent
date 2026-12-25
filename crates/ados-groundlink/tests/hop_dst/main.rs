@@ -116,6 +116,7 @@ fn add(t: &mut world::Stats, s: &world::Stats) {
     t.bringups += s.bringups;
     t.return_homes += s.return_homes;
     t.outages += s.outages;
+    t.fades += s.fades;
     t.binds += s.binds;
     t.manual_accepted += s.manual_accepted;
     t.manual_rejected += s.manual_rejected;
@@ -162,6 +163,16 @@ fn dst_bind_windows() {
 #[test]
 fn dst_manual() {
     matrix("manual");
+}
+
+#[test]
+fn dst_no_video() {
+    matrix("no_video");
+}
+
+#[test]
+fn dst_range_fade() {
+    matrix("range_fade");
 }
 
 #[test]

@@ -59,16 +59,19 @@ pub const TX_POLL_INTERVAL: Duration = Duration::from_secs(5);
 /// consecutive missed lines before a restart is triggered.
 pub const TX_SILENCE_WINDOW: Duration = Duration::from_secs(30);
 
-/// The per-interval counters off one `wfb_tx` `PKT` line. Only the three fields
-/// the liveness judgement needs are kept; the rest of the line is diagnostic.
+/// The per-interval counters off one `wfb_tx` `PKT` line that the liveness and
+/// congestion judgements need; the rest of the line is diagnostic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TxPkt {
+    /// Datagrams offered on the UDP ingress this interval, dropped ones
+    /// included.
+    pub packets_in: u64,
     /// Bytes offered to the transmitter on its UDP ingress this interval.
     pub bytes_in: u64,
     /// Bytes actually injected onto the radio this interval.
     pub bytes_injected: u64,
-    /// Packets the transmitter dropped this interval (kept for the log line, so
-    /// a restart says whether the transmitter was failing loudly or silently).
+    /// Packets the transmitter dropped this interval: its ingress queue
+    /// overflowed, or the radio did not take them.
     pub packets_dropped: u64,
 }
 
@@ -87,12 +90,13 @@ pub fn parse_tx_pkt(line: &str) -> Option<TxPkt> {
     let mut counts = fields.next()?.split(':');
     // fec_timeouts : p_in : b_in : p_injected : b_injected : p_dropped : p_truncated
     let _fec_timeouts = counts.next()?;
-    let _packets_in = counts.next()?;
+    let packets_in = counts.next()?.parse().ok()?;
     let bytes_in = counts.next()?.parse().ok()?;
     let _packets_injected = counts.next()?;
     let bytes_injected = counts.next()?.parse().ok()?;
     let packets_dropped = counts.next()?.parse().ok()?;
     Some(TxPkt {
+        packets_in,
         bytes_in,
         bytes_injected,
         packets_dropped,

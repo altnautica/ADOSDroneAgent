@@ -7,12 +7,14 @@ use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use ados_protocol::wfb_status::LinkState;
+
 use crate::adapter;
 use crate::link_quality::LinkStats;
 use crate::reg_event::{
     is_eeprom_override, reg_gate_detail, RegGateResult, RegGateStage, REG_GATE_KIND,
 };
-use crate::reg_gate::{decide_reg_gate, RegGateDecision, BRINGUP_RETRY_SECS, STATE_REG_BLOCKED};
+use crate::reg_gate::{decide_reg_gate, RegGateDecision, BRINGUP_RETRY_SECS};
 use crate::watchdog::WatchdogCounters;
 
 use super::Park;
@@ -100,13 +102,13 @@ pub(super) async fn domain_gate(svc: &Service<'_>, rendezvous_ch: u8) -> Result<
                 ),
             );
             write_stats_sidecar(
-                STATE_REG_BLOCKED,
+                LinkState::RegBlocked,
                 &ChannelTruth::configured(rendezvous_ch),
                 &RegSnapshot {
                     domain: status.domain,
                     verified: status.verified,
                     enabled_channels: Vec::new(),
-                    posture: svc.reg_posture.clone(),
+                    posture: Some(svc.reg_posture.clone()),
                 },
                 svc.tx_power.requested(),
                 None,
@@ -213,13 +215,13 @@ pub(super) async fn channel_gate(
                 ),
             );
             write_stats_sidecar(
-                STATE_REG_BLOCKED,
+                LinkState::RegBlocked,
                 &ChannelTruth::configured(rendezvous_ch),
                 &RegSnapshot {
                     domain: status.domain,
                     verified: status.verified,
                     enabled_channels: gate_enabled.iter().copied().collect(),
-                    posture: svc.reg_posture.clone(),
+                    posture: Some(svc.reg_posture.clone()),
                 },
                 svc.tx_power.requested(),
                 None,

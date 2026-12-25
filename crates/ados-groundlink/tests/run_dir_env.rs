@@ -22,6 +22,9 @@ fn run_path_honours_env_override() {
         "/tmp/ados-test-run/wfb-stats.json"
     );
 
+    // Without it the platform's own default applies again.
     std::env::remove_var("ADOS_RUN_DIR");
-    assert_eq!(run_path("wfb-stats.json"), "/run/ados/wfb-stats.json");
+    let default = run_path("wfb-stats.json");
+    assert!(default.ends_with("/wfb-stats.json"), "{default}");
+    assert!(!default.starts_with("/tmp/ados-test-run"), "{default}");
 }

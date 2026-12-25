@@ -1,4 +1,3 @@
-use super::super::args::{STATE_ACTIVE, STATE_NO_INJECTION, STATE_REG_BLOCKED, STATE_SEARCHING};
 use super::sidecars::unexamined_stats;
 use super::*;
 
@@ -31,7 +30,7 @@ fn gs_stats_carries_ground_station_profile_and_extras() {
         channels,
         &reg,
         &cfg,
-        STATE_ACTIVE,
+        LinkState::Connected,
         "locked",
         true,
         12.5,
@@ -55,14 +54,14 @@ fn gs_stats_carries_ground_station_profile_and_extras() {
     );
     assert_eq!(
         v["reg_posture"],
-        serde_json::json!({"domain": "IN", "strict": true})
+        serde_json::json!({"mode": "region", "domain": "IN", "strict": true})
     );
     // The GS proves the link by valid decodes and never measures a transmit
     // path, so it reports NO transmit-proof verdict: the key is present for
     // schema symmetry but null, never a boolean.
     assert!(v.as_object().unwrap().contains_key("rf_unverified"));
     assert!(v["rf_unverified"].is_null());
-    assert_eq!(v["link_state"], "active");
+    assert_eq!(v["link_state"], "connected");
     assert_eq!(v["acquire_state"], "locked");
     assert_eq!(v["channel_locked"], true);
     assert_eq!(v["reacquire_kills"], 2);
@@ -110,7 +109,7 @@ fn gs_stats_reports_the_measured_phy_rate_not_the_configured_one() {
             posture: None,
         },
         &cfg,
-        "active",
+        LinkState::Connected,
         "locked",
         true,
         0.0,  // valid_rx_packets_per_s
@@ -139,9 +138,9 @@ fn gs_stats_never_claims_a_transmit_proof_verdict() {
     };
     let adapter = GsAdapterInfo::new(Some("rtl88x2eu".to_string()), true, Some(480));
     for (state, locked, decoded) in [
-        (STATE_ACTIVE, true, 25),
-        (STATE_SEARCHING, false, 0),
-        (STATE_REG_BLOCKED, false, 0),
+        (LinkState::Connected, true, 25),
+        (LinkState::Searching, false, 0),
+        (LinkState::RegBlocked, false, 0),
     ] {
         let snap = LinkStats {
             packets_received: decoded,
@@ -165,11 +164,11 @@ fn gs_stats_never_claims_a_transmit_proof_verdict() {
         );
         assert!(
             v.as_object().unwrap().contains_key("rf_unverified"),
-            "{state}: the key must ride for schema symmetry"
+            "{state:?}: the key must ride for schema symmetry"
         );
         assert!(
             v["rf_unverified"].is_null(),
-            "{state}: a receive-side node must report no transmit-proof \
+            "{state:?}: a receive-side node must report no transmit-proof \
              verdict, got {:?}",
             v["rf_unverified"]
         );
@@ -210,7 +209,7 @@ fn gs_stats_carries_top_level_state_noise_and_tx_power_ceiling() {
         channels,
         &GsRegSnapshot::default(),
         &cfg,
-        STATE_ACTIVE,
+        LinkState::Connected,
         "searching",
         false,
         0.0,
@@ -219,7 +218,7 @@ fn gs_stats_carries_top_level_state_noise_and_tx_power_ceiling() {
         Some(7.5),
         0.0,
     );
-    assert_eq!(v["state"], "active");
+    assert_eq!(v["state"], "connected");
     assert_eq!(v["noise_dbm"], -91.0);
     assert_eq!(v["tx_power_max_dbm"], 30);
     assert_eq!(v["rx_silent_seconds"], 7.5);
@@ -259,7 +258,7 @@ fn gs_stats_nulls_signal_fields_and_surfaces_diag_when_deaf() {
         channels,
         &GsRegSnapshot::default(),
         &WfbConfig::default(),
-        STATE_SEARCHING,
+        LinkState::Searching,
         "searching",
         false,
         0.0,
@@ -300,7 +299,7 @@ fn json_object_to_fields_round_trips_the_gs_body() {
         channels,
         &GsRegSnapshot::default(),
         &cfg,
-        STATE_ACTIVE,
+        LinkState::Connected,
         "searching",
         false,
         0.0,
@@ -331,12 +330,6 @@ fn json_object_to_fields_round_trips_the_gs_body() {
 }
 
 #[test]
-fn reg_blocked_state_string_is_bland_and_stable() {
-    // The sidecar surfaces this verbatim; keep it stable and tag-free.
-    assert_eq!(STATE_REG_BLOCKED, "reg_blocked");
-}
-
-#[test]
 fn reg_blocked_sidecar_carries_state_reason_and_no_injection() {
     // The reg-blocked sidecar is written from the run loop when the gate
     // fails; it must surface the bland reason + the blocked state and never
@@ -364,7 +357,7 @@ fn reg_blocked_sidecar_carries_state_reason_and_no_injection() {
         channels,
         &reg,
         &cfg,
-        STATE_REG_BLOCKED,
+        LinkState::RegBlocked,
         crate::acquire::AcquireState::Searching.as_str(),
         false,
         0.0,
@@ -407,7 +400,7 @@ fn gs_stats_reports_the_adapter_usb_link_health() {
         channels,
         &GsRegSnapshot::default(),
         &WfbConfig::default(),
-        STATE_ACTIVE,
+        LinkState::Connected,
         "locked",
         true,
         1.0,
@@ -438,7 +431,7 @@ fn gs_stats_flags_a_slow_usb_adapter_so_a_deaf_receiver_has_a_cause() {
         channels,
         &GsRegSnapshot::default(),
         &WfbConfig::default(),
-        STATE_SEARCHING,
+        LinkState::Searching,
         "searching",
         false,
         0.0,
@@ -470,7 +463,7 @@ fn gs_stats_reports_an_unknown_usb_speed_as_null_and_never_as_zero() {
         channels,
         &GsRegSnapshot::default(),
         &WfbConfig::default(),
-        STATE_SEARCHING,
+        LinkState::Searching,
         "searching",
         false,
         0.0,
@@ -515,7 +508,7 @@ fn gs_stats_keeps_a_resolved_adapters_verdicts_as_real_booleans() {
         channels,
         &GsRegSnapshot::default(),
         &WfbConfig::default(),
-        STATE_SEARCHING,
+        LinkState::Searching,
         "searching",
         false,
         0.0,
@@ -567,7 +560,7 @@ fn reg_blocked_sidecar_keeps_the_usb_facts_while_denying_injection() {
         channels,
         &GsRegSnapshot::default(),
         &WfbConfig::default(),
-        STATE_REG_BLOCKED,
+        LinkState::RegBlocked,
         "searching",
         false,
         0.0,
@@ -624,7 +617,7 @@ fn json_object_to_fields_round_trips_the_usb_link_health() {
             channels,
             &GsRegSnapshot::default(),
             &WfbConfig::default(),
-            STATE_SEARCHING,
+            LinkState::Searching,
             "searching",
             false,
             0.0,
@@ -644,23 +637,6 @@ fn json_object_to_fields_round_trips_the_usb_link_health() {
 }
 
 #[test]
-fn no_injection_state_string_is_bland_and_stable() {
-    // The sidecar surfaces this verbatim; keep it stable and tag-free.
-    assert_eq!(STATE_NO_INJECTION, "no_injection");
-}
-
-#[test]
-fn blocked_unpaired_state_string_is_bland_and_stable() {
-    // Consumed by name: the re-arm latch treats this state as "the receive
-    // chain never ran, so there is no verdict on the key" and must not
-    // confuse it with `searching`, which IS a verdict.
-    assert_eq!(STATE_BLOCKED_UNPAIRED, "blocked_unpaired");
-    assert_ne!(STATE_BLOCKED_UNPAIRED, STATE_SEARCHING);
-    assert_ne!(STATE_BLOCKED_UNPAIRED, STATE_REG_BLOCKED);
-    assert_ne!(STATE_BLOCKED_UNPAIRED, STATE_NO_INJECTION);
-}
-
-#[test]
 fn blocked_unpaired_sidecar_names_the_cause_and_claims_nothing_it_did_not_examine() {
     // The gate sits ahead of adapter resolution, so nothing has been looked
     // at: every hardware verdict must be null, not a confident boolean. The
@@ -676,7 +652,7 @@ fn blocked_unpaired_sidecar_names_the_cause_and_claims_nothing_it_did_not_examin
         },
         &GsRegSnapshot::default(),
         &WfbConfig::default(),
-        STATE_BLOCKED_UNPAIRED,
+        LinkState::BlockedUnpaired,
         crate::acquire::AcquireState::Searching.as_str(),
         false,
         0.0,
@@ -701,14 +677,14 @@ fn blocked_unpaired_sidecar_names_the_cause_and_claims_nothing_it_did_not_examin
 }
 
 #[test]
-fn a_missing_adapter_replaces_an_active_body_with_no_adapter() {
+fn a_missing_adapter_replaces_a_connected_body_with_no_adapter() {
     // The arm used to write nothing, so a pulled adapter left the last
-    // generation's `active` body in place.
+    // generation's `connected` body in place.
     let v = unexamined_stats(
         "",
         149,
         &WfbConfig::default(),
-        STATE_NO_ADAPTER,
+        LinkState::NoAdapter,
         &GsRegSnapshot::default(),
     );
     assert_eq!(v["state"], "no_adapter");
@@ -722,7 +698,7 @@ fn a_missing_adapter_replaces_an_active_body_with_no_adapter() {
         "",
         149,
         &WfbConfig::default(),
-        STATE_NO_ADAPTER,
+        LinkState::NoAdapter,
         &GsRegSnapshot {
             posture: Some(Posture::resolve(
                 &ados_radio::config::RegulatoryConfig::default(),
@@ -734,7 +710,7 @@ fn a_missing_adapter_replaces_an_active_body_with_no_adapter() {
     );
     assert_eq!(
         unrestricted["reg_posture"],
-        serde_json::json!({"domain": null, "strict": false})
+        serde_json::json!({"mode": "unrestricted", "domain": null, "strict": false})
     );
 }
 
@@ -780,7 +756,7 @@ fn no_injection_sidecar_carries_the_state_and_denies_injection() {
         channels,
         &GsRegSnapshot::default(),
         &WfbConfig::default(),
-        STATE_NO_INJECTION,
+        LinkState::NoInjection,
         crate::acquire::AcquireState::Searching.as_str(),
         false,
         0.0,
@@ -816,7 +792,7 @@ fn no_injection_sidecar_surfaces_the_slow_usb_cause() {
         channels,
         &GsRegSnapshot::default(),
         &WfbConfig::default(),
-        STATE_NO_INJECTION,
+        LinkState::NoInjection,
         crate::acquire::AcquireState::Searching.as_str(),
         false,
         0.0,

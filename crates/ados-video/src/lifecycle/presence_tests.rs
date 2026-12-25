@@ -45,9 +45,12 @@ fn sidecar(path: &std::path::Path) -> serde_json::Value {
 #[tokio::test]
 async fn a_captured_camera_whose_device_vanishes_reads_missing() {
     let dir = tempfile::tempdir().unwrap();
-    let node = dir.path().join("video0");
+    // Device paths are reported with links resolved, and the temp directory
+    // itself is a link on macOS.
+    let root = dir.path().canonicalize().unwrap();
+    let node = root.join("video0");
     std::fs::write(&node, b"").unwrap();
-    let belly = dir.path().join("video2");
+    let belly = root.join("video2");
     std::fs::write(&belly, b"").unwrap();
     let mut o = orchestrator(&format!(
         "- {{id: front, role: primary, source: {}, capture: true}}\n\

@@ -6,9 +6,7 @@ use super::{
 };
 use crate::health::PipelineState;
 use crate::profile::{EncoderSettings, EncoderState, VideoProfile};
-use std::sync::Arc;
 use std::time::Instant;
-use tokio::sync::Notify;
 
 use super::VideoOrchestrator;
 
@@ -31,16 +29,38 @@ impl VideoOrchestrator {
     }
 
     /// The settings the currently-desired profile + ceiling resolve to.
-    pub(crate) fn desired_encoder_settings(&self) -> (crate::profile::Desired, EncoderSettings) {
+    ///
+    /// The third value is whether the ceiling is held back. A copied stream has
+    /// the bitrate its camera gives it, so a ceiling cannot be applied to it and
+    /// must not respawn it: the settings stay the hero's, and the held ceiling is
+    /// published as such.
+    pub(crate) fn desired_encoder_settings(
+        &self,
+    ) -> (crate::profile::Desired, EncoderSettings, bool) {
         let d = self.encoder_control.desired();
         let mut s = match d.profile {
             VideoProfile::Hero => self.hero_base,
             VideoProfile::Thumbnail => self.camera_cfg.thumbnail,
         };
-        if let Some(c) = d.ceiling_kbps {
-            s.bitrate_kbps = s.bitrate_kbps.min(c);
+        let mut ceiling_held = false;
+        if let Some(c) = d.ceiling_kbps.filter(|c| *c < s.bitrate_kbps) {
+            if self.primary_passthrough(d.profile) {
+                ceiling_held = true;
+            } else {
+                s.bitrate_kbps = c;
+            }
         }
-        (d, s)
+        (d, s, ceiling_held)
+    }
+
+    /// Whether the primary copies its network camera's own stream under
+    /// `profile` instead of re-encoding it (`video.camera.passthrough`). Only
+    /// the hero is ever copied: a thumbnail exists to keep the shared channel
+    /// free, and a copied one would send the camera's full stream over it.
+    pub(crate) fn primary_passthrough(&self, profile: VideoProfile) -> bool {
+        self.camera_cfg.passthrough
+            && self.camera_cfg.network_source().is_some()
+            && profile == VideoProfile::Hero
     }
 
     /// The encoder settings currently live in [`Self::camera_cfg`].
@@ -72,7 +92,9 @@ impl VideoOrchestrator {
     ///
     /// Three outcomes, in order:
     ///
-    /// 1. **Already live** — acknowledge without touching a process.
+    /// 1. **Already live** — acknowledge without touching a process. A ceiling
+    ///    on a copied stream ends here too, published as held
+    ///    ([`Self::desired_encoder_settings`]).
     /// 2. **A small ceiling-only change** — acknowledge the ceiling as accepted
     ///    but HOLD it on the encoder, and stamp `ceiling_deferred` on the
     ///    sidecar. The radio half of this loop applies FEC and MCS through the
@@ -92,11 +114,12 @@ impl VideoOrchestrator {
     /// the threshold unnoticed: once the gap from the running bitrate reaches
     /// it, the next request applies.
     pub(crate) async fn apply_desired_encoder(&mut self) {
-        let (desired, target) = self.desired_encoder_settings();
+        let (desired, target, ceiling_held) = self.desired_encoder_settings();
         let live = self.live_encoder_settings();
 
         if target == live {
-            let state = self.encoder_state(desired.profile, desired.ceiling_kbps, target, false);
+            let state =
+                self.encoder_state(desired.profile, desired.ceiling_kbps, target, ceiling_held);
             let state = self
                 .encoder_control
                 .note_applied(state, desired.generation, false);
@@ -141,7 +164,7 @@ impl VideoOrchestrator {
         } else {
             false
         };
-        let state = self.encoder_state(desired.profile, desired.ceiling_kbps, target, false);
+        let state = self.encoder_state(desired.profile, desired.ceiling_kbps, target, ceiling_held);
         let state = self
             .encoder_control
             .note_applied(state, desired.generation, restarted);
@@ -149,24 +172,25 @@ impl VideoOrchestrator {
     }
 
     /// Re-persist the camera-state sidecar from the last-known discovery
-    /// snapshot, stamped with the CURRENT pipeline outcome. Run on every
-    /// healthy tick so the staleness gate always sees a fresh stamp.
+    /// snapshot, stamped with the CURRENT pipeline outcome. Run on every health
+    /// tick, healthy or not, so the file never keeps an outcome that is over.
     ///
-    /// It goes through [`Self::persist_pipeline_outcome`] because this runs on
-    /// every health tick: rebuilding the snapshot from discovery alone
-    /// yields `pipeline_state: unknown`, which erased the `streaming` stamp
-    /// (and the circuit breaker's reason with it) one tick after the pipeline
-    /// came up — a streaming drone then read as `not_initialized`, with no
-    /// playable endpoint, to every status consumer.
+    /// It goes through [`Self::persist_pipeline_outcome`]: rebuilding the
+    /// snapshot from discovery alone yields `pipeline_state: unknown`, which has
+    /// no playable endpoint to any status consumer.
     ///
     /// A running pipeline is `streaming` only once the first packet reached
     /// mediamtx's `main` path (`first_packet_seen`, latched by the health
     /// check). Before that the encoder exists but publishes nothing: a network
     /// source that never answers, or a respawned encoder that has not
     /// reconnected yet, reads `starting`, never as a stream a consumer could
-    /// pull.
+    /// pull. A held encoder (`source_wait`) is an `error`: its network camera is
+    /// not there.
     pub(super) async fn refresh_camera_state(&self) {
         self.persist_pipeline_outcome(match self.state {
+            PipelineState::Running if self.source_wait.is_some() => {
+                ados_protocol::camera_state::PipelineOutcome::Error
+            }
             PipelineState::Running if self.first_packet_seen => {
                 ados_protocol::camera_state::PipelineOutcome::Streaming
             }
@@ -237,12 +261,6 @@ impl VideoOrchestrator {
         if let Err(e) = snap.write_to_async(path).await {
             tracing::warn!(error = %e, "video_streams_sidecar_write_failed");
         }
-    }
-
-    /// The Notify handle SIGUSR1 fires to retry an error-state pipeline at once
-    /// instead of on the next tick.
-    pub fn camera_plugged_handle(&self) -> Arc<Notify> {
-        self.camera_plugged.clone()
     }
 
     /// Current FSM state.

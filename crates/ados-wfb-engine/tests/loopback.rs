@@ -32,6 +32,7 @@ fn tx_config(port: u8, k: u8, n: u8, fec_timeout_ms: u32) -> TxConfig {
         fec_timeout_ms,
         frame_type: FrameType::Data,
         rate: rate(),
+        epoch: 0,
     }
 }
 
@@ -41,6 +42,7 @@ fn plane(keys: &LinkKeys, k: u8, n: u8, fec_timeout_ms: u32) -> (WfbTx, WfbRx) {
         RxConfig {
             link_id: LINK_ID,
             radio_port: 0,
+            epoch_floor: 0,
         },
         &keys.gs,
     );
@@ -265,6 +267,7 @@ fn wrong_key_or_wrong_plane_delivers_nothing() {
         RxConfig {
             link_id: LINK_ID,
             radio_port: 0,
+            epoch_floor: 0,
         },
         &stranger.gs,
     );
@@ -275,6 +278,7 @@ fn wrong_key_or_wrong_plane_delivers_nothing() {
         RxConfig {
             link_id: LINK_ID,
             radio_port: 1,
+            epoch_floor: 0,
         },
         &keys.gs,
     );
@@ -317,6 +321,7 @@ fn bind_tunnel_carries_ip_both_ways() {
             RxConfig {
                 link_id,
                 radio_port: rx_port,
+                epoch_floor: 0,
             },
         )
     };

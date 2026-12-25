@@ -151,7 +151,7 @@ fn encoder_respawn_sweep_kills_publishers_and_spares_every_reader() {
         ),
         (
             "vision tap",
-            cmdline("ffmpeg", &tap::vision_tap_args(&uri, 10, 640, 480, "rgb24")),
+            cmdline("ffmpeg", &tap::vision_tap_args(&uri, 10, 640, 360, "rgb24")),
         ),
         ("sei tap", cmdline("ffmpeg", &sei_tap_args(&uri))),
     ];

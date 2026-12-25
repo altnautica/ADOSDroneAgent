@@ -16,7 +16,7 @@ use super::service::Service;
 use super::sidecar::{build_stats_value, json_object_to_fields, ChannelTruth, RegSnapshot};
 use super::status_emit;
 use super::txrate::{TxLiveness, TxRates};
-use super::REG_RECONCILE_INTERVAL;
+use super::{HEARTBEAT_LOOP, RADIO_STAGE_BUDGET, REG_RECONCILE_INTERVAL};
 
 /// 2 s sidecar heartbeat — reads the live link stats + the tx_bytes
 /// liveness + the bind sentinel, derives the link state, and keeps
@@ -45,6 +45,7 @@ pub(super) fn spawn_heartbeat(
     let hb_wanted_domain = g.wanted_domain.clone();
     let hb_enabled = g.enabled_channels_vec.clone();
     let hb_reg_posture = svc.reg_posture.clone();
+    let hb_hop = svc.cfg.auto_hop_enabled.then(|| svc.hop_state.clone());
     let hb_events = svc.events.clone();
     let hb_metrics = svc.metrics.clone();
     let hb_usb_speed = g.adapter_info.usb_speed_mbps;
@@ -52,6 +53,7 @@ pub(super) fn spawn_heartbeat(
     let hb_reg_seed = g.reg_status.clone();
     let bringup_ch = g.bringup_ch;
     let effective_tx_dbm = g.effective_tx_dbm;
+    let hb_watchdog = svc.watchdog.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(2));
         let mut tx_live = TxLiveness::new();
@@ -229,6 +231,10 @@ pub(super) fn spawn_heartbeat(
                         operating: hb_operating.load(Ordering::Relaxed) as u8,
                         locked: rx_proven,
                         rf_unverified,
+                        hop_state: Some(match &hb_hop {
+                            Some(hop) => hop.lock().await.phase(),
+                            None => "idle",
+                        }),
                     };
                     // Discrete entry/clear event for a sustained unverified
                     // episode (the instantaneous flag already rides the
@@ -283,6 +289,7 @@ pub(super) fn spawn_heartbeat(
                         reg_status =
                             crate::adapter::read_reg_status(&hb_wanted_domain).await;
                         if !reg_status.verified {
+                            let _slow = hb_watchdog.slow_stage(RADIO_STAGE_BUDGET);
                             let channel_ok = hb_enabled.is_empty()
                                 || hb_enabled.contains(&hb_rendezvous);
                             if let crate::adapter::ReassertOutcome::Reasserted {
@@ -319,7 +326,7 @@ pub(super) fn spawn_heartbeat(
                         domain: reg_status.domain.clone(),
                         verified: reg_status.verified,
                         enabled_channels: hb_enabled.clone(),
-                        posture: hb_reg_posture.clone(),
+                        posture: Some(hb_reg_posture.clone()),
                     };
 
                     // Build the full body once and write the sidecar (the
@@ -330,7 +337,7 @@ pub(super) fn spawn_heartbeat(
                     // without disturbing the radio loop.
                     let tx_dbm = hb_tx_power.effective().unwrap_or(effective_tx_dbm);
                     let body = build_stats_value(
-                        state.as_str(),
+                        state,
                         &channels,
                         &reg,
                         tx_dbm,
@@ -363,6 +370,7 @@ pub(super) fn spawn_heartbeat(
                             json_object_to_fields(&body),
                         );
                     }
+                    hb_watchdog.beat(HEARTBEAT_LOOP);
                 }
                 _ = hb_cancel.wait() => break,
             }

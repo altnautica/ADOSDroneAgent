@@ -25,6 +25,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use ados_protocol::service_notify::{self, LoopWatchdog};
 use tokio::sync::watch;
 
 use crate::adapter;
@@ -37,6 +38,17 @@ const KEY_WAIT_INTERVAL: Duration = Duration::from_secs(5);
 /// `iw reg set` with a bounded verify retry (~10 s worst case); a domain that
 /// will not take must not re-run it on every 2 s tick.
 const REG_RECONCILE_INTERVAL: Duration = Duration::from_secs(30);
+
+/// The loops that feed the unit's watchdog while a radio group runs, by their
+/// [`LoopWatchdog::beat`] number: the run loop that respawns the group, and the
+/// heartbeat that reads the radio.
+const RUN_LOOP: u32 = 0;
+const HEARTBEAT_LOOP: u32 = 1;
+const WATCHDOG_LOOPS: u32 = 2;
+/// Longest a radio bring-up, recovery, teardown or regulatory reconcile may
+/// take. Each is a row of adapter commands that can run to 5 s apiece on a
+/// wedged driver.
+const RADIO_STAGE_BUDGET: Duration = Duration::from_secs(120);
 
 /// Run the radio service (or the one-shot adapter list) to completion.
 #[tokio::main]
@@ -73,6 +85,10 @@ pub async fn run() -> ExitCode {
             .try_init();
     }
     tracing::info!("wfb_service_starting");
+    // Up from here on, parked at a gate or not: units ordered after this one do
+    // not wait for a radio.
+    service_notify::ready();
+    let watchdog = LoopWatchdog::from_env(WATCHDOG_LOOPS);
 
     let config_path = ados_protocol::paths::config_path();
     let mut cfg = WfbConfig::load_from(&config_path);
@@ -90,7 +106,7 @@ pub async fn run() -> ExitCode {
         Path::new(crate::config::PROFILE_CONF),
     ) {
         tracing::warn!("wfb_tx_idle_on_ground_station_profile");
-        wait_for_shutdown().await;
+        watchdog.attend(wait_for_shutdown()).await;
         return ExitCode::SUCCESS;
     }
 
@@ -121,18 +137,20 @@ pub async fn run() -> ExitCode {
         let _ = shutdown_tx.send(true);
     });
 
-    let Some(cfg) = wait_for_fleet_identity(cfg, &mut shutdown_rx).await else {
+    let Some(cfg) = wait_for_fleet_identity(cfg, &mut shutdown_rx, &watchdog).await else {
         return ExitCode::SUCCESS;
     };
 
     if cfg.role == crate::config::ROLE_RELAY {
         // An airborne relay carries another drone's link, not its own.
         #[cfg(feature = "userspace-usb")]
-        crate::backend::userspace::air_relay::run(&cfg, shutdown_rx).await;
+        watchdog
+            .attend(crate::backend::userspace::air_relay::run(&cfg, shutdown_rx))
+            .await;
         #[cfg(not(feature = "userspace-usb"))]
         {
             tracing::error!("radio.air_relay.needs_userspace_backend");
-            let _ = shutdown_rx.wait_for(|s| *s).await;
+            let _ = watchdog.attend(shutdown_rx.wait_for(|s| *s)).await;
         }
         tracing::info!("wfb_service_stopped");
         return ExitCode::SUCCESS;
@@ -141,7 +159,7 @@ pub async fn run() -> ExitCode {
     // The survey adapter, when one is configured, ranks the hop targets.
     #[cfg(feature = "userspace-usb")]
     crate::backend::userspace::survey::spawn_configured(ados_protocol::shutdown::Shutdown::new());
-    service::run_service(&cfg, shutdown_rx).await;
+    service::run_service(&cfg, shutdown_rx, watchdog).await;
     tracing::info!("wfb_service_stopped");
     ExitCode::SUCCESS
 }
@@ -171,6 +189,7 @@ async fn run_list_adapters() {
 async fn wait_for_fleet_identity(
     cfg: WfbConfig,
     shutdown: &mut watch::Receiver<bool>,
+    watchdog: &LoopWatchdog,
 ) -> Option<WfbConfig> {
     let mut cfg = cfg;
     let mut logged = false;
@@ -205,7 +224,7 @@ async fn wait_for_fleet_identity(
         tokio::select! {
             biased;
             _ = wait_for_shutdown_flag(shutdown) => return None,
-            _ = tokio::time::sleep(KEY_WAIT_INTERVAL) => {}
+            _ = watchdog.attend(tokio::time::sleep(KEY_WAIT_INTERVAL)) => {}
         }
         cfg = WfbConfig::load_from(&ados_protocol::paths::config_path());
         cfg.apply_link_preset();

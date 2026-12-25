@@ -7,12 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ados_protocol::logd::emitter::{EventEmitter, IngestEmitter};
+use ados_protocol::service_notify::LoopWatchdog;
+use ados_protocol::wfb_status::{LinkState, RegPosture};
 #[cfg(unix)]
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 
 use crate::backend::{select_backend, DynBackend};
-use crate::bitrate::{new_enabled, new_snapshot, EnabledHandle, SnapshotHandle};
+use crate::bitrate::{new_snapshot, LadderState, SnapshotHandle};
 use crate::cmdsock::TxPowerState;
 use crate::config::WfbConfig;
 use crate::hop::HopState;
@@ -21,13 +23,16 @@ use crate::reg_gate::Posture;
 use crate::watchdog::WatchdogFired;
 
 use super::bringup::{bring_up_group, Park};
-use super::sidecar::{write_stats_sidecar, ChannelTruth, RegPosture, RegSnapshot};
+use super::sidecar::{write_stats_sidecar, ChannelTruth, RegSnapshot};
 use super::signals::wait_for_shutdown_flag;
 use super::tasks::GroupTasks;
 use super::txrate::TxRates;
+use super::{RADIO_STAGE_BUDGET, RUN_LOOP};
 
 /// Fixed pause before the radio processes are respawned after an exit.
 const RESPAWN_DELAY: Duration = Duration::from_secs(2);
+/// How often the run loop reports a pass while nothing happens.
+const BEAT_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Process-lifetime state shared by every radio-group bring-up.
 pub(super) struct Service<'a> {
@@ -40,7 +45,10 @@ pub(super) struct Service<'a> {
     pub(super) metrics: IngestEmitter,
     pub(super) restart_count: Arc<AtomicU64>,
     pub(super) bitrate_snapshot: SnapshotHandle,
-    pub(super) adaptive_enabled: EnabledHandle,
+    /// The rung the bitrate ladder is on, whether it is armed, and the video
+    /// queue that follows its ceiling. A respawn on a weak link comes back up on
+    /// the same rung.
+    pub(super) ladder: LadderState,
     pub(super) tx_power: Arc<TxPowerState>,
     #[cfg(unix)]
     pub(super) aux_app_tx: broadcast::Sender<(u8, Vec<u8>)>,
@@ -49,10 +57,12 @@ pub(super) struct Service<'a> {
     /// The radio backend `video.wfb.backend` selected, process-lifetime: every
     /// bring-up, retune, in-place recovery and teardown goes through it.
     pub(super) backend: DynBackend,
+    /// The unit's watchdog, fed by the run loop and the heartbeat.
+    pub(super) watchdog: LoopWatchdog,
 }
 
 impl<'a> Service<'a> {
-    fn new(cfg: &'a WfbConfig) -> Self {
+    fn new(cfg: &'a WfbConfig, watchdog: LoopWatchdog) -> Self {
         // Operating-region posture, read once at service start through the same
         // resolver the ground station uses, so both ends set the same domain and
         // apply the same gate. The default is unrestricted: the radio brings up +
@@ -69,7 +79,7 @@ impl<'a> Service<'a> {
         let region_domain = posture.wanted_domain.clone();
         // The posture surfaced on every sidecar (even unpaired / no-adapter), so the
         // GCS / OLED / webapp always show the honest operating-region state.
-        let reg_posture = RegPosture::new(unrestricted, &region_domain);
+        let reg_posture = RegPosture::new(&posture.domain_to_set, posture.strict);
         if unrestricted {
             tracing::info!(
                 note = "operating region not pinned; radiating at hardware-bounded power; operator responsible for local RF compliance",
@@ -81,7 +91,7 @@ impl<'a> Service<'a> {
 
         // Application datagram fan-out, shared by every aux `subscribe` connection.
         // Created ONCE, outside the respawn loop, like `bitrate_snapshot` /
-        // `adaptive_enabled`: a fresh channel per bring-up left generation
+        // `ladder`: a fresh channel per bring-up left generation
         // N-1's publisher feeding a channel with no subscribers while generation N's
         // subscribers attached to a channel nothing fed, so every inbound auxiliary
         // application datagram (config-over-radio replies, payload command lanes)
@@ -125,10 +135,11 @@ impl<'a> Service<'a> {
             // heartbeat always surfaces the controller's intent (link preset, enable
             // flag, recommended bitrate) even before / between radio bring-ups.
             bitrate_snapshot: new_snapshot(cfg),
-            // Runtime-flippable adaptive-controller enable flag, shared across respawns
-            // and between the bitrate controller and the operator command socket so the
-            // auto/manual link-tier toggle survives a watchdog kill or a channel hop.
-            adaptive_enabled: new_enabled(cfg),
+            // The bitrate ladder's rung and its runtime-flippable enable flag, shared
+            // across respawns and with the operator command socket, so neither the
+            // rung nor the auto/manual link-tier toggle is lost to a watchdog kill or
+            // a channel hop.
+            ladder: LadderState::new(cfg),
             // The operator's TX power request and the power the driver last accepted,
             // shared with the command socket. Process-lifetime like the adaptive flag, so
             // a live change survives a respawn and the heartbeat reports what is applied.
@@ -145,6 +156,7 @@ impl<'a> Service<'a> {
                 cfg.rendezvous_channel(),
             ))),
             backend: select_backend(cfg),
+            watchdog,
         }
     }
 }
@@ -152,6 +164,7 @@ impl<'a> Service<'a> {
 /// Clean shutdown: stop the tasks, then the backend stops the radio group and
 /// restores the adapter to managed mode so it isn't left stuck in monitor.
 async fn stop_group(svc: &Service<'_>, tasks: &GroupTasks) {
+    let _slow = svc.watchdog.slow_stage(RADIO_STAGE_BUDGET);
     tasks.abort_all();
     if let Err(e) = svc.backend.shut_down().await {
         tracing::warn!(error = %e, "radio_backend_shut_down_failed");
@@ -159,8 +172,12 @@ async fn stop_group(svc: &Service<'_>, tasks: &GroupTasks) {
     tracing::info!("wfb_service_stopping");
 }
 
-pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<bool>) {
-    let svc = Service::new(cfg);
+pub(super) async fn run_service(
+    cfg: &WfbConfig,
+    mut shutdown: watch::Receiver<bool>,
+    watchdog: LoopWatchdog,
+) {
+    let svc = Service::new(cfg, watchdog);
     // The data-plane trio the previous radio group was running (an operator
     // manual tier or preset, or an adaptive step). Every respawn brings the new
     // group up on it rather than on the boot config; `None` until a group ran.
@@ -172,13 +189,17 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
         if *shutdown.borrow() {
             return;
         }
-        let g = match bring_up_group(&svc, retained_trio).await {
+        let group = {
+            let _slow = svc.watchdog.slow_stage(RADIO_STAGE_BUDGET);
+            bring_up_group(&svc, retained_trio).await
+        };
+        let g = match group {
             Ok(g) => g,
             Err(Park(delay)) => {
                 tokio::select! {
                     biased;
                     _ = wait_for_shutdown_flag(&mut shutdown) => return,
-                    _ = tokio::time::sleep(delay) => continue,
+                    _ = svc.watchdog.attend(tokio::time::sleep(delay)) => continue,
                 }
             }
         };
@@ -195,6 +216,7 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
         // process can never un-mute a driver/PHY-level mute, so the old kill path
         // looped forever. On a successful in-place recovery we re-arm the TX
         // watchdog and `continue` to keep watching the live radio group.
+        let mut beat = tokio::time::interval(BEAT_INTERVAL);
         loop {
             // `biased` + the shutdown arm FIRST: a latched SIGTERM must win the
             // poll even when a watchdog / data-tx-exit task is simultaneously ready,
@@ -223,12 +245,14 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
                                 channel = live_ch,
                                 "watchdog_phy_muted: attempting in-place PHY recovery"
                             );
-                            if svc
-                                .backend
-                                .restore_radiating(live_ch, &svc.posture, &svc.tx_power)
-                                .await
-                                .is_ok()
-                            {
+                            let recovered = {
+                                let _slow = svc.watchdog.slow_stage(RADIO_STAGE_BUDGET);
+                                svc.backend
+                                    .restore_radiating(live_ch, &svc.posture, &svc.tx_power)
+                                    .await
+                                    .is_ok()
+                            };
+                            if recovered {
                                 tracing::info!(iface, "watchdog_phy_recovered_in_place");
                                 tasks.rearm_tx_watchdog(&svc.backend, &g);
                                 continue;
@@ -258,6 +282,10 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
                 _ = &mut tasks.hop => {}
                 _ = &mut tasks.beacon => {}
                 _ = &mut tasks.heartbeat => {}
+                _ = beat.tick() => {
+                    svc.watchdog.beat(RUN_LOOP);
+                    continue;
+                }
             }
             break;
         }
@@ -274,6 +302,7 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
         // A task exited (watchdog fired / hop ended / data-tx self-crashed) —
         // abort the siblings so they don't accumulate, stop the whole radio
         // group, and respawn.
+        let stopping = svc.watchdog.slow_stage(RADIO_STAGE_BUDGET);
         tasks.abort_all();
         {
             // Keep the trio the dying group was running (a pinned manual tier,
@@ -292,13 +321,13 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
         // it carries the truth (domain + verified) rather than a stale snapshot.
         let respawn_reg_status = crate::adapter::read_reg_status(&g.wanted_domain).await;
         write_stats_sidecar(
-            "connecting",
+            LinkState::Connecting,
             &ChannelTruth::configured(g.rendezvous_ch),
             &RegSnapshot {
                 domain: respawn_reg_status.domain,
                 verified: respawn_reg_status.verified,
                 enabled_channels: g.enabled_channels_vec.clone(),
-                posture: svc.reg_posture.clone(),
+                posture: Some(svc.reg_posture.clone()),
             },
             svc.tx_power.effective().unwrap_or(g.effective_tx_dbm),
             Some(&g.adapter_info),
@@ -310,10 +339,11 @@ pub(super) async fn run_service(cfg: &WfbConfig, mut shutdown: watch::Receiver<b
             &svc.bitrate_snapshot.lock().await.clone(),
             Some(&svc.metrics),
         );
+        drop(stopping);
         tokio::select! {
             biased;
             _ = wait_for_shutdown_flag(&mut shutdown) => return,
-            _ = tokio::time::sleep(RESPAWN_DELAY) => {}
+            _ = svc.watchdog.attend(tokio::time::sleep(RESPAWN_DELAY)) => {}
         }
     }
 }

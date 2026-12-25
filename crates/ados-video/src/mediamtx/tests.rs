@@ -1,11 +1,20 @@
 use super::*;
+use ados_protocol::mediamtx_api::ApiKey;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use std::sync::LazyLock;
+
+mod access;
+mod api;
+
+/// The passwords of a node that is not paired.
+static KEY: LazyLock<Credentials> = LazyLock::new(|| Credentials {
+    api: ApiKey::new("test-key"),
+    rtsp_read: None,
+});
 
 fn default_params<'a>(lan_ips: &'a [String], streams: &'a [(String, String)]) -> ConfigParams<'a> {
-    ConfigParams::new(MediamtxProfile::Air, lan_ips, streams)
+    ConfigParams::new(MediamtxProfile::Air, &KEY, lan_ips, streams)
 }
 
 // --- config field + value parity ----------------------------------
@@ -33,7 +42,15 @@ fn config_has_exact_ports_and_main_path() {
     assert_eq!(v["webrtc"], true);
     assert_eq!(v["hls"], true);
     assert_eq!(v["logLevel"], "warn");
-    assert_eq!(v["webrtcAllowOrigins"], Value::from(vec!["*"]));
+    // Browsers come through the agent's front, so no origin may read these
+    // listeners directly.
+    for key in [
+        "webrtcAllowOrigins",
+        "hlsAllowOrigins",
+        "playbackAllowOrigins",
+    ] {
+        assert_eq!(v[key], serde_json::json!([]), "{key}");
+    }
     // Upstream's own default. The 15s both profiles carried bought nothing.
     assert_eq!(v["webrtcHandshakeTimeout"], "10s");
     assert_eq!(v["webrtcSTUNGatherTimeout"], "2s");
@@ -75,7 +92,6 @@ fn config_has_exact_ports_and_main_path() {
     assert_eq!(v["hlsVariant"], "lowLatency");
     assert_eq!(v["hlsSegmentCount"], 7);
     assert_eq!(v["hlsSegmentDuration"], "1s");
-    assert_eq!(v["hlsAllowOrigins"], Value::from(vec!["*"]));
     // The LL-HLS latency floor, pinned rather than inherited.
     assert_eq!(v["hlsPartDuration"], "200ms");
 
@@ -92,7 +108,7 @@ fn no_profile_carries_stun_or_a_tcp_candidate() {
     let streams = vec![("main".to_string(), "publisher".to_string())];
 
     for profile in [MediamtxProfile::Air, MediamtxProfile::Ground] {
-        let yaml = mediamtx_config_yaml(&ConfigParams::new(profile, &lan, &streams));
+        let yaml = mediamtx_config_yaml(&ConfigParams::new(profile, &KEY, &lan, &streams));
         let v: Value = serde_norway::from_str(&yaml).unwrap();
         assert_eq!(
             v["webrtcICEServers2"].as_array().unwrap().len(),
@@ -127,12 +143,14 @@ fn air_and_ground_agree_on_every_shared_key() {
 
     let air: Value = serde_norway::from_str(&mediamtx_config_yaml(&ConfigParams::new(
         MediamtxProfile::Air,
+        &KEY,
         &lan,
         &streams,
     )))
     .unwrap();
     let ground: Value = serde_norway::from_str(&mediamtx_config_yaml(&ConfigParams::new(
         MediamtxProfile::Ground,
+        &KEY,
         &lan,
         &streams,
     )))
@@ -148,11 +166,13 @@ fn air_and_ground_agree_on_every_shared_key() {
         "udpMaxPayloadSize",
         "playback",
         "playbackAddress",
+        "playbackAllowOrigins",
         "rtsp",
         "rtspAddress",
         "rtspTransports",
         "rtmp",
         "srt",
+        "moq",
         "webrtc",
         "webrtcAddress",
         "webrtcAllowOrigins",
@@ -212,15 +232,15 @@ fn air_and_ground_agree_on_every_shared_key() {
 /// credential-gates `/whep` and `/hls`; an HTTP listener on all interfaces
 /// would serve the same streams, the recordings and the control API one
 /// port away with no credential. Only the RTSP listener (an offload node
-/// pulls the feed) and the ICE media socket stay on all interfaces, and a
-/// LAN peer may read but never publish.
+/// pulls the feed) and the ICE media socket stay on all interfaces, and no
+/// LAN peer may publish.
 #[test]
 fn http_listeners_bind_loopback_and_publish_is_loopback_only() {
     let lan = vec!["192.168.1.50".to_string()];
     let streams = vec![("main".to_string(), "publisher".to_string())];
     for profile in [MediamtxProfile::Air, MediamtxProfile::Ground] {
         let v: Value = serde_norway::from_str(&mediamtx_config_yaml(&ConfigParams::new(
-            profile, &lan, &streams,
+            profile, &KEY, &lan, &streams,
         )))
         .unwrap();
         for key in [
@@ -237,44 +257,39 @@ fn http_listeners_bind_loopback_and_publish_is_loopback_only() {
         }
         // Metrics and pprof are HTTP listeners too; they stay off.
         assert!(v.get("metrics").is_none() && v.get("pprof").is_none());
-        // RTMP and SRT are unused and would face the network.
+        // RTMP, SRT and MoQ are unused and would face the network.
         assert_eq!(v["rtmp"], false);
         assert_eq!(v["srt"], false);
+        assert_eq!(v["moq"], false);
         assert_eq!(v["webrtcLocalUDPAddress"], ":8189");
 
-        let users = v["authInternalUsers"].as_array().unwrap();
-        let actions = |u: &Value| -> Vec<String> {
-            u["permissions"]
-                .as_array()
-                .unwrap()
+        // Exactly these entries. The control API can run shell commands and
+        // any page open on this machine is a loopback caller, so it takes the
+        // per-start password; the local encoder still publishes without one.
+        // Nothing is granted to another machine while the node is not paired.
+        let actions = |names: &[&str]| -> Vec<Value> {
+            names
                 .iter()
-                .map(|p| p["action"].as_str().unwrap().to_string())
+                .map(|n| serde_json::json!({ "action": n }))
                 .collect()
         };
-        for u in users {
-            assert_eq!(u["user"], "any");
-            let ips: Vec<&str> = u["ips"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|i| i.as_str().unwrap())
-                .collect();
-            let from_anywhere = ips.is_empty();
-            if from_anywhere {
-                assert_eq!(
-                    actions(u),
-                    vec!["read"],
-                    "{profile:?}: off-box may only read"
-                );
-            } else {
-                assert_eq!(ips, vec!["127.0.0.1", "::1"]);
-            }
-        }
-        assert!(
-            users
-                .iter()
-                .any(|u| actions(u).contains(&"publish".to_string())),
-            "{profile:?}: the local encoder must still be able to publish"
+        assert_eq!(
+            v["authInternalUsers"],
+            serde_json::json!([
+                {
+                    "user": "ados",
+                    "pass": "test-key",
+                    "ips": ["127.0.0.1", "::1"],
+                    "permissions": actions(&["api", "metrics", "pprof"]),
+                },
+                {
+                    "user": "any",
+                    "pass": "",
+                    "ips": ["127.0.0.1", "::1"],
+                    "permissions": actions(&["publish", "read", "playback"]),
+                },
+            ]),
+            "{profile:?}"
         );
     }
 }
@@ -289,7 +304,7 @@ fn recording_renders_the_fmp4_block_and_playback_on_both_profiles() {
     let streams = vec![("main".to_string(), "publisher".to_string())];
 
     for profile in [MediamtxProfile::Air, MediamtxProfile::Ground] {
-        let mut params = ConfigParams::new(profile, &lan, &streams);
+        let mut params = ConfigParams::new(profile, &KEY, &lan, &streams);
         params.recording = RecordingParams {
             enabled: true,
             ..RecordingParams::default()
@@ -382,7 +397,7 @@ fn config_round_trips_through_typed_map() {
 #[tokio::test]
 async fn write_config_creates_file() {
     let dir = tempfile::tempdir().unwrap();
-    let mgr = MediamtxManager::new(dir.path());
+    let mut mgr = MediamtxManager::new(dir.path());
     let streams = vec![("main".to_string(), "publisher".to_string())];
     mgr.write_config_with_ips(&streams, &["192.168.1.50".to_string()])
         .await
@@ -394,13 +409,43 @@ async fn write_config_creates_file() {
     assert_eq!(v["paths"]["main"]["source"], "publisher");
 }
 
+/// Every start mints a key, renders it into the config and publishes the same
+/// one for the status readers, both owner-only; stopping removes them.
+#[tokio::test]
+async fn each_start_publishes_a_fresh_owner_only_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let key_path = dir.path().join("run").join("mediamtx-api.key");
+    let mut mgr = MediamtxManager::new(dir.path());
+    mgr.set_api_key_path(key_path.clone());
+    let streams = vec![("main".to_string(), "publisher".to_string())];
+
+    let mut keys = Vec::new();
+    for _ in 0..2 {
+        mgr.write_config_with_ips(&streams, &[]).await.unwrap();
+        let key = ApiKey::load(&key_path).expect("the key is published");
+        let text = std::fs::read_to_string(mgr.config_path()).unwrap();
+        let v: Value = serde_norway::from_str(&text).unwrap();
+        assert_eq!(v["authInternalUsers"][0]["pass"], key.secret());
+        #[cfg(unix)]
+        for path in [mgr.config_path(), key_path.as_path()] {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", path.display());
+        }
+        keys.push(key);
+        mgr.stop().await;
+        assert!(!mgr.config_path().exists() && !key_path.exists());
+    }
+    assert_ne!(keys[0], keys[1]);
+}
+
 /// The recording knobs must survive the manager → renderer → disk path,
 /// not just the pure renderer: `video.recording` was dead config for its
 /// whole life and a wiring break is exactly how it stays dead.
 #[tokio::test]
 async fn write_config_carries_the_recording_knobs_to_disk() {
     let dir = tempfile::tempdir().unwrap();
-    let mgr = MediamtxManager::for_profile(MediamtxProfile::Ground, dir.path()).with_recording(
+    let mut mgr = MediamtxManager::for_profile(MediamtxProfile::Ground, dir.path()).with_recording(
         RecordingParams {
             enabled: true,
             root: "/var/ados/recordings".into(),
@@ -417,136 +462,4 @@ async fn write_config_carries_the_recording_knobs_to_disk() {
     assert_eq!(v["pathDefaults"]["recordDeleteAfter"], "6h");
     assert_eq!(v["pathDefaults"]["recordFormat"], "fmp4");
     assert_eq!(v["playbackAddress"], "127.0.0.1:9996");
-}
-
-// --- HTTP client against an in-test listener -----------------------
-
-/// Serve exactly one canned HTTP response on a fresh loopback listener and
-/// return the chosen port.
-async fn serve_once(response: &'static str) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        if let Ok((mut sock, _)) = listener.accept().await {
-            // Drain the request (read once is enough for a small GET).
-            let mut buf = [0u8; 1024];
-            let _ = sock.read(&mut buf).await;
-            let _ = sock.write_all(response.as_bytes()).await;
-            let _ = sock.flush().await;
-            // Drop closes the connection → read_to_EOF on the client side.
-        }
-    });
-    port
-}
-
-#[tokio::test]
-async fn path_ready_parses_true() {
-    let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n\
-                    {\"name\":\"main\",\"ready\":true,\"bytesReceived\":4096}";
-    let port = serve_once(resp).await;
-    let mgr = MediamtxManager::new(std::path::Path::new("/tmp")).with_ports(
-        port,
-        DEFAULT_RTSP_PORT,
-        DEFAULT_WEBRTC_PORT,
-        DEFAULT_HLS_PORT,
-    );
-    assert!(mgr.path_ready("main").await);
-}
-
-#[tokio::test]
-async fn path_ready_parses_false() {
-    let resp = "HTTP/1.1 200 OK\r\n\r\n{\"ready\":false}";
-    let port = serve_once(resp).await;
-    let mgr = MediamtxManager::new(std::path::Path::new("/tmp")).with_ports(
-        port,
-        DEFAULT_RTSP_PORT,
-        DEFAULT_WEBRTC_PORT,
-        DEFAULT_HLS_PORT,
-    );
-    assert!(!mgr.path_ready("main").await);
-}
-
-#[tokio::test]
-async fn inbound_bytes_parses_counter() {
-    let resp = "HTTP/1.1 200 OK\r\n\r\n{\"ready\":true,\"bytesReceived\":123456}";
-    let port = serve_once(resp).await;
-    let mgr = MediamtxManager::new(std::path::Path::new("/tmp")).with_ports(
-        port,
-        DEFAULT_RTSP_PORT,
-        DEFAULT_WEBRTC_PORT,
-        DEFAULT_HLS_PORT,
-    );
-    assert_eq!(mgr.inbound_bytes("main").await, Some(123456));
-}
-
-#[tokio::test]
-async fn inbound_bytes_missing_field_is_none() {
-    let resp = "HTTP/1.1 200 OK\r\n\r\n{\"ready\":true}";
-    let port = serve_once(resp).await;
-    let mgr = MediamtxManager::new(std::path::Path::new("/tmp")).with_ports(
-        port,
-        DEFAULT_RTSP_PORT,
-        DEFAULT_WEBRTC_PORT,
-        DEFAULT_HLS_PORT,
-    );
-    assert_eq!(mgr.inbound_bytes("main").await, None);
-}
-
-#[tokio::test]
-async fn non_200_is_not_ready_and_no_bytes() {
-    let resp = "HTTP/1.1 404 Not Found\r\n\r\n{\"error\":\"not found\"}";
-    let port = serve_once(resp).await;
-    let mgr = MediamtxManager::new(std::path::Path::new("/tmp")).with_ports(
-        port,
-        DEFAULT_RTSP_PORT,
-        DEFAULT_WEBRTC_PORT,
-        DEFAULT_HLS_PORT,
-    );
-    assert!(!mgr.path_ready("main").await);
-    assert_eq!(mgr.inbound_bytes("main").await, None);
-}
-
-#[tokio::test]
-async fn connection_refused_is_graceful() {
-    // Bind a listener to grab a free port, then drop it so the port is
-    // (almost certainly) closed — a connect there is refused.
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
-    let mgr = MediamtxManager::new(std::path::Path::new("/tmp")).with_ports(
-        port,
-        DEFAULT_RTSP_PORT,
-        DEFAULT_WEBRTC_PORT,
-        DEFAULT_HLS_PORT,
-    );
-    assert!(!mgr.path_ready("main").await);
-    assert_eq!(mgr.inbound_bytes("main").await, None);
-}
-
-#[tokio::test]
-async fn wait_for_tcp_port_succeeds_on_open_listener() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    // Keep the listener alive for the probe.
-    let ok = wait_for_tcp_port("127.0.0.1", port, Duration::from_secs(2)).await;
-    assert!(ok);
-    drop(listener);
-}
-
-#[tokio::test]
-async fn wait_for_tcp_port_times_out_on_closed_port() {
-    // Bind an ephemeral port, then drop the listener so the port is closed.
-    // Under the parallel test runner a concurrent bind can momentarily reuse
-    // that just-freed port number inside the probe window, so retry on a fresh
-    // port rather than flaking — five independent ports all being reused at
-    // once is not a real outcome.
-    for _ in 0..5 {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
-        if !wait_for_tcp_port("127.0.0.1", port, Duration::from_millis(300)).await {
-            return; // closed as expected
-        }
-    }
-    panic!("every freed ephemeral port probed as open — port reuse, not a real reachable port");
 }

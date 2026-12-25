@@ -10,9 +10,6 @@ fn default_vision_fps() -> u32 {
 fn default_vision_width() -> u32 {
     640
 }
-fn default_vision_height() -> u32 {
-    480
-}
 fn default_vision_format() -> String {
     "rgb24".to_string()
 }
@@ -42,12 +39,10 @@ pub struct VisionTapConfig {
     /// RTSP stream down to this rate before scaling).
     #[serde(default = "default_vision_fps")]
     pub fps: u32,
-    /// Output frame width the vision engine expects.
+    /// Width of the frames the vision engine gets. Their height follows from
+    /// the shape of the primary camera's picture ([`crate::tap::tap_size`]).
     #[serde(default = "default_vision_width")]
     pub width: u32,
-    /// Output frame height the vision engine expects.
-    #[serde(default = "default_vision_height")]
-    pub height: u32,
     /// Raw pixel format of the emitted frames: "rgb24" | "nv12" | "yuv420p".
     #[serde(default = "default_vision_format")]
     pub format: String,
@@ -63,7 +58,6 @@ impl Default for VisionTapConfig {
             enabled: false,
             fps: default_vision_fps(),
             width: default_vision_width(),
-            height: default_vision_height(),
             format: default_vision_format(),
             sink: default_vision_sink(),
         }

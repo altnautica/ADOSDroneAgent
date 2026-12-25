@@ -1,7 +1,7 @@
 //! Hardware-free tests: a fake radio driver daemon on an in-memory stream.
 
 use super::client::RadiodClient;
-use super::planes::{RxPlane, TxPlane, UserspacePlanes};
+use super::planes::{LinkKey, RxPlane, TxPlane, UserspacePlanes};
 use super::*;
 use ados_radio_wire::{
     decode, encode, msg_type, ErrorCode, EventKind, RateKind, RxMsg, TxMsg, RX_FLAG_CRC_OK,
@@ -15,6 +15,14 @@ use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 
 mod reports;
+
+/// A link key whose session epochs stay in memory.
+fn unsaved(pair: &ados_wfb_engine::KeyPair) -> LinkKey {
+    LinkKey {
+        pair: pair.clone(),
+        epochs: Default::default(),
+    }
+}
 
 fn adapter(id: u32, bus: &str, state: AdapterState) -> AdapterInfo {
     AdapterInfo {
@@ -214,12 +222,13 @@ async fn udp_payload_goes_out_as_engine_frames_the_ground_decodes() {
         fec_k: 1,
         fec_n: 2,
         fec_timeout_ms: 0,
+        mcs: 1,
     }];
     let planes = UserspacePlanes::start(
         Arc::clone(&r.session.client),
         rx,
         2,
-        &keys.drone,
+        &unsaved(&keys.drone),
         rate(),
         &tx_planes,
         &[],
@@ -236,6 +245,7 @@ async fn udp_payload_goes_out_as_engine_frames_the_ground_decodes() {
         RxConfig {
             link_id: 0x0102,
             radio_port: 0,
+            epoch_floor: 0,
         },
         &keys.gs,
     );
@@ -280,7 +290,7 @@ async fn aux_planes_open_and_close_at_runtime() {
         Arc::clone(&r.session.client),
         rx,
         2,
-        &keys.drone,
+        &unsaved(&keys.drone),
         rate(),
         &[],
         &[],
@@ -297,6 +307,7 @@ async fn aux_planes_open_and_close_at_runtime() {
             fec_k: 1,
             fec_n: 2,
             fec_timeout_ms: 0,
+            mcs: 1,
         })
         .await
         .unwrap();
@@ -329,11 +340,12 @@ async fn received_frames_come_out_on_the_receive_plane_port() {
         link_id: 0x0100,
         udp_out: out_port,
     }];
+    let key = unsaved(&keys.drone);
     let planes = UserspacePlanes::start(
         Arc::clone(&r.session.client),
         rx,
         2,
-        &keys.drone,
+        &key,
         rate(),
         &[],
         &rx_planes,
@@ -350,6 +362,7 @@ async fn received_frames_come_out_on_the_receive_plane_port() {
         fec_timeout_ms: 0,
         frame_type: ados_wfb_engine::FrameType::Data,
         rate: rate(),
+        epoch: 77,
     };
     let mut gtx = WfbTx::new(cfg, &keys.gs).unwrap();
     let mut frames: Vec<OutFrame> = Vec::new();
@@ -397,6 +410,7 @@ async fn received_frames_come_out_on_the_receive_plane_port() {
     assert_eq!((block.rssi_dbm, block.rssi_min), (-40.0, -45.0));
     assert_eq!((block.mcs_index, block.bandwidth_mhz), (Some(1), Some(20)));
     assert!(links.latest(3).is_none() && !links.has_plane(3));
+    assert_eq!(key.epochs.plane(0x0100, 1).floor(), 77);
 }
 
 #[tokio::test]
@@ -438,12 +452,13 @@ async fn plane_control_drives_the_userspace_planes() {
         fec_k: cfg.fec_k,
         fec_n: cfg.fec_n,
         fec_timeout_ms: 0,
+        mcs: cfg.mcs_index,
     };
     let planes = UserspacePlanes::start(
         Arc::clone(&r.session.client),
         rx,
         2,
-        &keys.drone,
+        &unsaved(&keys.drone),
         rate(),
         &[data],
         &[],

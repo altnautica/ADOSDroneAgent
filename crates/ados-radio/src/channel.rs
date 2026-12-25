@@ -138,8 +138,8 @@ fn apply_enabled_filter(allowed: Vec<u8>, enabled: Option<&BTreeSet<u8>>) -> Vec
 
 /// Pick a hop target: the quietest in-band, regulatory-enabled channel that is
 /// not `current`. Runs `scan` (the radio's live ranking) only when a candidate
-/// exists; if the ranking is flat, rotates to the next candidate so a hop
-/// still moves off a bad channel.
+/// exists. Equally quiet channels are taken in turn, so repeated hops walk the
+/// band instead of bouncing between two channels.
 ///
 /// `enabled` is the set of channels the local adapter's regulatory domain
 /// permits. When it is `Some` and non-empty the candidate set is intersected
@@ -166,27 +166,32 @@ where
 
 /// The choice [`pick_hop_target`] makes from one scan's `ranked` list
 /// (`(channel, ap_count)`): the quietest enabled in-band channel that is not
-/// `current`, else the next enabled in-band channel, else `current`.
+/// `current`, the first one above `current` (wrapping round the band) among
+/// equals. A channel the scan did not report ranks last. `current` when there
+/// is no other candidate.
 pub fn pick_from_ranking(
     ranked: &[(u8, u32)],
     current: u8,
     band: &str,
     enabled: Option<&BTreeSet<u8>>,
 ) -> u8 {
-    let allowed = apply_enabled_filter(band_channels(band), enabled);
-    // Quietest enabled in-band channel != current, by ascending congestion.
-    if let Some((ch, _)) = ranked
+    let mut in_turn = band_channels(band);
+    let after = in_turn
         .iter()
-        .filter(|(ch, _)| allowed.contains(ch) && *ch != current)
-        .min_by_key(|(_, count)| *count)
-    {
-        return *ch;
-    }
-    // Fallback rotation: next enabled in-band channel after current.
-    allowed
-        .iter()
-        .copied()
-        .find(|&c| c != current)
+        .position(|&c| c == current)
+        .map_or(0, |i| i + 1);
+    in_turn.rotate_left(after);
+    let count = |ch: u8| {
+        ranked
+            .iter()
+            .find(|&&(c, _)| c == ch)
+            .map_or(u32::MAX, |&(_, n)| n)
+    };
+    // `min_by_key` keeps the first of equals: the next one in turn.
+    apply_enabled_filter(in_turn, enabled)
+        .into_iter()
+        .filter(|&c| c != current)
+        .min_by_key(|&c| count(c))
         .unwrap_or(current)
 }
 
@@ -223,12 +228,30 @@ mod tests {
     }
 
     #[test]
-    fn pick_target_rotation_fallback_when_flat() {
-        // No tokio runtime here; test the pure rotation logic via band_channels.
-        // (scan_channels needs iw; the fallback path is what we assert.)
-        let allowed = band_channels("u-nii-3");
-        let next = allowed.iter().copied().find(|&c| c != 149).unwrap();
-        assert_eq!(next, 153);
+    fn a_flat_ranking_walks_the_whole_band() {
+        let flat: Vec<(u8, u32)> = band_channels("u-nii-3")
+            .into_iter()
+            .map(|c| (c, 0))
+            .collect();
+        let mut current = 149;
+        for next in [153, 157, 161, 165, 149] {
+            current = pick_from_ranking(&flat, current, "u-nii-3", None);
+            assert_eq!(current, next);
+        }
+        // A scan that reported nothing is as flat.
+        assert_eq!(pick_from_ranking(&[], 161, "u-nii-3", None), 165);
+    }
+
+    #[test]
+    fn a_quieter_channel_wins_over_the_next_in_turn() {
+        let ranked = [(161, 0), (153, 1), (157, 2), (149, 3), (165, 3)];
+        assert_eq!(pick_from_ranking(&ranked, 149, "u-nii-3", None), 161);
+        // Not permitted here: the next quietest.
+        let enabled: BTreeSet<u8> = [149, 153, 157].into_iter().collect();
+        assert_eq!(
+            pick_from_ranking(&ranked, 149, "u-nii-3", Some(&enabled)),
+            153
+        );
     }
 
     #[test]

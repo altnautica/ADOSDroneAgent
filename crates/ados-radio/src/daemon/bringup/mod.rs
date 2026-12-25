@@ -13,6 +13,8 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ados_protocol::wfb_status::LinkState;
+
 use crate::adapter;
 use crate::backend::{BringUp, LivePlanes, RadioError, Selected};
 use crate::config::WfbConfig;
@@ -74,10 +76,10 @@ pub(super) async fn bring_up_group(
     if !wfb_tx_key().exists() {
         tracing::info!(key = %wfb_tx_key().display(), "wfb_blocked_unpaired");
         write_stats_sidecar(
-            "unpaired",
+            LinkState::Unpaired,
             &ChannelTruth::configured(cfg.rendezvous_channel()),
             &RegSnapshot {
-                posture: svc.reg_posture.clone(),
+                posture: Some(svc.reg_posture.clone()),
                 ..RegSnapshot::default()
             },
             svc.tx_power.requested(),
@@ -120,10 +122,10 @@ pub(super) async fn bring_up_group(
             "wfb_no_injection_adapter"
         );
         write_stats_sidecar(
-            "no_adapter",
+            LinkState::NoAdapter,
             &ChannelTruth::configured(rendezvous_ch),
             &RegSnapshot {
-                posture: svc.reg_posture.clone(),
+                posture: Some(svc.reg_posture.clone()),
                 ..RegSnapshot::default()
             },
             svc.tx_power.requested(),
@@ -189,6 +191,7 @@ pub(super) async fn bring_up_group(
             rendezvous_permitted,
             region: &svc.posture,
             tx_power: &svc.tx_power,
+            video_queue: &svc.ladder.video_queue,
             link: link.clone(),
             events: &svc.events,
         })
@@ -277,10 +280,10 @@ pub(super) async fn bring_up_group(
         domain: reg_status.domain.clone(),
         verified: reg_status.verified,
         enabled_channels: enabled_channels_vec.clone(),
-        posture: svc.reg_posture.clone(),
+        posture: Some(svc.reg_posture.clone()),
     };
     write_stats_sidecar(
-        "connecting",
+        LinkState::Connecting,
         &ChannelTruth::configured(rendezvous_ch),
         &reg_snapshot,
         effective_tx_dbm,

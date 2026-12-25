@@ -326,7 +326,10 @@ fn a_framebus_source_takes_the_rockchip_vpu_when_mpp_is_present() {
     let line = cmd.join(" ");
     // Stamped on arrival from the feed, not by frame count.
     assert!(
-        line.contains(&format!("filesrc location={} do-timestamp=true", fifo())),
+        line.contains(&format!(
+            "filesrc location={} do-timestamp=true",
+            crate::encoder::gstreamer::gst_quote(&fifo())
+        )),
         "{line}"
     );
     assert!(

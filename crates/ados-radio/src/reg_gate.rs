@@ -3,9 +3,9 @@
 //! A pure mapping from a regulatory-domain verification `Result` plus the
 //! strict-mode flag to a [`RegGateDecision`], so the gate's branching (proceed /
 //! block / proceed-anyway under the lab escape hatch) is unit-testable without
-//! standing up `iw`. Also carries the `reg_blocked` state vocabulary, the
-//! retry backoff the bring-up loop parks on while blocked, and the [`Posture`]
-//! both ends of the link resolve from the same config so they never disagree.
+//! standing up `iw`. Also carries the retry backoff the bring-up loop parks on
+//! while blocked, and the [`Posture`] both ends of the link resolve from the
+//! same config so they never disagree.
 
 use std::path::Path;
 
@@ -13,13 +13,6 @@ use serde::Deserialize;
 
 use crate::adapter;
 use crate::config::{RegulatoryConfig, WfbConfig};
-
-/// The wfb-stats `state` string surfaced while the regulatory gate is blocking.
-/// The radio is up but refuses to bring up monitor mode / set a channel until the
-/// wanted domain verifies, so it parks here with bounded retry rather than
-/// radiating on a band the active domain forbids. Distinct from `no_adapter` /
-/// `unpaired` so the panel shows the regulatory conflict in one glance.
-pub const STATE_REG_BLOCKED: &str = "reg_blocked";
 
 /// Fixed retry (seconds) for every bring-up park: regulatory-blocked, no
 /// injection adapter, channel or PHY that did not land, spawn failure. Fixed
@@ -199,12 +192,6 @@ mod tests {
                 reason: "verify_timeout"
             }
         );
-    }
-
-    #[test]
-    fn reg_blocked_state_string_is_bland_and_stable() {
-        // The sidecar surfaces this verbatim; keep it stable and tag-free.
-        assert_eq!(STATE_REG_BLOCKED, "reg_blocked");
     }
 
     #[test]

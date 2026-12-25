@@ -9,14 +9,21 @@ mod signals;
 
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
+use ados_protocol::service_notify::{self, LoopWatchdog};
 use ados_protocol::shutdown::Shutdown;
+use tokio::sync::Notify;
 
 use crate::config::{AgentVideoConfig, CameraConfig};
 use crate::orchestrator::VideoOrchestrator;
 
 /// Directory the mediamtx config is written into.
 const CONFIG_DIR: &str = "/etc/ados";
+
+/// How long the encoder probe may take before the unit counts as stuck.
+const PROBE_BUDGET: Duration = Duration::from_secs(120);
 
 fn init_tracing() {
     use ados_protocol::logd::layer::LogdLayer;
@@ -59,11 +66,26 @@ pub fn run() -> ExitCode {
         }
     };
     runtime.block_on(run_async());
+    // A stop during the encoder probe does not wait for the probe's tools.
+    runtime.shutdown_background();
     ExitCode::SUCCESS
 }
 
 async fn run_async() {
     init_tracing();
+
+    // First of all: a camera enumerating while the service starts signals
+    // SIGUSR1, whose default action would end it.
+    let shutdown = Shutdown::new();
+    let camera_plugged = Arc::new(Notify::new());
+    if let Err(e) = signals::install(shutdown.clone(), Arc::clone(&camera_plugged)) {
+        tracing::error!(error = %e, "failed to install the signal handlers");
+    }
+
+    // Ready before the gates below: systemd reads an exit without it as a failed
+    // start, and the idle exits are clean ones.
+    service_notify::ready();
+    let watchdog = LoopWatchdog::from_env(1);
 
     let config_path = ados_protocol::paths::config_path();
     let config = AgentVideoConfig::load_from(&config_path);
@@ -90,22 +112,21 @@ async fn run_async() {
     // the orchestrator: the probe shells `gst-inspect-1.0` up to three times
     // and is slow on a cold SBC page cache, so it must not run on a reactor
     // worker.
-    let env = crate::encoder::EncoderEnv::detect_async().await;
+    let probing = watchdog.slow_stage(PROBE_BUDGET);
+    let env = tokio::select! {
+        env = crate::encoder::EncoderEnv::detect_async() => env,
+        _ = shutdown.wait() => return,
+    };
+    drop(probing);
     let mut orch = VideoOrchestrator::new(config, camera_cfg, Path::new(CONFIG_DIR), env);
-    let camera_plugged = orch.camera_plugged_handle();
-
-    // Shutdown + signal wiring. SIGTERM / SIGINT trigger the shutdown handle;
-    // SIGUSR1 (a fresh /dev/video* node, per the udev rule) retries an
-    // error-state pipeline at once instead of on the next tick.
-    let shutdown = Shutdown::new();
-    #[cfg(target_os = "linux")]
-    signals::spawn_signal_handlers(shutdown.clone(), camera_plugged.clone());
-    #[cfg(not(target_os = "linux"))]
-    {
-        // On the dev host only Ctrl-C drives shutdown; SIGUSR1 has no role.
-        let _ = &camera_plugged;
-        signals::spawn_ctrl_c_handler(shutdown.clone());
-    }
+    orch.mediamtx
+        .set_api_key_path(ados_protocol::mediamtx_api::key_path());
+    orch.mediamtx
+        .set_pairing_json(ados_protocol::pairing_posture::pairing_json_path());
+    // A hotplug retries an error-state pipeline at once instead of on the next
+    // tick.
+    orch.camera_plugged = camera_plugged;
+    orch.watchdog = watchdog;
 
     // The encoder command socket: the ONE cross-process entry point through
     // which the operator's hero choice (ados-control) and the adaptive-bitrate

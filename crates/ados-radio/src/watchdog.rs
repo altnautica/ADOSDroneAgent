@@ -13,12 +13,12 @@
 //!    ingress at all is an idle encoder — logged, never killed.
 //!
 //! 2. **Video receive-queue watchdog**: reads the UDP 5600 kernel rx_queue
-//!    depth from `/proc/net/udp` every 5s. If the queue exceeds 256 KiB
-//!    continuously for 15s AND `wfb_tx` is reading nothing (its ingress byte
-//!    total flat), it is wedged reading from the socket — kill it. A deep queue
-//!    that IS being drained is backpressure, not a wedge: the encoder is
-//!    offering more than the link can carry, and a kill neither drains it nor
-//!    slows the encoder, so that case is logged and left alone.
+//!    depth from `/proc/net/udp` every second. If the queue holds more than
+//!    [`crate::video_queue`] allows continuously for 15s AND `wfb_tx` is reading
+//!    nothing (its ingress byte total flat), it is wedged reading from the socket
+//!    — kill it. A deep queue that IS being drained is backpressure, not a wedge:
+//!    the encoder is offering more than the link can carry, and a kill neither
+//!    drains it nor slows the encoder, so that case goes to the bitrate ladder.
 //!
 //! Both hold the same contract: one counter alone never justifies a kill.
 
@@ -44,7 +44,6 @@ pub use tx_health::*;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const TX_SILENCE_THRESHOLD: Duration = Duration::from_secs(30);
-const RECVQ_BACKLOG_THRESHOLD_BYTES: u64 = 256 * 1024;
 const RECVQ_SUSTAINED_THRESHOLD: Duration = Duration::from_secs(15);
 /// Log "upstream silent" at most once per this interval.
 const UPSTREAM_SILENT_LOG_INTERVAL: Duration = Duration::from_secs(300);
@@ -66,12 +65,12 @@ pub struct WatchdogCounters {
     pub tx_zombie_kills: u64,
     pub tx_video_stall_kills: u64,
     pub tx_video_stalled: bool,
-    /// Live "the video queue is deep but `wfb_tx` is still draining it" flag:
-    /// the encoder is offering more than the link carries. Distinct from
-    /// `tx_video_stalled`, which means nothing is draining at all. The adaptive
-    /// bitrate ladder reads this as its congestion signal, which is the only
-    /// closed-loop feedback available on a drone — it transmits its own downlink
-    /// and cannot hear it, so it has no loss or RSSI sample to work from.
+    /// Live "more video is offered than the link carries" flag: the queue is
+    /// deep but `wfb_tx` is still draining it, or the transmitter drops part of
+    /// what it reads. Distinct from `tx_video_stalled`, which means nothing is
+    /// draining at all. The adaptive bitrate ladder counts it as a bad sample
+    /// whatever the ground reports, because what never left has no sequence
+    /// number and the ground counts it as nothing lost.
     pub tx_video_backpressured: bool,
     pub tx_video_recvq_bytes: u64,
     /// Live PHY-mute flag (the heartbeat sets it each tick): the TX PHY reads

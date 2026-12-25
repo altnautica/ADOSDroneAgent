@@ -18,10 +18,12 @@ fn tunnel(p: super::super::BindProfile) -> Tunnel {
         fec_timeout_ms: 0,
         frame_type: FrameType::Data,
         rate: rate(),
+        epoch: 0,
     };
     let rx = RxConfig {
         link_id: link_id(),
         radio_port: p.rx_port,
+        epoch_floor: 0,
     };
     Tunnel::new(tx, rx, &bind_key().unwrap()).unwrap()
 }

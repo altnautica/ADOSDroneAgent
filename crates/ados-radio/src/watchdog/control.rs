@@ -9,8 +9,7 @@ pub(super) const CONTROL_SILENCE_THRESHOLD: Duration = Duration::from_secs(30);
 /// Which control plane stopped doing work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlPlane {
-    /// The tx-control `wfb_tx`: the ingress bytes its own stats report stopped
-    /// advancing even though the presence-beacon emitter feeds it every 10 s.
+    /// The tx-control `wfb_tx`: it stopped printing its per-second stats line.
     TxControl,
     /// The rx-control `wfb_rx`: it stopped printing its per-second stats line.
     RxControl,
@@ -25,8 +24,17 @@ impl ControlPlane {
     }
 }
 
-/// Delta-counter judgement over the control planes' cumulative stats counters
-/// `(tx-control ingress bytes, rx-control stats lines)`. Each counter must advance inside a rolling
+/// The counters judged for a stall: the stats lines each control plane printed.
+/// Both print one a second whether or not anything moved, so a flat count is a
+/// loop that stopped turning. The transmitter's ingress is no such signal: with
+/// no usable pair key nothing feeds it, and restarting the group over that would
+/// cut working video every window.
+pub(super) fn control_counters((tx, rx_lines): (TxPlaneTotals, u64)) -> (u64, u64) {
+    (tx.lines, rx_lines)
+}
+
+/// Delta-counter judgement over the control planes' cumulative
+/// [`control_counters`]. Each counter must advance inside a rolling
 /// [`CONTROL_SILENCE_THRESHOLD`] window; a live process whose counter stays flat
 /// is doing no work. Pure over `(now, counters)` so the rule is testable without
 /// processes or a clock.
@@ -76,7 +84,6 @@ pub async fn control_plane_watchdog(
     proc: crate::process::PlaneHandle,
     cancel: Shutdown,
 ) -> WatchdogFired {
-    let control_counters = |(tx, rx): (crate::process::TxPlaneTotals, u64)| (tx.bytes_in, rx);
     let start = control_counters(proc.lock().await.control_progress());
     let mut tracker = ControlStallTracker::new(Instant::now(), start);
     loop {

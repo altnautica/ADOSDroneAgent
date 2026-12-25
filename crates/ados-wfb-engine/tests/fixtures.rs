@@ -138,6 +138,7 @@ fn rx_for(channel_id: u32, kp: &KeyPair) -> WfbRx {
         RxConfig {
             link_id: channel_id >> 8,
             radio_port: (channel_id & 0xff) as u8,
+            epoch_floor: 0,
         },
         kp,
     )

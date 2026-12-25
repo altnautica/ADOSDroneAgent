@@ -49,15 +49,36 @@ fn a_connected_connector_on_any_card_is_a_display() {
 }
 
 #[test]
-fn a_card_node_alone_counts_and_nothing_does_not() {
-    let dir = tempfile::tempdir().unwrap();
-    assert!(hdmi_present(&drm(dir.path(), &[], &["card0"])));
+fn no_connector_connected_is_no_display_whatever_card_nodes_exist() {
     let dir = tempfile::tempdir().unwrap();
     assert!(!hdmi_present(&drm(
         dir.path(),
-        &[("card1-HDMI-A-1", "disconnected")],
-        &[]
+        &[
+            ("card1-HDMI-A-1", "disconnected"),
+            ("card1-HDMI-A-2", "disconnected"),
+            ("card1-Writeback-1", "unknown"),
+        ],
+        &["card0", "card1"],
     )));
+}
+
+#[test]
+fn a_card_node_counts_only_when_no_connector_state_can_be_read() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(hdmi_present(&drm(dir.path(), &[], &["card0"])));
+    let dir = tempfile::tempdir().unwrap();
+    let unknown = [("card0-HDMI-A-1", "unknown")];
+    assert!(hdmi_present(&drm(dir.path(), &unknown, &["card0"])));
+    let dir = tempfile::tempdir().unwrap();
+    let p = drm(
+        dir.path(),
+        &[("card0-HDMI-A-1", "disconnected")],
+        &["card0"],
+    );
+    std::fs::remove_file(p.sysfs.join("card0-HDMI-A-1/status")).unwrap();
+    assert!(hdmi_present(&p), "no status file to read");
+    let dir = tempfile::tempdir().unwrap();
+    assert!(!hdmi_present(&drm(dir.path(), &unknown, &[])));
 }
 
 #[test]

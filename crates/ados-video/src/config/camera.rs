@@ -1,6 +1,7 @@
 //! The `video.camera:` block: capture/encode settings and the thumbnail
 //! attention profile.
 
+use ados_config::camera_source::is_network_url;
 use serde::{Deserialize, Serialize};
 
 pub(super) fn default_source() -> String {
@@ -35,8 +36,8 @@ pub(super) fn default_keyframe_interval() -> u32 {
 }
 
 /// The largest `keyframe_interval` (frames) the config accepts; matches the
-/// encoder's GOP ceiling so a configured value can never stretch the radio
-/// leg's keyframe spacing past one second at the default 30 fps.
+/// encoder's GOP ceiling. The encoder also holds a GOP to one second at the
+/// frame rate it runs at.
 pub const MAX_KEYFRAME_INTERVAL: u32 = crate::encoder::MAX_GOP_FRAMES;
 
 /// Deserialize `keyframe_interval`, holding it to `0..=MAX_KEYFRAME_INTERVAL`
@@ -56,17 +57,6 @@ where
         return Ok(MAX_KEYFRAME_INTERVAL);
     }
     Ok(v)
-}
-
-/// True when a source string is a network capture URL — a stream mediamtx pulls
-/// (or ffmpeg reads) rather than a local V4L2/CSI device. Recognises plain and
-/// TLS forms of RTSP and HTTP (`rtsp://`, `rtsps://`, `http://`, `https://`).
-pub fn is_network_url(source: &str) -> bool {
-    let s = source.trim();
-    s.starts_with("rtsp://")
-        || s.starts_with("rtsps://")
-        || s.starts_with("http://")
-        || s.starts_with("https://")
 }
 
 fn default_thumbnail_width() -> u32 {
@@ -198,10 +188,9 @@ impl CameraConfig {
     /// instead of probing for a local V4L2/CSI camera — the "ip camera" mode,
     /// where the operator points the agent at a remote feed (an onboard IP
     /// camera, an encoder box, a network RTSP source). The `"csi"` / `"usb"` /
-    /// `"ip"` hint strings and bare device paths return `None` so the existing
-    /// discovery path is unchanged (fully backward compatible). The URL is used
-    /// verbatim as the ffmpeg input; the `validate_source` allowlist in the
-    /// encoder still gates the characters that reach the argv.
+    /// `"ip"` hint strings and bare device paths return `None` and take the
+    /// discovery path. The URL is one argv item of the ffmpeg input; the encoder
+    /// refuses a malformed one.
     pub fn network_source(&self) -> Option<&str> {
         let s = self.source.trim();
         is_network_url(s).then_some(s)

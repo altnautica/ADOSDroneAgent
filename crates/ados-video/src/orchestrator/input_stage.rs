@@ -58,9 +58,14 @@ pub(super) async fn wait_for_source(source: Option<SourceWait>) {
 }
 
 impl VideoOrchestrator {
-    /// Recover the primary after `failure`: the input stage alone when only it
-    /// failed and mediamtx is up and answering, otherwise (or when the encoder
-    /// cannot be rebuilt) the full pipeline restart.
+    /// Recover the primary after `failure`, stopping only what failed.
+    ///
+    /// - The input stage alone when only it failed and mediamtx is up and
+    ///   answering. When the encoder cannot be rebuilt (its camera is gone), the
+    ///   primary is started over and mediamtx keeps serving the other legs.
+    /// - mediamtx alone when it is the one that failed and the encoder feeds the
+    ///   radio by itself ([`Self::restart_media_server`]).
+    /// - Otherwise the full pipeline restart.
     pub(super) async fn recover_primary(&mut self, failure: HealthFailure) {
         self.software_healthy_since = None;
         self.note_failed_run();
@@ -70,7 +75,8 @@ impl VideoOrchestrator {
             cause = ?failure,
             "pipeline_health_check_failed: restarting"
         );
-        if failure.is_encoder_side() && self.mediamtx_trusted(failure).await {
+        let trusted = failure.is_encoder_side() && self.mediamtx_trusted(failure).await;
+        if trusted {
             match self.respawn_input_stage().await {
                 InputRespawn::Respawned => {
                     self.restart_count = 0;
@@ -80,14 +86,43 @@ impl VideoOrchestrator {
                 InputRespawn::AwaitingSource => return,
                 InputRespawn::Failed => {}
             }
+        } else if self.restart_media_server().await {
+            self.restart_count = 0;
+            return;
         }
         let _guard = self.restart_lock.clone().lock_owned().await;
-        self.stop_stream().await;
+        if trusted {
+            self.stop_primary().await;
+        } else {
+            self.stop_stream().await;
+        }
         let ok = self.start_stream().await;
         drop(_guard);
         if ok {
             self.restart_count = 0;
         }
+    }
+
+    /// Restart mediamtx under a running encoder that sends the radio's RTP
+    /// itself: its RTSP branch reconnects on its own, so the radio picture never
+    /// stops for a fault the radio path does not have. `false`, with the full
+    /// restart left to the caller, when the encoder is down or does not feed the
+    /// radio, when mediamtx does not come back, or when the last recovery never
+    /// got a packet through.
+    pub(super) async fn restart_media_server(&mut self) -> bool {
+        let encoder_up = self.encoder.as_mut().is_some_and(|enc| enc.is_running());
+        if self.input_respawn_unproven || !self.encoder_emits_wfb_rtp || !encoder_up {
+            return false;
+        }
+        let _guard = self.restart_lock.clone().lock_owned().await;
+        self.mediamtx.stop().await;
+        if !self.ensure_media_server().await {
+            return false;
+        }
+        self.rearm_startup_grace();
+        self.input_respawn_unproven = true;
+        tracing::info!("mediamtx_restarted: encoder and radio feed kept");
+        true
     }
 
     /// Whether mediamtx can be kept through an input-stage `failure`.
@@ -199,5 +234,6 @@ impl VideoOrchestrator {
             return;
         };
         self.recover_primary(failure).await;
+        self.refresh_camera_state().await;
     }
 }

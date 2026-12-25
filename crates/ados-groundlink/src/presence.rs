@@ -287,13 +287,13 @@ struct ListenerHealth {
 /// How one scheduled follow ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FollowOutcome {
-    /// Retuned, and the new channel delivered traffic (or there was no
+    /// Retuned, and the drone was heard on the new channel (or there was no
     /// receive chain to verify against).
     Followed,
     /// The retune failed; the radio was put back on the channel it left.
     RevertedRetuneFailed,
-    /// Retuned, but no valid packet arrived inside [`FOLLOW_VERIFY_WINDOW`];
-    /// the radio was put back on the channel it left.
+    /// Retuned, but nothing from the drone arrived inside
+    /// [`FOLLOW_VERIFY_WINDOW`]; the radio was put back on the channel it left.
     RevertedNoTraffic,
 }
 
@@ -306,10 +306,11 @@ pub enum FollowOutcome {
 /// watchdog to notice the blackout and sweep, costing a guaranteed gap on every
 /// hop.
 ///
-/// A follow is verified: the receive generation's valid-packet counter must
-/// advance on the new channel inside [`FOLLOW_VERIFY_WINDOW`], or the radio goes
-/// back to the channel it left. That is what recovers a hop the drone acked but
-/// then failed to carry out.
+/// A follow is verified: the drone must be heard on the new channel inside
+/// [`FOLLOW_VERIFY_WINDOW`], by a video packet that decodes or by a verified
+/// control frame, or the radio goes back to the channel it left. That is what
+/// recovers a hop the drone acked but then failed to carry out. The control
+/// frames matter when there is no video: a drone with its camera off hops too.
 #[derive(Clone)]
 pub struct HopFollower {
     setter: Arc<dyn ChannelSetter>,
@@ -317,6 +318,8 @@ pub struct HopFollower {
     /// The current receive generation's valid-decode counter. Replaced on every
     /// generation; `None` before the first.
     valid: Arc<Mutex<Option<SharedValidCounter>>>,
+    /// Verified control frames the drone sent from the channel being followed.
+    control: SharedValidCounter,
     /// The channel a follow is already scheduled toward. The drone repeats its
     /// announce until it hears the ack, so one hop arrives several times; only
     /// the first schedules a retune.
